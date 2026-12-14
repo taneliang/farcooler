@@ -158,6 +158,9 @@ class Step:
         self.job, self.name, self.run, self.cwd, self.env, self.skip = job, name, run, cwd, env or {}, skip
         self.walk = False
         self.nice = 0  # a landing step off the critical path runs at this lower CPU priority (ov-1656)
+        # A landing step on another thread that waits for this one to end (ov-1744): `after` is the step it
+        # waits for; `done` is set when a step others wait for ends, and `passed` says whether it passed.
+        self.after, self.done, self.passed = None, None, None
 
     def label(self):
         lines = [l.strip() for l in self.run.splitlines() if l.strip() and not l.strip().startswith(("#", "set -"))]
@@ -1500,8 +1503,7 @@ def at_job_temp(step, planned, tmp):
 
 
 def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
-    if getattr(args, "landing", False):
-        import landing_policy
+    import landing_policy
     failed = False
     if j in HEAVY and not args.no_load_wait:
         wait_for_load()
@@ -1527,12 +1529,19 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         stop_event = getattr(args, "stop_event", None)
         if stop_event and stop_event.is_set():
             break
+        skip = s.skip
+        if s.after is not None:
+            if not landing_policy.wait_for_step(s.after, stop_event):
+                break
+            if not s.after.passed:
+                skip = f"{s.after.label()} did not pass"
         started = time.monotonic()
-        if s.skip:
-            rows.append((j, s.label(), f"skipped: {s.skip}", "", ""))
+        if skip:
+            rows.append((j, s.label(), f"skipped: {skip}", "", ""))
             if getattr(args, "landing", False):
-                landing_policy.record_timing(logdir, j, s, f"skipped: {s.skip}", started, started)
-            print(f"  skip {s.label()}  ({s.skip})")
+                landing_policy.record_timing(logdir, j, s, f"skipped: {skip}", started, started)
+            print(f"  skip {s.label()}  ({skip})")
+            landing_policy.step_ended(s, False)
             continue
         if not getattr(args, "quick_only", False):
             print(f"  run  {s.label()}", flush=True)
@@ -1542,6 +1551,7 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
             at_job_temp(s, ctx.get("runner.temp"), tmp), repo, env, logdir, tmp,
             getattr(args, "fail_fast", False), quick=quick, landing=getattr(args, "landing", False))
         rows.append((j, s.label(), result, f"{secs:.0f}", counts))
+        landing_policy.step_ended(s, ok)
         if getattr(args, "landing", False):
             landing_policy.record_timing(logdir, j, s, result, started, time.monotonic())
         if not ok:

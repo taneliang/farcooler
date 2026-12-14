@@ -934,11 +934,12 @@ def web_shares_archive_build(steps, profile):
 # in target/web-walks, so they never replace the binaries the Rust tests spawn. Built there cold, at the
 # end of the web job, the gate's longest, they compiled every dependency the archive build had just
 # compiled, and the workspace twice over: two narrow commands resolved two feature sets (ov-1744).
-# The Rust job builds them instead, right after the archive build, with time to spare before the web
-# job ends. Their target is seeded from the archive's units (scripts/seed_target.py), and one command
-# selecting the archive's packages (--workspace, with an example for the dev-dependencies) resolves the
-# archive's features, so only the crates the canary channel changes compile again. The walk then runs
-# that same command, which finds nothing to build.
+# They now build on a thread of their own (WALKS_JOB) that starts when the archive build ends and runs
+# beside the Rust tests, off both the Rust job's path and the web job's. Their target is seeded from the
+# archive's units (scripts/seed_target.py), and one command selecting the archive's packages
+# (--workspace, with an example for the dev-dependencies) resolves the archive's features, so only the
+# crates the canary channel changes compile again. The walk then runs that same command, which finds
+# nothing to build, or waits on Cargo's lock for the thread to finish.
 WALK_TARGET = 'export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'
 WALK_BUILDS = (
     "cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --bin farcoolerd --example web_workday_runner\n",
@@ -950,8 +951,13 @@ WALK_SEED = ('python3 "$GITHUB_WORKSPACE/scripts/seed_target.py" "${CARGO_TARGET
              ' "${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n')
 
 
+WALKS_JOB = "rust-walks"
+
+
 def walks_build_after_the_archive(plans, archive, profile):
-    """Move the browser walks' build to just after the archive build (ov-1744). The new step, or None."""
+    """Build the browser walks' binaries on their own thread once the archive build ends (ov-1744).
+
+    Adds plans[WALKS_JOB] and returns its one step, or None when the gate runs no walks."""
     import copy
     walk = next((s for s in plans["web"] if not s.skip and s.run.startswith(WALK_TARGET)
                  and WALK_BUILDS[0] in s.run), None)
@@ -961,11 +967,29 @@ def walks_build_after_the_archive(plans, archive, profile):
         walk.run = walk.run.replace(narrow, WALK_BUILD)
     walk.env = {**walk.env, **profile}
     build = copy.copy(archive)
-    build.name = "Browser walks' canary binaries (local)"
+    build.job, build.name = WALKS_JOB, "Browser walks' canary binaries (local)"
     build.run = WALK_SEED + WALK_TARGET + WALK_BUILD
     build.cwd, build.env = walk.cwd, dict(walk.env)
-    plans["rust"].insert(plans["rust"].index(archive) + 1, build)
+    build.after, build.done, build.passed = archive, None, None
+    archive.done = threading.Event()
+    plans[WALKS_JOB] = [build]
     return build
+
+
+def step_ended(step, passed):
+    """Tell the steps waiting on `step` that it ended, and whether it passed (ov-1744)."""
+    done = getattr(step, "done", None)
+    if done is not None and not done.is_set():
+        step.passed = passed
+        done.set()
+
+
+def wait_for_step(step, stop_event, poll=1):
+    """Wait for `step` to end. False when the gate stopped first."""
+    while not step.done.wait(poll):
+        if stop_event and stop_event.is_set():
+            return False
+    return True
 
 
 def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
@@ -986,6 +1010,10 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             except Exception as exc:
                 own_rows.append((job, "family runner", f"FAIL: {type(exc).__name__}: {exc}", "", ""))
                 failed = True
+            finally:
+                # A step that never ran (an earlier one failed) must not be waited for.
+                for step in plans.get(job, ()):
+                    step_ended(step, False)
             if failed and args.stop_event:
                 args.stop_event.set()
         return failed, own_rows
@@ -1033,7 +1061,8 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             profile = {k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")}
             plans["web"] = [copy.copy(s) for s in plans["web"]]
             web_shares_archive_build(plans["web"], profile)
-            walks_build_after_the_archive(plans, archive, profile)
+            if walks_build_after_the_archive(plans, archive, profile):
+                beside.append(WALKS_JOB)
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as pool, \
             ThreadPoolExecutor(max_workers=max(1, len(beside))) as threads:
