@@ -1,0 +1,59 @@
+name: ov-1847 stress
+on:
+  push:
+    branches: ['stress/ov-1847']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  FARCOOLER_TEST_SHELL: /bin/sh
+  T: native_hold::tests::ov_1816_a_hold_leaves_the_runner_its_agent_started
+jobs:
+  stress:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          scripts/test-proof-setup.sh
+          sudo apt-get install -y --no-install-recommends stress || { sudo apt-get update && sudo apt-get install -y stress; }
+          rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test-proof-coverage
+          save-if: false
+      - name: Build
+        run: |
+          cargo build -p farcooler-daemon --bin farcoolerd
+          cargo test -p farcooler-daemon --lib --no-run
+      - name: 50 runs of the fixed test under stress
+        run: |
+          stress -c $((2 * $(nproc))) & load=$!
+          trap 'kill $load' EXIT
+          sleep 5; nproc; uptime
+          passed=0
+          for i in $(seq 50); do
+            if out=$(cargo test -q -p farcooler-daemon --lib -- --exact "$T" 2>&1) && grep -q '1 passed' <<<"$out"; then
+              passed=$((passed + 1)); echo "run $i: pass"
+            else echo "run $i: FAIL"; echo "$out"; fi
+          done
+          uptime
+          echo "fixed test: $passed/50" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$passed" = 50 ]
+      - name: For comparison, 50 runs of the old test under the same load
+        if: always()
+        run: |
+          git show a53b87fd5:crates/daemon/src/native_hold_tests.rs > crates/daemon/src/native_hold_tests.rs
+          cargo test -p farcooler-daemon --lib --no-run
+          stress -c $((2 * $(nproc))) & load=$!
+          trap 'kill $load' EXIT
+          sleep 5
+          failed=0
+          for i in $(seq 50); do
+            out=$(cargo test -q -p farcooler-daemon --lib -- --exact "$T" 2>&1) || { failed=$((failed + 1)); grep -A1 panicked <<<"$out" || true; }
+          done
+          echo "old test: $failed/50 failed" | tee -a "$GITHUB_STEP_SUMMARY"
