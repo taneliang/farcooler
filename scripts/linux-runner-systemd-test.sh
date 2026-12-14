@@ -205,7 +205,11 @@ started_sshd=1
 sudo systemctl start ssh.service
 cp "$root/scripts/linux-runner-push-test.sh" "$work/"
 chmod a+rX "$work/linux-runner-push-test.sh"
-as_user bash "$work/linux-runner-push-test.sh" "$home/.local/bin/farcooler-canary"
+as_user bash "$work/linux-runner-push-test.sh" "$home/.local/bin/farcooler-canary" || {
+    echo "--- the unit's journal" >&2
+    sudo journalctl --no-pager -n 100 "_SYSTEMD_USER_UNIT=$unit" >&2 || true
+    fail "the installed unit's daemon did not push"
+}
 
 echo
 echo "The Linux standalone runner installs, survives logout, updates, refuses bad feeds and rolls back with no sshd, then pushes over ssh with the user's agent."

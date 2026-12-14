@@ -405,10 +405,17 @@ impl Exec {
         let Some((identity, url)) = self.start_landing().await? else { return Ok(None) };
         let (_hold, cancel) = tokio::sync::watch::channel(false);
         let (_, _, exit) = self.remote_git(url, &["ls-remote".into(), "--refs".into(), url.into(), identity.target.clone()],
-            log, wait, cancel).await.map_err(|_| unread_target())?;
+            log, wait, cancel).await.map_err(|error| {
+                // The ticket says only that the remote couldn't be read; why is for the runner's log (ov-1854).
+                tracing::warn!(%error, "the landing remote couldn't be asked for its head");
+                unread_target()
+            })?;
         let head = (exit == Some(0)).then(|| String::from_utf8_lossy(&self.bytes(log).unwrap_or_default()).lines().find_map(|l| l.split_once('\t')
             .filter(|(sha, name)| *name == identity.target && super::coding::sha(sha)).map(|(sha, _)| sha.to_string()))).flatten();
-        head.map(Some).ok_or_else(unread_target)
+        head.map(Some).ok_or_else(|| {
+            tracing::warn!(?exit, output = %said(&self.bytes(log).unwrap_or_default()), "the landing remote didn't give its head");
+            unread_target()
+        })
     }
     /// Make sure the shared repository holds `base`, a Start's pinned base, for the worktree to be made at. A
     /// landing on this machine always does. Otherwise the target is fetched with the long limit, after the local
