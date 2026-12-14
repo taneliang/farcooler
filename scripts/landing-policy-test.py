@@ -814,14 +814,15 @@ chmod +x "$root/bin/wasm-bindgen"
         profile = {"CARGO_PROFILE_DEV_STRIP": "symbols"}
         policy.web_shares_archive_build(steps, profile)
         shared = [s for s in steps if s.env.get("CARGO_PROFILE_DEV_STRIP") == "symbols"]
-        self.assertEqual(len(shared), 4, [s.label() for s in shared])
+        self.assertEqual(len(shared), 3, [s.label() for s in shared])
         needs, = [s for s in shared if policy.WEB_PLAN_VIEW_SELECT in s.env]
         self.assertEqual((needs.run.split()[-2:], needs.cwd), (["npm", "test"], "services/web"))
         hook = json.loads((ROOT / "services/web/package.json").read_text())["scripts"]["pretest:needs"]
         self.assertIn("${%s:--p farcooler-client} --example plan_view_bin" % policy.WEB_PLAN_VIEW_SELECT, hook)
         for _, wide in policy.WEB_ARCHIVE_BUILDS:
             self.assertEqual(sum(wide in s.run for s in shared), 1, wide)
-        self.assertTrue(any(s.run.startswith(policy.WEB_WASM_CHECK) for s in shared))
+        self.assertFalse(any("wasm32-unknown-unknown" in s.run for s in shared),
+                         "the wasm check builds in target/web-wasm (ov-1850)")
 
     def test_the_walks_canary_binaries_build_after_the_archive_from_its_units(self):
         """ov-1744: read from ci.yml, so a changed walk command fails here rather than building cold at the end."""

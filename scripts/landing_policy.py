@@ -905,7 +905,6 @@ WEB_ARCHIVE_BUILDS = (
 # The third is a hook inside `npm test` (services/web/package.json, pretest:needs),
 # which takes its package selection from this variable.
 WEB_PLAN_VIEW_SELECT = "FARCOOLER_PLAN_VIEW_SELECT"
-WEB_WASM_CHECK = "cargo check --locked -p farcooler-client "
 
 
 def is_archive_build(step):
@@ -924,7 +923,7 @@ def web_shares_archive_build(steps, profile):
         run = step.run
         for narrow, wide in WEB_ARCHIVE_BUILDS:
             run = run.replace(narrow, wide)
-        if run != step.run or run.startswith(WEB_WASM_CHECK):
+        if run != step.run:
             step.run, step.env = run, {**step.env, **profile}
         elif is_web_npm_test(run):
             step.env = {**step.env, **profile, WEB_PLAN_VIEW_SELECT: "--workspace"}
