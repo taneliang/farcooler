@@ -310,17 +310,6 @@ class LandingTests(unittest.TestCase):
             self.assertEqual(env["NEXTEST_TEST_THREADS"], "1")
             self.assertEqual(env["GOFLAGS"], "-mod=readonly -p=2")
 
-    def test_a_twelve_thread_landing_builds_with_six_jobs_unless_told_otherwise(self):
-        """ov-1744: carson's default is four; the charter allows the landing six, no more."""
-        for size, given, want in (((12, 30, 228), None, "6"), ((10, 24, 926), None, "4"),
-                                  ((16, 64, 1863), None, "6"), ((64, 256, 1863), None, "25"),
-                                  ((12, 30, 228), "2", "2")):
-            env = {} if given is None else {"CARGO_BUILD_JOBS": given}
-            with patch.object(policy.os, "cpu_count", return_value=size[0]), \
-                    patch.object(policy.machine_limits, "machine_size", return_value=size):
-                policy.budget_worker(env, 4)
-            self.assertEqual(env["CARGO_BUILD_JOBS"], want, (size, given))
-
     def test_git_reads_keep_the_watched_index_stable_and_real_writes_work(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary)

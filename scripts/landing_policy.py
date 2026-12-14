@@ -611,23 +611,6 @@ def pin_build_stamp(env, repo):
     env["FARCOOLER_BUILD_STAMP"] = sha + ("-dirty" if dirty else "")
 
 
-# What a landing gate may run where the machine's default is lower (ov-1744, the
-# owner's charter): carson's 12 threads and 30 GiB default to four, and every
-# landing builds from a cold target/. A smaller machine keeps its default; more
-# than six is the owner's to give.
-LANDING_BUILD_JOBS = 6
-LANDING_BUILD_JOBS_CPUS = 12
-
-
-def landing_build_jobs(env):
-    """The landing gate's compiler jobs; the workflow's or caller's CARGO_BUILD_JOBS still wins."""
-    cpus = os.cpu_count() or 1
-    jobs, source = machine_limits.limit(machine_limits.BUILD_JOBS_ENV, "build_jobs", int, env)
-    if source == "machine default" and cpus >= LANDING_BUILD_JOBS_CPUS:
-        jobs = max(jobs, LANDING_BUILD_JOBS)
-    return min(jobs, cpus)
-
-
 def budget_worker(env, workers):
     """Share the host between families instead of each builder taking every CPU.
 
@@ -642,9 +625,9 @@ def budget_worker(env, workers):
     share = max(1, (os.cpu_count() or 1) // workers)
     # Cargo serializes writers to a shared profile. A per-family fraction
     # leaves that single active compiler underfed while other families test.
-    # Cap it at the landing's build jobs (four on the 10-core Mac, ov-1662; six on
-    # a 12-thread host), retaining room for other families and explicit user limits.
-    env.setdefault("CARGO_BUILD_JOBS", str(max(share, landing_build_jobs(env))))
+    # Cap it at the machine's build jobs (four on the 10-core Mac, ov-1662), retaining room for other
+    # families and explicit user limits.
+    env.setdefault("CARGO_BUILD_JOBS", str(max(share, min(machine_limits.build_jobs(env), os.cpu_count() or 1))))
     env.setdefault("GOMAXPROCS", str(share))
     # Most integration tests wait on I/O. Dividing this pool between compiler
     # families serializes those waits. Sixteen, not nextest.toml's six (ov-1656):
