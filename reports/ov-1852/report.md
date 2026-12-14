@@ -116,4 +116,39 @@ Proposed split:
 
 ## Section 6 proof
 
-Running: [run 49224342414](https://github.com/taneliang/farcooler/actions/runs/49224342414), queued behind ov-1851's proof. The table is added here when it finishes.
+Run on GitHub with `scripts/test-proof.py` (docs/test-proof.md); nothing ran
+mutants or coverage on carson.
+
+- **Files:** `workflow_runtime/coding_review_policy.rs` and `review_agent.rs`.
+  These are the code the folded route and admission tables test. The crash and
+  not-success tables test the engine as a whole, so no single file stands for
+  them. Coverage covers the whole `farcooler-daemon` package.
+- **Test arguments:** `-- workflow_runtime::coding_tests:: workflow_runtime::gate_tests::`.
+  No test outside these two files changed. `template_repo.rs` is new and is
+  used only by them.
+- **Fix replay.** None of section 6's 46 test-carrying fixes added a test this
+  ticket folds. The folded tests came from features: ov-993's split, and
+  ov-1194's review routing and security policy. The three replay-set fixes
+  that touch `gate_tests.rs` (a94f63219, 5d2ecfec1, d7f75458c) no longer
+  revert on this head, and the tests they added weren't folded. So the replay
+  uses removal patches instead, one for each rule the tables guard. Each was
+  checked here first: it turns red exactly the rows for its rule, and the
+  clean head is green.
+
+| Patch | Rule removed | Rows that go red locally |
+| --- | --- | --- |
+| `route-security-paths.patch` | Security paths force full review | omitted keychain path, documented definition |
+| `route-binary-full.patch` | Binary numstat forces full review | binary numstat |
+| `ci-foreign-head.patch` | A CI run for another head is not success | ci-wrong |
+| `crash-restart-ignores-settled-facts.patch` | Restart reconciles a settled stage's facts, rather than trusting only the journal | all 7 crash rows |
+
+I also wrote and dropped two removals that stayed green: the admission
+"bypasses required security reviews" check and the dirty check in
+`verify_candidate`. Other checks still catch those regressions (an admission
+path ahead of the first, and `verify_tree` for the second), so neither patch
+removed a rule.
+
+Local note: the gate rows need `farcoolerd` built (`cargo build -p
+farcooler-daemon --bins`). Without it, every route row fails with `Failed`.
+
+PROOF_TABLE
