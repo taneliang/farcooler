@@ -148,6 +148,16 @@ fn elsewhere_words(word: &str, label: &str) -> Result<String, String> {
 }
 
 /// This computer's name as its owner would say it.
+pub(crate) fn computer_name() -> String {
+    std::process::Command::new("hostname")
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|name| name.trim().trim_end_matches(".local").to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Runner".to_string())
+}
+
 /// This computer's own host name, as `hostname` prints it, for the account
 /// page (ov-1719). Empty when there is none.
 pub(crate) fn host_name() -> String {
@@ -157,16 +167,6 @@ pub(crate) fn host_name() -> String {
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .map(|name| name.trim().to_string())
         .unwrap_or_default()
-}
-
-pub(crate) fn computer_name() -> String {
-    std::process::Command::new("hostname")
-        .output()
-        .ok()
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|name| name.trim().trim_end_matches(".local").to_string())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "Runner".to_string())
 }
 
 #[cfg(test)]
