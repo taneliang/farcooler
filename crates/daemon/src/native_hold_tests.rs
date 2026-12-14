@@ -936,14 +936,18 @@ fn ov_1816_a_hold_leaves_the_runner_its_agent_started() {
     let engine = root.path().join("workflow");
     std::fs::create_dir(&engine).unwrap();
     let socket = engine.join("t.hold.sock");
-    // `farcoolerd` by name, as the hold's cheap first look wants.
+    // `farcoolerd` by name, as the hold's cheap first look wants. It accepts, as a runner does: a hold that asks again
+    // and again who listens would otherwise fill the backlog and block, and never say what it did.
     let program = root.path().join("farcoolerd");
     std::fs::write(&program, "#!/usr/bin/perl\nuse POSIX; use IO::Socket::UNIX; setsid;\n\
-        my $s = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 5) or die; open(F, '>', $ARGV[1]); print F $$; close F; sleep 600;\n").unwrap();
+        my $s = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 5) or die; open(F, '>', $ARGV[1]); print F $$; close F; alarm 600; 1 while $s->accept;\n").unwrap();
     std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    // Each writes its own pid once it has left the agent's group, and the agent waits for both before it exits:
+    // what is still in the group then is the agent's to end (ov-1847).
     let mut child = std::process::Command::new(crate::test_binary::daemon_binary().unwrap())
         .args([FLAG, socket.to_str().unwrap(), "--", "/bin/sh", "-c",
-            "./farcoolerd farcoolerd.sock runner & setsid sleep 600 & echo $! > beside; while [ ! -s runner ]; do sleep 0.02; done"])
+            "./farcoolerd farcoolerd.sock runner & setsid /bin/sh -c 'echo $$ > beside; exec sleep 600' & \
+             while [ ! -s runner ] || [ ! -s beside ]; do sleep 0.02; done"])
         .current_dir(root.path()).stdin(std::process::Stdio::null()).spawn().unwrap();
     let (runner, beside) = (Stray(pid_in(root.path(), "runner")), Stray(pid_in(root.path(), "beside")));
     let until = std::time::Instant::now() + Duration::from_secs(30);
@@ -951,8 +955,14 @@ fn ov_1816_a_hold_leaves_the_runner_its_agent_started() {
         assert!(std::time::Instant::now() < until, "the hold waits on the runner");
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(!job_exited(runner.0), "the hold stopped the runner");
-    assert!(!job_exited(beside.0), "the hold stopped what might be the runner's");
+    // The hold names a process in this record before it signals it, so this is everything it stopped and left.
+    let record: serde_json::Value = serde_json::from_slice(&std::fs::read(socket.with_extension("leftovers"))
+        .expect("the hold's record of what was left")).unwrap();
+    let pids = |list: &str| -> std::collections::BTreeSet<i64> {
+        record[list].as_array().unwrap().iter().map(|left| left["pid"].as_i64().unwrap()).collect()
+    };
+    assert!(pids("stopped").is_empty(), "the hold stopped the runner, or what might be the runner's: {record}");
+    assert_eq!(pids("left"), [runner.0, beside.0].map(i64::from).into(), "{record}");
     assert!(super::leftovers_reason(&socket).unwrap().contains("still running outside the builder's group"));
 }
 
