@@ -290,7 +290,7 @@ impl Record {
 
     /// Follow `stream`, a subscription to the pane's fanout, until it ends
     /// or the record is ended.
-    pub fn read(self: &Arc<Self>, mut stream: tokio::net::UnixStream) {
+    pub fn read(self: &Arc<Self>, mut stream: impl tokio::io::AsyncRead + Send + Unpin + 'static) {
         use tokio::io::AsyncReadExt;
         let me = self.clone();
         let task = tokio::spawn(async move {
@@ -431,13 +431,15 @@ impl Following {
         }
     }
 
-    /// Subscribe to `pane`'s fanout and follow it, unless tmux reports the
-    /// mode or a live record already covers the program in it.
-    pub async fn follow(self: Arc<Self>, runtime: crate::runtime::Runtime, pane: String) {
+    /// Follow what `on`'s program writes (on tmux, through the pane's
+    /// fanout), unless tmux reports the mode or a live record already covers
+    /// the program in it.
+    pub(crate) async fn follow(self: Arc<Self>, runner: &dyn crate::pane_runner::PaneRunner, on: &crate::pane_runner::Pane) {
+        let pane = on.id.clone();
         match self.tmux_reports.load(Ordering::SeqCst) {
             1 => return,
             2 => {}
-            _ => match runtime.tmux.pane_bracketed_paste(&pane).await {
+            _ => match runner.bracketed_paste(on).await {
                 Ok(Some(_)) => {
                     self.tmux_reports.store(1, Ordering::SeqCst);
                     return;
@@ -450,7 +452,7 @@ impl Following {
         let _turn = turn.lock().await;
         // The pid first: a respawn between this and the subscription leaves
         // a record about the program before it, which is dropped below.
-        let Ok(pid) = runtime.tmux.pane_pid(&pane).await else { return self.failed(&pane) };
+        let Ok(pid) = runner.pid(on).await else { return self.failed(&pane) };
         #[cfg(test)]
         let hold = self.hold.lock().unwrap_or_else(|e| e.into_inner()).take();
         #[cfg(test)]
@@ -470,7 +472,7 @@ impl Following {
             }
             records.insert(pane.clone(), record.clone());
         }
-        match runtime.attach_to_fanout(&pane).await {
+        match runner.output(on).await {
             Ok(stream) => {
                 record.read(stream);
                 self.retry.lock().unwrap_or_else(|e| e.into_inner()).remove(&pane);
@@ -481,7 +483,7 @@ impl Following {
                 // check dropped it, and a check that ran before this record
                 // was in place never sees it. Drop it now: the next sample
                 // follows afresh.
-                if runtime.tmux.pane_pid(&pane).await.ok() != Some(pid) {
+                if runner.pid(on).await.ok() != Some(pid) {
                     self.forget(&pane, &record);
                 }
             }

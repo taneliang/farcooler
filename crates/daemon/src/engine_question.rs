@@ -203,22 +203,34 @@ pub(crate) async fn answer(tmux: &farcooler_tmux::TmuxServer, pane: &str, answer
     let screen = tmux.capture_screen(pane).await?;
     let question = read(&screen).ok_or(DomainError::Conflict { what: "no_question" })?;
     let keys = question.plan(answer).map_err(|r| DomainError::InvalidArgument { what: r.what() })?;
-    press(tmux, pane, &keys).await?;
+    let runner = crate::tmux_runner::TmuxRunner::unheld(tmux.clone());
+    let pane = crate::pane_runner::Pane { id: pane.to_owned(), window: String::new(), terminal: uuid::Uuid::nil(), hold: None };
+    press(&runner, &pane, &keys).await?;
     Ok(keys.label)
 }
 
 /// Press `keys` in `pane`, a beat apart, as a person would.
-pub(crate) async fn press(tmux: &farcooler_tmux::TmuxServer, pane: &str, keys: &Keys) -> farcooler_core::Result<()> {
+pub(crate) async fn press(runner: &dyn crate::pane_runner::PaneRunner, pane: &crate::pane_runner::Pane, keys: &Keys)
+    -> farcooler_core::Result<()> {
     const BEAT: std::time::Duration = std::time::Duration::from_millis(40);
     for key in &keys.moves {
-        tmux.send_bytes_hex(pane, key).await?;
+        runner.send_bytes(pane, &bytes(key)?).await?;
         tokio::time::sleep(BEAT).await;
     }
     if let Some(words) = &keys.words {
-        tmux.send_literal(pane, words).await?;
+        runner.send_text(pane, words).await?;
         tokio::time::sleep(BEAT).await;
     }
-    tmux.send_bytes_hex(pane, ENTER).await
+    runner.send_bytes(pane, &bytes(ENTER)?).await
+}
+
+/// A key's bytes, from the hex a [`Keys`] keeps them in.
+fn bytes(hex: &str) -> farcooler_core::Result<Vec<u8>> {
+    if hex.len() % 2 != 0 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(farcooler_core::DomainError::InvalidArgument { what: "hex payload" });
+    }
+    (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16)
+        .map_err(|_| farcooler_core::DomainError::InvalidArgument { what: "hex payload" })).collect()
 }
 
 #[cfg(test)]

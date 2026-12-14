@@ -25,7 +25,7 @@ async fn assert_native_reopen(quarantined: Option<&str>) {
     std::fs::write(root.join("coding.json"), serde_json::to_vec(&runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
     let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap(); let binding = admitted(&runtime).await;
-    let host = Host(server(&root, &binding)); let id = terminal(&binding);
+    let host = TestHost(server(&root, &binding)); let id = terminal(&binding);
     let held = runtime.held(&binding, "/bin/sleep 30").unwrap();
     let window = host.0.create_terminal_window(id, id, "crash fixture", runtime.tree(&binding).to_str().unwrap(), &held).await.unwrap();
     assert!(runtime.hold_ready(&binding).await);
@@ -105,7 +105,7 @@ async fn workflow_service_native_stop_ignores_launch_drift_with_original_owner()
         assert!(runtime.store.workflow_admit_effect(&claim,10).unwrap());
         let binding = Binding::new(&workspace,&stored.effect,claim.resource_generation,0,&runtime.item_base(&workspace,&stored.effect).unwrap());
         let root = runtime.root.clone();
-        let host = Host(server(&root,&binding)); let id = terminal(&binding);
+        let host = TestHost(server(&root,&binding)); let id = terminal(&binding);
         let held = runtime.held(&binding,"/bin/sleep 30").unwrap();
         let window = host.0.create_terminal_window(id,id,"crash fixture",runtime.tree(&binding).to_str().unwrap(),&held).await.unwrap();
         assert!(runtime.hold_ready(&binding).await);
@@ -431,7 +431,7 @@ async fn workflow_native_review_vanished_server_keeps_output_and_recorded_verdic
     for passed in [true, false] {
         let (dir, mut runtime, _fake) = three_gates("never").await;
         let binding = held_review(&mut runtime).await;
-        let host = Host(server(&runtime.root, &binding)); let id = terminal(&binding);
+        let host = TestHost(server(&runtime.root, &binding)); let id = terminal(&binding);
         let window = host.0.create_terminal_window(id, id, "lost reviewer", runtime.tree(&binding).to_str().unwrap(), "/bin/sleep 30").await.unwrap();
         let panes = host.0.list_tagged_panes().await.unwrap();
         let pane = panes.iter().find(|p| p.pane_id == window.pane_id).unwrap();
@@ -508,7 +508,7 @@ async fn workflow_native_review_without_owner_refuses_an_unfinished_open() {
     use super::super::gate_tests::{three_gates, held_review};
     let (_dir, mut runtime, _fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
-    let host = Host(server(&runtime.root, &binding));
+    let host = TestHost(server(&runtime.root, &binding));
     // Deliberately untagged: a tagged-only inventory must not mistake it for an empty server.
     assert!(host.0.run(&["new-session", "-d", "/bin/sleep 30"]).await.unwrap().ok());
     assert!(runtime.cancel_interrupted_native(&binding, None).await.is_err());
@@ -521,7 +521,7 @@ async fn workflow_native_review_vanished_pane_refuses_a_busy_tty() {
     use super::super::gate_tests::{three_gates, held_review};
     let (_dir, mut runtime, _fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
-    let host = Host(server(&runtime.root, &binding)); let id = terminal(&binding);
+    let host = TestHost(server(&runtime.root, &binding)); let id = terminal(&binding);
     let window = host.0.create_terminal_window(id, id, "busy tty", runtime.tree(&binding).to_str().unwrap(), "/bin/sleep 30").await.unwrap();
     let panes = host.0.list_tagged_panes().await.unwrap();
     let pane = panes.iter().find(|p| p.pane_id == window.pane_id).unwrap();
@@ -546,7 +546,7 @@ async fn workflow_native_review_recovers_from_its_recorded_verdict_after_a_crash
     }
     let binding = admitted(&runtime).await;
     let root = runtime.root.clone();
-    let host = Host(server(&root, &binding)); let id = terminal(&binding);
+    let host = TestHost(server(&root, &binding)); let id = terminal(&binding);
     let held = runtime.held(&binding, "/bin/sleep 30").unwrap();
     let window = host.0.create_terminal_window(id, id, "crash fixture", runtime.tree(&binding).to_str().unwrap(), &held).await.unwrap();
     assert!(runtime.hold_ready(&binding).await);

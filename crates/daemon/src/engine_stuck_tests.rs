@@ -1,9 +1,11 @@
 //! A pane is read the way the engine's builds are: through a real tmux, with claude's own captured screens.
 use std::sync::atomic::AtomicBool;
 
+use farcooler_tmux::TmuxServer;
 use uuid::Uuid;
 
 use super::*;
+use crate::tmux_runner::TmuxRunner;
 
 const TRUST: &str = include_str!("../../core/captures/claude-trust-gate.txt");
 const PERMISSION: &str = include_str!("../../core/captures/claude-blocked.txt");
@@ -20,6 +22,9 @@ struct Pane {
     tmux: TmuxServer,
     id: String,
     dir: std::path::PathBuf,
+    /// The same pane, as the watch reads it.
+    runner: TmuxRunner,
+    on: crate::pane_runner::Pane,
 }
 impl Drop for Pane {
     fn drop(&mut self) {
@@ -43,14 +48,15 @@ impl Pane {
             .create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", command)
             .await
             .expect("a window");
-        Self { tmux, id: window.pane_id, dir: dir.to_path_buf() }
+        let on = crate::pane_runner::Pane { id: window.pane_id.clone(), window: window.window_id, terminal: Uuid::nil(), hold: None };
+        Self { runner: TmuxRunner::unheld(tmux.clone()), tmux, id: window.pane_id, dir: dir.to_path_buf(), on }
     }
 }
 
 /// Watch the pane until `item` is listed with the trust question, then end the watch. How long the pane takes to
 /// draw and be read is the machine's business (ov-1826). The limit is short of `START_WITHIN`, and only guards a hang.
 async fn until_asked(pane: &Pane, item: &str, heard: &AtomicBool) {
-    let mut watching = std::pin::pin!(watch(Startup::new("ws-test", item, "claude"), &pane.tmux, &pane.id, heard, None, None));
+    let mut watching = std::pin::pin!(watch(Startup::new("ws-test", item, "claude"), &pane.runner, &pane.on, heard, None, None));
     let found = async {
         while !listed(item).iter().any(|s| s.question.contains("Trust this folder")) {
             tokio::time::sleep(Duration::from_millis(40)).await;
@@ -137,7 +143,7 @@ async fn a_silent_idle_pane_is_listed_as_stalled_with_its_last_lines() {
     let leader = pane.tmux.run(&["display-message", "-p", "-t", &pane.id, "#{pane_pid}"]).await.unwrap().stdout.trim().parse().unwrap();
     let pulse = Pulse { log, agent: Agent::Process(leader), after: Duration::from_millis(600), every: Duration::from_millis(100) };
     let heard = AtomicBool::new(true);
-    let mut watching = std::pin::pin!(watch(Startup::new("ws-test", "ov-stalled", "codex"), &pane.tmux, &pane.id, &heard, None, Some(pulse)));
+    let mut watching = std::pin::pin!(watch(Startup::new("ws-test", "ov-stalled", "codex"), &pane.runner, &pane.on, &heard, None, Some(pulse)));
     let found = async {
         loop {
             if let Some(stuck) = list().into_iter().find(|s| s.item == "ov-stalled") { break stuck; }
@@ -163,7 +169,7 @@ async fn a_build_asking_in_its_terminal_carries_the_question_to_its_run() {
         let heard = AtomicBool::new(true);
         let activity = std::sync::Arc::new(Activity::default());
         let seen = ACTIVITY.scope(activity.clone(), async {
-            let mut watching = std::pin::pin!(watch(Startup::new("ws-test", "ov-q", "claude"), &pane.tmux, &pane.id, &heard, None, None));
+            let mut watching = std::pin::pin!(watch(Startup::new("ws-test", "ov-q", "claude"), &pane.runner, &pane.on, &heard, None, None));
             let end = tokio::time::sleep(Duration::from_secs(5));
             tokio::pin!(end);
             loop {
@@ -310,7 +316,7 @@ sleep 600
     let sink = logged.clone();
     let startup = Startup::new("ws-test", "ov-auto", "claude").logging_to(Box::new(move |line| sink.lock().unwrap().push(line.to_owned())));
     let heard = AtomicBool::new(true);
-    let mut watching = std::pin::pin!(watch(startup, &pane.tmux, &pane.id, &heard, None, None));
+    let mut watching = std::pin::pin!(watch(startup, &pane.runner, &pane.on, &heard, None, None));
     let carried_on = async {
         loop {
             let screen = pane.tmux.capture_screen(&pane.id).await.unwrap();
@@ -359,7 +365,7 @@ sleep 600
     let sink = logged.clone();
     let startup = Startup::new("ws-test", "ov-auto-mid", "claude").logging_to(Box::new(move |line| sink.lock().unwrap().push(line.to_owned())));
     let heard = AtomicBool::new(true);
-    let mut watching = std::pin::pin!(watch(startup, &pane.tmux, &pane.id, &heard, None, None));
+    let mut watching = std::pin::pin!(watch(startup, &pane.runner, &pane.on, &heard, None, None));
     let shows = |text: &'static str| {
         let tmux = &pane.tmux;
         let id = &pane.id;
@@ -399,7 +405,7 @@ async fn another_dialog_is_not_answered_and_is_listed_with_its_full_text() {
     let logged = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
     let sink = logged.clone();
     let startup = Startup::new("ws-test", "ov-other", "claude").logging_to(Box::new(move |line| sink.lock().unwrap().push(line.to_owned())));
-    let mut watching = std::pin::pin!(watch(startup, &pane.tmux, &pane.id, &heard, None, None));
+    let mut watching = std::pin::pin!(watch(startup, &pane.runner, &pane.on, &heard, None, None));
     let found = async {
         loop {
             if let Some(stuck) = list().into_iter().find(|s| s.item == "ov-other") { break stuck; }

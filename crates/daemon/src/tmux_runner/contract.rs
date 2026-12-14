@@ -50,6 +50,10 @@ contract! {
     keys_typed_at_a_dead_pane_are_taken_and_lost
     a_respawn_keeps_the_pane_and_replaces_its_program
     a_respawn_revives_a_dead_pane
+    the_pid_is_the_one_the_pane_lists
+    a_noted_life_is_its_life
+    a_window_is_closed_by_its_panes_terminal
+    a_reap_closes_every_pane_and_hangs_up_its_program
 
     a_line_is_read_once_enter_is_typed
     a_backspace_edits_the_line_before_it_is_read
@@ -69,6 +73,8 @@ contract! {
     with_nothing_scrolled_off_history_is_the_top_row
     a_resize_reaches_the_program
     a_title_is_the_one_the_program_set
+    a_tail_is_the_newest_history_then_the_screen_as_plain_text
+    output_is_what_the_program_writes_until_its_pane_closes
 
     a_panes_program_is_in_front_on_its_terminal
     a_child_is_in_its_parents_group
@@ -212,7 +218,7 @@ impl Drop for Bed {
         for socket in self.opened.lock().unwrap().iter().filter_map(|pane| pane.hold.as_ref()) {
             let _ = crate::native_hold::ask_blocking(socket, "end", Duration::from_secs(10));
         }
-        farcooler_tmux::reap_server(runner.tmux().socket());
+        runner.reap();
     }
 }
 
@@ -330,6 +336,47 @@ async fn a_missing_pane_refuses_everything_but_says_it_is_gone(bed: Bed) {
     assert!(runner.history(&gone, 10).await.is_err());
     assert!(runner.resize(&gone, 80, 24).await.is_err());
     assert!(runner.respawn(&gone, bed.dir.path(), "true").await.is_err());
+}
+
+async fn the_pid_is_the_one_the_pane_lists(bed: Bed) {
+    let pane = bed.open(Act::idle()).await;
+    bed.shows(&pane, "ready").await;
+    assert_eq!(bed.runner().pid(&pane).await.unwrap() as i32, bed.pid(&pane).await);
+    assert!(bed.runner().close(&pane).await.unwrap());
+    assert!(bed.runner().pid(&pane).await.is_err());
+}
+
+async fn a_noted_life_is_its_life(bed: Bed) {
+    let (live, ends) = (bed.open(Act::idle()).await, bed.open(Act::exits(3)).await);
+    bed.dead(&ends).await;
+    let runner = bed.runner();
+    for (pane, life) in [(&live, PaneLife::Live), (&ends, PaneLife::Dead)] {
+        assert_eq!(runner.life_noted(pane).await.unwrap(), life);
+    }
+    assert!(runner.close(&ends).await.unwrap());
+    assert_eq!(runner.life_noted(&ends).await.unwrap(), PaneLife::Gone);
+}
+
+/// A native step closes its agent's window by the terminal's tags, as tmux's own windows are found.
+async fn a_window_is_closed_by_its_panes_terminal(bed: Bed) {
+    let (pane, other) = (bed.open(Act::idle()).await, bed.open(Act::idle()).await);
+    bed.shows(&pane, "ready").await;
+    let pid = bed.pid(&pane).await;
+    assert!(bed.runner().close_window(&pane).await.unwrap());
+    assert_eq!(bed.runner().life(&pane).await.unwrap(), PaneLife::Gone);
+    bed.is(pid, ProcessState::Gone).await;
+    assert_eq!(bed.runner().life(&other).await.unwrap(), PaneLife::Live, "only its own window");
+    assert!(!bed.runner().close_window(&pane).await.unwrap(), "there is no such window left");
+}
+
+async fn a_reap_closes_every_pane_and_hangs_up_its_program(bed: Bed) {
+    let (one, two) = (bed.open(Act::idle()).await, bed.open(Act::idle()).await);
+    bed.shows(&one, "ready").await;
+    bed.shows(&two, "ready").await;
+    let pids = [bed.pid(&one).await, bed.pid(&two).await];
+    bed.runner().reap();
+    bed.until("no pane is left", async || bed.runner().panes().await.is_ok_and(|panes| panes.is_empty())).await;
+    for pid in pids { bed.is(pid, ProcessState::Gone).await; }
 }
 
 async fn keys_typed_at_a_dead_pane_are_taken_and_lost(bed: Bed) {
@@ -502,6 +549,40 @@ async fn what_scrolls_off_the_screen_is_history(bed: Bed) {
     let last: Vec<_> = all.lines().rev().take(3).collect();
     let tail = bed.runner().history(&pane, 3).await.unwrap();
     assert_eq!(tail.lines().rev().collect::<Vec<_>>(), last);
+}
+
+/// What a log keeps of a pane: as much history as asked for, then the screen, with no styles.
+async fn a_tail_is_the_newest_history_then_the_screen_as_plain_text(bed: Bed) {
+    let pane = bed.open(Act::counts_to(60)).await;
+    bed.shows(&pane, "line 60").await;
+    let line = |text: &str, n: u32| text.lines().any(|line| line.trim_end() == format!("line {n}"));
+    let screen = bed.runner().screen(&pane).await.unwrap();
+    let top = (1..=60).find(|&n| line(&screen, n)).expect("the screen shows a line");
+    assert!(top > 6, "enough scrolled off: {top}");
+    let tail = bed.runner().tail(&pane, 5).await.unwrap();
+    assert!((top - 5..=60).all(|n| line(&tail, n)), "{tail}");
+    assert!(!line(&tail, top - 6), "{tail}");
+    let order: Vec<u32> = tail.lines().filter_map(|line| line.trim_end().strip_prefix("line ")?.parse().ok()).collect();
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    let styled = bed.open(Act::styles()).await;
+    bed.shows(&styled, "ready").await;
+    let tail = bed.runner().tail(&styled, 10).await.unwrap();
+    assert!(tail.contains("plain B D U V R M end") && !tail.contains('\x1b'), "{tail:?}");
+}
+
+async fn output_is_what_the_program_writes_until_its_pane_closes(bed: Bed) {
+    use tokio::io::AsyncReadExt;
+    let pane = bed.open(Act::lines()).await;
+    bed.shows(&pane, "ready").await;
+    let mut output = bed.runner().output(&pane).await.unwrap();
+    bed.runner().send_text(&pane, "heard").await.unwrap();
+    bed.runner().send_bytes(&pane, b"\r").await.unwrap();
+    bed.until("the line said back", async || bed.text(&pane).await.matches("heard").count() >= 2).await;
+    assert!(bed.runner().close(&pane).await.unwrap());
+    let mut written = Vec::new();
+    tokio::time::timeout(PANE_PATIENCE, output.read_to_end(&mut written)).await.expect("it ends with its pane").unwrap();
+    let written = String::from_utf8_lossy(&written);
+    assert!(written.contains("heard"), "{written:?}");
 }
 
 /// tmux has no way to say "nothing above the screen". Whoever puts a history above a screen must ask for its size first,
@@ -741,4 +822,36 @@ async fn closing_a_held_pane_ends_its_agent(bed: Bed) {
     let pids: BTreeSet<_> = [bed.pid(&pane).await, bed.runner().group(&pane).await.unwrap(), child].into();
     assert!(bed.runner().close(&pane).await.unwrap());
     for pid in pids { bed.is(pid, ProcessState::Gone).await; }
+}
+
+// ---- A native step's runner (ov-1858) ----
+
+/// A step's holds listen where its receipts and recovery look for them, and its launch waits for one to answer.
+#[tokio::test]
+async fn a_step_runner_holds_its_pane_at_the_steps_socket() {
+    let dir = farcooler_core::scratch::dir("step-runner");
+    let tmux = TmuxServer::in_dir(&format!("rc-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+    let hold = crate::test_binary::daemon_binary().expect("build farcoolerd before this test");
+    let runner = TmuxRunner::for_step(tmux, Some(hold), dir.clone());
+    let terminal = Uuid::now_v7();
+    let open = Open { worktree: terminal, terminal, title: "step", dir: &dir, command: "read -r go; echo went; exec sleep 600", held: true };
+    let pane = runner.open(open).await.unwrap();
+    let socket = crate::pane_runner::hold_socket(&dir, terminal);
+    assert_eq!(pane.hold.as_ref(), Some(&socket));
+    assert_eq!(crate::native_hold::ask(&socket, "ready", Duration::from_secs(5)).await, crate::native_hold::Answer::Said("ready".into()));
+    runner.send_text(&pane, "\n").await.unwrap();
+    assert!(runner.end(&pane).await);
+    runner.reap();
+}
+
+/// Without `farcoolerd` there is nothing to hold an agent, so a held pane isn't opened, and the step's receipt says why.
+#[tokio::test]
+async fn a_step_runner_without_its_hold_opens_nothing_held() {
+    let dir = farcooler_core::scratch::dir("step-runner-unheld");
+    let tmux = TmuxServer::in_dir(&format!("rc-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+    let runner = TmuxRunner::for_step(tmux, None, dir.clone());
+    let terminal = Uuid::now_v7();
+    let open = Open { worktree: terminal, terminal, title: "step", dir: &dir, command: "true", held: true };
+    assert_eq!(runner.open(open).await, Err(crate::pane_runner::Unopened::Window(super::NO_HOLD.to_owned())));
+    assert!(runner.panes().await.unwrap().is_empty(), "no window was made");
 }

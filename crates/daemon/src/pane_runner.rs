@@ -5,8 +5,10 @@
 //! tokio's clock. `tmux_runner::contract` runs every one of its tests against both, so a test written on the fake
 //! proves something about the real one. docs/pane-runner.md says how to use and extend them.
 //!
-//! Test-only until the first module moves onto it.
+//! The native build's launch and the watchers of its turn run on it (ov-1858): `coding_native::run_native`, the stuck
+//! watch, pause and stop, the idle prompt and recovery. Production passes `TmuxRunner`.
 
+#[cfg(test)]
 pub(crate) mod fake;
 
 use std::path::{Path, PathBuf};
@@ -30,6 +32,34 @@ pub(crate) struct Open<'a> {
     /// Run the command under a native hold, as a builder's agent is. Only a held pane can be frozen and ended.
     pub(crate) held: bool,
 }
+
+/// Where the hold of `terminal`'s pane listens, in `dir`: twelve hex digits of the id keep the path inside Darwin's
+/// 104-byte limit (`Exec::validate_native_configuration`).
+pub(crate) fn hold_socket(dir: &Path, terminal: Uuid) -> PathBuf {
+    dir.join(format!("h-{}.sock", &terminal.simple().to_string()[..12]))
+}
+
+/// Why no pane was opened.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unopened {
+    /// No pane: what tmux said, or else what went wrong, as a sentence for a failure receipt.
+    Window(String),
+    /// The pane opened, but the hold it runs under never answered. The pane is left as it is: what it runs waits for
+    /// input, so closing it, or the server, ends it.
+    Hold,
+}
+
+impl std::fmt::Display for Unopened {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Window(why) => f.write_str(why),
+            Self::Hold => f.write_str("the agent's hold did not start"),
+        }
+    }
+}
+
+/// What a pane's program writes, from when it was asked for, until the pane closes.
+pub(crate) type Output = Box<dyn tokio::io::AsyncRead + Send + Unpin>;
 
 /// An open pane. Its ids are tmux's, so they say nothing once the pane is closed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,10 +113,15 @@ pub(crate) enum Freeze {
 #[async_trait]
 pub(crate) trait PaneRunner: Send + Sync {
     /// Open a pane in a window of its own. For a held pane, returns once the hold answers.
-    async fn open(&self, open: Open<'_>) -> Result<Pane>;
+    async fn open(&self, open: Open<'_>) -> std::result::Result<Pane, Unopened>;
     /// Every pane carrying this daemon's tags, dead ones too. None at all when nothing was ever opened.
     async fn panes(&self) -> Result<Vec<TaggedPane>>;
     async fn life(&self, pane: &Pane) -> Result<PaneLife>;
+    /// As [`PaneRunner::life`], and a pane that isn't live leaves its exit in the log, before anything closes it: the
+    /// read a native turn's watch makes (ov-1357).
+    async fn life_noted(&self, pane: &Pane) -> Result<PaneLife> { self.life(pane).await }
+    /// The pid of the program the pane started.
+    async fn pid(&self, pane: &Pane) -> Result<u32>;
     /// Type `text` as characters. tmux takes a `;` at the very end of it for its own, so end with something else, or
     /// use [`PaneRunner::send_bytes`].
     async fn send_text(&self, pane: &Pane, text: &str) -> Result<()>;
@@ -97,6 +132,10 @@ pub(crate) trait PaneRunner: Send + Sync {
     /// Up to `lines` of what scrolled off the top, the newest, with SGR sequences. With nothing scrolled off, tmux
     /// answers with the screen's top row: `panes` says in `stamp.history` whether there is any.
     async fn history(&self, pane: &Pane, lines: u32) -> Result<String>;
+    /// Up to `lines` of history and then the screen, as plain text with wrapped lines joined: what a log keeps.
+    async fn tail(&self, pane: &Pane, lines: u32) -> Result<String>;
+    /// What the pane's program writes from now on. It ends when the pane closes.
+    async fn output(&self, pane: &Pane) -> Result<Output>;
     /// The cursor's column and row, from zero.
     async fn cursor(&self, pane: &Pane) -> Result<(u32, u32)>;
     async fn modes(&self, pane: &Pane) -> Result<PaneModes>;
@@ -108,6 +147,15 @@ pub(crate) trait PaneRunner: Send + Sync {
     async fn respawn(&self, pane: &Pane, dir: &Path, command: &str) -> Result<()>;
     /// Close the pane, which hangs up what runs in it. `false` when there was no such pane.
     async fn close(&self, pane: &Pane) -> Result<bool>;
+    /// Close the window of the pane's terminal, found by its tags. `false` when there was no such window.
+    async fn close_window(&self, pane: &Pane) -> Result<bool>;
+    /// Have the runner collect what has exited, where that takes being asked: tmux reaps on its event loop.
+    async fn nudge(&self) {}
+    /// Let go of everything this runner opened, at once and without waiting: its panes close, and what runs in them is
+    /// hung up. Called as the owner of a native step's panes is dropped.
+    fn reap(&self) {}
+    /// The tmux server, for what only real tmux serves: the watch view people attach to.
+    fn tmux(&self) -> Option<&farcooler_tmux::TmuxServer> { None }
 
     /// The whole process table, or `None` when it couldn't be read in time.
     async fn processes(&self) -> Option<Vec<Process>>;

@@ -1,5 +1,6 @@
 //! [`PaneRunner`] on real tmux, real processes and the real native hold, each reached through the production code that
-//! the daemon already uses (ov-1796). It decides nothing itself, so the contract suite tests that code.
+//! the daemon already uses (ov-1796). It decides nothing itself, so the contract suite tests that code. A native build
+//! runs on it (ov-1858).
 
 #[cfg(test)]
 mod contract;
@@ -14,67 +15,93 @@ use farcooler_tmux::windows::PaneModes;
 use farcooler_tmux::{PaneLife, TmuxServer};
 
 use crate::native_hold::{self, Answer};
-use crate::pane_runner::{Freeze, Open, Pane, PaneRunner, Process, ProcessState};
+use crate::pane_runner::{Freeze, Open, Output, Pane, PaneRunner, Process, ProcessState, Unopened};
 use crate::process_reads::Lane;
 use crate::proc_table;
 
-/// How long an opened hold may take to answer. It is a process starting, so only a loaded machine comes near this.
-const READY: Duration = Duration::from_secs(30);
+/// How many times an opened hold is asked whether it is ready, each given a second to answer and a tenth of one
+/// after: what a native build has always waited (ov-1330). It is a process starting, so only a loaded machine comes
+/// near this.
+const READY_ASKS: u32 = 100;
 /// `native_hold::stop` gives up within about 1.5 s, unless the machine is loaded.
 const STOP: Duration = Duration::from_secs(10);
 const END: Duration = Duration::from_secs(30);
 
 pub(crate) struct TmuxRunner {
     tmux: TmuxServer,
-    /// The `farcoolerd` that runs a hold.
-    hold: PathBuf,
+    /// The `farcoolerd` that runs a hold, if this runner's could be found.
+    hold: Option<PathBuf>,
     /// Where the holds' sockets go.
     sockets: PathBuf,
+    /// Name each socket as a native step does (`pane_runner::hold_socket`), not by the whole terminal id.
+    step: bool,
     table: &'static Lane,
 }
 
+/// What a native step's launch says when there is no `farcoolerd` to hold its agent.
+pub(crate) const NO_HOLD: &str = "runtime refused: this runner's farcoolerd can't be found to hold the agent";
+
 impl TmuxRunner {
     pub(crate) fn new(tmux: TmuxServer, hold: PathBuf, sockets: PathBuf) -> Self {
-        Self { tmux, hold, sockets, table: &crate::process_reads::LABELS }
+        Self { tmux, hold: Some(hold), sockets, step: false, table: &crate::process_reads::LABELS }
+    }
+
+    /// The runner of one native step, on its private server. Its holds listen in `root` under the names that step's
+    /// receipts and recovery know. `hold` is `farcoolerd`, when it can be found; without it nothing held opens.
+    pub(crate) fn for_step(tmux: TmuxServer, hold: Option<PathBuf>, root: PathBuf) -> Self {
+        Self { tmux, hold, sockets: root, step: true, table: &crate::process_reads::LABELS }
+    }
+
+    /// A runner on `tmux` that opens nothing held: for typing into and reading a pane something else opened.
+    pub(crate) fn unheld(tmux: TmuxServer) -> Self { Self::for_step(tmux, None, PathBuf::new()) }
+
+    fn socket(&self, terminal: uuid::Uuid) -> PathBuf {
+        if self.step { crate::pane_runner::hold_socket(&self.sockets, terminal) }
+        else { self.sockets.join(format!("{}.sock", terminal.simple())) }
     }
 
     /// Read the process table through `lane` from now on, for a test that times out a read.
     pub(crate) fn read_through(&mut self, lane: &'static Lane) { self.table = lane; }
 
-    pub(crate) fn tmux(&self) -> &TmuxServer { &self.tmux }
 }
 
 #[async_trait]
 impl PaneRunner for TmuxRunner {
-    async fn open(&self, open: Open<'_>) -> Result<Pane> {
-        let hold = open.held.then(|| self.sockets.join(format!("{}.sock", open.terminal.simple())));
-        let command = match &hold {
-            Some(socket) => native_hold::pane_command(&self.hold, socket, open.command),
-            None => open.command.to_owned(),
+    async fn open(&self, open: Open<'_>) -> std::result::Result<Pane, Unopened> {
+        let hold = open.held.then(|| self.socket(open.terminal));
+        let command = match (&hold, &self.hold) {
+            (Some(socket), Some(binary)) => native_hold::pane_command(binary, socket, open.command),
+            (Some(_), None) => return Err(Unopened::Window(NO_HOLD.to_owned())),
+            (None, _) => open.command.to_owned(),
         };
-        let window = self.tmux
-            .create_terminal_window(open.worktree, open.terminal, open.title, &open.dir.to_string_lossy(), &command)
-            .await?;
+        let mut diagnostic = String::new();
+        let window = self.tmux.create_terminal_window_diagnostic(open.worktree, open.terminal, open.title,
+            &open.dir.to_string_lossy(), &command, &mut diagnostic).await
+            .map_err(|error| Unopened::Window(if diagnostic.is_empty() { error.to_string() } else { diagnostic }))?;
         let pane = Pane { id: window.pane_id, window: window.window_id, terminal: open.terminal, hold };
         let Some(socket) = &pane.hold else { return Ok(pane) };
-        let until = tokio::time::Instant::now() + READY;
-        loop {
+        for _ in 0..READY_ASKS {
             match native_hold::ask(socket, "ready", Duration::from_secs(1)).await {
                 Answer::Said(word) if word == "ready" => return Ok(pane),
-                // An agent that ended at once may have taken its hold with it, and left its exit.
-                _ if native_hold::settled_exit(socket).is_some() => return Ok(pane),
-                _ if tokio::time::Instant::now() >= until => {
-                    self.tmux.kill_pane(&pane.id).await?;
-                    return Err(DomainError::TmuxTimedOut);
-                }
-                _ => tokio::time::sleep(Duration::from_millis(10)).await,
+                // An agent that ended at once may have taken its hold with it, and left its exit. Not for a native
+                // step: its agent waits at its launch barrier until the hold has answered, so it never ends this way,
+                // and an exit there is an earlier attempt's, left beside a socket not yet bound.
+                _ if !self.step && native_hold::settled_exit(socket).is_some() => return Ok(pane),
+                _ => tokio::time::sleep(Duration::from_millis(100)).await,
             }
         }
+        Err(Unopened::Hold)
     }
 
     async fn panes(&self) -> Result<Vec<TaggedPane>> { self.tmux.list_tagged_panes().await }
 
     async fn life(&self, pane: &Pane) -> Result<PaneLife> { self.tmux.pane_life(&pane.id, pane.terminal).await }
+
+    async fn life_noted(&self, pane: &Pane) -> Result<PaneLife> {
+        self.tmux.pane_life_with_exit_evidence(&pane.id, pane.terminal).await
+    }
+
+    async fn pid(&self, pane: &Pane) -> Result<u32> { self.tmux.pane_pid(&pane.id).await }
 
     async fn send_text(&self, pane: &Pane, text: &str) -> Result<()> { self.tmux.send_literal(&pane.id, text).await }
 
@@ -87,6 +114,16 @@ impl PaneRunner for TmuxRunner {
 
     async fn history(&self, pane: &Pane, lines: u32) -> Result<String> {
         self.tmux.capture_scrollback_tail(&pane.id, lines).await
+    }
+
+    async fn tail(&self, pane: &Pane, lines: u32) -> Result<String> { self.tmux.capture_pane(&pane.id, lines).await }
+
+    async fn output(&self, pane: &Pane) -> Result<Output> {
+        // The fanout a watcher shares, so watching can't replace this pipe, and a screen clear can't erase the
+        // program's earlier output.
+        let runtime = crate::runtime::Runtime { inventory: farcooler_tmux::LiveInventory::new(self.tmux.clone()),
+            tmux: self.tmux.clone(), marks: None };
+        Ok(Box::new(runtime.attach_to_fanout(&pane.id).await?))
     }
 
     async fn cursor(&self, pane: &Pane) -> Result<(u32, u32)> { self.tmux.cursor_position(&pane.id).await }
@@ -105,6 +142,14 @@ impl PaneRunner for TmuxRunner {
     }
 
     async fn close(&self, pane: &Pane) -> Result<bool> { self.tmux.kill_pane(&pane.id).await }
+
+    async fn close_window(&self, pane: &Pane) -> Result<bool> { self.tmux.kill_terminal_window(pane.terminal).await }
+
+    async fn nudge(&self) { self.tmux.nudge_reap().await; }
+
+    fn reap(&self) { farcooler_tmux::reap_server(self.tmux.socket()); }
+
+    fn tmux(&self) -> Option<&TmuxServer> { Some(&self.tmux) }
 
     async fn processes(&self) -> Option<Vec<Process>> {
         let text = self.table.read_async(|| proc_table::sample(true)).await.flatten()?;

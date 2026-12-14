@@ -123,7 +123,9 @@ async fn pressing_an_answer_types_into_the_pane() {
         .await.expect("a window");
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let keys = Keys { moves: vec![DOWN, DOWN], words: Some("hello".into()), label: String::new() };
-    press(&tmux, &window.pane_id, &keys).await.unwrap();
+    let runner = crate::tmux_runner::TmuxRunner::unheld(tmux.clone());
+    let pane = crate::pane_runner::Pane { id: window.pane_id.clone(), window: window.window_id.clone(), terminal: Uuid::nil(), hold: None };
+    press(&runner, &pane, &keys).await.unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     let got = loop {
         let got = std::fs::read(&out).unwrap_or_default();

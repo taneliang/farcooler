@@ -188,15 +188,15 @@ impl Exec {
     }
 
     async fn quiesce_native_owner(&self, owner: &NativeOwner, cancelled: Option<&tokio::sync::watch::Receiver<bool>>) -> Result<()> {
-        let tmux = server(&self.root, &owner.binding);
+        let (runner, pane) = (self.pane_runner(&owner.binding), self.owner_pane(owner));
         if owner.terminal != terminal(&owner.binding) {
             return Err(Error::Refused("foreign native terminal"));
         }
         // A live pane must still be the retained owner's before its hold is told anything.
-        let life = tmux.pane_life(&owner.pane, owner.terminal).await
+        let life = runner.life(&pane).await
             .map_err(|_| Error::Refused("native pane ownership unavailable"))?;
         if life == farcooler_tmux::PaneLife::Live {
-            let panes = tmux.list_tagged_panes().await.map_err(|_| Error::Refused("native owner inventory unavailable"))?;
+            let panes = runner.panes().await.map_err(|_| Error::Refused("native owner inventory unavailable"))?;
             if panes.iter().any(|p| p.pane_id == owner.pane && p.terminal_id == owner.terminal
                 && (p.daemon_id != owner.terminal || p.worktree_id != owner.terminal || p.tty != owner.tty)) {
                 return Err(Error::Refused("native tty differs from retained owner"));
@@ -241,21 +241,21 @@ impl Exec {
                 }
             }
             self.record_native_cleanup(&owner.binding, None);
-            close_native(&tmux, owner).await?;
+            close_native(&*runner, &pane).await?;
             self.release_native_hold(&owner.binding);
             return Ok(());
         }
         for round in 0..100 {
-            let life = tmux.pane_life(&owner.pane, owner.terminal).await
+            let life = runner.life(&pane).await
                 .map_err(|_| Error::Refused("native pane ownership unavailable"))?;
             let table = snapshot().await?;
             let busy = !owner.processes(&table)?.is_empty();
             match life {
                 farcooler_tmux::PaneLife::Gone if !busy => return Ok(()),
                 farcooler_tmux::PaneLife::Gone => return Err(Error::Refused("native vanished pane still has processes")),
-                farcooler_tmux::PaneLife::Dead if !busy => return close_native(&tmux, owner).await,
+                farcooler_tmux::PaneLife::Dead if !busy => return close_native(&*runner, &pane).await,
                 _ => {
-                    if round % 10 == 9 { tmux.nudge_reap().await; }
+                    if round % 10 == 9 { runner.nudge().await; }
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
             }

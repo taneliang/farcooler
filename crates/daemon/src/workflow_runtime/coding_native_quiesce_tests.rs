@@ -3,12 +3,12 @@
 use super::*;
 use super::super::{coding_tests::{configured, admitted}, tests::enqueue};
 /// An owner over a pane running `script` under its hold, recorded as run_native records one.
-async fn owned_pane(script: &str, ready: bool) -> (tempfile::TempDir, Runtime, Host, NativeOwner) {
+async fn owned_pane(script: &str, ready: bool) -> (tempfile::TempDir, Runtime, TestHost, NativeOwner) {
     let (dir, mut runtime) = configured(false, "pass").await;
     let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
     let binding = admitted(&runtime).await;
-    let host = Host(server(&runtime.root, &binding)); let id = terminal(&binding);
+    let host = TestHost(server(&runtime.root, &binding)); let id = terminal(&binding);
     let held = runtime.held(&binding, script).unwrap();
     let window = host.0.create_terminal_window(id, id, "quiesce fixture", dir.path().to_str().unwrap(), &held).await.unwrap();
     if ready { assert!(runtime.hold_ready(&binding).await); }
@@ -20,7 +20,7 @@ fn on_tty(tty: &str) -> Vec<i32> {
     crate::foreground::parse(&crate::proc_table::topology().unwrap()).under_tty(tty.trim_start_matches("/dev/"))
 }
 fn alive(pid: i32) -> bool { unsafe { libc::kill(pid, 0) == 0 } }
-async fn closed(host: &Host, owner: &NativeOwner) -> bool {
+async fn closed(host: &TestHost, owner: &NativeOwner) -> bool {
     let probe = || host.0.pane_life(&owner.pane, owner.terminal);
     let life = match probe().await {
         Err(farcooler_core::DomainError::TmuxUnavailable) => {
@@ -32,7 +32,7 @@ async fn closed(host: &Host, owner: &NativeOwner) -> bool {
     };
     life.unwrap() == farcooler_tmux::PaneLife::Gone
 }
-async fn wait_not_live(host: &Host, owner: &NativeOwner) {
+async fn wait_not_live(host: &TestHost, owner: &NativeOwner) {
     for _ in 0..500 {
         if host.0.pane_life(&owner.pane, owner.terminal).await.unwrap() != farcooler_tmux::PaneLife::Live { return; }
         tokio::time::sleep(Duration::from_millis(10)).await;

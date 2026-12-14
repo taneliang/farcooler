@@ -4761,7 +4761,9 @@ impl Service {
             return;
         };
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-        runtime.spawn(self.paste_modes.clone().follow(self.runtime(), pane.pane_id));
+        let (modes, runner) = (self.paste_modes.clone(), crate::tmux_runner::TmuxRunner::unheld(self.runtime().tmux.clone()));
+        let on = crate::pane_runner::Pane { id: pane.pane_id, window: pane.window_id, terminal: pane.terminal_id, hold: None };
+        runtime.spawn(async move { modes.follow(&runner, &on).await });
     }
 
     /// Follow panes as on a tmux that can't report the mode, whatever this one does.

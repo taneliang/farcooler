@@ -19,7 +19,6 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use farcooler_core::activity::Registry;
-use farcooler_tmux::TmuxServer;
 
 use crate::native_hold;
 
@@ -519,7 +518,7 @@ fn asking(command: &str, screen: &str) -> Option<String> {
 /// Watch one build's pane until the caller drops this future. `heard` is set once the agent's session has
 /// spoken. Never returns.
 pub(crate) async fn watch(
-    startup: Startup, tmux: &TmuxServer, pane: &str, heard: &AtomicBool,
+    startup: Startup, runner: &dyn crate::pane_runner::PaneRunner, pane: &crate::pane_runner::Pane, heard: &AtomicBool,
     yielded: Option<&crate::yielding::BuilderGuard>, pulse: Option<Pulse>,
 ) -> std::convert::Infallible {
     let mut quiet = Quiet::default();
@@ -541,13 +540,13 @@ pub(crate) async fn watch(
             _ = &mut deadline, if !deadline_passed => deadline_passed = true,
             screen = async {
                 look.tick().await;
-                tmux.capture_screen(pane).await
+                runner.screen(pane).await
             } => {
                 if let Ok(screen) = screen {
                     let auto_mode = (startup.command == "claude").then(|| crate::engine_auto_mode::read(&screen)).flatten();
                     if auto_mode.is_none() { auto_mode_answered = false; }
                     if let Some(keys) = auto_mode.as_ref().and_then(|d| d.not_now()).filter(|_| !auto_mode_answered)
-                        && crate::engine_question::press(tmux, pane, &keys).await.is_ok() {
+                        && crate::engine_question::press(runner, pane, &keys).await.is_ok() {
                         auto_mode_answered = true;
                         if let Some(log) = &startup.log { log(crate::engine_auto_mode::LOGGED); }
                     }

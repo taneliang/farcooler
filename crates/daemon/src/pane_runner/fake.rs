@@ -7,12 +7,18 @@
 //!
 //! Nothing runs in the background. Each call first plays what fell due since the last one, in order, at the time it
 //! was due; so under tokio's paused clock a test is exact, and the same every time.
+//!
+//! A program talks to the daemon as an agent's hooks do, without blocking: [`Os::hook`] puts a line on a channel,
+//! [`FakeRunner::deliver_hooks`] carries each to the daemon's hook socket, and the answer comes back as
+//! [`Event::Answer`] (ov-1858).
 
 mod screen;
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -20,10 +26,12 @@ use farcooler_core::inventory::{ScreenStamp, TaggedPane};
 use farcooler_core::{DomainError, Result, SCHEMA_VERSION};
 use farcooler_tmux::PaneLife;
 use farcooler_tmux::windows::PaneModes;
+use tokio::io::{AsyncRead, ReadBuf};
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{Freeze, Open, Pane, PaneRunner, Process, ProcessState};
+use super::{Freeze, Open, Output, Pane, PaneRunner, Process, ProcessState, Unopened};
 use screen::Screen;
 
 /// What a process is told.
@@ -38,6 +46,16 @@ pub(crate) enum Event {
     Timer,
     /// A signal it said it catches ([`Os::catch`]).
     Signal(i32),
+    /// The daemon's answer to a hook it sent with [`Os::hook`]: the line it wrote, or empty when it wrote none.
+    Answer(Vec<u8>),
+}
+
+/// A line a program sent for the daemon's hook socket, with [`Os::hook`].
+#[derive(Debug)]
+pub(crate) struct Hook {
+    /// Who sent it, and is answered.
+    pub(crate) pid: i32,
+    pub(crate) line: Vec<u8>,
 }
 
 /// What a process runs. It goes on living after each event until it calls [`Os::exit`] or a signal ends it.
@@ -56,15 +74,38 @@ const STRAY_KILL: Duration = Duration::from_secs(4);
 /// More events than this in one call is a program that never lets time pass.
 const TOO_MANY: usize = 100_000;
 
-pub(crate) struct FakeRunner(Mutex<World>);
+pub(crate) struct FakeRunner(Mutex<World>, Mutex<Option<mpsc::UnboundedReceiver<Hook>>>);
 
 impl FakeRunner {
     pub(crate) fn new() -> Self {
         let now = Instant::now();
+        let (hooks, sent) = mpsc::unbounded_channel();
         Self(Mutex::new(World {
             began: now, time: now, next_pid: 100, next_pane: 0, programs: Vec::new(), procs: BTreeMap::new(),
-            panes: BTreeMap::new(), stalled: HashSet::new(),
-        }))
+            panes: BTreeMap::new(), stalled: HashSet::new(), hooks,
+        }), Mutex::new(Some(sent)))
+    }
+
+    /// Every hook the programs send, in the order sent, from the start. Taken once.
+    pub(crate) fn hooks(&self) -> mpsc::UnboundedReceiver<Hook> {
+        self.1.lock().unwrap_or_else(PoisonError::into_inner).take().expect("the hooks are taken once")
+    }
+
+    /// Give `pid` the daemon's answer to its hook, as [`Event::Answer`]. Nothing, if it has ended.
+    pub(crate) fn answer(&self, pid: i32, reply: Vec<u8>) {
+        self.with(|world| if let Some(proc) = world.procs.get_mut(&pid) { proc.inbox.push_back(Event::Answer(reply)) });
+    }
+
+    /// Carry each hook to the daemon listening at `socket`, one at a time as an agent's hook command does: connect,
+    /// write the line, read one line back, and give it to the sender. A socket nobody listens at answers nothing.
+    pub(crate) fn deliver_hooks(self: &Arc<Self>, socket: PathBuf) -> tokio::task::JoinHandle<()> {
+        let (runner, mut hooks) = (self.clone(), self.hooks());
+        tokio::spawn(async move {
+            while let Some(hook) = hooks.recv().await {
+                let reply = deliver(&socket, &hook.line).await.unwrap_or_default();
+                runner.answer(hook.pid, reply);
+            }
+        })
     }
 
     /// Run what `find` gives for a pane's command. The newest is asked first. A command nothing answers for behaves as
@@ -110,6 +151,7 @@ struct World {
     /// By tmux pane id.
     panes: BTreeMap<String, PaneState>,
     stalled: HashSet<i32>,
+    hooks: mpsc::UnboundedSender<Hook>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -174,6 +216,8 @@ struct PaneState {
     typed: VecDeque<Vec<u8>>,
     activity: u64,
     dead: Option<Exit>,
+    /// Each reader of what its programs write.
+    outputs: Vec<mpsc::UnboundedSender<Vec<u8>>>,
 }
 
 impl PaneState {
@@ -189,6 +233,7 @@ impl PaneState {
     fn write(&mut self, text: &str) {
         let text = if self.raw { text.to_owned() } else { text.replace('\n', "\r\n") };
         self.screen.feed(text.as_bytes());
+        self.outputs.retain(|output| output.send(text.as_bytes().to_vec()).is_ok());
     }
 }
 
@@ -552,6 +597,13 @@ impl Os<'_> {
         child
     }
 
+    /// Send `line` to the daemon's hook socket, as an agent's hook command does, and go on at once. The answer comes
+    /// as [`Event::Answer`], once [`FakeRunner::deliver_hooks`] has carried it.
+    pub(crate) fn hook(&mut self, line: impl Into<Vec<u8>>) {
+        // No one taking hooks is a daemon that isn't listening.
+        let _ = self.world.hooks.send(Hook { pid: self.pid, line: line.into() });
+    }
+
     pub(crate) fn kill(&mut self, pid: i32, signal: i32) {
         // Its own end waits for it to return, as this process is in the middle of an event.
         if pid == self.pid && signal == libc::SIGKILL { self.proc().exit = Some(Exit::Signal(signal)); } else { self.world.signal(pid, signal); }
@@ -560,7 +612,7 @@ impl Os<'_> {
 
 #[async_trait]
 impl PaneRunner for FakeRunner {
-    async fn open(&self, open: Open<'_>) -> Result<Pane> {
+    async fn open(&self, open: Open<'_>) -> std::result::Result<Pane, Unopened> {
         Ok(self.with(|world| {
             let number = world.next_pane;
             world.next_pane += 1;
@@ -569,6 +621,7 @@ impl PaneRunner for FakeRunner {
             world.panes.insert(pane.id.clone(), PaneState {
                 pane: pane.clone(), worktree: open.worktree, dir: open.dir.to_owned(), pid: 0, tty: format!("pts/{number}"), screen: Screen::new(120, 40),
                 raw: false, foreground: 0, line: Vec::new(), typed: VecDeque::new(), activity: 0, dead: None,
+                outputs: Vec::new(),
             });
             world.settle_in(&pane, open.command);
             pane
@@ -605,6 +658,8 @@ impl PaneRunner for FakeRunner {
         }))
     }
 
+    async fn pid(&self, pane: &Pane) -> Result<u32> { self.on(pane, |pane| pane.pid as u32) }
+
     async fn send_text(&self, pane: &Pane, text: &str) -> Result<()> {
         // tmux takes the last `;` of an argument for the end of a command.
         self.send_bytes(pane, text.strip_suffix(';').unwrap_or(text).as_bytes()).await
@@ -620,6 +675,23 @@ impl PaneRunner for FakeRunner {
 
     async fn screen(&self, pane: &Pane) -> Result<String> { self.on(pane, |pane| pane.screen.visible()) }
     async fn history(&self, pane: &Pane, lines: u32) -> Result<String> { self.on(pane, |pane| pane.screen.history(lines)) }
+    async fn tail(&self, pane: &Pane, lines: u32) -> Result<String> {
+        self.on(pane, |pane| {
+            let screen = pane.screen.visible();
+            let plain = |text: &str| strip_sgr(text).lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
+            match pane.screen.history_size() {
+                0 => plain(&screen) + "\n",
+                _ => plain(&pane.screen.history(lines)) + "\n" + &plain(&screen) + "\n",
+            }
+        })
+    }
+
+    async fn output(&self, pane: &Pane) -> Result<Output> {
+        let (send, written) = mpsc::unbounded_channel();
+        self.on(pane, |pane| pane.outputs.push(send))?;
+        Ok(Box::new(Written { written, chunk: Vec::new(), at: 0 }))
+    }
+
     async fn cursor(&self, pane: &Pane) -> Result<(u32, u32)> { self.on(pane, |pane| pane.screen.cursor()) }
     async fn modes(&self, pane: &Pane) -> Result<PaneModes> { self.on(pane, |pane| pane.screen.modes()) }
     async fn bracketed_paste(&self, pane: &Pane) -> Result<Option<bool>> {
@@ -659,6 +731,17 @@ impl PaneRunner for FakeRunner {
             world.hang_up(closed.pid, closed.foreground);
             true
         }))
+    }
+
+    async fn close_window(&self, pane: &Pane) -> Result<bool> {
+        let id = self.with(|world| world.panes.values().find(|found| found.pane.terminal == pane.terminal).map(|found| found.pane.clone()));
+        match id { Some(found) => self.close(&found).await, None => Ok(false) }
+    }
+
+    fn reap(&self) {
+        self.with(|world| {
+            for closed in std::mem::take(&mut world.panes).into_values() { world.hang_up(closed.pid, closed.foreground); }
+        });
     }
 
     async fn processes(&self) -> Option<Vec<Process>> {
@@ -759,3 +842,58 @@ impl World {
         state.foreground = front;
     }
 }
+
+/// What a pane's programs write, as [`FakeRunner::output`] gives it: it ends when the pane closes.
+struct Written {
+    written: mpsc::UnboundedReceiver<Vec<u8>>,
+    chunk: Vec<u8>,
+    at: usize,
+}
+
+impl AsyncRead for Written {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        loop {
+            if self.at < self.chunk.len() {
+                let n = buf.remaining().min(self.chunk.len() - self.at);
+                buf.put_slice(&self.chunk[self.at..self.at + n]);
+                self.at += n;
+                return Poll::Ready(Ok(()));
+            }
+            match self.written.poll_recv(cx) {
+                Poll::Ready(Some(chunk)) => (self.chunk, self.at) = (chunk, 0),
+                Poll::Ready(None) => return Poll::Ready(Ok(())),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
+}
+
+/// `text` without its SGR sequences, as tmux captures without `-e`.
+fn strip_sgr(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            chars.next();
+            for c in chars.by_ref() { if c.is_ascii_alphabetic() { break; } }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// One hook to the daemon at `socket`, and its answer: what it wrote back up to its first newline.
+async fn deliver(socket: &Path, line: &[u8]) -> std::io::Result<Vec<u8>> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::UnixStream::connect(socket).await?;
+    stream.write_all(line).await?;
+    if line.last() != Some(&b'\n') { stream.write_all(b"\n").await?; }
+    let mut reply = Vec::new();
+    tokio::io::BufReader::new(stream).read_until(b'\n', &mut reply).await?;
+    Ok(reply)
+}
+
+#[cfg(test)]
+#[path = "fake_tests.rs"]
+mod tests;

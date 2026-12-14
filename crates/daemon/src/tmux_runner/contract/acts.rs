@@ -226,7 +226,7 @@ fn says_lines(event: Event, os: &mut Os<'_>) {
         }
         Event::Input(line) if line.is_empty() => os.exit(0),
         Event::Input(line) => os.say(&String::from_utf8_lossy(&line)),
-        Event::Timer | Event::Signal(_) => {}
+        Event::Timer | Event::Signal(_) | Event::Answer(_) => {}
     }
 }
 

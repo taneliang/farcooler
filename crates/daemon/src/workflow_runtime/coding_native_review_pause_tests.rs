@@ -177,7 +177,7 @@ fn a_daemon_restarted_during_a_gate_continues_the_review_it_had_paused() {
         let (dir, runtime, fake, binding) = working_review(None).await;
         let root = runtime.root.clone();
         // Ends the reviewer's server when the test is over, however it goes.
-        let host = Host(server(&root, &binding));
+        let host = TestHost(server(&root, &binding));
         let runtime: &'static Runtime = Box::leak(Box::new(runtime));
         let binding: &'static Binding = Box::leak(Box::new(binding));
         let (cancel, cancelled) = tokio::sync::watch::channel(false);

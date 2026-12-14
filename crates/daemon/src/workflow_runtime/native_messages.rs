@@ -27,10 +27,10 @@ impl ClaudeStop {
     /// They hold the turn's end, since Claude starts a new turn when one exits: for `shell_quiet` if given (a build;
     /// the hold ends any shell left past it), else until they exit (a reviewer waiting on a test run for its verdict,
     /// bounded by the step's time limit). Background agents are work the turn waits on.
-    pub(super) async fn idle(&mut self, tmux: &farcooler_tmux::TmuxServer, pane: &str, now: Duration, heard: Duration,
+    pub(super) async fn idle(&mut self, runner: &dyn crate::pane_runner::PaneRunner, pane: &crate::pane_runner::Pane, now: Duration, heard: Duration,
         shell_quiet: Option<Duration>) -> Option<bool> {
         static ACTIVITY: std::sync::LazyLock<Registry> = std::sync::LazyLock::new(Registry::built_in);
-        let background = tmux.capture_screen(pane).await.ok().and_then(|screen| (ACTIVITY.classify_main("claude", &screen)
+        let background = runner.screen(pane).await.ok().and_then(|screen| (ACTIVITY.classify_main("claude", &screen)
             == AgentActivity::Idle).then(|| ACTIVITY.background_work("claude", &screen)));
         self.see(background, now, heard, shell_quiet)
     }
@@ -171,11 +171,11 @@ impl Exec {
 
     /// Once Claude has redrawn after Stop, that hook has returned. Continue through
     /// the same private pane, leaving the message queued if a safe prompt is unavailable.
-    pub(super) async fn idle_claude_direction(&self, binding: &Binding, tmux: &farcooler_tmux::TmuxServer,
-        pane: &str, tty: &str, closing: bool) -> Result<IdleDirection> {
+    /// `pane` is the binding's own, on its terminal.
+    pub(super) async fn idle_claude_direction(&self, binding: &Binding, runner: &dyn crate::pane_runner::PaneRunner,
+        pane: &crate::pane_runner::Pane, tty: &str, closing: bool) -> Result<IdleDirection> {
         if self.native_direction(binding, QueueRead::Peek, closing)?.is_empty() { return Ok(IdleDirection::Empty); }
-        let id = super::coding_native::terminal(binding);
-        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::of("claude", tmux, pane, id, tty).await
+        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::of("claude", runner, pane, tty).await
             else { return Ok(IdleDirection::Waiting) };
         let claimed = self.native_direction(binding, QueueRead::Claim, false)?;
         if claimed.is_empty() { return Ok(IdleDirection::Waiting); }
@@ -189,12 +189,11 @@ impl Exec {
 
     /// Type [`FINISH_STEP`] into an idle builder's empty prompt. `None` when nothing was typed (the step is finished,
     /// or no safe prompt is up: look again), else whether the agent is known to have it.
-    pub(super) async fn tell_to_finish(&self, binding: &Binding, tree: &Path, tmux: &farcooler_tmux::TmuxServer,
-        pane: &str, tty: &str) -> Result<Option<bool>> {
+    pub(super) async fn tell_to_finish(&self, binding: &Binding, tree: &Path, runner: &dyn crate::pane_runner::PaneRunner,
+        pane: &crate::pane_runner::Pane, tty: &str) -> Result<Option<bool>> {
         if self.unfinished_build(binding, tree).await.ok().flatten().is_none() { return Ok(None); }
-        let id = super::coding_native::terminal(binding);
         let agent = self.native_agent(binding)?;
-        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::of(agent.as_str(), tmux, pane, id, tty).await
+        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::of(agent.as_str(), runner, pane, tty).await
             else { return Ok(None) };
         let sent = matches!(prompt.submit(FINISH_STEP).await, Ok(true));
         tracing::info!(effect = %binding.effect.id, sent, "told the idle builder to finish its step");

@@ -28,8 +28,8 @@ async fn pid_in(dir: &Path, name: &str) -> i32 {
 }
 
 /// `binding`'s agent as `run_native` leaves it, running `script` under a real hold. Returns the hold's pid.
-async fn running_agent(dir: &Path, runtime: &Runtime, binding: &Binding, script: &str) -> (Host, i32) {
-    let host = Host(server(&runtime.root, binding));
+async fn running_agent(dir: &Path, runtime: &Runtime, binding: &Binding, script: &str) -> (TestHost, i32) {
+    let host = TestHost(server(&runtime.root, binding));
     let id = terminal(binding);
     let held = runtime.held(binding, &format!("echo $PPID > hold; {script}")).unwrap();
     let window = host.0.create_terminal_window(id, id, "dead hold fixture", dir.to_str().unwrap(), &held).await.unwrap();
@@ -72,7 +72,7 @@ async fn kill(pid: i32) {
 /// the agent is still running. tmux 3.4, CI's, can lose the wakeup for a pane process's exit and leave it a zombie,
 /// which `alive` still finds, until some other child of the server exits (`nudge_reap`). Waiting alone ran out of
 /// 10 s on main CI (ov-1747), so the wait makes that exit happen, as the runner's own stop does.
-async fn kill_hold(host: &Host, pid: i32) {
+async fn kill_hold(host: &TestHost, pid: i32) {
     unsafe { libc::kill(pid, libc::SIGKILL); }
     let deadline = tokio::time::Instant::now() + PATIENCE;
     while alive(pid) {

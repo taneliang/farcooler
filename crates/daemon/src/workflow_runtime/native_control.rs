@@ -1,7 +1,7 @@
 //! Freeze the retained native process tree without changing the engine's run identity or phase.
 use super::*;
 use crate::engine_steering::{self, Control, Order};
-use farcooler_tmux::TmuxServer;
+use crate::pane_runner::{Pane, PaneRunner};
 use std::sync::Mutex;
 
 /// Resumed on every exit path, including a cancelled future, before the host reaps the server. Only the agent's hold
@@ -62,8 +62,8 @@ pub(super) enum Turn<T> { Completed(T), TimedOut, Cancelled, Stopped }
 /// gate held the builder stopped is given back to the deadline too (ov-1301): the Canary failed six builds, with no
 /// reason, whose limit ran out while a 40-minute gate held them.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn controlled<T>(turn: impl std::future::Future<Output = Result<T>>, tmux: &TmuxServer,
-    pane: &str, hold: &Path, id: Uuid, clock: &ActiveClock, timeout: Duration, mut orders: mpsc::Receiver<Order>,
+pub(super) async fn controlled<T>(turn: impl std::future::Future<Output = Result<T>>, runner: &dyn PaneRunner,
+    pane: &Pane, hold: &Path, id: Uuid, clock: &ActiveClock, timeout: Duration, mut orders: mpsc::Receiver<Order>,
     mut cancel: tokio::sync::watch::Receiver<bool>, frozen: &mut Option<Frozen>, yielded: Option<&crate::yielding::BuilderGuard>, stop_reply: &mut Option<oneshot::Sender<farcooler_core::Result<()>>>) -> Result<Turn<T>> {
     tokio::pin!(turn);
     let deadline = tokio::time::sleep(timeout);
@@ -89,7 +89,7 @@ pub(super) async fn controlled<T>(turn: impl std::future::Future<Output = Result
                 let result = match op {
                     Control::Pause if frozen.is_none() => {
                         // Validate the tagged pane again before asking its hold to pause.
-                        match tmux.pane_life(pane, id).await {
+                        match runner.life(pane).await {
                             Ok(farcooler_tmux::PaneLife::Live) => {
                                 let mut latch = match crate::yielding::manual_pause_latch(yielded, hold) {
                                     Ok(latch) => latch,
@@ -156,6 +156,8 @@ pub(super) async fn controlled<T>(turn: impl std::future::Future<Output = Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tmux_runner::TmuxRunner;
+    use farcooler_tmux::TmuxServer;
     #[tokio::test]
     async fn a_native_pause_freezes_processes_and_the_steps_deadline_then_resumes_the_same_pane() {
         let dir = farcooler_core::scratch::dir("native-pause");
@@ -177,7 +179,9 @@ mod tests {
         let clock = ActiveClock::new();
         let mut stop_reply = None;
         let mut frozen = None;
-        let turn = controlled(std::future::pending::<Result<()>>(), &tmux, &pane.pane_id, &hold, id,
+        let runner = TmuxRunner::unheld(tmux.clone());
+        let pane = Pane { id: pane.pane_id, window: pane.window_id, terminal: id, hold: Some(hold.clone()) };
+        let turn = controlled(std::future::pending::<Result<()>>(), &runner, &pane, &hold, id,
             &clock, Duration::from_millis(250), orders, cancel, &mut frozen, None, &mut stop_reply);
         let steer = async {
             let order = |op| { let (reply, answer) = oneshot::channel(); let send = send.clone(); async move {
@@ -233,12 +237,13 @@ mod tests {
     /// Canary failed six builds, with no reason, whose limit ran out during a 40-minute gate.
     #[tokio::test]
     async fn a_gate_holding_a_builder_past_its_limit_does_not_time_it_out() {
-        let tmux = TmuxServer::in_dir("gate-held", Uuid::now_v7(), &farcooler_core::scratch::dir("gate-held"));
+        let tmux = TmuxRunner::unheld(TmuxServer::in_dir("gate-held", Uuid::now_v7(), &farcooler_core::scratch::dir("gate-held")));
+        let pane = Pane { id: "%0".into(), window: String::new(), terminal: Uuid::now_v7(), hold: None };
         let yielding = crate::yielding::Yielding::default();
         // No hold listens here, so stopping and continuing it signals nothing.
         let builder = yielding.builder(crate::yielding::Target::Hold("/nonexistent/gate-held.hold.sock".into()));
         let run = |held: bool| {
-            let (tmux, builder, yielding) = (&tmux, &builder, &yielding);
+            let (tmux, pane, builder, yielding) = (&tmux, &pane, &builder, &yielding);
             async move {
                 let (_send, orders) = mpsc::channel(8);
                 let (_cancel, cancel) = tokio::sync::watch::channel(false);
@@ -249,7 +254,7 @@ mod tests {
                 let turn = async { tokio::time::sleep(Duration::from_millis(300)).await; Ok(()) };
                 let release = async move { tokio::time::sleep(Duration::from_millis(400)).await; drop(gate); };
                 let quiet = clock.clone();
-                let (outcome, ()) = tokio::join!(controlled(turn, tmux, "%0", Path::new("/nonexistent/gate-held.hold.sock"), Uuid::now_v7(), &clock,
+                let (outcome, ()) = tokio::join!(controlled(turn, tmux, pane, Path::new("/nonexistent/gate-held.hold.sock"), Uuid::now_v7(), &clock,
                     Duration::from_millis(200), orders, cancel, &mut frozen, Some(builder), &mut stop_reply), release);
                 (outcome.unwrap(), quiet.now())
             }

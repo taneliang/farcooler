@@ -18,9 +18,33 @@ respawn, close), the process table, and freezing, thawing and ending what runs
 under a native hold. `TmuxRunner` decides nothing itself. It calls the code the
 daemon already uses: `TmuxServer`, `proc_table` and `native_hold`.
 
-**No module uses it yet.** All of it is compiled for tests only. The first
-module to move takes `#[cfg(test)]` off `pane_runner` and `tmux_runner` in
-`lib.rs`, and puts it on `pane_runner`'s `mod fake`.
+## Who runs on it
+
+A native build runs on it (ov-1858). `Exec::pane_runner` gives each step a
+`TmuxRunner` on the step's private tmux server, with its holds listening where
+its receipts say (`pane_runner::hold_socket`). Everything that reads or types
+into the agent's pane goes through it:
+
+- `run_native`: the launch, the output log, the launch barrier.
+- The turn's watchers: `engine_stuck::watch` (and the keys
+  `engine_question::press` types), `native_control::controlled`,
+  `follow_bracketing`, `ClaudeStop::idle`, and `IdlePrompt`, which the watch
+  pump uses too.
+- Recovery and quiescence: `pane_life`, the log's tail, closing the window.
+
+A test can hand an `Exec` a runner of its own (`Exec::pane_runner`, a
+test-only field). What still talks to tmux or the hold directly:
+
+- The watch view people attach to (`PaneRunner::tmux`, which the fake
+  doesn't have, so a fake step has no watch view).
+- `native_server_empty`, which needs tmux's word that no server runs.
+- The hold's own socket: its status, pause, stop and end in `native_turn`,
+  `native_control` and quiescence, and the landing gate's `yielding`. Moving
+  those onto `freeze`, `thaw` and `end` is what lets a builder run whole on
+  the fake.
+
+`FakeRunner` is still compiled for tests only, and the process table and
+freezing are used only by tests so far.
 
 ## Write a test on the fake
 
@@ -46,12 +70,19 @@ async fn an_agent_answers() {
 
 - `program` matches one command exactly. `programs` takes a closure over the
   command, for a launch line with ids and prompts in it.
-- A program is told of its start, its input, its timer and the signals it
-  catches. It acts through `Os`: `say`, `read`, `raw`, `after`, `spawn`,
-  `spawn_session`, `vfork`, `kill`, `exit`.
+- A program is told of its start, its input, its timer, the signals it
+  catches and the answers to its hooks. It acts through `Os`: `say`, `read`,
+  `raw`, `after`, `spawn`, `spawn_session`, `vfork`, `kill`, `exit`, `hook`.
 - A command nothing matches exits 127, as a shell's does.
 - Nothing runs in the background. Each call plays what fell due since the last
   one, in order, so assert exact times and don't poll.
+- An agent talks to the daemon through its hooks. `os.hook(line)` puts the
+  line on a channel and goes on at once: a program runs under the runner's
+  lock, so it must never wait on the daemon. `runner.deliver_hooks(socket)`
+  carries each line to the daemon's hook socket, as the hook command does,
+  and its answer comes back as `Event::Answer`, empty if the daemon wrote
+  none. A test that wants to answer for the daemon takes `runner.hooks()`
+  and calls `runner.answer(pid, reply)` itself.
 - `stall_reads(pid)` makes every read of the process table time out until
   `release_reads(pid)`. That is a busy machine, and a caller must take it for
   "not known", never for "gone".
@@ -89,7 +120,10 @@ thing.
 ## What the fake leaves out
 
 - Windows hold one pane each: no splits, layouts or zoom.
-- `history` returns rows as they were wrapped. tmux joins a wrapped line.
+- `history` and `tail` return rows as they were wrapped. tmux joins a wrapped
+  line.
+- `output` is only what the programs write. tmux's fanout also carries its own
+  size markers, and the terminal's echo of what is typed.
 - 256-color and RGB colors come back as RGB.
 - In a raw terminal each call is one read. A real program may get it in pieces.
 - The hold spares nothing. The real one leaves a VM, a compile cache and the

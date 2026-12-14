@@ -5,6 +5,8 @@ use super::native_messages::{ClaudeStop, Followup, IdleDirection, send_native_re
 use farcooler_agent_core::event::{AgentEvent, EndReason};
 use farcooler_agent_hooks::{Agent, assemble::MessageAssembler, facts::facts, wire::HookLine};
 use farcooler_tmux::TmuxServer;
+use crate::pane_runner::{Pane, PaneRunner};
+use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
 #[path = "coding_native_receipts.rs"]
@@ -174,14 +176,21 @@ fn pane_look(life: farcooler_core::Result<farcooler_tmux::PaneLife>, unread: &mu
 
 // Each effect has its own retained server, never the installed daemon's socket.
 // A cancelled future tears down its server but cannot publish quiescence/success.
-struct Host(TmuxServer);
+struct Host(Arc<dyn PaneRunner>);
 impl Drop for Host {
+    fn drop(&mut self) { self.0.reap(); }
+}
+/// A test's hold on a step's private server, reaped when dropped, for a fixture that opens its panes itself.
+#[cfg(test)]
+pub(super) struct TestHost(pub(super) TmuxServer);
+#[cfg(test)]
+impl Drop for TestHost {
     fn drop(&mut self) { farcooler_tmux::reap_server(self.0.socket()); }
 }
 /// Close an ended owner's window. A window tmux has already closed is closed.
-async fn close_native(tmux: &TmuxServer, owner: &NativeOwner) -> Result<()> {
-    if tmux.kill_terminal_window(owner.terminal).await.map_err(|_| Error::Refused("native terminal close failed"))?
-        || tmux.pane_life(&owner.pane, owner.terminal).await.is_ok_and(|life| life == farcooler_tmux::PaneLife::Gone) {
+async fn close_native(runner: &dyn PaneRunner, pane: &Pane) -> Result<()> {
+    if runner.close_window(pane).await.map_err(|_| Error::Refused("native terminal close failed"))?
+        || runner.life(pane).await.is_ok_and(|life| life == farcooler_tmux::PaneLife::Gone) {
         return Ok(());
     }
     Err(Error::Refused("native terminal close unproved"))
@@ -251,14 +260,28 @@ impl Exec {
     }
     /// The hold listens beside the hook socket, with the same path length budget on Darwin.
     pub(super) fn native_hold_socket(&self, binding: &Binding) -> PathBuf {
-        self.root.join(format!("h-{}.sock", &terminal(binding).simple().to_string()[..12]))
+        crate::pane_runner::hold_socket(&self.root, terminal(binding))
     }
-    /// The pane command that runs `script` under this binding's hold.
+    /// What this binding's panes run on: its private tmux server, its holds listening in the runtime's root.
+    pub(super) fn pane_runner(&self, binding: &Binding) -> Arc<dyn PaneRunner> {
+        #[cfg(test)]
+        if let Some(runner) = &self.pane_runner { return runner.clone(); }
+        Arc::new(crate::tmux_runner::TmuxRunner::for_step(server(&self.root, binding), crate::runtime::fanout_binary(),
+            self.root.clone()))
+    }
+    /// A retained owner's pane, as its runner names it.
+    fn owner_pane(&self, owner: &NativeOwner) -> Pane {
+        Pane { id: owner.pane.clone(), window: String::new(), terminal: owner.terminal,
+            hold: owner.hold.then(|| self.native_hold_socket(&owner.binding)) }
+    }
+    /// The pane command that runs `script` under this binding's hold, as its runner opens a held pane.
+    #[cfg(test)]
     pub(super) fn held(&self, binding: &Binding, script: &str) -> Result<String> {
         let hold = crate::runtime::fanout_binary().ok_or(Error::Refused("this runner's farcoolerd can't be found to hold the agent"))?;
         Ok(native_hold::pane_command(&hold, &self.native_hold_socket(binding), script))
     }
     /// Whether the binding's hold answers. Until it does nothing it runs has been let out of the launch barrier.
+    #[cfg(test)]
     pub(super) async fn hold_ready(&self, binding: &Binding) -> bool {
         let socket = self.native_hold_socket(binding);
         for _ in 0..100 {
@@ -287,7 +310,7 @@ impl Exec {
     /// The first-run prompt the build's pane is stopped at, as the run's failure (ov-1705).
     async fn first_run_reason(&self, binding: &Binding, agent: Agent) -> Option<String> {
         let owner: NativeOwner = serde_json::from_slice(&self.bytes(&self.native_path(binding, "owner")).ok()?).ok()?;
-        let screen = server(&self.root, binding).capture_screen(&owner.pane).await.ok()?;
+        let screen = self.pane_runner(binding).screen(&self.owner_pane(&owner)).await.ok()?;
         crate::engine_stuck::first_run_report(agent.as_str(), &screen)
     }
     /// The agent a build runs: the model it picked at Start, or the configured preset (ov-966).
@@ -391,7 +414,7 @@ impl Exec {
                 .is_some_and(|r| r.binding == digest(binding) && r.identity == AGENT_REVIEWER
                     && binding.effect.candidate.as_ref() == Some(&r.candidate))
     }
-    async fn native_turn(&self, listener: &tokio::net::UnixListener, binding: &Binding,
+    async fn native_turn(&self, listener: &tokio::net::UnixListener, binding: &Binding, runner: &dyn PaneRunner,
         heard_from: &std::sync::atomic::AtomicBool, clock: &super::native_control::ActiveClock) -> Result<(bool, Vec<HookLine>, Option<String>)> {
         let agent = self.native_agent(binding)?;
         let tree = self.tree(binding);
@@ -463,8 +486,8 @@ impl Exec {
                         }
                     }
                     let owner: NativeOwner = serde_json::from_slice(&self.bytes(&self.native_path(binding, "owner"))?)?;
-                    let tmux = server(&self.root, binding);
-                    let life = tmux.pane_life_with_exit_evidence(&owner.pane, owner.terminal).await;
+                    let pane = self.owner_pane(&owner);
+                    let life = runner.life_noted(&pane).await;
                     #[cfg(test)]
                     let life = if UNREADABLE_PANE.with(|n| n.get()) > 0 {
                         UNREADABLE_PANE.with(|n| n.set(n.get() - 1));
@@ -488,7 +511,7 @@ impl Exec {
                     }
                     if agent == Agent::Codex && startup_check.elapsed() >= Duration::from_secs(1) {
                         startup_check = tokio::time::Instant::now();
-                        let output = tmux.capture_pane(&owner.pane, 40).await
+                        let output = runner.tail(&pane, 40).await
                             .map_err(|_| Error::Refused("native startup output unavailable"))?;
                         if let Some(reason) = startup_refusal(agent, &output) { return Ok((false, hooks, Some(reason))); }
                         // At its limit Codex says so and sits at its prompt, with no hook to end the turn (ov-1515).
@@ -502,7 +525,7 @@ impl Exec {
                     if let Some(stop) = &mut claude_stop {
                         if verdict.is_some() { return Ok((true, hooks, None)); }
                         let now = clock.now();
-                        let Some(settled) = stop.idle(&tmux, &owner.pane, now, heard, building.then_some(SHELL_QUIET)).await else { continue };
+                        let Some(settled) = stop.idle(runner, &pane, now, heard, building.then_some(SHELL_QUIET)).await else { continue };
                         let reread = if settled { TREE_REREAD_SETTLED } else { TREE_REREAD_WAITING };
                         let stale = tree_read.is_none_or(|at: Duration| now.saturating_sub(at) >= reread);
                         if unfinished.is_none() && building && stale && {
@@ -515,14 +538,14 @@ impl Exec {
                             if let Some(waiting) = &self.native_unfinished_waiting { waiting.notify_one(); }
                         }
                         let closing = settled && unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
-                        match self.idle_claude_direction(binding, &tmux, &owner.pane, &owner.tty, closing).await? {
+                        match self.idle_claude_direction(binding, runner, &pane, &owner.tty, closing).await? {
                             IdleDirection::Empty if closing => return Ok((true, hooks, None)),
                             IdleDirection::Submitted => {
                                 claude_stop = None;
                                 unfinished = None;
                             }
                             IdleDirection::Empty if !told && unfinished.is_some() && stop.idle_for(now) >= nudge_after => {
-                                if let Some(sent) = self.tell_to_finish(binding, &tree, &tmux, &owner.pane, &owner.tty).await? {
+                                if let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
                                     told = true;
                                     if sent { claude_stop = None; unfinished = None; }
                                 }
@@ -533,11 +556,11 @@ impl Exec {
                     }
                     if agent == Agent::Claude && prompted && clock.now().saturating_sub(heard.max(unheard_look)) >= UNHEARD_QUIET {
                         unheard_look = clock.now();
-                        match self.idle_claude_direction(binding, &tmux, &owner.pane, &owner.tty, false).await? {
+                        match self.idle_claude_direction(binding, runner, &pane, &owner.tty, false).await? {
                             IdleDirection::Submitted => unfinished = None,
                             // Idle with no `Stop` heard is idle all the same: such a build is told too (ov-1730).
                             IdleDirection::Empty if building && !told && clock.now().saturating_sub(heard) >= nudge_after => {
-                                if let Some(sent) = self.tell_to_finish(binding, &tree, &tmux, &owner.pane, &owner.tty).await? {
+                                if let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
                                     told = true;
                                     if sent { unfinished = None; }
                                 }
@@ -551,7 +574,7 @@ impl Exec {
                     }
                     // Codex and Cursor have no idle read like Claude's: their turn's end, then a quiet spell.
                     if !told && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= nudge_after)
-                        && let Some(sent) = self.tell_to_finish(binding, &tree, &tmux, &owner.pane, &owner.tty).await? {
+                        && let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
                         told = true;
                         // The step's quiet wait starts again from what it was just told.
                         if sent { unfinished = Some(clock.now()); }
@@ -681,8 +704,8 @@ impl Exec {
         // No unlink-before-bind: a surviving owner is evidence, never a restart.
         let listener = tokio::net::UnixListener::bind(&socket)?;
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
-        let host = Host(server(&self.root, binding));
-        let tmux = &host.0;
+        let host = Host(self.pane_runner(binding));
+        let runner = &*host.0;
         let id = terminal(binding);
         // A hold socket already here is a surviving owner's, evidence like the hook socket above.
         if self.native_hold_socket(binding).try_exists()? {
@@ -690,20 +713,14 @@ impl Exec {
             std::fs::remove_file(socket)?;
             return Err(Error::Refused("a native hold for this step is still listening"));
         }
-        let mut diagnostic = String::new();
-        let opened = match self.held(binding, &native_launch(command, &self.quarantine_receipt(binding))) {
-            Err(error) => Err(error.to_string()),
-            Ok(gated) => match tmux.create_terminal_window_diagnostic(id, id, "workflow coding",
-                &self.tree(binding).to_string_lossy(), &gated, &mut diagnostic).await {
-                // Nothing is let out of the barrier, and no owner is written, until the hold answers (ov-1330).
-                Ok(window) if self.hold_ready(binding).await => Ok(window),
-                Ok(_) => Err("the agent's hold did not start".to_owned()),
-                Err(error) => Err(if diagnostic.is_empty() { error.to_string() } else { diagnostic }),
-            },
-        };
+        let (tree, launch) = (self.tree(binding), native_launch(command, &self.quarantine_receipt(binding)));
+        // Nothing is let out of the barrier, and no owner is written, until the hold answers (ov-1330).
+        let opened = runner.open(crate::pane_runner::Open { worktree: id, terminal: id, title: "workflow coding", dir: &tree,
+            command: &launch, held: true }).await;
         let window = match opened {
             Ok(window) => window,
-            Err(detail) => {
+            Err(unopened) => {
+                let detail = unopened.to_string();
                 // The launch barrier has never been released; reaping this effect's private server
                 // cannot interrupt an agent (a hold that started ends its waiting group on the hangup).
                 // Retain the refusal even when no output stream existed.
@@ -716,18 +733,16 @@ impl Exec {
                 return Ok(crate::effect_runner::ProcessExit { code: None, cancelled: false });
             }
         };
-        let panes = tmux.list_tagged_panes().await.map_err(|_| Error::Refused("native PTY inventory unavailable"))?;
-        let pane = panes.iter().find(|p| p.terminal_id == id && p.pane_id == window.pane_id)
+        let panes = runner.panes().await.map_err(|_| Error::Refused("native PTY inventory unavailable"))?;
+        let pane = panes.iter().find(|p| p.terminal_id == id && p.pane_id == window.id)
             .ok_or(Error::Refused("native PTY tags missing"))?;
         let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.pane_id.clone(), tty: pane.tty.clone(), hold: true, supervisor: None };
         // Beside the owner, not in it: an earlier engine refuses an owner with a field it doesn't know (ov-1620).
         if let Some(boot) = self.boot() { durable(&self.native_path(binding, "boot"), &serde_json::to_vec(&boot.id)?)?; }
         durable(&self.native_path(binding, "owner"), &serde_json::to_vec(&owner)?)?;
-        // Subscribe before releasing the launch barrier. Share the watcher's fanout, so watching
+        // Subscribe before releasing the launch barrier. On tmux this shares the watcher's fanout, so watching
         // cannot replace our pipe and screen clears cannot erase the process's earlier output.
-        let runtime = crate::runtime::Runtime { inventory: farcooler_tmux::LiveInventory::new(tmux.clone()),
-            tmux: tmux.clone(), marks: None };
-        let stream = runtime.attach_to_fanout(&owner.pane).await
+        let stream = runner.output(&window).await
             .map_err(|_| Error::Refused("native output stream unavailable"))?;
         let mut output = tokio::spawn(crate::effect_runner::capture(stream, self.process_log(binding)));
         // A native agent, building or reviewing, pauses while a landing gate runs (ov-1214, ov-1829). One launched
@@ -736,9 +751,11 @@ impl Exec {
             .register(crate::yielding::Target::Hold(self.native_hold_socket(binding)));
         // Every ticket this run owns can watch and message it (ov-1171). Declared after `host`, so
         // all tickets are unlisted before the server is reaped, on success, failure or cancellation.
-        let _watchable = crate::watch_view::publish_effect(&binding.workspace, &binding.effect, tmux.clone(), pane.clone());
+        // Only real tmux serves the watch view.
+        let _watchable = runner.tmux().map(|tmux|
+            crate::watch_view::publish_effect(&binding.workspace, &binding.effect, tmux.clone(), pane.clone()));
         // Before the barrier, so a tmux older than 3.7 still learns the agent's first bracketed-paste request (ov-1263).
-        crate::watch::answer_wake::engine::follow_bracketing(id, runtime.clone(), owner.pane.clone()).await;
+        crate::watch::answer_wake::engine::follow_bracketing(id, runner, &window).await;
         let startup = crate::engine_stuck::Startup::new(&binding.workspace, &binding.effect.item, self.native_agent(binding)?.as_str());
         let startup = startup.logging_to({
             let (store, workspace, item) = (self.store.clone(), binding.workspace.clone(), binding.effect.item.clone());
@@ -749,23 +766,23 @@ impl Exec {
         });
         // Start timing as the barrier is released. Time paused by the runner is credited back.
         let clock = super::native_control::ActiveClock::held_by(Some(&yielded));
-        tmux.send_keys(&window.pane_id, "\n").await.map_err(|_| Error::Refused("native launch delivery uncertain"))?;
+        runner.send_text(&window, "\n").await.map_err(|_| Error::Refused("native launch delivery uncertain"))?;
         // A build stopped on a question, or never heard from, is told in Needs You (ov-1077).
         let heard_from = std::sync::atomic::AtomicBool::new(false);
         // One that prints nothing and uses no CPU for a long stretch is told as stalled there too (ov-1515).
         let pulse = crate::engine_stuck::Pulse::of(self.process_log(binding), self.native_hold_socket(binding));
-        let stuck = crate::engine_stuck::watch(startup, tmux, &window.pane_id, &heard_from, Some(&yielded), Some(pulse));
+        let stuck = crate::engine_stuck::watch(startup, runner, &window, &heard_from, Some(&yielded), Some(pulse));
         let (send, orders) = mpsc::channel(8);
         let review = !matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build));
         let _steerable = crate::engine_steering::publish(&binding.workspace, &binding.effect.item, id,
             self.native_agent(binding)?.as_str(), self.run_model(binding), review, self.steering_tickets(binding)?, send);
         let _inbox = super::native_messages::Inbox { store:&self.store, id };
-        let turn = self.native_turn(&listener, binding, &heard_from, &clock);
+        let turn = self.native_turn(&listener, binding, runner, &heard_from, &clock);
         let cancel_signal = cancel.clone();
         let mut stop_reply = None;
         let mut frozen = None;
         let hold = self.native_hold_socket(binding);
-        let controlled = super::native_control::controlled(turn, tmux, &window.pane_id, &hold, id,
+        let controlled = super::native_control::controlled(turn, runner, &window, &hold, id,
             &clock, Duration::from_millis(command.timeout_ms), orders, cancel, &mut frozen, Some(&yielded), &mut stop_reply);
         let _ = super::execution::ACTIVITY.try_with(|a| a.session.store(true, std::sync::atomic::Ordering::SeqCst));
         let turn = tokio::select! {
@@ -832,8 +849,8 @@ impl Exec {
             }
             // Before the pane is captured, so a refusal here doesn't append to the log at every look.
             self.forget_dead_hold(&owner).await?;
-            let tmux = server(&self.root, binding);
-            let life = tmux.pane_life(&owner.pane, owner.terminal).await
+            let (runner, pane) = (self.pane_runner(binding), self.owner_pane(&owner));
+            let life = runner.life(&pane).await
                 .map_err(|_| Error::Refused("native pane ownership unavailable"))?;
             if life == farcooler_tmux::PaneLife::Gone {
                 self.quiesce_native(&owner).await?;
@@ -845,7 +862,7 @@ impl Exec {
                     other => { other?; }
                 }
             } else {
-                self.capture_native_output(binding, &tmux, &owner.pane).await?;
+                self.capture_native_output(binding, &*runner, &pane).await?;
                 self.quiesce_native(&owner).await?;
             }
             // A refusal written before the runner stopped is a failed launch, so keep it across recovery.
@@ -859,12 +876,12 @@ impl Exec {
         self.remove_native_hook_socket(binding)?;
         Ok(completed)
     }
-    async fn capture_native_output(&self, binding: &Binding, tmux: &TmuxServer, pane: &str) -> Result<()> {
+    async fn capture_native_output(&self, binding: &Binding, runner: &dyn PaneRunner, pane: &Pane) -> Result<()> {
         // Recovery has no surviving subscription. Keep the stream already published before the
         // crash, followed by whatever the retained pane can still tell us about its last moments.
         // Scrollback alone excludes the visible screen, where the final error usually is.
         // Request enough lines to cover the byte cap, then keep the same bounded tail as commands.
-        let output = tmux.capture_pane(pane, crate::effect_runner::LOG_LIMIT as u32).await
+        let output = runner.tail(pane, crate::effect_runner::LOG_LIMIT as u32).await
             .map_err(|_| Error::Refused("native PTY output unavailable"))?;
         let log = self.process_log(binding);
         let mut bytes = match self.bytes(&log) {
@@ -997,7 +1014,7 @@ impl Exec {
         let Some(owner) = self.retained_native_owner(binding)? else {
             return Ok((!self.native_server_empty(binding).await?).then(|| "its agent's terminal is still open".into()));
         };
-        let life = server(&self.root, binding).pane_life(&owner.pane, owner.terminal).await
+        let life = self.pane_runner(binding).life(&self.owner_pane(&owner)).await
             .map_err(|_| Error::Refused("native pane ownership unavailable"))?;
         let socket = self.native_hold_socket(binding);
         if life == farcooler_tmux::PaneLife::Live {

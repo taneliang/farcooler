@@ -7,6 +7,7 @@ use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::{PendingWake, WakeKind, models::{Actor, Task}};
 
 use super::{Held, Pass, Watcher, codex_turn, foreground, now_millis};
+use crate::pane_runner::{Pane, PaneRunner};
 
 struct QueuedContext {
     terminal: uuid::Uuid,
@@ -30,10 +31,10 @@ pub(crate) fn forget_run(terminal: uuid::Uuid) {
 /// pane output so the pump can learn whether its agent asked for bracketed paste (`paste_mode`, ov-1263). The engine
 /// calls this before it lets the agent start, so the agent's first DECSET 2004 is seen. A tmux that reports the flag
 /// is asked once and nothing is followed. A subscription that fails leaves the mode unknown, which is never typed into.
-pub(crate) async fn follow_bracketing(terminal: uuid::Uuid, runtime: crate::runtime::Runtime, pane: String) {
+pub(crate) async fn follow_bracketing(terminal: uuid::Uuid, runner: &dyn PaneRunner, pane: &Pane) {
     let modes = std::sync::Arc::new(crate::paste_mode::Following::new());
     BRACKETING.lock().unwrap().push((terminal, modes.clone()));
-    modes.follow(runtime, pane).await;
+    modes.follow(runner, pane).await;
 }
 
 /// Called only after the native host validates the hook's agent, tree and session. Unclaimed
@@ -146,7 +147,9 @@ impl Watcher {
             let why = (!handed_off).then(|| "Couldn't confirm the message reached its engine agent".to_string());
             return Some(self.settle(wake, Some(task), why));
         }
-        let prompt = match IdlePrompt::read(&runtime.tmux, &pane.pane_id, pane.terminal_id, &pane.tty, (preset, pid)).await {
+        let runner = crate::tmux_runner::TmuxRunner::unheld(runtime.tmux.clone());
+        let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
+        let prompt = match IdlePrompt::read(&runner, &on, &pane.tty, (preset, pid)).await {
             Ok(Some(prompt)) => prompt,
             Ok(None) => return waiting(),
             Err(_) => return unread(),
@@ -166,36 +169,37 @@ impl Watcher {
 
 /// A verified empty composer of the live agent in this private pane.
 pub(crate) struct IdlePrompt<'a> {
-    tmux: &'a farcooler_tmux::TmuxServer,
-    pane: &'a str,
+    runner: &'a dyn PaneRunner,
+    pane: &'a Pane,
     tty: &'a str,
     agent: (&'static str, i32),
     rules: Registry,
 }
 
 impl<'a> IdlePrompt<'a> {
-    pub(crate) async fn of(preset: &str, tmux: &'a farcooler_tmux::TmuxServer, pane: &'a str, terminal: uuid::Uuid,
-        tty: &'a str) -> Result<Option<Self>, Held> {
+    /// `pane`'s terminal is the run's, which its bracketed-paste follower is kept by.
+    pub(crate) async fn of(preset: &str, runner: &'a dyn PaneRunner, pane: &'a Pane, tty: &'a str)
+        -> Result<Option<Self>, Held> {
         let Some(agent) = foreground(tty).await?.filter(|(front, _)| *front == preset) else { return Ok(None) };
-        Self::read(tmux, pane, terminal, tty, agent).await
+        Self::read(runner, pane, tty, agent).await
     }
 
-    async fn read(tmux: &'a farcooler_tmux::TmuxServer, pane: &'a str, terminal: uuid::Uuid,
-        tty: &'a str, agent: (&'static str, i32)) -> Result<Option<Self>, Held> {
+    async fn read(runner: &'a dyn PaneRunner, pane: &'a Pane, tty: &'a str, agent: (&'static str, i32))
+        -> Result<Option<Self>, Held> {
         let rules = Registry::built_in();
-        let Ok(screen) = tmux.capture_screen(pane).await else { return Ok(None) };
+        let Ok(screen) = runner.screen(pane).await else { return Ok(None) };
         let Some(background) = at_prompt(&rules, agent.0, &screen) else { return Ok(None) };
         if !between(agent.0, agent.1, background).await?
             || composer::read(agent.0, &screen) != composer::Composer::Empty
-            || bracketed(tmux, pane, terminal).await != Some(true) {
+            || bracketed(runner, pane).await != Some(true) {
             return Ok(None);
         }
-        Ok(Some(Self { tmux, pane, tty, agent, rules }))
+        Ok(Some(Self { runner, pane, tty, agent, rules }))
     }
 
     pub(crate) async fn submit(self, text: &str) -> Result<bool, Held> {
         let (preset, pid) = self.agent;
-        let pasted = self.tmux.send_literal(self.pane, &format!("\x1b[200~{text}\x1b[201~")).await;
+        let pasted = self.runner.send_text(self.pane, &format!("\x1b[200~{text}\x1b[201~")).await;
         let expected = if preset == "cursor" {
             composer::drawn::Expected::default().then_cursor_paste(text)
         } else {
@@ -204,11 +208,11 @@ impl<'a> IdlePrompt<'a> {
         if pasted.is_ok() {
             for _ in 0..50 {
                 tokio::time::sleep(Duration::from_millis(20)).await;
-                let Ok(screen) = self.tmux.capture_screen(self.pane).await else { break };
+                let Ok(screen) = self.runner.screen(self.pane).await else { break };
                 if expected.shown_by(&composer::read(preset, &screen)) {
                     if let Some(background) = at_prompt(&self.rules, preset, &screen)
                         && between(preset, pid, background).await? && foreground(self.tty).await? == Some(self.agent) {
-                        return Ok(self.tmux.send_bytes_hex(self.pane, "0d").await.is_ok());
+                        return Ok(self.runner.send_bytes(self.pane, b"\r").await.is_ok());
                     }
                     break;
                 }
@@ -220,21 +224,21 @@ impl<'a> IdlePrompt<'a> {
 
 /// Whether the engine pane's program asked for bracketed paste: tmux's own flag, or, on a tmux older than 3.7 which
 /// renders that flag as nothing (Ubuntu 24.04's 3.4), what following the pane's output has seen (ov-1263).
-async fn bracketed(tmux: &farcooler_tmux::TmuxServer, pane: &str, terminal: uuid::Uuid) -> Option<bool> {
+async fn bracketed(runner: &dyn PaneRunner, pane: &Pane) -> Option<bool> {
     #[cfg(test)]
     let tmux_may_say = !crate::paste_mode::forced_old_tmux();
     #[cfg(not(test))]
     let tmux_may_say = true;
     if tmux_may_say {
-        match tmux.pane_bracketed_paste(pane).await {
+        match runner.bracketed_paste(pane).await {
             Ok(Some(on)) => return Some(on),
             Ok(None) => {}
             Err(_) => return None,
         }
     }
-    let modes = BRACKETING.lock().unwrap().iter().find(|(id, _)| *id == terminal).map(|(_, m)| m.clone())?;
-    let record = modes.record(pane)?;
-    let pid = tmux.pane_pid(pane).await.ok()?;
+    let modes = BRACKETING.lock().unwrap().iter().find(|(id, _)| *id == pane.terminal).map(|(_, m)| m.clone())?;
+    let record = modes.record(&pane.id)?;
+    let pid = runner.pid(pane).await.ok()?;
     record.bracketed(pid)
 }
 
@@ -327,7 +331,9 @@ mod tests {
     /// `settle_stand_in` has a stand-in do, and the follower sees it.
     async fn bracketing_followed(dir: &std::path::Path, workspace: &str, item: &str) {
         let (runtime, pane) = crate::watch_view::lookup(workspace, item).unwrap();
-        follow_bracketing(pane.terminal_id, runtime, pane.pane_id).await;
+        let runner = crate::tmux_runner::TmuxRunner::unheld(runtime.tmux.clone());
+        let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
+        follow_bracketing(pane.terminal_id, &runner, &on).await;
         for mode in ["working", "idle"] {
             let shown = || std::fs::read_to_string(dir.join("log")).unwrap_or_default().matches(&format!("MODE {mode}\n")).count();
             let before = shown();
