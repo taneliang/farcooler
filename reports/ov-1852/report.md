@@ -1,5 +1,8 @@
 # ov-1852: template repository and table folds (the scripted agent is not done)
 
+Rebased on `dff87d736` (ov-1853). After the rebase, the 62 tests in the two
+files pass locally, and the proof below ran on that head.
+
 Item 5 of the option-B plan (`docs/research/test-architecture.md` section 7).
 **This lands part of the ticket.** The template repository and the three table
 folds are done. The scripted agent on `FakeRunner` is not, and the reason is
@@ -151,4 +154,66 @@ removed a rule.
 Local note: the gate rows need `farcoolerd` built (`cargo build -p
 farcooler-daemon --bins`). Without it, every route row fails with `Failed`.
 
-PROOF_TABLE
+**Result.** Every part ran: no mutants to catch, all four removal patches went
+red, and the named files kept every covered line. The table's verdict says "does
+not hold" for one reason only: a single line in `native_hold.rs` is lost, and
+this ticket changes no line in that file.
+
+- **Mutants.** This ticket changes no non-test source line: `template_repo.rs`
+  is `#[cfg(test)]`, and the `workflow_runtime.rs` hunk is its `mod`
+  declaration. So the changed-lines bar from ov-1853 has 0 mutants in the named
+  files.
+- **The lost line** is `native_hold.rs:615`, the `waitpid` in `reap_behind`.
+  It runs only when the hold's agent has already exited and another child of
+  the hold is still there. On base, a gate test reached it by chance. Now the
+  route rows run at once, and the timing differs. The line has its own
+  deliberate test, `native_hold_tests::a_hold_reaps_the_orphans_it_adopts_after_its_agent_exits`
+  (ov-1731). That test is outside this run's filter and isn't touched, so the
+  line is still covered. I accept the loss for that reason.
+- The local `test-proof.py` waiter was killed (exit 147) after the run
+  finished. I took the table from the run's `test-proof-table` artifact and
+  deleted the proof branch by hand.
+
+Base `dff87d736`, head `6d2662b7c`. `cargo test` arguments: `-- workflow_runtime::coding_tests:: workflow_runtime::gate_tests::`. 5 mutant shards. Run: https://github.com/taneliang/farcooler/actions/runs/49354680149
+
+### Mutants in the changed lines
+
+Head only, every mutant of the lines `git diff base head` touches in each file, and each must be caught; a timeout counts as caught. cargo-mutants: `--in-diff --in-place --sharding=round-robin --shard k/n`, nextest `--fail-fast`.
+
+| File | Caught | Timed out | Missed | Unviable | Holds |
+|---|---|---|---|---|---|
+| `crates/daemon/src/workflow_runtime/coding_review_policy.rs` | 0 | 0 | 0 | 0 | yes |
+| `crates/daemon/src/workflow_runtime/review_agent.rs` | 0 | 0 | 0 | 0 | yes |
+
+### Coverage
+
+`cargo llvm-cov` over the same packages and arguments. Changed lines: of the lines the diff changes in a named file, those llvm-cov measures, covered on base (the lines it removes) and on head (the lines it adds); head's share must not be lower. Lost: a covered line of base that is unchanged on head and not covered there.
+
+| File | Changed lines covered, base | Changed lines covered, head | Base covered | Head covered | Unchanged lines lost |
+|---|---|---|---|---|---|
+| `crates/daemon/src/native_hold.rs` | - | - | 293 | 293 | 1 (lines 615 on head) |
+| `crates/daemon/src/workflow_runtime/coding_review_policy.rs` | 0/0 | 0/0 | 53 | 53 | 0 |
+| `crates/daemon/src/workflow_runtime/review_agent.rs` | 0/0 | 0/0 | 81 | 81 | 0 |
+| `crates/daemon/src/workflow_runtime/template_repo.rs` | - | - | absent | 64 | 0 |
+
+341 other files have the same covered-line count and lose no line.
+
+Lost in `crates/daemon/src/native_hold.rs`:
+
+- head line 615 (base 615): `alive |= unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } != pid;`
+
+### Fix replay
+
+Each fix taken out of head (its non-test files reverted, or a removal patch written on head applied), then `cargo test` run. It must go red.
+
+| Fix | Taken out by | Files | Result |
+|---|---|---|---|
+| `ci-foreign-head.patch` | removal patch | 1 | red |
+| `crash-restart-ignores-settled-facts.patch` | removal patch | 1 | red |
+| `route-binary-full.patch` | removal patch | 1 | red |
+| `route-security-paths.patch` | removal patch | 1 | red |
+
+### Verdict
+
+**Does not hold, or not shown**: see the rows above marked no, lower, lost or not red, and any missing part.
+
