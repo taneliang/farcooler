@@ -161,6 +161,8 @@ class Step:
         # A landing step on another thread that waits for this one to end (ov-1744): `after` is the step it
         # waits for; `done` is set when a step others wait for ends, and `passed` says whether it passed.
         self.after, self.done, self.passed = None, None, None
+        # The values share_archive_profile replaced, None where the step had none (ov-1744).
+        self.unshared = None
 
     def label(self):
         lines = [l.strip() for l in self.run.splitlines() if l.strip() and not l.strip().startswith(("#", "set -"))]
@@ -331,9 +333,13 @@ def share_archive_profile(steps, produce):
     doc tests run elsewhere. Here they share one target/, and Cargo counts a
     different profile as a different build: the doc tests compiled every
     workspace crate again after the archive build had.
+
+    A landing check that skips the archive (ov-1856) takes these back:
+    landing_policy.unshare_archive_profile.
     """
     shared = {k: v for k, v in produce.env.items() if k.startswith("CARGO_PROFILE_")}
     for step in steps:
+        step.unshared = {k: step.env.get(k) for k in shared}
         step.env = {**step.env, **shared}
 
 

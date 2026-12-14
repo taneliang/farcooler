@@ -991,6 +991,22 @@ def wait_for_step(step, stop_event, poll=1):
     return True
 
 
+def unshare_archive_profile(steps):
+    """Give the Rust steps back their own CARGO_PROFILE_* when the archive does not run (ov-1744).
+
+    The archive's profile (symbols stripped) is shared so that the doc tests and the
+    web job's builds reuse its units. A landing check skips the archive (ov-1856):
+    with nothing to share, the area's build and tests keep ci.yml's Rust profile,
+    the one the web job's own builds use too, as on main.
+    """
+    for step in steps:
+        for key, value in (getattr(step, "unshared", None) or {}).items():
+            step.env = {k: v for k, v in step.env.items() if k != key}
+            if value is not None:
+                step.env[key] = value
+        step.unshared = None
+
+
 def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     """Bounded parallel families, ordered steps, deterministic complete results."""
     import copy
@@ -1026,6 +1042,15 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     # the plan took 24-27 minutes end to end.
     chosen, plans = list(chosen), dict(plans)
     beside = []
+    # Only an archive build that runs has units to share (ov-1744). A landing
+    # check skips it (ov-1856); its plan then stays as main's.
+    archive = None
+    if "rust" in chosen:
+        archive = next((s for s in plans["rust"] if is_archive_build(s)), None)
+        if archive is not None and archive.skip:
+            plans["rust"] = [copy.copy(s) for s in plans["rust"]]
+            unshare_archive_profile(plans["rust"])
+            archive = None
     if "rust" in chosen:
         lints, features = beside_tests(plans["rust"])
         for job, steps in (("rust-features", features), ("rust-lints", lints)):
@@ -1054,14 +1079,12 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
                 step.nice = LINT_NICE
             beside.append("web-wasm")
             plans["web"] = [s for s in plans["web"] if s not in wasm]
-    if "rust" in chosen:
-        archive = next((s for s in plans["rust"] if is_archive_build(s)), None)
-        if archive and "web" in chosen:
-            profile = {k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")}
-            plans["web"] = [copy.copy(s) for s in plans["web"]]
-            web_shares_archive_build(plans["web"], profile)
-            if walks_build_after_the_archive(plans, archive, profile):
-                beside.append(WALKS_JOB)
+    if archive is not None and "web" in chosen:
+        profile = {k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")}
+        plans["web"] = [copy.copy(s) for s in plans["web"]]
+        web_shares_archive_build(plans["web"], profile)
+        if walks_build_after_the_archive(plans, archive, profile):
+            beside.append(WALKS_JOB)
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as pool, \
             ThreadPoolExecutor(max_workers=max(1, len(beside))) as threads:
