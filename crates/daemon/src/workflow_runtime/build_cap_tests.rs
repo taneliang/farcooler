@@ -2,6 +2,7 @@
 use super::*;
 use super::super::builder_resources::low_disk;
 use super::super::coding_tests::configured;
+use super::super::scripted_adapter::{step, Adapter};
 use super::super::concurrency_tests::enqueue_item;
 use super::super::machine_limits::DiskFloor;
 use super::super::tests::{enqueue, finish};
@@ -169,13 +170,17 @@ async fn a_cap_over_the_margin_is_counted_before_the_first_build_starts() {
 async fn a_build_over_its_cap_while_cargo_builds_fails_saying_so() {
     let (dir, mut runtime) = configured(false, "pass").await;
     runtime.target_cap_bytes = Some(2 * MB);
-    let path = dir.path().join("adapter.py");
-    let script = std::fs::read_to_string(&path).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \
-        import fcntl\n    profile = pathlib.Path(os.environ['CARGO_TARGET_DIR']) / 'debug'\n    \
-        (profile / 'deps').mkdir(parents=True, exist_ok=True)\n    \
-        lock = open(profile / '.cargo-lock', 'w')\n    fcntl.flock(lock, fcntl.LOCK_EX)\n    \
-        (profile / 'deps' / 'big').write_bytes(b'x' * (8 << 20))\n    time.sleep(30)\n", 1);
-    std::fs::write(&path, script).unwrap();
+    // The build holds cargo's lock while its target grows past the cap, and runs on until it is stopped.
+    Adapter::of(dir.path()).before("build", step(|call| async move {
+        let profile = PathBuf::from(call.var("CARGO_TARGET_DIR").unwrap()).join("debug");
+        std::fs::create_dir_all(profile.join("deps")).unwrap();
+        let lock = std::fs::File::create(profile.join(".cargo-lock")).unwrap();
+        rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive).unwrap();
+        std::fs::write(profile.join("deps/big"), vec![b'x'; 8 << 20]).unwrap();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        drop(lock);
+        None
+    }));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     let state = finish(&mut runtime, "w").await;
@@ -190,14 +195,16 @@ async fn a_build_over_its_cap_while_cargo_builds_fails_saying_so() {
 async fn a_build_over_its_cap_between_cargo_commands_is_cleared_and_carries_on() {
     let (dir, mut runtime) = configured(false, "pass").await;
     runtime.target_cap_bytes = Some(2 * MB);
-    let path = dir.path().join("adapter.py");
-    let script = std::fs::read_to_string(&path).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \
-        big = pathlib.Path(os.environ['CARGO_TARGET_DIR']) / 'debug' / 'deps' / 'big'\n    \
-        big.parent.mkdir(parents=True, exist_ok=True)\n    big.write_bytes(b'x' * (8 << 20))\n    \
-        deadline = time.monotonic() + 20\n    \
-        while big.exists() and time.monotonic() < deadline: time.sleep(0.02)\n    \
-        assert not big.exists(), 'the runner cleared the target'\n", 1);
-    std::fs::write(&path, script).unwrap();
+    // Between cargo commands the build's target grows past the cap; it waits for the runner to clear it.
+    Adapter::of(dir.path()).before("build", step(|call| async move {
+        let big = PathBuf::from(call.var("CARGO_TARGET_DIR").unwrap()).join("debug/deps/big");
+        std::fs::create_dir_all(big.parent().unwrap()).unwrap();
+        std::fs::write(&big, vec![b'x'; 8 << 20]).unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while big.exists() && tokio::time::Instant::now() < deadline { tokio::time::sleep(Duration::from_millis(20)).await; }
+        assert!(!big.exists(), "the runner cleared the target");
+        None
+    }));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     let state = finish(&mut runtime, "w").await;
@@ -248,12 +255,14 @@ fn over_the_cap_partly_outside_the_target_the_target_is_cleared() {
 async fn a_build_over_its_cap_outside_its_target_fails_saying_so() {
     let (dir, mut runtime) = configured(false, "pass").await;
     runtime.target_cap_bytes = Some(2 * MB);
-    let path = dir.path().join("adapter.py");
-    let script = std::fs::read_to_string(&path).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \
-        build = pathlib.Path(os.environ['CARGO_TARGET_DIR']).parent\n    \
-        (build / 'data').mkdir(parents=True, exist_ok=True)\n    \
-        (build / 'data' / 'big').write_bytes(b'x' * (8 << 20))\n    time.sleep(30)\n", 1);
-    std::fs::write(&path, script).unwrap();
+    // The build puts more than the cap in its build folder, outside the target, and runs on until it is stopped.
+    Adapter::of(dir.path()).before("build", step(|call| async move {
+        let data = PathBuf::from(call.var("CARGO_TARGET_DIR").unwrap()).parent().unwrap().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("big"), vec![b'x'; 8 << 20]).unwrap();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        None
+    }));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     let state = finish(&mut runtime, "w").await;
@@ -270,16 +279,19 @@ async fn builds_dispatched_together_with_room_for_one_run_one_at_a_time() {
     let (dir, mut runtime) = configured(false, "pass").await;
     runtime.build_free_bytes = Some(90 << 30);
     runtime.target_cap_bytes = Some(10 << 30);
-    let path = dir.path().join("adapter.py");
-    let script = std::fs::read_to_string(&path).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \
-        shared = pathlib.Path(os.environ['STARTED']).parent\n    \
-        try: os.mkdir(shared / 'running')\n    \
-        except FileExistsError: (shared / 'overlapped').write_text('x')\n    \
-        with open(shared / 'launched', 'a') as launched: launched.write('x')\n    \
-        time.sleep(1)\n    \
-        try: os.rmdir(shared / 'running')\n    \
-        except FileNotFoundError: pass\n", 1);
-    std::fs::write(&path, script).unwrap();
+    // Each build notes that it launched, and whether another was running then.
+    let shared = dir.path().to_owned();
+    Adapter::of(dir.path()).before("build", step(move |_| {
+        let shared = shared.clone();
+        async move {
+            if std::fs::create_dir(shared.join("running")).is_err() { std::fs::write(shared.join("overlapped"), "x").unwrap(); }
+            use std::io::Write;
+            std::fs::OpenOptions::new().append(true).create(true).open(shared.join("launched")).unwrap().write_all(b"x").unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let _ = std::fs::remove_dir(shared.join("running"));
+            None
+        }
+    }));
     let mut definition = runtime.configured_definition().unwrap();
     // Up to the build: four tickets on one base would collide at landing.
     definition.stages.truncate(2);

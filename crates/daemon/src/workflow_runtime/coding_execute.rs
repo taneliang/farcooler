@@ -519,8 +519,9 @@ impl Exec {
             let builder = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build))
                 .then(|| self.yielding.for_ticket(&binding.workspace, &binding.effect.item));
             let tree = self.tree(binding);
-            let process = crate::effect_runner::owned_yielding(&tree, &command.argv, &command.environment,
-                &log, Duration::from_millis(command.timeout_ms), cancel, owner.as_deref(), builder);
+            let process = super::command_runner::run(super::command_runner::CommandRun { tree: &tree, argv: &command.argv,
+                environment: &command.environment, log: &log, limit: Duration::from_millis(command.timeout_ms), cancel,
+                owner: owner.as_deref(), builder });
             let logs = command.environment.get("FARCOOLER_LANE_GATE_LOG_DIR").filter(|_| landing_gate).map(Path::new);
             let exit = tokio::select! {
                 exit = process => exit,

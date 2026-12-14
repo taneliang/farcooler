@@ -163,37 +163,53 @@ async fn build_review_send_back_and_landing_release_owned_output() {
     let (dir, mut runtime) = lander("pass").await;
     let repo = runtime.repository();
     std::fs::write(repo.join(".git/info/exclude"), "target/\n/apps/android/app/build/\n").unwrap();
-    let adapter = dir.path().join("adapter.py");
-    let script = std::fs::read_to_string(&adapter).unwrap()
-        .replace("if stage == 'build':\n", concat!(
-            "if stage == 'build':\n",
-            "    scratch = pathlib.Path(os.environ['FARCOOLER_SCRATCH'])\n",
-            "    assert scratch.is_dir() and not list(scratch.iterdir())\n",
-            "    (scratch / 'objects').write_bytes(b'b' * (32 << 20))\n",
-            "    assert not pathlib.Path('target/bin').exists()\n",
-            "    pathlib.Path('target').mkdir(exist_ok=True)\n",
-            "    pathlib.Path('target/bin').write_bytes(b't' * (8 << 20))\n"))
-        .replace("elif stage == 'check':\n", "elif stage == 'check':\n    assert pathlib.Path('target/bin').stat().st_size == 8 << 20\n")
-        .replace("elif stage == 'review':\n", concat!(
-            "elif stage == 'review':\n",
-            "    scratch = pathlib.Path(os.environ['FARCOOLER_SCRATCH'])\n",
-            "    assert scratch.is_dir() and not list(scratch.iterdir())\n",
-            "    (scratch / 'review').write_bytes(b'r' * (16 << 20))\n"))
-        .replace("passed=iteration != '0' and mode != 'review-reject'", "passed=True")
-        .replace("elif stage == 'gate':\n", concat!(
-            "elif stage == 'gate':\n",
-            "    logs = pathlib.Path(os.environ['FARCOOLER_LANE_GATE_LOG_DIR'])\n",
-            "    assert logs.is_dir()\n",
-            "    (logs / 'gate.log').write_bytes(b'log')\n",
-            "    output = pathlib.Path('apps/android/app/build/outputs/apk/debug/app-debug.apk')\n",
-            "    output.parent.mkdir(parents=True)\n",
-            "    output.write_bytes(b'PK\\x03\\x04' + b'l' * ((32 << 20) - 4))\n",
-            "    output.with_name('output-metadata.json').write_text(json.dumps({\n",
-            "        'version': 3, 'artifactType': {'type': 'APK', 'kind': 'Directory'},\n",
-            "        'applicationId': 'com.example.cleanup', 'variantName': 'debug',\n",
-            "        'elements': [{'type': 'SINGLE', 'filters': [], 'outputFile': output.name}],\n",
-            "    }))\n"));
-    std::fs::write(&adapter, script).unwrap();
+    use crate::workflow_runtime::scripted_adapter::{step, Adapter};
+    let adapter = Adapter::of(dir.path());
+    /// The step's scratch folder, which it is given empty.
+    fn scratch(call: &crate::workflow_runtime::command_runner::scripted::Call) -> std::path::PathBuf {
+        let scratch = std::path::PathBuf::from(call.var("FARCOOLER_SCRATCH").unwrap());
+        assert!(scratch.is_dir() && std::fs::read_dir(&scratch).unwrap().next().is_none());
+        scratch
+    }
+    adapter.before("build", step(|call| async move {
+        std::fs::write(scratch(&call).join("objects"), vec![b'b'; 32 << 20]).unwrap();
+        assert!(!call.path("target/bin").exists());
+        std::fs::create_dir_all(call.path("target")).unwrap();
+        std::fs::write(call.path("target/bin"), vec![b't'; 8 << 20]).unwrap();
+        None
+    }));
+    adapter.before("check", step(|call| async move {
+        assert_eq!(std::fs::metadata(call.path("target/bin")).unwrap().len(), 8 << 20);
+        None
+    }));
+    adapter.before("review", step(|call| async move {
+        std::fs::write(scratch(&call).join("review"), vec![b'r'; 16 << 20]).unwrap();
+        None
+    }));
+    // Every review passes.
+    adapter.after("review", step(|call| async move {
+        let path = call.var("FARCOOLER_RECEIPT").unwrap();
+        let mut receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        receipt["passed"] = true.into();
+        std::fs::write(&path, receipt.to_string()).unwrap();
+        None
+    }));
+    adapter.before("gate", step(|call| async move {
+        let logs = std::path::PathBuf::from(call.var("FARCOOLER_LANE_GATE_LOG_DIR").unwrap());
+        assert!(logs.is_dir());
+        std::fs::write(logs.join("gate.log"), b"log").unwrap();
+        let output = call.path("apps/android/app/build/outputs/apk/debug/app-debug.apk");
+        std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+        let mut apk = b"PK\x03\x04".to_vec();
+        apk.resize(32 << 20, b'l');
+        std::fs::write(&output, apk).unwrap();
+        std::fs::write(output.with_file_name("output-metadata.json"), serde_json::json!({
+            "version": 3, "artifactType": {"type": "APK", "kind": "Directory"},
+            "applicationId": "com.example.cleanup", "variantName": "debug",
+            "elements": [{"type": "SINGLE", "filters": [], "outputFile": "app-debug.apk"}],
+        }).to_string()).unwrap();
+        None
+    }));
 
     let config = runtime.coding.as_mut().unwrap();
     let mut review = config.checks[0].clone();

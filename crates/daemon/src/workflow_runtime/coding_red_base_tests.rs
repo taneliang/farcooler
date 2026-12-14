@@ -2,6 +2,7 @@
 use std::time::Duration;
 use farcooler_workflow::{Command, EffectKind, Phase, StageKind, State};
 use super::adapters;
+use super::scripted_adapter::{ci_order, ci_receipt, step, Adapter};
 use super::coding_verbs_tests::{lander, batched_push, at_join, command, until, phase_of, outbox, remote_head};
 
 const FIXTURE: &str = include_str!("../../../../test/fixtures/landing/nov16-group2924.json");
@@ -22,37 +23,44 @@ async fn a_real_red_holds_a_gated_group_and_the_marked_fix_passes_it() {
     assert_eq!((running["status"].as_str(), red["conclusion"].as_str()), (Some("in_progress"), Some("failure")));
 
     let (dir, mut runtime) = lander("pass").await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
     std::fs::write(dir.path().join("running.json"), running.to_string()).unwrap();
     std::fs::write(dir.path().join("red.json"), red.to_string()).unwrap();
+    let adapter = Adapter::of(dir.path());
     // 2895's pushed candidate (the second one CI sees) answers from the fixture; every other candidate's CI passes.
-    let replayed = r#"elif stage == 'ci':
-    control = pathlib.Path(__file__).parent
-    seen = control / 'ci-seen'
-    order = seen.read_text().split() if seen.exists() else []
-    if candidate != os.environ['RED'] and candidate not in order: order.append(candidate); seen.write_text(' '.join(order))
-    if len(order) > 1 and candidate == order[1]:
-        run = json.loads((control / ('red.json' if (control / 'release-ci').exists() else 'running.json')).read_text())
-        run.update(name='configured-check', head_sha=candidate, html_url='fixture://ci/' + str(run['id']))
-        receipt.write_text(json.dumps(dict(binding=binding, repository='offline/repository', run=run)))
-        sys.exit(0)
-"#;
-    let gate = r#"elif stage == 'gate':
-    control = pathlib.Path(__file__).parent
-    count = control / 'gate-count'
-    n = int(count.read_text()) + 1 if count.exists() else 1
-    count.write_text(str(n))
-    if n == 3:
-        (control / 'gate-held').touch()
-        import time
-        deadline = time.monotonic() + 15
-        while not (control / 'release-gate').exists():
-            if time.monotonic() >= deadline: sys.exit(5)
-            time.sleep(0.01)
-"#;
-    std::fs::write(&script, text.replace("elif stage == 'ci':\n", replayed)
-        .replace("elif stage == 'gate':\n", gate)).unwrap();
+    let control = dir.path().to_owned();
+    adapter.before("ci", step(move |call| {
+        let order = ci_order(&call, &control);
+        let candidate = call.var("FARCOOLER_CANDIDATE").unwrap();
+        let file = if control.join("release-ci").exists() { "red.json" } else { "running.json" };
+        let run = std::fs::read_to_string(control.join(file)).unwrap();
+        async move {
+            if order.get(1) != Some(&candidate) { return None; }
+            let mut run: serde_json::Value = serde_json::from_str(&run).unwrap();
+            let link = format!("fixture://ci/{}", run["id"]);
+            run.as_object_mut().unwrap().extend([("name".into(), "configured-check".into()),
+                ("head_sha".into(), candidate.into()), ("html_url".into(), link.into())]);
+            ci_receipt(&call, run, serde_json::Value::Null);
+            Some(0)
+        }
+    }));
+    // The third gate says it is held, and waits for `release-gate`.
+    let control = dir.path().to_owned();
+    adapter.before("gate", step(move |_| {
+        let control = control.clone();
+        async move {
+            let count = control.join("gate-count");
+            let n = std::fs::read_to_string(&count).map_or(1, |n| n.trim().parse::<u32>().unwrap() + 1);
+            std::fs::write(&count, n.to_string()).unwrap();
+            if n != 3 { return None; }
+            std::fs::write(control.join("gate-held"), "").unwrap();
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+            while !control.join("release-gate").exists() {
+                if tokio::time::Instant::now() >= deadline { return Some(5); }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            None
+        }
+    }));
     let definition = batched_push(&runtime, "green", 30_000);
     // A group leaves as soon as the landing is free, so a landing ahead of 2895 holds it while 2895's two members
     // queue into one group, and 2895 holds it while 2924's three do.
@@ -124,22 +132,20 @@ async fn a_real_red_holds_a_gated_group_and_the_marked_fix_passes_it() {
 #[tokio::test]
 async fn a_later_attempt_of_the_red_run_turning_green_releases_the_held_group() {
     let (dir, mut runtime) = lander("pass").await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    let attempts = r#"elif stage == 'ci':
-    control = pathlib.Path(__file__).parent
-    first = control / 'first-pushed'
-    if candidate != os.environ['RED'] and not first.exists(): first.write_text(candidate)
-    if first.exists() and first.read_text() == candidate:
-        attempt, conclusion = (control / 'attempt').read_text().split()
-        with open(control / 'looks', 'a') as looks: looks.write(attempt + '\n')
-        receipt.write_text(json.dumps(dict(binding=binding, repository='offline/repository', run=dict(
-            id=73, run_attempt=int(attempt), name='configured-check', head_sha=candidate, status='completed',
-            conclusion=conclusion, html_url='fixture://ci/73', created_at='2026-01-01T00:00:00Z', event='push'))))
-        sys.exit(0)
-"#;
-    assert!(text.contains("elif stage == 'ci':\n"));
-    std::fs::write(&script, text.replace("elif stage == 'ci':\n", attempts)).unwrap();
+    // The first candidate pushed answers with the attempt and conclusion in `attempt`, and notes each look.
+    let control = dir.path().to_owned();
+    Adapter::of(dir.path()).before("ci", step(move |call| {
+        let candidate = call.var("FARCOOLER_CANDIDATE").unwrap();
+        if ci_order(&call, &control).first() != Some(&candidate) { return std::future::ready(None); }
+        let text = std::fs::read_to_string(control.join("attempt")).unwrap();
+        let (attempt, conclusion) = text.split_once(' ').unwrap();
+        use std::io::Write;
+        writeln!(std::fs::OpenOptions::new().append(true).create(true).open(control.join("looks")).unwrap(), "{attempt}").unwrap();
+        ci_receipt(&call, serde_json::json!({"id": 73, "run_attempt": attempt.parse::<u32>().unwrap(), "name": "configured-check",
+            "head_sha": candidate, "status": "completed", "conclusion": conclusion.trim(), "html_url": "fixture://ci/73",
+            "created_at": "2026-01-01T00:00:00Z", "event": "push"}), serde_json::Value::Null);
+        std::future::ready(Some(0))
+    }));
     std::fs::write(dir.path().join("attempt"), "1 failure").unwrap();
     let definition = batched_push(&runtime, "any", 30_000);
     for item in ["broke", "waiting"] { at_join(&mut runtime, item, &definition).await; }

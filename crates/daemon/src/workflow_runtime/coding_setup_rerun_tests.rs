@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 use farcooler_workflow::{digest, setup_only, CiRun, Command, EffectKind, FailedStep, Phase, StageKind, State, SETUP_RERUN};
 use super::Runtime;
+use super::scripted_adapter::{ci_order, ci_receipt, step, Adapter};
 use super::coding_verbs_tests::{lander, batched_push, at_join, command, until, phase_of, outbox, remote_head};
 
 const RUN: &str = include_str!("../../../../test/fixtures/landing/run43745907131-jobs.json");
@@ -29,28 +30,24 @@ fn outage() -> CiRun {
 /// `red` (the outage, or a real test failure) and a rerun's attempt 2 is green. Every other candidate's CI passes.
 async fn replay(red: &CiRun) -> (tempfile::TempDir, Runtime) {
     let (dir, runtime) = lander("pass").await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
     std::fs::write(dir.path().join("red.json"), serde_json::to_vec(red).unwrap()).unwrap();
-    let replayed = r#"elif stage == 'ci':
-    control = pathlib.Path(__file__).parent
-    seen = control / 'ci-seen'
-    order = seen.read_text().split() if seen.exists() else []
-    if candidate != os.environ['RED'] and candidate not in order: order.append(candidate); seen.write_text(' '.join(order))
-    if len(order) > 1 and candidate == order[1]:
-        red = json.loads((control / 'red.json').read_text())
-        attempt = int((control / 'attempt').read_text()) if (control / 'attempt').exists() else 1
-        released = (control / 'release-ci').exists()
-        failing = released and attempt == 1
-        receipt.write_text(json.dumps(dict(binding=binding, repository='offline/repository',
-            failed_jobs=red['failed_jobs'] if failing else [], failed_steps=red.get('failed_steps', []) if failing else [],
-            run=dict(id=red['id'], name='configured-check', head_sha=candidate, event='push', run_attempt=attempt,
-                status='completed' if released else 'in_progress', conclusion=('failure' if failing else 'success') if released else None,
-                html_url='fixture://ci/' + str(red['id']), created_at='2026-11-15T18:17:23Z'))))
-        sys.exit(0)
-"#;
-    assert!(text.contains("elif stage == 'ci':\n"));
-    std::fs::write(&script, text.replace("elif stage == 'ci':\n", replayed)).unwrap();
+    let control = dir.path().to_owned();
+    Adapter::of(dir.path()).before("ci", step(move |call| {
+        let candidate = call.var("FARCOOLER_CANDIDATE").unwrap();
+        if ci_order(&call, &control).get(1) != Some(&candidate) { return std::future::ready(None); }
+        let red: serde_json::Value = serde_json::from_slice(&std::fs::read(control.join("red.json")).unwrap()).unwrap();
+        let attempt = std::fs::read_to_string(control.join("attempt")).map_or(1, |a| a.trim().parse::<u32>().unwrap());
+        let released = control.join("release-ci").exists();
+        let failing = released && attempt == 1;
+        let (jobs, steps) = if failing { (red["failed_jobs"].clone(), red.get("failed_steps").cloned().unwrap_or(serde_json::json!([]))) }
+            else { (serde_json::json!([]), serde_json::json!([])) };
+        let conclusion = released.then_some(if failing { "failure" } else { "success" });
+        ci_receipt(&call, serde_json::json!({"id": red["id"], "name": "configured-check", "head_sha": candidate,
+            "event": "push", "run_attempt": attempt, "status": if released { "completed" } else { "in_progress" },
+            "conclusion": conclusion, "html_url": format!("fixture://ci/{}", red["id"]), "created_at": "2026-11-15T18:17:23Z"}),
+            serde_json::json!({"failed_jobs": jobs, "failed_steps": steps}));
+        std::future::ready(Some(0))
+    }));
     // The rerun goes through the pinned gh: it records the send and starts attempt 2 of the same run on 2895's head.
     let gh = dir.path().join("gh");
     std::fs::write(&gh, r#"#!/usr/bin/python3

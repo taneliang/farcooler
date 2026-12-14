@@ -1,6 +1,8 @@
 use super::*;
 use super::super::{coding_tests::{configured, admitted}, tests::{enqueue, finish},
-    coding_verbs_tests::{lander, batched_push, at_join, command, until, phase_of}, concurrency_tests::enqueue_item};
+    coding_verbs_tests::{lander, lander_process, batched_push, at_join, command, until, phase_of}, concurrency_tests::enqueue_item};
+
+use super::super::scripted_adapter::{step, Adapter};
 
 /// Today's floor, which a workflow that sets none keeps: a landing check's 61 GB and a 10 GB margin (ov-1662).
 const LANDING_NEED: u64 = 61 << 30;
@@ -16,13 +18,29 @@ fn adapter(dir: &Path, transform: impl FnOnce(String) -> String) {
 fn ignore_target(runtime: &Runtime) {
     std::fs::write(runtime.repository().join(".git/info/exclude"), "target/\n").unwrap();
 }
+/// Each build first leaves output in its tree's `target`. `cancel` runs `adapter.py`, so there the script does it.
 fn local_output(dir: &Path) {
-    adapter(dir, |s| s.replace("if stage == 'build':\n", "if stage == 'build':\n    pathlib.Path('target').mkdir(exist_ok=True)\n    pathlib.Path('target/built').write_text('local output')\n"));
+    let Some(scripted) = Adapter::find(dir) else {
+        return adapter(dir, |s| s.replace("if stage == 'build':\n", "if stage == 'build':\n    pathlib.Path('target').mkdir(exist_ok=True)\n    pathlib.Path('target/built').write_text('local output')\n"));
+    };
+    scripted.before("build", step(|call| {
+        std::fs::create_dir_all(call.path("target")).unwrap();
+        std::fs::write(call.path("target/built"), "local output").unwrap();
+        async { None }
+    }));
+}
+/// Each build first writes `launched` to `STARTED`.
+fn launched(dir: &Path) {
+    Adapter::of(dir).before("build", step(|call| {
+        std::fs::write(call.var("STARTED").unwrap(), "launched").unwrap();
+        async { None }
+    }));
 }
 
 #[tokio::test]
 async fn a_running_builder_is_paused_while_a_landing_gate_runs_and_resumes_after() {
-    let (dir, mut runtime) = lander("pass").await;
+    // The builder is an owned process the gate sees stopped (SIGSTOP) and that yields by niceness: `adapter.py`.
+    let (dir, mut runtime) = lander_process("pass").await;
     // The gate and the builder start together, and the builder is stopped for as long as the gate runs: on a loaded host the
     // default 5 s limit can expire before the gate has seen it (the limit runs while the builder is stopped, too).
     let coding = runtime.coding.as_mut().unwrap();
@@ -57,7 +75,7 @@ async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_i
     let (dir, mut runtime) = configured(false, "pass").await;
     runtime.build_free_bytes = Some(MIN_FREE - 1);
     runtime.target_cap_bytes = Some(CAP);
-    adapter(dir.path(), |s| s.replace("if stage == 'build':\n", "if stage == 'build':\n    pathlib.Path(os.environ['STARTED']).write_text('launched')\n"));
+    launched(dir.path());
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     for time in 2..10 { runtime.pump(time).await.unwrap(); }
@@ -100,7 +118,7 @@ async fn a_build_waits_on_the_disk_floor_its_workflow_sets() {
         let (dir, mut runtime) = configured(false, "pass").await;
         runtime.build_free_bytes = Some(free);
         runtime.target_cap_bytes = Some(CAP);
-        adapter(dir.path(), |s| s.replace("if stage == 'build':\n", "if stage == 'build':\n    pathlib.Path(os.environ['STARTED']).write_text('launched')\n"));
+        launched(dir.path());
         let mut definition = runtime.configured_definition().unwrap();
         definition.machine = Some(Machine { disk_floor_gib: Some(floor), disk_margin_gib: Some(margin), ..Default::default() });
         enqueue(&mut runtime, "w", "one", definition);
@@ -170,7 +188,7 @@ async fn a_build_waits_on_its_ticket_while_the_user_is_near_its_process_limit() 
     let (dir, mut runtime) = configured(false, "pass").await;
     let crowded = Headroom { used: 4000 - PROCESS_MARGIN + 1, limit: 4000 };
     runtime.process_headroom = Some(crowded);
-    adapter(dir.path(), |s| s.replace("if stage == 'build':\n", "if stage == 'build':\n    pathlib.Path(os.environ['STARTED']).write_text('launched')\n"));
+    launched(dir.path());
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     for time in 2..10 { runtime.pump(time).await.unwrap(); }

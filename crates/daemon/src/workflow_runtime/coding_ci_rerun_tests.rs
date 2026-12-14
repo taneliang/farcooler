@@ -1,24 +1,24 @@
 //! Real engine effects against private git and a deterministic gh stand-in. Never contacts GitHub.
 use super::*;
 use super::coding_tests::admitted;
+use super::scripted_adapter::{self as scripted, Adapter};
 use super::coding_verbs_tests::{lander, batched_push, at_join, command, until, phase_of, remote_head, outbox};
 
 async fn fixture(red_twice: bool, jobs: &[&str]) -> (tempfile::TempDir, Runtime) {
     let (dir, runtime) = lander("ci-fail").await;
-    let adapter = dir.path().join("adapter.py");
-    let mut text = std::fs::read_to_string(&adapter).unwrap();
-    text.truncate(text.find("elif stage == 'ci':").unwrap());
-    text.push_str(r#"elif stage == 'ci':
-    attempt_file = pathlib.Path(os.environ['ATTEMPT'])
-    attempt = int(attempt_file.read_text()) if attempt_file.exists() else 1
-    red = attempt == 1 or os.environ['RED_TWICE'] == 'yes'
-    receipt.write_text(json.dumps(dict(binding=binding, repository='offline/repository',
-        failed_jobs=json.loads(os.environ['FAILED_JOBS']) if red else [], run=dict(
-        id=73, name='configured-check', head_sha=candidate, status='completed', run_attempt=attempt,
-        conclusion='failure' if red else 'success', html_url='fixture://ci/73',
-        created_at='2026-01-01T00:00:00Z', event='push'))))
-"#);
-    std::fs::write(&adapter, text).unwrap();
+    // CI is red on attempt 1, and on every attempt when `RED_TWICE`; the attempt is the one the gh stand-in started.
+    Adapter::of(dir.path()).before("ci", scripted::step(|call| async move {
+        let var = |key: &str| call.var(key).unwrap();
+        let attempt = std::fs::read_to_string(var("ATTEMPT")).map_or(1, |a| a.trim().parse::<u64>().unwrap());
+        let red = attempt == 1 || var("RED_TWICE") == "yes";
+        let failed: serde_json::Value = if red { serde_json::from_str(&var("FAILED_JOBS")).unwrap() } else { serde_json::json!([]) };
+        std::fs::write(var("FARCOOLER_RECEIPT"), serde_json::json!({"binding": var("FARCOOLER_OPERATION_BINDING"),
+            "repository": "offline/repository", "failed_jobs": failed, "run": {"id": 73, "name": "configured-check",
+            "head_sha": var("FARCOOLER_CANDIDATE"), "status": "completed", "run_attempt": attempt,
+            "conclusion": if red { "failure" } else { "success" }, "html_url": "fixture://ci/73",
+            "created_at": "2026-01-01T00:00:00Z", "event": "push"}}).to_string()).unwrap();
+        Some(0)
+    }));
     let gh = dir.path().join("gh");
     std::fs::write(&gh, r#"#!/usr/bin/python3
 import json, os, pathlib, subprocess, sys

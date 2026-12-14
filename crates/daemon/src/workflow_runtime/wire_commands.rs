@@ -775,12 +775,13 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     #[ignore]
     async fn workflow_get_cli_p95_with_fifteen_builds() {
-        use super::super::{coding_tests::configured, concurrency_tests::enqueue_item};
+        use super::super::{coding_tests::configured_process, concurrency_tests::enqueue_item};
         use farcooler_transport::{UnixListenerServer, HandshakeConfig, Peer};
         use farcooler_protocol::v1::Scope;
         use std::sync::Arc;
         let cli = std::env::current_dir().unwrap().join("../../target/debug/farcooler").canonicalize().unwrap();
-        let (dir, mut runtime) = configured(false, "pass").await;
+        // Fifteen busy build processes beside the daemon's own threads, so the steps run `adapter.py` (ov-1860).
+        let (dir, mut runtime) = configured_process(false, "pass").await;
         let script = dir.path().join("adapter.py");
         let original = std::fs::read_to_string(&script).unwrap();
         let busy = "if stage == 'build':\n    import hashlib, time\n    started = pathlib.Path(os.environ['STARTED']).parent / 'builds'\n    started.mkdir(exist_ok=True)\n    (started / os.environ['FARCOOLER_WORKFLOW_RUN']).write_text(str(os.getpid()))\n    until = time.monotonic() + 110\n    while time.monotonic() < until: hashlib.sha256(b'x' * 1048576).digest()\n";

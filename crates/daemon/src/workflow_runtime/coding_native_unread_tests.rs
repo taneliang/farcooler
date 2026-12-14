@@ -268,24 +268,27 @@ if item.startswith('builder-'):
     std::fs::write(&script, source.replacen("if mode in ('steering', 'active-steering'):\n    ready",
         &format!("{waiting}if mode in ('steering', 'active-steering'):\n    ready"), 1)).unwrap();
 
-    let adapter = dir.path().join("adapter.py");
-    let source = std::fs::read_to_string(&adapter).unwrap();
-    let gate = r#"elif stage == 'gate':
-    shared = pathlib.Path(os.environ['MARKER']).parent
-    pids = [p.read_text() for p in sorted(shared.glob('builder-*'))]
-    assert len(pids) == 4, pids
-    states = subprocess.check_output(['/bin/ps', '-o', 'pid=,stat=', '-p', ','.join(pids)], text=True)
-    observed = dict(line.split() for line in states.splitlines())
-    entry = 'landing gate entry: ' + repr([(pid, observed.get(pid)) for pid in pids])
-    print(entry, flush=True)
-    if not all(observed.get(pid, '').startswith('T') for pid in pids):
-        failure = shared / 'gate-entry.tmp'
-        failure.write_text(entry)
-        failure.rename(shared / 'gate-entry-failed')
-        raise AssertionError(entry)
-"#;
-    assert!(source.contains("elif stage == 'gate':\n"));
-    std::fs::write(adapter, source.replacen("elif stage == 'gate':\n", gate, 1)).unwrap();
+    // The landing gate finds all four builders stopped when it starts.
+    use super::super::scripted_adapter::{step, Adapter};
+    use std::path::PathBuf;
+    Adapter::of(dir.path()).before("gate", step(|call| async move {
+        let shared = PathBuf::from(call.var("MARKER").unwrap()).parent().unwrap().to_owned();
+        let mut builders: Vec<PathBuf> = std::fs::read_dir(&shared).unwrap().flatten().map(|e| e.path())
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("builder-")).collect();
+        builders.sort();
+        let pids: Vec<String> = builders.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
+        assert_eq!(pids.len(), 4, "{pids:?}");
+        let states = call.tool_output("/bin/ps", &["-o", "pid=,stat=", "-p", &pids.join(",")]).await.unwrap();
+        let states = String::from_utf8(states.stdout).unwrap();
+        let observed: std::collections::BTreeMap<&str, &str> = states.lines().filter_map(|l| l.trim().split_once(char::is_whitespace)).map(|(pid, stat)| (pid, stat.trim())).collect();
+        let entry = format!("landing gate entry: {:?}", pids.iter().map(|pid| (pid, observed.get(pid.as_str()))).collect::<Vec<_>>());
+        call.print(&entry);
+        if pids.iter().all(|pid| observed.get(pid.as_str()).is_some_and(|s| s.starts_with('T'))) { return None; }
+        let failure = shared.join("gate-entry.tmp");
+        std::fs::write(&failure, &entry).unwrap();
+        std::fs::rename(&failure, shared.join("gate-entry-failed")).unwrap();
+        Some(1)
+    }));
 
     runtime.set_effect_cap(4);
     runtime.continuous = true;

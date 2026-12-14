@@ -1,6 +1,7 @@
 //! Two items in one repository run at once, under a cap (ov-952).
 use super::*;
 use super::coding_tests::configured;
+use super::scripted_adapter::{step, Adapter};
 
 pub(super) fn enqueue_item(runtime: &mut Runtime, workspace: &str, item: &str, definition: Definition) {
     let controller = runtime.controller();
@@ -17,11 +18,20 @@ pub(super) fn enqueue_item(runtime: &mut Runtime, workspace: &str, item: &str, d
 /// so it can only pass when the two builds really overlap.
 async fn barrier(mode: &str, wait_seconds: u64) -> (tempfile::TempDir, Runtime) {
     let (dir, runtime) = configured(false, mode).await;
-    let script = dir.path().join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    let wait = format!("if stage == 'build':\n    d = pathlib.Path(os.environ['STARTED']).parent / 'barrier'\n    d.mkdir(exist_ok=True)\n    (d / os.environ['FARCOOLER_WORKFLOW_RUN']).write_text('x')\n    t = time.monotonic()\n    while len(list(d.iterdir())) < 2:\n        if time.monotonic() - t > {wait_seconds}: sys.exit(9)\n        time.sleep(0.05)\n");
-    assert!(text.contains("if stage == 'build':\n"));
-    std::fs::write(&script, text.replacen("if stage == 'build':\n", &wait, 1)).unwrap();
+    let barrier = dir.path().join("barrier");
+    Adapter::of(dir.path()).before("build", step(move |call| {
+        let barrier = barrier.clone();
+        async move {
+            std::fs::create_dir_all(&barrier).unwrap();
+            std::fs::write(barrier.join(call.var("FARCOOLER_WORKFLOW_RUN").unwrap()), "x").unwrap();
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(wait_seconds);
+            while std::fs::read_dir(&barrier).unwrap().count() < 2 {
+                if tokio::time::Instant::now() > deadline { return Some(9); }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            None
+        }
+    }));
     (dir, runtime)
 }
 
@@ -180,14 +190,23 @@ async fn workflow_a_later_landing_on_top_does_not_strand_an_earlier_item_in_ci()
 }
 
 /// Makes every build wait, while a `hold` file sits in the test directory, until a `go` file appears beside it. A
-/// build that waits four seconds fails. Returns the two paths (ov-1198).
+/// build that waits seventy seconds fails. Returns the two paths (ov-1198).
 pub(super) fn hold_builds(dir: &Path) -> (PathBuf, PathBuf) {
-    let script = dir.join("adapter.py");
-    let text = std::fs::read_to_string(&script).unwrap();
-    let wait = "if stage == 'build':\n    hold = pathlib.Path(os.environ['STARTED']).parent / 'hold'\n    if hold.exists():\n        import time\n        t = time.time()\n        while not (hold.parent / 'go').exists():\n            if time.time() - t > 70: sys.exit(9)\n            time.sleep(0.05)\n";
-    assert!(text.contains("if stage == 'build':\n"));
-    std::fs::write(&script, text.replacen("if stage == 'build':\n", wait, 1)).unwrap();
-    (dir.join("hold"), dir.join("go"))
+    let (hold, go) = (dir.join("hold"), dir.join("go"));
+    let (held, released) = (hold.clone(), go.clone());
+    Adapter::of(dir).before("build", step(move |_| {
+        let (hold, go) = (held.clone(), released.clone());
+        async move {
+            if !hold.exists() { return None; }
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+            while !go.exists() {
+                if tokio::time::Instant::now() > deadline { return Some(9); }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            None
+        }
+    }));
+    (hold, go)
 }
 
 /// Asks the sweeping runtime for `w` through its inbox until `what` holds, for up to sixty seconds, then writes `go`
