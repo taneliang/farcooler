@@ -181,7 +181,7 @@ jobs:
         # the mutated crate, which is what incremental builds are for.
         env:
           CARGO_INCREMENTAL: "1"
-          TEST_PROOF_JOBS: ${{ fromJSON('[0,2,2,3,3,4,4]')[matrix.shard] }}
+          NEXTEST_TEST_THREADS: "16"
         run: |
           mkdir -p "$RUNNER_TEMP/load"
           (while :; do echo "$(date -u +%T) $(cat /proc/loadavg) $(free -m | awk '/Mem:/{print $3"/"$2"MB"}') $(df -m / | awk 'NR==2{print $4"MB free"}')"; sleep 15; done) > "$RUNNER_TEMP/load/load.txt" &

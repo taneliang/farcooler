@@ -316,18 +316,12 @@ def run_mutants(request, side, shard, src, out):
     caught mutant ran the whole filter; in ov-1851's proof most caught mutants failed the first
     test to finish and then waited 40-120 s for the other 123 (ov-1853). The verdict is the
     same: any failure kills.
-
-    TEST_PROOF_JOBS mutants build and test at once, each in its own copy of the tree with its
-    target directory: one mutant's build keeps under two of a runner's four cores busy, and its
-    tests mostly wait.
     """
     of = request["shards"]
-    jobs = int(os.environ.get("TEST_PROOF_JOBS") or 1)
     tool, flags = select_tests(request.get("packages") or [], request["test_args"], src)
-    print(f"test tool: {tool}; test targets: {' '.join(flags) if flags else 'all'}; jobs: {jobs}", flush=True)
-    cmd = ["cargo", "mutants", "--workspace", "--no-shuffle", "--sharding=round-robin",
+    print(f"test tool: {tool}; test targets: {' '.join(flags) if flags else 'all'}", flush=True)
+    cmd = ["cargo", "mutants", "--in-place", "--workspace", "--no-shuffle", "--sharding=round-robin",
            "--shard", f"{shard - 1}/{of}", f"--test-tool={tool}", "--output", str(out)]
-    cmd += ["--in-place"] if jobs == 1 else [f"--jobs={jobs}", "--copy-target=true"]
     for f in request["files"]:
         cmd += ["--file", f]
     cmd += [f"--cargo-arg={f}" for f in flags or []]
@@ -337,8 +331,7 @@ def run_mutants(request, side, shard, src, out):
     status = "ok" if code in MUTANTS_OK else MUTANTS_EXIT.get(code, f"exit {code}")
     Path(out).mkdir(parents=True, exist_ok=True)
     Path(out, "shard.json").write_text(json.dumps({"side": side, "shard": shard, "of": of, "exit": code,
-                                                   "status": status, "tool": tool, "targets": flags,
-                                                   "jobs": jobs}))
+                                                   "status": status, "tool": tool, "targets": flags}))
     if code not in MUTANTS_OK:
         print(f"::error::{side} shard {shard}/{of}: {status}")
         return 1
