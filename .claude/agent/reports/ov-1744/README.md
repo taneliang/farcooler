@@ -129,3 +129,23 @@ steps; their counts above come from `grep -c Compiling` on the step's log.
 `landing-policy-test.py` (41), `lane-gate.py --self-test`,
 `landing-gate-test.py` (30) and `gate-evidence-test.py` pass, and the gate's own
 wire lane ran them again in check 4.
+
+## Rebased onto ee92d7dcd (ov-1856 landed first)
+
+ov-1856 changed what a landing check runs: it now skips the test archive and leaves the browser walks to CI, and it builds and tests only the crates in the changed area (`cargo build --workspace --bins`, then `nextest -p ...`). With this ticket's change on top:
+
+- **Plain lane gate** (`lane-gate.py`, no `--landing`), and any gate that runs the archive: this ticket's single compile works as before. The web builds and the walks' thread reuse the archive's units and profile.
+- **Landing check**:
+  - The archive step is skipped, so no step waits on it. `step_ended` is called on a skipped step.
+  - The walks are skipped (`LANDING_WALK`), so `walks_build_after_the_archive` adds no thread.
+  - The web builds still take the profile that every local Rust step takes (`lane-gate.py`'s shared CARGO_PROFILE_*). They therefore still share units with the area's build and test run.
+
+The only conflict was the imports in `scripts/landing-policy-test.py`, and both sides were kept. After the rebase these all pass:
+- landing-policy-test.py: 43 tests
+- landing-gate-test.py: 30 tests
+- lane-gate-lifetime-test.py: 4 tests
+- landing-benchmark-test.py: 9 tests
+- engine-gate-test.py: 9 tests
+- rust-select-test.py
+
+The timings above were measured before ov-1856. The savings they show apply to gates that still build the archive, and to CI.
