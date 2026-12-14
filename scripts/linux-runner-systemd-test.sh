@@ -208,6 +208,8 @@ chmod a+rX "$work/linux-runner-push-test.sh"
 as_user bash "$work/linux-runner-push-test.sh" "$home/.local/bin/farcooler-canary" || {
     echo "--- the unit's journal" >&2
     sudo journalctl --no-pager -n 100 "_SYSTEMD_USER_UNIT=$unit" >&2 || true
+    echo "--- sshd's journal" >&2
+    sudo journalctl --no-pager -n 40 -t sshd >&2 || true
     fail "the installed unit's daemon did not push"
 }
 

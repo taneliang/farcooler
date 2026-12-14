@@ -77,9 +77,15 @@ pub const RUNTIME_AGENTS: [&str; 4] = ["openssh_agent", "ssh-agent.socket", "gcr
 fn linux_session() -> Option<String> {
     // SAFETY: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
-    let manager = std::process::Command::new("systemctl").args(["--user", "show-environment"])
-        .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()
-        .filter(|output| output.status.success())
+    let shown = std::process::Command::new("systemctl").args(["--user", "show-environment"])
+        .stdin(std::process::Stdio::null()).output();
+    match &shown {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => tracing::warn!(status = %output.status, stderr = %String::from_utf8_lossy(&output.stderr).trim(),
+            "the user manager didn't show its environment"),
+        Err(error) => tracing::warn!(%error, "systemctl couldn't be run to find the SSH agent"),
+    }
+    let manager = shown.ok().filter(|output| output.status.success())
         .and_then(|output| from_manager_environment(&String::from_utf8_lossy(&output.stdout)));
     let runtime = std::env::var("XDG_RUNTIME_DIR").ok().filter(|dir| dir.starts_with('/'))
         .unwrap_or_else(|| format!("/run/user/{uid}"));
