@@ -859,47 +859,47 @@ chmod +x "$root/bin/wasm-bindgen"
         self.assertEqual(plans["rust"], [archive, tests])
         self.assertNotIn(policy.WALKS_JOB, plans)
 
-    def test_a_landing_check_without_the_archive_runs_mains_rust_and_web_builds(self):
-        """ov-1744 after ov-1856: a skipped archive has no units to share, so nothing is widened to reuse them.
+    def test_a_landing_check_without_the_archive_shares_the_area_build_not_the_archives_profile(self):
+        """ov-1744 after ov-1856: a skipped archive has no units or profile to share.
 
-        Widened with no archive, the web job's fixture compiled every workspace crate's lib tests
-        instead of farcooler-daemon's, and the area's build took a profile nothing else used."""
+        The Rust steps keep ci.yml's profile, as on main. The web builds select --workspace to reuse the
+        area's `cargo build --workspace --bins` (measured: 41 units in 118 s against 86 in 165 s narrow),
+        and stay narrow when no area build runs. No walks' thread starts."""
         ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1744-plan"), "HEAD")
         workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
-        rust = lane.steps_for("rust", workflows, ctx)
-        archive, = [s for s in rust if policy.is_archive_build(s)]
-        self.assertEqual(archive.env.get("CARGO_PROFILE_DEV_STRIP"), "symbols")
-        self.assertTrue(all(s.env.get("CARGO_PROFILE_DEV_STRIP") == "symbols" for s in rust), "shared before the area")
-        area = {"full": False, "area": True, "packages": ["farcooler-vt"]}
-        for step in rust:
-            if not step.skip:
-                policy.apply_rust("rust", step, area)
-        self.assertEqual(archive.skip, policy.AREA_ARCHIVE)
-        web = lane.steps_for("web", workflows, ctx)
-        policy.web_walks(web, ["services/web/src/a.ts"], landing=True)
-        web_runs = [(s.run, dict(s.env)) for s in web]
-        seen = {}
-        def job(name, plans, rows, *rest):
-            seen[name] = plans[name]
-            return False
-        args = argparse.Namespace(workers=2, fail_fast=False)
-        with tempfile.TemporaryDirectory() as t:
-            self.assertFalse(policy.run(["rust", "web"], {"rust": rust, "web": web}, [], ROOT, Path(t), ctx,
-                                        Path(t), args, job))
-        self.assertNotIn(policy.WALKS_JOB, seen)
-        self.assertEqual([(s.run, s.env) for s in seen["web"]], [r for r in web_runs if r[0] not in
-                                                                  {w.run for w in policy.wasm_checks(web)}])
-        for narrow, wide in policy.WEB_ARCHIVE_BUILDS:
-            self.assertTrue(any(narrow in s.run for s in seen["web"]), narrow)
-            self.assertFalse(any(wide in s.run for s in seen["web"]), wide)
-        self.assertFalse(any(policy.WEB_PLAN_VIEW_SELECT in s.env for s in seen["web"]))
-        area_run, = [s for s in seen["rust"] if s.name == "Full Rust workspace (local)"]
-        self.assertIn("cargo build --workspace --bins", area_run.run)
-        for step in [s for s in seen["rust"] + seen.get("rust-lints", []) + seen.get("rust-features", []) if not s.skip]:
-            got = {k: v for k, v in step.env.items() if k.startswith("CARGO_PROFILE_")}
-            self.assertEqual(got, {"CARGO_PROFILE_DEV_DEBUG": "0", "CARGO_PROFILE_TEST_DEBUG": "0"}, step.name)
-        self.assertEqual(area_run.env.get("CARGO_PROFILE_DEV_DEBUG"), "0", "ci.yml's Rust job profile, as the web job's")
-        self.assertEqual(archive.env.get("CARGO_PROFILE_DEV_STRIP"), "symbols", "the caller's plan is not changed")
+        for packages, widened in ((["farcooler-vt"], True), ([], False)):
+            rust = lane.steps_for("rust", workflows, ctx)
+            archive, = [s for s in rust if policy.is_archive_build(s)]
+            self.assertTrue(all(s.env.get("CARGO_PROFILE_DEV_STRIP") == "symbols" for s in rust), "shared before the area")
+            area = {"full": False, "area": True, "packages": packages}
+            for step in rust:
+                if not step.skip:
+                    policy.apply_rust("rust", step, area)
+            self.assertEqual(archive.skip, policy.AREA_ARCHIVE)
+            web = lane.steps_for("web", workflows, ctx)
+            policy.web_walks(web, ["services/web/src/a.ts"], landing=True)
+            seen = {}
+            def job(name, plans, rows, *rest):
+                seen[name] = plans[name]
+                return False
+            args = argparse.Namespace(workers=2, fail_fast=False)
+            with tempfile.TemporaryDirectory() as t:
+                self.assertFalse(policy.run(["rust", "web"], {"rust": rust, "web": web}, [], ROOT, Path(t), ctx,
+                                            Path(t), args, job))
+            self.assertNotIn(policy.WALKS_JOB, seen)
+            for narrow, wide in policy.WEB_ARCHIVE_BUILDS:
+                self.assertEqual(any(wide in s.run for s in seen["web"]), widened, wide)
+                self.assertEqual(any(narrow in s.run for s in seen["web"]), not widened, narrow)
+            self.assertEqual(any(policy.WEB_PLAN_VIEW_SELECT in s.env for s in seen["web"]), widened)
+            ran = [s for s in seen["rust"] + seen.get("rust-lints", []) + seen.get("rust-features", []) + seen["web"]
+                   if not s.skip]
+            for step in ran:
+                self.assertNotIn("CARGO_PROFILE_DEV_STRIP", step.env, step.name)
+                self.assertNotIn("CARGO_PROFILE_TEST_STRIP", step.env, step.name)
+            area_run, = [s for s in seen["rust"] if s.name == "Full Rust workspace (local)"]
+            self.assertEqual(policy.AREA_BUILD in area_run.run, widened)
+            self.assertEqual(area_run.env.get("CARGO_PROFILE_DEV_DEBUG"), "0", "ci.yml's Rust job profile")
+            self.assertEqual(archive.env.get("CARGO_PROFILE_DEV_STRIP"), "symbols", "the caller's plan is not changed")
 
     def test_a_target_is_seeded_by_clone_or_not_at_all(self):
         """ov-1744: scripts/seed_target.py clones a built target's units into a cold one, and only that."""

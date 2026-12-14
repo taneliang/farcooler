@@ -132,20 +132,81 @@ wire lane ran them again in check 4.
 
 ## Rebased onto ee92d7dcd (ov-1856 landed first)
 
-ov-1856 changed what a landing check runs: it now skips the test archive and leaves the browser walks to CI, and it builds and tests only the crates in the changed area (`cargo build --workspace --bins`, then `nextest -p ...`). With this ticket's change on top:
+ov-1856 changed what a landing check runs. It skips the test archive and leaves the browser walks to
+CI. It builds the runtime binaries with `cargo build --workspace --bins` and tests only the changed
+area's crates (`nextest -p ...`). The archive still runs in the plain lane gate and under `--full-rust`.
 
-- **Plain lane gate** (`lane-gate.py`, no `--landing`), and any gate that runs the archive: this ticket's single compile works as before. The web builds and the walks' thread reuse the archive's units and profile.
-- **Landing check**:
-  - The archive step is skipped, so no step waits on it. `step_ended` is called on a skipped step.
-  - The walks are skipped (`LANDING_WALK`), so `walks_build_after_the_archive` adds no thread.
-  - The web builds still take the profile that every local Rust step takes (`lane-gate.py`'s shared CARGO_PROFILE_*). They therefore still share units with the area's build and test run.
+### What was wrong after the rebase (sent back, Dec 14)
 
-The only conflict was the imports in `scripts/landing-policy-test.py`, and both sides were kept. After the rebase these all pass:
-- landing-policy-test.py: 43 tests
-- landing-gate-test.py: 30 tests
-- lane-gate-lifetime-test.py: 4 tests
-- landing-benchmark-test.py: 9 tests
-- engine-gate-test.py: 9 tests
-- rust-select-test.py
+An earlier version of this section said the web builds "still share units with the area's build".
+I had not measured that, and it was wrong. `run()` found the skipped archive step and treated it as
+running. Two things followed:
 
-The timings above were measured before ov-1856. The savings they show apply to gates that still build the archive, and to CI.
+- The web builds were widened to `--workspace` with the archive's stripped profile.
+- Every Rust step kept that profile from `share_archive_profile`.
+
+The −259 s above was measured on a gate shape (archive plus walks) that a landing check no longer runs.
+
+### Fix (a9b4244e6 and the commit after it)
+
+- **The archive runs** (plain gate, `--full-rust`): no change. The archive's profile and units are
+  shared, and the walks get their own thread.
+- **A landing check, archive skipped:**
+  - The Rust steps get back ci.yml's own profile (`unshare_archive_profile`), as on main.
+  - No walks' thread starts.
+  - The web job's three builds still select `--workspace`, with no profile added. They do that only
+    when the area's `cargo build --workspace --bins` runs (`AREA_BUILD`).
+  - When the area has no crate, that step is skipped, nothing builds the workspace in `target/`,
+    and the web builds stay as main's (`-p`).
+- **Test:** `test_a_landing_check_without_the_archive_shares_the_area_build_not_the_archives_profile`,
+  read from ci.yml, covers both cases.
+
+Against the base (ee92d7dcd, main with ov-1856), the landing plan now differs in three places, and every
+step's `CARGO_PROFILE_*` is the same:
+
+- the fixture's `--workspace --lib`
+- `work_view_bin`'s `--workspace`
+- `FARCOOLER_PLAN_VIEW_SELECT=--workspace` for `plan_view_bin`
+
+### Measured: the web builds after the area's build, on carson
+
+Each shape starts from an empty target, run the way a landing check orders them:
+
+1. `cargo build --workspace --bins`
+2. `cargo nextest run --no-run -p farcooler-vt`
+3. the web job's three builds
+
+The environment is `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`. That is the
+landing gate's own (`lane-gate.py` gives every landing job `lean_cargo_env`) plus the Rust job's.
+Each count is the `Compiling` lines in the step's output, followed by its wall time. Each shape ran
+once.
+
+| Step | main (= base) | before the fix (archive's profile, widened) | **now** (own profile, widened) |
+|---|---:|---:|---:|
+| area: `cargo build --workspace --bins` | 417 units, 141.2 s | 417, 134.0 s | 417, 140.8 s |
+| area: nextest build, `-p farcooler-vt` | 29, 14.3 s | 29, 12.9 s | 29, 12.1 s |
+| web: engine fixture `cargo test --lib ov1486_a_board` | 29, 108.5 s | 39, 120.0 s | 39, 116.4 s |
+| web: `work_view_bin` | 56, 55.7 s | 1, 1.8 s | 1, 1.1 s |
+| web: `plan_view_bin` | 1, 0.5 s | 1, 0.7 s | 1, 0.5 s |
+| **web builds, total** | **86 units, 164.7 s** | 41, 122.5 s | **41 units, 118.0 s** |
+
+The reviewer was right that widening the fixture costs more: 10 more units, the other workspace
+crates' lib test harnesses, about +8-12 s. But that fixture build also compiles dependencies with the
+workspace's features. `work_view_bin` then finds every unit fresh. Narrow, it resolved other features
+and compiled 56 units again. Net, the web builds take **−47 s** against main. This is not a full landing
+check: I ran no landing check after the rebase. The figure is the web lane's builds, measured
+alone.
+
+### What this means for the acceptance items
+
+- **"Each crate compiled once"**: holds for gates that build the archive (check 4 above). In a landing
+  check, the web builds now reuse the area's build except for the fixture's lib test harnesses.
+- **"≥2 min off the gate"**: met only on the archive-plus-walks shape (−259 s), which landing checks no
+  longer run. On today's landing check, this ticket saves about 47 s of web builds, and only when the
+  area has a crate. That is below 2 minutes, and no landing check has measured it end to end.
+- **CI's archive time**: this ticket changes only the local gate, so CI's archive job is unchanged.
+
+Tests after this fix: `landing-policy-test.py` (44) and `lane-gate.py --self-test` pass.
+
+The timings in the sections above were measured before ov-1856. They apply to gates that still build
+the archive.

@@ -775,6 +775,8 @@ def apply(plans, proposal):
 
 
 AREA_ARCHIVE = "test archive: a landing check builds only the changed area's tests; CI runs the full suite after landing (ov-1856)"
+# A landing check's build of the runtime binaries in target/, which the web job's builds reuse (ov-1744).
+AREA_BUILD = "cargo build --workspace --bins\n"
 AREA_NONE = "no crate in the changed area; the build and Clippy still run, and CI runs the full suite after landing (ov-1856)"
 
 
@@ -812,7 +814,7 @@ def apply_rust(job, step, proposal):
             head, _sep, _archive = command.partition(" --archive-file ")
             packages = " ".join(f"-p {shlex.quote(p)}" for p in proposal["packages"])
             # CI's step builds the binaries before its aliases point at them; the archive did that here (ov-1724).
-            lines[:-1] = ["cargo build --workspace --bins"] + lines[:-1]
+            lines[:-1] = [AREA_BUILD.strip()] + lines[:-1]
             # A crate in the area may have no tests of its own; that is not a failure here.
             lines[-1] = f"{head} --no-tests=warn {packages}"
             step.run = "\n".join(lines) + "\n"
@@ -918,7 +920,11 @@ def is_web_npm_test(run):
 
 
 def web_shares_archive_build(steps, profile):
-    """The web job's builds in target/, made to reuse what the archive build compiled (ov-1744)."""
+    """The web job's builds in target/, made to reuse what the archive build compiled (ov-1744).
+
+    Also what a landing check's `cargo build --workspace --bins` compiled, with `profile` empty: measured
+    after that build and the area's nextest, the three builds compiled 41 units in 118 s, against 86 units
+    in 165 s narrow (reports/ov-1744). Narrow, work_view_bin resolved other features and rebuilt 56."""
     for step in steps:
         run = step.run
         for narrow, wide in WEB_ARCHIVE_BUILDS:
@@ -1042,15 +1048,21 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     # the plan took 24-27 minutes end to end.
     chosen, plans = list(chosen), dict(plans)
     beside = []
-    # Only an archive build that runs has units to share (ov-1744). A landing
-    # check skips it (ov-1856); its plan then stays as main's.
-    archive = None
+    # Only an archive build that runs has units and a profile to share (ov-1744).
+    # A landing check skips it (ov-1856) and builds the area's binaries with
+    # `cargo build --workspace --bins` instead: the Rust steps keep ci.yml's
+    # profile, and the web builds still select --workspace to reuse that build.
+    archive, shared = None, None
     if "rust" in chosen:
         archive = next((s for s in plans["rust"] if is_archive_build(s)), None)
         if archive is not None and archive.skip:
             plans["rust"] = [copy.copy(s) for s in plans["rust"]]
             unshare_archive_profile(plans["rust"])
             archive = None
+        if archive is not None:
+            shared = {k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")}
+        elif any(not s.skip and AREA_BUILD in s.run for s in plans["rust"]):
+            shared = {}
     if "rust" in chosen:
         lints, features = beside_tests(plans["rust"])
         for job, steps in (("rust-features", features), ("rust-lints", lints)):
@@ -1079,11 +1091,10 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
                 step.nice = LINT_NICE
             beside.append("web-wasm")
             plans["web"] = [s for s in plans["web"] if s not in wasm]
-    if archive is not None and "web" in chosen:
-        profile = {k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")}
+    if shared is not None and "web" in chosen:
         plans["web"] = [copy.copy(s) for s in plans["web"]]
-        web_shares_archive_build(plans["web"], profile)
-        if walks_build_after_the_archive(plans, archive, profile):
+        web_shares_archive_build(plans["web"], shared)
+        if archive is not None and walks_build_after_the_archive(plans, archive, shared):
             beside.append(WALKS_JOB)
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as pool, \

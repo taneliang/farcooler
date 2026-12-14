@@ -1,0 +1,10 @@
+head area-build rc=0 compiling=417 seconds=141.2
+head area-nextest rc=0 compiling=29 seconds=14.3
+head web-fixture rc=0 compiling=29 seconds=108.5
+head web-work-view rc=0 compiling=56 seconds=55.7
+head web-plan-view rc=0 compiling=1 seconds=0.5
+pre area-build rc=0 compiling=417 seconds=134.0
+pre area-nextest rc=0 compiling=29 seconds=12.9
+pre web-fixture rc=0 compiling=39 seconds=120.0
+pre web-work-view rc=0 compiling=1 seconds=1.8
+pre web-plan-view rc=0 compiling=1 seconds=0.7
