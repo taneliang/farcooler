@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/watch/answer_wake/compose/held.rs b/crates/daemon/src/watch/answer_wake/compose/held.rs
+index 4c183d59a..a474b209c 100644
+--- a/crates/daemon/src/watch/answer_wake/compose/held.rs
++++ b/crates/daemon/src/watch/answer_wake/compose/held.rs
+@@ -84,7 +84,7 @@ pub(crate) const TORN_FOR: Duration = Duration::from_secs(10);
+ /// then given up. `TORN` is here for `TORN_FOR`, which `tell_held_once`
+ /// counts; at that cap it's given up. Not `process_unreadable`: that is a
+ /// read missed after something was typed (`SLOW_READ`).
+-const STILL_HELD: &[&str] = &[HOLD, TORN, SLOW_READ, "draft", "typing", "prompt"];
++const STILL_HELD: &[&str] = &[HOLD, TORN, "draft", "typing", "prompt"];
+ 
+ /// The panes with a teller running, each pane's slot, and whether the line
+ /// kept across a restart has been picked up.
