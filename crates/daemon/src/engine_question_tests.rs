@@ -135,3 +135,52 @@ async fn pressing_an_answer_types_into_the_pane() {
     assert_eq!(got, b"\x1b[B\x1b[Bhello\r");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// `answer` reads the question off the pane's screen, presses its keys there, and names the option it chose; a screen
+/// with no question box is refused and nothing is typed.
+#[tokio::test]
+async fn an_answer_is_read_off_the_pane_and_pressed_into_it() {
+    use uuid::Uuid;
+    let dir = farcooler_core::scratch::dir("engine-answer");
+    let (question, out) = (dir.join("question"), dir.join("got"));
+    std::fs::write(&question, TALL).unwrap();
+    let tmux = farcooler_tmux::TmuxServer::in_dir(&format!("test-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+    struct Reap(String);
+    impl Drop for Reap { fn drop(&mut self) { farcooler_tmux::reap_server(&self.0); } }
+    let _reap = Reap(tmux.socket().to_owned());
+    let script = format!("sleep 0.3; cat '{}'; stty raw -echo; head -c 7 > '{}'; sleep 600", question.display(), out.display());
+    let window = tmux.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", &format!("sh -c \"{script}\""))
+        .await.expect("a window");
+    tmux.resize_window(&window.window_id, 100, 40).await.unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !tmux.capture_screen(&window.pane_id).await.unwrap_or_default().contains("Enter to select") {
+        assert!(std::time::Instant::now() < deadline, "the question never showed");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(super::answer(&tmux, &window.pane_id, "3").await.unwrap(), "Leave it for now");
+    let got = loop {
+        let got = std::fs::read(&out).unwrap_or_default();
+        if got.len() >= 7 || std::time::Instant::now() > deadline { break got; }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert_eq!(got, b"\x1b[B\x1b[B\r");
+
+    let idle = tmux.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "idle", "/", "sh -c 'echo nothing asked; sleep 600'")
+        .await.expect("a window");
+    while !tmux.capture_screen(&idle.pane_id).await.unwrap_or_default().contains("nothing asked") {
+        assert!(std::time::Instant::now() < deadline, "the idle pane never drew");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(super::answer(&tmux, &idle.pane_id, "1").await.is_err(), "a screen with no question is refused");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A key is whole bytes of hex; anything else is refused rather than read past its end.
+#[test]
+fn a_key_that_is_not_whole_hex_bytes_is_refused() {
+    assert_eq!(super::bytes("1b5b42").unwrap(), b"\x1b[B");
+    assert!(super::bytes("1b5").is_err(), "an odd length");
+    assert!(super::bytes("zz").is_err(), "not hex");
+    assert!(super::bytes("").unwrap().is_empty());
+}

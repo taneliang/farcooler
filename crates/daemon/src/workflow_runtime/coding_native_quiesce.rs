@@ -245,7 +245,7 @@ impl Exec {
             self.release_native_hold(&owner.binding);
             return Ok(());
         }
-        for round in 0..100 {
+        for round in 0..100u32 {
             let life = runner.life(&pane).await
                 .map_err(|_| Error::Refused("native pane ownership unavailable"))?;
             let table = snapshot().await?;
@@ -255,7 +255,7 @@ impl Exec {
                 farcooler_tmux::PaneLife::Gone => return Err(Error::Refused("native vanished pane still has processes")),
                 farcooler_tmux::PaneLife::Dead if !busy => return close_native(&*runner, &pane).await,
                 _ => {
-                    if round % 10 == 9 { runner.nudge().await; }
+                    if nudge_due(round) { runner.nudge().await; }
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
             }
@@ -342,3 +342,7 @@ impl Exec {
     }
 
 }
+
+/// Whether a look at a pane that hasn't settled nudges tmux first: every tenth, starting with the tenth. A nudge is a
+/// job tmux runs, so not every look; and not the first, since a pane usually settles without one.
+pub(super) fn nudge_due(round: u32) -> bool { round % 10 == 9 }

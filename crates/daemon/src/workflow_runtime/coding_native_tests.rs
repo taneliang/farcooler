@@ -104,6 +104,10 @@ if mode == 'codex-limit':
     # What Codex's terminal printed on Nov 27, byte for byte; then it sits at its prompt (ov-1515).
     os.write(1, pathlib.Path(os.environ['LIMIT_BYTES']).read_bytes())
     time.sleep(30)
+if mode == 'first-run':
+    # Stopped at a first-run prompt, as a claude meeting a folder it has never trusted is (ov-1705).
+    os.write(1, pathlib.Path(os.environ['FIRST_RUN_SCREEN']).read_bytes())
+    time.sleep(600)
 if mode == 'claude-limit':
     hook('StopFailure', error='rate_limit', last_assistant_message="You've hit your session limit \u00b7 resets 1pm (America/Los_Angeles)")
     time.sleep(30)
@@ -213,7 +217,7 @@ else:
         // commit after it. With 5 seconds against a 4-second wait, a second launch a few seconds late on a loaded
         // runner ran the first build past its limit (ov-1577, run 45875465012).
         "background" | "move" | "barrier" => 30_000,
-        "zero-tokens" => 600_000,
+        "zero-tokens" | "first-run" => 600_000,
         // The agent writes what the test reads (`vm-env`, `vm-pid`) after its commit and before its Stop, so only
         // its Stop or exit may end the turn. At 5 seconds a slow Mac ended it first, and the build settled with
         // neither file written (ov-1863). The test's own 60-second bound catches a hang.
@@ -228,6 +232,10 @@ else:
         std::os::unix::fs::symlink(profile.join("farcooler"), bin.join(farcooler_protocol::CHANNEL.cli_binary_name())).unwrap();
         process.environment.insert("PATH".into(), format!("{}:{}:/usr/bin:/bin", bin.display(), profile.display()));
         process.environment.insert("TEST_AGENT_SETTINGS".into(), hooks.to_string_lossy().into_owned());
+    }
+    if mode == "first-run" {
+        let capture = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/claude-trust-gate-2026-12.txt");
+        process.environment.insert("FIRST_RUN_SCREEN".into(), capture.into());
     }
     if mode == "codex-limit" {
         let capture = concat!(env!("CARGO_MANIFEST_DIR"), "/src/workflow_runtime/fixtures/codex-usage-limit.bin");
@@ -405,6 +413,63 @@ async fn ov_1548_zero_tokens_ends_two_native_panes_and_fails_the_build() {
     assert_eq!(item.retries, 0);
     assert!(runtime.store.workflow_outbox("w").unwrap().iter().all(|entry| !entry.active));
     assert_eq!(std::fs::read_to_string(dir.path().join("agents")).unwrap().lines().count(), 2);
+}
+
+/// A build that makes no progress because its pane is stopped at a first-run prompt fails by the prompt's name, read
+/// off the pane, not as a build that produced no tokens (ov-1705).
+#[tokio::test]
+async fn a_build_stopped_at_a_first_run_prompt_fails_by_the_prompts_name() {
+    let (dir, mut runtime, _fake) = native("first-run").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let started = dir.path().join("started");
+    let screen = include_str!("../../../core/captures/claude-trust-gate-2026-12.txt");
+    let (_cancel, cancel) = tokio::sync::watch::channel(false);
+    let expire = async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !started.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
+        }).await.expect("the fake builder launched");
+        // The prompt is on the pane before the deadline passes.
+        let host = server(&runtime.root, &binding);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !host.capture_screen("%0").await.unwrap_or_default().contains("Quick safety check") {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }).await.expect("the prompt was drawn");
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(181)).await;
+        tokio::time::resume();
+    };
+    let (outcome, ()) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(190), runtime.execute_coding("w", &binding, cancel)), expire);
+    let reason = crate::engine_stuck::first_run_report("claude", screen).expect("the trust prompt");
+    assert_eq!(outcome.unwrap().unwrap(), Outcome::SafeFailureBecause(reason));
+}
+
+/// The step's private tmux server goes with its run: a caller that drops the run, as a cancelled one does, leaves no
+/// pane and no agent behind.
+#[tokio::test]
+async fn a_dropped_native_run_takes_its_server_with_it() {
+    let (dir, mut runtime, _fake) = native("cancel").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let started = dir.path().join("started");
+    let (_cancel, cancel) = tokio::sync::watch::channel(false);
+    tokio::select! {
+        outcome = runtime.execute_coding("w", &binding, cancel) => panic!("the build ended by itself: {outcome:?}"),
+        () = async { while !started.exists() { tokio::time::sleep(Duration::from_millis(10)).await; } } => {}
+    }
+    let pid: i32 = std::fs::read_to_string(&started).unwrap().parse().unwrap();
+    let host = server(&runtime.root, &binding);
+    for _ in 0..500 {
+        if host.list_tagged_panes().await.map_or(true, |panes| panes.is_empty()) && unsafe { libc::kill(pid, 0) } != 0 { return; }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the dropped run's pane or agent is still there");
 }
 
 #[tokio::test(start_paused = true)]

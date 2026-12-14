@@ -874,3 +874,79 @@ async fn a_step_runner_without_its_hold_opens_nothing_held() {
     assert_eq!(runner.open(open).await, Err(crate::pane_runner::Unopened::Window(super::NO_HOLD.to_owned())));
     assert!(runner.panes().await.unwrap().is_empty(), "no window was made");
 }
+
+/// A stand-in for `farcooler-hold` that runs `body` with the hold's socket as `$2`, for a launch whose hold
+/// misbehaves in one exact way.
+fn stand_in_hold(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("hold");
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// Outside a step, an agent that ended at once may have taken its hold with it before it ever answered: the exit
+/// it left beside the hold's socket is the hold's answer, so the launch doesn't wait out every ask.
+#[tokio::test]
+async fn a_held_agent_that_ends_before_its_hold_answers_is_opened() {
+    let dir = farcooler_core::scratch::dir("runner-ended-at-once");
+    let tmux = TmuxServer::in_dir(&format!("rc-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+    let hold = stand_in_hold(&dir, r#"printf 3 > "${2%.sock}.exit"; exit 3"#);
+    let runner = TmuxRunner::new(tmux, hold, dir.clone());
+    let terminal = Uuid::now_v7();
+    let open = Open { worktree: terminal, terminal, title: "ended", dir: &dir, command: "true", held: true };
+    let started = std::time::Instant::now();
+    let pane = runner.open(open).await.expect("an agent that ended is opened, with its exit");
+    assert!(started.elapsed() < Duration::from_secs(5), "it waited out the asks: {:?}", started.elapsed());
+    assert_eq!(crate::native_hold::settled_exit(pane.hold.as_ref().unwrap()), Some(3));
+    runner.reap();
+}
+
+/// A step's launch waits for its own hold to say `ready` and takes nothing else for it: not an exit an earlier attempt
+/// left beside a socket not yet bound, and not any other word a hold says.
+#[tokio::test]
+async fn a_steps_launch_takes_only_its_holds_ready() {
+    async fn launch(name: &str, before: impl FnOnce(&std::path::Path)) -> Result<Pane, crate::pane_runner::Unopened> {
+        let dir = farcooler_core::scratch::dir(name);
+        let tmux = TmuxServer::in_dir(&format!("rc-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+        let runner = TmuxRunner::for_step(tmux, Some(stand_in_hold(&dir, "exec sleep 600")), dir.clone());
+        let terminal = Uuid::now_v7();
+        before(&crate::pane_runner::hold_socket(&dir, terminal));
+        let opened = runner.open(Open { worktree: terminal, terminal, title: "step", dir: &dir, command: "true", held: true }).await;
+        runner.reap();
+        opened
+    }
+    let stale = launch("step-stale-exit", |socket| std::fs::write(socket.with_extension("exit"), "0").unwrap());
+    let ended = launch("step-hold-says-ended", |socket| {
+        // A hold that answers, but never `ready`: as one whose agent has already ended says `ended`.
+        let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, Write};
+            for stream in listener.incoming().flatten() {
+                let mut line = String::new();
+                let _ = std::io::BufReader::new(&stream).read_line(&mut line);
+                let _ = (&stream).write_all(b"ended\n");
+            }
+        });
+    });
+    let (stale, ended) = tokio::join!(stale, ended);
+    assert_eq!(stale, Err(crate::pane_runner::Unopened::Hold), "an earlier attempt's exit");
+    assert_eq!(ended, Err(crate::pane_runner::Unopened::Hold), "a word that isn't ready");
+}
+
+/// A nudge is a job run on the runner's own server, whose exit makes a tmux that lost a pane's exit reap it (3.4);
+/// the watch view is served from that same server.
+#[tokio::test]
+async fn a_nudge_runs_a_job_on_the_runners_server() {
+    let dir = farcooler_core::scratch::dir("runner-nudge");
+    let tmux = TmuxServer::in_dir(&format!("rc-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+    let runner = TmuxRunner::unheld(tmux.clone());
+    assert_eq!(runner.tmux().map(TmuxServer::socket), Some(tmux.socket()));
+    let terminal = Uuid::now_v7();
+    runner.open(Open { worktree: terminal, terminal, title: "nudged", dir: &dir, command: "sleep 600", held: false }).await.unwrap();
+    let jobs = || tmux.call_counts().get("run-shell").copied().unwrap_or(0);
+    let before = jobs();
+    runner.nudge().await;
+    assert_eq!(jobs(), before + 1);
+    runner.reap();
+}

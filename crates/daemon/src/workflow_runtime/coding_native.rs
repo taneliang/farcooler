@@ -734,7 +734,7 @@ impl Exec {
             }
         };
         let panes = runner.panes().await.map_err(|_| Error::Refused("native PTY inventory unavailable"))?;
-        let pane = panes.iter().find(|p| p.terminal_id == id && p.pane_id == window.id)
+        let pane = panes.iter().find(|p| (p.terminal_id, p.pane_id.as_str()) == (id, window.id.as_str()))
             .ok_or(Error::Refused("native PTY tags missing"))?;
         let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.pane_id.clone(), tty: pane.tty.clone(), hold: true, supervisor: None };
         // Beside the owner, not in it: an earlier engine refuses an owner with a field it doesn't know (ov-1620).

@@ -151,3 +151,63 @@ async fn a_killed_hold_refuses_settlement_while_a_detached_command_writes() {
     assert!(alive(writer), "the runner signalled nothing");
     farcooler_tmux::reap_server(host.0.socket());
 }
+
+/// A pane that hasn't settled is looked at every 10 ms, and tmux is nudged on every tenth look, from the tenth.
+#[test]
+fn every_tenth_look_nudges_tmux() {
+    let nudged: Vec<u32> = (0..100).filter(|&round| super::quiesce::nudge_due(round)).collect();
+    assert_eq!(nudged, [9, 19, 29, 39, 49, 59, 69, 79, 89, 99]);
+}
+
+/// An owner an earlier engine launched without a hold can only be watched (ov-1287): its pane is closed once it is
+/// dead and nothing is on its tty, left as it is while something is, and a vanished pane with something on its tty is
+/// refused at once.
+#[tokio::test]
+async fn an_owner_without_a_hold_is_closed_only_once_its_pane_is_dead_and_its_tty_empty() {
+    use crate::pane_runner::fake::{Event, FakeRunner, Os};
+    use crate::pane_runner::{Open, PaneRunner};
+    use farcooler_tmux::PaneLife;
+    let (dir, mut runtime) = configured(false, "pass").await;
+    let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let id = terminal(&binding);
+    // Something on a tty: a real pane's sleep.
+    let host = TestHost(server(&runtime.root, &binding));
+    let window = host.0.create_terminal_window(id, id, "busy tty", dir.path().to_str().unwrap(), "/bin/sleep 30").await.unwrap();
+    let busy = host.0.list_tagged_panes().await.unwrap().into_iter().find(|p| p.pane_id == window.pane_id).unwrap().tty;
+    // Nothing on a tty: one reserved here, which nothing else can take while it is held.
+    use std::os::fd::FromRawFd;
+    let (mut master, mut slave) = (-1, -1);
+    let mut name = [0 as libc::c_char; 128];
+    assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, name.as_mut_ptr(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
+    let _pty = unsafe { (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave)) };
+    let empty = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_str().unwrap().to_owned();
+
+    // Each case on a runner of its own, whose one pane is the owner's.
+    async fn case(runtime: &mut Runtime, binding: &Binding, dir: &std::path::Path, ends: bool, tty: &str)
+        -> (std::sync::Arc<FakeRunner>, crate::pane_runner::Pane, NativeOwner) {
+        let fake = std::sync::Arc::new(FakeRunner::new());
+        fake.program("agent", move || Box::new(move |event, os: &mut Os<'_>| if ends && matches!(event, Event::Start) { os.exit(0); }));
+        runtime.pane_runner = Some(fake.clone());
+        let id = terminal(binding);
+        let pane = fake.open(Open { worktree: id, terminal: id, title: "legacy", dir, command: "agent", held: false }).await.unwrap();
+        let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.id.clone(), tty: tty.to_owned(), hold: false, supervisor: None };
+        (fake, pane, owner)
+    }
+
+    let (fake, pane, owner) = case(&mut runtime, &binding, dir.path(), false, &busy).await;
+    assert!(fake.close(&pane).await.unwrap());
+    let refused = runtime.quiesce_native(&owner).await.unwrap_err();
+    assert!(matches!(refused, Error::Refused("native vanished pane still has processes")), "{refused:?}");
+
+    let (fake, pane, owner) = case(&mut runtime, &binding, dir.path(), true, &busy).await;
+    assert_eq!(fake.life(&pane).await.unwrap(), PaneLife::Dead);
+    let refused = runtime.quiesce_native(&owner).await.unwrap_err();
+    assert!(matches!(refused, Error::Refused("native owner has no hold to end it")), "{refused:?}");
+    assert_eq!(fake.life(&pane).await.unwrap(), PaneLife::Dead, "a pane with something on its tty is left");
+
+    let (fake, pane, owner) = case(&mut runtime, &binding, dir.path(), true, &empty).await;
+    runtime.quiesce_native(&owner).await.unwrap();
+    assert_eq!(fake.life(&pane).await.unwrap(), PaneLife::Gone, "a dead pane with nothing on its tty is closed");
+}

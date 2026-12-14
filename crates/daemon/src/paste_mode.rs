@@ -510,6 +510,25 @@ pub fn retry_after(failures: u32) -> Duration {
 mod tests {
     use super::*;
 
+    /// On a tmux that can't report the mode (below 3.7), a pane is followed without asking tmux again each time:
+    /// the answer it gave once stands.
+    #[tokio::test]
+    async fn on_a_tmux_that_cannot_report_a_pane_is_followed_without_asking_again() {
+        use crate::pane_runner::fake::{Event, FakeRunner, Os};
+        use crate::pane_runner::{Open, PaneRunner};
+        let runner = FakeRunner::new();
+        runner.program("agent", || Box::new(|event, os: &mut Os<'_>| if let Event::Start = event { os.say("ready\n"); }));
+        let dir = farcooler_core::scratch::dir("paste-follow");
+        let terminal = uuid::Uuid::now_v7();
+        let pane = runner.open(Open { worktree: terminal, terminal, title: "t", dir: &dir, command: "agent", held: false })
+            .await.unwrap();
+        let modes = Arc::new(Following::new());
+        modes.assume_tmux_cannot_report();
+        modes.clone().follow(&runner, &pane).await;
+        assert!(!modes.tmux_reports(), "the fake would have said it reports the mode, had it been asked");
+        assert!(modes.record(&pane.id).is_some_and(|record| record.is_live()), "the pane is followed");
+    }
+
     fn mode_after(chunks: &[&[u8]]) -> Mode {
         let mut d = Decsets::default();
         for chunk in chunks {
