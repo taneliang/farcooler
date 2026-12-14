@@ -644,16 +644,19 @@ comparison table. Don't run cargo mutants or cargo llvm-cov in a build slot.
 2. **Diff the coverage.** Run `cargo llvm-cov` on the touched crate before
    and after, file by file. No source file may lose a covered line, except
    test helpers that were deleted. Any loss is named in the PR along with
-   the reason it is acceptable.
-3. **Mutation-test a sample.** Run `cargo mutants` on the module the
-   ticket rewrites, limited to that file. Start with `yielding`,
-   `build_cleanup`, `answer_wake/compose*` and `coding_verbs`. The kill
-   rate after must be at least the kill rate before. A survivor that the
-   old suite killed blocks the ticket.
+   the reason it is acceptable. Of the lines the change edits in the named
+   files, the share covered after must be at least the share before.
+3. **Mutation-test the changed lines.** Run `cargo mutants` on the head,
+   limited to the lines the change touches in the files the ticket names
+   (`--in-diff` of the diff against the merge base). Every viable mutant
+   must be caught; a survivor blocks the ticket. (Until Dec 14 this
+   compared whole-file kill rates before and after. For ov-1851's change
+   that was 834 mutants, over 2 hours on GitHub's runners, against 40 in
+   its changed lines; the owner chose the changed lines, ov-1853.)
 
 The proof as a whole: across B's tickets, all 46 test-carrying fix commits
-still go red, no file loses coverage, and every sampled mutation kill rate
-holds or rises.
+still go red, no file loses coverage, and every mutant in a changed line is
+caught.
 
 ## 7. Follow-up tickets (for option B)
 

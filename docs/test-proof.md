@@ -2,8 +2,8 @@
 
 A ticket that rewrites, moves or deletes tests owes the proof in section 6 of
 [`research/test-architecture.md`](research/test-architecture.md): replay past
-fixes, diff coverage file by file, and compare the mutation kill rate before
-and after. **Don't run cargo mutants or cargo llvm-cov on carson.** On Dec 13
+fixes, diff coverage file by file, and catch every mutant in the lines the
+change touches. **Don't run cargo mutants or cargo llvm-cov on carson.** On Dec 13
 those runs held build slots for 3 and 4 hours (ov-1801, ov-1794), queued up to
 43 minutes for scripts/heavy's lock per batch, and wrote 13 GB of coverage
 output. Run them in `.github/workflows/test-proof.yml` (ov-1844) instead.
@@ -18,7 +18,9 @@ scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args 'yielding
 
 - `-f` names a source file whose tests the ticket rewrites. Repeat it for
   more. Name the code under test, not the test file: cargo mutants skips test
-  code.
+  code. Only the lines your change touches in these files are mutated
+  (`git diff base head`), so name each source file the change edits; a file
+  it doesn't edit adds no mutant, only its coverage.
 - `--test-args` is passed to `cargo test` (and `cargo llvm-cov`) on both
   sides, after `--package`. Leave it empty to run the package's whole suite.
   A filter is fine when no test outside it changed; say so in the report.
@@ -38,13 +40,13 @@ scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args 'yielding
   ride in the pushed commit; keep them in your report folder.
   There is no partial-revert fallback: reverting only the hunks that still
   apply is a different change, whose green proves nothing.
-- `--shards N` (default 6) splits the mutants into N jobs, each proving both
-  sides of its shard, base then head. Six mutant shards and one runner for
-  coverage, then the replay, run at once, and one proof at a time (others
-  queue), so a landing's CI still finds its runners on GitHub. A seventh shard
-  waits for a runner and pays its own build, so more shards rarely help; a
-  shard must finish within 180 minutes (about 230 mutants a shard at
-  ov-1853's 47 s a mutant).
+- `--shards N` (default 5) splits the head's mutants into N jobs. Five mutant
+  shards, one runner for coverage and one for the replay run at once, and one
+  proof at a time (others queue), so a landing's CI still finds its runners on
+  GitHub. A sixth shard waits for a runner and pays its own build, so more
+  shards rarely help; a shard must finish within 45 minutes, about 40 mutants
+  after its 8-11 minute baseline at ov-1853's 47 s a mutant. A change with
+  more than about 200 mutants in its changed lines won't fit: split it.
 - `--base` defaults to the merge base with `origin/main`, `--head` to `HEAD`.
 
 The command pushes one commit to `proof/<branch>-<hash>`, waits for the run
@@ -94,29 +96,35 @@ took over 60 minutes. These were the causes, each now fixed in the workflow
   `--skip=NAME`), `--ignored` and `--include-ignored` (`--nocapture`, `--test-threads`,
   `--show-output`, …).
 - **A job per side.** Sixteen jobs ran four at a time, each paying a cold
-  build; a job now proves both sides and the head's build is incremental.
+  build. Mutants now run on head alone, and the coverage job proves both
+  sides, so the head's build is incremental.
   Shards are round-robin (`--sharding=round-robin`), so a run of slow mutants
   in one function is spread over the shards instead of landing in one.
 
-A mutant now costs about 47 s on a runner, down from 150-180 s: 26 s to
-build and 20-27 s to test. A one-file proof (ov-1794's `yielding.rs`, about
-190 mutants) takes about half an hour. ov-1851's 834 mutants took 2 h 22 min
-on the proof's seven runners (run 49272368200). The linker, codegen units,
-`--jobs` per runner and coverage-skipping were measured and do not change
-that (reports/ov-1853.md): the daemon's rebuild alone, 834 times, exceeds
-45 minutes on seven 4-vCPU runners.
+- **Every mutant of whole files, on both sides.** A mutant now costs about
+  47 s on a runner, down from 150-180 s: 26 s to build and 20-27 s to test.
+  ov-1851's 834 mutants (four files, both sides) still took 2 h 22 min on
+  seven runners (run 49272368200), and the daemon's rebuild alone, 834 times,
+  exceeds 45 minutes on seven 4-vCPU runners; the linker, codegen units,
+  `--jobs` per runner and coverage-skipping don't change that
+  (reports/ov-1853.md). The owner set the bar to the changed lines on head
+  (Dec 14): 40 mutants for the same change.
 
 ## What the table says
 
-- **Mutants.** Killed / viable per file on each side: caught plus timed out, of
-  caught, missed and timed out. Both sides run cargo-mutants 27.1.0 `--in-place`
-  with nextest `--fail-fast` on the same files with the same arguments, and
-  every shard's baseline must pass. A mutant missed on the head whose description base caught is listed by
-  name: it blocks the ticket even if the rate held.
-- **Coverage.** Covered lines per file on each side, for every package that
-  holds a named file, and the lines lost: a covered line of base that is
-  unchanged on the head (matched by diff) and not covered there. Files with no
-  change are counted, not listed.
+- **Mutants.** The head's mutants in the lines `git diff base head` touches in
+  each named file (cargo-mutants 27.1.0 `--in-diff --in-place`, nextest
+  `--fail-fast`): caught, timed out, missed and unviable. Every viable one
+  must be caught; a timeout counts as caught. Each missed mutant is listed by
+  name and blocks the ticket. Every shard's baseline must pass. The base's
+  mutants don't run: the owner dropped the whole-file kill-rate comparison
+  (ov-1853).
+- **Coverage.** For each named file, the changed lines llvm-cov measures and
+  how many are covered: on base the lines the change removes, on head the
+  lines it adds. The head's share must not be lower. Then covered lines per
+  file on each side, for every package that holds a named file, and the lines
+  lost: a covered line of base that is unchanged on the head (matched by diff)
+  and not covered there. Files with no change are counted, not listed.
 - **Fix replay.** Each fix: reverted or patched out, then red, green, or why
   it couldn't run. A fix that doesn't revert is not shown, so the verdict fails.
 - **Verdict.** Holds only if every part ran. A shard or package with no result

@@ -181,7 +181,7 @@ jobs:
           shared-key: test-proof-mutants
           save-if: ${{ github.event_name == 'schedule' }}
       # The cargo-mutants docs/research/low-confidence-deletions.md used, and
-      # CI's nextest; both sides of one run always use the same ones.
+      # CI's nextest, pinned so every proof uses the same ones.
       - uses: taiki-e/install-action@v2.87.28
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.148

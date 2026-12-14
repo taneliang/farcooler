@@ -1098,7 +1098,7 @@ def self_test():
                 req = make_request("t", sha, sha, ["crates/a/src/x.rs"], [], 3, [])
                 p = plan(req, tmp)
                 self.assertEqual(p["packages"], ["pkg-a"])
-                # One job per shard and per package proves both sides.
+                # One job per mutant shard, and one per package proves both sides' coverage.
                 self.assertEqual(p["mutants"]["include"], [{"shard": k, "of": 3} for k in (1, 2, 3)])
                 self.assertEqual(p["coverage"]["include"], [{"package": "pkg-a"}])
                 tool = sha
