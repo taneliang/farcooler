@@ -6,14 +6,16 @@
 #
 # BIN_DIR holds a canary-channel farcooler, farcoolerd and farcooler-lfs-filter.
 # Needs passwordless sudo, and changes the machine: it adds the account
-# `fcrunner`, and stops sshd until it exits. Run it on a CI runner or a scratch VM, never on a computer someone
-# uses.
+# `fcrunner`, and stops sshd until the last step, which pushes over it. Run it on a CI runner or a scratch VM,
+# never on a computer someone uses.
 #
 # The feed is a fixture: the shipped installer with its pinned key, feed URL and
 # protocol swapped for a test signer's and a file:// copy, the way
 # mac-runner-package-test.py tests the Mac one. Everything else is what a person
-# runs. sshd is stopped for the whole run, so installing and updating are shown
-# to need none (ov-1715); the login session to sign out of comes from PAM.
+# runs. sshd is stopped while installing and updating, so both are shown to need
+# none (ov-1715); the login session to sign out of comes from PAM. At the end
+# sshd is started and the installed unit's daemon pushes over it with the
+# account's agent (linux-runner-push-test.sh, ov-1716).
 set -euo pipefail
 
 bin="$(cd "$1" && pwd)"
@@ -28,12 +30,14 @@ esac
 step() { printf '\n==> %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# --- no sshd: stopped for the whole run, put back as it was on the way out ---
+# --- no sshd: stopped until the push at the end, put back as it was on the way out ---
 ssh_units=()
 for u in ssh.socket ssh.service; do
     if systemctl is-active --quiet "$u"; then ssh_units+=("$u"); fi
 done
+started_sshd=
 restore_sshd() {
+    [[ -z "$started_sshd" ]] || sudo systemctl stop ssh.service || echo "could not stop sshd" >&2
     [[ ${#ssh_units[@]} == 0 ]] || sudo systemctl start "${ssh_units[@]}" || echo "could not restart sshd" >&2
 }
 trap restore_sshd EXIT
@@ -194,5 +198,14 @@ as_user systemctl --user is-active --quiet "$unit" || fail "the rollback left $u
 as_user "$home/.local/bin/farcooler-canary" status >/dev/null || fail "no status after the rollback"
 
 no_sshd
+
+# --- the installed unit's daemon pushes over ssh with the account's agent ---
+step "Start sshd for the push"
+started_sshd=1
+sudo systemctl start ssh.service
+cp "$root/scripts/linux-runner-push-test.sh" "$work/"
+chmod a+rX "$work/linux-runner-push-test.sh"
+as_user bash "$work/linux-runner-push-test.sh" "$home/.local/bin/farcooler-canary"
+
 echo
-echo "The Linux standalone runner installs, survives logout, updates, refuses bad feeds and rolls back, with no sshd."
+echo "The Linux standalone runner installs, survives logout, updates, refuses bad feeds and rolls back with no sshd, then pushes over ssh with the user's agent."

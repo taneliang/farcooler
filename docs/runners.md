@@ -299,7 +299,8 @@ that folder is there.
 
 `scripts/linux-runner-systemd-test.sh` runs all of this in CI on a real Ubuntu
 24.04 with real systemd: install, sign out, update, a refused signature and
-checksum, and a rollback.
+checksum, a rollback, and a push over ssh by the installed unit's daemon with
+the account's agent.
 
 ## Move a runner to another machine
 

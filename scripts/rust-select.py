@@ -161,7 +161,7 @@ NO_READER = (
     gate-test-fixture-test.py gate-test-fixture.py gate_evidence.py gate_sccache.py
     gh-download-test.sh landing-benchmark-test.py landing-gate landing-gate-test.py
     landing-policy-test.py landing-timing.py landing_policy.py lane-gate-lifetime-test.py
-    lane-gate.py lint-gate.sh linux-runner-package-test.py linux-runner-systemd-test.sh
+    lane-gate.py lint-gate.sh linux-runner-package-test.py linux-runner-push-test.sh linux-runner-systemd-test.sh
     mac-runner-first-move-rehearsal.py mac-runner-handoff-test.py mac-runner-package-test.py
     mac-runner-panes.sh mac-runner-public-keys.txt macos-rust-soak-test.py macos-rust-soak.py
     macos-rust-tests.json macos-rust-tests.py merge-runner-manifest.sh migration-lint.py
