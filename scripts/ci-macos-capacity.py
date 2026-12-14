@@ -300,9 +300,9 @@ def main():
             ("concurrent soak controllers", SOAK, "group: macos-rust-soak", "group: other"),
             ("soak controller uses a Mac", SOAK, "runs-on: ubuntu-latest", "runs-on: macos-latest"),
             ("soak worker escapes the background queue", "macos-rust-soak-round.yml", "group: background-macos", "group: other"),
-            ("a wider proof than a landing leaves room for", PROOF, "max-parallel: 4", "max-parallel: 12"),
+            ("a wider proof than a landing leaves room for", PROOF, "max-parallel: 6", "max-parallel: 12"),
             ("overlapping proofs", PROOF, "group: test-proof", "group: test-proof-${{ github.ref }}"),
-            ("a proof on a Mac", PROOF, "runs-on: ubuntu-24.04\n    timeout-minutes: 120", "runs-on: macos-latest\n    timeout-minutes: 120"),
+            ("a proof on a Mac", PROOF, "runs-on: ubuntu-24.04\n    timeout-minutes: 180", "runs-on: macos-latest\n    timeout-minutes: 180"),
             ("a proof in the background queue", PROOF, "group: test-proof", "group: background-macos"),
         ]
         for label, name, old, new in cases:
@@ -333,7 +333,7 @@ def main():
             if not any(f"{name} must declare" in p for p in check(unordered)[0]):
                 problems.append(f"self-test let {name} drop its deploy queue")
         unbounded = dict(texts)
-        unbounded[PROOF] = texts[PROOF].replace("      max-parallel: 4\n", "")
+        unbounded[PROOF] = texts[PROOF].replace("      max-parallel: 6\n", "")
         try:
             check(unbounded)
             problems.append("self-test: a planned matrix without max-parallel was modelled")

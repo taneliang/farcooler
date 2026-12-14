@@ -129,14 +129,15 @@ def package_of(repo, shas, path):
 
 def plan(request, repo):
     """The matrices the workflow fans out over."""
+    if request.get("warm"):
+        return {"mutants": {"include": [{"shard": 1, "of": 1}]}, "coverage": {"include": [{"package": "none"}]},
+                "replay": False, "packages": []}
     shas = {"base": request["base"], "head": request["head"]}
     packages = sorted({package_of(repo, [shas["head"], shas["base"]], f) for f in request["files"]})
     n = request["shards"]
     return {
-        "mutants": {"include": [{"side": s, "sha": shas[s], "shard": k, "of": n}
-                                for s in SIDES for k in range(1, n + 1)]},
-        "coverage": {"include": [{"side": s, "sha": shas[s], "package": p}
-                                 for s in SIDES for p in packages]},
+        "mutants": {"include": [{"shard": k, "of": n} for k in range(1, n + 1)]},
+        "coverage": {"include": [{"package": p} for p in packages]},
         "replay": bool(request["replay"] or request.get("replay_patches")),
         "packages": packages,
     }
@@ -144,21 +145,159 @@ def plan(request, repo):
 
 # --- runner steps --------------------------------------------------------------
 
+RUNNING = re.compile(r"^\s*Running (?:unittests )?\S+ \((\S+)\)\s*$")
+DOC_TESTS = re.compile(r"^\s*Doc-tests \S+\s*$")
+RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured;")
+KIND_FLAG = {"lib": "--lib", "rlib": "--lib", "cdylib": "--lib", "staticlib": "--lib", "dylib": "--lib",
+             "proc-macro": "--lib", "bin": "--bin", "test": "--test", "bench": "--bench", "example": "--example"}
+
+
+def test_counts(output):
+    """{test binary's file name, or "doc": tests it ran} from `cargo test` output (stderr merged in)."""
+    counts, current = {}, None
+    for line in output.splitlines():
+        m = RUNNING.match(line)
+        if m:
+            current = Path(m.group(1)).name
+            continue
+        if DOC_TESTS.match(line):
+            current = "doc"
+            continue
+        m = RESULT.match(line)
+        if m and current is not None:
+            counts[current] = counts.get(current, 0) + sum(int(x) for x in m.groups())
+            current = None
+    return counts
+
+
+def target_flags(artifacts, counts):
+    """The cargo target flags that select exactly the test binaries that ran a test, or None for all.
+
+    artifacts: (kind, name, executable) of each test binary the build made. None when doc-tests ran
+    a test (cargo can't select them beside other targets), when nothing ran, or when a binary that
+    ran a test isn't one the build reported.
+    """
+    if counts.get("doc") or not any(counts.values()):
+        return None
+    by_file = {Path(exe).name: (kind, name) for kind, name, exe in artifacts}
+    flags = []
+    for file, n in sorted(counts.items()):
+        if not n:
+            continue
+        if file not in by_file:
+            return None
+        kind, name = by_file[file]
+        flag = KIND_FLAG.get(kind)
+        if flag is None:
+            return None
+        flags += [flag] if flag == "--lib" else [flag, name]
+    return flags
+
+
+def select_targets(package, test_args, src):
+    """Build and run package's tests once, unmutated; return the targets where test_args select a test.
+
+    Each mutant rebuilds every test target of the package, and a daemon mutant spent most of its build
+    compiling and linking integration tests whose filtered run executes nothing (ov-1853). A target
+    whose baseline run executes no test executes none under a mutant either: which tests a filter
+    selects is fixed by their names, and cargo-mutants never mutates test code. None means test them all.
+    """
+    build = subprocess.run(["cargo", "test", "--no-run", "--package", package, "--message-format=json-render-diagnostics"],
+                           cwd=src, stdout=subprocess.PIPE, text=True)
+    if build.returncode:
+        return None
+    artifacts = []
+    for line in build.stdout.splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if msg.get("reason") == "compiler-artifact" and msg.get("executable") and msg["profile"].get("test"):
+            artifacts.append((msg["target"]["kind"][0], msg["target"]["name"], msg["executable"]))
+    ran = subprocess.run(["cargo", "test", "--package", package, *test_args], cwd=src,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    print(ran.stdout, flush=True)
+    if ran.returncode:
+        return None
+    return target_flags(artifacts, test_counts(ran.stdout))
+
+
+def checkout(src, sha):
+    """Put src at sha, keeping target/: the other side's build is mostly still good."""
+    git("checkout", "-qf", sha, cwd=src)
+    git("clean", "-qfd", cwd=src)
+
+
+# What the nightly run on main builds, so its cache holds their dependencies: the whole
+# workspace's tests, and the daemon's alone (a narrower build resolves some features
+# differently). A proof's build restores it and compiles the workspace crates only.
+WARM_BUILDS = (["--workspace"], ["--package", "farcooler-daemon"])
+
+
+def warm(src):
+    code = 0
+    for scope in WARM_BUILDS:
+        cmd = ["cargo", "test", "--no-run", *scope]
+        print("+", shlex.join(cmd), flush=True)
+        code |= subprocess.run(cmd, cwd=src).returncode
+    return code
+
+
+def toolchains(request, src, components=()):
+    """Install the toolchain each side's rust-toolchain names."""
+    names = sorted({show(src, request[s], "rust-toolchain").strip() for s in SIDES})
+    for name in names:
+        cmd = ["rustup", "toolchain", "install", "--profile", "minimal", "--no-self-update", name]
+        for c in components:
+            cmd += ["--component", c]
+        if subprocess.run(cmd).returncode:
+            return 1
+    return 0
+
+
+def both_sides(step, request, sides, src, out, *args):
+    """Run step for each side in one job, base first; out/<side> holds each side's result.
+
+    One job per shard proves both sides (ov-1853): the head's build after the base's is
+    incremental, where a job per side paid a whole cold build, 7-9 minutes, for each.
+    """
+    code = 0
+    Path(out).mkdir(parents=True, exist_ok=True)  # cargo mutants makes only the last part of --output
+    for side in sides:
+        checkout(src, request[side])
+        code |= step(request, side, *args, src, str(Path(out, side)))
+    return code
+
+
 def run_mutants(request, side, shard, src, out):
-    """Shard 1 to n of the matrix is cargo-mutants' --shard 0/n to n-1/n."""
+    """Shard 1 to n of the matrix is cargo-mutants' --shard 0/n to n-1/n.
+
+    Tests run under nextest with --fail-fast, as CI runs them: a mutant is caught when any
+    test fails, and the run stops there. Under cargo test every caught mutant ran the whole
+    filter; in ov-1851's proof most caught mutants failed the first test to finish and then
+    waited 40-120 s for the other 123 (ov-1853). The verdict is the same: any failure kills.
+    """
     of = request["shards"]
-    cmd = ["cargo", "mutants", "--in-place", "--workspace", "--no-shuffle", "--shard", f"{shard - 1}/{of}",
-           "--output", str(out)]
+    cmd = ["cargo", "mutants", "--in-place", "--workspace", "--no-shuffle", "--sharding=round-robin",
+           "--shard", f"{shard - 1}/{of}",
+           "--test-tool=nextest", "--output", str(out)]
     for f in request["files"]:
         cmd += ["--file", f]
-    if request["test_args"]:
-        cmd += ["--", *request["test_args"]]
+    flags = None
+    packages = request.get("packages") or []
+    options = request["test_args"][:request["test_args"].index("--")] if "--" in request["test_args"] \
+        else request["test_args"]
+    if len(packages) == 1 and not options:
+        flags = select_targets(packages[0], request["test_args"], src)
+        print(f"test targets: {' '.join(flags) if flags else 'all'}", flush=True)
+    cmd += [f"--cargo-arg={f}" for f in flags or []]
+    cmd += ["--", "--fail-fast", *request["test_args"]]
     print("+", shlex.join(cmd), flush=True)
     code = subprocess.run(cmd, cwd=src).returncode
     status = "ok" if code in MUTANTS_OK else MUTANTS_EXIT.get(code, f"exit {code}")
     Path(out).mkdir(parents=True, exist_ok=True)
     Path(out, "shard.json").write_text(json.dumps({"side": side, "shard": shard, "of": of,
-                                                   "exit": code, "status": status}))
+                                                   "exit": code, "status": status, "targets": flags}))
     if code not in MUTANTS_OK:
         print(f"::error::{side} shard {shard}/{of}: {status}")
         return 1
@@ -229,7 +368,7 @@ def run_replay(request, src, out, tool=None):
         else:
             diff = git("diff", f"{commit}^", commit, "--", *fix, cwd=src, text=False)
             row["in_file_tests"] = in_file_tests(diff)
-            row["result"] = apply_and_test(src, diff, ["-R", "--3way"], test_args) or (
+            row["result"] = apply_and_test(src, diff, ["-R", "--3way"], test_args, request.get("packages", ())) or (
                 "does not revert cleanly on head: write its removal on head and pass it with --replay-patch")
         rows.append(row)
         print(f"{commit}: {row['result']}", flush=True)
@@ -241,7 +380,7 @@ def run_replay(request, src, out, tool=None):
         row["reverted"] = sorted(set(re.findall(rb"^\+\+\+ b/(\S+)", diff, re.M)), key=bytes)
         row["reverted"] = [p.decode() for p in row["reverted"]]
         row["in_file_tests"] = in_file_tests(diff)
-        row["result"] = apply_and_test(src, diff, ["--3way"], test_args) or "does not apply on head"
+        row["result"] = apply_and_test(src, diff, ["--3way"], test_args, request.get("packages", ())) or "does not apply on head"
         rows.append(row)
         print(f"{entry['name']}: {row['result']}", flush=True)
     reset(request, src)
@@ -259,14 +398,19 @@ def in_file_tests(diff):
     return bool(re.search(rb"^[-+ ].*#\[cfg\(test\)\]|^[-+].*#\[test\]", diff, re.M))
 
 
-def apply_and_test(src, diff, apply_args, test_args):
-    """The result of cargo test with diff applied, or None when it doesn't apply cleanly."""
+def apply_and_test(src, diff, apply_args, test_args, packages=()):
+    """The result of cargo test with diff applied, or None when it doesn't apply cleanly.
+
+    The tests run in the packages that hold the named files, as mutants and coverage do: a
+    workspace-wide run built every crate's tests for each fix, 2m47s a build (ov-1853).
+    """
     applied = subprocess.run(["git", "apply", *apply_args], cwd=src, input=diff, capture_output=True)
     if applied.returncode or git("diff", "--name-only", "--diff-filter=U", cwd=src):
         return None
-    if subprocess.run(["cargo", "test", "--no-run", *test_args], cwd=src).returncode:
+    scope = [x for p in packages for x in ("--package", p)]
+    if subprocess.run(["cargo", "test", "--no-run", *scope, *test_args], cwd=src).returncode:
         return "head does not build without it: check by hand"
-    ran = subprocess.run(["cargo", "test", *test_args], cwd=src)
+    ran = subprocess.run(["cargo", "test", *scope, *test_args], cwd=src)
     return "red" if ran.returncode else "GREEN: no test catches it"
 
 
@@ -402,7 +546,7 @@ def render(request, rows, cov_rows, replay, missing, run_url=""):
         out += [f"- {m}" for m in missing] + [""]
     out += ["## Mutants", "",
             "Killed is caught plus timed out, of caught + missed + timed out. "
-            "cargo-mutants: `--in-place --shard k/n`, the same files and arguments on both sides.", "",
+            "cargo-mutants: `--in-place --sharding=round-robin --shard k/n`, nextest `--fail-fast`, the same files, test targets and arguments on both sides.", "",
             "| File | Base killed / viable | Base missed, timeout, unviable | Head killed / viable "
             "| Head missed, timeout, unviable | Holds |", "|---|---|---|---|---|---|"]
     for x in rows:
@@ -607,7 +751,8 @@ def main(argv):
     r.add_argument("--test-args", default="", help="arguments for cargo test on both sides, e.g. 'yielding::' (see docs/test-proof.md)")
     r.add_argument("--head", default="HEAD")
     r.add_argument("--base", help="default: merge base with origin/main")
-    r.add_argument("--shards", type=int, default=8, help="mutant shards per side (default 8)")
+    r.add_argument("--shards", type=int, default=6,
+                   help="mutant shards, each a job proving both sides (default 6, as many as run at once)")
     r.add_argument("--replay", action="append", default=[],
                    help="a fix commit to revert on head; 'SHA args…' gives it its own cargo test arguments")
     r.add_argument("--replay-patch", action="append", default=[],
@@ -628,11 +773,18 @@ def main(argv):
         s.add_argument("--src", required=True)
         s.add_argument("--out", required=True)
         if name != "replay":
-            s.add_argument("--side", choices=SIDES, required=True)
+            s.add_argument("--side", choices=SIDES, action="append",
+                           help="one side only (default: base, then head, in --out/<side>)")
         if name == "mutants":
             s.add_argument("--shard", type=int, required=True)
         if name == "coverage":
             s.add_argument("--package", required=True)
+    w = sub.add_parser("warm-request", help="write the nightly request: build on main to warm the cache")
+    w.add_argument("--out", required=True)
+    tc = sub.add_parser("toolchains", help="install both sides' toolchains")
+    tc.add_argument("--request", required=True)
+    tc.add_argument("--src", required=True)
+    tc.add_argument("--component", action="append", default=[])
     t = sub.add_parser("table")
     t.add_argument("--request", required=True)
     t.add_argument("--artifacts", required=True)
@@ -653,10 +805,20 @@ def main(argv):
         return 0
     if a.cmd == "dispatch-request":
         return dispatch_request(a.out)
+    if a.cmd == "toolchains":
+        return toolchains(load(a.request), a.src, a.component)
+    if a.cmd == "warm-request":
+        sha = git("rev-parse", "HEAD")
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps({"warm": True, "label": "warm", "head": sha, "base": sha}) + "\n")
+        return 0
+    if a.cmd == "mutants" and load(a.request).get("warm"):
+        checkout(a.src, load(a.request)["head"])
+        return warm(a.src)
     if a.cmd == "mutants":
-        return run_mutants(load(a.request), a.side, a.shard, a.src, a.out)
+        return both_sides(run_mutants, load(a.request), a.side or SIDES, a.src, a.out, a.shard)
     if a.cmd == "coverage":
-        return run_coverage(load(a.request), a.side, a.package, a.src, a.out)
+        return both_sides(run_coverage, load(a.request), a.side or SIDES, a.src, a.out, a.package)
     if a.cmd == "replay":
         return run_replay(load(a.request), a.src, a.out)
     if a.cmd == "table":
@@ -678,7 +840,7 @@ def dispatch_request(out):
         git("merge-base", head, "origin/main")
     label = re.sub(r"[^A-Za-z0-9._-]+", "-", e["TP_HEAD"]).strip("-")
     req = make_request(label, head, base, e["TP_FILES"].split(), shlex.split(e.get("TP_TEST_ARGS", "")),
-                       int(e.get("TP_SHARDS") or 8), [x for x in e.get("TP_REPLAY", "").split(",") if x.strip()])
+                       int(e.get("TP_SHARDS") or 6), [x for x in e.get("TP_REPLAY", "").split(",") if x.strip()])
     req["replay"] = [x.strip() for x in req["replay"]]
     req["packages"] = plan(req, ".")["packages"]
     Path(out).parent.mkdir(parents=True, exist_ok=True)
@@ -721,6 +883,28 @@ def self_test():
             self.assertEqual(canonical_test_args(["--test", "it", "a::b"]), ["--test", "it", "--", "a::b"])
             self.assertEqual(canonical_test_args(["--lib"]), ["--lib"])
             self.assertEqual(canonical_test_args([]), [])
+
+        def test_only_targets_that_ran_a_test_are_built_for_a_mutant(self):
+            out = ("   Compiling d v0.1.0\n"
+                   "     Running unittests src/lib.rs (target/debug/deps/d-1a)\n\nrunning 3 tests\n"
+                   "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 90 filtered out; finished in 1s\n"
+                   "     Running unittests src/main.rs (target/debug/deps/dd-2b)\n"
+                   "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0s\n"
+                   "     Running tests/spawns.rs (target/debug/deps/spawns-3c)\n"
+                   "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0s\n"
+                   "     Running tests/idle.rs (target/debug/deps/idle-4d)\n"
+                   "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0s\n"
+                   "   Doc-tests d\n"
+                   "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0s\n")
+            counts = test_counts(out)
+            self.assertEqual(counts, {"d-1a": 3, "dd-2b": 0, "spawns-3c": 2, "idle-4d": 0, "doc": 0})
+            built = [("lib", "d", "/w/target/debug/deps/d-1a"), ("bin", "dd", "/w/target/debug/deps/dd-2b"),
+                     ("test", "spawns", "/w/target/debug/deps/spawns-3c"), ("test", "idle", "/w/target/debug/deps/idle-4d")]
+            self.assertEqual(target_flags(built, counts), ["--lib", "--test", "spawns"])
+            # Doc-tests that ran, nothing run, or a binary the build didn't name: test every target.
+            self.assertIsNone(target_flags(built, {**counts, "doc": 1}))
+            self.assertIsNone(target_flags(built, {k: 0 for k in counts}))
+            self.assertIsNone(target_flags(built[1:], counts))
 
         def test_line_map_follows_unchanged_lines(self):
             self.assertEqual(line_map("a\nb\nc\nd\n", "a\nNEW\nb\nd\n"), {1: 1, 2: 3, 4: 4})
@@ -801,7 +985,7 @@ def self_test():
                 self.assertTrue(held, md)
                 self.assertIn("| `rm.patch` | removal patch | 1 | red |", md)
 
-        def test_plan_fans_out_sides_shards_and_packages(self):
+        def test_plan_fans_out_shards_and_packages(self):
             with tempfile.TemporaryDirectory() as tmp:
                 for c in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
                     git(*c, cwd=tmp)
@@ -814,10 +998,9 @@ def self_test():
                 req = make_request("t", sha, sha, ["crates/a/src/x.rs"], [], 3, [])
                 p = plan(req, tmp)
                 self.assertEqual(p["packages"], ["pkg-a"])
-                self.assertEqual(len(p["mutants"]["include"]), 6)
-                self.assertEqual({(m["side"], m["shard"]) for m in p["mutants"]["include"]},
-                                 {(s, k) for s in SIDES for k in (1, 2, 3)})
-                self.assertEqual([c["package"] for c in p["coverage"]["include"]], ["pkg-a", "pkg-a"])
+                # One job per shard and per package proves both sides.
+                self.assertEqual(p["mutants"]["include"], [{"shard": k, "of": 3} for k in (1, 2, 3)])
+                self.assertEqual(p["coverage"]["include"], [{"package": "pkg-a"}])
                 tool = sha
                 Path(tmp, "w.yml").write_text("x\n")
                 git("add", ".", cwd=tmp)

@@ -12,12 +12,37 @@
 #                        table and deletes the branch.
 #   workflow_dispatch  → by hand: a pushed branch or commit, the files, and
 #                        the cargo test arguments.
+#   schedule           → nightly, on main: build the workspace's tests once and
+#                        save the dependency cache the proofs restore.
 #
 # Base and head each run every mutant of the named files, split into `shards`
 # jobs (cargo mutants --shard k/n), and cargo llvm-cov once per package that
-# holds them. The table job compares them file by file and uploads
+# holds them. One job proves both sides, base then head, so the head's build
+# is incremental. The table job compares them file by file and uploads
 # `test-proof-table` (table.md, table.json); it is also the run's summary.
 # A missing or failed part makes the table say INCOMPLETE rather than pass.
+#
+# Why ov-1851's first proof took 4 to 5 hours, from its logs (ov-1853):
+# - No cache hit, ever. GitHub lets a branch read only its own caches and
+#   main's, and every proof is a new proof/** branch, so each job built every
+#   dependency and then the workspace cold (6-9 minutes) before its first
+#   mutant. Proofs now restore what the nightly run saves on main, and save
+#   nothing themselves.
+# - Each daemon mutant rebuilt the lib, both bins and all 81 integration test
+#   crates (41-79 s), though `answer_wake::tests::compose` selects lib tests
+#   only. The mutants step now builds and runs only the test targets whose
+#   unmutated run executes a test (scripts/test-proof.py select_targets).
+# - Each mutant ran all 124 tests under cargo test, 80-90 s, even when the
+#   first test to finish had already failed, as it had in most caught mutants;
+#   8 of 145 base mutants ran to cargo-mutants' 530-710 s timeout. The tests
+#   run under nextest with --fail-fast: any failure is still a kill.
+# - The replay tested the whole workspace, and built it twice per fix:
+#   protocol's build.rs watches .git/index, which `git apply` and the build's
+#   own `git status` write, so the second `cargo test` recompiled every
+#   workspace crate again (2m47s). The stamp is pinned below, and the replay
+#   tests the named files' packages.
+# - A job per side per shard, four at a time: 16 jobs ran in four waves, each
+#   paying the cold build.
 name: Test proof
 
 on:
@@ -38,21 +63,24 @@ on:
         description: "cargo test arguments for both sides, e.g. yielding:: (see docs/test-proof.md)"
         required: false
       shards:
-        description: Mutant shards per side
+        description: Mutant shards; each job proves both sides of one
         required: false
-        default: '8'
+        default: '6'
       replay:
         description: "Fix commits to revert on head, comma-separated ('SHA args…' gives one its own cargo test arguments)"
         required: false
+  schedule:
+    - cron: '23 3 * * *'
 
 permissions:
   contents: read
 
-# One proof at a time, each at most seven runners wide (four mutant shards,
-# two coverage packages and the replay), so a landing's CI still finds its
-# runners: scripts/ci-macos-capacity.py holds proof plus landing to 20 jobs.
-# ov-1794's run held 19 runners for 25 minutes uncapped. More shards still
-# help: they are shorter, and a queued shard starts when one finishes.
+# One proof at a time, each at most seven runners wide (six mutant shards, and
+# one runner for coverage, one package at a time, then the replay), so a
+# landing's CI still finds its runners: scripts/ci-macos-capacity.py holds
+# proof plus landing to 20 jobs. ov-1794's run held 19 runners for 25 minutes
+# uncapped. The default six shards start at once; a seventh waits for a runner
+# and pays its own build.
 concurrency:
   group: test-proof
   cancel-in-progress: false
@@ -65,6 +93,10 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   FARCOOLER_TEST_SHELL: /bin/sh
+  # Unpinned, protocol's build.rs watches .git/index, and every git command
+  # that writes it (a replay's `git apply`, the build's own `git status`)
+  # recompiles protocol and every crate after it (ov-1656, ov-1853).
+  FARCOOLER_BUILD_STAMP: test-proof
 
 jobs:
   plan:
@@ -79,6 +111,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Write the request to warm the cache
+        if: github.event_name == 'schedule'
+        run: python3 scripts/test-proof.py warm-request --out .test-proof/request.json
       - name: Write the request from the inputs
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -98,24 +133,28 @@ jobs:
           if-no-files-found: error
 
   mutants:
-    name: Mutants (${{ matrix.side }} ${{ matrix.shard }}/${{ matrix.of }})
+    name: Mutants (${{ matrix.shard }}/${{ matrix.of }})
     needs: plan
     runs-on: ubuntu-24.04
-    # GitHub's ceiling is 360. A shard is a baseline run plus one incremental
-    # build and test run per mutant: raise `shards` rather than this.
+    # GitHub's ceiling is 360. A shard is, on base and then head, a baseline
+    # run plus one incremental build and test run per mutant: raise `shards`
+    # rather than this.
     timeout-minutes: 340
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 6
       matrix: ${{ fromJSON(needs.plan.outputs.mutants) }}
     steps:
       - uses: actions/checkout@v4
         with:
           path: tool
+      # Both sides: the head and base are parents of the pushed commit, or
+      # pushed commits for a dispatch.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.sha }}
+          ref: ${{ github.sha }}
           path: src
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: test-proof-request
@@ -123,38 +162,50 @@ jobs:
       - name: Set up the runner
         run: |
           tool/scripts/test-proof-setup.sh
-          rustup toolchain install --profile minimal --no-self-update "$(cat src/rust-toolchain)"
+          tool/scripts/test-proof.py toolchains --request "$RUNNER_TEMP/request/request.json" --src src
+          git -C src checkout -qf "$(jq -r .head "$RUNNER_TEMP/request/request.json")"
+      # Restores the dependencies the nightly run built on main. A cache a
+      # proof branch saved no other branch could read, so only that run saves.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src -> target
           shared-key: test-proof-mutants
-          save-if: ${{ matrix.side == 'head' && matrix.shard == 1 }}
-      # The version docs/research/low-confidence-deletions.md used; both
-      # sides of one run always use the same one.
+          save-if: ${{ github.event_name == 'schedule' }}
+      # The cargo-mutants docs/research/low-confidence-deletions.md used, and
+      # CI's nextest; both sides of one run always use the same ones.
       - uses: taiki-e/install-action@v2.87.28
         with:
-          tool: cargo-mutants@27.1.0
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.148
       - name: cargo mutants
         # rust-cache turns incremental builds off; each mutant rebuilds only
         # the mutated crate, which is what incremental builds are for.
         env:
           CARGO_INCREMENTAL: "1"
-        run: python3 tool/scripts/test-proof.py mutants --request "$RUNNER_TEMP/request/request.json" --side ${{ matrix.side }} --shard ${{ matrix.shard }} --src src --out "$RUNNER_TEMP/out"
+        run: python3 tool/scripts/test-proof.py mutants --request "$RUNNER_TEMP/request/request.json" --shard ${{ matrix.shard }} --src src --out "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mutants-${{ matrix.side }}-${{ matrix.shard }}
-          path: ${{ runner.temp }}/out
+          name: mutants-base-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out/base
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-head-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out/head
           if-no-files-found: ignore
 
   coverage:
-    name: Coverage (${{ matrix.side }} ${{ matrix.package }})
+    name: Coverage (${{ matrix.package }})
     needs: plan
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    # Both sides of one package, cold: about as long as a mutant shard's
+    # first build and baseline, so it keeps no cache.
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.plan.outputs.coverage) }}
     steps:
       - uses: actions/checkout@v4
@@ -162,8 +213,9 @@ jobs:
           path: tool
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.sha }}
+          ref: ${{ github.sha }}
           path: src
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: test-proof-request
@@ -171,28 +223,32 @@ jobs:
       - name: Set up the runner
         run: |
           tool/scripts/test-proof-setup.sh
-          rustup toolchain install --profile minimal --no-self-update --component llvm-tools-preview "$(cat src/rust-toolchain)"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src -> target
-          shared-key: test-proof-coverage
-          save-if: ${{ matrix.side == 'head' }}
+          tool/scripts/test-proof.py toolchains --request "$RUNNER_TEMP/request/request.json" --src src --component llvm-tools-preview
+          git -C src checkout -qf "$(jq -r .head "$RUNNER_TEMP/request/request.json")"
       - uses: taiki-e/install-action@v2.87.28
         with:
           tool: cargo-llvm-cov@0.9.1
       - name: cargo llvm-cov
-        run: python3 tool/scripts/test-proof.py coverage --request "$RUNNER_TEMP/request/request.json" --side ${{ matrix.side }} --package ${{ matrix.package }} --src src --out "$RUNNER_TEMP/out"
+        run: python3 tool/scripts/test-proof.py coverage --request "$RUNNER_TEMP/request/request.json" --package ${{ matrix.package }} --src src --out "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: coverage-${{ matrix.side }}-${{ matrix.package }}
-          path: ${{ runner.temp }}/out
+          name: coverage-base-${{ matrix.package }}
+          path: ${{ runner.temp }}/out/base
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-head-${{ matrix.package }}
+          path: ${{ runner.temp }}/out/head
           if-no-files-found: ignore
 
+  # After coverage, on its runner: the two take about 35 minutes together, less
+  # than a mutant shard, and the seventh runner goes to a mutant shard.
   replay:
     name: Fix replay
-    needs: plan
-    if: needs.plan.outputs.replay == 'true'
+    needs: [plan, coverage]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.replay == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -229,7 +285,7 @@ jobs:
   table:
     name: Table
     needs: [plan, mutants, coverage, replay]
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && github.event_name != 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
