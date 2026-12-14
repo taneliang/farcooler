@@ -6,5 +6,6 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({ test: {
   include: ['test/needs.test.ts', 'test/fleet.test.ts', 'test/scope.test.ts', 'test/web-push-worker.test.ts'],
   setupFiles: ['test/needs-core-setup.ts'],
-  maxWorkers: 1,
+  // Not `maxWorkers: 1`: a step's VITEST_MAX_FORKS would win over it (ov-1857).
+  fileParallelism: false,
 } })

@@ -2,10 +2,15 @@
 //! `farcooler_workflow::machine` says what each limit is; this reads the machine and applies them.
 use std::path::Path;
 use farcooler_store::Store;
+use farcooler_workflow::{EffectKind, StageKind};
 use super::{CodingCommand, Exec, places};
 use farcooler_workflow::machine::{BUILD_JOBS_ENV, LOAD_LIMIT_ENV, Machine, MachineSize, Resolved};
 
 const GIB: u64 = 1024 * 1024 * 1024;
+
+/// What each test runner reads its parallelism from: nextest's test processes (over the repo's `.config/nextest.toml`),
+/// and vitest's workers, whichever pool a suite uses. The repo has no Playwright runner to cap, only scripts.
+const TEST_JOBS_ENV: [&str; 3] = ["NEXTEST_TEST_THREADS", "VITEST_MAX_FORKS", "VITEST_MAX_THREADS"];
 
 /// What this machine has: its cores, its memory, and the size of the volume `root` is on.
 pub(crate) fn this_machine(root: &Path) -> MachineSize {
@@ -51,6 +56,23 @@ impl Exec {
         let mut resolved = machine.unwrap_or_default().resolved(&self.machine_size);
         resolved.build_slots.value = self.places().agent as u64;
         resolved
+    }
+
+    /// Holds the test runs of an agent's step (a Build or a Review) to the jobs its compiles get (ov-1857): the
+    /// step's `CARGO_BUILD_JOBS`, else this machine's default, so agents testing side by side don't each run at
+    /// full width. A workflow that sets build_jobs wins over a count the command pins. A check or a landing check
+    /// gets none: their lanes choose their own (`scripts/landing_policy.py`). Added at launch, not to the recorded
+    /// command, so a receipt written before an upgrade still matches.
+    pub(super) fn cap_tests(&self, kind: &EffectKind, machine_env: &std::collections::BTreeMap<String, String>,
+        environment: &mut std::collections::BTreeMap<String, String>) {
+        if !matches!(kind, EffectKind::Execute(StageKind::Build | StageKind::Review(_))) { return; }
+        let jobs = environment.get(BUILD_JOBS_ENV).and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0)
+            .unwrap_or_else(|| self.machine_size.defaults().build_jobs);
+        for key in TEST_JOBS_ENV {
+            if machine_env.contains_key(BUILD_JOBS_ENV) || !environment.contains_key(key) {
+                environment.insert(key.into(), jobs.to_string());
+            }
+        }
     }
 
     /// What the dependency seed's command runs with, and the load it waits under (ov-1843). As for a step, a limit
@@ -134,6 +156,91 @@ mod tests {
         super::super::tests::enqueue(&mut runtime, "w", "one", definition);
         for time in 2..6 { runtime.pump(time).await.unwrap(); }
         assert_eq!(std::fs::read_to_string(dir.path().join("limits")).unwrap(), "9 20 33");
+    }
+
+    /// Eight tests that each wait for three others to be running beside them, then note how many are.
+    const CROWD: &str = r#"
+use std::{fs, thread::sleep, time::{Duration, Instant}};
+fn crowd(name: &str) {
+    let dir = std::path::PathBuf::from(std::env::var("CROWD").unwrap());
+    let running = || fs::read_dir(dir.join("running")).unwrap().count();
+    fs::write(dir.join("running").join(name), "").unwrap();
+    let started = Instant::now();
+    while running() < 4 && !dir.join("full").exists() && started.elapsed() < Duration::from_secs(30) {
+        sleep(Duration::from_millis(10));
+    }
+    fs::write(dir.join("full"), "").unwrap();
+    sleep(Duration::from_millis(500));
+    fs::write(dir.join("seen").join(name), running().to_string()).unwrap();
+    fs::remove_file(dir.join("running").join(name)).unwrap();
+}
+macro_rules! each { ($($n:ident)*) => { $(#[test] fn $n() { crowd(stringify!($n)) })* } }
+each!(a b c d e f g h);
+"#;
+
+    /// A build step of a workflow with build_jobs 4 runs a real `cargo nextest run` four tests at a time, over the
+    /// eight its project's own nextest.toml asks for (ov-1857).
+    #[tokio::test]
+    async fn a_build_step_runs_nextest_with_its_build_jobs() {
+        use farcooler_protocol::workflow_config::CodingHarness;
+        let (dir, mut runtime) = super::super::coding_tests::configured(false, "pass").await;
+        let project = dir.path().join("crowd");
+        for folder in ["src", ".config", "running", "seen"] { std::fs::create_dir_all(project.join(folder)).unwrap(); }
+        std::fs::write(project.join("Cargo.toml"),
+            "[package]\nname = \"crowd\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n").unwrap();
+        std::fs::write(project.join(".config/nextest.toml"), "[profile.default]\ntest-threads = 8\n").unwrap();
+        std::fs::write(project.join("src/lib.rs"), CROWD).unwrap();
+        let CodingHarness::Command(command) = &mut runtime.coding.as_mut().unwrap().harness else { panic!("a command harness") };
+        command.timeout_ms = 300_000;
+        // A step's environment is only what its command names: give this one the toolchain the test runs under.
+        let home = std::env::var("HOME").unwrap();
+        for (key, default) in [("PATH", String::new()), ("HOME", home.clone()),
+            ("CARGO_HOME", format!("{home}/.cargo")), ("RUSTUP_HOME", format!("{home}/.rustup"))] {
+            command.environment.insert(key.into(), std::env::var(key).unwrap_or(default));
+        }
+        if let Ok(toolchain) = std::env::var("RUSTUP_TOOLCHAIN") {
+            command.environment.insert("RUSTUP_TOOLCHAIN".into(), toolchain);
+        }
+        command.environment.insert("CROWD".into(), project.to_string_lossy().into_owned());
+        let script = dir.path().join("adapter.py");
+        let text = std::fs::read_to_string(&script).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \
+            subprocess.run(['cargo', 'nextest', 'run', '--offline'], cwd=os.environ['CROWD'], check=True)\n", 1);
+        std::fs::write(&script, text).unwrap();
+        let mut definition = runtime.configured_definition().unwrap();
+        definition.machine = Some(Machine { build_jobs: Some(4), ..Default::default() });
+        super::super::tests::enqueue(&mut runtime, "w", "one", definition);
+        for time in 2..6 { runtime.pump(time).await.unwrap(); }
+        let seen: Vec<u32> = std::fs::read_dir(project.join("seen")).unwrap()
+            .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap().parse().unwrap()).collect();
+        assert_eq!((seen.len(), seen.iter().max()), (8, Some(&4)), "{seen:?}");
+    }
+
+    /// Every test runner's count is set for a build and a review, from the workflow's build_jobs, else the step's
+    /// own `CARGO_BUILD_JOBS`, else the machine's default. A check and a landing check get none.
+    #[tokio::test]
+    async fn only_an_agents_step_has_its_tests_capped() {
+        use farcooler_workflow::Reviewer;
+        let (_dir, mut runtime) = super::super::coding_tests::configured(false, "pass").await;
+        runtime.machine_size = MachineSize { cores: 10, memory_gib: 24, disk_gib: 926 };
+        let capped = |kind: StageKind, workflow: Option<u16>, pins: &[(&str, &str)]| {
+            let machine = Machine { build_jobs: workflow, ..Default::default() }.environment();
+            let mut environment: std::collections::BTreeMap<String, String> =
+                pins.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            environment.extend(machine.clone());
+            runtime.cap_tests(&EffectKind::Execute(kind), &machine, &mut environment);
+            TEST_JOBS_ENV.map(|key| environment.get(key).cloned().unwrap_or_default())
+        };
+        let all = |n: &str| [n, n, n].map(String::from);
+        for agent in [StageKind::Build, StageKind::Review(Reviewer::Agent)] {
+            assert_eq!(capped(agent.clone(), Some(9), &[("NEXTEST_TEST_THREADS", "16")]), all("9"));
+            assert_eq!(capped(agent.clone(), None, &[("CARGO_BUILD_JOBS", "3")]), all("3"));
+            assert_eq!(capped(agent.clone(), None, &[]), all("4"), "the machine's default");
+            assert_eq!(capped(agent, None, &[("NEXTEST_TEST_THREADS", "2")]), ["2", "4", "4"].map(String::from));
+        }
+        for lane in [StageKind::Check, StageKind::Run] {
+            assert_eq!(capped(lane.clone(), Some(4), &[]), all(""));
+            assert_eq!(capped(lane, None, &[("NEXTEST_TEST_THREADS", "16")]), ["16", "", ""].map(String::from));
+        }
     }
 
     #[test]

@@ -153,6 +153,10 @@ The engine removes the previous seed by its recorded path once the new one is re
 The seed command runs with `CARGO_BUILD_JOBS` set as a step's build has it, and
 starts only once the 5-minute load average is under `load_limit` (ov-1843).
 
+A Build or Review step also gets `NEXTEST_TEST_THREADS`, `VITEST_MAX_FORKS` and `VITEST_MAX_THREADS` set to the
+jobs its compiles get (`build_jobs`, else the machine default), so agents testing side by side don't run every
+suite at full width. A check and the landing check get none of them and keep their own settings (ov-1857).
+
 Dev and test builds use `debug = "line-tables-only"` (ov-1516). Backtraces keep
 files and lines, and a debugger still steps by line, but a cold full-workspace
 test build takes 17.5 GiB instead of 26. To inspect variables in a debugger,
