@@ -575,14 +575,33 @@ async fn output_is_what_the_program_writes_until_its_pane_closes(bed: Bed) {
     let pane = bed.open(Act::lines()).await;
     bed.shows(&pane, "ready").await;
     let mut output = bed.runner().output(&pane).await.unwrap();
-    bed.runner().send_text(&pane, "heard").await.unwrap();
-    bed.runner().send_bytes(&pane, b"\r").await.unwrap();
-    bed.until("the line said back", async || bed.text(&pane).await.matches("heard").count() >= 2).await;
+    let written = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let reading = tokio::spawn({
+        let written = written.clone();
+        async move {
+            let mut chunk = [0u8; 4096];
+            loop {
+                match output.read(&mut chunk).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => written.lock().unwrap().extend_from_slice(&chunk[..n]),
+                }
+            }
+        }
+    });
+    // tmux's fanout subscribes a reader a moment after it connects, and what the program writes in that moment
+    // isn't in the stream (`PaneRunner::output`), so the line is said again until the stream carries it.
+    let heard = || String::from_utf8_lossy(&written.lock().unwrap()).contains("heard");
+    let mut said = 0;
+    while !heard() {
+        assert!(said < 50, "the stream never carried a line the pane said back");
+        said += 1;
+        bed.runner().send_text(&pane, "heard").await.unwrap();
+        bed.runner().send_bytes(&pane, b"\r").await.unwrap();
+        bed.until("the line said back", async || bed.text(&pane).await.matches("heard").count() >= 2 * said).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert!(bed.runner().close(&pane).await.unwrap());
-    let mut written = Vec::new();
-    tokio::time::timeout(PANE_PATIENCE, output.read_to_end(&mut written)).await.expect("it ends with its pane").unwrap();
-    let written = String::from_utf8_lossy(&written);
-    assert!(written.contains("heard"), "{written:?}");
+    tokio::time::timeout(PANE_PATIENCE, reading).await.expect("it ends with its pane").unwrap();
 }
 
 /// tmux has no way to say "nothing above the screen". Whoever puts a history above a screen must ask for its size first,

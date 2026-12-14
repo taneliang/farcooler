@@ -134,7 +134,9 @@ pub(crate) trait PaneRunner: Send + Sync {
     async fn history(&self, pane: &Pane, lines: u32) -> Result<String>;
     /// Up to `lines` of history and then the screen, as plain text with wrapped lines joined: what a log keeps.
     async fn tail(&self, pane: &Pane, lines: u32) -> Result<String>;
-    /// What the pane's program writes from now on. It ends when the pane closes.
+    /// What the pane's program writes from now on. It ends when the pane closes. On tmux the fanout takes the reader
+    /// on a moment after this returns, and what is written in that moment isn't in the stream: start the program's
+    /// output after this, as `run_native` does by attaching before it releases the launch barrier.
     async fn output(&self, pane: &Pane) -> Result<Output>;
     /// The cursor's column and row, from zero.
     async fn cursor(&self, pane: &Pane) -> Result<(u32, u32)>;
