@@ -70,27 +70,40 @@ took over 60 minutes. These were the causes, each now fixed in the workflow
   and saves the dependency cache; proofs restore it and save nothing.
 - **Every test target, every mutant.** A daemon mutant rebuilt the lib, both
   bins and 81 integration-test crates. Before cargo mutants starts, the shard
-  runs the package's tests once, unmutated, and passes cargo mutants only the
-  targets that ran a test (`--cargo-arg=--lib`, `--test NAME`). A target that
-  ran none under the filter runs none under a mutant, so the same tests run.
-  Doc-tests that ran, or options of your own before `--`, keep every target.
-  The shard's log says `test targets: …`.
+  lists the package's tests under your filter (`cargo nextest list`, which
+  builds but runs nothing) and passes cargo mutants only the targets where the
+  filter selects a test (`--cargo-arg=--lib`, `--test NAME`). A target with no
+  selected test runs none under a mutant, so the same tests run. When the
+  package has bins and no selected target is an integration test, the smallest
+  integration test comes along: cargo builds a package's bins only for those,
+  and daemon tests spawn `farcoolerd` from the target directory
+  (`test/daemon_binary.rs`), so every mutant's bins are built from the mutated
+  source. The shard's log says `test tool: …; test targets: …`.
 - **Replay built the workspace twice per fix.** It now tests the named files'
   packages, and `FARCOOLER_BUILD_STAMP` is pinned so a `git apply` no longer
   recompiles protocol and everything after it.
 - **Every test, every mutant.** Under `cargo test` a caught mutant still ran
   all 124 tests, 80 to 90 s, though in most of them the first test to finish
   had already failed. Mutants now run under nextest (CI's runner) with
-  `--fail-fast`: any failure still kills, and the run stops there.
+  `--fail-fast`: any failure still kills, and the run stops there. nextest
+  runs no doc-tests and reads only some libtest flags, so a request stays on
+  `cargo test`, every target, as before, when your filter selects a doc-test
+  (`cargo test --doc -- --list`), when you pass options before `--`, or when
+  you pass a libtest flag after it other than `--exact`, `--skip NAME` (not
+  `--skip=NAME`), `--ignored` and `--include-ignored` (`--nocapture`, `--test-threads`,
+  `--show-output`, …).
 - **A job per side.** Sixteen jobs ran four at a time, each paying a cold
   build; a job now proves both sides and the head's build is incremental.
   Shards are round-robin (`--sharding=round-robin`), so a run of slow mutants
   in one function is spread over the shards instead of landing in one.
 
-A mutant now costs about 44 s on a runner, down from 150-180 s: 22 s to
-build and 16-46 s to test. A one-file proof (ov-1794's `yielding.rs`, about
-190 mutants) takes about half an hour. ov-1851's 834 mutants still take about
-1 h 50 min on the proof's seven runners.
+A mutant now costs about 47 s on a runner, down from 150-180 s: 26 s to
+build and 20-27 s to test. A one-file proof (ov-1794's `yielding.rs`, about
+190 mutants) takes about half an hour. ov-1851's 834 mutants took 2 h 22 min
+on the proof's seven runners (run 49272368200). The linker, codegen units,
+`--jobs` per runner and coverage-skipping were measured and do not change
+that (reports/ov-1853.md): the daemon's rebuild alone, 834 times, exceeds
+45 minutes on seven 4-vCPU runners.
 
 ## What the table says
 
