@@ -50,6 +50,9 @@ grep -q '^HOME=' <<< "$environ" || fail "could not read the daemon's environment
 step "Put the key in an agent and name the agent to the user manager"
 mkdir -p -m 700 "$HOME/.ssh"
 ssh-keygen -q -t ed25519 -N '' -C push -f "$HOME/push-key"
+# ssh-add refuses a key others can read, and ssh-keygen's umask does not apply
+# under a default ACL, which this account's home can inherit (ov-1854).
+chmod 600 "$HOME/push-key"
 cat "$HOME/push-key.pub" >> "$HOME/.ssh/authorized_keys"
 chmod 600 "$HOME/.ssh/authorized_keys"
 ssh-keyscan -p "$port" -t ed25519 localhost >> "$HOME/.ssh/known_hosts" 2>/dev/null
