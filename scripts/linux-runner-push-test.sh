@@ -50,6 +50,9 @@ grep -q '^HOME=' <<< "$environ" || fail "could not read the daemon's environment
 step "Put the key in an agent and name the agent to the user manager"
 mkdir -p -m 700 "$HOME/.ssh"
 ssh-keygen -q -t ed25519 -N '' -C push -f "$HOME/push-key"
+# ssh-add refuses a key others can read, and ssh-keygen's umask does not apply
+# under a default ACL, which this account's home can inherit (ov-1854).
+chmod 600 "$HOME/push-key"
 cat "$HOME/push-key.pub" >> "$HOME/.ssh/authorized_keys"
 chmod 600 "$HOME/.ssh/authorized_keys"
 ssh-keyscan -p "$port" -t ed25519 localhost >> "$HOME/.ssh/known_hosts" 2>/dev/null
@@ -152,8 +155,28 @@ for _ in $(seq 240); do
     case "$phase" in Done|Failed|Uncertain|Cancelled) break ;; esac
     sleep 0.5
 done
-[[ "$phase" == Done ]] || fail "the ticket is $phase, not Done. Enqueue said: $enqueued
-$state"
+# The ticket says only that the remote couldn't be read, so show what the daemon and git saw (ov-1854).
+diagnose() {
+    set +e
+    echo "--- git's output, as the daemon kept it"
+    find "$HOME" -name '*.output' -printf '%p\n' -exec tail -n 20 {} \;
+    echo "--- the daemon's log"
+    find "$HOME" -name farcoolerd.log -printf '%p\n' -exec tail -n 60 {} \;
+    echo "--- the daemon's environment"
+    tr '\0' '\n' < "/proc/$daemon/environ" | grep -E '^(HOME|PATH|USER|SHELL|XDG_|GIT_|SSH_)'
+    echo "--- the user manager's agent"
+    systemctl --user show-environment | grep -E '^SSH_'
+    echo "--- git config"
+    git config --list --show-scope --show-origin
+    echo "--- the home's permissions"
+    ls -ld "$HOME" "$HOME/.ssh" "$agent"
+    getfacl -p "$HOME"
+    echo "--- ls-remote with only what the daemon passes"
+    env -i HOME="$HOME" PATH="$(tr '\0' '\n' < "/proc/$daemon/environ" | sed -n 's/^PATH=//p')" SSH_AUTH_SOCK="$agent" \
+        GIT_SSH_COMMAND='ssh -v' git ls-remote --refs "ssh://$user@localhost:$port$bare" refs/heads/main 2>&1 | tail -n 40
+}
+[[ "$phase" == Done ]] || { diagnose >&2; fail "the ticket is $phase, not Done. Enqueue said: $enqueued
+$state"; }
 
 step "The push's receipt names the user's agent"
 pushed="$(git -C "$bare" rev-parse refs/heads/main)"
