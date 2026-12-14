@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/review_agent.rs b/crates/daemon/src/review_agent.rs
+index 1b324b99b..dcb279250 100644
+--- a/crates/daemon/src/review_agent.rs
++++ b/crates/daemon/src/review_agent.rs
+@@ -112,7 +112,7 @@ impl ReviewRoute {
+             let mut fields = record.splitn(3, '\t');
+             let (added, removed, path) = (fields.next()?, fields.next()?, fields.next()?);
+             if path.is_empty() { return None; }
+-            full |= path.contains('\u{fffd}') || SECURITY_REVIEW_PATHS.iter().any(|g| glob_matches(g, path))
++            full |= path.contains('\u{fffd}')
+                 || self.full_paths.iter().any(|g| glob_matches(g, path));
+             reports &= self.report_paths.iter().any(|g| glob_matches(g, path));
+             if added == "-" || removed == "-" { full = true; continue; }

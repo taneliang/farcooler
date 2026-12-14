@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/workflow_runtime.rs b/crates/daemon/src/workflow_runtime.rs
+index eb9e7c22f..58f8c4c17 100644
+--- a/crates/daemon/src/workflow_runtime.rs
++++ b/crates/daemon/src/workflow_runtime.rs
+@@ -1017,7 +1017,7 @@ impl Runtime {
+                     let recovered = async {
+                         if matches!(effect.kind, EffectKind::Decide { .. }) {
+                             self.recover_hook(&binding, now_ms).map(Some)
+-                        } else if self.coding.is_some() {
++                        } else if false {
+                             self.reconcile_coding(&binding).await.map(Some)
+                         } else {
+                             self.read_journal(&binding).map(|journal| journal.map(|j| j.outcome))

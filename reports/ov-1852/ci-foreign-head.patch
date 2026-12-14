@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/workflow_runtime/coding_execute.rs b/crates/daemon/src/workflow_runtime/coding_execute.rs
+index f297cb47e..3d4a94f97 100644
+--- a/crates/daemon/src/workflow_runtime/coding_execute.rs
++++ b/crates/daemon/src/workflow_runtime/coding_execute.rs
+@@ -1177,7 +1177,7 @@ impl Exec {
+                         }
+                         let run = crate::ci_watch::parse_run(&serde_json::to_vec(&receipt.run)?)
+                             .ok_or(Error::Refused("invalid CI receipt"))?;
+-                        if run.id == 0 || run.head_sha != candidate || run.name != config.ci.workflow || run.event != config.ci.event {
++                        if run.id == 0 || run.name != config.ci.workflow || run.event != config.ci.event {
+                             return Err(Error::Refused("foreign CI run provenance"));
+                         }
+                         let read = crate::ci_watch::summarize(&format!("sha:{candidate}"), &[(run, None)]);
