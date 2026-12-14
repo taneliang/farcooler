@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/tmux_runner.rs b/crates/daemon/src/tmux_runner.rs
+index 76327f2bf..8434912bb 100644
+--- a/crates/daemon/src/tmux_runner.rs
++++ b/crates/daemon/src/tmux_runner.rs
+@@ -77,7 +77,7 @@ impl PaneRunner for TmuxRunner {
+         let mut diagnostic = String::new();
+         let window = self.tmux.create_terminal_window_diagnostic(open.worktree, open.terminal, open.title,
+             &open.dir.to_string_lossy(), &command, &mut diagnostic).await
+-            .map_err(|error| Unopened::Window(if diagnostic.is_empty() { error.to_string() } else { diagnostic }))?;
++            .map_err(|error| Unopened::Window(error.to_string()))?;
+         let pane = Pane { id: window.pane_id, window: window.window_id, terminal: open.terminal, hold };
+         let Some(socket) = &pane.hold else { return Ok(pane) };
+         for _ in 0..READY_ASKS {

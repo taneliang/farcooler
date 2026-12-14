@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/tmux_runner.rs b/crates/daemon/src/tmux_runner.rs
+index 76327f2bf..60435eb64 100644
+--- a/crates/daemon/src/tmux_runner.rs
++++ b/crates/daemon/src/tmux_runner.rs
+@@ -143,7 +143,7 @@ impl PaneRunner for TmuxRunner {
+ 
+     async fn close(&self, pane: &Pane) -> Result<bool> { self.tmux.kill_pane(&pane.id).await }
+ 
+-    async fn close_window(&self, pane: &Pane) -> Result<bool> { self.tmux.kill_terminal_window(pane.terminal).await }
++    async fn close_window(&self, _pane: &Pane) -> Result<bool> { Ok(false) }
+ 
+     async fn nudge(&self) { self.tmux.nudge_reap().await; }
+ 
