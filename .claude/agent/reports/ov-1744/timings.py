@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Summarize the cargo --timings reports one landing check left (ov-1744).
 
-usage: timings.py <worktree> [out.json]
+usage: timings.py <worktree | saved out.json> [out.json]
 
 Finds every target/**/cargo-timings/cargo-timing-*.html under the worktree (the
 gate's target/ and the targets beside it, crates/web's own included), and prints
 one row per cargo command: its target, start time, total time, units compiled,
 and the command line. Then, per target and over all host-debug targets, how many
 times each (crate, version, mode, target kind) unit compiled: a unit listed
-twice in one target was compiled twice.
+twice in one target, with the same features, was compiled twice (a build
+script's compile and its run are two units).
 """
 import collections
 import html
 import json
+import os
 import pathlib
 import re
 import sys
@@ -37,14 +39,21 @@ def parse(path):
         "jobs": field("Max concurrency"),
         "profile": field("Profile"),
         "total_s": secs,
-        "units": [(u["name"], u["version"], u.get("mode", ""), u.get("target", "").strip()) for u in units],
+        "units": [(u["name"], u["version"], u.get("mode", ""), u.get("target", "").strip(), ",".join(u.get("features", [])))
+                  for u in units],
         "unit_s": sum(u["duration"] for u in units),
     }
 
 
 def main():
     root = pathlib.Path(sys.argv[1])
-    reports = sorted((parse(p) for p in root.rglob("cargo-timing-2*.html")), key=lambda r: r["started"])
+    if root.suffix == ".json":
+        reports = json.loads(root.read_text())
+        for r in reports:
+            r["units"] = [tuple(u) for u in r["units"]]
+        root = pathlib.Path(os.path.commonpath([r["target"] for r in reports])) if reports else root
+    else:
+        reports = sorted((parse(p) for p in root.rglob("cargo-timing-2*.html")), key=lambda r: r["started"])
     print(f"{'started':<31} {'total s':>8} {'built':>6} {'fresh':>6} {'cpu s':>8}  target / profile / targets")
     for r in reports:
         target = r["target"].replace(str(root) + "/", "")
@@ -59,7 +68,7 @@ def main():
         print(f"{target.replace(str(root) + '/', '')}: {sum(units.values())} units compiled, "
               f"{len(units)} distinct, {len(twice)} compiled more than once")
         for u, n in sorted(twice.items()):
-            print(f"    {n}x {u[0]} {u[1]} {u[2]} {u[3]}")
+            print(f"    {n}x {u[0]} {u[1]} {u[2]} {u[3]} [{u[4][:60]}]")
     print(f"\nall targets: {sum(len(r['units']) for r in reports)} units, "
           f"{sum(r['unit_s'] for r in reports):.0f} s of compile time over {len(reports)} cargo commands")
     if len(sys.argv) > 2:

@@ -1,0 +1,20 @@
+#!/bin/bash
+# ov-1744 measurement only: put this folder first on PATH and every cargo
+# build, check, clippy, test, doc and `nextest run` writes a --timings report
+# into its target's cargo-timings/. Every other command passes through as is.
+real=${OV1744_REAL_CARGO:-$HOME/.cargo/bin/cargo}
+args=("$@")
+i=0
+[[ ${args[0]:-} == +* ]] && i=1
+sub=${args[$i]:-}
+if [[ " $* " != *" --timings"* ]]; then
+  case "$sub" in
+    build|b|check|c|clippy|test|t|doc|rustc)
+      args=("${args[@]:0:$((i + 1))}" --timings "${args[@]:$((i + 1))}") ;;
+    nextest)
+      if [[ ${args[$((i + 1))]:-} == run || ${args[$((i + 1))]:-} == r ]]; then
+        args=("${args[@]:0:$((i + 2))}" --timings "${args[@]:$((i + 2))}")
+      fi ;;
+  esac
+fi
+exec "$real" "${args[@]}"
