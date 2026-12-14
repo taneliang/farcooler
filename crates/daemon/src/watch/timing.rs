@@ -6,7 +6,8 @@
 //! out in real time sets a shorter one on its watcher instead
 //! (`Watcher::set_timing`). Not a paused tokio clock: these waits run beside
 //! real tmux, perl and git, which a paused clock reads as idle, so it would
-//! jump straight past every deadline.
+//! jump straight past every deadline. The composed messages' own waits can be
+//! stepped on a `TestClock` instead (`Watcher::on_clock`).
 //!
 //! Only a wait a test spends in full belongs here: a window the negative case
 //! waits out (nothing confirmed it), a hold after a failure, a spacing or a
@@ -117,6 +118,19 @@ impl Timing {
 }
 
 impl super::Watcher {
+    /// The clock a composed message's waits run on (ov-1851): held retries,
+    /// and the wait for its Enter. A wait on a real process (a paste showing,
+    /// claude saying it took one) stays on tokio's.
+    pub(crate) fn clock(&self) -> std::sync::Arc<dyn crate::clock::Clock> {
+        std::sync::Arc::clone(&self.clock.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Run the composed messages' waits on `clock` from now on.
+    #[cfg(test)]
+    pub(crate) fn on_clock(&self, clock: &crate::clock::TestClock) {
+        *self.clock.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(clock.clone());
+    }
+
     /// The waits this watcher runs with.
     pub(crate) fn timing(&self) -> Timing {
         *self.timing.lock().unwrap_or_else(|e| e.into_inner())

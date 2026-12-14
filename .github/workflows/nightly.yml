@@ -129,19 +129,12 @@ jobs:
       - run: npm install -g @anthropic-ai/claude-code
       - run: ./scripts/claude-rewake-check.py
 
-  # One daemon test runs at the daemon's own timing, five minutes
-  # long (ov-816, ov-823): a message sent to a claude no hook is heard from,
-  # whose turn runs five minutes and raises a permission dialog partway, is
-  # sent when the turn ends. The six-second variant per push covers the
-  # logic; this is the one that catches the production waits working against
-  # each other (`watch::timing::tests::the_production_waits_fit_together`
-  # pins the values per push). Real tmux and perl, as ci.yml's Rust job has
-  # them. Ubuntu, so it never takes a macOS runner slot. `--run-ignored only` and a filter that names the one test; the
-  # step reads nextest's summary for exactly one test run and passed, so a
-  # renamed test fails it rather than passing empty. The test takes about 5.2 minutes, inside
-  # nextest's 10-minute terminate-after (.config/nextest.toml); the job's
-  # timeout is the build (about 12 minutes cold, 3 with a warm cache) plus
-  # that, with room.
+  # The daemon's latency and spawn budgets, too slow or too load-sensitive for
+  # every push. Real tmux and perl, as ci.yml's Rust job has them. Ubuntu, so
+  # it never takes a macOS runner slot. Each step reads nextest's summary for
+  # exactly one test run and passed, so a renamed test fails it rather than
+  # passing empty. The five-minute turn that ran here (ov-816) is on a test
+  # clock and runs per push (ov-1851).
   daemon-production-timing:
     # Waiting for the shared budget consumes no runner (ov-1190).
     concurrency:
@@ -164,22 +157,13 @@ jobs:
         id: daemon-tmux
         timeout-minutes: 10
         run: ./scripts/ci-install-tmux.sh
-      - name: Five-minute turn with a dialog, at production timing
-        run: |
-          set -euo pipefail
-          ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- \
-            cargo nextest run --color never --profile ci -p farcooler-daemon --run-ignored only \
-            -E 'test(a_message_sent_during_a_five_minute_turn_with_a_dialog_is_sent_when_it_ends)' \
-            2>&1 | tee "$RUNNER_TEMP/nextest.log"
-          # `--color never`: the job's CARGO_TERM_COLOR=always put escape codes
-          # between the words of the summary, and this grep missed a pass
-          # (nightly 40543895510: the test passed in 302 s, the step failed).
-          grep -q 'Summary.* 1 test run: 1 passed' "$RUNNER_TEMP/nextest.log"
-
       - name: Board latency with four builds and a landing check
         if: ${{ !cancelled() && steps.daemon-tmux.outcome == 'success' }}
         run: |
           set -euo pipefail
+          # `--color never`: the job's CARGO_TERM_COLOR=always puts escape codes
+          # between the words of the summary, and the grep misses a pass
+          # (nightly 40543895510).
           ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- \
             cargo nextest run --color never --profile ci -p farcooler-daemon --lib --run-ignored only --success-output immediate \
             -E 'test(=workflow_runtime::read_perf_tests::board_read_latency_with_engine_work)' \

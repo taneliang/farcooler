@@ -797,6 +797,8 @@ pub struct Watcher {
     pub(crate) landings_pending: std::sync::Mutex<HashMap<Uuid, bool>>,
     /// How long each wait lasts: `Timing::PRODUCTION`, or a test's own.
     timing: std::sync::Mutex<Timing>,
+    /// See `timing::Watcher::clock`.
+    clock: std::sync::Mutex<Arc<dyn crate::clock::Clock>>,
     /// Per terminal whose last notice that LANDED was `blocked`, the id of the
     /// ask the relay was last told for it (`None` for "none open"). A
     /// terminal absent here gets no `kind:"ask"` notice at all. See
@@ -2822,6 +2824,7 @@ impl Watcher {
             landings_told: std::sync::Mutex::new(HashMap::new()),
             landings_pending: std::sync::Mutex::new(HashMap::new()),
             timing: std::sync::Mutex::new(Timing::PRODUCTION),
+            clock: std::sync::Mutex::new(crate::clock::system()),
             asks_told: std::sync::Mutex::new(HashMap::new()),
             ask_sync: tokio::sync::Mutex::new(()),
             wake_pump: tokio::sync::Mutex::new(()),

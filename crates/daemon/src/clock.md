@@ -17,6 +17,9 @@
    (`scripts/daemon-layers.json`). For `board` or `watch`, allow the edge
    there first.
 
+The watcher's own is `Watcher::on_clock`, which the composed messages' waits
+run on; `watch/answer_wake/compose_clock.rs` drives them.
+
 ## Write the test
 
 ```rust

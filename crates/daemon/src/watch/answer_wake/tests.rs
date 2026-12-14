@@ -1375,6 +1375,9 @@ mod compose_tests;
 #[path = "compose_codex_tests.rs"]
 mod compose_codex_tests;
 
+#[path = "compose_agents_tests.rs"]
+mod compose_agents_tests;
+
 #[path = "compose_upload_tests.rs"]
 mod compose_upload_tests;
 
