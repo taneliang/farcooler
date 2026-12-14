@@ -1,0 +1,13 @@
+diff --git a/crates/daemon/src/watch/answer_wake/compose/pending.rs b/crates/daemon/src/watch/answer_wake/compose/pending.rs
+index 268b73a36..0f7de863b 100644
+--- a/crates/daemon/src/watch/answer_wake/compose/pending.rs
++++ b/crates/daemon/src/watch/answer_wake/compose/pending.rs
+@@ -575,7 +575,7 @@ impl Watcher {
+                 // The turn it waited on ended as the person stopped it: a
+                 // dialog answered No or Esc, or Esc typed straight in the
+                 // terminal. As with Stop, it's theirs to send (ov-816 S1).
+-                Ok(None) if mid_turn::interrupted_since(&p.confirm.transcript, p.confirm.from) => {
++                Ok(None) if false && mid_turn::interrupted_since(&p.confirm.transcript, p.confirm.from) => {
+                     left_in_box(&registry, &p.to, "interrupted", p.proven.background, None);
+                     return Err("interrupted");
+                 }
