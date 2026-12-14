@@ -62,17 +62,25 @@ jobs:
           CANDIDATES: ${{ runner.temp }}/green.ndjson
         run: ./scripts/ci-changes.py
 
-  # Build every Mac test target once, then shard the maintained native set.
-  rust-macos-build:
-    name: Rust native test archive (macOS)
+  # Each of the two Mac jobs below waits for a runner once, and neither waits
+  # for the other (ov-1861). Hosted arm64 Macs are short: a job queues for up to
+  # 15 minutes and is then cancelled with no runner, and the retry
+  # (ci-runner-retry.yml) can't start until the whole run ends. As five jobs in
+  # three stages (archive, three shards, platform checks), main's runs took 75
+  # to 200 minutes on Dec 14.
+  rust-macos-tests:
+    name: Rust native tests (macOS)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    # About 20 minutes with a warm cache: 10 to build, 8 to test. A job cut off
+    # by this limit is not retried (ov-1617), so it leaves room for a cold one.
+    timeout-minutes: 60
     # Symbols only: optimization and debug assertions keep Cargo defaults.
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      FARCOOLER_TEST_SHELL: /bin/sh
     steps:
       - uses: actions/checkout@v4
       # The standalone runner's packaging script and installer, run against a
@@ -92,44 +100,6 @@ jobs:
           tool: cargo-nextest@0.9.148
       - name: Build the runtime binaries and test archive
         run: ./scripts/rust-archive.sh target/rust-macos-tests.tar.zst
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rust-macos-tests
-          overwrite: true
-          path: target/rust-macos-tests.tar.zst
-          compression-level: 0
-          retention-days: 2
-          if-no-files-found: error
-
-  rust-macos-tests:
-    name: Rust native tests (macOS ${{ matrix.shard }}/3)
-    # The archive is the only artifact dependency.
-    needs: [changes, rust-macos-build]
-    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-macos-build.result == 'success' }}
-    runs-on: macos-latest
-    # 35, not 20 (ov-1617): the artifact download alone has taken 4 min, and a job cut off by its limit ends
-    # "cancelled" with steps, which neither retry in ci-runner-retry.py takes. The test step has its own limit
-    # below: a hang there fails as a step the retry sees, not as a cancelled job.
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        shard: [1, 2, 3]
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-      FARCOOLER_TEST_SHELL: /bin/sh
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      - uses: taiki-e/install-action@v2.87.28
-        with:
-          tool: cargo-nextest@0.9.148
-      - uses: actions/download-artifact@v4
-        with:
-          name: rust-macos-tests
-          path: target
       - name: Cache the pinned tmux build
         if: runner.os == 'macOS'
         uses: actions/cache@v4
@@ -195,32 +165,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Extract archive and prove native partition coverage
+      - name: Extract archive and check the native selection
         run: |
           selection="$(python3 scripts/macos-rust-tests.py)"
-          python3 scripts/rust-shards.py --archive target/rust-macos-tests.tar.zst --out target/native-inventories --shards 3 --filterset "$selection"
+          python3 scripts/rust-shards.py --archive target/rust-macos-tests.tar.zst --out target/native-inventories --shards 1 --filterset "$selection"
           python3 scripts/macos-rust-tests.py --inventory target/native-inventories/full.json
           for name in farcooler-local farcooler-preview farcooler-canary; do
             ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"
           done
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - name: macOS native Rust tests
-        timeout-minutes: 25
+        timeout-minutes: 30
         run: |
           selection="$(python3 scripts/macos-rust-tests.py)"
-          ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file target/rust-macos-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD" --partition hash:${{ matrix.shard }}/3 -E "$selection"
+          ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- cargo nextest run --profile ci --no-fail-fast --archive-file target/rust-macos-tests.tar.zst --extract-to . --extract-overwrite --workspace-remap "$PWD" -E "$selection"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rust-native-inventory-${{ matrix.shard }}
+          name: rust-native-inventory
           overwrite: true
           path: target/native-inventories
 
-  # The Mac half of CI's `Rust` job. After the shards, so the lane holds no more
-  # Macs at once than they do (scripts/ci-macos-capacity.py).
+  # The Mac half of CI's `Rust` job. Beside the native tests, not after them
+  # (ov-1861): it is short, so a retry of it still ends with theirs.
   rust:
     name: Rust (macos-latest)
-    needs: [changes, rust-macos-tests]
+    needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: macos-latest
     # A recent green run took 54 minutes cold (ov-1133).

@@ -253,19 +253,18 @@ def workflow_errors(ci, macos, nightly):
         errors.append('Linux must retain the full workspace suite with checked partition coverage')
     if 'macos-latest' in ci:
         errors.append('CI is the Linux path a landing waits for: Mac jobs belong in macos.yml')
-    build = section(macos, 'rust-macos-build')
     mac = section(macos, 'rust-macos-tests')
     # The archive is built by the one producer (ov-1210); that script must keep
     # archiving the whole workspace.
     producer = (ROOT / 'scripts/rust-archive.sh').read_text()
-    if ('./scripts/rust-archive.sh target/rust-macos-tests.tar.zst' not in build
+    if ('./scripts/rust-archive.sh target/rust-macos-tests.tar.zst' not in mac
             or 'cargo nextest archive --locked --profile ci --workspace --archive-file "$archive"' not in producer
-            or 'runs-on: macos-latest' not in build or 'runs-on: macos-latest' not in mac
-            or 'macos-rust-tests.py' not in mac or '--shards 3 --filterset "$selection"' not in mac
+            or 'runs-on: macos-latest' not in mac
+            or 'macos-rust-tests.py' not in mac or '--shards 1 --filterset "$selection"' not in mac
             or 'macos-rust-tests.py --inventory target/native-inventories/full.json' not in mac
-            or '--partition hash:${{ matrix.shard }}/3 -E "$selection"' not in mac
-            or 'shard: [1, 2, 3]' not in mac):
-        errors.append('Mac must archive the full workspace and run the checked native selection in three shards')
+            or '--archive-file target/rust-macos-tests.tar.zst' not in mac
+            or '-E "$selection"' not in mac or '--partition' in mac):
+        errors.append('Mac must archive the full workspace and run the whole checked native selection in one job')
     if not re.search(r'^  push:\n(?:    #.*\n)*    branches: \[main\]', macos, re.M):
         errors.append('Main must still run and report the Mac lane')
     night = nightly.split('  rust-macos:', 1)[-1].split('\n  #', 1)[0]
@@ -339,6 +338,7 @@ def self_test():
     assert workflow_errors(ci + '\n  back:\n    runs-on: macos-latest\n', macos, nightly)
     assert workflow_errors(ci, macos, nightly.replace('--workspace --no-fail-fast', '-p farcooler-cli'))
     assert workflow_errors(ci, macos.replace('rust-archive.sh target/rust-macos-tests', 'rust-archive.sh target/elsewhere'), nightly)
+    assert workflow_errors(ci, macos.replace(' -E "$selection"', ' --partition hash:1/3 -E "$selection"'), nightly)
     assert workflow_errors(ci, macos.replace('branches: [main]', 'branches: [elsewhere]'), nightly)
     print('macOS Rust selection self-test: planted uncovered cfg tests and Mac-only crate rejected')
 

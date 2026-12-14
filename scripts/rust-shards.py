@@ -6,7 +6,8 @@ Ignored tests retain their normal nextest policy; a missing, filtered, changed,
 duplicated, or unexpected runnable test fails closed.
 
 CI's Linux archive job runs this once, before it uploads the archive, so a red
-proof stops every shard (ov-1725). The Mac's shards still run it each. The
+proof stops every shard (ov-1725). The Mac's one job runs it with one
+partition (ov-1861). The
 archive is extracted once, and the partition inventories read that extraction.
 Linux shards run that extraction, repacked by scripts/ci-test-bundle.py.
 """
@@ -150,9 +151,8 @@ class CoverageTests(unittest.TestCase):
         self.assertNotIn('rust-shards.py', tests)
         self.assertIn('needs: [changes, rust-build]', tests)
         self.assertIn("needs.rust-build.result == 'success'", tests)
-        self.assertIn('shard: [1, 2, 3]', mac)
-        self.assertIn('--partition hash:${{ matrix.shard }}/3 -E "$selection"', mac)
-        self.assertIn('--shards 3 --filterset "$selection"', mac)
+        self.assertIn('--shards 1 --filterset "$selection"', mac)
+        self.assertNotIn('--partition', mac)
 
 
 def main():
@@ -160,7 +160,7 @@ def main():
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--out', type=Path)
-    parser.add_argument('--shards', type=int, choices=(3, 4), default=SHARDS)
+    parser.add_argument('--shards', type=int, choices=(1, 3, 4), default=SHARDS)
     parser.add_argument('--filterset')
     parser.add_argument('--extract-to', type=Path, default=ROOT)
     args = parser.parse_args()

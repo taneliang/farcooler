@@ -179,8 +179,12 @@ def check(texts):
             if name in LANDING:
                 waits_for = {
                     "ci.yml": {"site": {"rust-tests"}, "relay": {"rust-tests"}, "linux-runner": {"rust"}},
-                    MACOS: {"rust": {"rust-macos-tests"}, "rust-macos-tests": {"rust-macos-build"}},
+                    MACOS: {},
                 }[name]
+                # ov-1861: every stage of Mac jobs is another wait for a
+                # hosted runner, so no Mac job here waits for another.
+                if name == MACOS and mac[job] and proto.needs_of(keys.get("needs")) - {"changes"}:
+                    problems.append(f"{name}/{job} must wait for a runner only once: needs only changes")
                 missing = waits_for.get(job, set()) - proto.needs_of(keys.get("needs"))
                 if missing:
                     problems.append(f"{name}/{job} must wait for {', '.join(sorted(missing))}")
@@ -290,8 +294,9 @@ def main():
         cases += [
             ("research workflow escapes", "ov1186-cache.yml", "group: background-macos", "group: research"),
             ("Nightly Rust Mac ignores main CI", "nightly.yml", "needs: [yield-rust]", "needs: []"),
-            ("platform checks overlap native shards", "macos.yml", "needs: [changes, rust-macos-tests]", "needs: changes"),
-            ("native shards overlap their archive", "macos.yml", "needs: [changes, rust-macos-build]", "needs: changes"),
+            ("Mac platform checks queue behind the native tests", "macos.yml",
+             "  rust:\n    name: Rust (macos-latest)\n    needs: changes",
+             "  rust:\n    name: Rust (macos-latest)\n    needs: [changes, rust-macos-tests]"),
             ("a Mac back in the landing's CI", "ci.yml", "    runs-on: ubuntu-24.04", "    runs-on: macos-latest"),
             ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
@@ -359,8 +364,14 @@ def main():
         # counted, and one more landing Mac must then break the limit of five.
         if counts["canary-unlocked-mac"][1] != 1:
             problems.append("self-test: publish-mac's Mac is not counted")
-        if sum(counts[name][1] for name in LANDING) + 1 + 1 + 1 <= 5:
-            problems.append("self-test: the Mac budget has room to spare, so the publish-mac count is untested")
+        # Two more landing Macs reach five with the background job, so only
+        # counting publish-mac rejects them.
+        wider = dict(texts)
+        wider[MACOS] = texts[MACOS].replace(
+            "    name: Rust (macos-latest)\n",
+            "    name: Rust (macos-latest)\n    strategy:\n      matrix:\n        shard: [1, 2, 3]\n")
+        if not any("exceeds five Macs" in p for p in check(wider)[0]):
+            problems.append("self-test: a landing that leaves publish-mac no Mac was accepted")
         # Exercise graph width independently of current hardcoded job counts.
         graph = {"a": {}, "b": {}, "c": {"needs": "[a, b]"}}
         if peak(graph, {"a": 2, "b": 1, "c": 4}) != 4:

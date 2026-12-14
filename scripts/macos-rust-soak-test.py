@@ -216,15 +216,18 @@ class SoakTests(unittest.TestCase):
         ])
 
     def test_round_runs_ci_build_and_shard_commands(self):
-        ci = (WORKFLOWS / "macos.yml").read_text().split("  rust-macos-build:\n", 1)[1].split("  # The Mac half", 1)[0]
+        # The lane runs the selection in one job (ov-1861); the soak keeps three
+        # serial shards, with the same build, setup and test commands.
+        ci = (WORKFLOWS / "macos.yml").read_text().split("  rust-macos-tests:\n", 1)[1].split("  # The Mac half", 1)[0]
         worker = (WORKFLOWS / soak.WORKER).read_text()
         for start, end in (
-            ("      - run: rustup", "  rust-macos-tests:"),
-            ("      - name: Cache the pinned tmux build", "      - name: macOS native Rust tests"),
+            ("      - run: rustup", "      - name: Cache the pinned tmux build"),
+            ("      - name: Cache the pinned tmux build", "      - name: Extract archive"),
         ):
             with self.subTest(start=start):
                 self.assertIn(ci[ci.index(start):ci.index(end)].strip(), worker)
         command = next(line.strip() for line in ci.splitlines() if "cargo nextest run --profile ci" in line)
+        command = command.replace(' -E "$selection"', ' --partition hash:${{ matrix.shard }}/3 -E "$selection"')
         self.assertIn(command + ' --config-file "$config"\n', worker)
         self.assertIn("    needs: rust-macos-build\n", worker)
         self.assertIn("      max-parallel: 1\n", worker)

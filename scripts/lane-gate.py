@@ -1845,7 +1845,7 @@ def _self_test():
         "gate-flaky" in text, "--profile gate" in text, "--profile ci --no-fail-fast --binaries-metadata" in text), (False, False, True))
     native = parse_steps(job_block((ROOT / ".github/workflows/macos.yml").read_text(), "rust-macos-tests") or [])
     expect("CI retains its filtered Mac native tests", sum(
-        name == "macOS native Rust tests" and "--partition" in run and "-E" in run
+        name == "macOS native Rust tests" and "--archive-file" in run and "-E" in run
         for name, run, _wd, _env in native), 1)
     expect("local gate does not replay filtered Mac CI tests", any(
         s.name == "macOS native Rust tests" and not s.skip for s in plans["rust"]), False)
