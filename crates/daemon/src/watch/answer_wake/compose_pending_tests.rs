@@ -16,6 +16,7 @@ use super::compose_clock::{on_clock, run_until, until, wait_tick};
 use super::*;
 use crate::clock::{Clock, TestClock};
 use crate::watch::answer_wake::compose::held::{Teller, naps};
+use crate::watch::answer_wake::compose::{ResumeRead, fail_resume_reads};
 use crate::watch::answer_wake::interrupt::Key;
 
 /// The daemon's own timing, spelled out so a change to it fails here: between
@@ -854,6 +855,69 @@ async fn a_wait_whose_time_ran_out_while_the_runner_was_down_is_given_up() {
     none_wait(&b).await;
     assert!(enters(&si).is_empty(), "{}", si.log());
     assert_eq!(not_sent(agent.id), ["Not sent: “what did they find”. The runner was stopped while it waited. Check the terminal."]);
+}
+
+/// ov-1540, after a restart: claude's process or its environment reading
+/// unreadable is tried again every `RETRY`, and the wait goes on once read.
+#[tokio::test]
+async fn a_resumed_wait_tries_an_unreadable_claude_again() {
+    for read in [ResumeRead::Process, ResumeRead::Environment] {
+        let b = board().await;
+        let (clock, agent, si) = waiting_on(&b, "shells-busy").await;
+        stopped(&b, &clock).await;
+        fail_resume_reads(agent.id, read, 2);
+        si.show("shells").await;
+        b.watcher.spawn_pumps();
+        for _ in 0..2 {
+            until(|| format!("{read:?}: a retry booked"), || clock.sleeping(RETRY)).await;
+            clock.advance(RETRY);
+        }
+        run_until(&clock, POLL, || format!("{read:?}: sent: {}", si.log()), || si.log().contains("SUBMIT what did they find")).await;
+        waits_over(&b).await;
+        assert_eq!(enters(&si), ["ENTER"], "{read:?}: {}", si.log());
+        assert!(not_sent(agent.id).is_empty(), "{read:?}: {:?}", not_sent(agent.id));
+    }
+}
+
+/// The same with the wait's time running out between two tries: given up,
+/// unentered, as a claude the runner couldn't read.
+#[tokio::test]
+async fn a_resumed_wait_stops_trying_an_unreadable_claude_when_its_time_is_out() {
+    for read in [ResumeRead::Process, ResumeRead::Environment] {
+        let b = board().await;
+        let (clock, agent, si) = waiting_on(&b, "shells-busy").await;
+        stopped(&b, &clock).await;
+        kept_with(&b, "queued_at", clock.unix_millis() - (4 * 60 * 60 * 1_000 - 500));
+        fail_resume_reads(agent.id, read, 2);
+        b.watcher.spawn_pumps();
+        until(|| format!("{read:?}: a retry booked"), || clock.sleeping(RETRY)).await;
+        assert_eq!(b.svc.store.compose_waits().unwrap().len(), 1, "{read:?}: given up early: {:?}", not_sent(agent.id));
+        clock.advance(RETRY);
+        waits_over(&b).await;
+        assert!(enters(&si).is_empty(), "{read:?}: {}", si.log());
+        let want = "Not sent: “what did they find”. The runner couldn’t read the agent pane’s processes as it typed, so part of it may be in Claude’s box. Check the terminal.";
+        assert_eq!(not_sent(agent.id), [want], "{read:?}");
+    }
+}
+
+/// Stop and Bring Here hold the box while they act. A try that finds it held
+/// reads nothing, so a read between turns before it and one after are not the
+/// two the Enter needs.
+#[tokio::test]
+async fn a_try_that_finds_the_box_held_starts_the_two_reads_again() {
+    let b = board().await;
+    let (clock, agent, si) = waiting_on(&b, "shells-busy").await;
+    b.watcher.with_timing(|t| t.idle_twice = SLOW);
+    si.show("shells").await;
+    wait_tick(&b, &clock, agent.id, POLL).await;
+    let held = b.watcher.try_typing(agent.id).expect("the box is free between tries");
+    wait_tick(&b, &clock, agent.id, SLOW).await;
+    drop(held);
+    wait_tick(&b, &clock, agent.id, POLL).await;
+    assert_eq!(b.svc.store.compose_waits().unwrap().len(), 1, "entered on one read since the box was held: {}", si.log());
+    assert!(enters(&si).is_empty(), "{}", si.log());
+    run_until(&clock, POLL, || format!("sent: {}", si.log()), || si.log().contains("SUBMIT what did they find")).await;
+    assert_eq!(enters(&si), ["ENTER"], "{}", si.log());
 }
 
 /// Review S2: a picked-up wait's deadline counts from when the message was

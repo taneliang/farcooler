@@ -330,7 +330,10 @@ impl Watcher {
         let clock = self.clock();
         let more_time = || clock.unix_millis() - kept.queued_at < left_kept;
         let (preset, tty, pid) = loop {
-            match self.proven_agent(&to).await {
+            let read = self.proven_agent(&to).await;
+            #[cfg(test)]
+            let read = if resume_fault(to.id, ResumeRead::Process) { Err(super::super::Held::ProcessUnreadable) } else { read };
+            match read {
                 Ok(proven) => break proven,
                 Err(super::super::Held::ProcessUnreadable) if more_time() => clock.sleep(held::RETRY).await,
                 Err(super::super::Held::ProcessUnreadable) => return Err(gone(super::super::PROCESS_UNREADABLE)),
@@ -346,7 +349,10 @@ impl Watcher {
             return Err(gone("runner_down"));
         }
         let config = loop {
-            match registry_turn::config_of(pid).await {
+            let read = registry_turn::config_of(pid).await;
+            #[cfg(test)]
+            let read = if resume_fault(to.id, ResumeRead::Environment) { Err(super::super::Held::ProcessUnreadable) } else { read };
+            match read {
                 Ok(config) => break config.ok_or_else(|| gone("not_running"))?,
                 Err(_) if more_time() => clock.sleep(held::RETRY).await,
                 Err(_) => return Err(gone(super::super::PROCESS_UNREADABLE)),
@@ -480,7 +486,7 @@ impl Watcher {
         let mut parked = false;
         loop {
             let timing = self.timing();
-            if waited() < timing.turn_begun_wait || waited() < timing.wait_slows_after || idle_since.is_some() || unread_since.is_some() {
+            if waited() < timing.turn_begun_wait || idle_since.is_some() || unread_since.is_some() {
                 // Parked too, a read between turns is followed by its second
                 // soon, and a bad read by the next good one: two bad reads a
                 // parked poll apart would outlast `torn_cap` (ov-827 review, S2).
@@ -732,6 +738,31 @@ static FAULTS: std::sync::Mutex<Option<std::collections::HashMap<Uuid, usize>>> 
 #[cfg(test)]
 pub(crate) fn fail_reads(terminal: Uuid, reads: usize) {
     FAULTS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(terminal, reads);
+}
+
+/// What a wait picked up after a restart reads of claude: its pane's process,
+/// then that process's environment (`wait_resumed`).
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResumeRead {
+    Process,
+    Environment,
+}
+
+/// Reads a test has a pane's resumed wait find unreadable, counted down.
+#[cfg(test)]
+static RESUME_FAULTS: std::sync::Mutex<Vec<(Uuid, ResumeRead)>> = std::sync::Mutex::new(Vec::new());
+
+/// Have the next `reads` of `read` by `terminal`'s resumed wait fail.
+#[cfg(test)]
+pub(crate) fn fail_resume_reads(terminal: Uuid, read: ResumeRead, reads: usize) {
+    RESUME_FAULTS.lock().unwrap_or_else(|e| e.into_inner()).extend(std::iter::repeat_n((terminal, read), reads));
+}
+
+#[cfg(test)]
+fn resume_fault(terminal: Uuid, read: ResumeRead) -> bool {
+    let mut faults = RESUME_FAULTS.lock().unwrap_or_else(|e| e.into_inner());
+    faults.iter().position(|&f| f == (terminal, read)).map(|at| faults.swap_remove(at)).is_some()
 }
 
 /// Terminals whose waiting Enter a test has fail, as a tmux that refused
