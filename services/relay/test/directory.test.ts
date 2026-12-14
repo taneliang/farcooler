@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import worker, { installKey } from '../src/index'
 import { REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
-import { RUNNER_NAMESPACE, runnerKey, runnerStatement } from '../src/directory/runners'
+import { grantKey, RUNNER_NAMESPACE, runnerKey, runnerStatement } from '../src/directory/runners'
 import { parsePublicKey, verifySignature } from '../src/sshsig'
 import daemonFixture from './fixtures/runner-proof.json'
 import { makeKey, type TestKey } from './sshsig-signer'
@@ -514,6 +514,10 @@ describe('registering a runner', () => {
         createdAt: expect.any(Number),
         // Registered by the app, not by `farcooler runner connect`.
         connectedFrom: null,
+        // Which machine it is, and what a browser's grant matches (ov-1719).
+        host: null,
+        installId: (await runnerKey('install-1')).slice(0, 8),
+        grantKey: await grantKey('install-1'),
         lastSeenAt: null,
         version: null,
         owner: 'alice',

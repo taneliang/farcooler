@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { connectFailure } from '../src/client/copy'
+import { connectFailure, connectSteps, fixLabel } from '../src/client/copy'
 
 const GENERAL = connectFailure('a word nobody has met', 'Cosmo')
 
@@ -53,5 +53,38 @@ describe('connectFailure', () => {
   ])('%s says what happened, and to whom', (word, phrase) => {
     expect(connectFailure(word, 'Cosmo')).toContain(phrase)
     expect(connectFailure(word, 'Cosmo')).toContain('Cosmo')
+  })
+})
+
+// ov-1719: every can't-connect screen offers the step that fixes it, beside
+// a second way on, never Connect alone.
+describe('connectSteps', () => {
+  it('offers two different steps for every word, and Add Runner or Add Again among them', () => {
+    for (const word of [...WEB_ERROR_WORDS, ...DIAL_WORDS, 'a word nobody has met']) {
+      const [fix, other] = connectSteps(word)
+      expect(fix, word).not.toBe(other)
+      if (word !== 'signed_out' && word !== 'device_unlisted') {
+        expect([fix, other].some(s => s === 'add_runner' || s === 'add_again'), word).toBe(true)
+      }
+    }
+  })
+
+  it('leads with the step each sentence names', () => {
+    for (const word of [...WEB_ERROR_WORDS, ...DIAL_WORDS]) {
+      const [fix] = connectSteps(word)
+      const said = connectFailure(word, 'Cosmo')
+      if (fix === 'add_runner') expect(said, word).toContain('Add Runner')
+      if (fix === 'add_again') expect(said.toLowerCase(), word).toContain('add this browser again')
+      if (fix === 'sign_out') expect(said, word).toContain('Sign out')
+      if (fix === 'reload') expect(said, word).toContain('Reload')
+    }
+  })
+
+  it('adds this browser again when the runner’s host key moved, and adds the runner when it doesn’t list this browser', () => {
+    expect(connectSteps('host_key_changed')).toEqual(['add_again', 'retry'])
+    expect(connectSteps('not_enrolled')).toEqual(['add_runner', 'retry'])
+    expect(connectSteps('runner_offline')).toEqual(['retry', 'add_runner'])
+    expect(fixLabel('retry')).toBe('Try Again')
+    expect(fixLabel('add_runner')).toBe('Add Runner')
   })
 })

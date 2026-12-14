@@ -86,6 +86,9 @@ pub(crate) struct Runner<'a> {
     pub install: &'a str,
     pub name: &'a str,
     pub key_line: &'a str,
+    /// This computer's host name, which the account page shows beside the
+    /// name (ov-1719). Empty when it has none.
+    pub host: &'a str,
 }
 
 /// What a connect ended in, when it didn't fail.
@@ -179,7 +182,10 @@ pub(crate) async fn connect_with<R: Relay>(
     let issued = relay.now_ms();
     let action = if claim { Action::Claim } else { Action::Register };
     let proof = sign(action, &account, &team, issued)?;
-    let body = json!({ "secret": secret, "claim": claim, "install": runner.install, "runnerKey": runner.key_line, "issuedAt": issued, "proof": proof });
+    let mut body = json!({ "secret": secret, "claim": claim, "install": runner.install, "runnerKey": runner.key_line, "issuedAt": issued, "proof": proof });
+    if !runner.host.is_empty() {
+        body["host"] = Value::from(runner.host);
+    }
     let (status, answer) = relay.post("finish", &body).await?;
     match (status, answer.get("error").and_then(Value::as_str), answer.get("token").and_then(Value::as_str)) {
         (200, _, Some(token)) => Ok(Connected::Token { token: token.to_string(), account: holder }),
@@ -232,6 +238,24 @@ pub(crate) fn connected_words(name: &str, account: &str) -> String {
     )
 }
 
+/// Which machine this is, as the web app's Account page shows it (ov-1719):
+/// the host name and the short install id, so two runners with one name can
+/// be told apart there. The id is the relay's, cut from the same hash.
+pub(crate) fn machine_words(host: &str, install: &str) -> String {
+    let id = short_install(install);
+    if host.is_empty() { format!("On Account, this runner shows Install {id}.") } else { format!("On Account, this runner shows On {host} · Install {id}.") }
+}
+
+/// The install id a person compares (ov-1719): the first 8 hex digits of
+/// `sha256("directory-runner:" + install)`, as the relay lists it
+/// (services/relay `shortInstall`). Never the raw id, which carries the
+/// install time.
+pub(crate) fn short_install(install: &str) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(format!("directory-runner:{install}").as_bytes());
+    digest.iter().take(4).map(|b| format!("{b:02x}")).collect()
+}
+
 pub async fn connect(remote: Option<&str>, args: Args) -> Fallible {
     if remote.is_some() {
         return Err("Run this command in a terminal on the runner itself, without --runner.".into());
@@ -252,12 +276,14 @@ pub async fn connect(remote: Option<&str>, args: Args) -> Fallible {
         let answer = std::io::stdin().lock().lines().next().and_then(Result::ok);
         matches!(answer.as_deref().map(str::trim), Some("y" | "Y" | "yes" | "Yes"))
     };
-    let runner = Runner { install: &install, name: &name, key_line: &key_line };
+    let host = crate::join::host_name();
+    let runner = Runner { install: &install, name: &name, key_line: &key_line, host: &host };
     let mut relay = Http { origin: origin.clone() };
     match connect_with(&mut relay, &runner, args.yes, args.claim, ask, sign, &mut std::io::stderr()).await? {
         Connected::Token { token, account } => {
             farcooler_daemon::push::Pairing { relay: origin, token }.save_in(&dir)?;
             println!("{}", connected_words(&name, &account));
+            println!("\n{}", machine_words(&host, &install));
         }
         Connected::AlreadyListed => {
             println!("{name} is already in a team you're in, so it stays listed there. To open it from a browser, choose Add Runner in Far Cooler and run the command it shows here.");

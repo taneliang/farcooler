@@ -601,7 +601,9 @@ The code is only ever typed. It's never put in a link, so a code someone sends
 you can't connect their runner to your account in one click.
 
 - **`--name <name>`** sets how the runner appears in the account. The default
-  is the computer's name.
+  is the computer's name. To change it later, use Rename on Account in the
+  web app. It also shows the computer's host name and the install id that
+  `farcooler status` prints, so you can tell two runners apart.
 - **`--yes`** connects without the question, for scripts. It still prints the
   account that confirmed.
 - **`--claim`** takes the runner back from another account into the one that
@@ -729,6 +731,21 @@ guessed at.
 
 **The runner goes away when you log out** — lingering is off. Fix with
 `ssh you@box 'sudo loginctl enable-linger $USER'`.
+
+**Two runners in Account have the same name.** This happens when a runner
+is installed again, or when two computers have the same name. Account in the
+web app shows each runner's host name and install id
+(`On studio.local · Install 05a8fbf3`) and says when two share a name. Run
+`farcooler status` on each computer: its `install id` line is the id Account
+shows. Remove the row whose computer is gone, or choose Rename to change a
+name in place. Renaming needs no passkey, and Rename won't give a runner a name
+another runner in its team already has. A browser doesn't open a runner by its name: it opens
+the one its grant names, by an id derived from the runner's install.
+
+**A browser can't connect.** Every Can't connect screen shows the step that
+fixes the problem. Add Again is for a runner whose host key changed. Add Runner
+is for a runner that doesn't list this browser. Try Again is for a runner
+that's offline. The screen offers the other step too, so you can always go on.
 
 ## Security posture
 

@@ -26,7 +26,7 @@ import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
 import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierAge, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
-import { approvalFailure, connectFailure, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
+import { approvalFailure, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
 import { type BoardView, buttonsFor, pageTitle } from './needs'
@@ -636,6 +636,18 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   let screen: ReturnType<typeof mountWork> | undefined
   let mineFleet: Fleet | null = null
   const writerKey = newWriterKey()
+  const leaveFor = () => {
+    reconnector.stop()
+    panes?.dispose()
+    panes = null
+    stopNeeds()
+    void addRunner(session)
+  }
+  /// A can't-connect step's button (copy.ts `connectSteps`).
+  const steps = (fix: Fix) => ({
+    label: fixLabel(fix),
+    run: { add_again: () => void addAgain(session), add_runner: leaveFor, sign_out: signOut, reload: () => location.reload(), retry: () => void connectTo(session, target) }[fix],
+  })
   const reconnector = new Reconnector<WebRunner, RunnerConn>({
     ...tunnelDeps,
     dial: () => session.dialer.dial(target),
@@ -655,7 +667,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     show: view => {
       // A restart keeps the panes attached: the SSH session is the same one.
       if (view.kind === 'retrying' || (view.kind === 'reconnecting' && view.tunnel === 'dialing')) panes?.disconnect()
-      front.show(view, target.label)
+      front.show(view, target.label, steps)
       const live = view.kind === 'up' || view.kind === 'resuming'
       engineSheet?.connection(live)
       workflowSheet?.connection(live)
@@ -715,21 +727,13 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   } catch (e) {
     reconnector.stop()
     const word = (e as Error).message
-    const action =
-      word === 'host_key_changed' || word === 'host_key_unknown' || word === 'key_rejected'
-        ? { label: 'Add Again', run: () => void addAgain(session) }
-        : { label: 'Connect', run: () => void connectTo(session, target) }
-    status(`Can’t connect to ${target.label}`, connectFailure(word, target.label), action)
+    // The step that fixes it, and Add Runner or Try Again beside it (ov-1719).
+    const [fix, other] = connectSteps(word).map(steps)
+    status(`Can’t connect to ${target.label}`, connectFailure(word, target.label), fix, other.run, other.label)
     return
   }
 
-  const toAddRunner = () => {
-    reconnector.stop()
-    panes?.dispose()
-    panes = null
-    stopNeeds()
-    void addRunner(session)
-  }
+  const toAddRunner = steps('add_runner').run
   const devices = new DevicesSheet($('devices') as HTMLDialogElement, $, {
     runners: () => liveRunners(session, target, reconnector),
     offline: () => {

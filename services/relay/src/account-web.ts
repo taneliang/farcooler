@@ -19,6 +19,9 @@
 /// - `runners/remove` `{runner}` or `{pairing}`: a runner leaves its team and
 ///   its token goes, for a team admin; or an older pairing with no runner row,
 ///   the account's own, loses its token. Its signaling socket closes at once.
+/// - `runners/rename` `{runner, name}`: a runner's name changes in place, for
+///   a team admin or the runner's owner or admin (ov-1719). The one route
+///   without a passkey: a name grants nothing, and no browser dials by it.
 /// - `signout-all` `{}`: every session ends, every push install goes, and
 ///   every signaling session opened before it ends.
 ///
@@ -27,13 +30,13 @@
 /// and `proof` (its SSH signature over `changeStatement`).
 ///
 /// **What the passkey may do here.** Only take access away: every route above
-/// removes something or ends something. Nothing in this file adds a device, a
+/// but `runners/rename` removes something or ends something. Nothing in this file adds a device, a
 /// key, a role or a session.
 
 import { deleteOwned } from './account'
-import { audit, bodyOf, withoutUnshown } from './directory/common'
+import { audit, bodyOf, nameOf, withoutUnshown } from './directory/common'
 import { revokeDevice } from './directory/devices'
-import { removeRunnerAs } from './directory/runners'
+import { removeRunnerAs, shortInstall } from './directory/runners'
 import { json, type Env } from './index'
 import { requireSession } from './session'
 import { endEverySession } from './signout'
@@ -86,6 +89,8 @@ export async function accountWeb(request: Request, env: Env, path: string): Prom
     }
     case 'runners/remove':
       return await removeRunnerRoute(env, account, body)
+    case 'runners/rename':
+      return await renameRunnerRoute(env, account, body)
     case 'signout-all':
       return await signOutRoute(env, session, body)
     default:
@@ -125,6 +130,42 @@ async function removeRunnerRoute(env: Env, account: string, body: Record<string,
   if (role.role !== 'admin') return json({ error: 'not_admin' }, 403)
   const passed = await stepUp(env, account, body, 'remove-runner', runner)
   return passed ?? (await removeRunnerAs(env, account, runner))
+}
+
+/// Rename a runner in place (ov-1719): a team admin, or the runner's own
+/// owner or admin. No passkey: a name grants nothing, and no browser dials by
+/// it (`runner-dial.ts` matches the grant key). A name another runner in the
+/// same team already has is refused, so the list never gains a second one.
+/// The runner's next `runner connect` names it again, as it always has.
+async function renameRunnerRoute(env: Env, account: string, body: Record<string, unknown>): Promise<Response> {
+  const runner = idOf(body.runner)
+  if (!runner) return json({ error: 'runner' }, 400)
+  const name = nameOf(body.name)
+  if (!name) return json({ error: 'name' }, 400)
+  const row = await env.DB.prepare(
+    `SELECT n.team_id, n.name, m.role,
+       EXISTS (SELECT 1 FROM runner_roles r WHERE r.runner_id = n.id AND r.account_id = m.account_id AND r.role IN ('owner', 'admin')) AS runs_it
+     FROM runners n JOIN memberships m ON m.team_id = n.team_id AND m.account_id = ? AND m.role IN ('admin', 'member')
+     WHERE n.id = ?`,
+  )
+    .bind(account, runner)
+    .first<{ team_id: string; name: string; role: string; runs_it: number }>()
+  if (!row) return json({ error: 'not found' }, 404)
+  if (row.role !== 'admin' && row.runs_it !== 1) return json({ error: 'not_admin' }, 403)
+  if (row.name === name) return json({ ok: true, name })
+  const [changed] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE runners SET name = ?1 WHERE id = ?2
+         AND NOT EXISTS (SELECT 1 FROM runners o WHERE o.team_id = runners.team_id AND o.id != ?2 AND lower(o.name) = lower(?1))`,
+    ).bind(name, runner),
+    audit(
+      env,
+      { team: row.team_id, actor: account, action: 'runner.renamed', subject: runner, detail: { from: row.name, to: name } },
+      { sql: `EXISTS (SELECT 1 FROM runners WHERE id = ? AND name = ?)`, binds: [runner, name] },
+    ),
+  ])
+  if ((changed.meta?.changes ?? 0) === 0) return json({ error: 'name_taken' }, 409)
+  return json({ ok: true, name })
 }
 
 async function signOutRoute(env: Env, session: Session, body: Record<string, unknown>): Promise<Response> {
@@ -197,7 +238,7 @@ async function overview(env: Env, account: string): Promise<Response> {
     env.DB.prepare(`SELECT id, platform, label, updated_at FROM devices WHERE account_id = ? ORDER BY updated_at DESC`).bind(account),
     // A billing member's teams list no runners, as `teams/runners` doesn't.
     env.DB.prepare(
-      `SELECT n.id, n.name, t.name AS team, t.personal_of IS NOT NULL AS personal, m.role, d.last_seen_at,
+      `SELECT n.id, n.name, n.host, n.install_key, t.name AS team, t.personal_of IS NOT NULL AS personal, m.role, d.last_seen_at,
          EXISTS (SELECT 1 FROM runner_roles r WHERE r.runner_id = n.id AND r.account_id = m.account_id AND r.role IN ('owner', 'admin')) AS runs_it
        FROM memberships m JOIN teams t ON t.id = m.team_id JOIN runners n ON n.team_id = t.id
        LEFT JOIN daemons d ON d.id = n.daemon_id
@@ -210,8 +251,21 @@ async function overview(env: Env, account: string): Promise<Response> {
   ])
   type Device = { id: string; label: string; key_a: string; key_a_fingerprint: string; key_b_fingerprint: string | null; created_at: number; last_seen_at: number | null }
   type Install = { id: string; platform: string; label: string; updated_at: number }
-  type Runner = { id: string; name: string; team: string; personal: number; role: string; last_seen_at: number | null; runs_it: number }
+  type Runner = {
+    id: string
+    name: string
+    host: string | null
+    install_key: string
+    team: string
+    personal: number
+    role: string
+    last_seen_at: number | null
+    runs_it: number
+  }
   type Pairing = { id: string; label: string; last_seen_at: number | null }
+  // Names more than one listed runner has, compared as a person reads them.
+  const named = new Map<string, number>()
+  for (const r of runners.results as Runner[]) named.set(listed(r.name).toLowerCase(), (named.get(listed(r.name).toLowerCase()) ?? 0) + 1)
   return json({
     email: (who.results[0] as { email: string | null } | undefined)?.email ?? null,
     devices: (devices.results as Device[]).map(d => ({
@@ -242,6 +296,14 @@ async function overview(env: Env, account: string): Promise<Response> {
         // ov-1588): a team admin, or the runner's owner or admin. A personal
         // team has nobody else in it to invite.
         invites: !r.personal && (r.role === 'admin' || r.runs_it === 1),
+        // Which machine it is (ov-1719): the host name it reported, and the
+        // short install id `farcooler status` prints on it.
+        host: r.host,
+        installId: shortInstall(r.install_key),
+        // Another listed runner has this name too, so the page says so.
+        sharedName: (named.get(listed(r.name).toLowerCase()) ?? 0) > 1,
+        // Who may rename it (`runners/rename`): as who may invite, in any team.
+        renamable: r.role === 'admin' || r.runs_it === 1,
         pairing: false,
       })),
       ...(pairings.results as Pairing[]).map(p => ({
@@ -251,6 +313,10 @@ async function overview(env: Env, account: string): Promise<Response> {
         lastSeenAt: p.last_seen_at,
         removable: true,
         invites: false,
+        host: null,
+        installId: null,
+        sharedName: false,
+        renamable: false,
         pairing: true,
       })),
     ],

@@ -26,7 +26,7 @@ import { rtc, RTC_PREFIX } from './signal'
 import { directory, DIRECTORY_PREFIX } from './directory'
 import { forgetInstall } from './directory/notices'
 import { takeInventory } from './directory/inventory'
-import { retireOldTokens } from './directory/runners'
+import { grantKey, retireOldTokens, runnerKey as directoryInstallKey, stampGrantKey } from './directory/runners'
 import { HEARTBEAT_BEAT_MAX, HEARTBEAT_INVENTORY_MAX, HEARTBEAT_READ_MAX, readLimited } from './heartbeat-body'
 import { keepsEvent } from './event-classes'
 import { notifyMember } from './member-notice'
@@ -1373,6 +1373,13 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
   // A new directory token has beaten, so it is installed: retire the old-way
   // tokens its register or claim noted (ov-529). Never the beat's failure.
   await retireOldTokens(env, daemon, body.install).catch(error => console.error('old tokens', error))
+  // Which runner row a browser's grant is (migration 0041, ov-1719): rows
+  // from before it learn their key here. Never the beat's failure.
+  if (typeof body.install === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(body.install)) {
+    const raw = body.install
+    await (async () => stampGrantKey(env, daemon.id, await grantKey(raw), await directoryInstallKey(raw)).run())()
+      .catch(error => console.error('grant key', error))
+  }
   // The keys on the runner (ov-510), for the runner this token belongs to and
   // no other. `inventory: "send"` asks for the list a hash alone didn't cover.
   // Never the beat's failure: it has already landed.

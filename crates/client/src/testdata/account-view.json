@@ -48,6 +48,22 @@
     "unreachable": "Far Cooler couldn’t reach your account, so nothing changed. Check your connection and try again."
   },
   "remove": "Remove",
+  "rename": {
+    "cancel": "Cancel",
+    "done": "Renamed.",
+    "label": "Runner name",
+    "open": "Rename",
+    "refusals": {
+      "gone": "This runner is gone from your account.",
+      "name": "Enter a name of up to 80 characters.",
+      "name_taken": "Another runner in this team already has that name. Choose another.",
+      "not_admin": "Only an admin of this runner or its team can rename it.",
+      "signed_out": "You’re signed out. Sign in again to manage your account.",
+      "unreachable": "Far Cooler couldn’t reach your account, so nothing changed. Check your connection and try again."
+    },
+    "save": "Save",
+    "saving": "Renaming…"
+  },
   "sections": [
     {
       "lead": "Browsers and apps that can open your runners.",
@@ -109,9 +125,12 @@
           "id": "r-own",
           "invite": false,
           "inviteTitle": null,
+          "machine": "On studio.local · Install 3f9a21c0",
           "name": "Studio",
           "removed": "Removed “Studio”.",
+          "renamable": true,
           "route": "runners/remove",
+          "shared": null,
           "why": null
         },
         {
@@ -123,9 +142,12 @@
           "id": "r-team",
           "invite": true,
           "inviteTitle": "Invitations to Build farm",
+          "machine": null,
           "name": "Build farm",
           "removed": "Removed “Build farm”.",
+          "renamable": false,
           "route": "runners/remove",
+          "shared": null,
           "why": "Only an admin of Acme can remove this runner."
         },
         {
@@ -137,9 +159,12 @@
           "id": "p-1",
           "invite": false,
           "inviteTitle": null,
+          "machine": null,
           "name": "Old Mac mini",
           "removed": "Removed “Old Mac mini”.",
+          "renamable": false,
           "route": "runners/remove",
+          "shared": null,
           "why": null
         }
       ],

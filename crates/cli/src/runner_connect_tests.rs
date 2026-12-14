@@ -39,7 +39,7 @@ impl Relay for Scripted {
 }
 
 const SECRET: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const RUNNER: Runner<'static> = Runner { install: "install-1", name: "studio", key_line: "ssh-ed25519 AAAA runner" };
+const RUNNER: Runner<'static> = Runner { install: "install-1", name: "studio", key_line: "ssh-ed25519 AAAA runner", host: "studio.local" };
 
 fn started() -> (&'static str, u16, Value) {
     ("start", 200, json!({ "secret": SECRET, "code": "WDJB-MJHT", "url": "https://app.farcooler.com/connect", "expiresAt": 0, "interval": 5 }))
@@ -100,6 +100,8 @@ async fn shows_the_code_names_the_account_and_finishes_on_y() {
     assert_eq!(finish["proof"], "PROOF");
     assert_eq!(finish["runnerKey"], "ssh-ed25519 AAAA runner");
     assert_eq!(finish["install"], "install-1");
+    // The host name, for the account page (ov-1719).
+    assert_eq!(finish["host"], "studio.local");
     // It waited the relay's interval before each ask.
     assert_eq!(relay.slept, [5, 5]);
 }
@@ -231,4 +233,13 @@ fn says_how_to_add_a_browser_and_why() {
     assert!(words.contains("choose Add Runner"), "{words}");
     assert!(words.contains("Run that command in a terminal on studio"), "{words}");
     assert!(words.contains("lets nobody in"), "{words}");
+}
+
+/// The install id the account page lists beside a runner is the relay's
+/// `shortInstall`, cut from the same hash (ov-1719).
+#[test]
+fn the_short_install_id_is_the_relays() {
+    assert_eq!(short_install("install-1"), "05a8fbf3");
+    assert_eq!(machine_words("studio.local", "install-1"), "On Account, this runner shows On studio.local · Install 05a8fbf3.");
+    assert_eq!(machine_words("", "install-1"), "On Account, this runner shows Install 05a8fbf3.");
 }

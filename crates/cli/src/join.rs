@@ -98,7 +98,7 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         // Signed afresh each time: the relay takes a statement for a few minutes only.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64;
         let proof = key.sign(&local, Action::Register, &offer.account, &code.team, &install, &relay, now)?;
-        let body = json!({ "claim": claim, "install": install, "name": label, "runnerKey": key.public_line(), "issuedAt": now, "proof": proof });
+        let body = json!({ "claim": claim, "install": install, "name": label, "host": host_name(), "runnerKey": key.public_line(), "issuedAt": now, "proof": proof });
         let Ok((status, answer)) = join_relay::post(&relay, "register", &body).await else { continue };
         match (status, answer.get("error").and_then(Value::as_str), answer.get("token").and_then(Value::as_str)) {
             (200, _, Some(token)) => {
@@ -148,6 +148,17 @@ fn elsewhere_words(word: &str, label: &str) -> Result<String, String> {
 }
 
 /// This computer's name as its owner would say it.
+/// This computer's own host name, as `hostname` prints it, for the account
+/// page (ov-1719). Empty when there is none.
+pub(crate) fn host_name() -> String {
+    std::process::Command::new("hostname")
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|name| name.trim().to_string())
+        .unwrap_or_default()
+}
+
 pub(crate) fn computer_name() -> String {
     std::process::Command::new("hostname")
         .output()

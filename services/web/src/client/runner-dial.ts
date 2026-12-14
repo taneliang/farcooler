@@ -6,10 +6,13 @@
 ///
 /// - **The device** is the one in `directory/me` whose key is this browser's
 ///   passkey.
-/// - **The runner** is one the account has a role on, with the grant's name
-///   (`farcooler join` registers a runner under the name it grants). When no
-///   runner has that name, every one is asked: the relay refuses all but those
-///   this device's key is on.
+/// - **The runner** is one the account has a role on whose grant key is the
+///   grant's (ov-1719): `sha256("runner-grant:" + grant id)`, which the relay
+///   keeps for each runner from its install id (migration 0041). A runner the
+///   relay has no key for yet is found by the grant's name, but only when one
+///   runner has that name: two runners can share one, so a shared name picks
+///   nothing, and then, as when no runner has the name, every one is asked.
+///   The relay refuses all but those this device's key is on.
 /// - **SSH says whether that was right.** A runner whose sshd doesn't have the
 ///   pinned host key is dropped and the next one tried, before any passkey
 ///   touch. Only the runner that signed in is remembered.
@@ -76,7 +79,7 @@ export class RunnerDialer {
 
   /// The runners worth asking for `grant`.
   private async candidates(grant: Grant, me: any): Promise<string[]> {
-    const rows: { id: string; name: string }[] = []
+    const rows: { id: string; name: string; grantKey?: string | null }[] = []
     for (const team of (me.teams ?? []) as { id: string; role: string }[]) {
       if (team.role === 'billing') continue
       const listed = await this.directory('directory/teams/runners', { team: team.id })
@@ -84,8 +87,7 @@ export class RunnerDialer {
         if (runner.access?.some((a: { user: string }) => a.user === this.account) && !rows.some(r => r.id === runner.id)) rows.push(runner)
       }
     }
-    const named = rows.filter(r => r.name.trim() === grant.label.trim())
-    return (named.length ? named : rows).map(r => r.id)
+    return pick(rows, grant, await grantKeyOf(grant.id))
   }
 
   /// A connection to the runner `grant` names.
@@ -110,9 +112,10 @@ export class RunnerDialer {
     if (remembered && !wrong?.has(remembered)) {
       const conn = await attempt(remembered, await this.myDevice())
       if (conn) return conn
-      // Offline is still this runner; a refusal means look again.
-      if (offline) throw new Error('runner_offline')
-      this.kept(() => this.deps.memory.remove(this.key(grant)))
+      // A refusal means look again. So does offline, once: the runner this
+      // grant last reached may be one since installed again under a new row
+      // (ov-1719), and the look below says offline if nothing else answers.
+      if (!offline) this.kept(() => this.deps.memory.remove(this.key(grant)))
     }
 
     const me = await this.directory('directory/me', {})
@@ -159,4 +162,25 @@ export class RunnerDialer {
       }
     }
   }
+}
+
+/// `sha256("runner-grant:" + id)`, hex: the relay's `grantKey` for the runner
+/// a grant with this id names (services/relay `directory/runners.ts`).
+export async function grantKeyOf(id: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`runner-grant:${id}`))
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+/// Which of `rows` to ask for `grant`, in order: the one whose grant key is
+/// the grant's; otherwise the one runner with the grant's name, of those the
+/// relay has no key for; otherwise every runner. Never a runner chosen by a
+/// name another runner shares (ov-1719).
+export function pick(rows: { id: string; name: string; grantKey?: string | null }[], grant: Grant, key: string): string[] {
+  const exact = rows.filter(r => r.grantKey === key)
+  if (exact.length) return exact.map(r => r.id)
+  const same = (r: { name: string }) => r.name.trim().toLowerCase() === grant.label.trim().toLowerCase()
+  const named = rows.filter(same)
+  const unkeyed = named.filter(r => !r.grantKey)
+  if (named.length === 1 && unkeyed.length === 1) return [unkeyed[0].id]
+  return rows.map(r => r.id)
 }

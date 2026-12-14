@@ -5155,6 +5155,14 @@ pub fn stable_host_id(install_id: &str) -> Uuid {
 mod tests {
     use super::*;
 
+    /// The relay hashes this id to match a browser's grant to its runner row
+    /// (services/relay `grantId`, ov-1719); its test holds the same values.
+    #[test]
+    fn stable_host_id_matches_the_relays_grant_id() {
+        assert_eq!(stable_host_id("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b").to_string(), "3136216a-0008-001f-1d00-020006480403");
+        assert_eq!(stable_host_id("install-1").to_string(), "696e7374-616c-6c2d-3100-000000000000");
+    }
+
     #[test]
     fn presets_run_through_an_interactive_login_shell() {
         // Real names: this checks the exact string the builder writes, and launches nothing.

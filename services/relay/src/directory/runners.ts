@@ -51,12 +51,58 @@ export async function runnerKey(install: string): Promise<string> {
 
 const INSTALL = /^[A-Za-z0-9-]{1,64}$/
 
+/// The id a browser's grant names this runner by (ov-1719): crates/daemon
+/// `stable_host_id`, each byte of the install id folded into 16 by XOR, as a
+/// hyphenated lowercase UUID. `farcooler join` seals it into the grant.
+export function grantId(install: string): string {
+  const bytes = new Uint8Array(16)
+  const raw = new TextEncoder().encode(install)
+  for (let i = 0; i < raw.length; i++) bytes[i % 16] ^= raw[i]
+  const hex = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+/// What a runner row is matched to a browser's grant by (migration 0041):
+/// the grant id, hashed, so nothing nearer the raw install id is kept. The
+/// browser makes the same hash from its grant (`runner-dial.ts`).
+export async function grantKey(install: string): Promise<string> {
+  return await sha256(`runner-grant:${grantId(install)}`)
+}
+
+/// The install id as a person compares it (ov-1719): the first 8 hex digits
+/// of the row's `install_key`, which `farcooler status` prints on the runner
+/// (crates/cli `status_json`). Enough to tell a handful of runners apart, and
+/// no nearer the raw id than the hash it's cut from.
+export function shortInstall(installKey: string): string {
+  return installKey.slice(0, 8)
+}
+
+/// The computer's host name as a runner reports it, for the Account page; null
+/// for none or one that isn't a plain host name.
+export function hostOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const host = value.trim()
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/.test(host) ? host : null
+}
+
+/// Fill in the grant key of the runner `daemon` is the token of, from an
+/// install id the runner just sent: how rows from before migration 0041 learn
+/// theirs. Only for the install the row was registered with, so a token can't
+/// give its runner another runner's key.
+export function stampGrantKey(env: Env, daemon: string, key: string, installHash: string): D1PreparedStatement {
+  return env.DB.prepare(
+    `UPDATE runners SET grant_key = ? WHERE daemon_id = ? AND install_key = ? AND grant_key IS NOT ?`,
+  ).bind(key, daemon, installHash, key)
+}
+
 export interface Proven {
   account: string
   team: string
   install: string
   key: PublicKey
   name: string
+  /// The computer's host name, when the runner sent one (ov-1719).
+  host: string | null
 }
 
 /// Everything registering and claiming share: the session, the team the
@@ -106,7 +152,7 @@ export async function proveRunner(
     runnerStatement(action, account, found.team.id, install, new URL(request.url).origin, issuedAt),
   )
   if (signer?.fingerprint !== key.fingerprint) return json({ error: 'proof' }, 403)
-  return { account, team: found.team.id, install, key, name }
+  return { account, team: found.team.id, install, key, name, host: hostOf(body.host) }
 }
 
 /// A token row for a runner, under `owner`'s account, so the runner's pushes
@@ -282,9 +328,18 @@ export async function register(env: Env, p: Proven): Promise<Response> {
       // The runner's other tokens, paired the old way, are noted here for the
       // new token's first heartbeat to retire (ov-529).
       env.DB.prepare(
-        `UPDATE runners SET daemon_id = ?1, name = ?2, old_token_accounts = ${MERGE_PENDING.replace('?)', '?4)')}
+        `UPDATE runners SET daemon_id = ?1, name = ?2, old_token_accounts = ${MERGE_PENDING.replace('?)', '?4)')},
+           grant_key = CASE WHEN install_key = ?6 THEN ?5 ELSE grant_key END, host = COALESCE(?7, host)
          WHERE id = ?3 AND EXISTS (SELECT 1 FROM daemons WHERE id = ?1)`,
-      ).bind(daemonId, p.name, existing.id, JSON.stringify(owner ? [{ account: owner.account_id, team: p.team }] : [])),
+      ).bind(
+        daemonId,
+        p.name,
+        existing.id,
+        JSON.stringify(owner ? [{ account: owner.account_id, team: p.team }] : []),
+        await grantKey(p.install),
+        await runnerKey(p.install),
+        p.host,
+      ),
       audit(
         env,
         { team: p.team, actor: p.account, action: 'runner.token_rotated', subject: existing.id },
@@ -303,8 +358,8 @@ export async function register(env: Env, p: Proven): Promise<Response> {
     await env.DB.batch([
       await daemonRow(env, daemonId, p.account, token, p),
       env.DB.prepare(
-        `INSERT INTO runners (id, team_id, runner_key, runner_key_fingerprint, install_key, name, daemon_id, created_at, old_token_accounts)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runners (id, team_id, runner_key, runner_key_fingerprint, install_key, name, daemon_id, created_at, old_token_accounts, grant_key, host)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         runner,
         p.team,
@@ -315,6 +370,8 @@ export async function register(env: Env, p: Proven): Promise<Response> {
         daemonId,
         now,
         JSON.stringify([{ account: p.account, team: p.team }]),
+        await grantKey(p.install),
+        p.host,
       ),
       env.DB.prepare(
         `INSERT INTO runner_roles (runner_id, account_id, role, granted_by, granted_at) VALUES (?, ?, 'owner', ?, ?)`,
@@ -371,11 +428,13 @@ export async function claim(env: Env, p: Proven): Promise<Response> {
     await daemonRow(env, daemonId, p.account, token, p),
     env.DB.prepare(`DELETE FROM daemons WHERE id = (SELECT daemon_id FROM runners WHERE id = ?)`).bind(existing.id),
     env.DB.prepare(`DELETE FROM runner_roles WHERE runner_id = ?`).bind(existing.id),
-    env.DB.prepare(`UPDATE runners SET team_id = ?, name = ?, daemon_id = ?, install_key = ?, old_token_accounts = ${sameInstall ? MERGE_PENDING : 'NULL'} WHERE id = ?`).bind(
+    env.DB.prepare(`UPDATE runners SET team_id = ?, name = ?, daemon_id = ?, install_key = ?, grant_key = ?, host = COALESCE(?, host), old_token_accounts = ${sameInstall ? MERGE_PENDING : 'NULL'} WHERE id = ?`).bind(
       p.team,
       p.name,
       daemonId,
       await runnerKey(p.install),
+      await grantKey(p.install),
+      p.host,
       // The claimant's and the previous owner's old-way tokens go when the new
       // token first beats (ov-529).
       ...(sameInstall ? [JSON.stringify(pending)] : []),
@@ -466,7 +525,7 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
 
   const [runners, roles, invited] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT n.id, n.name, n.created_at, n.connected_from, d.last_seen_at, d.version FROM runners n
+      `SELECT n.id, n.name, n.created_at, n.connected_from, n.install_key, n.grant_key, n.host, d.last_seen_at, d.version FROM runners n
        LEFT JOIN daemons d ON d.id = n.daemon_id
        WHERE n.team_id = ? ORDER BY n.name, n.created_at`,
     ).bind(found.team.id),
@@ -494,7 +553,17 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
   for (const row of invited.results as Invited[]) {
     invitations.set(row.runner_id, [...(invitations.get(row.runner_id) ?? []), row])
   }
-  type Runner = { id: string; name: string; created_at: number; connected_from: string | null; last_seen_at: number | null; version: string | null }
+  type Runner = {
+    id: string
+    name: string
+    created_at: number
+    connected_from: string | null
+    install_key: string
+    grant_key: string | null
+    host: string | null
+    last_seen_at: number | null
+    version: string | null
+  }
   return json({
     runners: (runners.results as Runner[]).map(n => {
       const people = byRunner.get(n.id) ?? []
@@ -507,6 +576,12 @@ export async function listRunners(request: Request, env: Env): Promise<Response>
         // reported it (ov-1612), so the page can say so beside Remove. Null
         // for a runner added any other way.
         connectedFrom: n.connected_from,
+        // Which machine this row is (ov-1719): the host name it reported,
+        // and the short install id `farcooler status` prints on it. The
+        // grant key is what a browser dials it by, never its name.
+        host: n.host,
+        installId: shortInstall(n.install_key),
+        grantKey: n.grant_key,
         lastSeenAt: n.last_seen_at,
         version: n.version,
         owner: owner ? owner.account_id : null,

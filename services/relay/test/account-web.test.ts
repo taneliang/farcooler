@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index'
 import { CHANGE_NAMESPACE, changeStatement, type ChangeAction } from '../src/account-web'
 import { REGISTER_NAMESPACE, registerStatement } from '../src/directory/devices'
-import { RUNNER_NAMESPACE, runnerStatement } from '../src/directory/runners'
+import { grantId, grantKey, RUNNER_NAMESPACE, runnerKey, runnerStatement } from '../src/directory/runners'
 import { parseDeviceKey } from '../src/sshsig'
 import changes from './fixtures/account-change.json'
 import passkeyFixture from './fixtures/passkey-proof.json'
@@ -108,7 +108,7 @@ async function install(user: string, label = 'Kim’s iPhone'): Promise<string> 
 }
 
 /// A runner in `team`, registered as the daemon registers: the box signs.
-async function runnerIn(user: string, team: string, name = 'Studio'): Promise<{ id: string; token: string }> {
+async function runnerIn(user: string, team: string, name = 'Studio', host?: string): Promise<{ id: string; token: string; install: string }> {
   const install = `install-${++installs}`
   const box = await makeKey(`box-${install}`)
   const issuedAt = Date.now()
@@ -119,9 +119,20 @@ async function runnerIn(user: string, team: string, name = 'Studio'): Promise<{ 
     runnerKey: box.line,
     issuedAt,
     proof: await box.sign(RUNNER_NAMESPACE, runnerStatement('register', user, team, install, RELAY, issuedAt)),
+    ...(host === undefined ? {} : { host }),
   })
   expect(made.status).toBe(200)
-  return { id: made.body.runner, token: made.body.token }
+  return { id: made.body.runner, token: made.body.token, install }
+}
+
+/// A runner's beat, with its token.
+async function beat(token: string, body: unknown): Promise<number> {
+  const response = await worker.fetch(
+    new Request(`${RELAY}/v1/heartbeat`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) }),
+    canary as never,
+    { waitUntil() {}, passThroughOnException() {} } as never,
+  )
+  return response.status
 }
 
 async function teamOf(user: string): Promise<string> {
@@ -164,7 +175,19 @@ describe('the account overview', () => {
     ])
     expect(answer.body.installs).toEqual([{ id: phone, label: 'Kim’s iPhone', kind: 'apple', lastSeenAt: expect.any(Number) }])
     expect(answer.body.runners).toEqual([
-      { id: runner.id, label: 'Build box', team: 'alice’s team', lastSeenAt: null, removable: true, invites: true, pairing: false },
+      {
+        id: runner.id,
+        label: 'Build box',
+        team: 'alice’s team',
+        lastSeenAt: null,
+        removable: true,
+        invites: true,
+        host: null,
+        installId: (await runnerKey(runner.install)).slice(0, 8),
+        sharedName: false,
+        renamable: true,
+        pairing: false,
+      },
     ])
     const text = JSON.stringify(answer.body)
     expect(text).not.toContain(runner.token)
@@ -431,6 +454,86 @@ describe('removing a runner', () => {
     expect((await web('alice', 'runners/remove', { pairing, ...(await signed('alice', key, 'remove-runner', pairing)) })).body).toEqual({ error: 'proof' })
     expect((await web('alice', 'runners/remove', { pairing, ...(await signed('alice', key, 'remove-pairing', pairing)) })).body).toEqual({ ok: true })
     expect((await web('alice', 'overview')).body.runners).toEqual([])
+  })
+})
+
+// ov-1719: which machine each runner row is, and renaming one in place.
+describe('telling runners apart', () => {
+  it('folds the install id as crates/daemon `stable_host_id` does', () => {
+    // The same values as service.rs `stable_host_id_matches_the_relays_grant_id`.
+    expect(grantId('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b')).toBe('3136216a-0008-001f-1d00-020006480403')
+    expect(grantId('install-1')).toBe('696e7374-616c-6c2d-3100-000000000000')
+  })
+
+  it('keeps each runner’s grant key and host, and lists them with its short install id', async () => {
+    const team = await teamOf('alice')
+    const runner = await runnerIn('alice', team, 'Studio', 'studio.local')
+    const row = await env.DB.prepare(`SELECT grant_key, host FROM runners WHERE id = ?`).bind(runner.id).first<{ grant_key: string; host: string }>()
+    expect(row).toEqual({ grant_key: await grantKey(runner.install), host: 'studio.local' })
+    const listed = (await directory('alice', 'teams/runners', { team })).body.runners[0]
+    expect(listed).toMatchObject({ host: 'studio.local', installId: (await runnerKey(runner.install)).slice(0, 8), grantKey: await grantKey(runner.install) })
+    expect(JSON.stringify(listed)).not.toContain(runner.install)
+  })
+
+  it('drops a host that isn’t a plain host name', async () => {
+    const runner = await runnerIn('alice', await teamOf('alice'), 'Studio', 'studio\nevil')
+    expect((await web('alice', 'overview')).body.runners.find((r: any) => r.id === runner.id).host).toBeNull()
+  })
+
+  it('learns the grant key of a runner registered before it was kept, from its next beat, and only for its own install', async () => {
+    const runner = await runnerIn('alice', await teamOf('alice'))
+    await env.DB.prepare(`UPDATE runners SET grant_key = NULL WHERE id = ?`).bind(runner.id).run()
+    const key = async () => (await env.DB.prepare(`SELECT grant_key FROM runners WHERE id = ?`).bind(runner.id).first<{ grant_key: string | null }>())!.grant_key
+    expect(await beat(runner.token, { beatEvery: 300, install: 'someone-elses-install' })).toBe(200)
+    expect(await key()).toBeNull()
+    expect(await beat(runner.token, { beatEvery: 300, install: runner.install })).toBe(200)
+    expect(await key()).toBe(await grantKey(runner.install))
+  })
+
+  it('says when two listed runners share a name', async () => {
+    const team = await teamOf('alice')
+    const a = await runnerIn('alice', team, 'studio')
+    const b = await runnerIn('alice', team, 'Studio')
+    const c = await runnerIn('alice', team, 'laptop')
+    const shared = Object.fromEntries((await web('alice', 'overview')).body.runners.map((r: any) => [r.id, r.sharedName]))
+    expect(shared).toEqual({ [a.id]: true, [b.id]: true, [c.id]: false })
+  })
+
+  it('renames a runner in place for its team’s admin, with no passkey', async () => {
+    const team = await teamOf('alice')
+    const runner = await runnerIn('alice', team, 'Studio')
+    expect(await web('alice', 'runners/rename', { runner: runner.id, name: '  Studio Mini ' })).toEqual({ status: 200, body: { ok: true, name: 'Studio Mini' } })
+    expect((await web('alice', 'overview')).body.runners[0].label).toBe('Studio Mini')
+    const audit = await env.DB.prepare(`SELECT detail FROM audit WHERE action = 'runner.renamed' AND subject = ?`).bind(runner.id).first<{ detail: string }>()
+    expect(JSON.parse(audit!.detail)).toEqual({ from: 'Studio', to: 'Studio Mini' })
+  })
+
+  it('refuses a name another runner in the team has, whatever its case', async () => {
+    const team = await teamOf('alice')
+    await runnerIn('alice', team, 'Studio')
+    const other = await runnerIn('alice', team, 'Laptop')
+    expect(await web('alice', 'runners/rename', { runner: other.id, name: 'studio' })).toEqual({ status: 409, body: { error: 'name_taken' } })
+    expect(await env.DB.prepare(`SELECT name FROM runners WHERE id = ?`).bind(other.id).first()).toEqual({ name: 'Laptop' })
+  })
+
+  it('lets a Member rename the runner they own, and not someone else’s; a stranger learns nothing', async () => {
+    const team = await teamOf('alice')
+    const invite = await directory('alice', 'teams/invites/create', { team, uses: 1, role: 'member' })
+    await directory('bob', 'invites/accept', { code: invite.body.code })
+    const alices = await runnerIn('alice', team, 'Alice’s box')
+    const bobs = await runnerIn('bob', team, 'Bob’s box')
+    expect((await web('bob', 'runners/rename', { runner: bobs.id, name: 'Bob’s Mac' })).status).toBe(200)
+    expect(await web('bob', 'runners/rename', { runner: alices.id, name: 'Mine now' })).toEqual({ status: 403, body: { error: 'not_admin' } })
+    expect((await web('carol', 'runners/rename', { runner: alices.id, name: 'x' })).status).toBe(404)
+    const renamable = Object.fromEntries((await web('bob', 'overview')).body.runners.map((r: any) => [r.id, r.renamable]))
+    expect(renamable).toEqual({ [alices.id]: false, [bobs.id]: true })
+  })
+
+  it('refuses an empty or overlong name', async () => {
+    const runner = await runnerIn('alice', await teamOf('alice'))
+    for (const name of ['', '   ', 'x'.repeat(81), 7]) {
+      expect(await web('alice', 'runners/rename', { runner: runner.id, name })).toEqual({ status: 400, body: { error: 'name' } })
+    }
   })
 })
 

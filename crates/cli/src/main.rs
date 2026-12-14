@@ -1408,6 +1408,8 @@ async fn status(runner: Option<&str>, json: bool) -> Fallible {
     // runner would be an invitation to run the wrong thing.
     if runner.is_none() {
         let runtime = Runtime::open().await?;
+        // As the web app's Account page lists this runner (ov-1719).
+        if let Ok(install) = farcooler_daemon_contracts::paths::load_or_create_install_id_in(&farcooler_daemon_contracts::paths::ensure_runtime_dir()?) { println!("install id    {}", runner_connect::short_install(&install)); }
         println!();
         println!("recovery: {}", runtime.tmux.recovery_command());
     }

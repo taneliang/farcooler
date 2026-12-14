@@ -145,7 +145,51 @@ describe('the sheet', () => {
     // No Remove; the relay says this account may invite to it (ov-1588).
     expect(team.all().filter(n => n.tag === 'button').map(b => b.textContent)).toEqual(['Invite'])
     const own = dialog.find('Studio')!.parent!.parent!
-    expect(own.all().filter(n => n.tag === 'button').map(b => b.textContent)).toEqual(['Remove'])
+    expect(own.all().filter(n => n.tag === 'button').map(b => b.textContent)).toEqual(['Rename', 'Remove'])
+  })
+
+  // ov-1719: which machine a runner row is, and renaming it in place.
+  it('says which machine a runner is: its host name and install id', async () => {
+    const { dialog } = await opened()
+    expect(dialog.find('Studio')!.parent!.text()).toContain('On studio.local · Install 3f9a21c0')
+  })
+
+  it('renames a runner in place, with no passkey, and shows the new name', async () => {
+    const { dialog, calls } = await opened({ 'account/web/runners/rename': { status: 200, body: { ok: true, name: 'Studio Mini' } } })
+    const row = dialog.find('Studio')!.parent!.parent!
+    await row.find('Rename')!.onclick!()
+    const form = row.all().find(n => n.className === 'account-rename')! as any
+    const input = form.all().find((n: Element) => n.tag === 'input')
+    expect(input.value).toBe('Studio')
+    input.value = '  Studio Mini '
+    await form.onsubmit({ preventDefault() {} })
+    expect(calls.at(-1)).toEqual({ route: 'account/web/runners/rename', body: { runner: 'r-own', name: 'Studio Mini' } })
+    expect(calls.some(c => c.route === 'directory/devices/challenge')).toBe(false)
+    expect(dialog.find('Studio Mini')).toBeDefined()
+    expect(row.all().some(n => n.className === 'account-rename')).toBe(false)
+    expect(dialog.text()).toContain('Renamed.')
+  })
+
+  it('keeps the field open and says why when the team already has that name', async () => {
+    const { dialog } = await opened({ 'account/web/runners/rename': { status: 409, body: { error: 'name_taken' } } })
+    const row = dialog.find('Studio')!.parent!.parent!
+    await row.find('Rename')!.onclick!()
+    const form = row.all().find(n => n.className === 'account-rename')! as any
+    form.all().find((n: Element) => n.tag === 'input').value = 'Build farm'
+    await form.onsubmit({ preventDefault() {} })
+    expect(form.text()).toContain('Another runner in this team already has that name.')
+    expect(dialog.find('Studio')).toBeDefined()
+  })
+
+  it('asks for a name before sending an empty one', async () => {
+    const { dialog, calls } = await opened()
+    const row = dialog.find('Studio')!.parent!.parent!
+    await row.find('Rename')!.onclick!()
+    const form = row.all().find(n => n.className === 'account-rename')! as any
+    form.all().find((n: Element) => n.tag === 'input').value = '   '
+    await form.onsubmit({ preventDefault() {} })
+    expect(calls.some(c => c.route === 'account/web/runners/rename')).toBe(false)
+    expect(form.text()).toContain('Enter a name')
   })
 
   it('confirms in the row, then removes only after the passkey and the relay agree', async () => {

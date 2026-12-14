@@ -4,7 +4,7 @@
 
 import { runnerHealth, type WebRunner } from 'fc-web'
 
-import { connectFailure } from './copy'
+import { connectFailure, connectSteps, type Fix } from './copy'
 import { firstOpening, type LinkView, type Opening, type Reconnector } from './reconnect'
 import { shell } from './shell/store'
 import type { Path, RunnerConn } from './tunnel'
@@ -54,7 +54,9 @@ export class FrontLink {
 
   /// What the page says about the connection: nothing while it is up, else a
   /// notice above the terminal, with Reconnect when a click is wanted.
-  show(view: LinkView, label: string): void {
+  /// `steps` gives a can't-connect step's button: a failure no try can mend
+  /// offers its fix beside Reconnect (ov-1719).
+  show(view: LinkView, label: string, steps?: (fix: Fix) => { label: string; run: () => void }): void {
     // The first connection is still listing terminals; the screen is not up yet.
     if (view.kind !== 'up' || this.page.screenUp()) this.page.showWork()
     // A new connection says its own path once it is asked.
@@ -63,6 +65,16 @@ export class FrontLink {
     shell.set({ runner: { ...shell.read().runner, health: health.state, ...(view.kind !== 'up' ? { runtime: '' } : {}) }, linkLost: !!health.action })
     const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
     el('link-note').hidden = !health.title
+    const fixButton = document.getElementById('link-fix') as HTMLButtonElement | null
+    const fix = 'word' in view && steps ? connectSteps(view.word)[0] : 'retry'
+    if (fixButton) {
+      fixButton.hidden = !health.title || fix === 'retry'
+      if (fix !== 'retry' && steps) {
+        const step = steps(fix)
+        fixButton.textContent = step.label
+        fixButton.onclick = () => step.run()
+      }
+    }
     if (!health.title) return
     el('link-title').textContent = health.title
     // A failed connect carries its failure word; the copy for it is still this

@@ -56,11 +56,13 @@ import { withHeaders } from './headers'
 ///   session (services/relay/src/signal.ts). A runner's WebSocket is not here.
 ///
 /// - `account/web/overview`, `account/web/devices/remove`,
-///   `account/web/installs/remove`, `account/web/runners/remove` and
-///   `account/web/signout-all` (ov-1549): the account page. The relay asks
+///   `account/web/installs/remove`, `account/web/runners/remove`,
+///   `account/web/runners/rename` (ov-1719) and `account/web/signout-all`
+///   (ov-1549): the account page. The relay asks
 ///   each change for a verified passkey signature from one of the account's
 ///   confirmed devices (services/relay/src/account-web.ts), and every one of
-///   them only takes access away. The phone apps' routes for the same
+///   them only takes access away. Rename is the one without a passkey: a
+///   name grants nothing, and no browser dials by it. The phone apps' routes for the same
 ///   changes (`devices/revoke`, `daemons/revoke`, `account/signout-all`) take
 ///   a session alone, so they are not here. Signing out everywhere ends this
 ///   browser's session too, so its cookie goes with the answer.
@@ -92,7 +94,7 @@ import { withHeaders } from './headers'
 ///
 /// With WEB_CLIENT "everyone" a route here is reachable by every signed-in
 /// stranger, so any new route needs its own security review (ov-810).
-export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
+export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
 
 /// A ceremony id as the relay mints it (`fresh_ceremony_id`): 128 bits as hex.
 const CEREMONY = /^[0-9a-f]{32}$/

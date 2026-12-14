@@ -36,6 +36,35 @@ export interface Row {
   why: string | null
   confirm: string
   removed: string
+  /// A runner's host name and install id, as `account_view` words them
+  /// (ov-1719); absent or null for other rows.
+  machine?: string | null
+  /// Said when another runner has this name too.
+  shared?: string | null
+  /// Whether this account may rename the runner in place.
+  renamable?: boolean
+}
+
+/// `account_view`'s words for renaming a runner in place (ov-1719).
+export interface RenameWords {
+  open: string
+  label: string
+  save: string
+  cancel: string
+  saving: string
+  done: string
+  refusals: Record<string, string>
+}
+
+/// Rename runner `id` to `name`: the relay refuses a name its team already
+/// has. No passkey: a name grants nothing, and nothing dials by it.
+export async function renameRunner(call: ChangeDeps['call'], id: string, name: string): Promise<Changed> {
+  const answer = await call('account/web/runners/rename', { runner: id, name }).catch(() => null)
+  if (!answer || answer.status >= 500 || answer.status === 429) return { ok: false, word: 'unreachable' }
+  if (answer.status === 401) return { ok: false, word: 'signed_out' }
+  if (answer.status === 200 && answer.body?.ok) return { ok: true, body: answer.body }
+  if (answer.status === 404) return { ok: false, word: 'gone' }
+  return { ok: false, word: typeof answer.body?.error === 'string' ? answer.body.error : 'unreachable' }
 }
 
 export interface AccountView {
@@ -51,6 +80,7 @@ export interface AccountView {
   everywhere: { title: string; detail: string; button: string; asking: string; done: string; doneIncomplete: string }
   refusals: Record<string, string>
   invitations: InvitationWords
+  rename?: RenameWords
 }
 
 /// `account_view`'s words for a runner's invitations (ov-1588).
@@ -217,12 +247,26 @@ export class AccountSheet {
     const detail = el('span')
     detail.textContent = row.detail
     words.append(name, detail)
+    for (const line of [row.machine, row.shared]) {
+      if (!line) continue
+      const said = el('span', line === row.shared ? 'account-why' : 'account-machine')
+      said.textContent = line
+      words.append(said)
+    }
     if (row.badge) {
       const badge = el('span', 'account-badge')
       badge.textContent = row.badge
       words.append(badge)
     }
     const actions = el('div', 'account-row-actions')
+    if (row.renamable && view.rename) {
+      const words = view.rename
+      const open = el('button', 'quiet')
+      open.type = 'button'
+      open.textContent = words.open
+      open.onclick = () => this.rename(words, item, open, name, row, status, generation)
+      actions.append(open)
+    }
     if (row.invite && view.invitations) {
       const open = el('button', 'quiet')
       open.type = 'button'
@@ -300,6 +344,62 @@ export class AccountSheet {
     ask.append(effect, note, buttons)
     remove.hidden = true
     item.append(ask)
+  }
+
+  /// Rename a runner in place (ov-1719): a field with its name, Save and
+  /// Cancel, in the row. The new name shows at once; nothing else reloads.
+  private rename(words: RenameWords, item: HTMLElement, open: HTMLButtonElement, name: HTMLElement, row: Row, status: HTMLElement, generation: number): void {
+    if (item.querySelector?.('.account-rename')) return
+    const form = el('form', 'account-rename')
+    const label = el('label')
+    const caption = el('span')
+    caption.textContent = words.label
+    const input = el('input')
+    input.type = 'text'
+    input.maxLength = 80
+    input.value = name.textContent ?? row.name
+    input.autocomplete = 'off'
+    label.append(caption, input)
+    const note = el('p', 'account-note')
+    note.setAttribute('role', 'status')
+    const buttons = el('div', 'actions')
+    const cancel = el('button', 'quiet')
+    cancel.type = 'button'
+    cancel.textContent = words.cancel
+    const save = el('button', 'quiet')
+    save.type = 'submit'
+    save.textContent = words.save
+    const close = () => {
+      form.remove()
+      open.hidden = false
+    }
+    cancel.onclick = close
+    form.onsubmit = async event => {
+      event.preventDefault()
+      const wanted = input.value.trim()
+      if (!wanted || wanted.length > 80) {
+        note.textContent = words.refusals.name
+        return
+      }
+      save.disabled = cancel.disabled = true
+      note.textContent = words.saving
+      const done = await renameRunner(this.deps.call, row.id, wanted)
+      if (generation !== this.generation) return
+      save.disabled = cancel.disabled = false
+      if (!done.ok) {
+        note.textContent = words.refusals[done.word] ?? words.refusals.unreachable
+        return
+      }
+      name.textContent = typeof done.body?.name === 'string' ? done.body.name : wanted
+      status.textContent = words.done
+      close()
+    }
+    buttons.append(cancel, save)
+    form.append(label, note, buttons)
+    open.hidden = true
+    item.append(form)
+    input.focus?.()
+    input.select?.()
   }
 
   /// A runner's invitations (ov-1588): who is invited, each with Take Back,

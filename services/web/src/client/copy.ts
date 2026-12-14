@@ -3,6 +3,46 @@
 /// CeremonyError::code, the dial's word from tunnel.ts and runner-dial.ts). No
 /// Rust or browser string reaches the screen: an unknown word gets the general sentence.
 
+/// A step a can't-connect screen offers (ov-1719).
+export type Fix = 'add_again' | 'add_runner' | 'sign_out' | 'reload' | 'retry'
+
+/// Each step's button, as the failure sentences below name it.
+export function fixLabel(fix: Fix): string {
+  switch (fix) {
+    case 'add_again':
+      return 'Add Again'
+    case 'add_runner':
+      return 'Add Runner'
+    case 'sign_out':
+      return 'Sign Out'
+    case 'reload':
+      return 'Reload'
+    case 'retry':
+      return 'Try Again'
+  }
+}
+
+/// The step that fixes a failed connect, then the one worth offering beside
+/// it (ov-1719): every can't-connect screen offers the fix its sentence names,
+/// never only Connect. When trying again is the fix, Add Runner is beside it,
+/// for a runner that was installed again or never had this browser added.
+export function connectSteps(word: string): [Fix, Fix] {
+  switch (word) {
+    case 'host_key_changed':
+    case 'host_key_unknown':
+      return ['add_again', 'retry']
+    case 'key_rejected':
+    case 'not_enrolled':
+      return ['add_runner', 'retry']
+    case 'device_unlisted':
+      return ['sign_out', 'add_runner']
+    case 'signed_out':
+      return ['reload', 'add_runner']
+    default:
+      return ['retry', 'add_runner']
+  }
+}
+
 /// Why connecting to `runner` failed.
 export function connectFailure(word: string, runner: string): string {
   switch (word) {
@@ -41,7 +81,7 @@ export function connectFailure(word: string, runner: string): string {
     case 'bad_key':
       return "This browser’s passkey couldn’t sign in. Reload the page and try again."
     case 'passkey_declined':
-      return `Far Cooler didn’t get your passkey, so it didn’t connect to ${runner}. Select Connect, then touch your passkey when your browser asks.`
+      return `Far Cooler didn’t get your passkey, so it didn’t connect to ${runner}. Try again, then touch your passkey when your browser asks.`
     case 'io':
       return `The connection to ${runner} broke while it was opening. Check that Far Cooler is running on ${runner}, then try again.`
     case 'handshake_failed':
@@ -137,7 +177,7 @@ export function runnerStopped(runner: string): string {
 }
 
 export function runnerDeferred(runner: string): string {
-  return `${runner} is not connected yet. Select Connect, then touch your passkey when your browser asks.`
+  return `${runner} is not connected yet. Try again, then touch your passkey when your browser asks.`
 }
 
 /// Why a sealed reply was not used, by the ceremony's word.

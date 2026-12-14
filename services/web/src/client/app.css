@@ -531,6 +531,12 @@ code.inline { font: var(--fs-body)/ var(--lh-prose) var(--font-mono); padding: v
 .account-invite label { display: grid; gap: var(--sp-1); flex: 1 1 var(--column-label); min-width: 0; font-size: var(--fs-body); color: var(--text-muted); }
 .account-invite select { min-width: 0; width: 100%; border: var(--hairline) solid var(--border); border-radius: var(--r-md); padding: var(--sp-1) var(--sp-2); background: var(--bg-card); color: var(--text); font: inherit; text-overflow: ellipsis; }
 .account-invite button { flex: none; }
+/* Renaming a runner in place (ov-1719): the field below the row, full width,
+   the machine line in mono so an install id reads as one. */
+.account-row-words .account-machine { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.account-rename { flex: 1 1 100%; }
+.account-rename label { display: grid; gap: var(--sp-1); margin-bottom: var(--sp-2); font-size: var(--fs-body); color: var(--text-muted); }
+.account-rename input { min-width: 0; width: 100%; border: var(--hairline) solid var(--border); border-radius: var(--r-md); padding: var(--sp-1) var(--sp-2); background: var(--bg-card); color: var(--text); font: inherit; }
 
 /* A ticket's card over a terminal, and Tickets on Screen (ov-1613). Placed by
    ticket-cards.ts; on the page's surface, not the terminal's. */

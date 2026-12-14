@@ -1,17 +1,18 @@
 // Which directory runner a granted runner is (src/client/runner-dial.ts,
-// ov-1536). The relay signals by its own ids; a grant holds a name and a host
-// key. The name picks who to ask, and SSH's pinned host key says whether that
-// was right.
+// ov-1536). The relay signals by its own ids; a grant holds an id, a name and
+// a host key. The grant's key (its id, hashed) picks who to ask, or its name
+// when only one runner has it (ov-1719), and SSH's pinned host key says
+// whether that was right.
 
 import { describe, expect, it } from 'vitest'
 
-import { RunnerDialer } from '../src/client/runner-dial'
+import { grantKeyOf, pick, RunnerDialer } from '../src/client/runner-dial'
 import type { RunnerConn } from '../src/client/tunnel'
 
 const MINE = 'SHA256:mine'
 const GRANT = { id: 'grant-1', label: 'studio' }
 
-type Row = { id: string; name: string; users?: string[] }
+type Row = { id: string; name: string; users?: string[]; grantKey?: string | null }
 
 function world(options: { runners?: Row[]; teams?: { id: string; role: string }[]; device?: { id: string; state: string } | null; dials?: Record<string, string>; memory?: Record<string, string>; meStatus?: number } = {}) {
   const memory = new Map(Object.entries(options.memory ?? {}))
@@ -37,7 +38,7 @@ function world(options: { runners?: Row[]; teams?: { id: string; role: string }[
           }
         }
         const rows = options.runners ?? [{ id: 'runner-a', name: 'studio' }]
-        return { status: 200, body: { runners: rows.map(r => ({ id: r.id, name: r.name, access: (r.users ?? ['me']).map(user => ({ user })) })) } }
+        return { status: 200, body: { runners: rows.map(r => ({ id: r.id, name: r.name, grantKey: r.grantKey ?? null, access: (r.users ?? ['me']).map(user => ({ user })) })) } }
       },
       dial: async target => {
         dialed.push(`${target.runner}/${target.device}`)
@@ -135,6 +136,18 @@ describe('remembering and correcting', () => {
     expect(w.dialed).toEqual(['gone/device-1', 'runner-a/device-1'])
   })
 
+  it('looks past a remembered runner that is offline, for the row it was installed again as (ov-1719)', async () => {
+    const key = await grantKeyOf(GRANT.id)
+    const w = world({
+      runners: [{ id: 'stale', name: 'studio' }, { id: 'again', name: 'studio', grantKey: key }],
+      memory: { 'fc-runner:me:grant-1': 'stale' },
+      dials: { stale: 'runner_offline' },
+    })
+    await w.dialer.open(GRANT, async () => 'session')
+    expect(w.dialed).toEqual(['stale/device-1', 'again/device-1'])
+    expect(w.memory.get('fc-runner:me:grant-1')).toBe('again')
+  })
+
   it('keeps the remembered runner while it is only offline', async () => {
     const w = world({ memory: { 'fc-runner:me:grant-1': 'runner-a' }, dials: { 'runner-a': 'runner_offline' } })
     await expect(w.dialer.dial(GRANT)).rejects.toThrow('runner_offline')
@@ -186,5 +199,38 @@ describe('remembering and correcting', () => {
     }
     ;(w.dialer as any).deps.memory = { get: throwing, set: throwing, remove: throwing }
     expect((await w.dialer.open(GRANT, async () => 1)).value).toBe(1)
+  })
+})
+
+describe('never by a shared name (ov-1719)', () => {
+  const row = (id: string, name: string, grantKey: string | null = null) => ({ id, name, grantKey })
+
+  it('takes the runner whose grant key is the grant’s, whatever its name', async () => {
+    const key = await grantKeyOf(GRANT.id)
+    expect(pick([row('a', 'studio'), row('b', 'renamed', key), row('c', 'studio')], GRANT, key)).toEqual(['b'])
+  })
+
+  it('takes the one runner with the grant’s name when the relay has no key for it', async () => {
+    expect(pick([row('a', 'Studio'), row('b', 'laptop')], GRANT, 'k')).toEqual(['a'])
+  })
+
+  it('picks nothing by a name two runners share: every runner is asked', async () => {
+    expect(pick([row('a', 'studio'), row('b', 'laptop'), row('c', 'studio')], GRANT, 'k')).toEqual(['a', 'b', 'c'])
+  })
+
+  it('doesn’t take a runner by name when its key says it is another grant’s', async () => {
+    expect(pick([row('a', 'studio', 'other'), row('b', 'laptop')], GRANT, 'k')).toEqual(['a', 'b'])
+  })
+
+  it('hashes the grant id as the relay does', async () => {
+    // sha256("runner-grant:grant-1"), as services/relay `grantKey` makes it.
+    expect(await grantKeyOf('grant-1')).toMatch(/^[0-9a-f]{64}$/)
+    expect(await grantKeyOf('grant-1')).not.toBe(await grantKeyOf('grant-2'))
+  })
+
+  it('dials only the keyed runner when a stale row shares its name', async () => {
+    const w = world({ runners: [{ id: 'stale', name: 'studio' }, { id: 'live', name: 'studio', grantKey: await grantKeyOf(GRANT.id) }] })
+    expect(w.id(await w.dialer.dial(GRANT))).toBe('live')
+    expect(w.dialed).toEqual(['live/device-1'])
   })
 })

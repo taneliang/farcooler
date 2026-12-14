@@ -50,6 +50,29 @@ pub fn view(overview: &Value, here: Option<&str>, now: i64) -> Value {
         },
         "refusals": REFUSALS.iter().map(|w| (w.to_string(), Value::from(refusal(w)))).collect::<serde_json::Map<_, _>>(),
         "invitations": invitations(),
+        "rename": rename(),
+    })
+}
+
+/// The words for renaming a runner in place (ov-1719), for whoever may: its
+/// team's admin, or its owner or admin. A name only tells runners apart for a
+/// person; nothing dials by it.
+fn rename() -> Value {
+    json!({
+        "open": "Rename",
+        "label": "Runner name",
+        "save": "Save",
+        "cancel": "Cancel",
+        "saving": "Renaming…",
+        "done": "Renamed.",
+        "refusals": {
+            "name": "Enter a name of up to 80 characters.",
+            "name_taken": "Another runner in this team already has that name. Choose another.",
+            "not_admin": "Only an admin of this runner or its team can rename it.",
+            "gone": "This runner is gone from your account.",
+            "signed_out": refusal("signed_out"),
+            "unreachable": refusal("unreachable"),
+        },
     })
 }
 
@@ -217,11 +240,32 @@ fn runner(r: &Value, now: i64) -> Value {
     let (action, field) = if pairing { ("remove-pairing", "pairing") } else { ("remove-runner", "runner") };
     let name = text(r, "label", "A runner");
     let mut out = row(action, id(r), "runners/remove", field, name, detail, None, why, effect);
+    // Which machine it is (ov-1719): its host name and the install id
+    // `farcooler status` prints on it, so two rows can be told apart.
+    out["machine"] = machine(r).map(Value::from).unwrap_or(Value::Null);
+    out["shared"] = if !pairing && r.get("sharedName").and_then(Value::as_bool) == Some(true) {
+        Value::from("Another runner has this name too. Check the host name and install id against `farcooler status` on each computer, then rename one.")
+    } else {
+        Value::Null
+    };
+    out["renamable"] = Value::from(!pairing && r.get("renamable").and_then(Value::as_bool) == Some(true));
     // Whoever may invite a teammate to it (ov-1588), as the relay says.
     let invites = !pairing && r.get("invites").and_then(Value::as_bool) == Some(true);
     out["invite"] = Value::from(invites);
     out["inviteTitle"] = if invites { Value::from(format!("Invitations to {name}")) } else { Value::Null };
     out
+}
+
+/// "On studio.local · Install 3f9a21c0", or as much of it as the relay
+/// knows. None for a row with neither, such as an older pairing.
+fn machine(r: &Value) -> Option<String> {
+    let field = |key: &str| r.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    match (field("host"), field("installId")) {
+        (Some(host), Some(install)) => Some(format!("On {host} · Install {install}")),
+        (Some(host), None) => Some(format!("On {host}")),
+        (None, Some(install)) => Some(format!("Install {install}")),
+        (None, None) => None,
+    }
 }
 
 #[cfg(test)]
@@ -239,7 +283,7 @@ mod tests {
             ],
             "installs": [{ "id": "i-1", "label": "Kim’s iPhone", "kind": "apple", "lastSeenAt": NOW - 3 * 3_600_000 }],
             "runners": [
-                { "id": "r-own", "label": "Studio", "team": null, "lastSeenAt": NOW - 10 * 86_400_000, "removable": true, "pairing": false },
+                { "id": "r-own", "label": "Studio", "team": null, "lastSeenAt": NOW - 10 * 86_400_000, "removable": true, "pairing": false, "host": "studio.local", "installId": "3f9a21c0", "renamable": true },
                 { "id": "r-team", "label": "Build farm", "team": "Acme", "lastSeenAt": NOW - 120_000, "removable": false, "invites": true, "pairing": false },
                 { "id": "p-1", "label": "Old Mac mini", "team": null, "lastSeenAt": null, "removable": true, "pairing": true },
             ],
@@ -280,6 +324,34 @@ mod tests {
         let rows = rows(&view(&overview, None, NOW), 0);
         assert!(rows[0]["why"].as_str().unwrap().starts_with("No browser is on this account"));
         assert!(rows[1]["why"].as_str().unwrap().starts_with("No browser is on this account"));
+    }
+
+    #[test]
+    fn a_runner_row_says_which_machine_it_is_and_flags_a_shared_name() {
+        let overview = json!({ "runners": [
+            { "id": "a", "label": "studio", "host": "studio.local", "installId": "3f9a21c0", "sharedName": true, "renamable": true, "removable": true },
+            { "id": "b", "label": "studio", "host": null, "installId": "77aa01bc", "sharedName": true, "renamable": false, "removable": true },
+            { "id": "c", "label": "laptop", "sharedName": false, "removable": true },
+            { "id": "p", "label": "Old", "pairing": true, "sharedName": true, "renamable": true },
+        ]});
+        let runners = rows(&view(&overview, None, NOW), 2);
+        assert_eq!(runners[0]["machine"], "On studio.local · Install 3f9a21c0");
+        assert_eq!(runners[1]["machine"], "Install 77aa01bc");
+        assert_eq!(runners[2]["machine"], Value::Null);
+        assert!(runners[0]["shared"].as_str().unwrap().starts_with("Another runner has this name too."));
+        assert_eq!(runners[2]["shared"], Value::Null);
+        assert_eq!(runners.iter().map(|r| r["renamable"].clone()).collect::<Vec<_>>(), [json!(true), json!(false), json!(false), json!(false)]);
+        // An older pairing is never renamed or flagged here: it has no runner row.
+        assert_eq!(runners[3]["shared"], Value::Null);
+    }
+
+    #[test]
+    fn renaming_has_words_for_each_refusal() {
+        let v = view(&Value::Null, None, NOW);
+        assert_eq!(v["rename"]["open"], "Rename");
+        for word in ["name", "name_taken", "not_admin", "gone", "signed_out", "unreachable"] {
+            assert!(v["rename"]["refusals"][word].is_string(), "{word}");
+        }
     }
 
     #[test]
