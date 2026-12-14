@@ -108,7 +108,8 @@ took over 60 minutes. These were the causes, each now fixed in the workflow
   exceeds 45 minutes on seven 4-vCPU runners; the linker, codegen units,
   `--jobs` per runner and coverage-skipping don't change that
   (reports/ov-1853.md). The owner set the bar to the changed lines on head
-  (Dec 14): 40 mutants for the same change.
+  (Dec 14): 40 mutants for the same change, and the whole proof took
+  21 min 43 s (run 49338533034).
 
 ## What the table says
 
