@@ -165,3 +165,76 @@ pub(super) mod scripted {
         exit
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The scripted half's own answers, where it stands in for a process: a step that panics, overruns its limit, fails
+    //! a git call, or has nowhere to write its log.
+    use super::scripted::{Call, Exit, Program};
+    use super::*;
+    use std::sync::Arc;
+
+    struct Step(fn(Call) -> Exit);
+    impl Program for Step {
+        fn run(self: Arc<Self>, call: Call) -> Exit { (self.0)(call) }
+    }
+
+    async fn run_step(tree: &Path, log: &Path, limit: Duration, step: fn(Call) -> Exit) -> Result<ProcessExit, ProcessFailure> {
+        let (_cancel, cancel) = tokio::sync::watch::channel(false);
+        let argv = vec!["/scripted/step".to_owned()];
+        let environment = BTreeMap::new();
+        scripted::run(Arc::new(Step(step)), CommandRun { tree, argv: &argv, environment: &environment, log, limit, cancel,
+            owner: None, builder: None }).await
+    }
+
+    #[tokio::test]
+    async fn a_step_that_panics_exits_101_with_its_message_in_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        let exit = run_step(dir.path(), &log, Duration::from_secs(30), |call| Box::pin(async move {
+            call.print("before");
+            panic!("the step's assertion {}", "failed")
+        })).await.unwrap();
+        assert_eq!((exit.code, exit.cancelled), (Some(101), false));
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "before\npanicked: the step's assertion failed\n");
+
+        // A panic with a literal message, not a formatted one, is a &str payload.
+        let exit = run_step(dir.path(), &log, Duration::from_secs(30), |_| Box::pin(async { panic!("plain") })).await.unwrap();
+        assert_eq!(exit.code, Some(101));
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "panicked: plain\n");
+    }
+
+    #[tokio::test]
+    async fn a_step_past_its_limit_is_a_retry_safe_timeout_and_keeps_its_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        let failure = run_step(dir.path(), &log, Duration::from_millis(50), |call| Box::pin(async move {
+            call.print("started");
+            std::future::pending::<i32>().await
+        })).await.unwrap_err();
+        assert_eq!(failure.error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(failure.retry_safe && failure.started && failure.timed_out && failure.code.is_none());
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "started\n");
+    }
+
+    #[tokio::test]
+    async fn a_failed_git_call_is_exit_1_and_says_so_in_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        let exit = run_step(dir.path(), &log, Duration::from_secs(30), |call| Box::pin(async move {
+            match call.git(&["rev-parse", "--verify", "no-such-ref"]).await { Ok(()) => 0, Err(code) => code }
+        })).await.unwrap();
+        assert_eq!(exit.code, Some(1));
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.contains(r#"git ["rev-parse", "--verify", "no-such-ref"] failed: Ok(Some("#), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_log_it_cannot_write_is_a_failure_that_is_not_retry_safe() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("missing").join("log");
+        let failure = run_step(dir.path(), &log, Duration::from_secs(30), |_| Box::pin(async { 0 })).await.unwrap_err();
+        assert_eq!(failure.error.kind(), std::io::ErrorKind::NotFound);
+        assert!(!failure.retry_safe && failure.started && !failure.timed_out);
+    }
+}

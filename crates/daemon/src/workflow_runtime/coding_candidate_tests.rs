@@ -27,7 +27,7 @@ async fn watched(mode: &str) -> (tempfile::TempDir, Runtime, PathBuf) {
     use super::scripted_adapter::{step, Adapter};
     let adapter = Adapter::of(dir.path());
     adapter.before("ci", step(|call| async move {
-        let Some(log) = call.var("CI_SEEN").filter(|l| !l.is_empty()) else { return None };
+        let log = call.var("CI_SEEN").filter(|l| !l.is_empty())?;
         let remote = call.var("REMOTE").unwrap();
         let git = async |args: &[&str]| String::from_utf8(call.tool_output("/usr/bin/git", args).await.unwrap().stdout).unwrap();
         let refs = git(&["--git-dir", &remote, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/landing/"]).await;
