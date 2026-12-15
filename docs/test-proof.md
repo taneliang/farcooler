@@ -76,8 +76,11 @@ Don't use **Re-run failed jobs** on a proof: it skips the Queue job. Push the
 proof again, or re-run all jobs. A branch cut before the queue still carries
 the old workflow if you run its own copy of the script; run main's.
 
-A replaying proof takes about 40 minutes, coverage then replay on one runner;
-one with no `--replay` about 25.
+Coverage then replay run on one runner, and coverage runs the tests four times,
+base three and head once. With a 5.4-minute filter (638 daemon tests) coverage
+took 33 minutes, about 11 of them base's second and third runs, and the proof,
+with no `--replay`, 35 (run 49460995372). A smaller filter costs less; a
+replay adds its own time after.
 
 ## Where the time goes
 
