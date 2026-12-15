@@ -1,89 +1,13 @@
 //! ov-969: one workflow with an agent gate, an orchestrator gate and a person gate, run by the real runtime.
 use super::*;
 use super::coding_native::tests::native;
+use super::scripted_agent::{Agents, step};
 use super::tests::{enqueue, finish};
 use std::collections::BTreeMap;
 
-/// Builds as the native fixture does. Reviews: the first attempt ends its turn with no verdict, the second
-/// writes one through the same receipt `farcooler workflow verdict` writes.
-pub(super) const AGENT: &str = r#"import json, os, pathlib, socket, subprocess, sys, time
-mode = sys.argv[1]
-session = os.environ['FARCOOLER_NATIVE_SESSION']
-prompt = pathlib.Path(os.environ['TEST_LAUNCHED_PROMPT_FILE']).read_text() if 'TEST_LAUNCHED_PROMPT_FILE' in os.environ else os.environ['TEST_LAUNCHED_PROMPT']
-def hook(event, **extra):
-    with socket.socket(socket.AF_UNIX) as s:
-        s.connect(os.environ['FARCOOLER_NATIVE_HOOK_SOCKET'])
-        s.sendall((json.dumps(dict(agent='claude', event=event, payload=dict(session_id=session, cwd=os.getcwd(), **extra)))+'\n').encode())
-        assert s.recv(64).strip() == b'{}'
-def review_verdict(passed):
-    pathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(binding=os.environ['FARCOOLER_OPERATION_BINDING'],
-        identity='agent', candidate=os.environ['FARCOOLER_CANDIDATE'], passed=passed)))
-def wait_for_shell(seconds):
-    build = subprocess.Popen(['/bin/sh', '-c', 'sleep "$1"', 'shell', str(seconds)])
-    # Claude's screen says it's working until the Stop hook returns. A blank one here reads as an idle prompt with
-    # nothing behind it, and an agent slow to redraw would be ended (ov-1635).
-    print('\x1b[2J\x1b[H  esc to interrupt', flush=True)
-    hook('Stop')
-    # Claude redraws its prompt after the Stop hook returns.
-    print('\x1b[2J\x1b[H✻ Worked for 3s · 1 shell still running\n' + '─' * 40 + '\n❯ \n' + '─' * 40 + '\n  ⏵⏵ auto mode on · 1 shell', flush=True)
-    build.wait()
-hook('SessionStart')
-hook('UserPromptSubmit', prompt=prompt)
-if prompt.startswith('You are reviewing'):
-    log = pathlib.Path(os.environ['STARTED']).parent / 'reviews'
-    with log.open('a') as f: f.write(os.environ.get('FARCOOLER_WORKFLOW_MODEL', '-') + '\n')
-    if mode in ('background-shell', 'background-no-verdict', 'background-timeout'):
-        wait_for_shell(600 if mode == 'background-timeout' else 1.5)
-        log.with_name('review-shell-finished').touch()
-        print('\x1b[2J\x1b[HClaude Code', flush=True)
-        if mode == 'background-shell':
-            print('  esc to interrupt', flush=True)
-            time.sleep(1)
-            review_verdict(True)
-        time.sleep(30)
-    # 'subdir' and 'nostop' review well the first time: one ends its turn from a directory it moved into, as ov-1064's
-    # reviewer did after a `cd apps/android`, and one records its verdict and never ends its turn (ov-1082).
-    first = mode in ('subdir', 'nostop')
-    if (first or len(log.read_text().splitlines()) > 1) and mode != 'never':
-        review_verdict(mode != 'reject')
-    # ov-1620's reviewer recorded its verdict and left two empty files from a shell slip in its worktree (ov-1626).
-    if mode in ('litter', 'litter-reject'):
-        review_verdict(mode == 'litter')
-        for name in ('unresolved', 'unresolved:'): pathlib.Path(name).touch()
-        log.with_name('litter-tree').write_text(os.getcwd())
-    if mode == 'foreign':
-        pathlib.Path(os.environ['FARCOOLER_RECEIPT']).write_text(json.dumps(dict(binding=os.environ['FARCOOLER_OPERATION_BINDING'],
-            identity='agent', candidate='a' * 40, passed=True)))
-    if mode == 'moves':
-        review_verdict(True)
-        pathlib.Path('review-fix.txt').write_text('a reviewer that fixed what it found')
-        subprocess.check_call(['/usr/bin/git','add','--','review-fix.txt'])
-        subprocess.check_call(['/usr/bin/git','-c','commit.gpgsign=false','commit','--quiet','-m','review fix'])
-    if mode == 'subdir':
-        os.makedirs('apps/android', exist_ok=True)
-        os.chdir('apps/android')
-    if mode == 'nostop':
-        time.sleep(600)
-else:
-    pathlib.Path('result.txt').write_text('candidate native PTY')
-    subprocess.check_call(['/usr/bin/git','add','--','result.txt'])
-    subprocess.check_call(['/usr/bin/git','-c','commit.gpgsign=false','commit','--quiet','-m','native build'])
-    if mode == 'background-build':
-        wait_for_shell(1.5)
-        print('\x1b[2J\x1b[HClaude Code\n  esc to interrupt', flush=True)
-        result = pathlib.Path('result.txt')
-        result.write_text('candidate after testing')
-        subprocess.check_call(['/usr/bin/git','-c','commit.gpgsign=false','commit','--quiet','-am','tested build'])
-        print('\x1b[2J\x1b[HClaude Code', flush=True)
-hook('Stop')
-if mode == 'exits-after-stop' and prompt.startswith('You are reviewing'):
-    sys.exit(0)
-time.sleep(30)
-"#;
-
 pub(super) async fn three_gates(mode: &str) -> (tempfile::TempDir, Runtime, super::coding_native::tests::Fake) {
-    let (dir, mut runtime, fake) = native("pass").await;
-    // Real tmux and real agents take as long as the machine lets them, so no test here passes by being quick
+    let (dir, mut runtime, mut fake) = native("pass").await;
+    // Git, and the one test on real tmux, take as long as the machine lets them, so no test here passes by being quick
     // (ov-1637). The turn's limit only ends a test that has already gone wrong; the one that is about the limit
     // keeps it short, and past its build. A reviewer's Stop, not the quiet after its verdict, ends its turn: one that
     // commits after its verdict was ended before the commit when that took over a second.
@@ -94,10 +18,7 @@ pub(super) async fn three_gates(mode: &str) -> (tempfile::TempDir, Runtime, supe
     std::fs::write(root.join("coding.json"), serde_json::to_vec(runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
     drop(runtime);
     let runtime = Runtime::open(&root).unwrap();
-    let script = dir.path().join("gates.py");
-    std::fs::write(&script, AGENT).unwrap();
-    super::coding_native::TEST_ARGV.with(|p| *p.borrow_mut() = Some(vec!["/usr/bin/python3".into(),
-        script.to_string_lossy().into_owned(), mode.into()]));
+    fake.mode(mode);
     (dir, runtime, fake)
 }
 /// Longer than any turn here takes on a loaded runner, and shorter than the agent that never ends its turn sleeps.
@@ -516,17 +437,12 @@ async fn parallel_fixture(fail: bool, parallel: bool) -> (tempfile::TempDir, Run
     use crate::landing_templates::Host;
     use farcooler_workflow::templates::{self, Gate, Plan, Template};
     let (dir, mut runtime, fake) = three_gates("subdir").await;
-    let agent = dir.path().join("gates.py");
-    let text = std::fs::read_to_string(&agent).unwrap();
-    let barrier = r#"
-    d = pathlib.Path(os.environ['STARTED']).parent
-    (d / 'review-ready').touch()
-    deadline = time.time() + 60
-    while not (d / 'gate-ready').exists():
-        if time.time() > deadline: sys.exit(9)
-        time.sleep(0.02)
-"#;
-    std::fs::write(&agent, text.replace("    log = pathlib.Path", &format!("{barrier}    log = pathlib.Path"))).unwrap();
+    fake.agents().before("review", step(|agent| async move {
+        std::fs::write(agent.shared("review-ready"), "").unwrap();
+        let gate = agent.shared("gate-ready");
+        agent.until(|| gate.exists()).await;
+        None
+    }));
     let check = dir.path().join("parallel.py");
     std::fs::write(&check, r#"import pathlib, sys, time
 d = pathlib.Path(sys.argv[1])
@@ -582,12 +498,9 @@ async fn light_review_stage_timing_before_and_after() {
     for parallel in [false, true] {
         let mut samples = Vec::new();
         for _ in 0..5 {
-            let (dir, mut runtime, _fake, mut d) = parallel_fixture(false, parallel).await;
-            let agent = dir.path().join("gates.py");
-            let text = std::fs::read_to_string(&agent).unwrap();
-            let start = text.find("    d = pathlib.Path(os.environ['STARTED']).parent\n").unwrap();
-            let end = text[start..].find("    log = pathlib.Path").unwrap() + start;
-            std::fs::write(&agent, format!("{}    time.sleep(0.5)\n{}", &text[..start], &text[end..])).unwrap();
+            let (dir, mut runtime, fake, mut d) = parallel_fixture(false, parallel).await;
+            fake.agents().clear();
+            fake.agents().before("review", step(|agent| async move { agent.sleep(Duration::from_millis(500)).await; None }));
             std::fs::write(dir.path().join("parallel.py"), "import time\ntime.sleep(0.5)\n").unwrap();
             if !parallel {
                 let config = runtime.coding.as_ref().unwrap();
@@ -622,8 +535,8 @@ struct Route {
     gate_fails: bool,
     /// The route's rules, if not the fixture's.
     rules: Option<&'static str>,
-    /// What the row changes in the agent's script.
-    agent: fn(String) -> String,
+    /// What the row changes in the agent.
+    agent: fn(&Agents),
     phase: Phase,
     /// The models that reviewed, a line each.
     reviews: &'static str,
@@ -636,13 +549,11 @@ struct Route {
 fn the_review_route_reads_the_real_diff_and_the_review_and_its_gate_both_decide() {
     let docs = include_str!("../../../../docs/light-review.md");
     let documented: &'static str = docs.split("```json\n").nth(1).unwrap().split("\n```").next().unwrap();
-    let same = |text: String| text;
-    let reports = |text: String| text.replace("    pathlib.Path('result.txt').write_text",
-        "    pathlib.Path('reports').mkdir()\n    pathlib.Path('result.txt').write_text").replace("'result.txt'", "'reports/a\\tb\\nc.txt'");
-    let binary = |text: String| text.replace(".write_text('candidate native PTY')", ".write_bytes(b'candidate\\x00binary')");
-    let keychain = |text: String| text.replace("    pathlib.Path('result.txt').write_text",
-            "    pathlib.Path('apps/shared/AgentKit/Tests/AgentKitTests').mkdir(parents=True)\n    pathlib.Path('result.txt').write_text")
-        .replace("'result.txt'", "'apps/shared/AgentKit/Tests/AgentKitTests/AccountKeychainWriteTests.swift'");
+    let same = |_: &Agents| {};
+    let reports = |agents: &Agents| agents.commits("reports/a\tb\nc.txt", b"candidate native PTY");
+    let binary = |agents: &Agents| agents.commits("result.txt", b"candidate\x00binary");
+    let keychain = |agents: &Agents| agents.commits(
+        "apps/shared/AgentKit/Tests/AgentKitTests/AccountKeychainWriteTests.swift", b"candidate native PTY");
     let full = Some(r#"{"under_lines":1,"report_paths":[],"full_paths":["auth/**"]}"#);
     let reported = Some(r#"{"under_lines":1,"report_paths":["reports/**"],"full_paths":["auth/**"]}"#);
     let (sonnet, opus) = ("claude:sonnet\n", "claude:opus\n");
@@ -651,7 +562,12 @@ fn the_review_route_reads_the_real_diff_and_the_review_and_its_gate_both_decide(
         Route { name: "gate fails", gate_fails: true, rules: None, agent: same, phase: Phase::Failed, reviews: sonnet },
         Route { name: "full review passes", gate_fails: false, rules: full, agent: same, phase: Phase::WaitingJoin, reviews: opus },
         Route { name: "full review rejects", gate_fails: false, rules: full,
-            agent: |text| text.replace("review_verdict(mode != 'reject')", "review_verdict(False)"), phase: Phase::Failed, reviews: opus },
+            agent: |agents| agents.before("review", step(|agent| async move {
+                agent.reviewed();
+                agent.verdict(false);
+                agent.stop().await;
+                Some(0)
+            })), phase: Phase::Failed, reviews: opus },
         Route { name: "report paths", gate_fails: false, rules: reported, agent: reports, phase: Phase::WaitingJoin, reviews: sonnet },
         Route { name: "binary numstat", gate_fails: false, rules: reported, agent: binary, phase: Phase::WaitingJoin, reviews: opus },
         // A protected path wins even when both light-review conditions hold.
@@ -666,11 +582,10 @@ fn the_review_route_reads_the_real_diff_and_the_review_and_its_gate_both_decide(
             phase: Phase::WaitingJoin, reviews: opus },
     ];
     super::coding_tests::table(rows.map(|row| (row.name.to_owned(), row)), |row: Route| async move {
-        let (dir, mut runtime, _fake, mut d) = parallel_fixture(row.gate_fails, true).await;
+        let (dir, mut runtime, fake, mut d) = parallel_fixture(row.gate_fails, true).await;
         if let Some(rules) = row.rules { d.stages[2].operation.arguments[1] = rules.into(); }
         runtime.coding.as_ref().unwrap().validate_definition(&d).unwrap();
-        let script = dir.path().join("gates.py");
-        std::fs::write(&script, (row.agent)(std::fs::read_to_string(&script).unwrap())).unwrap();
+        (row.agent)(fake.agents());
         enqueue(&mut runtime, "w", "one", d);
         let state = settle(&mut runtime, 2).await;
         assert_eq!(state.items["one"].phase, row.phase);
@@ -932,7 +847,8 @@ async fn ov_1512_a_long_brief_opens_the_build_and_review_panes() {
     let long = format!("{MARKER} {}", "A finding to fix, quoted \"just so\". ".repeat(1_400));
     assert!(long.len() * 2 > 100_000, "a ticket of over 100 KB");
     for (intent, acceptance) in [(dense, "It doesn't fail.".to_owned()), (long.clone(), long)] {
-        let (dir, mut runtime, _fake) = three_gates("pass").await;
+        let (dir, mut runtime, fake) = three_gates("pass").await;
+        fake.on_tmux();
         // The real launch, shells and all, with a stand-in for claude that records what reached it.
         let stand_in = dir.path().join("claude-stand-in");
         std::fs::write(&stand_in, r#"#!/usr/bin/python3
@@ -948,8 +864,9 @@ while pid > 1:
     pid = int(ppid)
 with (here / 'launches.jsonl').open('a') as f: f.write(json.dumps(dict(prompt=sys.argv[-1], ancestors=ancestors)) + '\n')
 os.environ['TEST_LAUNCHED_PROMPT'] = sys.argv[-1]
-os.execv('/usr/bin/python3', ['/usr/bin/python3', str(here / 'gates.py'), 'pass'])
-"#).unwrap();
+agent = AGENT
+os.execv(agent[0], agent)
+"#.replace("AGENT", &serde_json::to_string(&super::scripted_agent::real_argv("pass", "claude")).unwrap())).unwrap();
         std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o700)).unwrap();
         let _stand_in = crate::service::test_agent::stand_in(&stand_in);
         super::coding_native::TEST_ARGV.with(|p| p.borrow_mut().take());

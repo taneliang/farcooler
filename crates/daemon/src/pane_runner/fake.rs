@@ -8,16 +8,19 @@
 //! Nothing runs in the background. Each call first plays what fell due since the last one, in order, at the time it
 //! was due; so under tokio's paused clock a test is exact, and the same every time.
 //!
-//! A program talks to the daemon as an agent's hooks do, without blocking: [`Os::hook`] puts a line on a channel,
-//! [`FakeRunner::deliver_hooks`] carries each to the daemon's hook socket, and the answer comes back as
-//! [`Event::Answer`] (ov-1858).
+//! A program never blocks: what would (an agent's hook waiting for the daemon's answer, a `git commit`) it hands to
+//! [`Os::away`], which does it on a thread and says so with [`Event::Done`]. [`script`] writes all this as one async
+//! function. [`FakeRunner::for_step`] runs a native step whole, its holds answering at their real sockets (ov-1859).
 
+mod hold;
+pub(crate) mod script;
 mod screen;
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -46,16 +49,8 @@ pub(crate) enum Event {
     Timer,
     /// A signal it said it catches ([`Os::catch`]).
     Signal(i32),
-    /// The daemon's answer to a hook it sent with [`Os::hook`]: the line it wrote, or empty when it wrote none.
-    Answer(Vec<u8>),
-}
-
-/// A line a program sent for the daemon's hook socket, with [`Os::hook`].
-#[derive(Debug)]
-pub(crate) struct Hook {
-    /// Who sent it, and is answered.
-    pub(crate) pid: i32,
-    pub(crate) line: Vec<u8>,
+    /// What it handed to [`Os::away`] is done.
+    Done,
 }
 
 /// What a process runs. It goes on living after each event until it calls [`Os::exit`] or a signal ends it.
@@ -74,39 +69,45 @@ const STRAY_KILL: Duration = Duration::from_secs(4);
 /// More events than this in one call is a program that never lets time pass.
 const TOO_MANY: usize = 100_000;
 
-pub(crate) struct FakeRunner(Mutex<World>, Mutex<Option<mpsc::UnboundedReceiver<Hook>>>);
+/// No real process has these: above any `pid_max`. So a pid of the fake's that reaches the kernel names nobody, and no
+/// two fakes in a test share one.
+static NEXT_PID: AtomicI32 = AtomicI32::new(5_000_000);
+
+pub(crate) struct FakeRunner {
+    world: Mutex<World>,
+    /// For a native step ([`FakeRunner::for_step`]): where its holds listen, and its terminal, which tags its server.
+    step: Option<(PathBuf, Uuid)>,
+    me: Weak<FakeRunner>,
+}
 
 impl FakeRunner {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new() -> Self { Self::with_step(None, Weak::new()) }
+
+    /// The runner of one native step, as `TmuxRunner::for_step` is: its holds answer at the sockets that step's receipts
+    /// and recovery know, in `root`, and its panes carry the tags of `terminal`'s private server.
+    pub(crate) fn for_step(root: PathBuf, terminal: Uuid) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self::with_step(Some((root, terminal)), me.clone()))
+    }
+
+    fn with_step(step: Option<(PathBuf, Uuid)>, me: Weak<Self>) -> Self {
         let now = Instant::now();
-        let (hooks, sent) = mpsc::unbounded_channel();
-        Self(Mutex::new(World {
-            began: now, time: now, next_pid: 100, next_pane: 0, programs: Vec::new(), procs: BTreeMap::new(),
-            panes: BTreeMap::new(), stalled: HashSet::new(), hooks, below_3_7: false,
-        }), Mutex::new(Some(sent)))
+        let (done, finished) = std::sync::mpsc::channel();
+        Self { step, me, world: Mutex::new(World {
+            began: now, time: now, next_pane: 0, programs: Vec::new(), procs: BTreeMap::new(),
+            panes: BTreeMap::new(), stalled: HashSet::new(), done, finished, ended: BTreeMap::new(), below_3_7: false,
+        }) }
     }
 
-    /// Every hook the programs send, in the order sent, from the start. Taken once.
-    pub(crate) fn hooks(&self) -> mpsc::UnboundedReceiver<Hook> {
-        self.1.lock().unwrap_or_else(PoisonError::into_inner).take().expect("the hooks are taken once")
-    }
-
-    /// Give `pid` the daemon's answer to its hook, as [`Event::Answer`]. Nothing, if it has ended.
-    pub(crate) fn answer(&self, pid: i32, reply: Vec<u8>) {
-        self.with(|world| if let Some(proc) = world.procs.get_mut(&pid) { proc.inbox.push_back(Event::Answer(reply)) });
-    }
-
-    /// Carry each hook to the daemon listening at `socket`, one at a time as an agent's hook command does: connect,
-    /// write the line, read one line back, and give it to the sender. A socket nobody listens at answers nothing.
-    pub(crate) fn deliver_hooks(self: &Arc<Self>, socket: PathBuf) -> tokio::task::JoinHandle<()> {
-        let (runner, mut hooks) = (self.clone(), self.hooks());
-        tokio::spawn(async move {
-            while let Some(hook) = hooks.recv().await {
-                let reply = deliver(&socket, &hook.line).await.unwrap_or_default();
-                runner.answer(hook.pid, reply);
-            }
+    /// What `pid` is doing now, and [`FakeRunner::kill`] for a signal from outside: a test's `ps` and `kill`.
+    pub(crate) fn state_of(&self, pid: i32) -> ProcessState {
+        self.with(|world| match world.procs.get(&pid) {
+            Some(proc) if proc.stopped => ProcessState::Stopped,
+            Some(_) => ProcessState::Running,
+            None => ProcessState::Gone,
         })
     }
+    pub(crate) fn alive(&self) -> usize { self.with(|world| world.procs.len()) }
+    pub(crate) fn kill(&self, pid: i32, signal: i32) { self.with(|world| world.signal(pid, signal)); }
 
     /// Run what `find` gives for a pane's command. The newest is asked first. A command nothing answers for behaves as
     /// one the shell can't find.
@@ -129,7 +130,7 @@ impl FakeRunner {
 
     fn with<T>(&self, act: impl FnOnce(&mut World) -> T) -> T {
         // A program that panicked has already failed its test; let the others say what they saw.
-        let mut world = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut world = self.world.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
         world.play(now);
         let out = act(&mut world);
@@ -146,14 +147,17 @@ struct World {
     began: Instant,
     /// The time of the event being played.
     time: Instant,
-    next_pid: i32,
     next_pane: u32,
     programs: Vec<Find>,
     procs: BTreeMap<i32, Proc>,
     /// By tmux pane id.
     panes: BTreeMap<String, PaneState>,
     stalled: HashSet<i32>,
-    hooks: mpsc::UnboundedSender<Hook>,
+    /// Who has had something done for it by [`Os::away`].
+    done: std::sync::mpsc::Sender<i32>,
+    finished: std::sync::mpsc::Receiver<i32>,
+    /// The holds that have ended: their agent's status, and whether it ended by itself.
+    ended: BTreeMap<i32, (i32, bool)>,
     /// Like a tmux older than 3.7, which renders `#{pane_bracketed_paste}` as nothing.
     below_3_7: bool,
 }
@@ -193,6 +197,8 @@ struct Hold {
     leader: i32,
     /// The leader's status, as a shell reports it.
     code: Option<i32>,
+    /// It was asked to end its agent while that still ran, so the status is no exit of the agent's own.
+    ended_early: bool,
     ending: Option<Instant>,
     /// When the group was first found empty.
     emptied: Option<Instant>,
@@ -267,6 +273,9 @@ impl Hold {
 impl World {
     /// Play everything due by `now`, each at its own time.
     fn play(&mut self, now: Instant) {
+        while let Ok(pid) = self.finished.try_recv() {
+            if let Some(proc) = self.procs.get_mut(&pid) { proc.inbox.push_back(Event::Done); }
+        }
         for _ in 0..TOO_MANY {
             self.tend_holds();
             let due = self.procs.iter().filter(|(_, p)| p.can_run())
@@ -318,8 +327,7 @@ impl World {
     }
 
     fn start(&mut self, parent: i32, group: Option<i32>, tty: Option<String>, args: &str, program: Program) -> i32 {
-        let pid = self.next_pid;
-        self.next_pid += 1;
+        let pid = NEXT_PID.fetch_add(1, Ordering::Relaxed);
         self.procs.insert(pid, Proc {
             parent, group: group.unwrap_or(pid), tty, args: args.to_owned(), program: Some(program), caught: HashSet::new(),
             ignored: HashSet::new(), reads: false, timer: None, inbox: VecDeque::from([Event::Start]), signals: VecDeque::new(),
@@ -338,7 +346,7 @@ impl World {
         let leader = self.start(hold, None, tty, &args, program);
         let held = self.procs.get_mut(&hold).expect("the hold just started");
         held.inbox.clear();
-        held.hold = Some(Hold { leader, code: None, ending: None, emptied: None, step: 0, strays: HashSet::new() });
+        held.hold = Some(Hold { leader, code: None, ended_early: false, ending: None, emptied: None, step: 0, strays: HashSet::new() });
         hold
     }
 
@@ -420,11 +428,32 @@ impl World {
         Some((pid, self.procs.get_mut(&pid)?.hold.as_mut()?))
     }
 
+    fn group_stopped(&self, group: i32) -> bool { self.group(group).iter().all(|pid| self.procs[pid].stopped) }
+
+    /// Stop what the hold `pid` has outside its agent's group, and remember it for [`World::thaw`].
+    fn stop_strays(&mut self, pid: i32) {
+        for stray in self.strays(pid) {
+            if self.procs[&stray].stopped { continue; }
+            self.signal(stray, libc::SIGSTOP);
+            if let Some(hold) = self.procs.get_mut(&pid).and_then(|p| p.hold.as_mut()) { hold.strays.insert(stray); }
+        }
+    }
+
+    /// Let the hold `pid`'s agent go on, and what a stop found outside its group.
+    fn thaw(&mut self, pid: i32) {
+        let Some(hold) = self.procs.get_mut(&pid).and_then(|p| p.hold.as_mut()) else { return };
+        let (leader, strays) = (hold.leader, std::mem::take(&mut hold.strays));
+        for stray in strays { self.signal(stray, libc::SIGCONT); }
+        self.signal_group(leader, libc::SIGCONT);
+    }
+
     fn ask_to_end(&mut self, pid: i32) {
         let time = self.time;
+        let alive = self.procs.get(&pid).and_then(|p| p.hold.as_ref()).is_some_and(|hold| self.procs.contains_key(&hold.leader));
         let Some(hold) = self.procs.get_mut(&pid).and_then(|p| p.hold.as_mut()) else { return };
         if hold.ending.is_some() { return; }
         hold.ending = Some(time);
+        hold.ended_early = alive;
         let (leader, strays) = (hold.leader, std::mem::take(&mut hold.strays));
         for stray in strays { self.signal(stray, libc::SIGCONT); }
         self.signal_group(leader, libc::SIGCONT);
@@ -442,6 +471,7 @@ impl World {
             hold.emptied.get_or_insert(time);
             if strays.is_empty() {
                 let code = hold.code.unwrap_or_default();
+                self.ended.insert(pid, (code, !hold.ended_early));
                 self.die(pid, Exit::Code(code));
             }
         }
@@ -601,11 +631,18 @@ impl Os<'_> {
         child
     }
 
-    /// Send `line` to the daemon's hook socket, as an agent's hook command does, and go on at once. The answer comes
-    /// as [`Event::Answer`], once [`FakeRunner::deliver_hooks`] has carried it.
-    pub(crate) fn hook(&mut self, line: impl Into<Vec<u8>>) {
-        // No one taking hooks is a daemon that isn't listening.
-        let _ = self.world.hooks.send(Hook { pid: self.pid, line: line.into() });
+    /// Do `job`, which may block, on a thread of its own, and go on at once: [`Event::Done`] says it is finished. The
+    /// fake's lock isn't held meanwhile, so a job may wait on the daemon. Stopping or ending this process doesn't stop
+    /// the job.
+    pub(crate) fn away(&mut self, job: impl FnOnce() + Send + 'static) {
+        let (pid, done) = (self.pid, self.world.done.clone());
+        std::thread::spawn(move || {
+            // Told even when the job panicked, so the program isn't left waiting for it.
+            struct Tell(i32, std::sync::mpsc::Sender<i32>);
+            impl Drop for Tell { fn drop(&mut self) { let _ = self.1.send(self.0); } }
+            let _tell = Tell(pid, done);
+            job();
+        });
     }
 
     pub(crate) fn kill(&mut self, pid: i32, signal: i32) {
@@ -617,19 +654,27 @@ impl Os<'_> {
 #[async_trait]
 impl PaneRunner for FakeRunner {
     async fn open(&self, open: Open<'_>) -> std::result::Result<Pane, Unopened> {
-        Ok(self.with(|world| {
+        let pane = self.with(|world| {
             let number = world.next_pane;
             world.next_pane += 1;
-            let hold = open.held.then(|| PathBuf::from(format!("/fake/{}.sock", open.terminal.simple())));
+            let hold = open.held.then(|| match &self.step {
+                Some((root, _)) => super::hold_socket(root, open.terminal),
+                None => PathBuf::from(format!("/fake/{}.sock", open.terminal.simple())),
+            });
             let pane = Pane { id: format!("%{number}"), window: format!("@{number}"), terminal: open.terminal, hold };
             world.panes.insert(pane.id.clone(), PaneState {
-                pane: pane.clone(), worktree: open.worktree, dir: open.dir.to_owned(), pid: 0, tty: format!("pts/{number}"), screen: Screen::new(120, 40),
+                pane: pane.clone(), worktree: open.worktree, dir: open.dir.to_owned(), pid: 0, tty: format!("fake/{number}"), screen: Screen::new(120, 40),
                 raw: false, foreground: 0, line: Vec::new(), typed: VecDeque::new(), activity: 0, dead: None,
                 outputs: Vec::new(),
             });
             world.settle_in(&pane, open.command);
-            pane
-        }))
+            (pane.clone(), world.panes[&pane.id].pid)
+        });
+        let (pane, pid) = pane;
+        if let (Some(socket), Some(me), true) = (&pane.hold, self.me.upgrade(), self.step.is_some()) {
+            hold::serve(&me, pid, socket.clone());
+        }
+        Ok(pane)
     }
 
     async fn panes(&self) -> Result<Vec<TaggedPane>> {
@@ -640,7 +685,7 @@ impl PaneRunner for FakeRunner {
                 let front = world.procs.get(&pane.foreground).map_or("", |p| p.args.as_str());
                 let front = front.split(' ').next().unwrap_or_default().rsplit('/').next().unwrap_or_default();
                 TaggedPane {
-                    daemon_id: Uuid::nil(), worktree_id: pane.worktree, terminal_id: pane.pane.terminal, schema_version: SCHEMA_VERSION,
+                    daemon_id: self.step.as_ref().map_or_else(Uuid::nil, |(_, terminal)| *terminal), worktree_id: pane.worktree, terminal_id: pane.pane.terminal, schema_version: SCHEMA_VERSION,
                     pane_id: pane.pane.id.clone(), window_id: pane.pane.window.clone(), columns: columns.into(), rows: rows.into(),
                     left: 0, top: 0, window_active: true, pane_active: true, zoomed: false, tty: format!("/dev/{}", pane.tty),
                     dead: pane.dead.is_some(),
@@ -765,11 +810,7 @@ impl PaneRunner for FakeRunner {
     }
 
     async fn process_state(&self, pid: i32) -> ProcessState {
-        self.with(|world| match world.procs.get(&pid) {
-            Some(proc) if proc.stopped => ProcessState::Stopped,
-            Some(_) => ProcessState::Running,
-            None => ProcessState::Gone,
-        })
+        self.state_of(pid)
     }
 
     async fn group(&self, pane: &Pane) -> Option<i32> { self.with(|world| Some(world.hold_of(pane)?.1.leader)) }
@@ -782,18 +823,14 @@ impl PaneRunner for FakeRunner {
             let stopped = self.with(|world| {
                 let leader = world.hold_of(pane)?.1.leader;
                 world.signal_group(leader, libc::SIGSTOP);
-                Some(world.group(leader).iter().all(|pid| world.procs[pid].stopped))
+                Some(world.group_stopped(leader))
             });
             match stopped {
                 None => return Freeze::Ended,
                 Some(true) => {
                     self.with(|world| {
                         let Some((hold, _)) = world.hold_of(pane) else { return };
-                        for stray in world.strays(hold) {
-                            if world.procs[&stray].stopped { continue; }
-                            world.signal(stray, libc::SIGSTOP);
-                            if let Some((_, hold)) = world.hold_of(pane) { hold.strays.insert(stray); }
-                        }
+                        world.stop_strays(hold);
                     });
                     return Freeze::Frozen;
                 }
@@ -812,10 +849,8 @@ impl PaneRunner for FakeRunner {
 
     async fn thaw(&self, pane: &Pane) -> bool {
         self.with(|world| {
-            let Some((_, hold)) = world.hold_of(pane) else { return false };
-            let (leader, strays) = (hold.leader, std::mem::take(&mut hold.strays));
-            for stray in strays { world.signal(stray, libc::SIGCONT); }
-            world.signal_group(leader, libc::SIGCONT);
+            let Some((hold, _)) = world.hold_of(pane) else { return false };
+            world.thaw(hold);
             true
         })
     }
@@ -886,17 +921,6 @@ fn strip_sgr(text: &str) -> String {
         out.push(c);
     }
     out
-}
-
-/// One hook to the daemon at `socket`, and its answer: what it wrote back up to its first newline.
-async fn deliver(socket: &Path, line: &[u8]) -> std::io::Result<Vec<u8>> {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
-    let mut stream = tokio::net::UnixStream::connect(socket).await?;
-    stream.write_all(line).await?;
-    if line.last() != Some(&b'\n') { stream.write_all(b"\n").await?; }
-    let mut reply = Vec::new();
-    tokio::io::BufReader::new(stream).read_until(b'\n', &mut reply).await?;
-    Ok(reply)
 }
 
 #[cfg(test)]

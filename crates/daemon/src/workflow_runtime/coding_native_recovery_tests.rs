@@ -193,7 +193,7 @@ async fn ov1425_publications_carry_compatible_runs_and_restart_other_runs() {
     ] {
         let carries = app_owned && repin_files && change == Change::None
             || matches!(change, Change::StartPolicy | Change::Limits | Change::ModelDefaults);
-        let (dir, configured, _fake) = if repin_files {
+        let (dir, configured, fake) = if repin_files {
             let (dir, runtime, fake) = tests::native("pass").await;
             (dir, runtime, Some(fake))
         } else {
@@ -208,6 +208,7 @@ async fn ov1425_publications_carry_compatible_runs_and_restart_other_runs() {
         let workspace = svc.store.ensure_main_workspace(repo.id).unwrap().id.to_string();
         drop(configured);
         let mut runtime = Runtime::open_service(&svc.root_dir().join("workflow"), svc.store.clone()).unwrap();
+        if let Some(fake) = &fake { fake.also_at(&runtime.root); }
         let old_file = svc.root_dir().canonicalize().unwrap().join(
             if app_owned { "workflow-claude-hooks.json" } else { "owner-settings.json" });
         let text = serde_json::to_vec(&crate::hook_install::claude_settings(&runtime.root.join("h.sock"))).unwrap();
@@ -429,8 +430,9 @@ async fn ov1425_restarts_reviewed_tickets_in_place_with_one_notice() {
 async fn workflow_native_review_vanished_server_keeps_output_and_recorded_verdict() {
     use super::super::gate_tests::{three_gates, held_review, at};
     for passed in [true, false] {
-        let (dir, mut runtime, _fake) = three_gates("never").await;
+        let (dir, mut runtime, fake) = three_gates("never").await;
         let binding = held_review(&mut runtime).await;
+        fake.on_tmux();
         let host = TestHost(server(&runtime.root, &binding)); let id = terminal(&binding);
         let window = host.0.create_terminal_window(id, id, "lost reviewer", runtime.tree(&binding).to_str().unwrap(), "/bin/sleep 30").await.unwrap();
         let panes = host.0.list_tagged_panes().await.unwrap();
@@ -506,8 +508,9 @@ async fn workflow_native_review_never_launched_runs_again() {
 #[tokio::test]
 async fn workflow_native_review_without_owner_refuses_an_unfinished_open() {
     use super::super::gate_tests::{three_gates, held_review};
-    let (_dir, mut runtime, _fake) = three_gates("never").await;
+    let (_dir, mut runtime, fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
+    fake.on_tmux();
     let host = TestHost(server(&runtime.root, &binding));
     // Deliberately untagged: a tagged-only inventory must not mistake it for an empty server.
     assert!(host.0.run(&["new-session", "-d", "/bin/sleep 30"]).await.unwrap().ok());
@@ -519,8 +522,9 @@ async fn workflow_native_review_without_owner_refuses_an_unfinished_open() {
 #[tokio::test]
 async fn workflow_native_review_vanished_pane_refuses_a_busy_tty() {
     use super::super::gate_tests::{three_gates, held_review};
-    let (_dir, mut runtime, _fake) = three_gates("never").await;
+    let (_dir, mut runtime, fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
+    fake.on_tmux();
     let host = TestHost(server(&runtime.root, &binding)); let id = terminal(&binding);
     let window = host.0.create_terminal_window(id, id, "busy tty", runtime.tree(&binding).to_str().unwrap(), "/bin/sleep 30").await.unwrap();
     let panes = host.0.list_tagged_panes().await.unwrap();
@@ -538,7 +542,7 @@ async fn workflow_native_review_vanished_pane_refuses_a_busy_tty() {
 #[tokio::test]
 async fn workflow_native_review_recovers_from_its_recorded_verdict_after_a_crash() {
     use super::super::gate_tests::{three_gates, definition, at};
-    let (dir, mut runtime, _fake) = three_gates("never").await;
+    let (dir, mut runtime, fake) = three_gates("never").await;
     let definition = definition(&runtime); enqueue(&mut runtime, "w", "one", definition);
     for time in 2..20 {
         if at(&runtime.state("w").unwrap().unwrap()).0 == "agent-review" { break; }
@@ -546,6 +550,7 @@ async fn workflow_native_review_recovers_from_its_recorded_verdict_after_a_crash
     }
     let binding = admitted(&runtime).await;
     let root = runtime.root.clone();
+    fake.on_tmux();
     let host = TestHost(server(&root, &binding)); let id = terminal(&binding);
     let held = runtime.held(&binding, "/bin/sleep 30").unwrap();
     let window = host.0.create_terminal_window(id, id, "crash fixture", runtime.tree(&binding).to_str().unwrap(), &held).await.unwrap();
@@ -588,7 +593,8 @@ async fn gone_with_its_leftover(socket: &std::path::Path, dir: &std::path::Path)
 
 #[tokio::test]
 async fn ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive() {
-    let (dir, mut runtime, _fake) = tests::native("leftover-resolve").await;
+    let (dir, mut runtime, fake) = tests::native("leftover-resolve").await;
+    fake.on_tmux();
     let release = ReleaseLeftover(dir.path().join("release-leftover"));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
@@ -639,7 +645,8 @@ async fn ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive() 
 
 #[tokio::test]
 async fn ov_1475_resolve_can_release_a_build_waiting_for_leftovers() {
-    let (dir, mut runtime, _fake) = tests::native("leftover-resolve").await;
+    let (dir, mut runtime, fake) = tests::native("leftover-resolve").await;
+    fake.on_tmux();
     let release = ReleaseLeftover(dir.path().join("release-leftover"));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
@@ -675,7 +682,8 @@ async fn ov_1475_resolve_can_release_a_build_waiting_for_leftovers() {
 #[tokio::test]
 async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_in_needs_you() {
     use farcooler_store::models::{Actor, NoteKind};
-    let (dir, mut runtime, _fake) = tests::native("leftover-group").await;
+    let (dir, mut runtime, fake) = tests::native("leftover-group").await;
+    fake.on_tmux();
     let svc = crate::service::Service::open_in(dir.path().join("state")).await.unwrap();
     let root = svc.store.create_repository_root(svc.host_id, dir.path().to_str().unwrap(), 0).unwrap();
     let repo = svc.store.create_repository(svc.host_id, root.id, "private",
@@ -701,7 +709,8 @@ async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_in_needs_you
 /// (ov-1816). The engine used to give it 8, and then to leave it running.
 #[tokio::test]
 async fn a_completed_builder_releases_its_slot_once_its_hold_stops_what_it_left() {
-    let (dir, mut runtime, _fake) = tests::native("leftover-resolve").await;
+    let (dir, mut runtime, fake) = tests::native("leftover-resolve").await;
+    fake.on_tmux();
     let release = ReleaseLeftover(dir.path().join("release-leftover"));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
@@ -718,7 +727,8 @@ async fn a_completed_builder_releases_its_slot_once_its_hold_stops_what_it_left(
 
 #[tokio::test]
 async fn ov_1475_native_build_passes_after_an_exited_agent_leaves_a_detached_sleep() {
-    let (dir, mut runtime, _fake) = tests::native("leftover-exit").await;
+    let (dir, mut runtime, fake) = tests::native("leftover-exit").await;
+    fake.on_tmux();
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();

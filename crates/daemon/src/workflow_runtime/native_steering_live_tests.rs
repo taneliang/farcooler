@@ -8,7 +8,8 @@ async fn running_codex_receives_ticket_direction_before_its_first_stop() {
     assert_eq!(std::env::var("FARCOOLER_LIVE_AGENTS").as_deref(), Ok("1"));
     let auth = PathBuf::from(std::env::var_os("OV1205_CODEX_AUTH").expect("path to a scratch auth.json"));
     let codex = farcooler_core::programs::find("codex").expect("installed Codex");
-    let (dir, mut runtime, _fake) = super::coding_native::tests::native_agent("pass", "codex-engine").await;
+    let (dir, mut runtime, fake) = super::coding_native::tests::native_agent("pass", "codex-engine").await;
+    fake.on_tmux();
     let home = dir.path().join("codex-home"); std::fs::create_dir(&home).unwrap();
     std::fs::copy(auth, home.join("auth.json")).unwrap();
     std::fs::write(home.join("config.toml"), "model = \"gpt-6.1-sol\"\nmodel_reasoning_effort = \"low\"\n").unwrap();

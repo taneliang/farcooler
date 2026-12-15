@@ -9,6 +9,9 @@ numbers. This is the seam that lets such a test run without them (ov-1796).
 | --- | --- |
 | The trait, `PaneRunner` | `crates/daemon/src/pane_runner.rs` |
 | `FakeRunner`, all in memory | `crates/daemon/src/pane_runner/fake.rs` |
+| A fake step's hold, at its real socket | `crates/daemon/src/pane_runner/fake/hold.rs` |
+| A fake program written as one async function | `crates/daemon/src/pane_runner/fake/script.rs` |
+| The scripted native agent | `crates/daemon/src/workflow_runtime/scripted_agent.rs` |
 | `TmuxRunner`, real tmux and processes | `crates/daemon/src/tmux_runner.rs` |
 | The contract suite | `crates/daemon/src/tmux_runner/contract.rs` |
 | What its panes run, in shell and in the fake | `crates/daemon/src/tmux_runner/contract/acts.rs` |
@@ -38,15 +41,17 @@ in the service layer, which the engine and the wake delivery may not use more
 than they already do (`scripts/daemon-layers.py`).
 
 A test can hand an `Exec` a runner of its own (`Exec::pane_runner`, a
-test-only field). What still talks to tmux or the hold directly:
+test-only field), and the native fixtures run every step on the fake (below).
+What still talks to tmux or the hold directly:
 
 - The watch view people attach to (`PaneRunner::tmux`, which the fake
   doesn't have, so a fake step has no watch view).
-- `native_server_empty`, which needs tmux's word that no server runs.
+- `native_server_empty`, which needs tmux's word that no server runs. A fake
+  step has no server, so it always reads as empty.
+- `IdlePrompt`, which reads the real process table by tty.
 - The hold's own socket: its status, pause, stop and end in `native_turn`,
-  `native_control` and quiescence, and the landing gate's `yielding`. Moving
-  those onto `freeze`, `thaw` and `end` is what lets a builder run whole on
-  the fake.
+  `native_control` and quiescence, and the landing gate's `yielding`. The fake
+  answers there too, so this code runs unchanged on it (ov-1859).
 
 `FakeRunner` is still compiled for tests only, and the process table and
 freezing are used only by tests so far.
@@ -76,21 +81,45 @@ async fn an_agent_answers() {
 - `program` matches one command exactly. `programs` takes a closure over the
   command, for a launch line with ids and prompts in it.
 - A program is told of its start, its input, its timer, the signals it
-  catches and the answers to its hooks. It acts through `Os`: `say`, `read`,
-  `raw`, `after`, `spawn`, `spawn_session`, `vfork`, `kill`, `exit`, `hook`.
+  catches and the end of what it handed off. It acts through `Os`: `say`,
+  `read`, `raw`, `after`, `spawn`, `spawn_session`, `vfork`, `kill`, `exit`,
+  `away`.
 - A command nothing matches exits 127, as a shell's does.
 - Nothing runs in the background. Each call plays what fell due since the last
   one, in order, so assert exact times and don't poll.
-- An agent talks to the daemon through its hooks. `os.hook(line)` puts the
-  line on a channel and goes on at once: a program runs under the runner's
-  lock, so it must never wait on the daemon. `runner.deliver_hooks(socket)`
-  carries each line to the daemon's hook socket, as the hook command does,
-  and its answer comes back as `Event::Answer`, empty if the daemon wrote
-  none. A test that wants to answer for the daemon takes `runner.hooks()`
-  and calls `runner.answer(pid, reply)` itself.
+- A program runs under the runner's lock, so it must never block. `os.away(job)`
+  runs a job that does (a hook that waits for the daemon's answer, a
+  `git commit`) on a thread of its own, and `Event::Done` says it has finished.
+- `script::program(|script| async move { … })` writes a longer program as one
+  async function: `script.line().await`, `script.sleep(…).await`,
+  `script.away(job).await`, `script.act(|os| …).await`. Await nothing else in
+  it. What it returns is its exit code.
 - `stall_reads(pid)` makes every read of the process table time out until
   `release_reads(pid)`. That is a busy machine, and a caller must take it for
   "not known", never for "gone".
+
+## Run a native step on the fake
+
+`coding_native::tests::native("pass")` and the fixtures built on it
+(`gate_tests::three_gates`, …) run each step whole on
+`FakeRunner::for_step`: the pane, the agent's processes and its hold are the
+fake's. The hooks, the agent's `git` and the daemon's side of every socket are
+real, so these tests run on tokio's real clock.
+
+- The agent is one program, `scripted_agent.rs`. The fixture's mode says what
+  its build and its reviews do.
+- A test that needs more adds a step in Rust:
+  `fake.agents().before("review", step(|agent| async move { … None }))`.
+  `Some(code)` ends the agent there. `commits(path, bytes)` changes what a
+  build commits.
+- The fake's pids are above any the kernel gives out, so `kill(pid, 0)` and
+  `ps` can't see them. Ask `fake.gone(pid)` or `fake.agents().state(pid)`.
+- A fake hold serves its socket on a thread that also plays its world every
+  2 ms. Unlike a plain `FakeRunner`, a step's agent goes on while nobody looks,
+  and after the runtime that started it has been dropped.
+- A test that proves real tmux, the real hold or what `ps` says calls
+  `fake.on_tmux()` before it launches. The same agent then runs as a real
+  process: the test binary, started again.
 
 ## The contract suite
 
@@ -131,6 +160,9 @@ thing.
   size markers, and the terminal's echo of what is typed.
 - 256-color and RGB colors come back as RGB.
 - In a raw terminal each call is one read. A real program may get it in pieces.
+- A step's hold writes only its `.exit`, not the records of what it ended or
+  left (`.proc`, `.cleanup`, `.leftovers`), so a test of those, or of a hold
+  that was killed, needs the real one.
 - The hold spares nothing. The real one leaves a VM, a compile cache and the
   runner alone.
 - Programs the engine starts without a pane, such as a command harness, are not

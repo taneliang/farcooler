@@ -1433,6 +1433,8 @@ mod coding_tests;
 #[cfg(test)]
 mod scripted_adapter;
 #[cfg(test)]
+mod scripted_agent;
+#[cfg(test)]
 mod template_repo;
 #[cfg(test)]
 mod concurrency_tests;

@@ -265,7 +265,7 @@ impl Exec {
     /// What this binding's panes run on: its private tmux server, its holds listening in the runtime's root.
     pub(super) fn pane_runner(&self, binding: &Binding) -> Arc<dyn PaneRunner> {
         #[cfg(test)]
-        if let Some(runner) = &self.pane_runner { return runner.clone(); }
+        if let Some(runner) = self.pane_runner.clone().or_else(|| super::scripted_agent::runner(&self.root, terminal(binding))) { return runner; }
         Arc::new(crate::runtime::step_panes(server(&self.root, binding), self.root.clone()))
     }
     /// A retained owner's pane, as its runner names it.

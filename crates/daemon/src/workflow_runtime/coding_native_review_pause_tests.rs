@@ -1,32 +1,42 @@
 //! A review pauses while a landing gate runs, as a build does (ov-1829). With three slots on Dec 12 the gates of
 //! ov-1805 and ov-1784 shared carson with compiling reviews, at load 20 to 34: one took 35 minutes and wrongly
-//! refused its ticket. Each test runs a real reviewer in a real pane.
+//! refused its ticket. The reviewer and its child are the fake's; the pause reaches them over the hold's real socket. The
+//! contract suite says that a real hold stops and continues a real group the same way.
 use super::*;
 use super::super::{execution::{ACTIVITY, Activity}, gate_tests::{held_review, three_gates}};
+use super::super::scripted_agent::{step, Agent};
+use crate::pane_runner::ProcessState;
 use std::sync::Arc;
 
-/// What the stand-in reviewer does before the fixture's own steps: it starts a child that ticks, as a compiler
-/// would work, and ticks itself until it is told to finish.
-const WORK: &str = r#"    shared = log.parent
-    worker = subprocess.Popen(['/bin/sh', '-c', 'while [ ! -e "$1/finish" ]; do echo x >> "$1/child-ticks"; sleep 0.02; done', 'worker', str(shared)])
-    (shared / 'child').write_text(str(worker.pid))
-    (shared / 'reviewer').write_text(str(os.getpid()))
-    while not (shared / 'finish').exists():
-        with (shared / 'ticks').open('a') as f: f.write('x')
-        time.sleep(0.02)
-    worker.wait()
-"#;
-const FIRST: &str = "    if mode in ('background-shell', 'background-no-verdict', 'background-timeout'):\n";
+/// What the reviewer does before the fixture's own steps: it starts a child that ticks, as a compiler would work, and
+/// ticks itself until it is told to finish.
+async fn work(agent: Agent) -> Option<i32> {
+    use crate::pane_runner::fake::{Event, Os};
+    let tick = Duration::from_millis(20);
+    let (finish, ticks) = (agent.shared("finish"), agent.shared("child-ticks"));
+    let worker = agent.spawn("sh worker", Box::new(move |event, os: &mut Os<'_>| {
+        if matches!(event, Event::Timer) { grow(&ticks); }
+        if finish.exists() { os.exit(0); } else { os.after(tick); }
+    })).await;
+    std::fs::write(agent.shared("child"), worker.to_string()).unwrap();
+    std::fs::write(agent.shared("reviewer"), agent.pid().await.to_string()).unwrap();
+    while !agent.shared("finish").exists() {
+        grow(&agent.shared("ticks"));
+        agent.sleep(tick).await;
+    }
+    None
+}
+fn grow(file: &Path) {
+    use std::io::Write;
+    std::fs::File::options().create(true).append(true).open(file).unwrap().write_all(b"x").unwrap();
+}
 /// Only a hang guard: the waits below end as soon as what they wait for happens.
 const HANG: Duration = Duration::from_secs(60);
 
 /// `limit` is the step's time limit, or the fixture's own.
 async fn working_review(limit: Option<Duration>) -> (tempfile::TempDir, Runtime, super::tests::Fake, Binding) {
     let (dir, mut runtime, fake) = three_gates("subdir").await;
-    let script = dir.path().join("gates.py");
-    let source = std::fs::read_to_string(&script).unwrap();
-    assert_eq!(source.matches(FIRST).count(), 1);
-    std::fs::write(&script, source.replace(FIRST, &format!("{WORK}{FIRST}"))).unwrap();
+    fake.agents().before("review", step(work));
     if let (Some(limit), CodingHarness::Native { process, .. }) = (limit, &mut runtime.coding.as_mut().unwrap().harness) {
         process.timeout_ms = limit.as_millis() as u64;
     }
@@ -35,11 +45,9 @@ async fn working_review(limit: Option<Duration>) -> (tempfile::TempDir, Runtime,
 }
 fn size(dir: &Path, file: &str) -> u64 { std::fs::metadata(dir.join(file)).map_or(0, |m| m.len()) }
 fn ticks(dir: &Path) -> (u64, u64) { (size(dir, "ticks"), size(dir, "child-ticks")) }
-fn state(dir: &Path, who: &str) -> crate::proc_table::ProcessState {
-    crate::proc_table::process_state(std::fs::read_to_string(dir.join(who)).unwrap().parse().unwrap())
-}
-fn both_stopped(dir: &Path) -> bool {
-    ["reviewer", "child"].iter().all(|who| state(dir, who) == crate::proc_table::ProcessState::Stopped)
+fn both_stopped(fake: &super::tests::Fake, dir: &Path) -> bool {
+    ["reviewer", "child"].iter().all(|who| fake.agents().state(std::fs::read_to_string(dir.join(who)).unwrap().parse().unwrap())
+        == ProcessState::Stopped)
 }
 async fn until(what: &str, done: impl FnMut() -> bool) {
     assert!(wait_until(tokio::time::Instant::now() + HANG, Duration::from_millis(10), done).await, "never happened: {what}");
@@ -62,7 +70,7 @@ async fn reviewed(run: impl std::future::Future<Output = Result<Outcome>>, steps
 
 #[tokio::test]
 async fn a_landing_gate_stops_a_review_and_its_children_until_the_last_gate_ends() {
-    let (dir, runtime, _fake, binding) = working_review(None).await;
+    let (dir, runtime, fake, binding) = working_review(None).await;
     let dir = dir.path();
     let yielding = runtime.exec.yielding.clone();
     let activity = Arc::new(Activity::default());
@@ -73,13 +81,13 @@ async fn a_landing_gate_stops_a_review_and_its_children_until_the_last_gate_ends
         works_on(dir, (0, 0)).await;
         let first = yielding.admit_gate().await.unwrap();
         let second = yielding.admit_gate().await.unwrap();
-        assert!(both_stopped(dir), "the gate stops the reviewer and its child");
+        assert!(both_stopped(&fake, dir), "the gate stops the reviewer and its child");
         let at = ticks(dir);
         until("the run says it is paused", || text() == crate::yielding::PAUSED_FOR_LANDING).await;
         drop(first);
         // Past a sweep of the gate, and longer than either waits between ticks.
         tokio::time::sleep(Duration::from_millis(700)).await;
-        assert!(both_stopped(dir), "one gate still runs");
+        assert!(both_stopped(&fake, dir), "one gate still runs");
         assert_eq!(ticks(dir), at, "nothing of the review ran under the gates");
         drop(second);
         works_on(dir, at).await;
@@ -140,7 +148,7 @@ async fn a_verdict_sent_just_before_a_pause_settles_the_review_after_it() {
 #[tokio::test]
 async fn the_red_main_fix_keeps_running_through_a_gate_in_its_review() {
     use farcooler_protocol::workflow_commands::{Action, Mutation};
-    let (dir, runtime, _fake, binding) = working_review(None).await;
+    let (dir, runtime, fake, binding) = working_review(None).await;
     let dir = dir.path();
     let mark = |enabled, sequence| {
         let state = runtime.state("w").unwrap().unwrap();
@@ -161,7 +169,7 @@ async fn the_red_main_fix_keeps_running_through_a_gate_in_its_review() {
         tokio::time::sleep(Duration::from_millis(700)).await;
         works_on(dir, ticks(dir)).await;
         mark(false, 2);
-        until("an unmarked review is paused", || both_stopped(dir)).await;
+        until("an unmarked review is paused", || both_stopped(&fake, dir)).await;
         drop(gate);
         std::fs::write(dir.join("finish"), "").unwrap();
     };
@@ -173,11 +181,9 @@ async fn the_red_main_fix_keeps_running_through_a_gate_in_its_review() {
 fn a_daemon_restarted_during_a_gate_continues_the_review_it_had_paused() {
     let tokio = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let daemon = tokio();
-    let (dir, root, _fake, _host) = daemon.block_on(async {
+    let (dir, root, fake) = daemon.block_on(async {
         let (dir, runtime, fake, binding) = working_review(None).await;
         let root = runtime.root.clone();
-        // Ends the reviewer's server when the test is over, however it goes.
-        let host = TestHost(server(&root, &binding));
         let runtime: &'static Runtime = Box::leak(Box::new(runtime));
         let binding: &'static Binding = Box::leak(Box::new(binding));
         let (cancel, cancelled) = tokio::sync::watch::channel(false);
@@ -189,12 +195,12 @@ fn a_daemon_restarted_during_a_gate_continues_the_review_it_had_paused() {
         }
         std::mem::forget(runtime.exec.yielding.admit_gate().await.unwrap());
         std::mem::forget(run);
-        (dir, root, fake, host)
+        (dir, root, fake)
     });
     // The dead daemon's sweeps end with it.
     daemon.shutdown_background();
     let dir = dir.path();
-    assert!(both_stopped(dir), "the gate paused the review");
+    assert!(both_stopped(&fake, dir), "the gate paused the review");
     assert!(root.join("yielding.json").exists(), "the pause is written down");
     let at = ticks(dir);
     tokio().block_on(async {

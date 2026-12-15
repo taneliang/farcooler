@@ -5,7 +5,8 @@ use farcooler_store::models::{AcceptanceItem, Actor, TaskUpdate};
 
 #[tokio::test]
 async fn deferred_claude_stop_delivers_direction_accepted_while_a_shell_runs() {
-    let (dir, mut runtime, _fake) = tests::native("pass").await;
+    let (dir, mut runtime, fake) = tests::native("pass").await;
+    fake.on_tmux();
     let (_service_dir, svc, repo) = crate::test_support::fixture().await;
     runtime.store = svc.store.clone();
     let ws = svc.store.ensure_main_workspace(repo).unwrap();
@@ -94,7 +95,8 @@ async fn accepted_native_claude_delivers_message_and_acceptance_before_turn_ends
     let exe = std::env::current_exe().unwrap();
     let cli = farcooler_core::scratch::cargo_profile(&exe).unwrap().join("farcooler");
     assert!(cli.is_file(), "build the real hook CLI first: cargo build -p farcooler-cli --bin farcooler");
-    let (dir, mut runtime, _fake) = tests::native("pass").await;
+    let (dir, mut runtime, fake) = tests::native("pass").await;
+    fake.on_tmux();
     runtime.exec.validate_native_host().unwrap();
     let (_service_dir, svc, repo) = crate::test_support::fixture().await;
     runtime.store = svc.store.clone(); // The native host and watcher share the runner's durable message queue.
@@ -376,16 +378,17 @@ async fn a_build_stopped_at_a_first_run_prompt_fails_once_and_stays_listed() {
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn a_refused_launch_spends_no_attempt_and_starts_with_one_retry() {
-    let (dir, mut runtime, _fake) = tests::native_agent("hook-disconnect", "codex-engine").await;
+    let (dir, mut runtime, fake) = tests::native_agent("hook-disconnect", "codex-engine").await;
+    fake.on_tmux();
     let executable = dir.path().join("quarantined codex");
     std::fs::write(&executable, r#"#!/usr/bin/python3
 import os, pathlib, sys
 pathlib.Path(os.environ['FC_TEST_RAN']).touch()
 assert sys.argv[1] == 'codex', sys.argv
 os.environ['TEST_LAUNCHED_PROMPT'] = sys.argv[-1]
-script = pathlib.Path(__file__).with_name('interactive.py')
-os.execv('/usr/bin/python3', ['/usr/bin/python3', str(script), 'hook-disconnect', 'codex'])
-"#).unwrap();
+agent = AGENT
+os.execv(agent[0], agent)
+"#.replace("AGENT", &serde_json::to_string(&super::super::scripted_agent::real_argv("hook-disconnect", "codex")).unwrap())).unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
     quarantine(&executable);
 
@@ -424,7 +427,8 @@ os.execv('/usr/bin/python3', ['/usr/bin/python3', str(script), 'hook-disconnect'
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn the_native_launch_refuses_the_quarantined_binary_behind_an_npm_codex_launcher() {
-    let (dir, mut runtime, _fake) = tests::native_agent("pass", "codex-engine").await;
+    let (dir, mut runtime, fake) = tests::native_agent("pass", "codex-engine").await;
+    fake.on_tmux();
     let node = farcooler_core::programs::find("node").expect("the npm launcher fixture requires Node.js");
     let arch = std::process::Command::new(&node).args(["-p", "process.arch"]).output().unwrap();
     assert!(arch.status.success());

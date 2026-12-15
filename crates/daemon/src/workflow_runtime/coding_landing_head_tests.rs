@@ -213,12 +213,11 @@ async fn review_after_a_landing_send_back_only_sees_the_rebased_ticket() {
 
 #[tokio::test]
 async fn agent_review_and_parallel_check_see_the_same_rebased_ticket() {
-    use super::{coding::AGENT_REVIEWER, coding_native::{TEST_ARGV, tests::native_in}, gate_tests::AGENT};
+    use super::{coding::AGENT_REVIEWER, coding_native::tests::native_in, scripted_agent};
     use crate::review_agent::ReviewOptions;
 
     let (dir, runtime) = lander("conflict").await;
-    let (dir, mut runtime, _fake) = native_in(dir, runtime, "pass", "claude").await;
-    let agent = dir.path().join("range-agent.py");
+    let (dir, mut runtime, fake) = native_in(dir, runtime, "subdir", "claude").await;
     let record = dir.path().join("record-range.py");
     std::fs::write(&record, r#"import json, os, pathlib, subprocess, sys
 base = os.environ['FARCOOLER_BASE']
@@ -228,27 +227,23 @@ def git(*args):
 pathlib.Path(__file__).with_name(sys.argv[1]).write_text(json.dumps([
     base, git('log', '--format=%s', base + '..' + candidate), git('diff', '--name-only', base, candidate)]))
 "#).unwrap();
-    let (review, _) = AGENT.split_once("\nelse:\n").unwrap();
-    let review = review.replace("    log =", concat!(
-        "    subprocess.check_call([sys.executable, pathlib.Path(__file__).with_name('record-range.py'), 'agent-range'])\n",
-        "    log =",
-    ));
-    std::fs::write(&agent, format!("{review}{}", r#"
-else:
-    # The lander's build in its `conflict` mode, onto the commit a send-back named.
-    onto = pathlib.Path(__file__).with_name('rebase-onto')
-    if onto.exists():
-        subprocess.check_call(['/usr/bin/git', 'rebase', '--no-autostash', '-X', 'theirs', onto.read_text()])
-    iteration = os.environ['FARCOOLER_ITERATION']
-    pathlib.Path('shared.txt').write_text('candidate iteration ' + iteration + ' run ' + os.environ['FARCOOLER_WORKFLOW_RUN'])
-    subprocess.check_call(['/usr/bin/git', 'add', '--', 'shared.txt'])
-    subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'build ' + iteration])
-hook('Stop')
-time.sleep(30)
-"#)).unwrap();
-    TEST_ARGV.with(|argv| *argv.borrow_mut() = Some(vec![
-        "/usr/bin/python3".into(), agent.to_string_lossy().into_owned(), "subdir".into(),
-    ]));
+    let range = record.clone();
+    fake.agents().before("review", scripted_agent::step(move |agent| {
+        let range = range.clone();
+        async move { agent.run_command("/usr/bin/python3", &[range.to_str().unwrap(), "agent-range"]).await; None }
+    }));
+    // The lander's build in its `conflict` mode, onto the commit a send-back named.
+    fake.agents().before("build", scripted_agent::step(|agent| async move {
+        if let Ok(onto) = std::fs::read_to_string(agent.shared("rebase-onto")) {
+            agent.git(&["rebase", "--no-autostash", "-X", "theirs", &onto]).await;
+        }
+        let iteration = agent.var("FARCOOLER_ITERATION").unwrap();
+        std::fs::write(agent.path("shared.txt"),
+            format!("candidate iteration {iteration} run {}", agent.var("FARCOOLER_WORKFLOW_RUN").unwrap())).unwrap();
+        agent.commit(std::path::Path::new("shared.txt"), &format!("build {iteration}")).await;
+        agent.stop().await;
+        Some(0)
+    }));
 
     let config = runtime.coding.as_mut().unwrap();
     let index = config.checks.len();

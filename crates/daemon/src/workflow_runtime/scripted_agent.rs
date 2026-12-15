@@ -1,0 +1,599 @@
+//! The native agent as one scripted program (ov-1859): what `interactive.py` and the agent gates' script did for each
+//! mode, builds and reviews alike. `coding_native::tests::native_in` installs it and the step runs whole on a
+//! [`FakeRunner`]: its pane, its processes and its hold are the fake's, and its hooks, its git and the daemon's side
+//! of every socket are real.
+//!
+//! A test that needs more of a build or a review adds a step in Rust ([`Agents::before`]) where it once spliced Python
+//! into the script.
+//!
+//! The tests that prove the real launch, the real hold or what `ps` says call `Fake::on_tmux`. The same agent then runs
+//! as a real process in a real pane: this test binary, started again on [`as_a_real_process`].
+use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::pane_runner::{PaneRunner, ProcessState};
+use crate::pane_runner::fake::{Event, FakeRunner, Program};
+use crate::pane_runner::fake::script::{self, Script};
+
+/// A step a test adds. It runs before the agent's own work: `Some(code)` ends the agent with that code, `None` goes on.
+pub(super) type Step = Arc<dyn Fn(Agent) -> Pin<Box<dyn Future<Output = Option<i32>> + Send>> + Send + Sync>;
+pub(super) fn step<F, Fut>(f: F) -> Step
+where F: Fn(Agent) -> Fut + Send + Sync + 'static, Fut: Future<Output = Option<i32>> + Send + 'static {
+    Arc::new(move |agent| Box::pin(f(agent)))
+}
+
+/// What a test changed in the agent.
+#[derive(Clone)]
+struct Changes {
+    steps: Vec<(&'static str, Step)>,
+    /// The file a build commits, and what is in it.
+    result: (PathBuf, Vec<u8>),
+}
+
+impl Default for Changes {
+    fn default() -> Self { Self { steps: Vec::new(), result: ("result.txt".into(), b"candidate native PTY".to_vec()) } }
+}
+
+/// The machine a runtime's scripted agents run on: a runner for each step, as each has a tmux server of its own.
+#[derive(Default)]
+pub(super) struct Agents { steps: Mutex<HashMap<Uuid, Arc<FakeRunner>>>, changes: Arc<Mutex<Changes>> }
+
+/// By the root of the runtime whose agents they are. A runtime opened again at that root finds them still running.
+static MACHINES: Mutex<Vec<(PathBuf, Arc<Agents>)>> = Mutex::new(Vec::new());
+
+/// The runner of the step whose terminal is `terminal`, when the runtime at `root` has scripted agents.
+pub(super) fn runner(root: &Path, terminal: Uuid) -> Option<Arc<dyn PaneRunner>> {
+    let agents = MACHINES.lock().unwrap().iter().find(|(at, _)| at == root)?.1.clone();
+    Some(agents.step(root, terminal))
+}
+
+impl Agents {
+    pub(super) fn install(root: &Path) -> Arc<Self> {
+        let agents = Arc::new(Self::default());
+        MACHINES.lock().unwrap().push((root.to_owned(), agents.clone()));
+        agents
+    }
+    /// Have them at `root` too: a fixture's harness run by another runtime, as a service's is.
+    pub(super) fn also_at(self: &Arc<Self>, root: &Path) { MACHINES.lock().unwrap().push((root.to_owned(), self.clone())); }
+    pub(super) fn remove(self: &Arc<Self>) { MACHINES.lock().unwrap().retain(|(_, agents)| !Arc::ptr_eq(agents, self)); }
+
+    fn step(&self, root: &Path, terminal: Uuid) -> Arc<FakeRunner> {
+        self.steps.lock().unwrap().entry(terminal).or_insert_with(|| {
+            let runner = FakeRunner::for_step(root.to_owned(), terminal);
+            let changes = self.changes.clone();
+            runner.programs(move |command| agent(command, changes.lock().unwrap().clone()));
+            runner
+        }).clone()
+    }
+
+    /// Adds a step before the agent's own work in a `"build"` (once it has said it started) or a `"review"`.
+    pub(super) fn before(&self, work: &'static str, step: Step) { self.changes.lock().unwrap().steps.push((work, step)); }
+    /// Drops the steps added so far.
+    pub(super) fn clear(&self) { self.changes.lock().unwrap().steps.clear(); }
+    /// Has a build commit `bytes` at `path`, in place of its own result.
+    pub(super) fn commits(&self, path: &str, bytes: &[u8]) { self.changes.lock().unwrap().result = (path.into(), bytes.into()); }
+
+    /// What the agent's process `pid` is doing, whichever step started it.
+    pub(super) fn state(&self, pid: i32) -> ProcessState {
+        let steps: Vec<_> = self.steps.lock().unwrap().values().cloned().collect();
+        steps.iter().map(|runner| runner.state_of(pid)).find(|state| *state != ProcessState::Gone).unwrap_or(ProcessState::Gone)
+    }
+    /// How many processes the agents still have, their holds among them.
+    pub(super) fn alive(&self) -> usize { self.steps.lock().unwrap().values().map(|runner| runner.alive()).sum() }
+    pub(super) fn kill(&self, pid: i32) {
+        let steps: Vec<_> = self.steps.lock().unwrap().values().cloned().collect();
+        for runner in steps { runner.kill(pid, libc::SIGKILL); }
+    }
+}
+
+/// `argv` for a step whose agent is scripted, in `mode`, as `agent`.
+pub(super) fn argv(mode: &str, agent: &str) -> Vec<String> { vec![NAME.into(), mode.into(), agent.into()] }
+const NAME: &str = "scripted-agent";
+
+/// The same agent as a real process.
+pub(super) fn real_argv(mode: &str, agent: &str) -> Vec<String> {
+    let exe = std::env::current_exe().unwrap();
+    let test = concat!(module_path!(), "::as_a_real_process").split_once("::").unwrap().1;
+    vec!["/usr/bin/env".into(), format!("{REAL}={mode} {agent}"), exe.to_string_lossy().into_owned(),
+        "--exact".into(), test.into(), "--nocapture".into()]
+}
+const REAL: &str = "SCRIPTED_AGENT";
+
+/// Not a test of its own: the scripted agent as a process, when a pane runs it as [`real_argv`] says.
+#[test]
+fn as_a_real_process() {
+    let Ok(said) = std::env::var(REAL) else { return };
+    use std::io::IsTerminal;
+    assert!(std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && std::io::stderr().is_terminal(),
+        "native launch needs a real PTY");
+    let (mode, name) = said.split_once(' ').unwrap();
+    let agent = Agent { body: Body::Process, env: Arc::new(std::env::vars().collect()), tree: std::env::current_dir().unwrap(),
+        mode: mode.into(), name: name.into(), changes: Arc::default() };
+    // Each await of a real process's blocks, so one poll runs it to its end.
+    let waker = std::task::Waker::noop();
+    match std::pin::pin!(agent.run()).poll(&mut std::task::Context::from_waker(waker)) {
+        std::task::Poll::Ready(code) => std::process::exit(code),
+        std::task::Poll::Pending => unreachable!("a real process never waits"),
+    }
+}
+
+/// The program for a step's launch command, if it starts the scripted agent: it waits at the launch's barrier (`read`),
+/// then runs with the environment and arguments after `env -i`.
+fn agent(command: &str, changes: Changes) -> Option<Program> {
+    let launch = command.strip_prefix("read -r workflow_start; exec env -i ")?;
+    let words = words(launch);
+    let at = words.iter().position(|word| word == NAME)?;
+    let [_, mode, name] = &words[at..] else { panic!("the scripted agent takes a mode and an agent: {words:?}") };
+    let (mode, name) = (mode.clone(), name.clone());
+    let env = words.iter().map_while(|word| word.split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
+    Some(script::program(move |script| async move {
+        script.line().await;
+        let tree = script.act(|os| { os.becomes(NAME); os.dir() }).await;
+        Agent { body: Body::Fake(script), env: Arc::new(env), tree, mode, name, changes: Arc::new(changes) }.run().await
+    }))
+}
+
+/// The words of a shell command written with `shell_quote`.
+fn words(text: &str) -> Vec<String> {
+    let (mut words, mut word, mut quoted) = (Vec::new(), None::<String>, false);
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => { quoted = !quoted; word.get_or_insert_default(); }
+            '\\' if !quoted => word.get_or_insert_default().extend(chars.next()),
+            ' ' if !quoted => words.extend(word.take()),
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+#[test]
+fn words_are_read_as_the_shell_reads_them() {
+    use farcooler_core::shell::shell_quote;
+    let said = ["it's", r"a\b", "two\nlines", "", "K=v w"];
+    assert_eq!(words(&said.map(shell_quote).join(" ")), said);
+}
+
+#[derive(Clone)]
+enum Body { Fake(Script), Process }
+
+/// The agent as it runs, in either body.
+#[derive(Clone)]
+pub(super) struct Agent {
+    body: Body,
+    env: Arc<BTreeMap<String, String>>,
+    /// The worktree it was started in.
+    tree: PathBuf,
+    mode: String,
+    name: String,
+    changes: Arc<Changes>,
+}
+
+/// What an agent that has done its part waits for, until its step ends it.
+const IDLE: Duration = Duration::from_secs(30);
+const GIT: &str = "/usr/bin/git";
+
+impl Agent {
+    pub(super) fn var(&self, key: &str) -> Option<&str> { self.env.get(key).map(String::as_str) }
+    fn need(&self, key: &str) -> &str { self.var(key).unwrap_or_else(|| panic!("the agent was started without {key}")) }
+    /// A file beside `STARTED`, which the test shares.
+    pub(super) fn shared(&self, name: &str) -> PathBuf { Path::new(self.need("STARTED")).with_file_name(name) }
+    pub(super) fn path(&self, name: &str) -> PathBuf { self.tree.join(name) }
+
+    async fn say(&self, text: &str) {
+        use std::io::Write;
+        let text = text.to_owned();
+        match &self.body {
+            Body::Fake(script) => script.act(move |os| os.say(&text)).await,
+            Body::Process => { let mut out = std::io::stdout(); out.write_all(text.as_bytes()).unwrap(); out.flush().unwrap(); }
+        }
+    }
+    pub(super) async fn sleep(&self, wait: Duration) {
+        match &self.body { Body::Fake(script) => script.sleep(wait).await, Body::Process => std::thread::sleep(wait) }
+    }
+    pub(super) async fn pid(&self) -> i32 {
+        match &self.body { Body::Fake(script) => script.act(|os| os.pid()).await, Body::Process => std::process::id() as i32 }
+    }
+    pub(super) async fn until(&self, done: impl Fn() -> bool) { while !done() { self.sleep(Duration::from_millis(10)).await; } }
+    async fn away<T: Send + 'static>(&self, job: impl FnOnce() -> T + Send + 'static) -> T {
+        match &self.body { Body::Fake(script) => script.away(job).await, Body::Process => job() }
+    }
+    /// Start a child in the agent's own group, on the fake: a program and the command line it shows.
+    pub(super) async fn spawn(&self, args: &'static str, program: Program) -> i32 {
+        let Body::Fake(script) = &self.body else { panic!("a real agent starts real commands") };
+        script.act(move |os| os.spawn(args, program)).await
+    }
+    /// Run a `sleep` in the agent's group to its end.
+    async fn waits_on_a_child(&self, wait: Duration) {
+        if let Body::Process = self.body {
+            assert!(Command::new("/bin/sleep").arg(wait.as_secs_f64().to_string()).status().unwrap().success());
+            return;
+        }
+        self.spawn("/bin/sleep", Box::new(move |event, os| match event {
+            Event::Start => os.after(wait),
+            _ => os.exit(0),
+        })).await;
+        self.sleep(wait).await;
+    }
+
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command.env_clear().envs(self.env.iter()).current_dir(&self.tree);
+        command
+    }
+    /// Run a real command in the worktree, with the agent's environment, to its success.
+    pub(super) async fn run_command(&self, program: &str, args: &[&str]) {
+        let mut command = self.command(program);
+        command.args(args);
+        let out = self.away(move || command.output().unwrap()).await;
+        assert!(out.status.success(), "{program}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    pub(super) async fn git(&self, args: &[&str]) { self.run_command(GIT, args).await; }
+    pub(super) async fn commit(&self, path: &Path, message: &str) {
+        self.git(&["add", "--", path.to_str().unwrap()]).await;
+        self.git(&["-c", "commit.gpgsign=false", "commit", "--quiet", "-m", message]).await;
+    }
+
+    fn line(&self, event: &str, takes: &[&str], extra: Value) -> String {
+        let mut payload = json!({ "session_id": self.need("FARCOOLER_NATIVE_SESSION"), "cwd": self.tree, "workspace_roots": [self.tree] });
+        payload.as_object_mut().unwrap().extend(extra.as_object().expect("a hook's fields").clone());
+        format!("{}\n", json!({ "agent": self.name, "event": event, "takes": takes, "payload": payload }))
+    }
+    /// As `farcooler hook` does (crates/cli/src/hook.rs, first_contact): a hook that isn't gating writes its line and
+    /// hangs up at once, without reading the daemon's answer (ov-1075).
+    async fn hook(&self, event: &str, extra: Value) {
+        let (socket, line) = (PathBuf::from(self.need("FARCOOLER_NATIVE_HOOK_SOCKET")), self.line(event, &[], extra));
+        self.away(move || {
+            use std::io::Write;
+            std::os::unix::net::UnixStream::connect(&socket).and_then(|mut s| s.write_all(line.as_bytes()))
+        }).await.expect("the hook was sent");
+    }
+    /// A hook whose answer the agent waits for. `takes` is what it can do with it.
+    async fn ask(&self, event: &str, takes: &[&str], extra: Value) -> Value {
+        let (socket, line) = (PathBuf::from(self.need("FARCOOLER_NATIVE_HOOK_SOCKET")), self.line(event, takes, extra));
+        self.away(move || {
+            use std::io::{BufRead, Write};
+            let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+            stream.write_all(line.as_bytes()).unwrap();
+            let mut reply = String::new();
+            std::io::BufReader::new(stream).read_line(&mut reply).unwrap();
+            serde_json::from_str(&reply).unwrap_or_else(|_| panic!("the daemon answered {reply:?}"))
+        }).await
+    }
+    /// Run the PreToolUse command of the accepted pinned settings, `--gating` and all, through the actual CLI, and have
+    /// the harness's own output: not the daemon's internal wire response.
+    async fn pinned_tool_hook(&self) -> Value {
+        use std::io::Write;
+        let settings: Value = serde_json::from_slice(&std::fs::read(self.need("TEST_AGENT_SETTINGS")).unwrap()).unwrap();
+        let mut shell = self.command("/bin/sh");
+        shell.arg("-c").arg(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap())
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let payload = json!({ "session_id": self.need("FARCOOLER_NATIVE_SESSION"), "cwd": self.tree,
+            "tool_name": "Write", "tool_input": { "file_path": "result.txt" } });
+        let out = self.away(move || {
+            let mut hook = shell.spawn().unwrap();
+            hook.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+            hook.wait_with_output().unwrap()
+        }).await;
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["hookSpecificOutput"].clone()
+    }
+
+    fn is(&self, modes: &[&str]) -> bool { modes.contains(&self.mode.as_str()) }
+
+    async fn before(&self, work: &str) -> Option<i32> {
+        for (at, step) in &self.changes.steps {
+            if *at == work && let Some(code) = step(self.clone()).await { return Some(code); }
+        }
+        None
+    }
+
+    async fn run(self) -> i32 {
+        assert_eq!(self.need("TERM"), "xterm-256color");
+        // Where Codex reads its hooks: the engine's copy of the runner's file, when it supplies them (ov-1088).
+        if let Some(expected) = self.var("EXPECT_CODEX_HOOKS")
+            && std::fs::read(self.path(".codex/hooks.json")).unwrap() != std::fs::read(expected).unwrap() { return 7; }
+        let prompt = self.var("TEST_LAUNCHED_PROMPT_FILE").map(|path| std::fs::read_to_string(path).unwrap())
+            .unwrap_or_else(|| self.need("TEST_LAUNCHED_PROMPT").to_owned());
+        let cursor = self.name == "cursor";
+        self.hook(if cursor { "sessionStart" } else { "SessionStart" }, json!({})).await;
+        self.hook(if cursor { "beforeSubmitPrompt" } else { "UserPromptSubmit" }, json!({ "prompt": prompt })).await;
+        if prompt.starts_with("You are reviewing") { self.review().await } else { self.build().await }
+    }
+
+    // ---- A build ----
+
+    async fn build(&self) -> i32 {
+        // Tests wait for this file and then read the pid, so it appears with the pid already in it (ov-1533).
+        let pid = self.pid().await;
+        let staged = self.shared(&format!("started.{pid}"));
+        std::fs::write(&staged, pid.to_string()).unwrap();
+        std::fs::rename(&staged, self.need("STARTED")).unwrap();
+        if let Some(code) = self.before("build").await { return code; }
+        if self.mode == "heartbeat" {
+            // At work until it is told to finish, and a file that changes for as long as it runs.
+            let (finish, beat, started) = (self.shared("finish"), self.shared("heartbeat"), std::time::Instant::now());
+            while !finish.exists() {
+                std::fs::write(&beat, started.elapsed().as_nanos().to_string()).unwrap();
+                self.sleep(Duration::from_millis(10)).await;
+            }
+        }
+        if self.mode == "through-a-landing" && let Some(item) = self.var("FARCOOLER_WORKFLOW_ITEM").filter(|i| i.starts_with("builder-")) {
+            std::fs::write(self.shared(item), pid.to_string()).unwrap();
+            let landed = self.shared("landed");
+            self.until(|| landed.exists()).await;
+        }
+        let result = self.path("result.txt");
+        if self.mode == "commit-then-interrupt" && result.exists() {
+            self.hook("Stop", json!({ "last_assistant_message": "The work is already committed." })).await;
+            self.sleep(IDLE).await;
+            return 0;
+        }
+        if self.is(&["hook-disconnect", "steering", "active-steering"]) {
+            let ready = self.shared("direction-ready");
+            self.until(|| ready.exists()).await;
+            if self.mode != "hook-disconnect" { self.steered().await; }
+        }
+        match self.mode.as_str() {
+            "model-refused" => {
+                self.say("■ The 'gpt-6.1-luna' model is not supported when using Codex with a ChatGPT account\n").await;
+                self.sleep(IDLE).await;
+            }
+            "codex-limit" => {
+                // What Codex's terminal printed on Nov 27, byte for byte; then it sits at its prompt (ov-1515).
+                self.say(std::str::from_utf8(include_bytes!("fixtures/codex-usage-limit.bin")).unwrap()).await;
+                self.sleep(IDLE).await;
+            }
+            "first-run" => {
+                // Stopped at a first-run prompt, as a claude meeting a folder it has never trusted is (ov-1705).
+                self.say(include_str!("../../../core/captures/claude-trust-gate-2026-12.txt")).await;
+                self.sleep(Duration::from_secs(600)).await;
+            }
+            "claude-limit" => {
+                self.hook("StopFailure", json!({ "error": "rate_limit",
+                    "last_assistant_message": "You've hit your session limit \u{b7} resets 1pm (America/Los_Angeles)" })).await;
+                self.sleep(IDLE).await;
+            }
+            "barrier" => {
+                let dir = self.shared("barrier");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join(self.need("FARCOOLER_NATIVE_SESSION")), self.need("FARCOOLER_NATIVE_HOOK_SOCKET")).unwrap();
+                let mut waited = Duration::ZERO;
+                while std::fs::read_dir(&dir).unwrap().count() < 2 {
+                    if waited > Duration::from_secs(20) { return 9; }
+                    self.sleep(Duration::from_millis(50)).await;
+                    waited += Duration::from_millis(50);
+                }
+            }
+            "no-changes" | "no-changes-bare" | "dirty-no-commit" => {
+                self.ends_without_a_commit().await;
+                self.sleep(IDLE).await;
+            }
+            // Ends its turn with its work uncommitted, as an agent that backgrounds a wait does (ov-1090). `background`
+            // is woken when the wait is over and commits in its next turn; `abandon` never comes back.
+            "background" | "abandon" => {
+                std::fs::write(&result, "started before the wait").unwrap();
+                self.hook("Stop", json!({})).await;
+                if self.mode == "abandon" { self.sleep(IDLE).await; return 0; }
+                let release = self.shared("resume-background");
+                self.until(|| release.exists()).await;
+                assert_eq!(std::fs::read_to_string(&result).unwrap(), "started before the wait");
+            }
+            // Each agent says who it is and whether it found the last one's uncommitted work, then stays at work.
+            "move" | "zero-tokens" => {
+                self.note("agents", &json!({ "pid": pid, "cwd": self.tree, "model": self.var("FARCOOLER_WORKFLOW_MODEL"),
+                    "found": std::fs::read_to_string(&result).ok() }).to_string());
+                std::fs::write(&result, "half done").unwrap();
+                // Longer than the limits a test moves the clock to.
+                self.sleep(Duration::from_secs(600)).await;
+            }
+            "cancel" => self.waits_on_a_child(IDLE).await,
+            _ => {}
+        }
+        if !self.is(&["model-refused", "codex-limit", "first-run", "claude-limit", "no-changes", "no-changes-bare",
+            "dirty-no-commit", "move", "zero-tokens", "cancel"]) { self.commits().await; }
+        0
+    }
+
+    async fn commits(&self) {
+        let (path, bytes) = &self.changes.result;
+        let file = self.tree.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+        self.commit(path, "native build").await;
+        if self.mode == "commit-then-interrupt" {
+            std::fs::write(self.shared("committed"), "").unwrap();
+            return self.sleep(IDLE).await;
+        }
+        if self.mode == "background-build" {
+            self.waits_for_its_shell(Duration::from_millis(1500)).await;
+            self.say("\x1b[2J\x1b[HClaude Code\n  esc to interrupt\n").await;
+            std::fs::write(&file, "candidate after testing").unwrap();
+            self.commit(path, "tested build").await;
+            self.say("\x1b[2J\x1b[HClaude Code\n").await;
+        }
+        self.say("native stdout evidence\n").await;
+        match &self.body { Body::Fake(_) => self.say("native stderr evidence\n").await, Body::Process => eprintln!("native stderr evidence") }
+        // A terminal UI can erase both the screen and scrollback before its final hook.
+        self.say("\x1b[2J\x1b[3J\x1b[Hscreen after clearing evidence\n").await;
+        if self.is(&["leftover-group", "leftover-exit", "leftover-resolve", "vm"]) { return self.leaves_something_running().await; }
+        let stop = if self.name == "cursor" { "stop" } else { "Stop" };
+        self.hook(stop, json!({ "session_id": "foreign" })).await;
+        self.hook(stop, json!({ "cwd": "/foreign" })).await;
+        if self.name == "claude" { self.hook(stop, json!({ "agent_id": "subagent" })).await; }
+        if self.is(&["steering", "active-steering"]) {
+            self.ask(stop, &["followup"], json!({})).await;
+        } else if self.mode != "foreign-only" {
+            self.hook(if self.mode == "failed" { "StopFailure" } else { stop }, json!({ "error": "authentication_failed" })).await;
+        }
+        self.sleep(IDLE).await;
+    }
+
+    /// Takes the direction the test sent, and says what it was.
+    async fn steered(&self) {
+        let direction = if self.mode == "active-steering" {
+            let response = self.pinned_tool_hook().await;
+            assert_eq!(response["hookEventName"], "PreToolUse", "{response}");
+            assert_eq!(response["permissionDecision"], "deny", "{response}");
+            response["permissionDecisionReason"].clone()
+        } else {
+            // Between tool calls, direction gates the final Stop.
+            let turn = json!({ "turn_id": "probe-turn", "last_assistant_message": "first reply" });
+            let response = self.ask("Stop", &["followup"], turn.clone()).await;
+            if self.name == "codex" { assert_eq!(self.ask("Stop", &["followup"], turn).await, response); }
+            response["followup_message"].clone()
+        };
+        let direction = direction.as_str().unwrap();
+        assert!(direction.contains("Use the new API"), "{direction}");
+        std::fs::write(self.shared("continued"), direction).unwrap();
+    }
+
+    async fn ends_without_a_commit(&self) {
+        const SAID: &str = "I could not read the ticket; the runner request hung.";
+        if self.mode == "dirty-no-commit" { std::fs::write(self.path("result.txt"), "work kept without a commit").unwrap(); }
+        if self.name != "cursor" { return self.hook("Stop", json!({ "last_assistant_message": SAID })).await; }
+        // Cursor's stop hook carries no prose; it names the transcript, where the prose is (ov-1235).
+        if self.mode == "no-changes-bare" { return self.hook("stop", json!({})).await; }
+        let message = |role: &str, text: &str| json!({ "role": role, "message": { "content": [{ "type": "text", "text": text }] } });
+        let lines = [message("user", "<user_query>go</user_query>"), message("assistant", "Looking at the ticket."),
+            message("assistant", SAID), json!({ "type": "turn_ended", "status": "success" })];
+        let transcript = self.shared("cursor-transcript.jsonl");
+        std::fs::write(&transcript, lines.map(|line| format!("{line}\n")).concat()).unwrap();
+        self.hook("stop", json!({ "transcript_path": transcript })).await;
+    }
+
+    /// Ends with a process of its own still there, which only its hold can account for. Real processes only: what a
+    /// hold does about one is the kernel's business, and the fake's hold writes none of it down.
+    #[expect(clippy::zombie_processes, reason = "outliving this agent is what the child is for")]
+    async fn leaves_something_running(&self) {
+        use std::os::unix::process::CommandExt;
+        assert!(matches!(self.body, Body::Process), "{} needs a real hold: call Fake::on_tmux", self.mode);
+        let shell = |script: &str, args: &[&str]| {
+            let mut shell = Command::new("/bin/sh");
+            shell.arg("-c").arg(script).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            shell
+        };
+        if self.mode == "leftover-group" {
+            use std::io::BufRead;
+            let mut child = shell("trap '' TERM; echo ready; exec /bin/sleep 60", &[]).stdout(Stdio::piped()).spawn().unwrap();
+            let mut ready = String::new();
+            std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut ready).unwrap();
+            assert_eq!(ready, "ready\n");
+            std::fs::write(self.shared("leftover"), child.id().to_string()).unwrap();
+            return self.hook("Stop", json!({ "last_assistant_message": "Build is done." })).await;
+        }
+        let mut session = if self.mode == "vm" {
+            // As ov-1504's builder did (ov-1604): start a VM that outlives the turn, outside the agent's session.
+            let env: BTreeMap<_, _> = ["FARCOOLER_SCRATCH", "LIMA_HOME", "COLIMA_HOME"].into_iter().map(|key| (key, self.var(key))).collect();
+            std::fs::write(self.shared("vm-env"), json!(env).to_string()).unwrap();
+            let instance = self.var("LIMA_HOME").map_or_else(|| self.shared("dot-lima"), PathBuf::from).join("fcdiag");
+            std::fs::create_dir_all(&instance).unwrap();
+            shell("i=0; while [ \"$i\" -lt 600 ]; do sleep .1; i=$((i+1)); done",
+                &["limactl", "hostagent", "--pidfile", instance.join("ha.pid").to_str().unwrap(), "fcdiag"])
+        } else if self.mode == "leftover-exit" {
+            shell("exec /bin/sleep 3", &[])
+        } else {
+            shell("i=0; while [ \"$i\" -lt 300 ] && [ ! -e \"$1\" ]; do sleep .1; i=$((i+1)); done",
+                &["leftover", self.shared("release-leftover").to_str().unwrap()])
+        };
+        // SAFETY: setsid is async-signal-safe.
+        unsafe { session.pre_exec(|| if libc::setsid() < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }); }
+        let pid = session.spawn().unwrap().id().to_string();
+        if self.mode == "vm" {
+            let home = self.var("LIMA_HOME").map_or_else(|| self.shared("dot-lima"), PathBuf::from);
+            std::fs::write(home.join("fcdiag/ha.pid"), &pid).unwrap();
+        }
+        std::fs::write(self.shared(if self.mode == "vm" { "vm-pid" } else { "leftover" }), &pid).unwrap();
+        // Let the hold see the parent edge before macOS reparents this child.
+        self.sleep(Duration::from_millis(350)).await;
+        match self.mode.as_str() {
+            "vm" => self.hook("Stop", json!({ "last_assistant_message": "Reproduced it in a VM." })).await,
+            "leftover-resolve" => { self.ask("Stop", &[], json!({ "last_assistant_message": "Saved before quiescence." })).await; }
+            _ => {}
+        }
+    }
+
+    // ---- An agent's review gate ----
+
+    /// The first review ends its turn with no verdict and the second gives one, through the receipt that
+    /// `farcooler workflow verdict` writes.
+    async fn review(&self) -> i32 {
+        if let Some(code) = self.before("review").await { return code; }
+        self.reviewed();
+        if self.is(&["background-shell", "background-no-verdict", "background-timeout"]) {
+            self.waits_for_its_shell(if self.mode == "background-timeout" { Duration::from_secs(600) } else { Duration::from_millis(1500) }).await;
+            std::fs::write(self.shared("review-shell-finished"), "").unwrap();
+            self.say("\x1b[2J\x1b[HClaude Code\n").await;
+            if self.mode == "background-shell" {
+                self.say("  esc to interrupt\n").await;
+                self.sleep(Duration::from_secs(1)).await;
+                self.verdict(true);
+            }
+            self.sleep(IDLE).await;
+        }
+        let mut cwd = self.tree.clone();
+        // 'subdir' and 'nostop' review well the first time: one ends its turn from a directory it moved into, as
+        // ov-1064's reviewer did after a `cd apps/android`, and one records its verdict and never ends its turn (ov-1082).
+        let again = std::fs::read_to_string(self.shared("reviews")).unwrap().lines().count() > 1;
+        if (again || self.is(&["subdir", "nostop"])) && self.mode != "never" { self.verdict(self.mode != "reject"); }
+        match self.mode.as_str() {
+            // ov-1620's reviewer recorded its verdict and left two empty files from a shell slip in its worktree (ov-1626).
+            "litter" | "litter-reject" => {
+                self.verdict(self.mode == "litter");
+                for name in ["unresolved", "unresolved:"] { std::fs::write(self.path(name), "").unwrap(); }
+                std::fs::write(self.shared("litter-tree"), self.tree.to_str().unwrap()).unwrap();
+            }
+            "foreign" => self.verdict_on(&"a".repeat(40), true),
+            "moves" => {
+                self.verdict(true);
+                std::fs::write(self.path("review-fix.txt"), "a reviewer that fixed what it found").unwrap();
+                self.commit(Path::new("review-fix.txt"), "review fix").await;
+            }
+            "subdir" => {
+                cwd = self.path("apps/android");
+                std::fs::create_dir_all(&cwd).unwrap();
+            }
+            "nostop" => self.sleep(Duration::from_secs(600)).await,
+            _ => {}
+        }
+        assert_eq!(self.ask("Stop", &[], json!({ "cwd": cwd })).await, json!({}));
+        if self.mode != "exits-after-stop" { self.sleep(IDLE).await; }
+        0
+    }
+
+    /// Says that a review ran, and with which model.
+    pub(super) fn reviewed(&self) { self.note("reviews", self.var("FARCOOLER_WORKFLOW_MODEL").unwrap_or("-")); }
+    pub(super) async fn stop(&self) { self.ask("Stop", &[], json!({})).await; }
+    pub(super) fn verdict(&self, passed: bool) { self.verdict_on(self.need("FARCOOLER_CANDIDATE"), passed); }
+    fn verdict_on(&self, candidate: &str, passed: bool) {
+        std::fs::write(self.need("FARCOOLER_RECEIPT"), json!({ "binding": self.need("FARCOOLER_OPERATION_BINDING"),
+            "identity": "agent", "candidate": candidate, "passed": passed }).to_string()).unwrap();
+    }
+    /// Adds a line to a file the test shares.
+    fn note(&self, name: &str, line: &str) {
+        use std::io::Write;
+        writeln!(std::fs::File::options().create(true).append(true).open(self.shared(name)).unwrap(), "{line}").unwrap();
+    }
+
+    /// Ends its turn beside a background shell, as Claude does, and goes on once the shell has exited.
+    async fn waits_for_its_shell(&self, wait: Duration) {
+        // Claude's screen says it's working until the Stop hook returns. A blank one here reads as an idle prompt with
+        // nothing behind it, and an agent slow to redraw would be ended (ov-1635).
+        self.say("\x1b[2J\x1b[H  esc to interrupt\n").await;
+        assert_eq!(self.ask("Stop", &[], json!({})).await, json!({}));
+        // Claude redraws its prompt after the Stop hook returns.
+        let rule = "─".repeat(40);
+        self.say(&format!("\x1b[2J\x1b[H✻ Worked for 3s · 1 shell still running\n{rule}\n❯ \n{rule}\n  ⏵⏵ auto mode on · 1 shell\n")).await;
+        self.waits_on_a_child(wait).await;
+    }
+}

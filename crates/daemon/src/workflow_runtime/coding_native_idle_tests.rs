@@ -15,7 +15,9 @@ async fn at_prompt(agent: &str) -> AtPrompt { at_prompt_of("claude", "shells", a
 
 /// `name` is the stand-in's agent and `mode` what its screen shows.
 async fn at_prompt_of(name: &str, mode: &str, agent: &str) -> AtPrompt {
-    let (dir, mut runtime, _fake) = tests::native_agent("pass", name).await;
+    let (dir, mut runtime, fake) = tests::native_agent("pass", name).await;
+    // Its agent is the stand-in, found at its prompt by reading the real process table on its real terminal.
+    fake.on_tmux();
     let (service_dir, svc, repo) = crate::test_support::fixture().await;
     runtime.store = svc.store.clone();
     let ws = svc.store.ensure_main_workspace(repo).unwrap();

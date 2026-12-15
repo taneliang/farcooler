@@ -90,6 +90,7 @@ async fn resolve(runtime: &Runtime) -> serde_json::Value {
 
 async fn uncertain_build() -> (tempfile::TempDir, Runtime, super::tests::Fake, Binding) {
     let (dir, mut runtime, fake) = super::tests::native("pass").await;
+    fake.on_tmux();
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
@@ -147,8 +148,9 @@ async fn resolve_names_the_hold_and_waits_for_what_it_left() {
 
 #[tokio::test]
 async fn a_cancel_ends_a_run_whose_hold_was_killed() {
-    let (dir, mut runtime, _fake) = three_gates("never").await;
+    let (dir, mut runtime, fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
+    fake.on_tmux();
     let (host, hold) = running_agent(dir.path(), &runtime, &binding, "echo $$ > agent; exec /bin/sleep 600").await;
     let agent = pid_in(dir.path(), "agent").await;
     runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 200).unwrap();

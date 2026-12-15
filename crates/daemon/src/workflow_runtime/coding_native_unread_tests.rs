@@ -4,6 +4,7 @@
 use super::*;
 use super::super::{coding_tests::admitted, tests::enqueue};
 use super::tests::native;
+use crate::pane_runner::ProcessState;
 use std::collections::BTreeMap;
 
 #[test]
@@ -33,7 +34,7 @@ async fn started<'a>(dir: &tempfile::TempDir, run: &mut std::pin::Pin<&mut (impl
 
 #[tokio::test]
 async fn a_pane_the_runner_cannot_read_for_a_while_leaves_the_build_running_and_a_lost_one_fails_it_with_why() {
-    let (dir, mut runtime, _fake) = native("cancel").await;
+    let (dir, mut runtime, fake) = native("cancel").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
@@ -50,8 +51,7 @@ async fn a_pane_the_runner_cannot_read_for_a_while_leaves_the_build_running_and_
     }
     assert_eq!(UNREADABLE_PANE.with(|n| n.get()), 0, "every failing read was tried");
     // The agent really ends: the step fails, and says why.
-    let pid: i32 = std::fs::read_to_string(dir.path().join("started")).unwrap().parse().unwrap();
-    unsafe { libc::kill(pid, libc::SIGKILL); }
+    fake.agents().kill(super::tests::started_pid(&dir));
     let outcome = tokio::time::timeout(Duration::from_secs(3), run).await.expect("a lost session ends the turn").unwrap();
     let Outcome::SafeFailureBecause(why) = outcome else { panic!("a lost session failed without a reason: {outcome:?}") };
     assert!(why.contains("lost without a receipt"), "{why}");
@@ -123,13 +123,13 @@ exec REAL_TMUX "$@"
             "both pane probes failed in all four native gate scenarios");
         return;
     }
-    native_gate_scenarios().await;
+    native_gate_scenarios(true).await;
 }
 
 #[tokio::test]
 async fn ov_1567_the_red_main_builder_keeps_running_when_a_gate_starts() {
     use farcooler_protocol::workflow_commands::{Action, Mutation};
-    let (dir, mut runtime, _fake) = native("cancel").await;
+    let (dir, mut runtime, fake) = native("cancel").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
@@ -150,43 +150,32 @@ async fn ov_1567_the_red_main_builder_keeps_running_when_a_gate_starts() {
     mark(true, 1);
     let plan = runtime.read_plan_get("w").unwrap();
     let gate = runtime.yielding.admit_gate().await.unwrap();
-    let gate_state = || {
-        let pid = std::fs::read_to_string(dir.path().join("started")).unwrap();
-        let state = std::process::Command::new("ps").args(["-o", "stat=", "-p", pid.trim()]).output().unwrap();
-        assert!(state.status.success(), "the builder should still be alive");
-        String::from_utf8(state.stdout).unwrap().trim().to_owned()
-    };
+    let gate_state = || fake.agents().state(super::tests::started_pid(&dir));
     let at_start = gate_state();
     mark(false, 2);
     let did_pause = wait_until(tokio::time::Instant::now() + Duration::from_secs(3),
-        Duration::from_millis(20), || gate_state().starts_with('T')).await;
+        Duration::from_millis(20), || gate_state() == ProcessState::Stopped).await;
     drop(gate);
     cancel.send_replace(true);
     run.await.unwrap();
 
-    assert!(!at_start.starts_with('T'), "the marked builder was paused when the gate started: {at_start}");
+    assert_eq!(at_start, ProcessState::Running, "the marked builder was paused when the gate started");
     assert!(did_pause, "clearing the mark makes the active gate pause the builder");
     assert_eq!(plan["state"]["red_main_fix"], "one");
     assert!(runtime.read_plan_get("w").unwrap()["state"]["red_main_fix"].is_null());
 }
 
-/// Exercise the real pause and tmux reads independently of the failed-client
-/// regression above. A live-pane assertion alone misses tmux's automatic
-/// SIGCONT of a stopped pane supervisor: the agent must actually stay stopped.
+/// The same scenarios with no read failing, on the fake. The test above runs them in real panes, where a live-pane
+/// assertion alone misses tmux's automatic SIGCONT of a stopped pane supervisor: the agent must actually stay stopped.
 #[tokio::test]
 async fn a_native_builder_pauses_and_finishes_during_a_gate_without_probe_injection() {
-    native_gate_scenarios().await;
+    native_gate_scenarios(false).await;
 }
 
-async fn native_gate_scenarios() {
+async fn native_gate_scenarios(real: bool) {
     for (agent, gate_first) in [("claude", false), ("claude", true), ("codex", false), ("codex", true)] {
-        let (dir, mut runtime, _fake) = super::tests::native_agent("pass", agent).await;
-        let script = dir.path().join("interactive.py");
-        let source = std::fs::read_to_string(&script).unwrap();
-        let barrier = "while not pathlib.Path(os.environ['STARTED']).with_name('finish').exists():\n    pathlib.Path(os.environ['STARTED']).with_name('heartbeat').write_text(str(time.monotonic_ns()))\n    time.sleep(0.01)\n";
-        std::fs::write(&script, source.replace("if mode in ('steering', 'active-steering'):\n    ready",
-            &format!("{barrier}if mode in ('steering', 'active-steering'):\n    ready"))).unwrap();
-        if let CodingHarness::Native { process, .. } = &mut runtime.coding.as_mut().unwrap().harness { process.timeout_ms = 30_000; }
+        let (dir, mut runtime, fake) = super::tests::native_agent("heartbeat", agent).await;
+        if real { fake.on_tmux(); }
         let definition = runtime.configured_definition().unwrap();
         enqueue(&mut runtime, "w", "one", definition);
         runtime.pump(2).await.unwrap();
@@ -204,7 +193,7 @@ async fn native_gate_scenarios() {
         let owner: NativeOwner = serde_json::from_slice(&std::fs::read(runtime.exec.native_path(&binding, "owner")).unwrap()).unwrap();
         // Read the real pane inventory so the assertion cannot consume a
         // display-message failure reserved for the engine's liveness probes.
-        let panes = server(&runtime.root, &binding).list_tagged_panes().await.unwrap();
+        let panes = runtime.pane_runner(&binding).panes().await.unwrap();
         assert!(panes.iter().any(|pane| pane.pane_id == owner.pane && pane.terminal_id == owner.terminal && !pane.dead),
             "{agent} builder's pane was not live (gate first: {gate_first}): {panes:?}");
         let heartbeat = dir.path().join("heartbeat");
@@ -215,10 +204,9 @@ async fn native_gate_scenarios() {
         }
         assert_eq!(std::fs::read(&heartbeat).ok(), held, "the agent must stay paused across a gate sweep, not run between SIGSTOP and tmux's automatic SIGCONT");
         if dir.path().join("started").exists() {
-            let pid = std::fs::read_to_string(dir.path().join("started")).unwrap();
-            let state = std::process::Command::new("ps").args(["-o", "stat=", "-p", pid.trim()]).output().unwrap();
-            assert!(String::from_utf8_lossy(&state.stdout).trim_start().starts_with('T'),
-                "the gate must actually pause the native builder: {}", String::from_utf8_lossy(&state.stdout));
+            let pid = super::tests::started_pid(&dir);
+            let state = runtime.pane_runner(&binding).process_state(pid).await;
+            assert_eq!(state, ProcessState::Stopped, "the gate must actually pause the native builder");
         }
         std::fs::write(dir.path().join("finish"), "go").unwrap();
         drop(gate);
@@ -235,10 +223,8 @@ async fn four_native_builders_keep_their_panes_through_a_landing() {
     use super::super::concurrency_tests::enqueue_item;
 
     let (dir, runtime) = lander("pass").await;
-    let (dir, mut runtime, _fake) = super::tests::native_in(dir, runtime, "pass", "codex-engine").await;
-    if let CodingHarness::Native { process, .. } = &mut runtime.coding.as_mut().unwrap().harness {
-        process.timeout_ms = 60_000;
-    }
+    let (dir, mut runtime, fake) = super::tests::native_in(dir, runtime, "through-a-landing", "codex-engine").await;
+    fake.on_tmux();
     let definition = batched_push(&runtime, "any", 5000);
     let old_head = remote_head(&runtime).await;
     at_join(&mut runtime, "landing", &definition).await;
@@ -254,19 +240,6 @@ async fn four_native_builders_keep_their_panes_through_a_landing() {
             crate::service::agent_in_login_shell(&shell, &payload, true)]);
     });
     let items = ["builder-one", "builder-two", "builder-three", "builder-four"];
-    let script = dir.path().join("interactive.py");
-    let source = std::fs::read_to_string(&script).unwrap();
-    let waiting = r#"
-shared = pathlib.Path(os.environ['STARTED']).parent
-item = os.environ['FARCOOLER_WORKFLOW_ITEM']
-if item.startswith('builder-'):
-    (shared / item).write_text(str(os.getpid()))
-    while not (shared / 'landed').exists():
-        time.sleep(0.01)
-"#;
-    assert!(source.contains("if mode in ('steering', 'active-steering'):\n    ready"));
-    std::fs::write(&script, source.replacen("if mode in ('steering', 'active-steering'):\n    ready",
-        &format!("{waiting}if mode in ('steering', 'active-steering'):\n    ready"), 1)).unwrap();
 
     // The landing gate finds all four builders stopped when it starts.
     use super::super::scripted_adapter::{step, Adapter};

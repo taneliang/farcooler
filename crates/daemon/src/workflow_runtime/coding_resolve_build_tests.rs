@@ -77,8 +77,9 @@ async fn vanished_native_build() -> (tempfile::TempDir, Runtime, super::super::c
         _ = async { while !started.exists() { tokio::time::sleep(Duration::from_millis(10)).await; } } => {}
     }
     drop(run); // The daemon dies: its private tmux server is reaped with it.
-    let pid: i32 = std::fs::read_to_string(&started).unwrap().parse().unwrap();
-    for _ in 0..300 { if unsafe { libc::kill(pid, 0) } != 0 { break; } tokio::time::sleep(Duration::from_millis(10)).await; }
+    let pid = super::super::coding_native::tests::started_pid(&dir);
+    assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(3), Duration::from_millis(10),
+        || fake.gone(pid)).await, "the agent outlived its pane");
     // The output capture outlives the build's future and writes the log once more as the pane closes.
     tokio::time::sleep(Duration::from_millis(1_500)).await;
     let _ = std::fs::remove_file(log_of(&runtime));
@@ -110,7 +111,7 @@ async fn a_native_build_whose_pane_went_with_the_daemon_resumes_with_why() {
 
 #[tokio::test]
 async fn ov1427_restart_reaps_a_native_owner_that_survived_the_runner() {
-    let (dir, mut runtime, _fake) = super::super::coding_native::tests::native("cancel").await;
+    let (dir, mut runtime, fake) = super::super::coding_native::tests::native("cancel").await;
     let mut definition = runtime.configured_definition().unwrap();
     for stage in &mut definition.stages { stage.max_attempts = 1; }
     enqueue(&mut runtime, "w", "one", definition);
@@ -123,11 +124,11 @@ async fn ov1427_restart_reaps_a_native_owner_that_survived_the_runner() {
         result = abandoned.as_mut() => panic!("native build ended early: {result:?}"),
         _ = async { while !started.exists() { tokio::time::sleep(Duration::from_millis(10)).await; } } => {}
     }
-    let pid: i32 = std::fs::read_to_string(&started).unwrap().parse().unwrap();
-    assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+    let pid = super::super::coding_native::tests::started_pid(&dir);
+    assert!(!fake.gone(pid));
     // Keep the old future alive and unpolled: unlike dropping it, this does not reap its private server.
     assert_eq!(runtime.reconcile_coding(&binding).await.unwrap(), Outcome::Interrupted);
-    assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+    assert!(fake.gone(pid));
     drop(abandoned);
 }
 

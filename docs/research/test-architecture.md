@@ -305,9 +305,10 @@ fixture on fixtures that do the real thing:
   (`command_runner.rs`, `scripted_adapter.rs`); only the modes in
   `PROCESS_MODES` and `LANDER_PROCESS_MODES`, which test the owned
   process itself, still run `adapter.py`.
-- `coding_native_tests.rs:13`: `native_in` adds real tmux and an
-  `interactive.py` PTY agent on a real Unix socket. Line 16 refuses to run
-  without tmux.
+- `coding_native_tests.rs`: `native_in` added real tmux and an
+  `interactive.py` PTY agent on a real Unix socket. Since ov-1859 its steps run
+  on `FakeRunner` with one scripted agent (`scripted_agent.rs`), except in tests
+  that call `on_tmux`. The hook sockets and git are still real.
 - `watch/answer_wake/tests.rs:85`: `board()` runs a Perl stand-in
   (`stand_in.pl`) in tmux panes. This module alone is 480 tests and 897
   test-seconds.

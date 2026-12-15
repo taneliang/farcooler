@@ -1,7 +1,40 @@
 use super::*;
 use super::super::{coding_tests::{configured, admitted}, tests::{enqueue, finish}};
-pub(crate) struct Fake;
-impl Drop for Fake { fn drop(&mut self) { TEST_ARGV.with(|p| *p.borrow_mut() = None); } }
+use super::super::scripted_agent::{self, Agents};
+use crate::pane_runner::ProcessState;
+
+/// The scripted agent a fixture's steps start, in `mode`. It runs on the fake until [`Fake::on_tmux`].
+pub(crate) struct Fake { agents: std::sync::Arc<Agents>, mode: String, agent: String }
+impl Drop for Fake {
+    fn drop(&mut self) {
+        TEST_ARGV.with(|p| *p.borrow_mut() = None);
+        self.agents.remove();
+    }
+}
+impl Fake {
+    /// Run in `mode` from the next launch on.
+    pub(in crate::workflow_runtime) fn mode(&mut self, mode: &str) {
+        self.mode = mode.into();
+        TEST_ARGV.with(|p| *p.borrow_mut() = Some(scripted_agent::argv(mode, &self.agent)));
+    }
+    /// Run the steps in real panes on real tmux under the real hold, and the agent as a real process: for a test of
+    /// those, or of what the kernel says of them.
+    pub(in crate::workflow_runtime) fn on_tmux(&self) {
+        assert!(farcooler_core::programs::find("tmux").is_some(), "native ownership proof requires real tmux");
+        self.agents.remove();
+        TEST_ARGV.with(|p| *p.borrow_mut() = Some(scripted_agent::real_argv(&self.mode, &self.agent)));
+    }
+    /// Run the steps of the runtime at `root` on the fake too, when a test gives this fixture's harness to another one.
+    pub(in crate::workflow_runtime) fn also_at(&self, root: &std::path::Path) { self.agents.also_at(root); }
+    /// What a test changes in the agent.
+    pub(in crate::workflow_runtime) fn agents(&self) -> &Agents { &self.agents }
+    /// Whether the fake's process `pid` has ended. The kernel knows none of them, so `kill(pid, 0)` can't say.
+    pub(in crate::workflow_runtime) fn gone(&self, pid: i32) -> bool { self.agents.state(pid) == ProcessState::Gone }
+}
+/// The pid the fixture's agent wrote when it started.
+pub(in crate::workflow_runtime) fn started_pid(dir: &tempfile::TempDir) -> i32 {
+    std::fs::read_to_string(dir.path().join("started")).unwrap().parse().unwrap()
+}
 pub(crate) async fn native(mode: &str) -> (tempfile::TempDir, Runtime, Fake) { native_agent(mode, "claude").await }
 /// `agent` is `claude`, `codex` or `cursor`, each with its hooks pinned as before ov-1088 (Codex's and Cursor's
 /// committed in the repository), or `codex-engine`: Codex with the runner's own hooks file, outside the repository,
@@ -13,7 +46,6 @@ pub(crate) async fn native_agent(mode: &str, agent: &str) -> (tempfile::TempDir,
 pub(in crate::workflow_runtime) async fn native_in(dir: tempfile::TempDir, mut runtime: Runtime, mode: &str, agent: &str)
     -> (tempfile::TempDir, Runtime, Fake)
 {
-    assert!(farcooler_core::programs::find("tmux").is_some(), "native ownership proof requires real tmux");
     let socket = runtime.root.join("h.sock");
     let engine = agent == "codex-engine";
     let agent = if engine { "codex" } else { agent };
@@ -36,178 +68,6 @@ pub(in crate::workflow_runtime) async fn native_in(dir: tempfile::TempDir, mut r
         adapters::git(&repo, &["update-ref", runtime.landing_ref(), &base]).await.unwrap();
         runtime.coding.as_mut().unwrap().base = base;
     }
-    let script = dir.path().join("interactive.py");
-    std::fs::write(&script, r#"import json, os, pathlib, socket, subprocess, sys, time
-assert all(os.isatty(fd) for fd in (0,1,2)), 'native launch needs a real PTY'
-assert os.environ['TERM'] == 'xterm-256color'
-mode = sys.argv[1]
-agent = sys.argv[2]
-session = os.environ['FARCOOLER_NATIVE_SESSION']
-# Where Codex reads its hooks: the engine's copy of the runner's file, when it supplies them (ov-1088).
-if 'EXPECT_CODEX_HOOKS' in os.environ and pathlib.Path('.codex/hooks.json').read_bytes() != pathlib.Path(os.environ['EXPECT_CODEX_HOOKS']).read_bytes():
-    sys.exit(7)
-# As `farcooler hook` does (crates/cli/src/hook.rs, first_contact): a hook that isn't gating writes its
-# line and hangs up at once, without reading the daemon's answer (ov-1075).
-def hook(event, sid=session, cwd=os.getcwd(), **extra):
-    with socket.socket(socket.AF_UNIX) as s:
-        if mode == 'active-steering' and event == 'PreToolUse' and agent in ('claude', 'codex'):
-            # Run the command from the accepted pinned settings, including --gating, through the
-            # actual CLI. Assert the harness's output shape, not the daemon's internal wire response.
-            settings = json.loads(pathlib.Path(os.environ['TEST_AGENT_SETTINGS']).read_text())
-            command = settings['hooks']['PreToolUse'][0]['hooks'][0]['command']
-            payload = dict(session_id=sid, cwd=cwd, **extra)
-            reply = subprocess.run(command, shell=True, input=json.dumps(payload), text=True, capture_output=True, check=True)
-            return json.loads(reply.stdout)['hookSpecificOutput']
-        s.connect(os.environ['FARCOOLER_NATIVE_HOOK_SOCKET'])
-        takes = ['followup'] if mode in ('steering', 'active-steering') and event == 'Stop' and sid == session and cwd == os.getcwd() and 'agent_id' not in extra else []
-        s.sendall((json.dumps(dict(agent=agent, event=event, takes=takes, payload=dict(session_id=sid,cwd=cwd,workspace_roots=[cwd],**extra)))+'\n').encode())
-        if takes or (mode == 'leftover-resolve' and event == 'Stop'):
-            return json.loads(s.makefile().readline())
-hook('sessionStart' if agent == 'cursor' else 'SessionStart')
-prompt = pathlib.Path(os.environ['TEST_LAUNCHED_PROMPT_FILE']).read_text() if 'TEST_LAUNCHED_PROMPT_FILE' in os.environ else os.environ['TEST_LAUNCHED_PROMPT']
-hook('beforeSubmitPrompt' if agent == 'cursor' else 'UserPromptSubmit', prompt=prompt)
-# Tests wait for this file to exist and then read the pid, so it appears with the pid already in it. Writing it in
-# place created it empty first, and a read in that gap failed on a slow machine (ov-1533).
-staged = pathlib.Path(os.environ['STARTED'] + '.' + str(os.getpid()))
-staged.write_text(str(os.getpid()))
-os.replace(staged, os.environ['STARTED'])
-if mode == 'commit-then-interrupt' and pathlib.Path('result.txt').exists():
-    hook('Stop', last_assistant_message='The work is already committed.')
-    time.sleep(30)
-if mode == 'hook-disconnect':
-    ready = pathlib.Path(os.environ['STARTED']).with_name('direction-ready')
-    while not ready.exists():
-        time.sleep(0.01)
-if mode in ('steering', 'active-steering'):
-    ready = pathlib.Path(os.environ['STARTED']).with_name('direction-ready')
-    for _ in range(500):
-        if ready.exists(): break
-        time.sleep(0.01)
-    if mode == 'active-steering' and agent in ('claude', 'codex'):
-        response = hook('PreToolUse', tool_name='Write', tool_input={'file_path':'result.txt'})
-        assert response['hookEventName'] == 'PreToolUse', response
-        assert response['permissionDecision'] == 'deny', response
-        direction = response['permissionDecisionReason']
-    else:
-        # Between tool calls, direction gates the final Stop.
-        response = hook('Stop', turn_id='probe-turn', last_assistant_message='first reply')
-        if agent == 'codex':
-            duplicate = hook('Stop', turn_id='probe-turn', last_assistant_message='first reply')
-            assert duplicate == response, (duplicate, response)
-        direction = response['followup_message']
-    assert 'Use the new API' in direction, response
-    pathlib.Path(os.environ['STARTED']).with_name('continued').write_text(direction)
-if mode == 'model-refused':
-    print("■ The 'gpt-6.1-luna' model is not supported when using Codex with a ChatGPT account", flush=True)
-    time.sleep(30)
-if mode == 'codex-limit':
-    # What Codex's terminal printed on Nov 27, byte for byte; then it sits at its prompt (ov-1515).
-    os.write(1, pathlib.Path(os.environ['LIMIT_BYTES']).read_bytes())
-    time.sleep(30)
-if mode == 'first-run':
-    # Stopped at a first-run prompt, as a claude meeting a folder it has never trusted is (ov-1705).
-    os.write(1, pathlib.Path(os.environ['FIRST_RUN_SCREEN']).read_bytes())
-    time.sleep(600)
-if mode == 'claude-limit':
-    hook('StopFailure', error='rate_limit', last_assistant_message="You've hit your session limit \u00b7 resets 1pm (America/Los_Angeles)")
-    time.sleep(30)
-if mode == 'barrier':
-    d = pathlib.Path(os.environ['STARTED']).parent / 'barrier'
-    d.mkdir(exist_ok=True)
-    (d / session).write_text(os.environ['FARCOOLER_NATIVE_HOOK_SOCKET'])
-    t = time.time()
-    while len(list(d.iterdir())) < 2:
-        if time.time() - t > 20: sys.exit(9)
-        time.sleep(0.05)
-if mode in ('no-changes', 'no-changes-bare', 'dirty-no-commit'):
-    if mode == 'dirty-no-commit':
-        pathlib.Path('result.txt').write_text('work kept without a commit')
-    if agent == 'cursor':
-        # Cursor's stop hook carries no prose; it names the transcript, where the prose is (ov-1235).
-        extra = {}
-        if mode != 'no-changes-bare':
-            t = pathlib.Path(os.environ['STARTED']).parent / 'cursor-transcript.jsonl'
-            t.write_text(json.dumps(dict(role='user', message=dict(content=[dict(type='text', text='<user_query>go</user_query>')]))) + '\n'
-                + json.dumps(dict(role='assistant', message=dict(content=[dict(type='text', text='Looking at the ticket.')]))) + '\n'
-                + json.dumps(dict(role='assistant', message=dict(content=[dict(type='text', text='I could not read the ticket; the runner request hung.')]))) + '\n'
-                + json.dumps(dict(type='turn_ended', status='success')) + '\n')
-            extra = dict(transcript_path=str(t))
-        hook('stop', **extra)
-    else:
-        hook('Stop', last_assistant_message='I could not read the ticket; the runner request hung.')
-    time.sleep(30)
-if mode in ('background', 'abandon'):
-    # Ends its turn with its work uncommitted, as an agent that backgrounds a wait does (ov-1090). `background` is
-    # woken when the wait is over and commits in its next turn; `abandon` never comes back.
-    pathlib.Path('result.txt').write_text('started before the wait')
-    hook('Stop')
-    if mode == 'abandon':
-        time.sleep(30)
-    else:
-        release = pathlib.Path(os.environ['STARTED']).with_name('resume-background')
-        while not release.exists():
-            time.sleep(0.01)
-        assert pathlib.Path('result.txt').read_text() == 'started before the wait'
-if mode in ('move', 'zero-tokens'):
-    # Each agent says who it is and whether it found the last one's uncommitted work, then stays at work.
-    work = pathlib.Path('result.txt')
-    with open(pathlib.Path(os.environ['STARTED']).with_name('agents'), 'a') as f:
-        f.write(json.dumps(dict(pid=os.getpid(), cwd=os.getcwd(), model=os.environ.get('FARCOOLER_WORKFLOW_MODEL'),
-            found=work.read_text() if work.exists() else None)) + '\n')
-    work.write_text('half done')
-    time.sleep(30)
-if mode == 'cancel':
-    subprocess.run(['/bin/sleep','30'])
-else:
-    pathlib.Path('result.txt').write_text('candidate native PTY')
-    subprocess.check_call(['/usr/bin/git','add','--','result.txt'])
-    subprocess.check_call(['/usr/bin/git','-c','commit.gpgsign=false','commit','--quiet','-m','native build'])
-    if mode == 'commit-then-interrupt':
-        pathlib.Path(os.environ['STARTED']).with_name('committed').touch()
-        time.sleep(30)
-    print('native stdout evidence', flush=True)
-    print('native stderr evidence', file=sys.stderr, flush=True)
-    # A terminal UI can erase both the screen and scrollback before its final hook.
-    print('\x1b[2J\x1b[3J\x1b[Hscreen after clearing evidence', flush=True)
-    if mode == 'leftover-group':
-        child = subprocess.Popen(['/bin/sh', '-c', "trap '' TERM; echo ready; exec /bin/sleep 60"], stdout=subprocess.PIPE)
-        assert child.stdout.readline() == b'ready\n'
-        pathlib.Path(os.environ['STARTED']).with_name('leftover').write_text(str(child.pid))
-        hook('Stop', last_assistant_message='Build is done.')
-        sys.exit(0)
-    if mode in ('leftover-exit', 'leftover-resolve'):
-        release = pathlib.Path(os.environ['STARTED']).with_name('release-leftover')
-        argv = ['/bin/sleep', '3'] if mode == 'leftover-exit' else [
-            '/bin/sh', '-c', 'i=0; while [ "$i" -lt 300 ] && [ ! -e "$1" ]; do sleep .1; i=$((i+1)); done', 'leftover', str(release)]
-        job = subprocess.Popen(argv, start_new_session=True,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        pathlib.Path(os.environ['STARTED']).with_name('leftover').write_text(str(job.pid))
-        # Let the hold see the parent edge before macOS reparents this child.
-        time.sleep(0.35)
-        if mode == 'leftover-resolve':
-            hook('Stop', last_assistant_message='Saved before quiescence.')
-        sys.exit(0)
-    if mode == 'vm':
-        # As ov-1504's builder did (ov-1604): start a VM that outlives the turn, outside the agent's session.
-        root = pathlib.Path(os.environ['STARTED']).parent
-        (root / 'vm-env').write_text(json.dumps({k: os.environ.get(k) for k in ('FARCOOLER_SCRATCH', 'LIMA_HOME', 'COLIMA_HOME')}))
-        instance = pathlib.Path(os.environ.get('LIMA_HOME') or str(root / 'dot-lima')) / 'fcdiag'
-        instance.mkdir(parents=True)
-        agent_vm = subprocess.Popen(['/bin/sh', '-c', 'i=0; while [ "$i" -lt 600 ]; do sleep .1; i=$((i+1)); done',
-            'limactl', 'hostagent', '--pidfile', str(instance / 'ha.pid'), 'fcdiag'],
-            start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        (instance / 'ha.pid').write_text(str(agent_vm.pid))
-        (root / 'vm-pid').write_text(str(agent_vm.pid))
-        time.sleep(0.35)
-        hook('Stop', last_assistant_message='Reproduced it in a VM.')
-        sys.exit(0)
-    stop = 'stop' if agent == 'cursor' else 'Stop'
-    hook(stop, sid='foreign')
-    hook(stop, cwd='/foreign')
-    if agent == 'claude': hook(stop, agent_id='subagent')
-    if mode != 'foreign-only': hook('StopFailure' if mode == 'failed' else stop, error='authentication_failed')
-    time.sleep(30)
-"#).unwrap();
     let CodingHarness::Command(mut process) = runtime.coding.as_ref().unwrap().harness.clone() else { unreachable!() };
     process.argv.clear();
     process.timeout_ms = match mode {
@@ -216,7 +76,8 @@ else:
         // The barrier waits up to 20 seconds for the other build, and the turn must outlast that wait and the
         // commit after it. With 5 seconds against a 4-second wait, a second launch a few seconds late on a loaded
         // runner ran the first build past its limit (ov-1577, run 45875465012).
-        "background" | "move" | "barrier" => 30_000,
+        "background" | "move" | "barrier" | "heartbeat" => 30_000,
+        "through-a-landing" => 60_000,
         "zero-tokens" | "first-run" => 600_000,
         // The agent writes what the test reads (`vm-env`, `vm-pid`) after its commit and before its Stop, so only
         // its Stop or exit may end the turn. At 5 seconds a slow Mac ended it first, and the build settled with
@@ -233,16 +94,7 @@ else:
         process.environment.insert("PATH".into(), format!("{}:{}:/usr/bin:/bin", bin.display(), profile.display()));
         process.environment.insert("TEST_AGENT_SETTINGS".into(), hooks.to_string_lossy().into_owned());
     }
-    if mode == "first-run" {
-        let capture = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/claude-trust-gate-2026-12.txt");
-        process.environment.insert("FIRST_RUN_SCREEN".into(), capture.into());
-    }
-    if mode == "codex-limit" {
-        let capture = concat!(env!("CARGO_MANIFEST_DIR"), "/src/workflow_runtime/fixtures/codex-usage-limit.bin");
-        process.environment.insert("LIMIT_BYTES".into(), capture.into());
-    }
     if engine { process.environment.insert("EXPECT_CODEX_HOOKS".into(), hooks.to_string_lossy().into_owned()); }
-    TEST_ARGV.with(|p| *p.borrow_mut() = Some(vec!["/usr/bin/python3".into(), script.to_string_lossy().into_owned(), mode.into(), agent.into()]));
     let root = runtime.root.clone();
     let config = runtime.coding.as_mut().unwrap();
     let file = LaunchFile { path: hooks.canonicalize().unwrap(), digest: digest(&std::fs::read(hooks).unwrap()) };
@@ -252,7 +104,10 @@ else:
     // Persist private trusted config before enqueue, then exercise the public reopen path.
     std::fs::write(root.join("coding.json"), serde_json::to_vec(config).unwrap()).unwrap();
     drop(runtime);
-    (dir, Runtime::open(&root).unwrap(), Fake)
+    let runtime = Runtime::open(&root).unwrap();
+    let mut fake = Fake { agents: Agents::install(&runtime.root), mode: String::new(), agent: agent.into() };
+    fake.mode(mode);
+    (dir, runtime, fake)
 }
 #[test]
 fn workflow_native_startup_refusal_requires_the_codex_error_line() {
@@ -266,7 +121,8 @@ fn workflow_native_startup_refusal_requires_the_codex_error_line() {
 #[tokio::test]
 async fn ov_1308_codex_long_ticket_starts_with_bounded_window_command() {
     use farcooler_store::models::{Actor, AcceptanceItem, TaskUpdate};
-    let (dir, mut runtime, _fake) = native_agent("pass", "codex-engine").await;
+    let (dir, mut runtime, fake) = native_agent("pass", "codex-engine").await;
+    fake.on_tmux();
     // This executable receives the generated CLI arguments after both file substitutions
     // have run in the login shell. It never reads TEST_LAUNCHED_PROMPT[_FILE].
     let stand_in = dir.path().join("codex-stand-in");
@@ -278,8 +134,9 @@ assert 'TEST_LAUNCHED_PROMPT' not in os.environ
 assert 'TEST_LAUNCHED_PROMPT_FILE' not in os.environ
 pathlib.Path(__file__).with_name('received.json').write_text(json.dumps(sys.argv[2:]))
 os.environ['TEST_LAUNCHED_PROMPT'] = sys.argv[-1]
-os.execv('/usr/bin/python3', ['/usr/bin/python3', str(pathlib.Path(__file__).with_name('interactive.py')), 'pass', 'codex'])
-"#).unwrap();
+agent = AGENT
+os.execv(agent[0], agent)
+"#.replace("AGENT", &serde_json::to_string(&scripted_agent::real_argv("pass", "codex")).unwrap())).unwrap();
     std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o700)).unwrap();
     let _stand_in = crate::service::test_agent::stand_in(&stand_in);
     TEST_ARGV.with(|p| p.borrow_mut().take());
@@ -328,7 +185,7 @@ os.execv('/usr/bin/python3', ['/usr/bin/python3', str(pathlib.Path(__file__).wit
 #[tokio::test]
 async fn ov_1308_window_refusal_fails_with_tmux_reason() {
     for review in [false, true] {
-        let (dir, mut runtime, _fake) = native_agent("pass", "codex").await;
+        let (dir, mut runtime, fake) = native_agent("pass", "codex").await;
         let mut definition = runtime.configured_definition().unwrap();
         if review {
             definition = super::super::gate_tests::definition(&runtime);
@@ -347,6 +204,7 @@ async fn ov_1308_window_refusal_fails_with_tmux_reason() {
             assert!(ready, "build and checks must pass before the review launch fails");
         }
         // Real tmux rejects this window before its launch barrier can be released.
+        fake.on_tmux();
         TEST_ARGV.with(|p| *p.borrow_mut() = Some(vec!["/bin/echo".into(), "x".repeat(40_000)]));
         let state = finish(&mut runtime, "w").await;
         let item = &state.items["one"];
@@ -370,7 +228,7 @@ async fn ov_1308_window_refusal_fails_with_tmux_reason() {
 
 #[tokio::test]
 async fn ov_1548_zero_tokens_ends_two_native_panes_and_fails_the_build() {
-    let (dir, mut runtime, _fake) = native("zero-tokens").await;
+    let (dir, mut runtime, fake) = native("zero-tokens").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
@@ -386,10 +244,10 @@ async fn ov_1548_zero_tokens_ends_two_native_panes_and_fails_the_build() {
             tokio::time::timeout(Duration::from_secs(10), async {
                 while !started.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
             }).await.expect("the fake builder launched");
-            let pid: i32 = std::fs::read_to_string(&started).unwrap().parse().unwrap();
+            let pid = started_pid(&dir);
             tokio::time::pause();
             tokio::time::advance(Duration::from_secs(170)).await;
-            assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "the builder gets three minutes");
+            assert!(!fake.gone(pid), "the builder gets three minutes");
             tokio::time::advance(Duration::from_secs(10)).await;
             tokio::time::resume();
             pid
@@ -398,9 +256,8 @@ async fn ov_1548_zero_tokens_ends_two_native_panes_and_fails_the_build() {
             tokio::time::timeout(Duration::from_secs(190), runtime.execute_coding("w", &binding, cancel)), expire);
         let outcome = outcome.unwrap().unwrap();
         assert_eq!(outcome, Outcome::BuildStartupTimeout);
-        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "settlement proves the process exited");
-        assert_eq!(server(&runtime.root, &binding).pane_life("%0", terminal(&binding)).await.unwrap(),
-            farcooler_tmux::PaneLife::Gone);
+        assert!(fake.gone(pid), "settlement proves the process exited");
+        assert!(runtime.pane_runner(&binding).panes().await.unwrap().is_empty(), "its pane is closed");
         let recovered = runtime.reconcile_coding(&binding).await.unwrap();
         assert_eq!(recovered, outcome, "the same timeout survives recovery");
         assert!(runtime.observe("w", &binding.effect, outcome, false, 2 + attempt).unwrap());
@@ -432,9 +289,11 @@ async fn a_build_stopped_at_a_first_run_prompt_fails_by_the_prompts_name() {
             while !started.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
         }).await.expect("the fake builder launched");
         // The prompt is on the pane before the deadline passes.
-        let host = server(&runtime.root, &binding);
+        let runner = runtime.pane_runner(&binding);
+        let row = runner.panes().await.unwrap().remove(0);
+        let pane = Pane { id: row.pane_id, window: row.window_id, terminal: row.terminal_id, hold: None };
         tokio::time::timeout(Duration::from_secs(10), async {
-            while !host.capture_screen("%0").await.unwrap_or_default().contains("Quick safety check") {
+            while !runner.screen(&pane).await.unwrap_or_default().contains("Quick safety check") {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         }).await.expect("the prompt was drawn");
@@ -448,11 +307,11 @@ async fn a_build_stopped_at_a_first_run_prompt_fails_by_the_prompts_name() {
     assert_eq!(outcome.unwrap().unwrap(), Outcome::SafeFailureBecause(reason));
 }
 
-/// The step's private tmux server goes with its run: a caller that drops the run, as a cancelled one does, leaves no
+/// The step's panes go with its run, and on tmux the private server they are on: a caller that drops the run, as a cancelled one does, leaves no
 /// pane and no agent behind.
 #[tokio::test]
 async fn a_dropped_native_run_takes_its_server_with_it() {
-    let (dir, mut runtime, _fake) = native("cancel").await;
+    let (dir, mut runtime, fake) = native("cancel").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
@@ -463,10 +322,10 @@ async fn a_dropped_native_run_takes_its_server_with_it() {
         outcome = runtime.execute_coding("w", &binding, cancel) => panic!("the build ended by itself: {outcome:?}"),
         () = async { while !started.exists() { tokio::time::sleep(Duration::from_millis(10)).await; } } => {}
     }
-    let pid: i32 = std::fs::read_to_string(&started).unwrap().parse().unwrap();
-    let host = server(&runtime.root, &binding);
+    let pid = started_pid(&dir);
+    let runner = runtime.pane_runner(&binding);
     for _ in 0..500 {
-        if host.list_tagged_panes().await.map_or(true, |panes| panes.is_empty()) && unsafe { libc::kill(pid, 0) } != 0 { return; }
+        if runner.panes().await.unwrap().is_empty() && fake.gone(pid) { return; }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("the dropped run's pane or agent is still there");
@@ -494,7 +353,7 @@ async fn ov_1548_a_token_record_disarms_the_startup_deadline() {
 #[tokio::test]
 async fn ov_1548_orchestrator_can_hold_and_resume_a_live_builder() {
     use farcooler_protocol::workflow_commands::{Action, Mutation};
-    let (dir, mut runtime, _fake) = native("cancel").await;
+    let (dir, mut runtime, fake) = native("cancel").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
@@ -511,7 +370,7 @@ async fn ov_1548_orchestrator_can_hold_and_resume_a_live_builder() {
         tokio::time::timeout(Duration::from_secs(10), async {
             while !owner.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
         }).await.expect("the fake builder launched");
-        let pid: i32 = std::fs::read_to_string(&owner).unwrap().parse().unwrap();
+        let pid = started_pid(&dir);
         let (mutation, item, run, pin) = control("hold", 1);
         let held = runtime.wire_command("w", "orchestrator", Action::Hold { mutation, item, run, pin }).unwrap();
         assert!(held.pointer("/receipt/result/Ok").is_some(), "{held}");
@@ -526,7 +385,7 @@ async fn ov_1548_orchestrator_can_hold_and_resume_a_live_builder() {
     runtime.pump(3).await.unwrap();
     let held = runtime.state("w").unwrap().unwrap();
     assert_eq!(held.items["one"].phase, Phase::Held);
-    assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+    assert!(fake.gone(pid));
     runtime.pump(4).await.unwrap();
     assert!(runtime.store.workflow_outbox("w").unwrap().iter().all(|entry| !entry.active));
     let root = runtime.root.clone();
@@ -587,7 +446,7 @@ async fn ov_1515_an_agent_at_its_limit_fails_the_step_at_once_saying_until_when(
 #[tokio::test]
 async fn ov_1515_moving_a_running_ticket_stops_its_agent_and_starts_the_new_model_in_the_same_tree() {
     use farcooler_workflow::Command;
-    let (dir, mut runtime, _fake) = native("move").await;
+    let (dir, mut runtime, fake) = native("move").await;
     let mut definition = runtime.configured_definition().unwrap();
     let build = definition.stages.iter().find(|s| s.kind == StageKind::Build).unwrap().id.clone();
     definition.models.insert(build, vec!["claude".into(), "claude:sonnet".into()]);
@@ -618,7 +477,7 @@ async fn ov_1515_moving_a_running_ticket_stops_its_agent_and_starts_the_new_mode
     assert_eq!(seen[0]["cwd"], seen[1]["cwd"], "the same worktree");
     assert_eq!(seen[1]["found"], "half done", "with the first agent's uncommitted work in it");
     let first = seen[0]["pid"].as_i64().unwrap() as i32;
-    assert_ne!(unsafe { libc::kill(first, 0) }, 0, "the old agent has ended");
+    assert!(fake.gone(first), "the old agent has ended");
     assert_eq!(state.items["one"].models.values().next().unwrap(), "claude:sonnet");
     stop.send(true).unwrap();
     task.await.unwrap();
@@ -646,7 +505,7 @@ async fn workflow_execution_native_turn_stays_present_during_verification() {
 
 #[tokio::test]
 async fn workflow_native_session_lost_without_receipt_leaves_running_in_one_scan() {
-    let (dir, mut runtime, _fake) = native("cancel").await;
+    let (dir, mut runtime, fake) = native("cancel").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap(); // Provision; the next effect launches the agent.
@@ -663,8 +522,7 @@ async fn workflow_native_session_lost_without_receipt_leaves_running_in_one_scan
         } => {}
     }
     assert_eq!(runtime.execution_state("w").unwrap().unwrap().items["one"].phase, Phase::Running);
-    let pid: i32 = std::fs::read_to_string(started).unwrap().parse().unwrap();
-    unsafe { libc::kill(pid, libc::SIGKILL); }
+    fake.agents().kill(started_pid(&dir));
     let (index, _) = tokio::time::timeout(Duration::from_secs(2), super::super::next_finished(&mut futures))
         .await.expect("a dead session must not wait for the five-second turn deadline");
     let lost = runtime.execution_state("w").unwrap().unwrap();
@@ -709,9 +567,11 @@ async fn native_claude_configuration_refuses_missing_or_non_gating_context_hooks
 #[tokio::test]
 async fn workflow_coding_native_real_pty_normalized_hooks_and_quiescence() {
     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).try_init();
-    for agent in ["claude", "codex", "cursor", "codex-engine"] {
-        eprintln!("native fixture agent: {agent}");
-        let (dir, mut runtime, _fake) = native_agent("pass", agent).await;
+    // Each agent's hooks on the fake, then the whole of it once in a real PTY, as a real process under the real hold.
+    for (agent, real) in [("claude", false), ("codex", false), ("cursor", false), ("codex-engine", false), ("codex-engine", true)] {
+        eprintln!("native fixture agent: {agent}, real: {real}");
+        let (dir, mut runtime, fake) = native_agent("pass", agent).await;
+        if real { fake.on_tmux(); }
         let definition = runtime.configured_definition().unwrap();
         enqueue(&mut runtime, "w", "one", definition);
         assert_eq!(finish(&mut runtime, "w").await.items["one"].phase, Phase::Done, "{agent}");
@@ -720,8 +580,10 @@ async fn workflow_coding_native_real_pty_normalized_hooks_and_quiescence() {
             let landed = adapters::git(&runtime.repository(), &["ls-tree", "-r", "--name-only", runtime.landing_ref()]).await.unwrap();
             assert!(landed.contains("result.txt") && !landed.contains(".codex"), "{landed}");
         }
-        let pid: i32 = std::fs::read_to_string(dir.path().join("started")).unwrap().parse().unwrap();
-        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "native TUI must be reaped before candidate success");
+        let pid = started_pid(&dir);
+        // The pid says which of the two it was: no process can have one of the fake's.
+        assert_eq!(pid < 5_000_000, real, "{agent}: {pid}");
+        assert!(if real { unsafe { libc::kill(pid, 0) != 0 } } else { fake.gone(pid) }, "native TUI must be reaped before candidate success");
         let left: Vec<_> = std::fs::read_dir(&runtime.root).unwrap().map(|e| e.unwrap().file_name())
             .filter(|n| n.to_string_lossy().ends_with(".sock")).collect();
         assert!(left.is_empty(), "{agent}: {left:?}");
@@ -983,7 +845,7 @@ async fn ov_1702_a_step_runs_after_a_linux_runner_update_without_a_re_pin() {
 
 #[tokio::test]
 async fn workflow_native_stop_reaps_a_paused_agent_without_cancelling_its_run() {
-    let (dir, mut runtime, _fake) = native("cancel").await;
+    let (dir, mut runtime, fake) = native("cancel").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
@@ -999,9 +861,9 @@ async fn workflow_native_stop_reaps_a_paused_agent_without_cancelling_its_run() 
         let id = terminal(&binding);
         crate::engine_steering::control(id, crate::engine_steering::Control::Pause).await.unwrap();
         assert_eq!(crate::engine_steering::row(id).unwrap().doing_now, "Paused");
+        assert_eq!(fake.agents().state(started_pid(&dir)), ProcessState::Stopped);
         crate::engine_steering::control(id, crate::engine_steering::Control::Stop).await.unwrap();
-        let pid: i32 = std::fs::read_to_string(dir.path().join("started")).unwrap().parse().unwrap();
-        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "Stop acknowledges only after process quiescence");
+        assert!(fake.gone(started_pid(&dir)), "Stop acknowledges only after process quiescence");
     };
     let (outcome, ()) = tokio::join!(runtime.execute_coding("w", &binding, cancel), stop);
     assert_eq!(outcome.unwrap(), Outcome::SafeFailure);
@@ -1011,7 +873,8 @@ async fn workflow_native_stop_reaps_a_paused_agent_without_cancelling_its_run() 
 /// The stall watch finds a real agent's processes through its hold (ov-1515).
 #[tokio::test]
 async fn ov_1515_the_stall_watch_reads_a_held_agents_processes() {
-    let (dir, mut runtime, _fake) = native("cancel").await;
+    let (dir, mut runtime, fake) = native("cancel").await;
+    fake.on_tmux();
     let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
     let binding = admitted(&runtime).await;
@@ -1037,7 +900,7 @@ async fn ov_1515_the_stall_watch_reads_a_held_agents_processes() {
 
 #[tokio::test]
 async fn workflow_coding_native_owned_cancel_reaps_terminal_and_descendant() {
-    let (dir, mut runtime, _fake) = native("cancel").await;
+    let (dir, mut runtime, fake) = native("cancel").await;
     let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();
     let binding = admitted(&runtime).await;
@@ -1052,8 +915,8 @@ async fn workflow_coding_native_owned_cancel_reaps_terminal_and_descendant() {
     };
     let (result, ()) = tokio::join!(runtime.execute_coding("w", &binding, cancelled), signal);
     assert_eq!(result.unwrap(), Outcome::SafeFailure);
-    let pid: i32 = std::fs::read_to_string(started).unwrap().parse().unwrap();
-    assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
+    assert!(fake.gone(started_pid(&dir)));
+    assert_eq!(fake.agents().alive(), 0, "its descendant, and its hold, ended with it");
 }
 
 /// ov-1774, live: a Build launched by the engine runs the real claude on the runner's own login, with a build folder

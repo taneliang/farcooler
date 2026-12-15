@@ -79,7 +79,7 @@ const UNSETTLED_LOOK: Duration = Duration::from_millis(250);
 /// How long `end` looks every 10 ms, for an agent that exits at once, before it looks less often: each look reads the
 /// whole process table.
 const KEEN: Duration = Duration::from_millis(500);
-const PAUSE_ACK: [u8; 1] = *b"1";
+pub(crate) const PAUSE_ACK: [u8; 1] = *b"1";
 
 /// `farcoolerd --native-hold <socket> -- <program> [args…]`, if that is how this process was started: run the hold
 /// and return the exit status for `main`.
