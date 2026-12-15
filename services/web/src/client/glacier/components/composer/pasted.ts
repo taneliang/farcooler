@@ -30,6 +30,11 @@ export class Pasted {
     return this.ranges
   }
 
+  /// How long the text they are ranges of is.
+  get length(): number {
+    return this.text.length
+  }
+
   /// The box now reads `value`. `from` is the selection the edit replaced, if
   /// known, and `pasted` whether what went there was pasted.
   edited(value: string, from?: Selection, pasted = false): void {
