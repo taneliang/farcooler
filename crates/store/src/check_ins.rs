@@ -218,7 +218,6 @@ pub(crate) fn migration_check_in_destination(tx: &Transaction) -> rusqlite::Resu
                       ALTER TABLE check_in_occurrences ADD COLUMN process_incarnation INTEGER;")
 }
 
-
 impl crate::Store {
     /// Persist a new unclean instance before allowing any scheduled effects.
     /// Missing history is accepted only when no old operation is unresolved.
@@ -724,7 +723,7 @@ impl crate::Store {
         let mut status = conn.query_row(
             concat!("SELECT s.workspace_id, s.task_id, s.generation, s.authorizer_device, s.authorizer_source, s.authorized_at, s.next_due,
                     CASE WHEN s.state = 'enabled' AND NOT ", authorizer_still_valid!(), " THEN 'suspended' ELSE s.state END,
-                    (SELECT d.handle FROM member_devices d WHERE d.client_id = s.authorizer_device),
+                    NULL,
                     CASE WHEN EXISTS (SELECT 1 FROM check_in_cleanup_fence) THEN 'cleanup_completion_unknown'
                          WHEN EXISTS (SELECT 1 FROM check_in_target_reservations r WHERE r.workspace_id = s.workspace_id)
                          THEN 'target_change_in_progress'
@@ -739,6 +738,16 @@ impl crate::Store {
             }),
         ).optional().map_err(map_err)?;
         if let Some(status) = &mut status {
+            // Who turned it on is what the generation's own note recorded, not
+            // whoever holds that device today. No `by` is the owner.
+            status.authorizer_handle = conn.query_row(
+                "SELECT json_extract(extra, '$.by') FROM task_notes
+                  WHERE task_id = ?1 AND json_extract(extra, '$.event') = 'check_in_enabled' AND json_extract(extra, '$.generation') = ?2
+                  ORDER BY at DESC, rowid DESC LIMIT 1",
+                params![uuid_blob(status.task), status.generation.to_string()], |r| r.get::<_, Option<String>>(0),
+            ).optional().map_err(map_err)?.flatten();
+            // The column holds the shape the CHECK allows; a member's enable is a member's device.
+            if status.authorizer_handle.is_some() { status.authorizer_source = "member_device".to_string(); }
             status.occurrence = conn.query_row(
                 "SELECT id, state, terminal_id, thread_id, due_at, claimed_at, admitted_at, submitted_at, confirmed_at, observation, reason
                    FROM check_in_occurrences WHERE workspace_id = ?1 ORDER BY rowid DESC LIMIT 1",

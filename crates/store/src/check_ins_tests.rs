@@ -685,6 +685,27 @@
         assert_eq!(schedule_state(&store, ws), ("enabled".into(), Some("alice".into())));
         let status = store.check_in_status(ws).unwrap().unwrap();
         assert_eq!(status.authorizer_handle.as_deref(), Some("alice"));
+        assert_eq!(status.authorizer_source, "member_device", "a member's device, not the owner's");
+    }
+
+    #[test]
+    fn the_status_keeps_naming_the_enabler_after_their_device_or_membership_is_gone() {
+        let (store, ws, task) = board();
+        with_member(&store, "alice", "alice-phone");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        // Her phone is taken off her list: suspended, still hers.
+        store.set_member("alice", "alice", &["alice-laptop".to_string()]).unwrap();
+        let status = store.check_in_status(ws).unwrap().unwrap();
+        assert_eq!((status.state.as_str(), status.authorizer_handle.as_deref()), ("suspended", Some("alice")));
+        // The device rebound to someone else doesn't change who turned it on.
+        with_member(&store, "bob", "alice-phone");
+        assert_eq!(store.check_in_status(ws).unwrap().unwrap().authorizer_handle.as_deref(), Some("alice"));
+        // Removing her leaves it named too.
+        store.remove_member("alice").unwrap();
+        let status = store.check_in_status(ws).unwrap().unwrap();
+        assert_eq!((status.state.as_str(), status.authorizer_handle.as_deref(), status.authorizer_source.as_str()),
+            ("suspended", Some("alice"), "member_device"));
     }
 
     #[test]
