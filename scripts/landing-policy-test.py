@@ -1245,18 +1245,22 @@ class ParallelSelfTests(unittest.TestCase):
             with gate_self_tests.slot(slots) as admitted:
                 self.assertTrue(admitted, "a place comes back when its holder ends")
 
-    def test_a_failing_self_test_fails_the_gate(self):
-        plans = {"wire": [lane.Step("wire", "", "./scripts/gh-download-test.sh\n")]}
+    def test_a_failing_self_test_fails_the_gate_and_a_whole_one_reaches_the_places(self):
+        plans = {"wire": [lane.Step("wire", "", "./scripts/gh-download-test.sh\n"),
+                          lane.Step("wire", "", gate_self_tests.FIXTURE + "\n")]}
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             t = Path(t)
             (t / "repo/scripts").mkdir(parents=True)
             subprocess.run(["git", "init", "-q", str(t / "repo")], check=True)
             (t / "repo/scripts/gh-download-test.sh").write_text("#!/bin/sh\nexit 3\n")
             (t / "repo/scripts/gh-download-test.sh").chmod(0o755)
+            (t / "repo/scripts/gate-test-fixture-test.py").write_text(
+                f"import os, sys\nsys.exit(len(os.listdir(os.environ['{gate_self_tests.SLOTS_ENV}'])) != {gate_self_tests.WORKERS})\n")
             rows = []
-            args = argparse.Namespace(workers=1, strict_leaks=False, no_load_wait=True, landing=True, fail_fast=True)
+            args = argparse.Namespace(workers=1, strict_leaks=False, no_load_wait=True, landing=True, fail_fast=False)
             self.assertTrue(policy.run(["wire"], plans, rows, t / "repo", t, lane.make_ctx(t / "repo", t, "HEAD"), t, args, lane.run_one_job))
         self.assertIn(("self-test-gh-download-test", "./scripts/gh-download-test.sh", "FAIL (exit 3)"), [r[:3] for r in rows])
+        self.assertIn(("self-test-gate-test-fixture-test", gate_self_tests.FIXTURE, "pass"), [r[:3] for r in rows])
 
 
 class LandingNarrowingTests(unittest.TestCase):

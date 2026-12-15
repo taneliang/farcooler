@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -1319,7 +1320,9 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     # the plan took 24-27 minutes end to end.
     chosen, plans = list(chosen), dict(plans)
     # The gate's own self-tests leave their jobs first and run beside them (ov-1876).
-    self_tests = gate_self_tests.take(plans, chosen, gate_self_tests.make_slots(tmp / "self-test-slots"))
+    # Their places are outside `tmp`: at_job_temp rewrites a path under it to the job's own.
+    places = tempfile.TemporaryDirectory(prefix="gate-self-tests-", dir=os.environ.get("FARCOOLER_SCRATCH") or None)
+    self_tests = gate_self_tests.take(plans, chosen, gate_self_tests.make_slots(Path(places.name) / "places"))
     plans.update(self_tests)
     beside = list(self_tests)
     # Only an archive build that runs has units and a profile to share (ov-1744).
@@ -1384,6 +1387,7 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             bad, job_rows = future.result()
             rows.extend(job_rows)
             failed = bad or failed
+    places.cleanup()
     if self_tests:
         rows.append(("landing", f"gate self-tests wall time, {gate_self_tests.WORKERS} at once", "", f"{max(tests_done):.2f}", ""))
     rows.append(("landing", "parallel families wall time", "FAIL" if failed else "pass",
