@@ -40,13 +40,12 @@ scripts/test-proof.py run -f crates/daemon/src/yielding.rs --test-args 'yielding
   ride in the pushed commit; keep them in your report folder.
   There is no partial-revert fallback: reverting only the hunks that still
   apply is a different change, whose green proves nothing.
-- `--shards N` (default 5) splits the head's mutants into N jobs. Five mutant
-  shards, one runner for coverage and one for the replay run at once, and one
-  proof at a time (others queue), so a landing's CI still finds its runners on
-  GitHub. A sixth shard waits for a runner and pays its own build, so more
-  shards rarely help; a shard must finish within 45 minutes, about 40 mutants
-  after its 8-11 minute baseline at ov-1853's 47 s a mutant. A change with
-  more than about 200 mutants in its changed lines won't fit: split it.
+- `--shards N` (default 2) splits the head's mutants into N jobs. Two mutant
+  shards run at once, beside one runner that does coverage and then the replay,
+  so a proof is three runners wide. A third shard waits and pays its own build,
+  so more shards rarely help; a shard must finish within 90 minutes, about 100
+  mutants after its 8-11 minute baseline at ov-1853's 47 s a mutant. A change
+  with more than about 200 mutants in its changed lines won't fit: split it.
 - `--base` defaults to the merge base with `origin/main`, `--head` to `HEAD`.
 
 The command pushes one commit to `proof/<branch>-<hash>`, waits for the run
@@ -59,6 +58,26 @@ the workflow landed: run the script from a checkout of main.
 
 By hand: run the **Test proof** workflow from the Actions tab with a pushed
 branch, the files and the test arguments.
+
+## The queue
+
+Two proofs run at once (ov-1864). Both, and one queued run, are seven jobs,
+which leaves a landing's CI its 12 of GitHub's 20. A third proof waits in the
+workflow's **Queue** job until one of the two ends, and `run` says how long it
+has waited. Only one Queue job runs at a time; the runs behind it wait for it
+without holding a runner, in the order they were pushed.
+
+A new proof of a ticket (the `ov-N` in the label) cancels that ticket's older
+one, running or queued, and goes to the back. So don't prove one ticket twice
+at once. A dispatch's ticket is its head input, so it replaces only another
+dispatch of that head.
+
+Don't use **Re-run failed jobs** on a proof: it skips the Queue job. Push the
+proof again, or re-run all jobs. A branch cut before the queue still carries
+the old workflow if you run its own copy of the script; run main's.
+
+A replaying proof takes about 40 minutes, coverage then replay on one runner;
+one with no `--replay` about 25.
 
 ## Where the time goes
 

@@ -17,6 +17,11 @@
 #   schedule           → nightly, on main: build the workspace's tests once and
 #                        save the dependency cache the proofs restore.
 #
+# Two proofs run at once, in the order they asked (ov-1864). Every run starts
+# with the Queue job, one at a time across runs, which ends when fewer than two
+# other proofs are past it. A new proof of a ticket cancels that ticket's older
+# one, running or queued, and goes to the back of the queue.
+#
 # Head runs every mutant of the named files' changed lines (cargo mutants
 # --in-diff of `git diff base head`), split into `shards` jobs (--shard k/n).
 # cargo llvm-cov runs once per package that holds the files, both sides in one
@@ -72,7 +77,7 @@ on:
       shards:
         description: Mutant shards, on head
         required: false
-        default: '5'
+        default: '2'
       replay:
         description: "Fix commits to revert on head, comma-separated ('SHA args…' gives one its own cargo test arguments)"
         required: false
@@ -82,16 +87,16 @@ on:
 permissions:
   contents: read
 
-# One proof at a time, each at most seven runners wide (five mutant shards, one
-# runner for coverage, one package at a time, and one for the replay), so a
-# landing's CI still finds its runners: scripts/ci-macos-capacity.py holds
-# proof plus landing to 20 jobs. ov-1794's run held 19 runners for 25 minutes
-# uncapped. The default five shards start at once; a sixth waits for a runner
-# and pays its own build.
+# Two proofs, each at most three runners wide (two mutant shards, and one that
+# runs coverage, one package at a time, then the replay), plus the one queued
+# proof whose Queue job is waiting: seven, so a landing's 12 jobs still find
+# their runners in GitHub's 20. scripts/ci-macos-capacity.py checks it.
+#
+# The group is the ticket: scripts/test-proof.py names it in the pushed
+# commit's message (`test-proof: ov-1864`). A dispatch's is its head.
 concurrency:
-  group: test-proof
-  cancel-in-progress: false
-  queue: max
+  group: test-proof-${{ github.event.head_commit.message || inputs.head || 'nightly' }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: never
@@ -106,8 +111,30 @@ env:
   FARCOOLER_BUILD_STAMP: test-proof
 
 jobs:
+  # One Queue job waits at a time, holding the only runner the queue costs; the
+  # rest wait for it in GitHub's queue, in order, holding none. The job's name
+  # is how the others count the proofs past it (scripts/test-proof.py queue).
+  queue:
+    name: Queue
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    concurrency:
+      group: test-proof-queue
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for one of the two proof slots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/test-proof.py queue --slots 2 --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID"
+
   plan:
     name: Plan
+    needs: queue
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -144,14 +171,13 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     # A shard is a cold baseline build and run on head, 8-11 minutes, plus one
-    # incremental build and test run per mutant, about 47 s (ov-1853). A whole
-    # proof's target is 45 minutes, so a shard gets as long: about 40 mutants
-    # a shard. ov-1851's change has 40 in all, 8 a shard. A larger change
-    # raises `shards`, not this.
-    timeout-minutes: 45
+    # incremental build and test run per mutant, about 47 s (ov-1853): about
+    # 100 mutants a shard. ov-1851's change has 40 in all. Two shards run at
+    # once, so more shards only add a second wave that pays its own build.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 2
       matrix: ${{ fromJSON(needs.plan.outputs.mutants) }}
     steps:
       - uses: actions/checkout@v4
@@ -246,12 +272,12 @@ jobs:
           path: ${{ runner.temp }}/out/head
           if-no-files-found: ignore
 
-  # Beside coverage, on the seventh runner: about 21 minutes for ov-1851's five
-  # fixes. Run after coverage, the two took 35 minutes, most of the 45.
+  # After coverage, on its runner's share of the three: about 21 minutes for
+  # ov-1851's five fixes. It runs whether coverage passed or not.
   replay:
     name: Fix replay
-    needs: plan
-    if: needs.plan.outputs.replay == 'true'
+    needs: [plan, coverage]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.replay == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

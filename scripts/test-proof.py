@@ -19,6 +19,11 @@ table and deletes the branch. The table is also the run's summary and its
 `test-proof-table` artifact. Nothing builds on this machine: the wait is a
 poll once a minute.
 
+Two proofs run at once (ov-1864). A third waits in the workflow's Queue job,
+in the order the proofs were pushed, and this command says how long it has
+waited. A new proof of the same ticket (the `ov-N` in the label) cancels that
+ticket's older one and goes to the back of the queue.
+
 The pushed commit's tree is the tree of the checkout holding this script
 (the workflow and its scripts), plus .test-proof/request.json; its other
 parents are the head and base, so their history goes up with it. The
@@ -36,12 +41,14 @@ covered share of its changed lines must be at least base's of its own; and a
 line is lost when a covered line of base maps to an unchanged line of head
 that isn't covered.
 
-Subcommands the workflow runs: plan, mutants, coverage, replay, table.
+Subcommands the workflow runs: queue, plan, mutants, coverage, replay, table.
     scripts/test-proof.py --self-test
 """
 
 import argparse
+import contextlib
 import difflib
+import io
 import json
 import os
 import re
@@ -56,6 +63,7 @@ from pathlib import Path
 REQUEST = ".test-proof/request.json"
 WORKFLOW = "test-proof.yml"
 TABLE_ARTIFACT = "test-proof-table"
+QUEUE_JOB = "Queue"  # the workflow's gate job: a run past it holds a proof slot
 SIDES = ("base", "head")
 MUTANTS_OK = {0, 2, 3}  # all caught, some missed, some timed out
 MUTANTS_EXIT = {1: "usage error", 4: "the baseline tests failed", 70: "cargo-mutants failed"}
@@ -661,6 +669,58 @@ def build_table(request, artifacts, repo, run_url=""):
     return md, data
 
 
+# --- the queue -----------------------------------------------------------------------
+
+def slots_held(jobs, slots):
+    """How many of the proof slots an unfinished run with these jobs holds."""
+    queue = [j for j in jobs if j["name"] == QUEUE_JOB]
+    if queue:
+        return 1 if queue[0].get("conclusion") == "success" else 0
+    # A run of the workflow from before the queue (a branch's old checkout):
+    # seven runners wide, so nothing starts beside it.
+    return slots if jobs else 0
+
+
+def running_proofs(slug, own, slots):
+    """(slots held, url) for every other unfinished run that holds one."""
+    runs = gh_json("api", f"repos/{slug}/actions/workflows/{WORKFLOW}/runs?per_page=100")
+    out = []
+    for r in runs["workflow_runs"]:
+        if r["id"] == own or r["status"] == "completed":
+            continue
+        jobs = gh_json("api", f"repos/{slug}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]
+        held = slots_held(jobs, slots)
+        if held:
+            out.append((held, r["html_url"]))
+    return out
+
+
+def wait_for_slot(slug, own, slots, poll=30):
+    """Return once fewer than `slots` slots are held. Only one run does this at a time."""
+    start, seen = time.time(), None
+    while True:
+        try:
+            others = running_proofs(slug, own, slots)
+        except (RuntimeError, KeyError, ValueError) as e:
+            print(f"cannot list the proof runs: {e}", file=sys.stderr, flush=True)
+            time.sleep(poll)
+            continue
+        if sum(h for h, _ in others) < slots:
+            print(f"a proof slot is free after {int(time.time() - start) // 60} min", flush=True)
+            return 0
+        urls = " ".join(u for _, u in others)
+        if urls != seen:
+            print(f"waiting for a proof slot, behind {urls}", flush=True)
+            seen = urls
+        time.sleep(poll)
+
+
+def ticket_of(label):
+    """What one proof replaces another by: the ticket in the label, else the label."""
+    m = re.search(r"(?<![A-Za-z])ov-\d+", label, re.I)
+    return m[0].lower() if m else label
+
+
 # --- the builder's command -----------------------------------------------------------
 
 def gh_json(*args):
@@ -738,6 +798,9 @@ def cmd_run(a):
                             "-D", str(out)], capture_output=True, text=True)
         if r.returncode:
             print(f"run ended {conclusion}; no table: {r.stderr.strip()}", file=sys.stderr)
+            if conclusion == "cancelled":
+                print(f"a newer proof of {ticket_of(label)} replaces this one, if nobody cancelled it",
+                      file=sys.stderr)
             return 1
         print((out / "table.md").read_text())
         print(f"table: {out / 'table.md'} and {out / 'table.json'}; run: {run['url']}")
@@ -766,11 +829,12 @@ def request_commit(top, tool, request):
                 for q in parents):
             parents.append(p)
     args = [x for p in parents for x in ("-p", p)]
-    return git("commit-tree", tree, *args, "-m", f"test-proof: {request['label']}", cwd=top)
+    # The workflow's concurrency group is this message: one proof a ticket.
+    return git("commit-tree", tree, *args, "-m", f"test-proof: {ticket_of(request['label'])}", cwd=top)
 
 
 def wait_run(run_id, slug, poll):
-    seen = None
+    seen, start, queued, said = None, time.time(), False, 0.0
     while True:
         try:
             v = gh_json("run", "view", str(run_id), "-R", slug, "--json", "status,conclusion,jobs")
@@ -779,6 +843,18 @@ def wait_run(run_id, slug, poll):
             time.sleep(poll)
             continue
         jobs = v.get("jobs", [])
+        waited = int(time.time() - start) // 60
+        if v["status"] != "completed" and not any(
+                j["name"] == QUEUE_JOB and j.get("conclusion") == "success" for j in jobs):
+            if not queued or time.time() - said >= 300:
+                print(f"{time.strftime('%H:%M')} waiting in the proof queue, {waited} min so far "
+                      "(two proofs run at once)", flush=True)
+                queued, said = True, time.time()
+            time.sleep(poll)
+            continue
+        if queued and any(j["name"] == QUEUE_JOB and j.get("conclusion") == "success" for j in jobs):
+            print(f"{time.strftime('%H:%M')} out of the proof queue after {waited} min", flush=True)
+        queued = False
         done = sum(j["status"] == "completed" for j in jobs)
         failed = [j["name"] for j in jobs if j.get("conclusion") in ("failure", "timed_out", "cancelled")]
         line = f"{time.strftime('%H:%M')} {v['status']}: {done}/{len(jobs)} jobs done" + (
@@ -808,8 +884,8 @@ def main(argv):
     r.add_argument("--test-args", default="", help="arguments for cargo test on both sides, e.g. 'yielding::' (see docs/test-proof.md)")
     r.add_argument("--head", default="HEAD")
     r.add_argument("--base", help="default: merge base with origin/main")
-    r.add_argument("--shards", type=int, default=5,
-                   help="mutant shards on head (default 5, as many as run at once)")
+    r.add_argument("--shards", type=int, default=2,
+                   help="mutant shards on head (default 2, as many as run at once)")
     r.add_argument("--replay", action="append", default=[],
                    help="a fix commit to revert on head; 'SHA args…' gives it its own cargo test arguments")
     r.add_argument("--replay-patch", action="append", default=[],
@@ -819,6 +895,10 @@ def main(argv):
     r.add_argument("--out", help="where to save the table (default: a new folder in $FARCOOLER_SCRATCH)")
     r.add_argument("--poll", type=int, default=60)
     r.add_argument("--no-wait", action="store_true")
+    q = sub.add_parser("queue", help="wait until a proof slot is free (the workflow's Queue job)")
+    q.add_argument("--repo", required=True)
+    q.add_argument("--run", type=int, required=True)
+    q.add_argument("--slots", type=int, required=True)
     p = sub.add_parser("plan", help="print the job matrices; write the request with its packages to --out")
     p.add_argument("--request", required=True)
     p.add_argument("--out", required=True)
@@ -851,6 +931,8 @@ def main(argv):
     a = ap.parse_args(argv)
     if a.cmd == "run":
         return cmd_run(a)
+    if a.cmd == "queue":
+        return wait_for_slot(a.repo, a.run, a.slots)
     if a.cmd == "plan":
         req = load(a.request)
         p = plan(req, ".")
@@ -897,7 +979,7 @@ def dispatch_request(out):
         git("merge-base", head, "origin/main")
     label = re.sub(r"[^A-Za-z0-9._-]+", "-", e["TP_HEAD"]).strip("-")
     req = make_request(label, head, base, e["TP_FILES"].split(), shlex.split(e.get("TP_TEST_ARGS", "")),
-                       int(e.get("TP_SHARDS") or 5), [x for x in e.get("TP_REPLAY", "").split(",") if x.strip()])
+                       int(e.get("TP_SHARDS") or 2), [x for x in e.get("TP_REPLAY", "").split(",") if x.strip()])
     req["replay"] = [x.strip() for x in req["replay"]]
     req["packages"] = plan(req, ".")["packages"]
     Path(out).parent.mkdir(parents=True, exist_ok=True)
@@ -912,6 +994,64 @@ def self_test():
     import unittest
 
     class T(unittest.TestCase):
+        def fake_gh(self, answers):
+            """Run with gh_json answering in turn (or by URL), and no sleeping."""
+            old = gh_json, time.sleep
+            globals()["gh_json"], time.sleep = answers, lambda s: None
+            self.addCleanup(lambda: (globals().update(gh_json=old[0]), setattr(time, "sleep", old[1])))
+
+        def said(self, fn):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                result = fn()
+            return result, out.getvalue()
+
+        def test_a_third_proof_waits_until_one_of_the_two_ends(self):
+            past = [{"name": "Queue", "status": "completed", "conclusion": "success"}]
+            at = [{"name": "Queue", "status": "in_progress", "conclusion": None}]
+            self.assertEqual([slots_held(j, 2) for j in (past, at, [], [{"name": "Plan"}])], [1, 0, 0, 2])
+            jobs = {1: past, 2: past, 3: at, 4: []}
+            polls = []
+            def gh(_, url):
+                if "/workflows/" in url:
+                    polls.append(url)
+                    ends = "completed" if len(polls) > 2 else "in_progress"  # run 1 finishes
+                    return {"workflow_runs": [{"id": i, "html_url": f"run/{i}",
+                                               "status": ends if i == 1 else "in_progress"} for i in (1, 2, 3, 4, 9)]}
+                return {"jobs": jobs[int(url.split("/runs/")[1].split("/")[0])]}
+            self.fake_gh(gh)
+            _, out = self.said(lambda: wait_for_slot("o/r", 9, 2))
+            self.assertEqual(len(polls), 3)
+            self.assertEqual(out.count("waiting for a proof slot, behind run/1 run/2"), 1, out)
+            self.assertIn("a proof slot is free", out)
+
+        def test_the_wait_says_it_is_queued_and_for_how_long(self):
+            queue = {"name": "Queue", "status": "completed", "conclusion": "success"}
+            views = iter([{"status": "pending", "jobs": []}] +
+                         [{"status": "in_progress", "jobs": [{**queue, "conclusion": ""}]}] * 7 +
+                         [{"status": "in_progress", "jobs": [queue]},
+                          {"status": "completed", "conclusion": "success", "jobs": [queue]}])
+            clock = [1000.0]
+            def gh(*args):
+                clock[0] += 60
+                return next(views)
+            self.fake_gh(gh)
+            real = time.time
+            time.time = lambda: clock[0]
+            self.addCleanup(setattr, time, "time", real)
+            conclusion, out = self.said(lambda: wait_run(1, "o/r", 60))
+            self.assertEqual(conclusion, "success")
+            self.assertIn("waiting in the proof queue, 1 min so far", out)
+            self.assertIn("waiting in the proof queue, 6 min so far", out)
+            self.assertEqual(out.count("waiting in the proof queue"), 2, out)
+            self.assertIn("out of the proof queue after 9 min", out)
+
+        def test_one_proof_a_ticket(self):
+            for label in ("ov-1860-command-runner-seam", "OV-1860", "proof-ov-1860-again"):
+                self.assertEqual(ticket_of(label), "ov-1860", label)
+            self.assertEqual(ticket_of("main"), "main")
+            self.assertEqual(ticket_of("nov-3"), "nov-3")
+
         def test_lcov_keeps_repo_files_and_merges_counts(self):
             text = ("SF:/w/src/crates/a/src/x.rs\nDA:3,0\nDA:4,2\nDA:4,0\nDA:9,1\nend_of_record\n"
                     "SF:/home/u/.cargo/registry/dep.rs\nDA:1,5\nend_of_record\n")
@@ -1109,6 +1249,7 @@ def self_test():
                 c = request_commit(tmp, tool, req)
                 self.assertEqual(git("rev-parse", f"{c}^@", cwd=tmp).split(), [tool])  # head is the tool's ancestor
                 self.assertEqual(json.loads(show(tmp, c, REQUEST))["head"], sha)
+                self.assertEqual(git("log", "-1", "--format=%B", c, cwd=tmp), "test-proof: t")
                 self.assertEqual(show(tmp, c, "w.yml"), "x\n")
 
         def test_replay_reverts_a_fix_or_applies_a_removal_patch(self):

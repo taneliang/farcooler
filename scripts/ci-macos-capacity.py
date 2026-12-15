@@ -48,11 +48,15 @@ LINUX = {
     "perf.yml": "group: perf-${{ github.ref }}\ncancel-in-progress: false",
 }
 SOAK = "macos-rust-soak.yml"
-# The test-refactor proof (ov-1844): hours of Ubuntu shards on a builder's
-# request. One run at a time, never a Mac, outside background-macos, and
-# narrow enough that a landing beside it still fits in the 20 jobs.
+# The test-refactor proof (ov-1844): Ubuntu shards on a builder's request,
+# never a Mac, outside background-macos. Two run at once (ov-1864), admitted by
+# the workflow's queue job, and narrow enough that both, and the one queued run
+# waiting in that job, fit beside a landing in the 20 jobs.
 PROOF = "test-proof.yml"
-PROOF_GROUP = "group: test-proof\ncancel-in-progress: false\nqueue: max"
+PROOF_SLOTS = 2
+PROOF_GROUP = ("group: test-proof-${{ github.event.head_commit.message || inputs.head || 'nightly' }}\n"
+               "cancel-in-progress: true")
+PROOF_QUEUE = "group: test-proof-queue\ncancel-in-progress: false\nqueue: max"
 SOAK_GROUP = "group: macos-rust-soak\ncancel-in-progress: false\nqueue: max"
 
 
@@ -250,13 +254,27 @@ def check(texts):
     if PROOF not in counts:
         problems.append(f"{PROOF} was not checked")
     else:
+        proof = proto.workflow_jobs(texts[PROOF])
         if proto.top_level(texts[PROOF]).get("concurrency", "").strip() != PROOF_GROUP:
-            problems.append(f"{PROOF} must queue one whole proof at a time: {PROOF_GROUP!r}")
-        if counts[PROOF][1] or any(not re.fullmatch(r"ubuntu-[\w.]+", k.get("runs-on", ""))
-                                   for k in proto.workflow_jobs(texts[PROOF]).values()):
+            problems.append(f"{PROOF} must let a ticket's new proof replace only its own: {PROOF_GROUP!r}")
+        if (proof.get("queue", {}).get("concurrency", "").strip() != PROOF_QUEUE
+                or proto.needs_of(proof.get("queue", {}).get("needs"))
+                or f"test-proof.py queue --slots {PROOF_SLOTS} " not in texts[PROOF]):
+            problems.append(f"{PROOF}/queue must admit {PROOF_SLOTS} proofs, one waiting at a time")
+        for job, keys in proof.items():
+            needs, seen = list(proto.needs_of(keys.get("needs"))), set()
+            while needs:
+                n = needs.pop()
+                if n not in seen:
+                    seen.add(n)
+                    needs += proto.needs_of(proof[n].get("needs"))
+            if job != "queue" and "queue" not in seen:
+                problems.append(f"{PROOF}/{job} must wait for the queue job")
+        if counts[PROOF][1] or any(not re.fullmatch(r"ubuntu-[\w.]+", k.get("runs-on", "")) for k in proof.values()):
             problems.append(f"{PROOF} must run only on Ubuntu")
-        if counts[PROOF][0] + landing[0] > 20:
-            problems.append(f"{PROOF} is {counts[PROOF][0]} jobs wide; beside a landing's {landing[0]} that exceeds 20")
+        if PROOF_SLOTS * counts[PROOF][0] + 1 + landing[0] > 20:
+            problems.append(f"{PROOF}: {PROOF_SLOTS} proofs {counts[PROOF][0]} jobs wide and one queued, "
+                            f"beside a landing's {landing[0]}, exceed 20")
     background = max((entry[1] for entry in entries), default=0)
     background_mac = max((entry[2] for entry in entries), default=0)
     for name in LINUX:
@@ -305,10 +323,14 @@ def main():
             ("concurrent soak controllers", SOAK, "group: macos-rust-soak", "group: other"),
             ("soak controller uses a Mac", SOAK, "runs-on: ubuntu-latest", "runs-on: macos-latest"),
             ("soak worker escapes the background queue", "macos-rust-soak-round.yml", "group: background-macos", "group: other"),
-            ("a wider proof than a landing leaves room for", PROOF, "max-parallel: 5", "max-parallel: 12"),
-            ("overlapping proofs", PROOF, "group: test-proof", "group: test-proof-${{ github.ref }}"),
+            ("a wider proof than a landing leaves room for", PROOF, "max-parallel: 2", "max-parallel: 3"),
+            ("a replay beside coverage", PROOF, "needs: [plan, coverage]", "needs: plan"),
+            ("a third proof slot", PROOF, "queue --slots 2", "queue --slots 3"),
+            ("a proof that skips the queue", PROOF, "    needs: queue\n", ""),
+            ("unbounded waiting queue jobs", PROOF, "      group: test-proof-queue\n", "      group: test-proof-queue-${{ github.run_id }}\n"),
+            ("one group for every ticket", PROOF, "group: test-proof-${{ github.event.head_commit.message || inputs.head || 'nightly' }}", "group: test-proof"),
             ("a proof on a Mac", PROOF, "runs-on: ubuntu-24.04\n    timeout-minutes: 60", "runs-on: macos-latest\n    timeout-minutes: 60"),
-            ("a proof in the background queue", PROOF, "group: test-proof", "group: background-macos"),
+            ("a proof in the background queue", PROOF, "group: test-proof-queue", "group: background-macos"),
         ]
         for label, name, old, new in cases:
             changed = dict(texts)
@@ -338,7 +360,7 @@ def main():
             if not any(f"{name} must declare" in p for p in check(unordered)[0]):
                 problems.append(f"self-test let {name} drop its deploy queue")
         unbounded = dict(texts)
-        unbounded[PROOF] = texts[PROOF].replace("      max-parallel: 5\n", "")
+        unbounded[PROOF] = texts[PROOF].replace("      max-parallel: 2\n", "")
         try:
             check(unbounded)
             problems.append("self-test: a planned matrix without max-parallel was modelled")
@@ -382,8 +404,8 @@ def main():
     print(f"Mac capacity: landing {sum(counts[name][1] for name in LANDING)} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} (limit 5); "
           f"total-job upper bound {total}/20 (including the Nightly yield gate and soak controller)")
     print(f"Outside the budget: {sum(counts[n][0] for n in LINUX)} short Ubuntu jobs (ov-1644)")
-    print(f"Test proof: one run at a time, {counts[PROOF][0]} Ubuntu jobs wide; with a landing's "
-          f"{sum(counts[name][0] for name in LANDING)}, within 20 (ov-1844)")
+    print(f"Test proof: {PROOF_SLOTS} runs at once, {counts[PROOF][0]} Ubuntu jobs wide each, and 1 queued; "
+          f"with a landing's {sum(counts[name][0] for name in LANDING)}, within 20 (ov-1844, ov-1864)")
     print("All triggers/path matches conservatively overlap; reusable calls expanded inside their caller budget")
     print("Workflow peaks (total, macOS): " + str(counts))
     return 0
