@@ -1,0 +1,11 @@
+--- a/crates/daemon/src/workflow_runtime/coding_native.rs
++++ b/crates/daemon/src/workflow_runtime/coding_native.rs
+@@ -600,7 +600,7 @@
+             let fact = facts(line.agent, &line.payload);
+             // An agent's hooks name the directory it is in now, which is wherever it last moved to: ov-1064's reviewer
+             // ended its turn in `apps/android`, and a hook that had to name the worktree itself was never heard (ov-1082).
+-            if line.agent != agent || !fact.cwd.as_deref().is_some_and(|cwd| cwd.starts_with(&tree)) {
++            if line.agent != agent || !fact.cwd.as_deref().is_some_and(|cwd| cwd == tree) {
+                 let _ = stream.get_mut().write_all(b"{}\n").await;
+                 continue;
+             }

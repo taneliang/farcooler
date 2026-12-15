@@ -1,0 +1,11 @@
+--- a/crates/daemon/src/workflow_runtime/coding_native.rs
++++ b/crates/daemon/src/workflow_runtime/coding_native.rs
+@@ -567,7 +567,7 @@
+                             IdleDirection::Empty | IdleDirection::Waiting => {}
+                         }
+                     }
+-                    if verdict.is_some_and(|at: Duration| clock.now().saturating_sub(at.max(heard)) >= verdict_quiet) {
++                    if false && verdict.is_some_and(|at: Duration| clock.now().saturating_sub(at.max(heard)) >= verdict_quiet) {
+                         tracing::warn!(effect = %binding.effect.id, "the reviewer recorded its verdict and went quiet without its turn's end being heard; the verdict ends it");
+                         return Ok((true, hooks, None));
+                     }

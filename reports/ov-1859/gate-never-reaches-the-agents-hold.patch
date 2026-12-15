@@ -1,0 +1,11 @@
+--- a/crates/daemon/src/workflow_runtime/coding_native.rs
++++ b/crates/daemon/src/workflow_runtime/coding_native.rs
+@@ -747,7 +747,7 @@
+         // A native agent, building or reviewing, pauses while a landing gate runs (ov-1214, ov-1829). One launched
+         // during a gate is stopped here, before its launch barrier is released.
+         let yielded = self.yielding.for_ticket(&binding.workspace, &binding.effect.item)
+-            .register(crate::yielding::Target::Hold(self.native_hold_socket(binding)));
++            .register(crate::yielding::Target::Hold(self.native_hold_socket(binding).with_extension("none")));
+         // Every ticket this run owns can watch and message it (ov-1171). Declared after `host`, so
+         // all tickets are unlisted before the server is reaped, on success, failure or cancellation.
+         // Only real tmux serves the watch view.

@@ -1,0 +1,11 @@
+--- a/crates/daemon/src/workflow_runtime/native_control.rs
++++ b/crates/daemon/src/workflow_runtime/native_control.rs
+@@ -77,7 +77,7 @@
+             _ = &mut deadline, if frozen.is_none() => {
+                 let (held, holding) = yielded.map_or((Duration::ZERO, false), crate::yielding::BuilderGuard::held);
+                 let owed = held.saturating_sub(credited);
+-                if owed.is_zero() && !holding { return Ok(Turn::TimedOut); }
++                if true || owed.is_zero() && !holding { return Ok(Turn::TimedOut); }
+                 // What is left is what the gate took, counted from now, so a later hand pause reckons from it.
+                 credited = held;
+                 active_since = tokio::time::Instant::now();
