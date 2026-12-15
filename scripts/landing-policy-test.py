@@ -1177,10 +1177,10 @@ class ParallelSelfTests(unittest.TestCase):
         left = {s.run.strip() for steps in plans.values() for s in steps if not s.skip}
         self.assertFalse(left & gate_self_tests.commands())
         ran = [s.run.strip() for steps in jobs.values() for s in steps]
-        for command in gate_self_tests.commands() - {gate_self_tests.GATE, gate_self_tests.LANE, gate_self_tests.LIFETIME}:
+        for command in gate_self_tests.commands() - {*gate_self_tests.TWICE, gate_self_tests.LIFETIME}:
             self.assertEqual(ran.count(command), 1, command)
-        twice = [s for s in plans["wire"] if s.run.strip() in (gate_self_tests.GATE, gate_self_tests.LANE)]
-        self.assertEqual([s.skip for s in twice], [gate_self_tests.IN_LIFETIME] * 2)
+        twice = [s for s in plans["wire"] if s.run.strip() in gate_self_tests.TWICE]
+        self.assertEqual([s.skip for s in twice], [gate_self_tests.IN_LIFETIME] * 3)
         self.assertIn([sys.executable, str(ROOT / gate_self_tests.GATE.split()[1])],
                       [argv for _, argv in gate_self_tests.self_test_parts(ROOT)])
         # Splitting the lifetime test leaves out none of its cases, and its first is the skipped command.
@@ -1193,8 +1193,9 @@ class ParallelSelfTests(unittest.TestCase):
                          sorted(f"{gate_self_tests.LIFETIME} {case}" for case in cases))
         # A step that starts several tests passes the places on; any other takes one, and passes none.
         for [step] in jobs.values():
-            whole = step.run.strip() in {gate_self_tests.FIXTURE, f"{gate_self_tests.LIFETIME} {gate_self_tests.LIFETIME_WHOLE}"}
-            self.assertEqual((step.slots is None, gate_self_tests.SLOTS_ENV in step.env), (whole, whole), step.run)
+            whole = step.run.strip() == f"{gate_self_tests.LIFETIME} {gate_self_tests.LIFETIME_WHOLE}"
+            self.assertEqual((step.slots is None, gate_self_tests.SLOTS_ENV in step.env, gate_self_tests.SCARCE_ENV in step.env),
+                             (whole,) * 3, step.run)
 
     def test_the_whole_self_test_runs_alone_when_the_lifetime_test_does_not(self):
         plan = {"wire": [lane.Step("wire", "", gate_self_tests.LANE + "\n"),

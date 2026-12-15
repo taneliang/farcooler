@@ -6,8 +6,8 @@ alone: each works in its own temporary folder, with its own locks, sockets and t
 processes it started (reports/ov-1876/report.md has the trace). What they share is the CPU, and some have
 deadlines, so the limit counts every test running, however deep.
 
-The limit is a folder of WORKERS files; a test holds a lock on one while it runs. Two of the steps run
-`lane-gate.py --self-test`, itself six tests. Those steps hold no place: they pass the folder on in
+The limit is a folder of WORKERS files; a test holds a lock on one while it runs. One step runs
+`lane-gate.py --self-test`, itself six tests. That step holds no place: it passes the folder on in
 FC_SELF_TEST_SLOTS and each of the six takes its own. Without the folder, as in CI and the plain gate, the
 six run one after another, as they always have.
 """
@@ -34,7 +34,11 @@ LIFETIME = "python3 scripts/lane-gate-lifetime-test.py"
 LIFETIME_WHOLE = "SelfTestLifetime.test_normal_self_test"
 LIFETIME_CASES = (LIFETIME_WHOLE, "SelfTestLifetime.test_killed_self_test",
                   "FixtureProcessGroups.test_tmux_self_test", "FixtureProcessGroups.test_process_guard_self_test")
-IN_LIFETIME = ("self-test: lane-gate-lifetime-test.py runs this same test in this check "
+# Three steps that repeat that run, so a landing check leaves them to it and CI runs all four. GATE is one of its
+# six tests. FIXTURE is the same run with 1 GiB free and a TMPDIR too long for a socket: SCARCE_ENV asks for both.
+TWICE = (LANE, GATE, FIXTURE)
+SCARCE_ENV = "FC_SELF_TEST_SCARCE"
+IN_LIFETIME = ("self-test: lane-gate-lifetime-test.py's run covers it in a landing check "
                "(scripts/gate_self_tests.py); CI runs both")
 
 
@@ -117,7 +121,7 @@ def take(plans, chosen, folder):
         step.job, step.run = f"self-test-{name}", run + "\n"
         step.slots = None if whole else folder
         if whole:
-            step.env = {**step.env, SLOTS_ENV: str(folder)}
+            step.env = {**step.env, SLOTS_ENV: str(folder), **({SCARCE_ENV: "1"} if run.startswith(LIFETIME) else {})}
         jobs[step.job] = [step]
     running = {s.run.strip() for s in found}
     for step in found:
@@ -126,7 +130,7 @@ def take(plans, chosen, folder):
             for case in LIFETIME_CASES:
                 add(step, f"{run} {case}", "lifetime-" + case.split(".test_")[1].replace("_", "-"),
                     whole=case == LIFETIME_WHOLE)
-        elif run in (LANE, GATE) and LIFETIME in running:
+        elif run in TWICE and LIFETIME in running:
             step = copy.copy(step)
             step.skip = IN_LIFETIME
             plans[step.job] = [*plans[step.job], step]

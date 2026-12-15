@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end lifetime checks for lane-gate's self-test process tree."""
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -46,8 +47,15 @@ class SelfTestLifetime(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='lane-lifetime-') as temp:
             ready = Path(temp) / 'ready'
             log = Path(temp) / 'output'
-            env = {**os.environ, 'TMPDIR': temp, 'HEAVY_LOCK_HELD': '1',
-                   'FC_SELF_TEST_READY': str(ready)}
+            env = {**os.environ, 'TMPDIR': temp}
+            # A landing check asks this run to prove what gate-test-fixture-test.py does too (ov-1876).
+            scarce = os.environ.get('FC_SELF_TEST_SCARCE')
+            if scarce:
+                spec = importlib.util.spec_from_file_location('fixture_test', SCRIPTS / 'gate-test-fixture-test.py')
+                fixture_test = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(fixture_test)
+                env = fixture_test.scarce_env(Path(temp))
+            env.update({'HEAVY_LOCK_HELD': '1', 'FC_SELF_TEST_READY': str(ready)})
             env.pop('FC_SELF_TEST_PAUSE', None)
             if kill:
                 env['FC_SELF_TEST_PAUSE'] = '1'
@@ -84,6 +92,8 @@ class SelfTestLifetime(unittest.TestCase):
                         observe(owner.pid, known)
                         time.sleep(.1)
                     self.assertEqual(owner.poll(), -signal.SIGKILL if kill else 0, log.read_text())
+                    if scarce and not kill:
+                        self.assertIn('lane-gate self-test: ok', log.read_text())
                     deadline = time.monotonic() + REAP_CEILING
                     while True:
                         rows = observe(owner.pid, known)
