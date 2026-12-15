@@ -848,7 +848,8 @@ async fn closing_a_held_pane_ends_its_agent(bed: Bed) {
 /// A step's holds listen where its receipts and recovery look for them, and its launch waits for one to answer.
 #[tokio::test]
 async fn a_step_runner_holds_its_pane_at_the_steps_socket() {
-    let dir = farcooler_core::scratch::dir("step-runner");
+    let scratch = farcooler_core::scratch::short("sr");
+    let dir = scratch.to_path_buf();
     let tmux = TmuxServer::in_dir(&format!("rc-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
     let hold = crate::test_binary::daemon_binary().expect("build farcoolerd before this test");
     let runner = TmuxRunner::for_step(tmux, Some(hold), dir.clone());
@@ -907,7 +908,9 @@ async fn a_held_agent_that_ends_before_its_hold_answers_is_opened() {
 #[tokio::test]
 async fn a_steps_launch_takes_only_its_holds_ready() {
     async fn launch(name: &str, before: impl FnOnce(&std::path::Path)) -> Result<Pane, crate::pane_runner::Unopened> {
-        let dir = farcooler_core::scratch::dir(name);
+        // Short: a hold's socket is bound in it, and the landing gate's own `$TMPDIR` is long.
+        let scratch = farcooler_core::scratch::short(name);
+        let dir = scratch.to_path_buf();
         let tmux = TmuxServer::in_dir(&format!("rc-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
         let runner = TmuxRunner::for_step(tmux, Some(stand_in_hold(&dir, "exec sleep 600")), dir.clone());
         let terminal = Uuid::now_v7();
@@ -916,8 +919,8 @@ async fn a_steps_launch_takes_only_its_holds_ready() {
         runner.reap();
         opened
     }
-    let stale = launch("step-stale-exit", |socket| std::fs::write(socket.with_extension("exit"), "0").unwrap());
-    let ended = launch("step-hold-says-ended", |socket| {
+    let stale = launch("sx", |socket| std::fs::write(socket.with_extension("exit"), "0").unwrap());
+    let ended = launch("se", |socket| {
         // A hold that answers, but never `ready`: as one whose agent has already ended says `ended`.
         let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
         std::thread::spawn(move || {
