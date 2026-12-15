@@ -457,6 +457,7 @@ pub fn check_in_status(svc: &Service, watcher: &Watcher, workspace: Uuid) -> Res
         authorized_at_ms: status.authorized_at,
         next_due_ms: status.next_due,
         authorizer_source: status.authorizer_source,
+        authorizer_handle: status.authorizer_handle.unwrap_or_default(),
         ..Default::default()
     };
     if !watcher.check_in_is_armed() {
@@ -487,9 +488,36 @@ pub struct CheckInEnable {
     pub acknowledge_uncertain: bool,
 }
 
-/// Enable a fixed check-in only for a verified owner in a person's seat.
-/// The identity comes from the connection and the process walk, never a
-/// request's actor or workspace flags. Dispatch must still enforce scope.
+/// Who may turn a workspace's check-ins on (ov-1875, the owner's rule): the
+/// owner, the workspace's lead or a Maintainer, each in a person's seat, on a
+/// device that is theirs. Anyone else, an agent included, is refused as
+/// `person_only`. Returns the member's handle, `None` for the owner; the
+/// store proves it again in the write.
+async fn require_check_in_enabler(svc: &Service, peer: &Peer, caller_pid: Option<i32>, workspace: Uuid) -> Result<Option<String>> {
+    use crate::people::Person;
+    let person = crate::people::person_of(&svc.store, peer)?;
+    let Person::Member(handle) = &person else {
+        require_check_in_owner(svc, peer, caller_pid).await?;
+        return Ok(None);
+    };
+    if !matches!(peer.scope, Scope::Control | Scope::HostAdmin) {
+        return Err(DomainError::ScopeDenied { needed: "control" });
+    }
+    let seat = crate::caller_seat::caller_seat(svc, caller_pid).await;
+    if seat != crate::caller_seat::Seat::Person || peer.client_id.is_none() {
+        return Err(DomainError::Conflict { what: "person_only" });
+    }
+    // Same people as edit a charter: a Maintainer, or this workspace's lead.
+    if !crate::people::may_edit_charter(&svc.store, &person, workspace)? {
+        return Err(DomainError::NotYours { what: "not_yours" });
+    }
+    Ok(Some(handle.clone()))
+}
+
+/// Enable a fixed check-in for a verified person in a person's seat: the
+/// owner, the workspace's lead or a Maintainer. The identity comes from the
+/// connection and the process walk, never a request's actor or workspace
+/// flags. Dispatch must still enforce scope.
 pub async fn enable_check_in(
     svc: &Service,
     watcher: &Watcher,
@@ -498,8 +526,8 @@ pub async fn enable_check_in(
     workspace: Uuid,
     selected: CheckInEnable,
 ) -> Result<Uuid> {
-    require_check_in_owner(svc, peer, caller_pid).await?;
-    let generation = svc.store.enable_check_in(farcooler_store::EnableCheckIn { workspace, task: selected.task, device: peer.client_id.as_deref(), expected_generation: selected.expected_generation, expected_occurrence: selected.expected_occurrence, acknowledge_uncertain: selected.acknowledge_uncertain, now: crate::review::now_millis() })?;
+    let handle = require_check_in_enabler(svc, peer, caller_pid, workspace).await?;
+    let generation = svc.store.enable_check_in(farcooler_store::EnableCheckIn { workspace, task: selected.task, device: peer.client_id.as_deref(), handle: handle.as_deref(), expected_generation: selected.expected_generation, expected_occurrence: selected.expected_occurrence, acknowledge_uncertain: selected.acknowledge_uncertain, now: crate::review::now_millis() })?;
     watcher.accept_unclean_check_in_instance().await?;
     watcher.announce_fleet_changed();
     Ok(generation)
@@ -589,6 +617,79 @@ mod tests {
         assert!(disable_check_in(&svc, &watcher, &owner, None, workspace).await.unwrap());
     }
 
+    // ov-1875: the owner, the workspace's lead and a Maintainer turn check-ins
+    // on; anyone else, and anyone not in a person's seat, is refused.
+
+    async fn member_board(role_maintainer: bool, leads: bool) -> (crate::test_support::ScratchDir, std::sync::Arc<Service>, std::sync::Arc<Watcher>, Uuid, Uuid, Peer) {
+        let (dir, svc, repo) = fixture().await;
+        let watcher = Watcher::new(svc.clone());
+        let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+        let task = svc.store.create_task(workspace, "audit", farcooler_store::Actor::Manager).unwrap().id;
+        svc.store.set_member("alice", "Alice", &["alice-phone".into()]).unwrap();
+        if role_maintainer { svc.store.set_member_role("alice", farcooler_store::member_roles::Role::Maintainer, "user").unwrap(); }
+        if leads { svc.store.set_workspace_lead(workspace, Some("alice")).unwrap(); }
+        let peer = Peer { client_id: Some("alice-phone".into()), scope: Scope::Control };
+        (dir, svc, watcher, workspace, task, peer)
+    }
+
+    fn pick(task: Uuid) -> CheckInEnable {
+        CheckInEnable { task, expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false }
+    }
+
+    #[tokio::test]
+    async fn the_workspaces_lead_can_turn_check_ins_on_and_the_status_names_them() {
+        let (_dir, svc, watcher, workspace, task, peer) = member_board(false, true).await;
+        enable_check_in(&svc, &watcher, &peer, None, workspace, pick(task)).await.unwrap();
+        let shown = check_in_status(&svc, &watcher, workspace).unwrap();
+        assert!(shown.configured);
+        assert_eq!(shown.authorizer_handle, "alice");
+    }
+
+    #[tokio::test]
+    async fn a_maintainer_can_turn_check_ins_on_in_a_workspace_they_do_not_lead() {
+        let (_dir, svc, watcher, workspace, task, peer) = member_board(true, false).await;
+        enable_check_in(&svc, &watcher, &peer, None, workspace, pick(task)).await.unwrap();
+        assert_eq!(check_in_status(&svc, &watcher, workspace).unwrap().authorizer_handle, "alice");
+    }
+
+    #[tokio::test]
+    async fn the_owner_can_turn_check_ins_on_and_is_named_as_the_owner() {
+        let (_dir, svc, watcher, workspace, task, _peer) = member_board(false, false).await;
+        let owner = Peer { client_id: None, scope: Scope::HostAdmin };
+        enable_check_in(&svc, &watcher, &owner, None, workspace, pick(task)).await.unwrap();
+        let shown = check_in_status(&svc, &watcher, workspace).unwrap();
+        assert!(shown.configured);
+        assert_eq!(shown.authorizer_handle, "");
+    }
+
+    #[tokio::test]
+    async fn anyone_else_is_refused_and_nothing_is_scheduled() {
+        // A member who neither leads nor maintains.
+        let (_dir, svc, watcher, workspace, task, peer) = member_board(false, false).await;
+        assert!(matches!(enable_check_in(&svc, &watcher, &peer, None, workspace, pick(task)).await, Err(DomainError::NotYours { .. })));
+        // Someone else leads: still not them.
+        svc.store.set_member("bob", "Bob", &["bob-phone".into()]).unwrap();
+        svc.store.set_workspace_lead(workspace, Some("bob")).unwrap();
+        assert!(matches!(enable_check_in(&svc, &watcher, &peer, None, workspace, pick(task)).await, Err(DomainError::NotYours { .. })));
+        // A lead who is only at Read scope, or whose caller is an agent's pane.
+        let (_d2, svc2, watcher2, ws2, task2, peer2) = member_board(false, true).await;
+        let read = Peer { scope: Scope::Read, ..peer2.clone() };
+        assert!(matches!(enable_check_in(&svc2, &watcher2, &read, None, ws2, pick(task2)).await, Err(DomainError::ScopeDenied { .. })));
+        assert!(matches!(enable_check_in(&svc2, &watcher2, &peer2, Some(crate::caller_seat::UNKNOWN_PID), ws2, pick(task2)).await,
+            Err(DomainError::Conflict { what: "person_only" })));
+        assert!(svc.store.check_in_status(workspace).unwrap().is_none());
+        assert!(svc2.store.check_in_status(ws2).unwrap().is_none());
+    }
+
+    #[test]
+    fn enabling_is_a_members_call_the_handler_decides() {
+        use crate::people::{Ruling, member_ruling};
+        use farcooler_protocol::method::Method;
+        assert_eq!(member_ruling(Method::WorkspaceCheckInEnable), Ruling::Members);
+        // The holds stay the owner's.
+        assert!(matches!(member_ruling(Method::WorkspaceCheckInHolds), Ruling::Owners(_)));
+    }
+
     #[tokio::test]
     async fn disable_refuses_owner_device_revoked_after_initial_person_read() {
         use farcooler_store::access::Cap;
@@ -597,7 +698,7 @@ mod tests {
             let watcher = Watcher::new(svc.clone());
             let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
             let task = svc.store.create_task(workspace, "audit", farcooler_store::Actor::Manager).unwrap().id;
-            svc.store.enable_check_in(farcooler_store::EnableCheckIn { workspace, task, device: None, expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false, now: 1 }).unwrap();
+            svc.store.enable_check_in(farcooler_store::EnableCheckIn { workspace, task, device: None, handle: None, expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false, now: 1 }).unwrap();
             svc.store.bind_owner_device("owner-device", None).unwrap();
             let peer = Peer { client_id: Some("owner-device".into()), scope: Scope::HostAdmin };
             let result = disable_check_in_after_read(&svc, &watcher, &peer, None, workspace, || {

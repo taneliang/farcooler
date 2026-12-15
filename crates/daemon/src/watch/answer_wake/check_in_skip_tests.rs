@@ -33,7 +33,7 @@ impl Board {
     /// On since an hour ago, with the first occurrence waiting.
     fn due(&self) -> Uuid {
         self.svc.store.enable_check_in(farcooler_store::EnableCheckIn {
-            workspace: self.workspace, task: self.task, device: None, expected_generation: None,
+            workspace: self.workspace, task: self.task, device: None, handle: None, expected_generation: None,
             expected_occurrence: None, acknowledge_uncertain: false, now: self.now - HOUR,
         }).unwrap();
         assert!(self.svc.store.tick_check_in(self.workspace, self.now).unwrap());

@@ -21,7 +21,7 @@ fn released() -> Released {
     let intent = store.create_task(ws.id, "intent", Actor::User).unwrap().id;
     let tree = store.create_worktree(repo, "topic", "/isolated", false).unwrap().id;
     let terminal = store.create_terminal_for_test(tree, ws.id);
-    let c = store.enable_check_in(crate::check_ins::EnableCheckIn { workspace: ws.id, task: free, device: None,
+    let c = store.enable_check_in(crate::check_ins::EnableCheckIn { workspace: ws.id, task: free, device: None, handle: None,
         expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false, now: 1 });
     c.unwrap();
     store.conn().execute("INSERT INTO check_in_occurrences (id, workspace_id, task_id, generation, eligibility_epoch, authorizer_source, authorized_at, template_version, due_at, state, reason)
@@ -194,7 +194,7 @@ fn hourly_check_ins_still_fire_after_release() {
     s.conn().execute("UPDATE terminals SET workspace_id=?2, role=2, runtime_confirmed=1, agent_session_id='thread' WHERE id=?1",
         params![pane.id.as_bytes().as_slice(), ws.as_bytes().as_slice()]).unwrap();
     let generation: Vec<u8> = s.conn().query_row("SELECT generation FROM check_in_schedules", [], |x| x.get(0)).unwrap();
-    s.enable_check_in(crate::check_ins::EnableCheckIn { workspace: r.ws, task: r.free, device: None,
+    s.enable_check_in(crate::check_ins::EnableCheckIn { workspace: r.ws, task: r.free, device: None, handle: None,
         expected_generation: Some(uuid::Uuid::from_slice(&generation).unwrap()), expected_occurrence: None, acknowledge_uncertain: true, now: 1 }).unwrap();
     s.conn().execute("UPDATE workspaces SET wake_on_answer=1 WHERE id=?1", [ws.as_bytes().as_slice()]).unwrap();
     let sched: Vec<(String, i64)> = s.conn().prepare("SELECT state, next_due FROM check_in_schedules").unwrap().query_map([], |x| Ok((x.get(0)?, x.get(1)?))).unwrap().map(|x| x.unwrap()).collect();

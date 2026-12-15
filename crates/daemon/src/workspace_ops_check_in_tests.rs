@@ -26,7 +26,7 @@ async fn a_stuck_check_in_settles_and_turning_it_on_again_arms_the_next_one() {
     let task = svc.store.create_task(workspace, "report", farcooler_store::Actor::Manager).unwrap().id;
     let now = crate::review::now_millis();
     svc.store.enable_check_in(farcooler_store::EnableCheckIn {
-        workspace, task, device: None, expected_generation: None,
+        workspace, task, device: None, handle: None, expected_generation: None,
         expected_occurrence: None, acknowledge_uncertain: false, now: now - HOUR,
     }).unwrap();
     assert!(svc.store.tick_check_in(workspace, now).unwrap());

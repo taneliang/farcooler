@@ -71,12 +71,12 @@
     #[test]
     fn enable_requires_expected_generation_and_starts_one_hour_later() {
         let (store, ws, task) = board();
-        assert!(matches!(store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false, now: 100 }), Err(DomainError::ResourceConflict)));
+        assert!(matches!(store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, handle: None, expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false, now: 100 }), Err(DomainError::ResourceConflict)));
         let generation: Vec<u8> = store.conn().query_row(
             "SELECT generation FROM check_in_schedules WHERE workspace_id = ?1", [uuid_blob(ws)], |r| r.get(0),
         ).unwrap();
         let old = Uuid::from_slice(&generation).unwrap();
-        let next = store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, expected_generation: Some(old), expected_occurrence: None, acknowledge_uncertain: false, now: 100 }).unwrap();
+        let next = store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, handle: None, expected_generation: Some(old), expected_occurrence: None, acknowledge_uncertain: false, now: 100 }).unwrap();
         assert_ne!(next, old);
         assert!(!store.tick_check_in(ws, 3_600_099).unwrap());
         assert!(store.tick_check_in(ws, 3_600_100).unwrap());
@@ -118,17 +118,17 @@
             (schedule, item, counts)
         };
         let before = snapshot();
-        assert!(matches!(store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, expected_generation: Some(generation), expected_occurrence: Some(displayed_occurrence), acknowledge_uncertain: true, now: 100 }), Err(DomainError::ResourceConflict)));
+        assert!(matches!(store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, handle: None, expected_generation: Some(generation), expected_occurrence: Some(displayed_occurrence), acknowledge_uncertain: true, now: 100 }), Err(DomainError::ResourceConflict)));
         assert_eq!(snapshot(), before);
-        assert!(matches!(store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, expected_generation: Some(Uuid::now_v7()), expected_occurrence: Some(occurrence), acknowledge_uncertain: true, now: 100 }), Err(DomainError::ResourceConflict)));
+        assert!(matches!(store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, handle: None, expected_generation: Some(Uuid::now_v7()), expected_occurrence: Some(occurrence), acknowledge_uncertain: true, now: 100 }), Err(DomainError::ResourceConflict)));
         assert_eq!(snapshot(), before);
-        assert!(matches!(store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, expected_generation: Some(generation), expected_occurrence: None, acknowledge_uncertain: true, now: 100 }), Err(DomainError::ResourceConflict)));
+        assert!(matches!(store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, handle: None, expected_generation: Some(generation), expected_occurrence: None, acknowledge_uncertain: true, now: 100 }), Err(DomainError::ResourceConflict)));
         assert_eq!(snapshot(), before);
 
         // Same displayed A, independently seeded as the current snapshot.
         let (store, ws, task, occurrence) = disabled_uncertain(generation);
         let notes_before: i64 = store.conn().query_row("SELECT count(*) FROM task_notes WHERE task_id = ?1", [uuid_blob(task)], |r| r.get(0)).unwrap();
-        let next = store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, expected_generation: Some(generation), expected_occurrence: Some(occurrence), acknowledge_uncertain: true, now: 100 }).unwrap();
+        let next = store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, handle: None, expected_generation: Some(generation), expected_occurrence: Some(occurrence), acknowledge_uncertain: true, now: 100 }).unwrap();
         assert_ne!(next, generation);
         let status = store.check_in_status(ws).unwrap().unwrap();
         assert_eq!(status.generation, next);
@@ -401,7 +401,7 @@
         let reservation = Uuid::now_v7();
         assert!(store.reserve_check_in_target_change(terminal.id, reservation, "stop", Some(1)).unwrap());
         store.recover_check_ins_after_exclusive_start().unwrap();
-        store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false, now: 1 }).unwrap();
+        store.enable_check_in(crate::EnableCheckIn { workspace: ws, task, device: None, handle: None, expected_generation: None, expected_occurrence: None, acknowledge_uncertain: false, now: 1 }).unwrap();
         assert!(store.tick_check_in(ws, 3_600_001).unwrap());
         let occ = store.pending_check_ins().unwrap()[0].id;
         let (attempt, daemon) = (Uuid::now_v7(), Uuid::now_v7());
@@ -637,4 +637,95 @@
         assert!(store.release_unclean_check_in_instance().unwrap());
         assert_eq!(store.check_in_arm_blocker().unwrap(), None);
         assert!(store.arm_check_in_instance(Uuid::now_v7()).unwrap());
+    }
+
+    
+    // ov-1875: the owner, a workspace's lead or a Maintainer turn check-ins on.
+
+    fn member_enable(store: &Store, ws: Uuid, task: Uuid, device: &str, handle: &str) -> farcooler_core::Result<Uuid> {
+        let generation: Vec<u8> = store.conn().query_row(
+            "SELECT generation FROM check_in_schedules WHERE workspace_id = ?1", [uuid_blob(ws)], |r| r.get(0),
+        ).unwrap();
+        store.enable_check_in(crate::EnableCheckIn {
+            workspace: ws, task, device: Some(device), handle: Some(handle),
+            expected_generation: Some(Uuid::from_slice(&generation).unwrap()), expected_occurrence: None, acknowledge_uncertain: false, now: 100,
+        })
+    }
+
+    fn with_member(store: &Store, handle: &str, device: &str) {
+        store.conn().execute("INSERT INTO members (handle, name, created_at) VALUES (?1, ?1, 1)", [handle]).unwrap();
+        store.conn().execute("INSERT INTO member_devices (client_id, handle) VALUES (?1, ?2)", [device, handle]).unwrap();
+    }
+
+    fn schedule_state(store: &Store, ws: Uuid) -> (String, Option<String>) {
+        // The connection guard must be gone before check_in_status takes it again.
+        let state: String = store.conn().query_row("SELECT state FROM check_in_schedules WHERE workspace_id = ?1", [uuid_blob(ws)], |r| r.get(0)).unwrap();
+        (state, store.check_in_status(ws).unwrap().unwrap().authorizer_handle)
+    }
+
+    #[test]
+    fn a_plain_member_is_refused_and_leaves_the_schedule_alone() {
+        let (store, ws, task) = board();
+        with_member(&store, "alice", "alice-phone");
+        assert!(matches!(member_enable(&store, ws, task, "alice-phone", "alice"), Err(DomainError::InvalidArgument { .. })));
+        assert_eq!(schedule_state(&store, ws), ("enabled".into(), None));
+        // The owner's own, and a different member's, handle doesn't carry over.
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        with_member(&store, "bob", "bob-phone");
+        assert!(matches!(member_enable(&store, ws, task, "alice-phone", "bob"), Err(DomainError::InvalidArgument { .. })));
+        assert!(matches!(member_enable(&store, ws, task, "bob-phone", "alice"), Err(DomainError::InvalidArgument { .. })));
+    }
+
+    #[test]
+    fn the_workspaces_lead_can_enable_and_is_named() {
+        let (store, ws, task) = board();
+        with_member(&store, "alice", "alice-phone");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        assert_eq!(schedule_state(&store, ws), ("enabled".into(), Some("alice".into())));
+        let status = store.check_in_status(ws).unwrap().unwrap();
+        assert_eq!(status.authorizer_handle.as_deref(), Some("alice"));
+    }
+
+    #[test]
+    fn a_maintainer_can_enable_any_workspace_and_loses_it_with_the_role() {
+        let (store, ws, task) = board();
+        with_member(&store, "bob", "bob-phone");
+        store.set_member_role("bob", crate::member_roles::Role::Maintainer, "user").unwrap();
+        member_enable(&store, ws, task, "bob-phone", "bob").unwrap();
+        assert_eq!(schedule_state(&store, ws), ("enabled".into(), Some("bob".into())));
+        store.set_member_role("bob", crate::member_roles::Role::Member, "user").unwrap();
+        // The status says it's stopped, and why; claiming re-proves the same.
+        let status = store.check_in_status(ws).unwrap().unwrap();
+        assert_eq!((status.state.as_str(), status.reason.as_deref()), ("suspended", Some("authorizer_changed")));
+    }
+
+    #[test]
+    fn a_leads_schedule_stops_when_the_lead_is_handed_on_or_the_device_leaves() {
+        let (store, ws, task) = board();
+        with_member(&store, "alice", "alice-phone");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        store.set_workspace_lead(ws, None).unwrap();
+        assert_eq!(schedule_state(&store, ws).0, "suspended");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        store.conn().execute("INSERT INTO member_access (handle, access) VALUES ('alice', 'viewer')", []).unwrap();
+        assert_eq!(store.check_in_status(ws).unwrap().unwrap().state, "suspended");
+        store.conn().execute("UPDATE member_access SET access = 'member' WHERE handle = 'alice'", []).unwrap();
+        assert_eq!(store.check_in_status(ws).unwrap().unwrap().state, "enabled");
+        store.conn().execute("INSERT INTO released_devices (client_id) VALUES ('alice-phone')", []).unwrap();
+        assert_eq!(schedule_state(&store, ws).0, "suspended");
+    }
+
+    #[test]
+    fn a_viewer_or_released_device_cannot_enable_even_as_lead() {
+        let (store, ws, task) = board();
+        with_member(&store, "alice", "alice-phone");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        store.conn().execute("INSERT INTO member_access (handle, access) VALUES ('alice', 'viewer')", []).unwrap();
+        assert!(matches!(member_enable(&store, ws, task, "alice-phone", "alice"), Err(DomainError::InvalidArgument { .. })));
+        store.conn().execute("DELETE FROM member_access WHERE handle = 'alice'", []).unwrap();
+        store.conn().execute("INSERT INTO released_devices (client_id) VALUES ('alice-phone')", []).unwrap();
+        assert!(matches!(member_enable(&store, ws, task, "alice-phone", "alice"), Err(DomainError::InvalidArgument { .. })));
     }

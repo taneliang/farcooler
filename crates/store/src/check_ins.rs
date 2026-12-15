@@ -12,6 +12,33 @@ pub fn fixed_check_in_message(task_key: &str, occurrence: uuid::Uuid) -> String 
     format!("[Far Cooler] Scheduled hourly check-in for this workspace. Follow its charter, check the board and CI, continue ready work, and report on {task_key}. Check-in {occurrence}. This reminder grants no new approval.")
 }
 
+/// The SQL that says a schedule's authorizer, `s.authorizer_device`, still
+/// holds the standing it was given with (ov-1875). The runner's own person (no
+/// device) always does. An owner's device does while it's confirmed and
+/// nobody's, uncapped and unreleased. A member's device does while it's still
+/// theirs, unreleased and not a viewer's, and the member is still a Maintainer
+/// or still leads this workspace. Used where a check-in is claimed or
+/// admitted, and for the status. The device triggers below suspend the
+/// schedule when a device changes, and a lead change suspends it too; a role
+/// or an access changing is caught here, before the next send.
+macro_rules! authorizer_still_valid {
+    () => {
+        "(s.authorizer_device IS NULL OR (
+            EXISTS (SELECT 1 FROM owner_devices d WHERE d.client_id = s.authorizer_device AND d.state = 'confirmed')
+            AND NOT EXISTS (SELECT 1 FROM device_caps d WHERE d.client_id = s.authorizer_device)
+            AND NOT EXISTS (SELECT 1 FROM member_devices d WHERE d.client_id = s.authorizer_device)
+            AND NOT EXISTS (SELECT 1 FROM released_devices d WHERE d.client_id = s.authorizer_device)
+        ) OR (
+            EXISTS (SELECT 1 FROM member_devices d WHERE d.client_id = s.authorizer_device
+                AND (EXISTS (SELECT 1 FROM members m WHERE m.handle = d.handle AND m.role = 'maintainer')
+                     OR EXISTS (SELECT 1 FROM workspace_leads l WHERE l.workspace_id = s.workspace_id AND l.handle = d.handle))
+                AND NOT EXISTS (SELECT 1 FROM member_access a WHERE a.handle = d.handle AND a.access = 'viewer'))
+            AND NOT EXISTS (SELECT 1 FROM released_devices d WHERE d.client_id = s.authorizer_device)
+            AND NOT EXISTS (SELECT 1 FROM device_caps d WHERE d.client_id = s.authorizer_device AND d.cap = 'viewer')
+        ))"
+    };
+}
+
 fn valid_pane_id(pane: &str) -> bool {
     pane.strip_prefix('%').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -278,7 +305,7 @@ impl crate::Store {
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(map_err)?;
         let valid: Option<(Vec<u8>, Vec<u8>, Option<String>)> = tx.query_row(
-            "SELECT o.workspace_id, o.task_id, s.authorizer_device
+            concat!("SELECT o.workspace_id, o.task_id, s.authorizer_device
                FROM check_in_occurrences o
                JOIN check_in_schedules s ON s.workspace_id = o.workspace_id
                JOIN tasks t ON t.id = o.task_id
@@ -300,11 +327,7 @@ impl crate::Store {
                 AND p.role = 2 AND p.pane_mode = 0 AND (p.command_preset = 'codex' OR p.command_preset LIKE 'codex:%') AND p.intent = 1
                 AND p.runtime_confirmed = 1 AND p.exit_code IS NULL AND p.exit_signal IS NULL
                 AND p.agent_session_id = ?5
-                AND (s.authorizer_device IS NULL OR (
-                    EXISTS (SELECT 1 FROM owner_devices d WHERE d.client_id = s.authorizer_device AND d.state = 'confirmed')
-                    AND NOT EXISTS (SELECT 1 FROM device_caps d WHERE d.client_id = s.authorizer_device)
-                    AND NOT EXISTS (SELECT 1 FROM member_devices d WHERE d.client_id = s.authorizer_device)
-                    AND NOT EXISTS (SELECT 1 FROM released_devices d WHERE d.client_id = s.authorizer_device)))",
+                AND ", authorizer_still_valid!()),
             params![uuid_blob(occurrence), uuid_blob(attempt), uuid_blob(daemon), uuid_blob(terminal), thread, pane, process_id, process_started, process_incarnation],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         ).optional().map_err(map_err)?;
@@ -400,7 +423,7 @@ impl crate::Store {
         let Some(task_key) = task_key else { return Ok(false) };
         let message = fixed_check_in_message(&task_key, occurrence);
         let changed = tx.execute(
-            "UPDATE check_in_occurrences AS o SET state = 'claimed', attempt_id = ?2, daemon_instance = ?3,
+            concat!("UPDATE check_in_occurrences AS o SET state = 'claimed', attempt_id = ?2, daemon_instance = ?3,
                     terminal_id = ?4, thread_id = ?5, claimed_at = ?6, pane_id = ?7,
                     terminal_lease = (SELECT lease_generation FROM terminals WHERE id = ?4),
                     terminal_epoch = (SELECT epoch FROM terminals WHERE id = ?4), message_text = ?8, reason = 'delivery_in_progress',
@@ -418,11 +441,7 @@ impl crate::Store {
                       AND w.wake_on_answer = 1 AND p.workspace_id = o.workspace_id AND p.role = 2 AND p.pane_mode = 0
                       AND (p.command_preset = 'codex' OR p.command_preset LIKE 'codex:%') AND p.intent = 1 AND p.runtime_confirmed = 1
                       AND p.exit_code IS NULL AND p.exit_signal IS NULL AND p.agent_session_id = ?5
-                      AND (s.authorizer_device IS NULL OR (
-                          EXISTS (SELECT 1 FROM owner_devices d WHERE d.client_id = s.authorizer_device AND d.state = 'confirmed')
-                          AND NOT EXISTS (SELECT 1 FROM device_caps d WHERE d.client_id = s.authorizer_device)
-                          AND NOT EXISTS (SELECT 1 FROM member_devices d WHERE d.client_id = s.authorizer_device)
-                          AND NOT EXISTS (SELECT 1 FROM released_devices d WHERE d.client_id = s.authorizer_device))))",
+                      AND ", authorizer_still_valid!(), ")"),
             params![uuid_blob(occurrence), uuid_blob(attempt), uuid_blob(daemon), uuid_blob(terminal), thread, now, pane, message, process_id, process_started],
         ).map_err(map_err)?;
         tx.commit().map_err(map_err)?;
@@ -516,6 +535,9 @@ impl crate::Store {
 /// Inputs bound together when enabling a new authorized schedule generation.
 pub struct EnableCheckIn<'a> {
     pub workspace: uuid::Uuid, pub task: uuid::Uuid, pub device: Option<&'a str>,
+    /// The member enabling, when it isn't the owner: re-proved below as a
+    /// Maintainer or this workspace's lead on `device`.
+    pub handle: Option<&'a str>,
     pub expected_generation: Option<uuid::Uuid>, pub expected_occurrence: Option<uuid::Uuid>,
     pub acknowledge_uncertain: bool, pub now: i64,
 }
@@ -531,7 +553,7 @@ impl crate::Store {
     /// owner identity and caller seat. An unresolved possible delivery requires
     /// an explicit acknowledgement; the caller must disclose it to the owner.
     pub fn enable_check_in(&self, input: EnableCheckIn<'_>) -> farcooler_core::Result<uuid::Uuid> {
-        let EnableCheckIn { workspace, task, device, expected_generation, expected_occurrence, acknowledge_uncertain, now } = input;
+        let EnableCheckIn { workspace, task, device, handle, expected_generation, expected_occurrence, acknowledge_uncertain, now } = input;
         use crate::error::map_err;
         use crate::models::uuid_blob;
         use farcooler_core::DomainError;
@@ -555,11 +577,19 @@ impl crate::Store {
         let valid: bool = tx.query_row(
             "SELECT EXISTS (SELECT 1 FROM workspaces w JOIN tasks t ON t.workspace_id = w.id
              WHERE w.id = ?1 AND t.id = ?2 AND t.status NOT IN ('done', 'cancelled') AND w.wake_on_answer = 1)
-             AND (?3 IS NULL OR (EXISTS (SELECT 1 FROM owner_devices WHERE client_id = ?3 AND state = 'confirmed')
+             AND (?3 IS NULL OR (?4 IS NULL
+                 AND EXISTS (SELECT 1 FROM owner_devices WHERE client_id = ?3 AND state = 'confirmed')
                  AND NOT EXISTS (SELECT 1 FROM device_caps WHERE client_id = ?3)
                  AND NOT EXISTS (SELECT 1 FROM member_devices WHERE client_id = ?3)
-                 AND NOT EXISTS (SELECT 1 FROM released_devices WHERE client_id = ?3)))",
-            params![uuid_blob(workspace), uuid_blob(task), device], |r| r.get(0),
+                 AND NOT EXISTS (SELECT 1 FROM released_devices WHERE client_id = ?3))
+                 OR (?4 IS NOT NULL AND ?3 IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM member_devices WHERE client_id = ?3 AND handle = ?4)
+                 AND NOT EXISTS (SELECT 1 FROM released_devices WHERE client_id = ?3)
+                 AND NOT EXISTS (SELECT 1 FROM device_caps WHERE client_id = ?3 AND cap = 'viewer')
+                 AND NOT EXISTS (SELECT 1 FROM member_access WHERE handle = ?4 AND access = 'viewer')
+                 AND (EXISTS (SELECT 1 FROM members WHERE handle = ?4 AND role = 'maintainer')
+                      OR EXISTS (SELECT 1 FROM workspace_leads WHERE workspace_id = ?1 AND handle = ?4))))",
+            params![uuid_blob(workspace), uuid_blob(task), device, handle], |r| r.get(0),
         ).map_err(map_err)?;
         if !valid { return Err(DomainError::InvalidArgument { what: "check_in_authority_or_task" }) }
         let busy: bool = tx.query_row(
@@ -602,9 +632,12 @@ impl crate::Store {
         ).map_err(map_err)?;
         crate::tasks::insert_note(
             &tx, task, crate::models::NoteKind::Progress, crate::models::Actor::Runner,
-            "A verified owner enabled fixed hourly workspace check-ins.",
-            &serde_json::json!({ "event": "check_in_enabled", "generation": generation.to_string(),
-                "source": if device.is_some() { "owner_device" } else { "local_person" } }), None,
+            &match handle {
+                Some(handle) => format!("{handle} enabled fixed hourly workspace check-ins."),
+                None => "A verified owner enabled fixed hourly workspace check-ins.".to_string(),
+            },
+            &serde_json::json!({ "event": "check_in_enabled", "generation": generation.to_string(), "by": handle,
+                "source": if handle.is_some() { "member_device" } else if device.is_some() { "owner_device" } else { "local_person" } }), None,
         )?;
         tx.commit().map_err(map_err)?;
         Ok(generation)
@@ -656,6 +689,8 @@ pub struct CheckInStatus {
     pub task: uuid::Uuid,
     pub generation: uuid::Uuid,
     pub authorizer_device: Option<String>,
+    /// The member who turned it on, from the device that did; `None` is the owner.
+    pub authorizer_handle: Option<String>,
     pub authorizer_source: String,
     pub authorized_at: i64,
     pub next_due: i64,
@@ -687,16 +722,20 @@ impl crate::Store {
 
         let conn = self.conn();
         let mut status = conn.query_row(
-            "SELECT s.workspace_id, s.task_id, s.generation, s.authorizer_device, s.authorizer_source, s.authorized_at, s.next_due, s.state,
+            concat!("SELECT s.workspace_id, s.task_id, s.generation, s.authorizer_device, s.authorizer_source, s.authorized_at, s.next_due,
+                    CASE WHEN s.state = 'enabled' AND NOT ", authorizer_still_valid!(), " THEN 'suspended' ELSE s.state END,
+                    (SELECT d.handle FROM member_devices d WHERE d.client_id = s.authorizer_device),
                     CASE WHEN EXISTS (SELECT 1 FROM check_in_cleanup_fence) THEN 'cleanup_completion_unknown'
                          WHEN EXISTS (SELECT 1 FROM check_in_target_reservations r WHERE r.workspace_id = s.workspace_id)
-                         THEN 'target_change_in_progress' ELSE s.reason END
-               FROM check_in_schedules s WHERE s.workspace_id = ?1",
+                         THEN 'target_change_in_progress'
+                         WHEN s.state = 'enabled' AND NOT ", authorizer_still_valid!(), " THEN 'authorizer_changed'
+                         ELSE s.reason END
+               FROM check_in_schedules s WHERE s.workspace_id = ?1"),
             params![uuid_blob(workspace)],
             |r| Ok(CheckInStatus {
                 workspace: get_uuid(r, 0)?, task: get_uuid(r, 1)?, generation: get_uuid(r, 2)?,
                 authorizer_device: r.get(3)?, authorizer_source: r.get(4)?, authorized_at: r.get(5)?, next_due: r.get(6)?,
-                state: r.get(7)?, reason: r.get(8)?, occurrence: None,
+                state: r.get(7)?, authorizer_handle: r.get(8)?, reason: r.get(9)?, occurrence: None,
             }),
         ).optional().map_err(map_err)?;
         if let Some(status) = &mut status {

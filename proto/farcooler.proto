@@ -6810,6 +6810,9 @@ message CheckInStatus {
   // "starting", "stopped", "unclean_instance", "uncertain_attempt",
   // "target_hold", "cleanup_unknown" or "enter_unknown". Runner-wide.
   string scheduler_blocker = 20;
+  // Who turned it on: the member's handle (a workspace's lead or a Maintainer),
+  // or empty for the runner's owner.
+  string authorizer_handle = 21;
 }
 
 // An owner can inspect target operations even when no schedule or workspace

@@ -241,6 +241,9 @@ pub fn member_ruling(method: M) -> Ruling {
         // a runner admin's, member or owner (rule 4), by scope.
         | M::WorkspaceCreate
         | M::WorkspaceCheckInDisable
+        // The owner, the workspace's lead or a Maintainer (ov-1875): the
+        // handler tells which, as it does who may disable.
+        | M::WorkspaceCheckInEnable
         | M::MemberRemove => Members,
 
         M::WorkspaceMarkRead
@@ -283,8 +286,7 @@ pub fn member_ruling(method: M) -> Ruling {
 
         M::CrashReport => Owners(Why::OwnersDevice),
 
-        M::WorkspaceCheckInEnable
-        | M::WorkspaceCheckInHolds
+        M::WorkspaceCheckInHolds
         | M::WorkspaceCheckInResolveHold
         | M::WorkspaceDelete
         | M::WorkspaceWriteCharter

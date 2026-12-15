@@ -628,6 +628,8 @@ async fn workspace_via(
                     "scheduler_blocker": status.scheduler_blocker,
                     "problems": check_in_words::problems(&status, &workspace).iter()
                         .map(|p| serde_json::json!({ "why": p.why, "fix": p.fix })).collect::<Vec<_>>(),
+                    "on": status.configured && status.state == "enabled",
+                    "turned_on_by": status.configured.then(|| if status.authorizer_handle.is_empty() { "owner".to_string() } else { status.authorizer_handle.clone() }),
                     "authorizer_source": status.authorizer_source, "authorized_at_ms": status.authorized_at_ms,
                     "occurrence": (!status.occurrence_id.is_empty()).then(|| uuid_of(&status.occurrence_id).to_string()),
                     "occurrence_state": status.occurrence_state, "occurrence_reason": status.occurrence_reason,
@@ -637,10 +639,11 @@ async fn workspace_via(
                     "receipt_evidence": status.receipt_evidence,
                 }));
             } else if !status.configured {
-                println!("hourly check-in is off");
+                println!("hourly check-in: off");
             } else {
                 println!("hourly check-in: {}  next due: {}", status.state, status.next_due_ms);
-                println!("  authorized by {} at {}", status.authorizer_source, status.authorized_at_ms);
+                let who = if status.authorizer_handle.is_empty() { "the owner".to_string() } else { status.authorizer_handle.clone() };
+                println!("  turned on by {who} ({}) at {}", status.authorizer_source, status.authorized_at_ms);
                 for problem in check_in_words::problems(&status, &workspace) {
                     println!("  why: {}", problem.why);
                     println!("  fix: {}", problem.fix);
@@ -1113,6 +1116,14 @@ fn check_in_refused(e: ClientError, fallback: &str) -> Refused {
         return Refused::naming(
             "the schedule changed or an admitted check-in is in flight; inspect it and try again".to_string(),
             *code, String::new(),
+        );
+    }
+    if let ClientError::Daemon { what, code, .. } = &e
+        && what == "not_yours" && fallback == "the check-in could not be enabled"
+    {
+        return Refused::naming(
+            "only the runner's owner, this workspace's lead or a Maintainer can turn hourly check-ins on".to_string(),
+            *code, what.clone(),
         );
     }
     workspace_refused(e, GONE, fallback)
