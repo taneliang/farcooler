@@ -366,6 +366,11 @@ impl Exec {
             brief.push_str(&format!("\n\nThis worktree is on the branch {}, which already has work on it. Read it first with \
                 `git log --stat $FARCOOLER_BASE..HEAD`, carry on from it, and bring the branch onto $FARCOOLER_BASE (main as it was when \
                 the run started) before you finish.", tree.branch));
+        } else if effect.reuse_checkout {
+            // A new publication restarted the run: main as it is now is its base, and its branch was made before that (ov-1872).
+            brief.push_str("\n\nThis run started over on a newer main, and kept this worktree and its branch. Merge or rebase to \
+                bring the branch onto $FARCOOLER_BASE (main as it was when the run started over) before you finish: the step \
+                fails if that commit isn't in the branch.");
         }
         if let Some(reason) = &effect.brief {
             let (said, cut) = cut_at(reason, MAX_BRIEF_REASON_BYTES);
@@ -575,7 +580,7 @@ impl Exec {
         Ok(self.state(&binding.workspace)?.is_some_and(|state| state.items.get(&binding.effect.item)
             .is_some_and(|item| item.pending.as_ref() == Some(&binding.effect.id))))
     }
-    fn check_binding(&self, workspace: &str, binding: &Binding) -> Result<()> {
+    pub(super) fn check_binding(&self, workspace: &str, binding: &Binding) -> Result<()> {
         if binding.workspace != workspace || !self.resource_matches(workspace, &binding.effect)
             || binding.base != self.item_base(workspace, &binding.effect)? {
             return Err(Error::Refused("foreign coding binding"));
@@ -937,6 +942,14 @@ impl Exec {
         }
         Ok(candidate)
     }
+    /// Whether `commit` has `ancestor` in its history. Git says no with exit 1; any other failure answers nothing.
+    async fn is_ancestor(&self, binding: &Binding, tree: &Path, ancestor: &str, commit: &str) -> Result<bool> {
+        match self.try_git_output(binding, tree, &["merge-base", "--is-ancestor", ancestor, commit]).await?.code {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(Error::Refused("git refused; inspect raw receipt")),
+        }
+    }
     /// A build must leave a clean tree with a commit beyond the run's base. Work committed by an interrupted
     /// attempt remains valid when a retry has nothing further to commit.
     pub(super) async fn unfinished_build(&self, binding: &Binding, tree: &Path) -> Result<Option<String>> {
@@ -1122,9 +1135,18 @@ impl Exec {
                     if candidate == binding.base || binding.effect.candidate.as_ref() == Some(&candidate) {
                         return Err(Error::Refused("harness did not produce a new candidate commit"));
                     }
-                    self.git_recorded(binding, &tree, &["merge-base", "--is-ancestor", &binding.base, &candidate]).await?;
-                    if let Some(previous) = &binding.effect.candidate {
-                        self.git_recorded(binding, &tree, &["merge-base", "--is-ancestor", previous, &candidate]).await?;
+                    // Git's "no" is an answer, the same at every look, so the step fails and runs again. Read as a failed
+                    // command it left ov-1739 Uncertain for good (ov-1872).
+                    if !self.is_ancestor(binding, &tree, &binding.base, &candidate).await? {
+                        return Ok(Outcome::SafeFailureBecause(format!("The run's base {} isn't in the build's branch, so its \
+                            commits can't be taken yet. They're still on the branch, and the next build carries on from them: \
+                            it has to bring the branch onto that base.", binding.base)));
+                    }
+                    if let Some(previous) = &binding.effect.candidate
+                        && !self.is_ancestor(binding, &tree, previous, &candidate).await? {
+                        return Ok(Outcome::SafeFailureBecause(format!("The candidate {previous}, which this build was to carry \
+                            on from, isn't in the build's branch any more, so its commits can't be taken. They're still on \
+                            the branch.")));
                     }
                 } else {
                     // An agent's review checks only its commit: its leftovers are named below, not refused.

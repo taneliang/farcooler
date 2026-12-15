@@ -117,6 +117,14 @@ fn workflow_send_back_brief_cuts_a_long_reason_on_a_character_and_names_an_adopt
     assert!(crate::service::shell_quote(&brief.replace('修', "'")).len() < crate::service::MAX_INLINE_LAUNCH_BYTES);
     effect.tree = Some(RunTree { name: "n".into(), branch: "e-liang/earlier".into(), path: "/t".into(), base: "a".repeat(40), adopted: true });
     assert!(Exec::briefed("go", &effect, 0).contains("on the branch e-liang/earlier, which already has work on it"));
+    // A run a new publication restarted keeps its branch under a newer base, and is told to bring it there (ov-1872).
+    let onto = "bring the branch onto $FARCOOLER_BASE";
+    effect.reuse_checkout = true;
+    assert_eq!(Exec::briefed("go", &effect, 0).matches(onto).count(), 1, "an adopted branch is told once");
+    effect.tree = None;
+    assert!(Exec::briefed("go", &effect, 0).contains(onto));
+    effect.reuse_checkout = false;
+    assert!(!Exec::briefed("go", &effect, 0).contains(onto));
     // One run on several tickets names them all (ov-970).
     effect.with = vec!["ov-8".into(), "ov-9".into()];
     assert!(Exec::briefed("go", &effect, 0).starts_with("You are working on tickets ov-7, ov-8 and ov-9, together, in this one worktree and branch."));

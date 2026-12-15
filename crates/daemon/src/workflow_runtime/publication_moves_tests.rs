@@ -126,3 +126,70 @@ async fn a_restarting_publication_moves_quiet_runs_while_another_run_is_busy() {
     // The plan's run reason falls back to this text (`plan_run::run_of`).
     assert_eq!(held.execution.as_ref().map(|view| view.text.as_str()), Some(places::PLAN_WAITS_TO_MOVE));
 }
+
+/// ov-1872: ov-1739's run restarted on a new publication after main had moved. Its build kept the branch it had, made
+/// before the run's new base, and ended well; "the base isn't in this branch" then read as a failed git command, so the
+/// step was Uncertain at every look.
+#[tokio::test]
+async fn ov_1872_a_restarted_build_whose_branch_is_behind_its_new_base_fails_and_runs_again() {
+    let mut board = board().await;
+    board.enqueue("ov-1", 1);
+    let tree = board.runtime.item_tree(&board.workspace, "ov-1");
+    let git = |dir: PathBuf, args: &[&str]| {
+        let mut all = vec!["-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false"];
+        all.extend(args);
+        let done = std::process::Command::new("git").arg("-C").arg(&dir).args(all).output().unwrap();
+        assert!(done.status.success(), "{args:?}: {done:?}");
+        String::from_utf8(done.stdout).unwrap().trim().to_owned()
+    };
+    // Only the worktree is made before the workflow changes.
+    let adapter = super::super::scripted_adapter::Adapter::of(board._dir.path());
+    board.runtime.pump(2).await.unwrap();
+    let outbox = board.runtime.store.workflow_outbox(&board.workspace).unwrap();
+    let step = outbox.iter().find(|s| s.active).unwrap();
+    assert_eq!(step.effect.kind, EffectKind::Execute(StageKind::Build));
+    assert!(tree.exists());
+
+    // Main moves, then the workflow changes: the new run's base is the moved main, and its checkout is the old one.
+    let repo = board.config.repository.clone();
+    let old = git(repo.clone(), &["rev-parse", &board.config.landing_ref]);
+    let moved = git(repo.clone(), &["commit-tree", &format!("{old}^{{tree}}"), "-p", &old, "-m", "main moved"]);
+    git(repo, &["update-ref", &board.config.landing_ref, &moved]);
+    let (definition, next) = board.changed(|c| c.checks[0].argv.push("another argument".into()));
+    board.publish("check", Some(board.pin.clone()), definition, next);
+    assert!(board.runtime.adopt_publication(&board.workspace, 3).unwrap());
+
+    // The first build leaves the branch where it was; the second brings it onto the base, as its brief asks.
+    let builds = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (counted, base) = (builds.clone(), moved.clone());
+    adapter.before("build", super::super::scripted_adapter::step(move |call| {
+        let (counted, base) = (counted.clone(), base.clone());
+        async move {
+            if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 { return None; }
+            assert_eq!(call.var("FARCOOLER_BASE").as_deref(), Some(base.as_str()));
+            git(call.path("."), &["merge", "--quiet", "-m", "onto the base", &base]);
+            Some(0)
+        }
+    }));
+    // This fixture's build has one attempt, so it waits for the orchestrator's retry once it fails.
+    let mut said = None;
+    for time in 4..40 {
+        board.runtime.pump(time).await.unwrap();
+        let state = board.runtime.state(&board.workspace).unwrap().unwrap();
+        let item = &state.items["ov-1"];
+        assert_ne!(item.phase, Phase::Uncertain, "{:?}", item.failure);
+        if item.candidate.is_some() { break; }
+        if item.phase == Phase::Failed {
+            assert!(said.is_none(), "{:?}", item.failure);
+            said = item.failure.clone();
+            board.runtime.internal(&board.workspace, Command::Retry { item: "ov-1".into() }, Grant::Controller, time).unwrap();
+        }
+    }
+    let state = board.runtime.state(&board.workspace).unwrap().unwrap();
+    let item = &state.items["ov-1"];
+    assert!(item.candidate.is_some(), "the second build passes: {item:?}");
+    assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 2);
+    git(tree, &["merge-base", "--is-ancestor", &moved, item.candidate.as_deref().unwrap()]);
+    let said = said.expect("the first build's failure is on the ticket");
+    assert!(said.contains(&moved) && said.contains("isn't in the build's branch"), "{said}");
+}

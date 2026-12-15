@@ -188,6 +188,11 @@ impl Exec {
     }
     /// Git in `dir`, recorded like `git_recorded`, but a refusal is an answer and not an error.
     pub(super) async fn try_git(&self, binding: &Binding, dir: &Path, args: &[&str]) -> Result<(bool, String, String)> {
+        let output = self.try_git_output(binding, dir, args).await?;
+        Ok((output.ok, output.stdout.trim().into(), output.stderr))
+    }
+    /// `try_git`, with the exit code git answered with.
+    pub(super) async fn try_git_output(&self, binding: &Binding, dir: &Path, args: &[&str]) -> Result<crate::git::GitOutput> {
         let result = crate::git::git(dir, args).await;
         let raw = match &result {
             Ok(output) => serde_json::json!({ "args": args, "ok": output.ok, "stdout": output.stdout, "stderr": output.stderr }),
@@ -200,8 +205,7 @@ impl Exec {
         use std::io::Write;
         writeln!(file, "{raw}")?;
         file.sync_all()?;
-        let output = result.map_err(|_| Error::Refused("git failed; inspect raw receipt"))?;
-        Ok((output.ok, output.stdout.trim().into(), output.stderr))
+        result.map_err(|_| Error::Refused("git failed; inspect raw receipt"))
     }
 
     pub(super) async fn execute_verb(&self, binding: &Binding, kind: &StageKind,

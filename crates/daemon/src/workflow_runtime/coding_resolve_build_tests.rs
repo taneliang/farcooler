@@ -153,3 +153,52 @@ async fn an_uncertain_native_build_resumes_from_its_intact_turn_and_commit() {
     assert_eq!(state.items["one"].stage, 2);
     assert_eq!(state.items["one"].candidate.as_deref(), Some(evidence.candidate.as_str()));
 }
+
+/// ov-1872: ov-1739's build had ended, with its process fact written and its checkout there, but the runner couldn't
+/// take its result. Resolve answered Ok and changed nothing, twice, and retry and hold were refused.
+#[tokio::test]
+async fn ov_1872_resolve_settles_an_ended_build_whose_result_the_runner_cannot_take() {
+    let (_dir, mut runtime, _fake) = super::super::coding_native::tests::native("pass").await;
+    let mut definition = runtime.configured_definition().unwrap();
+    for stage in &mut definition.stages { stage.max_attempts = 1; }
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    assert!(matches!(runtime.execute_coding("w", &binding, cancelled).await.unwrap(), Outcome::Passed(_)));
+    // The checkout is there, but off its branch, so every look at it fails the same way.
+    let tree = runtime.tree(&binding);
+    adapters::git(&tree, &["checkout", "--quiet", "--detach"]).await.unwrap();
+    runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 30).unwrap();
+    runtime.pump(1_000).await.unwrap();
+    assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Uncertain);
+
+    runtime.resolve_provision(&runtime.controller(), "w", "one").await.unwrap();
+    runtime.pump(2_000).await.unwrap();
+    let state = runtime.state("w").unwrap().unwrap();
+    let item = &state.items["one"];
+    assert_eq!(item.phase, Phase::Failed, "{item:?}");
+    let why = item.failure.as_deref().unwrap();
+    assert!(why.contains("git refused") && why.contains("the orchestrator resolved it"), "{why}");
+    assert!(tree.join("result.txt").exists(), "the work stays in the checkout");
+
+    runtime.internal("w", Command::Retry { item: "one".into() }, Grant::Controller, 2_100).unwrap();
+    assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Running);
+}
+
+/// Resolve never throws away a result the runner can take by now.
+#[tokio::test]
+async fn ov_1872_resolve_keeps_the_result_of_an_ended_build_that_reads_again() {
+    let (_dir, mut runtime, _fake) = super::super::coding_native::tests::native("pass").await;
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    let Outcome::Passed(evidence) = runtime.execute_coding("w", &binding, cancelled).await.unwrap()
+        else { panic!("the build should pass") };
+    runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 30).unwrap();
+    runtime.resolve_provision(&runtime.controller(), "w", "one").await.unwrap();
+    runtime.pump(1_000).await.unwrap();
+    assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].candidate.as_deref(), Some(evidence.candidate.as_str()));
+}

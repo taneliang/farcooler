@@ -264,11 +264,14 @@ impl Exec {
     async fn resolve_build(&self, item_id: &str, binding: &Binding, uncertain: bool, active: bool) -> Result<()> {
         let refused = |sentence: String| Error::Domain(farcooler_core::DomainError::refused(sentence));
         let native = self.is_native_agent(binding);
+        if self.process_fact_recorded(binding)? {
+            self.ended_process(binding)?;
+            // The step's own future, or a look already under way, is taking the result.
+            if !uncertain { return Ok(()); }
+            if active { return Err(Error::Refused("the runner is checking this effect")); }
+            return self.resolve_ended_build(item_id, binding).await;
+        }
         if native {
-            if self.process_fact_recorded(binding)? {
-                self.ended_process(binding)?;
-                return Ok(());
-            }
             match self.resolve_native_leftovers(binding, active).await {
                 Ok(true) => return Ok(()),
                 Ok(false) => {}
@@ -291,6 +294,28 @@ impl Exec {
             }
         }
         self.check_build(item_id, binding, "the orchestrator resolved it").await?;
+        Ok(())
+    }
+
+    /// A build whose process has ended, but whose result the runner couldn't take. A result it can take by now stands,
+    /// and the next look records it. Otherwise the step fails with why, its work still in the checkout, so it can be
+    /// retried. Answering Ok and changing nothing left ov-1739 where no command reached it (ov-1872).
+    async fn resolve_ended_build(&self, item_id: &str, binding: &Binding) -> Result<()> {
+        let refused = |sentence: String| Error::Domain(farcooler_core::DomainError::refused(sentence));
+        // The next look checks this before it reads what is recorded here, so a step that fails it can't be settled.
+        self.check_binding(&binding.workspace, binding)
+            .map_err(|error| refused(format!("{item_id} can't be resolved yet: {error}.")))?;
+        let why = match self.reconcile_coding(binding).await {
+            Ok(Outcome::Uncertain) => "its result is still unknown".to_string(),
+            Ok(_) => return Ok(()),
+            Err(Error::NativeLeftovers(reason)) => return Err(refused(format!("{item_id} can't be resolved yet: {reason}"))),
+            Err(Error::Domain(said)) => said.to_string(),
+            Err(error) => error.to_string(),
+        };
+        // The reason goes on the ticket, which takes a bounded line.
+        let why: String = why.chars().filter(|c| !c.is_control()).take(650).collect();
+        self.refuse_unstarted(binding, format!("The build ended, but the runner couldn't take its result: {why}. Nothing of it \
+            is still running; the orchestrator resolved it. Any work in the worktree carries over to the next build attempt."))?;
         Ok(())
     }
 
