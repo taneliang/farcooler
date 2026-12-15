@@ -5,6 +5,7 @@ import contextlib
 import copy
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import errno
 import importlib.util
 import io
 import json
@@ -1378,6 +1379,58 @@ class DaemonLandingTests(unittest.TestCase):
                                                 f"rust-lints/debug/{unit}"])
             self.assertFalse((store / "units").exists(), "taken, so a second gate starts cold")
             self.assertEqual(store.stat().st_mode & 0o777, 0o700)
+
+    def test_the_default_store_is_beside_the_engines_landing_tree(self):
+        """The store was in ~/.cache, another mount than the trees: nothing was ever kept."""
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ), \
+                patch.object(policy_area, "_path_packages", return_value={"ours"}):
+            os.environ.pop(policy_area.STORE_ENV, None)
+            repo, _ = self.store_fixture(tmp)
+            first, second = (Path(tmp) / "workflow" / f"tree-wf1-{c * 64}" for c in "ab")
+            first.parent.mkdir()
+            repo.rename(first)
+            policy_area.keep(first, first / "target", print_nothing)
+            self.assertTrue((first.parent / "landing-deps/units").is_dir())
+            (second / "target").mkdir(parents=True)
+            (second / "rust-toolchain").write_text("1.100.1\n")
+            policy_area.take(second, second / "target", print_nothing)
+            self.assertEqual(len(self.units(second)), 3)
+            self.assertFalse(policy_area.TREE.fullmatch(ROOT.name), "a person's checkout is not a landing tree")
+
+    def test_a_target_the_store_cannot_take_is_left_whole(self):
+        """Another mount, or a person's own checkout: said so, and nothing stripped."""
+        said, real = [], Path.rename
+        def across_mounts(path, to):
+            if Path(to).parent.name == "store":
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            return real(path, to)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ), \
+                patch.object(policy_area, "_path_packages", return_value={"ours"}):
+            os.environ.pop(policy_area.STORE_ENV, None)
+            repo, store = self.store_fixture(tmp)
+            before = self.units(repo)
+            with patch.object(Path, "rename", across_mounts):
+                policy_area.keep(repo, repo / "target", said.append, store)
+                policy_area.take(repo, repo / "target", said.append, store)
+            self.assertIn("not kept (cannot rename", said[0])
+            self.assertIn("not used (cannot rename", said[1])
+            policy_area.keep(repo, repo / "target", said.append)
+            self.assertIn("not an engine landing tree", said[2])
+            self.assertEqual(self.units(repo), before)
+            self.assertEqual(list(store.iterdir()), [])
+            self.assertEqual([p.name for p in (repo / "target").iterdir() if p.name.startswith(".")], [])
+
+    def test_a_killed_gates_leftovers_go_and_a_running_ones_stay(self):
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(policy_area, "_path_packages", return_value={"ours"}):
+            repo, store = self.store_fixture(tmp)
+            store.mkdir(mode=0o700)
+            for pid in (ended.pid, os.getppid()):
+                (store / f"taken-{pid}").mkdir()
+            policy_area.keep(repo, repo / "target", print_nothing, store)
+            self.assertEqual(sorted(p.name for p in store.glob("taken-*")), [f"taken-{os.getppid()}"])
+            self.assertTrue((store / "units").is_dir())
 
     def test_only_a_real_gate_touches_the_machines_store(self):
         # These tests call run_jobs on the real checkout with the environment cleared. One of them emptied the

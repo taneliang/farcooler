@@ -1499,12 +1499,15 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args, *, carry_depende
                 return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
             # The engine gives each landing a fresh checkout, and so a cold target (ov-1867).
             import landing_area
+            def say(line):  # in the table too: a store that can't work passes the gate and only costs minutes
+                print(line, flush=True)
+                rows.append(("rust", "compiled dependencies", line.removeprefix("lane-gate: compiled dependencies").lstrip(": "), "", ""))
             (repo / "target").mkdir(exist_ok=True)
-            landing_area.take(repo, repo / "target")
+            landing_area.take(repo, repo / "target", say)
             try:
                 return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
             finally:
-                landing_area.keep(repo, repo / "target")
+                landing_area.keep(repo, repo / "target", say)
         for j in chosen:
             locked = bool(heavy) and between and j in HEAVY
             if locked and waits and not held:

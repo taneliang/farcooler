@@ -150,21 +150,50 @@ def select(repo, package, changes):
 
 # ---------------------------------------------------------------- compiled third-party crates
 
-# On the disk the landing trees are on, so moving a target in and out is a rename. Nothing but a landing check
-# uses it, and it never holds a workspace crate. Losing it costs one cold check.
-STORE = Path.home() / ".cache/farcooler-landing-deps"
+# Beside the engine's landing trees (<runner>/workflow/tree-wf1-<hex>), because a target moves in and out by
+# rename, and rename fails between mounts, even two bind mounts of one disk. ~/.cache was another mount here.
+# Nothing but a landing check uses it, and it never holds a workspace crate. Losing it costs one cold check.
+STORE = "landing-deps"
+TREE = re.compile(r"tree-wf1[-:][0-9a-f]{64}")
 STORE_MAX_GB = 8  # old versions pile up as Cargo.lock moves: past this the next check starts cold
 STORE_ENV = "FARCOOLER_LANDING_DEPS"  # another folder, for a trial gate
 PROFILES = ("debug", "release")
 
 
-def _store(store):
-    """The store's own folder, private to this user, or None when it can't be trusted."""
-    store = Path(store or os.environ.get(STORE_ENV) or STORE)
+def _store(repo, target, store):
+    """The folder this checkout's units are kept in. ValueError, with nothing moved, when there is none to use."""
+    repo = Path(repo).resolve()
+    if not (store or os.environ.get(STORE_ENV)):
+        if not TREE.fullmatch(repo.name):
+            # A person's own checkout: its target/ is theirs to keep whole.
+            raise ValueError("this checkout is not an engine landing tree")
+        store = repo.parent / STORE
+    store = Path(store or os.environ[STORE_ENV])
     store.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = store.lstat()
-    ok = store.resolve() == store and info.st_uid == os.getuid() and info.st_mode & 0o777 == 0o700
-    return store if ok else None
+    if store.resolve() != store or info.st_uid != os.getuid() or info.st_mode & 0o777 != 0o700:
+        raise ValueError(f"{store} is not a private folder of this user")
+    # Asked of the kernel: st_dev is the same on two bind mounts of one disk.
+    probe, moved = Path(target) / f".landing-deps-{os.getpid()}", store / f"probe-{os.getpid()}"
+    probe.mkdir()
+    try:
+        probe.rename(moved)
+    except OSError as error:
+        probe.rmdir()
+        raise ValueError(f"cannot rename from {target} to {store}: {error.strerror}") from error
+    moved.rmdir()
+    return store
+
+
+def _alive(folder):
+    """Whether the gate that made `taken-<pid>` still runs."""
+    try:
+        os.kill(int(folder.name.rpartition("-")[2]), 0)
+    except (ValueError, ProcessLookupError):
+        return False
+    except PermissionError:
+        pass
+    return True
 
 
 def _inputs(repo):
@@ -190,8 +219,8 @@ def _profiles(target):
 def take(repo, target, say=print, store=None):
     """Move the last landing check's third-party units into a cold target. Any problem means a cold start."""
     try:
-        kept = _store(store)
-        if kept is None or not (kept / "units").is_dir():
+        kept = _store(repo, target, store)
+        if not (kept / "units").is_dir():
             return say("lane-gate: compiled dependencies: none kept; this check starts cold (ov-1867)")
         if (kept / "toolchain").read_text() != _inputs(repo):
             shutil.rmtree(kept / "units")
@@ -211,7 +240,7 @@ def take(repo, target, say=print, store=None):
             moved += 1
         shutil.rmtree(mine)
         say(f"lane-gate: compiled dependencies: {moved} target folder(s) from the last landing check (ov-1867)")
-    except OSError as error:
+    except (OSError, ValueError) as error:
         say(f"lane-gate: compiled dependencies not used ({error}); this check starts cold where they are missing")
 
 
@@ -224,17 +253,19 @@ def _path_packages(repo):
 
 def keep(repo, target, say=print, store=None):
     """Strip the target to its third-party units and keep those for the next check. Never fails the gate."""
+    fresh = None
     try:
-        kept = _store(store)
-        if kept is None or (kept / "units").exists():
-            return
+        kept = _store(repo, target, store)
+        if (kept / "units").exists():
+            return say("lane-gate: compiled dependencies: another landing check's are kept already")
         spec = importlib.util.spec_from_file_location("gate_dependency_seed",
                                                       Path(__file__).resolve().parent / "dependency-seed.py")
         seed = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(seed)
         ours = _path_packages(repo)
         for left in kept.glob("taken-*"):  # a gate that was killed
-            shutil.rmtree(left, ignore_errors=True)
+            if not _alive(left):
+                shutil.rmtree(left, ignore_errors=True)
         fresh = kept / f"taken-{os.getpid()}"
         fresh.mkdir()
         size = 0
@@ -254,4 +285,6 @@ def keep(repo, target, say=print, store=None):
         fresh.rename(kept / "units")
         say(f"lane-gate: compiled dependencies: kept {size / (1 << 30):.1f} GB for the next landing check")
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        if fresh is not None:
+            shutil.rmtree(fresh, ignore_errors=True)
         say(f"lane-gate: compiled dependencies not kept ({error}); the next check starts cold")
