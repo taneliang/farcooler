@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""A landing check runs the gate's own self-tests side by side, WORKERS at a time (ov-1876).
+
+One after another they took 490 s, the longest lane of any change to the gate's inputs. None needs to be
+alone: each works in its own temporary folder, with its own locks, sockets and tmux servers, and ends only
+processes it started (reports/ov-1876/report.md has the trace). What they share is the CPU, and some have
+deadlines, so the limit counts every test running, however deep.
+
+The limit is a folder of WORKERS files; a test holds a lock on one while it runs. Two of the steps run
+`lane-gate.py --self-test`, itself five tests. Those steps hold no place: they pass the folder on in
+FC_SELF_TEST_SLOTS and each of the five takes its own. Without the folder, as in CI and the plain gate, the
+five run one after another, as they always have.
+"""
+import contextlib
+import copy
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+WORKERS = 4
+SLOTS_ENV = "FC_SELF_TEST_SLOTS"
+
+LANE = "HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test"
+FIXTURE = "python3 scripts/gate-test-fixture-test.py"
+LIFETIME = "python3 scripts/lane-gate-lifetime-test.py"
+# The lifetime test's cases share nothing but a file, so each is a step of its own. The first runs the
+# whole self-test; the others are one test each.
+LIFETIME_WHOLE = "SelfTestLifetime.test_normal_self_test"
+LIFETIME_CASES = (LIFETIME_WHOLE, "SelfTestLifetime.test_killed_self_test",
+                  "FixtureProcessGroups.test_tmux_self_test", "FixtureProcessGroups.test_process_guard_self_test")
+IN_LIFETIME = ("self-test: lane-gate-lifetime-test.py runs this same command in this check "
+               "(scripts/gate_self_tests.py); CI runs both")
+
+
+def commands():
+    """Every self-test of the gate's tooling that is slow enough to be selected by what it reads."""
+    import landing_policy
+    return {*landing_policy.SELF_TESTS, *landing_policy.LANDING_SELF_TESTS, landing_policy.QUARANTINE_TEST}
+
+
+def make_slots(folder):
+    folder = Path(folder)
+    folder.mkdir()
+    for n in range(WORKERS):
+        (folder / str(n)).touch()
+    return folder
+
+
+@contextlib.contextmanager
+def slot(folder, stopped=lambda: False):
+    """Hold one of `folder`'s places. Yields False, holding none, when `stopped()` says so first.
+
+    The lock goes with the process, so a killed test never keeps its place."""
+    files = [open(path) for path in sorted(Path(folder).iterdir())]
+    try:
+        while not stopped():
+            for f in files:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                yield True
+                return
+            time.sleep(0.05)
+        yield False
+    finally:
+        for f in files:
+            f.close()
+
+
+def run_parts(parts):
+    """Run [(name, argv)]; the exit code of the first that failed, or 0.
+
+    One after another, stopping at a failure, unless SLOTS_ENV names the places to share. Then all of them
+    run, each prints when it ends, and none sees the folder: a place's holder never waits for another."""
+    folder = os.environ.get(SLOTS_ENV)
+    if not folder:
+        for _name, argv in parts:
+            if code := subprocess.call(argv):
+                return code
+        return 0
+    env = {k: v for k, v in os.environ.items() if k != SLOTS_ENV}
+
+    def one(part):
+        name, argv = part
+        # A file and not a pipe: a process the test left behind would hold a pipe open.
+        with slot(folder), tempfile.TemporaryFile("w+", errors="replace") as out:
+            started = time.monotonic()
+            code = subprocess.call(argv, env=env, stdout=out, stderr=subprocess.STDOUT)
+            out.seek(0)
+            print(f"== {name}: exit {code}, {time.monotonic() - started:.1f} s\n{out.read()}", flush=True)
+            return code
+    with ThreadPoolExecutor(len(parts)) as pool:
+        return next((code for code in pool.map(one, parts) if code), 0)
+
+
+def take(plans, chosen, folder):
+    """Move the self-tests that will run out of `plans` ({job: [Step]}, changed in place) into jobs of one
+    step each, {job: [Step]}. A step whose `slots` is the folder takes a place; one without passes it on."""
+    known, found = commands(), []
+    for job in chosen:
+        steps = plans.get(job, ())
+        mine = [s for s in steps if not s.skip and s.run.strip() in known]
+        if mine:
+            found += mine
+            plans[job] = [s for s in steps if s not in mine]
+    jobs = {}
+
+    def add(step, run, name, *, whole=False):
+        step = copy.copy(step)
+        step.job, step.run = f"self-test-{name}", run + "\n"
+        step.slots = None if whole else folder
+        if whole:
+            step.env = {**step.env, SLOTS_ENV: str(folder)}
+        jobs[step.job] = [step]
+    running = {s.run.strip() for s in found}
+    for step in found:
+        run = step.run.strip()
+        if run == LIFETIME:
+            for case in LIFETIME_CASES:
+                add(step, f"{run} {case}", "lifetime-" + case.split(".test_")[1].replace("_", "-"),
+                    whole=case == LIFETIME_WHOLE)
+        elif run == LANE and LIFETIME in running:
+            step = copy.copy(step)
+            step.skip = IN_LIFETIME
+            plans[step.job] = [*plans[step.job], step]
+        else:
+            import landing_policy
+            add(step, run, landing_policy.self_test_id(run).rsplit(".", 1)[0], whole=run in (LANE, FIXTURE))
+    return jobs
+
+
+def place(step, stopped):
+    """What a job of `take`'s runs under; any other step needs no place."""
+    folder = getattr(step, "slots", None)
+    return slot(folder, stopped) if folder else contextlib.nullcontext(True)
+
+
+def self_test_parts(root, core):
+    """lane-gate.py's self-test: its own checks (`core`) and the four scripts' that go with it."""
+    script = lambda name: [sys.executable, str(root / "scripts" / name)]
+    return [("process_guard_test", script("process_guard_test.py")), ("lane-gate", core),
+            *((name, script(name + ".py")) for name in ("landing-policy-test", "landing-gate-test", "landing-benchmark-test"))]

@@ -1794,10 +1794,15 @@ def self_test():
     if not os.environ.get("LANE_GATE_TEST_FIXTURE"):
         fixture = load_module("gate_test_fixture", ROOT / "scripts/gate-test-fixture.py")
         return fixture.run(ROOT)
-    from unittest.mock import patch
+    import gate_self_tests
+    code = gate_self_tests.run_parts(gate_self_tests.self_test_parts(ROOT, [sys.executable, __file__, "--self-test-core"]))
+    if not code:
+        print("lane-gate self-test: ok")
+    return code
 
-    if subprocess.call([sys.executable, str(ROOT / "scripts/process_guard_test.py")]):
-        return 1
+
+def self_test_core():
+    from unittest.mock import patch
 
     # An outer scripts/heavy owns the machine queue, not these scratch queues.
     # Restore its marker afterward; production nested gates must still bypass it.
@@ -2659,17 +2664,9 @@ def _self_test():
         print(f"lane-gate self-test: {failure}", file=sys.stderr)
     if failures:
         return 1
-    policy_test = subprocess.run([sys.executable, str(ROOT / "scripts/landing-policy-test.py")])
-    if policy_test.returncode:
-        return policy_test.returncode
-    if subprocess.call([sys.executable, str(ROOT / "scripts/landing-gate-test.py")]):
-        return 1
-    benchmark_test = subprocess.run([sys.executable, str(ROOT / "scripts/landing-benchmark-test.py")])
-    if benchmark_test.returncode:
-        return benchmark_test.returncode
-    print("lane-gate self-test: ok")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(self_test() if sys.argv[1:] == ["--self-test-worker"] else main(sys.argv[1:]))
+    workers = {"--self-test-worker": self_test, "--self-test-core": self_test_core}
+    sys.exit(workers[sys.argv[1]]() if len(sys.argv) == 2 and sys.argv[1] in workers else main(sys.argv[1:]))

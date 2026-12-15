@@ -126,6 +126,7 @@ SCRIPT_USERS = {
     'scripts/gate-evidence-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/gate-flaky.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gate-vitest-record.mjs': {'relay', 'web'},  # imported by services/relay and services/web scripts/run-tests.mjs (ov-1807).
+    'scripts/gate_self_tests.py': None,  # Full: lane-gate and landing_policy import it to schedule every self-test.
     'scripts/gate_verdict.py': None,  # Full: gate-flaky.py's verdict engine, under every Rust and vitest gate run (ov-1807).
     'scripts/fixtures/gate-verdicts/relay-flaky.json': {'wire'},  # gate-flaky --self-test (run by lane-gate's, in wire) reads this recorded failure (ov-1807).
     'scripts/fixtures/gate-verdicts/relay-real.json': {'wire'},  # gate-flaky --self-test (run by lane-gate's, in wire) reads this recorded failure (ov-1807).
@@ -275,7 +276,7 @@ _GATE_TEST_READS = (
     "scripts/landing-gate-test.py", "scripts/landing-gate", "scripts/lane-gate.py", "scripts/landing_policy.py",
     "scripts/ci-changes.py", "scripts/canary-plan.py", "scripts/rust-select.py", "scripts/heavy",
     "scripts/heavy_lock.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
-    "scripts/seed_target.py", "scripts/landing_area.py", "scripts/dependency-seed.py",
+    "scripts/seed_target.py", "scripts/landing_area.py", "scripts/gate_self_tests.py", "scripts/dependency-seed.py",
     "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/gate_verdict.py",
     "scripts/fixtures/gate-verdicts/", "scripts/quarantine.py",
     "scripts/doc-comment-check.py", "scripts/actionlint.sh", "scripts/actionlint/queue.patch",
@@ -418,11 +419,18 @@ LANDING_SELF_TESTS = {
 # The gate's tests copy these two into fixtures and assert nothing about what they say: proto-lint and
 # daemon-layers check the real files on every run. Most daemon changes touch one, and each ran 410 s of tests.
 COPIED_ONLY = ("crates/daemon/src/lib.rs", "crates/daemon/src/rpc.rs")
+# In no list above, so a change to one ran every wire self-test, and none of them reads it: all pass with
+# garbage in its place (reports/ov-1876/unread.sh). For a landing check alone: CI's skip list still counts them.
+LANDING_UNREAD = (
+    ".config/nextest.toml", "scripts/macos-rust-tests.json", "scripts/linux-runner-systemd-test.sh",
+    "scripts/linux-runner-push-test.sh", "scripts/install-linux-runner.sh", "scripts/ubuntu-defaults-test.sh",
+    "scripts/mac-runner-first-move-rehearsal.py", "scripts/claude-rewake-check.py",
+)
 
 
 def select_landing_self_tests(plans, changes):
     """A landing check's wire and rust self-tests: select_self_tests, less what only CI needs to repeat."""
-    edited = [(status, path) for status, path in changes if not (status == "M" and path in COPIED_ONLY)]
+    edited = [(status, path) for status, path in changes if not (status == "M" and path in COPIED_ONLY + LANDING_UNREAD)]
     if edited or not changes:
         select_self_tests(plans["wire"], edited)
     else:
@@ -436,7 +444,7 @@ def select_landing_self_tests(plans, changes):
         if reads and not step.skip and changes and not any(
                 _listed(path, reads + ("scripts/process_guard.py", ".github/workflows/ci.yml"))
                 or not (_listed(path, _PRODUCT) or path.startswith("scripts/") or ("/" not in path and path.endswith(".md")))
-                for _, path in changes):
+                for status, path in changes if not (status == "M" and path in LANDING_UNREAD)):
             step.skip = "self-test: nothing it reads changed (scripts/landing_policy.py LANDING_SELF_TESTS); CI runs it"
 
 
@@ -745,7 +753,10 @@ QUICK_COMMANDS = {
 
 def split_quick(plans, chosen, base, step_type, *, typeshare_ready, review):
     """Split build-free checks from the expanded local landing plan."""
+    import gate_self_tests
     quick, remaining = {}, dict(plans)
+    # A landing check runs the slow self-tests side by side, with the builds (ov-1876), not here one by one.
+    beside = set() if review else gate_self_tests.commands()
     for job in chosen:
         early, later, origin_checks = [], [], []
         quick[job], remaining[job] = early, later
@@ -754,7 +765,7 @@ def split_quick(plans, chosen, base, step_type, *, typeshare_ready, review):
             def with_run(run):
                 return step_type(job, step.name, run, step.cwd, step.env)
 
-            if step.skip:
+            if step.skip or step.run.strip() in beside:
                 later.append(step)
             elif job == "wire" and step.name in {"Baseline did not grow", "Daemon layers"}:
                 # Review can compare against its pinned base without fetching.
@@ -1103,15 +1114,14 @@ def beside_tests(steps):
     """CI Rust steps that use nothing the archive run makes: (lints, feature tests) (ov-1656).
 
     Lints are Clippy, CI's feature-variant `cargo check`s, the Apple check
-    (scripts/apple-check.sh, ov-1833, which picks its own target) and the
-    quarantine runner's own test; feature tests are the `cargo nextest run --features`
+    (scripts/apple-check.sh, ov-1833, which picks its own target); feature tests are the `cargo nextest run --features`
     lines. Each group gets a target of its own (beside_target). Together they
     took about eight minutes of the serial Rust job ahead of its archive.
     """
     def first(step):
         return step.run.lstrip()
     lints = [s for s in steps if first(s).startswith(("cargo clippy ", "cargo check "))
-             or first(s) in {"python3 scripts/quarantine-test.py\n", "./scripts/apple-check.sh\n"}]
+             or first(s) == "./scripts/apple-check.sh\n"]
     features = [s for s in steps if first(s).startswith("cargo nextest run ") and " --features " in s.run]
     return lints, features
 
@@ -1273,8 +1283,10 @@ def unshare_archive_profile(steps):
 def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     """Bounded parallel families, ordered steps, deterministic complete results."""
     import copy
+    import gate_self_tests
     args = copy.copy(args)
     args.stop_event = threading.Event() if getattr(args, "fail_fast", False) else None
+    stopped = args.stop_event.is_set if args.stop_event else lambda: False
     def worker(jobs):
         own_rows = []
         failed = False
@@ -1284,7 +1296,9 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             job_tmp = tmp / job
             job_tmp.mkdir()
             try:
-                failed = run_one_job(job, plans, own_rows, repo, job_tmp, ctx, logdir, args) or failed
+                with gate_self_tests.place(next(iter(plans.get(job, ())), None), stopped) as admitted:
+                    if admitted:
+                        failed = run_one_job(job, plans, own_rows, repo, job_tmp, ctx, logdir, args) or failed
             except Exception as exc:
                 own_rows.append((job, "family runner", f"FAIL: {type(exc).__name__}: {exc}", "", ""))
                 failed = True
@@ -1304,7 +1318,10 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     # Before, all of them ran or held the Cargo lock ahead of the archive and
     # the plan took 24-27 minutes end to end.
     chosen, plans = list(chosen), dict(plans)
-    beside = []
+    # The gate's own self-tests leave their jobs first and run beside them (ov-1876).
+    self_tests = gate_self_tests.take(plans, chosen, gate_self_tests.make_slots(tmp / "self-test-slots"))
+    plans.update(self_tests)
+    beside = list(self_tests)
     # Only an archive build that runs has units and a profile to share (ov-1744).
     # A landing check skips it (ov-1856) and builds the area's binaries with
     # `cargo build --workspace --bins` instead: the Rust steps keep ci.yml's
@@ -1356,13 +1373,19 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as pool, \
             ThreadPoolExecutor(max_workers=max(1, len(beside))) as threads:
+        tests_done = []
         futures = [pool.submit(worker, jobs) for jobs in families(chosen)]
-        futures += [threads.submit(worker, [job]) for job in beside]
+        for job in beside:
+            futures.append(threads.submit(worker, [job]))
+            if job in self_tests:
+                futures[-1].add_done_callback(lambda _: tests_done.append(time.monotonic() - started))
         failed = False
         for future in futures:
             bad, job_rows = future.result()
             rows.extend(job_rows)
             failed = bad or failed
+    if self_tests:
+        rows.append(("landing", f"gate self-tests wall time, {gate_self_tests.WORKERS} at once", "", f"{max(tests_done):.2f}", ""))
     rows.append(("landing", "parallel families wall time", "FAIL" if failed else "pass",
                  f"{time.monotonic() - started:.2f}", ""))
     return failed

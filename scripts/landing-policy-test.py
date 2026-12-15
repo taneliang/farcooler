@@ -20,6 +20,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+import gate_self_tests
 import landing_area as policy_area
 import landing_policy as policy
 
@@ -657,7 +658,7 @@ class LandingTests(unittest.TestCase):
         self.assertIn("Some(stamp) => stamp.trim().to_string()", build)
 
     def test_ci_rust_steps_beside_the_archive_run_are_the_ones_that_never_read_it(self):
-        """ov-1656: clippy, feature checks/tests and the quarantine test leave the serial Rust path."""
+        """ov-1656: clippy and feature checks/tests leave the serial Rust path."""
         ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1656-plan"), "HEAD")
         steps = [s for s in lane.steps_for("rust", {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}, ctx)
                  if not s.skip]
@@ -667,10 +668,8 @@ class LandingTests(unittest.TestCase):
         # feature runs are.
         labels = [s.label() for s in lints]
         self.assertIn("cargo clippy --workspace --all-targets -- -D warnings", labels)
-        self.assertIn("python3 scripts/quarantine-test.py", labels)
         self.assertIn("./scripts/apple-check.sh", labels)
-        self.assertTrue(all(l.startswith(("cargo clippy ", "cargo check ", "python3 scripts/quarantine-test.py",
-                                          "./scripts/apple-check.sh"))
+        self.assertTrue(all(l.startswith(("cargo clippy ", "cargo check ", "./scripts/apple-check.sh"))
                             for l in labels), labels)
         labels = [s.label() for s in features]
         self.assertTrue(all(l.startswith("cargo nextest run --profile ci -p ") and " --features " in l
@@ -706,12 +705,12 @@ class LandingTests(unittest.TestCase):
             self.assertFalse(policy.run(["rust"], {"rust": plan}, rows, ROOT, Path(t), {},
                                         Path(t), argparse.Namespace(workers=1), job))
         self.assertEqual([s.name for s in seen["rust"]], ["archive", "run"])
-        self.assertEqual([s.name for s in seen["rust-lints"]], ["lint", "quarantine"])
+        self.assertEqual([s.name for s in seen["rust-lints"]], ["lint"])
         self.assertEqual([s.name for s in seen["rust-features"]], ["feature"])
-        lint, quarantine = seen["rust-lints"]
+        [lint], [quarantine] = seen["rust-lints"], seen["self-test-quarantine-test"]  # ov-1876
         self.assertEqual(lint.env["CARGO_TARGET_DIR"], str(ROOT / "target/rust-lints"))
         self.assertIsNone(quarantine.env.get("CARGO_TARGET_DIR"), "its fixture crates keep their own targets")
-        self.assertEqual([lint.nice, quarantine.nice], [policy.LINT_NICE] * 2)
+        self.assertEqual([lint.nice, quarantine.nice], [policy.LINT_NICE, 0])
         self.assertGreater(policy.LINT_NICE, 0)
         feature = seen["rust-features"][0]
         self.assertEqual(feature.env["CARGO_TARGET_DIR"], str(ROOT / "target/rust-features"))
@@ -719,7 +718,7 @@ class LandingTests(unittest.TestCase):
         self.assertEqual([s.nice for s in seen["rust"]], [0, 0], "the critical path keeps full priority")
         self.assertEqual([s.job for s in plan], ["rust"] * 5, "the caller's plan is not rewritten")
         self.assertEqual([s.nice for s in plan], [0] * 5, "the caller's steps are not reniced")
-        self.assertEqual(sorted(r[0] for r in rows), ["landing", "rust", "rust-features", "rust-lints"])
+        self.assertEqual(sorted(r[0] for r in rows), ["landing", "landing", "rust", "rust-features", "rust-lints", "self-test-quarantine-test"])
 
     def test_the_wasm_check_leaves_the_head_of_the_web_job_for_a_family_of_its_own(self):
         """ov-1850: CI's wasm32 `cargo check` runs beside the web job, in its own target, niced;
@@ -1162,6 +1161,104 @@ chmod +x "$root/bin/wasm-bindgen"
             print("plant proof: affected selected gate FAIL; unaffected selected PASS; CI full workspace FAIL")
 
 
+class ParallelSelfTests(unittest.TestCase):
+    """ov-1876: a landing check runs the gate's own self-tests side by side, at most WORKERS tests at once."""
+
+    def full_plan(self):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1876-plan"), "HEAD")
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        return {job: lane.steps_for(job, workflows, ctx) for job in ("wire", "rust")}
+
+    def test_every_self_test_leaves_its_job_once_and_none_is_lost(self):
+        plans = self.full_plan()
+        quick, plans = policy.split_quick(plans, ["wire", "rust"], "HEAD", lane.Step, typeshare_ready=True, review=False)
+        self.assertFalse({s.run.strip() for steps in quick.values() for s in steps} & gate_self_tests.commands())
+        jobs = gate_self_tests.take(plans, ["wire", "rust"], Path("/slots"))
+        left = {s.run.strip() for steps in plans.values() for s in steps if not s.skip}
+        self.assertFalse(left & gate_self_tests.commands())
+        ran = [s.run.strip() for steps in jobs.values() for s in steps]
+        for command in gate_self_tests.commands() - {gate_self_tests.LANE, gate_self_tests.LIFETIME}:
+            self.assertEqual(ran.count(command), 1, command)
+        self.assertEqual([s.skip for s in plans["wire"] if s.run.strip() == gate_self_tests.LANE], [gate_self_tests.IN_LIFETIME])
+        # Splitting the lifetime test leaves out none of its cases, and its first is the skipped command.
+        spec = importlib.util.spec_from_file_location("lifetime", ROOT / "scripts/lane-gate-lifetime-test.py")
+        lifetime = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lifetime)
+        cases = [".".join(t.id().split(".")[-2:]) for suite in unittest.defaultTestLoader.loadTestsFromModule(lifetime) for t in suite]
+        self.assertEqual(sorted(cases), sorted(gate_self_tests.LIFETIME_CASES))
+        self.assertEqual(sorted(r for r in ran if r.startswith(gate_self_tests.LIFETIME)),
+                         sorted(f"{gate_self_tests.LIFETIME} {case}" for case in cases))
+        # A step that starts several tests passes the places on; any other takes one, and passes none.
+        for [step] in jobs.values():
+            whole = step.run.strip() in {gate_self_tests.FIXTURE, f"{gate_self_tests.LIFETIME} {gate_self_tests.LIFETIME_WHOLE}"}
+            self.assertEqual((step.slots is None, gate_self_tests.SLOTS_ENV in step.env), (whole, whole), step.run)
+
+    def test_the_whole_self_test_runs_alone_when_the_lifetime_test_does_not(self):
+        plan = {"wire": [lane.Step("wire", "", gate_self_tests.LANE + "\n"),
+                         lane.Step("wire", "", gate_self_tests.LIFETIME + "\n", skip="unread"),
+                         lane.Step("wire", "", "true\n")]}
+        jobs = gate_self_tests.take(plan, ["wire"], Path("/slots"))
+        self.assertEqual(list(jobs), ["self-test-lane-gate"])
+        self.assertEqual([s.run for s in plan["wire"]], [gate_self_tests.LIFETIME + "\n", "true\n"])
+
+    def test_a_review_still_runs_the_quick_ones_in_order(self):
+        quick, _ = policy.split_quick(self.full_plan(), ["wire", "rust"], "HEAD", lane.Step, typeshare_ready=True, review=True)
+        self.assertLessEqual(set(policy.LANDING_SELF_TESTS), {s.run.strip() for s in quick["rust"]})
+
+    def test_nested_tests_share_one_limit(self):
+        with tempfile.TemporaryDirectory() as t:
+            log = Path(t) / "log"
+            slots = gate_self_tests.make_slots(Path(t) / "slots")
+            script = ("import os, sys, time; f = open(sys.argv[1], 'a', buffering=1); f.write('+\\n'); time.sleep(.3); "
+                      "f.write('-\\n'); sys.exit(os.environ.get('FC_SELF_TEST_SLOTS') is not None)")
+            parts = [(str(n), [sys.executable, "-c", script, str(log)]) for n in range(5)]
+            with patch.dict(os.environ, {gate_self_tests.SLOTS_ENV: str(slots)}), contextlib.redirect_stdout(io.StringIO()), \
+                    ThreadPoolExecutor(2) as pool:
+                codes = [f.result() for f in [pool.submit(gate_self_tests.run_parts, parts) for _ in range(2)]]
+            self.assertEqual(codes, [0, 0], "and no test is handed the places its caller shares")
+            running = most = 0
+            for line in log.read_text().split():
+                running += 1 if line == "+" else -1
+                most = max(most, running)
+            self.assertEqual((running, most), (0, gate_self_tests.WORKERS))
+
+    def test_a_failed_part_fails_the_self_test_both_ways(self):
+        with tempfile.TemporaryDirectory() as t:
+            slots = gate_self_tests.make_slots(Path(t) / "slots")
+            mark = Path(t) / "ran"
+            parts = [("bad", ["sh", "-c", "echo planted; exit 7"]), ("good", ["touch", str(mark)])]
+            for env, after in (({}, False), ({gate_self_tests.SLOTS_ENV: str(slots)}, True)):
+                mark.unlink(missing_ok=True)
+                with patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(gate_self_tests.run_parts(parts), 7)
+                self.assertEqual(mark.exists(), after)
+            self.assertIn("planted", out.getvalue())
+
+    def test_a_stopped_gate_starts_no_waiting_self_test(self):
+        with tempfile.TemporaryDirectory() as t:
+            slots = gate_self_tests.make_slots(Path(t) / "slots")
+            with contextlib.ExitStack() as held:
+                for _ in range(gate_self_tests.WORKERS):
+                    self.assertTrue(held.enter_context(gate_self_tests.slot(slots)))
+                with gate_self_tests.slot(slots, iter([False, False, True]).__next__) as admitted:
+                    self.assertFalse(admitted)
+            with gate_self_tests.slot(slots) as admitted:
+                self.assertTrue(admitted, "a place comes back when its holder ends")
+
+    def test_a_failing_self_test_fails_the_gate(self):
+        plans = {"wire": [lane.Step("wire", "", "./scripts/gh-download-test.sh\n")]}
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            t = Path(t)
+            (t / "repo/scripts").mkdir(parents=True)
+            subprocess.run(["git", "init", "-q", str(t / "repo")], check=True)
+            (t / "repo/scripts/gh-download-test.sh").write_text("#!/bin/sh\nexit 3\n")
+            (t / "repo/scripts/gh-download-test.sh").chmod(0o755)
+            rows = []
+            args = argparse.Namespace(workers=1, strict_leaks=False, no_load_wait=True, landing=True, fail_fast=True)
+            self.assertTrue(policy.run(["wire"], plans, rows, t / "repo", t, lane.make_ctx(t / "repo", t, "HEAD"), t, args, lane.run_one_job))
+        self.assertIn(("self-test-gh-download-test", "./scripts/gh-download-test.sh", "FAIL (exit 3)"), [r[:3] for r in rows])
+
+
 class LandingNarrowingTests(unittest.TestCase):
     """ov-1862: a landing check's web vitest files and apple-check.sh follow the change."""
 
@@ -1350,6 +1447,13 @@ class DaemonLandingTests(unittest.TestCase):
         self.assertLessEqual(set(policy.LANDING_SELF_TESTS), runs("scripts/process_guard.py"))
         self.assertIn(leak, runs("scripts/gate-flaky.py"))
         self.assertIn(leak, runs("Makefile"), "an unknown path runs them")
+        # ov-1876: no wire self-test reads these, so a landing check runs none; only what reads them, if anything.
+        slow = set(policy.SELF_TESTS) | set(policy.LANDING_SELF_TESTS)
+        for path in policy.LANDING_UNREAD:
+            self.assertFalse(runs("crates/daemon/src/watch.rs", path) & (slow - {"python3 scripts/rust-select-test.py"}), path)
+            self.assertLessEqual(set(policy.SELF_TESTS), runs(path, status="D"), path)
+            self.assertEqual(policy.skipped_self_tests([("M", path)]), "", f"CI runs them all for {path}")
+        self.assertIn(policy.QUARANTINE_TEST, runs(".config/nextest.toml"))
         # CI's own skip list still counts the daemon's lib.rs as read.
         self.assertNotIn("landing-gate-test.py", policy.skipped_self_tests([("M", "crates/daemon/src/lib.rs")]))
 
