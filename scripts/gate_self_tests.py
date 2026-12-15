@@ -7,9 +7,9 @@ processes it started (reports/ov-1876/report.md has the trace). What they share 
 deadlines, so the limit counts every test running, however deep.
 
 The limit is a folder of WORKERS files; a test holds a lock on one while it runs. Two of the steps run
-`lane-gate.py --self-test`, itself five tests. Those steps hold no place: they pass the folder on in
-FC_SELF_TEST_SLOTS and each of the five takes its own. Without the folder, as in CI and the plain gate, the
-five run one after another, as they always have.
+`lane-gate.py --self-test`, itself six tests. Those steps hold no place: they pass the folder on in
+FC_SELF_TEST_SLOTS and each of the six takes its own. Without the folder, as in CI and the plain gate, the
+six run one after another, as they always have.
 """
 import contextlib
 import copy
@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 WORKERS = 4
 SLOTS_ENV = "FC_SELF_TEST_SLOTS"
 
+GATE = "python3 scripts/landing-gate-test.py"  # one of the six
 LANE = "HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test"
 FIXTURE = "python3 scripts/gate-test-fixture-test.py"
 LIFETIME = "python3 scripts/lane-gate-lifetime-test.py"
@@ -33,7 +34,7 @@ LIFETIME = "python3 scripts/lane-gate-lifetime-test.py"
 LIFETIME_WHOLE = "SelfTestLifetime.test_normal_self_test"
 LIFETIME_CASES = (LIFETIME_WHOLE, "SelfTestLifetime.test_killed_self_test",
                   "FixtureProcessGroups.test_tmux_self_test", "FixtureProcessGroups.test_process_guard_self_test")
-IN_LIFETIME = ("self-test: lane-gate-lifetime-test.py runs this same command in this check "
+IN_LIFETIME = ("self-test: lane-gate-lifetime-test.py runs this same test in this check "
                "(scripts/gate_self_tests.py); CI runs both")
 
 
@@ -125,7 +126,7 @@ def take(plans, chosen, folder):
             for case in LIFETIME_CASES:
                 add(step, f"{run} {case}", "lifetime-" + case.split(".test_")[1].replace("_", "-"),
                     whole=case == LIFETIME_WHOLE)
-        elif run == LANE and LIFETIME in running:
+        elif run in (LANE, GATE) and LIFETIME in running:
             step = copy.copy(step)
             step.skip = IN_LIFETIME
             plans[step.job] = [*plans[step.job], step]
@@ -141,8 +142,10 @@ def place(step, stopped):
     return slot(folder, stopped) if folder else contextlib.nullcontext(True)
 
 
-def self_test_parts(root, core):
-    """lane-gate.py's self-test: its own checks (`core`) and the four scripts' that go with it."""
-    script = lambda name: [sys.executable, str(root / "scripts" / name)]
-    return [("process_guard_test", script("process_guard_test.py")), ("lane-gate", core),
+def self_test_parts(root):
+    """lane-gate.py's self-test: its own checks, in two halves, and the four scripts' that go with it."""
+    script = lambda name, *args: [sys.executable, str(root / "scripts" / name), *args]
+    return [("process_guard_test", script("process_guard_test.py")),
+            ("lane-gate", script("lane-gate.py", "--self-test-core")),
+            ("lane-gate verdicts", script("lane-gate.py", "--self-test-verdicts")),
             *((name, script(name + ".py")) for name in ("landing-policy-test", "landing-gate-test", "landing-benchmark-test"))]

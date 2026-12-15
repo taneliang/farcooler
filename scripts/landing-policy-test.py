@@ -1177,9 +1177,12 @@ class ParallelSelfTests(unittest.TestCase):
         left = {s.run.strip() for steps in plans.values() for s in steps if not s.skip}
         self.assertFalse(left & gate_self_tests.commands())
         ran = [s.run.strip() for steps in jobs.values() for s in steps]
-        for command in gate_self_tests.commands() - {gate_self_tests.LANE, gate_self_tests.LIFETIME}:
+        for command in gate_self_tests.commands() - {gate_self_tests.GATE, gate_self_tests.LANE, gate_self_tests.LIFETIME}:
             self.assertEqual(ran.count(command), 1, command)
-        self.assertEqual([s.skip for s in plans["wire"] if s.run.strip() == gate_self_tests.LANE], [gate_self_tests.IN_LIFETIME])
+        twice = [s for s in plans["wire"] if s.run.strip() in (gate_self_tests.GATE, gate_self_tests.LANE)]
+        self.assertEqual([s.skip for s in twice], [gate_self_tests.IN_LIFETIME] * 2)
+        self.assertIn([sys.executable, str(ROOT / gate_self_tests.GATE.split()[1])],
+                      [argv for _, argv in gate_self_tests.self_test_parts(ROOT)])
         # Splitting the lifetime test leaves out none of its cases, and its first is the skipped command.
         spec = importlib.util.spec_from_file_location("lifetime", ROOT / "scripts/lane-gate-lifetime-test.py")
         lifetime = importlib.util.module_from_spec(spec)

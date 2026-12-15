@@ -1795,10 +1795,27 @@ def self_test():
         fixture = load_module("gate_test_fixture", ROOT / "scripts/gate-test-fixture.py")
         return fixture.run(ROOT)
     import gate_self_tests
-    code = gate_self_tests.run_parts(gate_self_tests.self_test_parts(ROOT, [sys.executable, __file__, "--self-test-core"]))
+    code = gate_self_tests.run_parts(gate_self_tests.self_test_parts(ROOT))
     if not code:
         print("lane-gate self-test: ok")
     return code
+
+
+def self_test_verdicts():
+    """The cards and the limit on failing tests, apart from the rest so that both can run at once (ov-1876)."""
+    os.environ.pop(hl.HELD_ENV, None)  # as self_test_core has it
+    failures = []
+
+    def expect(what, got, want):
+        if got != want:
+            failures.append(f"{what}: got {got!r}, want {want!r}")
+    card_self_test(expect)
+    limit_self_test(expect)
+    if subprocess.call([sys.executable, str(ROOT / "scripts/gate-flaky.py"), "--self-test"]):
+        failures.append("scripts/gate-flaky.py --self-test failed")
+    for failure in failures:
+        print(f"lane-gate self-test: {failure}", file=sys.stderr)
+    return 1 if failures else 0
 
 
 def self_test_core():
@@ -2381,7 +2398,10 @@ def _self_test():
         for name, inner, want in (("leaves a file", flake + '; touch "$TMPDIR/ov1517-left"', True),
                                   ("fails and leaves a file", 'touch "$TMPDIR/ov1517-left"; exit 3', False),
                                   ("is clean", flake, False)):
-            step = Step("rust", "n", f"python3 '{ROOT}/scripts/test-leak-check.py' -- sh -c {shlex.quote(inner)}\n")
+            # The wrapper's own run(), with half a second for late cleanup and not its 8: nothing here cleans up (ov-1876).
+            code = ("import importlib.util as u, os, sys; sys.path.insert(0, os.path.dirname(sys.argv[1])); s = u.spec_from_file_location('leak', sys.argv[1]); m = u.module_from_spec(s); "
+                    "s.loader.exec_module(m); sys.exit(m.run(['sh', '-c', sys.argv[2]], grace=0.5))")
+            step = Step("rust", "n", shlex.join(["python3", "-c", code, f"{ROOT}/scripts/test-leak-check.py", inner]) + "\n")
             del FLAKY_LINES[:], VERDICT_LINES[:]
             result = run_step_safely(step, ROOT, {**os.environ}, t, t)[0]
             expect(f"a command that {name}: the Result column blames the leak check alone", LEAK_ONLY_RESULT in result, want)
@@ -2579,8 +2599,6 @@ def _self_test():
                 if saved is not None:
                     os.environ["GATE_FLAKY_LOG"] = saved
             del FLAKY_LINES[:], VERDICT_LINES[:]
-    card_self_test(expect)
-    limit_self_test(expect)
     with tempfile.TemporaryDirectory() as t:  # a planted change to a tracked file is seen, and named (ov-1295)
         t = pathlib.Path(t)
         for cmd in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
@@ -2601,8 +2619,6 @@ def _self_test():
         row = tracked_change_row(before, t)
         expect("the end-of-gate check's FAIL row names the file", row and (row[2], row[1]),
                ("FAIL: the gate changed tracked file(s): a.txt, b.txt", "tracked files unchanged"))
-    if subprocess.call([sys.executable, str(ROOT / "scripts/gate-flaky.py"), "--self-test"]):
-        failures.append("scripts/gate-flaky.py --self-test failed")
     gap_step = Step("rust", "n", "cargo nextest run --profile ci\n")
     expect("a git-lfs gap", env_gap(gap_step, "panicked: CI installs git-lfs, and it isn't on PATH"), "git-lfs-missing")
     expect("the same words from another command", env_gap(Step("wire", "n", "./scripts/x.sh\n"), "git-lfs isn't on PATH"), "")
@@ -2668,5 +2684,5 @@ def _self_test():
 
 
 if __name__ == "__main__":
-    workers = {"--self-test-worker": self_test, "--self-test-core": self_test_core}
+    workers = {"--self-test-worker": self_test, "--self-test-core": self_test_core, "--self-test-verdicts": self_test_verdicts}
     sys.exit(workers[sys.argv[1]]() if len(sys.argv) == 2 and sys.argv[1] in workers else main(sys.argv[1:]))

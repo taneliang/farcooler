@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from types import SimpleNamespace
 from contextlib import contextmanager, redirect_stdout
@@ -101,12 +102,16 @@ exec sleep 30
                 ("for i in 1 2 3 4 5 6 7 8 9 10; do echo progress; sleep 0.3; done", True),
                 (f'"{sys.executable}" -c "import time; end = time.monotonic() + 5\nwhile time.monotonic() < end: pass" & wait', True),
             )
-            for command, passes in commands:
-                with self.subTest(command=command), patch.object(lane, "STEP_IDLE_SECONDS", 2.0), \
-                     redirect_stdout(io.StringIO()) as report:
-                    step = lane.Step("wire", "Check", command)
-                    result, seconds, _, ok, _, _ = lane.run_step_safely(
-                        step, root, dict(os.environ), root, root, landing=True)
+            def run(number):  # in a folder of its own: all four at once, since each mostly waits (ov-1876)
+                own = root / str(number)
+                own.mkdir()
+                step = lane.Step(f"wire-{number}", "Check", commands[number][0])
+                return lane.run_step_safely(step, own, dict(os.environ), own, own, landing=True)
+            with patch.object(lane, "STEP_IDLE_SECONDS", 2.0), redirect_stdout(io.StringIO()) as report, \
+                    ThreadPoolExecutor(len(commands)) as pool:
+                results = list(pool.map(run, range(len(commands))))
+            for number, ((command, passes), (result, seconds, _, ok, _, _)) in enumerate(zip(commands, results)):
+                with self.subTest(command=command):
                     self.assertEqual(ok, passes, result)
                     if passes:
                         self.assertGreater(seconds, 2.0)
@@ -116,7 +121,7 @@ exec sleep 30
                         # 2s window has taken 7s end to end (ov-1771).
                         self.assertLess(seconds, 15)
                         self.assertIn("without output or CPU activity", result)
-                        self.assertIn(lane.STEP_TIMEOUT, report.getvalue())
+                        self.assertIn(f"{lane.STEP_TIMEOUT}wire-{number} ", report.getvalue())
 
 
 class FoldBaselineTests(unittest.TestCase):
