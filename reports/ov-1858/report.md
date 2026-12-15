@@ -32,6 +32,27 @@ tests, `workflow_runtime`, `watch`, `runtime` and `clock` included: 1,745 run,
 built yet; they pass with it. The seventh is the `seat_tests` case below,
 which passes under `systemd-run --user`.
 
+## The landing gate's failure
+
+The gate on `1b9fa2ca5` failed
+`tmux_runner::contract::a_steps_launch_takes_only_its_holds_ready` with `path
+must be shorter than SUN_LEN`. The gate's `TMPDIR` is longer than a step's, and
+the test's scratch directory, `step-hold-says-ended`, put its socket past the 107
+bytes Linux takes. That test and `a_step_runner_holds_its_pane_at_the_steps_socket`
+now use `scratch::short` (`4e689e099`). It changes only test code, so the
+section 6 proof below still describes the production lines.
+
+With a 51-byte `TMPDIR`, as a gate makes, the `tmux_runner` and `pane_runner`
+tests pass (117 of 117). At `4e689e099` they passed again together with
+`compose_pending_tests` (167 of 167), and the two tests the gate named passed 5
+more runs of 5. The gate also called
+`compose_pending_tests::a_message_sent_while_the_runner_was_down_is_not_entered_again`
+a flake: it passed its 3 reruns there and 8 of 8 here. I didn't find its cause.
+The one changed code on its path is `paste_mode::follow`, which now makes the
+same three tmux calls (flag, pid, fanout) through `TmuxRunner`. Other
+`compose_pending_tests` were flaky before this ticket
+(`docs/research/test-architecture.md`).
+
 ## What changed
 
 - **The seam.** `run_native`, `engine_stuck::watch` (and the keys
