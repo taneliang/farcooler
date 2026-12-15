@@ -205,10 +205,18 @@ each!(a b c d e f g h);
             command.environment.insert("RUSTUP_TOOLCHAIN".into(), toolchain);
         }
         command.environment.insert("CROWD".into(), project.to_string_lossy().into_owned());
-        let script = dir.path().join("adapter.py");
-        let text = std::fs::read_to_string(&script).unwrap().replacen("if stage == 'build':\n", "if stage == 'build':\n    \
-            subprocess.run(['cargo', 'nextest', 'run', '--offline'], cwd=os.environ['CROWD'], check=True)\n", 1);
-        std::fs::write(&script, text).unwrap();
+        use super::super::scripted_adapter::{step, Adapter};
+        let manifest = project.join("Cargo.toml").to_string_lossy().into_owned();
+        Adapter::of(dir.path()).before("build", step(move |call| {
+            let manifest = manifest.clone();
+            async move {
+                // The step fails unless the crowd's run passes, as `check=True` did.
+                match call.tool("cargo", &["nextest", "run", "--offline", "--manifest-path", &manifest]).await {
+                    Ok(Some(0)) => None,
+                    other => { call.print(&format!("cargo nextest failed: {other:?}")); Some(1) }
+                }
+            }
+        }));
         let mut definition = runtime.configured_definition().unwrap();
         definition.machine = Some(Machine { build_jobs: Some(4), ..Default::default() });
         super::super::tests::enqueue(&mut runtime, "w", "one", definition);
