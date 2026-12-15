@@ -189,6 +189,12 @@ pub(super) struct Agent {
     changes: Arc<Changes>,
 }
 
+/// A prompt as Claude's own hook reports it: claude escapes its paste tags wherever typed text names them (seen on
+/// 2.1.339 to 2.1.347, ov-1870), so the hook's text is not always the text the agent was launched with.
+fn as_claude_reports(prompt: &str) -> String {
+    prompt.replace("<pasted_content", r"<\pasted_content").replace("</pasted_content", r"<\/pasted_content")
+}
+
 /// What an agent that has done its part waits for, until its step ends it.
 const IDLE: Duration = Duration::from_secs(30);
 const GIT: &str = "/usr/bin/git";
@@ -317,7 +323,8 @@ impl Agent {
             .unwrap_or_else(|| self.need("TEST_LAUNCHED_PROMPT").to_owned());
         let cursor = self.name == "cursor";
         self.hook(if cursor { "sessionStart" } else { "SessionStart" }, json!({})).await;
-        self.hook(if cursor { "beforeSubmitPrompt" } else { "UserPromptSubmit" }, json!({ "prompt": prompt })).await;
+        let said = if self.name == "claude" { as_claude_reports(&prompt) } else { prompt.clone() };
+        self.hook(if cursor { "beforeSubmitPrompt" } else { "UserPromptSubmit" }, json!({ "prompt": said })).await;
         if prompt.starts_with("You are reviewing") { self.review().await } else { self.build().await }
     }
 

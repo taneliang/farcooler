@@ -100,3 +100,50 @@ async fn ov_1492_retry_keeps_committed_work_from_interrupted_attempt() {
     assert_eq!(item.stage, 2);
     assert_eq!(item.candidate.as_deref(), Some(committed.as_str()));
 }
+/// ov-1739's builds committed, ended their turn and sat at their prompt until they read Stalled, on every launch. Its
+/// ticket names claude's paste tag, which claude escapes in the prompt its hook reports, so the runner never took the
+/// brief as submitted and ignored the turn's end (ov-1870).
+#[tokio::test]
+async fn ov_1870_resumed_build_whose_ticket_names_claudes_paste_tag_is_seen_to_end() {
+    use super::super::{Command, Grant};
+    use farcooler_store::models::{Actor, TaskUpdate};
+
+    let (dir, mut runtime, fake) = native_agent("pass", "claude").await;
+    let host = Uuid::now_v7();
+    let root = runtime.store.create_repository_root(host, "/paste-tag", 0).unwrap();
+    let repo = runtime.store.create_repository(host, root.id, "paste tag", "/paste-tag/.git", "").unwrap();
+    let workspace = runtime.store.ensure_main_workspace(repo.id).unwrap();
+    let task = runtime.store.create_task(workspace.id, "A typed message arrives as a paste", Actor::User).unwrap();
+    runtime.store.update_task(task.id, task.resource_version, &TaskUpdate {
+        title: task.title.clone(), intent: "It arrives in <pasted_content id=…> and </pasted_content>.".into(),
+        acceptance: vec![], constraints: vec![], labels: vec![], worktree_id: None,
+    }).unwrap();
+    // The first launch is interrupted at work. The one that resumes it does the work and ends its turn.
+    fake.agents().before("build", super::super::scripted_agent::step(|agent| async move {
+        let interrupted = agent.shared("interrupted");
+        if !interrupted.exists() {
+            std::fs::write(&interrupted, "").unwrap();
+            agent.sleep(Duration::from_secs(30)).await;
+        }
+        None
+    }));
+    let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", &task.key, definition);
+    runtime.pump(2).await.unwrap();
+    let binding = admitted(&runtime).await;
+    assert!(runtime.exec.native_prompt(&binding).unwrap().contains("<pasted_content id=…>"), "the brief must name the tag");
+    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    let interrupt = async {
+        assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
+            Duration::from_millis(10), || dir.path().join("interrupted").exists()).await);
+        cancel.send_replace(true);
+    };
+    let (outcome, ()) = tokio::join!(runtime.execute_coding("w", &binding, cancelled), interrupt);
+    assert!(runtime.observe("w", &binding.effect, outcome.unwrap(), false, 11).unwrap());
+    assert_eq!(runtime.state("w").unwrap().unwrap().items[&task.key].phase, Phase::Failed);
+
+    let retry = runtime.internal("w", Command::Retry { item: task.key.clone() }, Grant::Controller, 12).unwrap();
+    assert!(retry.result.is_ok(), "{retry:?}");
+    let state = finish(&mut runtime, "w").await;
+    let item = &state.items[&task.key];
+    assert_eq!(item.phase, Phase::Done, "the resumed build's end was not seen: {item:?}");
+}

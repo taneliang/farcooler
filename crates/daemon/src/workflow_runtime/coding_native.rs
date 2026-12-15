@@ -619,10 +619,11 @@ impl Exec {
             }
             heard = clock.now();
             heard_from.store(true, std::sync::atomic::Ordering::Relaxed);
-            if matches!(line.event.as_str(), "UserPromptSubmit" | "beforeSubmitPrompt") {
-                // What the agent was launched with is the briefed prompt, so that is what its hook reports.
-                if line.payload.get("prompt").and_then(|p| p.as_str()) == Some(prompt.as_str()) { prompted = true; }
-            }
+            // The session was launched with the brief, so the first prompt it reports is the brief. The session says so,
+            // not the prompt's text: claude escapes its own paste tags in what its hook reports, and a brief that named
+            // one never compared equal, so every end of ov-1739's builds was ignored until they read Stalled (ov-1870).
+            if matches!(line.event.as_str(), "UserPromptSubmit" | "beforeSubmitPrompt")
+                && line.payload.get("agent_id").is_none() { prompted = true; }
             // Codex loads hooks from every active config source. A project copy and the engine
             // override may therefore report the same Stop concurrently. Replay its continuation;
             // a duplicate empty queue check must not settle the step before that continuation runs.
