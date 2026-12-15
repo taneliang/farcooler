@@ -130,12 +130,21 @@ def parse(text, today, changed=None, root=ROOT):
     return entries, problems
 
 
+# Nothing _clean blanks starts with any other character, so it copies a run of them whole: one character at
+# a time, reading the tree took 38 s (ov-1876).
+_INERT = re.compile(r"""[^/br"']+""")
+
+
 def _clean(text, keep_strings=False):
     """The source with comments, strings and char literals blanked, so braces and keywords inside them are inert.
 
     keep_strings leaves plain string literals in place, for reading `#[path = "..."]`."""
     out, i, n = [], 0, len(text)
     while i < n:
+        if run := _INERT.match(text, i):
+            out.append(run.group())
+            i = run.end()
+            continue
         two = text[i:i + 2]
         if two == "//":
             j = text.find("\n", i)

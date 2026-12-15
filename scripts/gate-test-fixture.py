@@ -41,7 +41,9 @@ def run(source):
             shutil.copy2(source / name, target)
         def git(*args):
             subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                            "-c", "commit.gpgsign=false", *args], cwd=repo, env=env, check=True,
+                            "-c", "commit.gpgsign=false",
+                            # A throwaway copy of 80 MB: syncing and packing it was 5 s of this function's 6 (ov-1876).
+                            "-c", "core.fsync=none", "-c", "core.compression=0", *args], cwd=repo, env=env, check=True,
                            stdout=subprocess.DEVNULL)
         git("init", "-q")
         # Explicit paths, including ignored source inputs, never the caller's Git index.

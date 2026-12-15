@@ -82,6 +82,21 @@ its `target/` whole.
 daemon's one reach into it is the Engine view's fixture, which CI still checks. The gate's own
 self-tests are skipped when their scripts didn't change.
 
+**The gate's own self-tests run side by side (ov-1876).** When a change does touch the gate's inputs, up
+to four of its self-tests run at once, beside the builds (`scripts/gate_self_tests.py`). They used to run
+one after another, for about 490 s. None needs to be alone. The limit counts every test running, also
+inside `lane-gate.py --self-test`, which is six tests.
+
+- **Which run:** those whose inputs changed, by the lists in `scripts/landing_policy.py`. A path in no list
+  runs them all, unless it is in `LANDING_UNREAD`. `reports/ov-1876/unread.sh` proves that list; run it
+  when you add to it.
+- **Repeats are left to CI.** `lane-gate.py --self-test` ran three times per check, and
+  `landing-gate-test.py` a fourth. A landing check runs the whole set once, inside
+  `lane-gate-lifetime-test.py`, with 1 GiB of disk and a long `TMPDIR`. That run covers all four steps.
+- **A new slow self-test** goes in one of those lists with what it reads. It then runs in the group, so it
+  must keep to its own temporary folder, sockets and locks.
+- A review (`--quick-only`), the plain gate and CI still run them one by one.
+
 Clippy still covers the workspace: with dependencies compiled, one crate saves 4 s of 68. The Apple check
 still reads whole files, not changed lines: neither change that broke macOS (ov-1819, ov-1829) had a
 changed line that names a platform.
