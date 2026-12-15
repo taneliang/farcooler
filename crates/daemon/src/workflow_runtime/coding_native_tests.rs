@@ -214,6 +214,10 @@ else:
         // runner ran the first build past its limit (ov-1577, run 45875465012).
         "background" | "move" | "barrier" => 30_000,
         "zero-tokens" => 600_000,
+        // The agent writes what the test reads (`vm-env`, `vm-pid`) after its commit and before its Stop, so only
+        // its Stop or exit may end the turn. At 5 seconds a slow Mac ended it first, and the build settled with
+        // neither file written (ov-1863). The test's own 60-second bound catches a hang.
+        "vm" => 600_000,
         _ => 5000,
     };
     if mode == "active-steering" && matches!(agent, "claude" | "codex") {
