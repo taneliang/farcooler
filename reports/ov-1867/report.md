@@ -74,6 +74,17 @@ I also replayed ov-1863 with a failing test planted in a changed module. The gat
 three times, and named it "caused by change". That failing run took 517 s, because the gate builds the
 base commit from nothing to judge a failing test. This work doesn't change that.
 
+## Fixed in review: the gate's own tests emptied the dependency folder
+
+`test_build_admission_waits_for_load_and_takes_the_heavy_lock` calls `run_jobs` on the real checkout as a
+landing, with the environment cleared. That took the kept crates out of `~/.cache/farcooler-landing-deps`,
+and the next landing check would have started cold. Now `run_jobs` touches the folder only when asked, and
+only `gate()` asks.
+
+I ran the gate's tests with a planted folder in a stand-in home and `CARGO_TARGET_DIR` unset. The old code
+moved the planted crate out. With the fix, `landing-policy-test.py`, `landing-gate-test.py`,
+`gate-evidence-test.py` and `lane-gate.py --self-test` all left it, and the checkout's `target/`, as they were.
+
 ## After it lands
 
 `python3 reports/ov-1867/checks.py 1` lists the engine's recent checks, and

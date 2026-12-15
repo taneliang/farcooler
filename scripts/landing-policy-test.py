@@ -1379,6 +1379,27 @@ class DaemonLandingTests(unittest.TestCase):
             self.assertFalse((store / "units").exists(), "taken, so a second gate starts cold")
             self.assertEqual(store.stat().st_mode & 0o777, 0o700)
 
+    def test_only_a_real_gate_touches_the_machines_store(self):
+        # These tests call run_jobs on the real checkout with the environment cleared. One of them emptied the
+        # store the next landing check was to start from.
+        import gate_disk
+        args = argparse.Namespace(landing=True, no_load_wait=True, no_lock=True)
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True), \
+                patch.object(gate_disk, "admit"), \
+                patch.object(policy, "run", side_effect=lambda *_: calls.append("build") or False), \
+                patch.object(policy_area, "take", side_effect=lambda *_: calls.append("take")), \
+                patch.object(policy_area, "keep", side_effect=lambda *_: calls.append("keep")):
+            repo = Path(tmp)
+            for carry, environment, want in ((None, {}, ["build"]),
+                                             (True, {}, ["take", "build", "keep"]),
+                                             (True, {"CARGO_TARGET_DIR": tmp}, ["build"])):
+                calls.clear()
+                given = {} if carry is None else {"carry_dependencies": carry}
+                with self.subTest(carry=carry, environment=environment), patch.dict(os.environ, environment):
+                    self.assertFalse(lane.run_jobs(["rust"], {}, [], repo, repo, {}, repo, args, **given))
+                    self.assertEqual(calls, want)
+
     def test_a_store_that_cannot_be_trusted_means_a_cold_start(self):
         said = []
         with tempfile.TemporaryDirectory() as tmp, patch.object(policy_area, "_path_packages", return_value={"ours"}):

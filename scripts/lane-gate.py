@@ -1302,7 +1302,7 @@ def gate(args):
                 failed = True
             else:
                 write_rust_evidence(logdir, proposal)
-                failed = run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args)
+                failed = run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args, carry_dependencies=True)
         row = tracked_change_row(tracked_before, repo)
         if row:
             rows.append(row)
@@ -1437,8 +1437,12 @@ def split_rust_target_setup(chosen, plans):
     return setup, builds
 
 
-def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
-    """Run every chosen job's steps, appending a row per step to `rows`. True if any failed."""
+def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args, *, carry_dependencies=False):
+    """Run every chosen job's steps, appending a row per step to `rows`. True if any failed.
+
+    `carry_dependencies` moves the machine's one store of compiled crates into repo/target and back, stripping
+    that target. Only gate() asks for it, so a test that calls this with the real checkout can't empty
+    the store (ov-1867)."""
     failed = False
     heavy = [j for j in chosen if j in HEAVY] and hl.lock_wanted(getattr(args, "no_lock", False))
     between = getattr(args, "release_between_jobs", False)
@@ -1491,7 +1495,7 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
             # raise load and must not make later families wait on this gate.
             admitted = copy.copy(args)
             admitted.no_load_wait = True
-            if "rust" not in chosen or os.environ.get("CARGO_TARGET_DIR"):
+            if not carry_dependencies or "rust" not in chosen or os.environ.get("CARGO_TARGET_DIR"):
                 return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
             # The engine gives each landing a fresh checkout, and so a cold target (ov-1867).
             import landing_area
@@ -2382,7 +2386,7 @@ def _self_test():
 
     # The table prints even when running the jobs raises (the ov-800 crash printed none).
     real_run_jobs = run_jobs
-    def boom(chosen, plans, rows, *rest):
+    def boom(chosen, plans, rows, *rest, **_):
         rows.append(("wire", "a step that ran", "pass", "1", ""))
         raise RuntimeError("the gate tripped")
     run_jobs = boom
@@ -2471,7 +2475,7 @@ def _self_test():
     try:
         for stub, extra, want in ((False, [], 1), (False, ["--keep-target"], 0), (True, [], 0), (False, ["--only", "wire"], 0)):
             cleaned.clear()
-            run_jobs = lambda chosen, plans, rows, *r, _f=stub: _f
+            run_jobs = lambda chosen, plans, rows, *r, _f=stub, **_: _f
             with contextlib.redirect_stdout(io.StringIO()):
                 main(["--worktree", str(ROOT), "--base", "HEAD", "--no-load-wait", *extra])
             expect(f"target/ cleaning after a gate (failed={stub}, args={extra})", len(cleaned), want)
@@ -2633,7 +2637,7 @@ def _self_test():
     def fake_scope(repo, files, tmp, ctx, today=None):
         ctx["quarantine.changed"] = "scope"
         return ["warning: planted quarantine notice"]
-    def see(chosen, plans, rows, repo, tmp, ctx, logdir, args):
+    def see(chosen, plans, rows, repo, tmp, ctx, logdir, args, **_):
         seen.update(ctx)
         return False
     quarantine_scope, run_jobs = fake_scope, see
