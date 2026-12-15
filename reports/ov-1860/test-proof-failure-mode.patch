@@ -1,0 +1,17 @@
+diff --git a/scripts/test-proof.py b/scripts/test-proof.py
+index bec3ca8ee..7b79f01a8 100755
+--- a/scripts/test-proof.py
++++ b/scripts/test-proof.py
+@@ -376,7 +376,11 @@ def lcov_lines(text, root):
+ def run_coverage(request, side, package, src, out):
+     Path(out).mkdir(parents=True, exist_ok=True)
+     lcov = Path(out, "coverage.lcov")
+-    cmd = ["cargo", "llvm-cov", "--lcov", "--output-path", str(lcov), "--package", package, *request["test_args"]]
++    # --failure-mode all: a test that kills a process group can kill an instrumented child while it
++    # writes its .profraw; by default llvm-profdata then merges nothing (run 49440663463, both sides).
++    # Skipping that one file only loses its process's counts, so coverage can fall, never rise.
++    cmd = ["cargo", "llvm-cov", "--failure-mode", "all", "--lcov", "--output-path", str(lcov),
++           "--package", package, *request["test_args"]]
+     print("+", shlex.join(cmd), flush=True)
+     code = subprocess.run(cmd, cwd=src).returncode
+     result = {"side": side, "package": package, "exit": code, "files": {}}
