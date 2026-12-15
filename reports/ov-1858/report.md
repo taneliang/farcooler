@@ -1,7 +1,36 @@
 # ov-1858: run_native and its watchers run on PaneRunner (test plan 7a)
 
-Split from ov-1852 (owner ruling, Dec 14). Code: `0de4c7a48`. Removal patches:
-`4af27636c`. Base `ee92d7dcd`.
+Split from ov-1852 (owner ruling, Dec 14). Code: `ae752e5f3`. Removal patches:
+`f138f2741`. Base `177cbf89c` (rebased
+Dec 14 from `ee92d7dcd`); commit hashes below are the rebased ones.
+
+## The rebase onto 177cbf89c
+
+One conflict, in the turn-limit table of `coding_native_tests.rs`: ov-1863
+added `vm` beside this ticket's `first-run`. Both stay.
+
+Two of the landing's `wire` checks refused the branch, on the old base too:
+
+- **`daemon-layers.py`.** Engine, delivery and service each named
+  `tmux_runner`, which was listed as composition. Callers now get their runner
+  from `Runtime` (`Runtime::panes`, `runtime::panes_on`, `runtime::step_panes`)
+  or as an argument. `tmux_runner` is listed under service, whose modules it
+  uses, and `native_hold`, which uses only the process layer, under process. No
+  recorded count changes.
+- **`file-size-budget.py`.** `workflow_runtime.rs` was 1,502 lines, 2 over.
+  Two test-only fields now take one line each.
+
+`engine_question::answer` takes the runner and pane, so `workflow.answer`
+passes them in `rpc.rs`. The tmux calls and their order are unchanged. Nothing
+tested that route, so `rpc::workflow_answer_tests` now drives it on real tmux.
+`engine_question`'s two pane tests moved onto FakeRunner.
+
+Checks on `bd2459183` (carson, `--test-threads 4`): clippy clean on all targets;
+the layers, size, doc-comment, copy and plan-layer checks pass. The affected
+tests, `workflow_runtime`, `watch`, `runtime` and `clock` included: 1,745 run,
+1,738 pass. Six of the 7 failures needed the `farcooler` CLI, which wasn't
+built yet; they pass with it. The seventh is the `seat_tests` case below,
+which passes under `systemd-run --user`.
 
 ## What changed
 
@@ -33,7 +62,7 @@ Split from ov-1852 (owner ruling, Dec 14). Code: `0de4c7a48`. Removal patches:
   `tail` and `output` on both runners. Two more tests pin the step runner's
   socket name and its refusal when the hold is missing.
 
-## Local checks (carson, `--test-threads 4`)
+## Local checks before the rebase (carson, `--test-threads 4`)
 
 `cargo nextest run -p farcooler-daemon --lib` over `pane_runner`,
 `tmux_runner`, `engine_stuck`, `engine_question`, `coding_native`,
@@ -52,7 +81,7 @@ clean head passed the same 112 tests twice.
 
 | Patch | Rule removed | Red locally |
 | --- | --- | --- |
-| `launch-drops-tmux-diagnostic.patch` | A refused launch keeps tmux's diagnostic (ov-1308), now carried by `Unopened` | `coding_native::tests::ov_1308_window_refusal_fails_with_tmux_reason` (once, also `contract::tmux::output_is_what_the_program_writes_until_its_pane_closes`: that was the load flake fixed in `2d403deb7`, below) |
+| `launch-drops-tmux-diagnostic.patch` | A refused launch keeps tmux's diagnostic (ov-1308), now carried by `Unopened` | `coding_native::tests::ov_1308_window_refusal_fails_with_tmux_reason` (once, also `contract::tmux::output_is_what_the_program_writes_until_its_pane_closes`: that was the load flake fixed in `f11b30a0f`, below) |
 | `quiesce-leaves-window-open.patch` | Quiescence closes the ended owner's window through the runner | `contract::tmux::a_window_is_closed_by_its_panes_terminal` |
 
 The quiesce tests stay green under the second patch: `close_native` also
@@ -66,7 +95,7 @@ changed lines and missed 18, and its shards ran out of time before 24 more. Most
 missed lines were ones the refactor touched in code nothing tested before
 (`run_native`'s launch wait, quiescence of an owner without a hold, the
 question answer, the old-tmux bracketed-paste path). The next run (49419162737,
-on `f6c9b584e`) caught every mutant it reached: 87 caught, 30 unviable, none
+on `4aed3f7e1`) caught every mutant it reached: 87 caught, 30 unviable, none
 missed; one shard hit its 45-minute cap with 4 left. I checked those 4 by hand
 (apply the mutant, run `answer_wake` and `native_messages`): `IdlePrompt::of`
 returning nothing survived all 482 tests, so it got a test; `read`'s `||` and
@@ -75,7 +104,7 @@ returning nothing survived all 482 tests, so it got a test; `read`'s `||` and
 
 | Test | What it pins | Mutants it kills |
 | --- | --- | --- |
-| `engine_question::tests::an_answer_is_read_off_the_pane_and_pressed_into_it` | `answer` reads the question off a real pane, presses the keys, names the option; no question box is refused | `answer` → `Ok("")`, `Ok("xyzzy")` |
+| `engine_question::tests::an_answer_is_read_off_the_pane_and_pressed_into_it` | `answer` reads the question off the pane (FakeRunner since the rebase), presses the keys, names the option; no question box is refused | `answer` → `Ok("")`, `Ok("xyzzy")` |
 | `engine_question::tests::a_key_that_is_not_whole_hex_bytes_is_refused` | an odd-length key is refused, not read past its end | `bytes` `\|\|` → `&&` |
 | `paste_mode::tests::on_a_tmux_that_cannot_report_a_pane_is_followed_without_asking_again` | the below-3.7 answer stands (FakeRunner) | `follow`'s arm `2` deleted |
 | `tmux_runner::contract::a_held_agent_that_ends_before_its_hold_answers_is_opened` | outside a step, an exit left beside the socket is the hold's answer | guard → `false`, `!` deleted |
@@ -96,7 +125,7 @@ Two code changes keep behaviour and make a line testable:
   private server, which tmux never makes; the tuple's `!=` mutant is caught by
   every native test.
 
-## The output contract test was flaky (`2d403deb7`)
+## The output contract test was flaky (`f11b30a0f`)
 
 Under parallel load, the tmux half of
 `contract::tmux::output_is_what_the_program_writes_until_its_pane_closes`
@@ -110,9 +139,11 @@ contract set passed after.
 
 ## Section 6 proof
 
-Run on GitHub with `scripts/test-proof.py` (docs/test-proof.md), on the
-head `d77e0056d` with every commit above; nothing ran mutants or coverage on
-carson. Run: https://github.com/taneliang/farcooler/actions/runs/49430708595
+Run on GitHub with `scripts/test-proof.py` (docs/test-proof.md), on the rebased
+head `bd2459183`; only this report changed after it. Nothing ran mutants or
+coverage on carson. It replaces the proof of the head before the rebase (run
+49430708595), because the layers fix changed non-test lines.
+Run: https://github.com/taneliang/farcooler/actions/runs/49458039779
 
 - **Files:** every non-test source file the change edits, apart from three:
   `effect_runner.rs`, where `capture` takes any `AsyncRead` in place of a
@@ -120,50 +151,35 @@ carson. Run: https://github.com/taneliang/farcooler/actions/runs/49430708595
   output streams need it); `lib.rs`, where the two modules' `#[cfg(test)]`
   becomes `#[cfg_attr(not(test), allow(dead_code))]`; and `pane_runner/fake.rs`,
   which is test support. Coverage covers the whole `farcooler-daemon` package.
-- **Test arguments:** the seam's modules (`pane_runner`, `tmux_runner`,
-  `engine_stuck`, `engine_question`, `coding_native`, `native_control`,
-  `native_messages`, `answer_wake`, `paste`). Six named slow end-to-end
-  native tests are skipped so each shard fits in its 45 minutes. One of
-  them, `native_claude_build_reaches_its_turn_with_a_new_build_folder`, is
-  `#[ignore]` (live agents only) and wouldn't run anyway; the rest still run
-  in CI's suite.
-- **Fix replay:** the two removal patches above.
+- **Test arguments:** the seam's modules. Six named slow end-to-end native
+  tests are skipped to keep the run short. One,
+  `native_claude_build_reaches_its_turn_with_a_new_build_folder`, is
+  `#[ignore]` (live agents only); the rest pass locally (above) and run in
+  CI's suite.
 
 **Result.** Every part ran.
-- **Mutants:** every viable mutant in the changed lines was caught: 91
-  caught, 30 unviable, none missed or timed out, across all 7 shards.
+
+- **Mutants:** all 92 viable mutants in the changed lines were caught; 34 were
+  unviable, none missed or timed out.
 - **Fix replay:** both removal patches went red.
-- **Coverage:** every named file covers at least the same share of its
-  changed lines as base, except one row. The table's verdict says "does not
-  hold" for two reasons, and neither is a production line the change leaves
-  untested:
+- **Coverage:** the table's verdict says "does not hold", for two reasons.
+  Neither is a production line this change leaves untested.
+  - `answer_wake/engine.rs`, changed lines 73/76. The 3 are in its
+    `#[cfg(test)]` module: the scripted program's `_ => {}` (line 293) and two
+    retry sleeps that don't run when the first look succeeds (407, 415).
+  - Six lost lines, all reached by timing, in files this change doesn't touch.
+    `fanout.rs:656-660` is the idle check, which runs only if a fanout lives
+    500 ms with nobody watching. `tmux_bracketing.rs:68-69` is a test helper's
+    retry sleep. The proof before the rebase lost four other lines, also by
+    timing, and covers them again here. I accept these as ov-1852 did for
+    `native_hold.rs:615`.
 
-- **`answer_wake/engine.rs`, changed lines 73/76.** The 3 uncovered lines
-  are in the file's `#[cfg(test)]` module, which the new tests added:
-  - line 293, the scripted program's `_ => {}` for events it ignores;
-  - lines 407 and 415, retry sleeps in
-    `an_idle_agent_in_front_on_its_tty_is_found_and_takes_a_message` that
-    don't run when the first look already succeeds.
+Changed lines not covered in the files whose share holds:
+`engine_question.rs:232`, an error arm `bytes` can't reach after its hex check;
+`pane_runner.rs:56`, the words for a hold that did not start; and
+`pane_runner.rs:158,160`, the trait's defaults for `reap` and `tmux`.
 
-  Every production line this change touches in the file is covered.
-- **Four lost lines, all reached by timing.**
-  - `fanout.rs:287-288`: a size read that finds its pane already gone.
-  - `compose/pending.rs:436`: `agent_gone` when the agent can't be read for
-    a reason other than an unreadable process.
-  - `answer_wake/engine.rs:484`: a test hook host's `{}` reply. It runs only
-    when `context_reply` declines a line, and the test can finish before
-    such a line arrives.
-
-  This change touches neither `fanout.rs` nor `pending.rs`. Base reached
-  their lines through how its tests happened to time a pane's close, which
-  the seam's tests now do differently. I accept the losses for that reason,
-  as ov-1852 did for `native_hold.rs:615`.
-
-The runs before this one, on earlier heads, are in "Tests added for the
-changed lines" above. Proof branches were deleted after the table was
-downloaded.
-
-Base `ee92d7dcd`, head `d77e0056d`. `cargo test` arguments: `-- pane_runner tmux_runner engine_stuck engine_question coding_native native_control native_messages answer_wake paste --skip accepted_native_claude_delivers_message_and_acceptance_before_turn_ends --skip ov_1464_ --skip native_claude_build_reaches_its_turn_with_a_new_build_folder --skip ov_1647_ --skip ov_1702_ --skip workflow_native_steering_continues_the_same_codex_and_claude_session_before_settlement`. 7 mutant shards. Run: https://github.com/taneliang/farcooler/actions/runs/49430708595
+Base `177cbf89c`, head `bd2459183`. `cargo test` arguments: `-- pane_runner tmux_runner engine_stuck engine_question workflow_answer_tests coding_native native_control native_messages answer_wake paste --skip accepted_native_claude_delivers_message_and_acceptance_before_turn_ends --skip ov_1464_ --skip native_claude_build_reaches_its_turn_with_a_new_build_folder --skip ov_1647_ --skip ov_1702_ --skip workflow_native_steering_continues_the_same_codex_and_claude_session_before_settlement`. 2 mutant shards. Run: https://github.com/taneliang/farcooler/actions/runs/49458039779
 
 ### Mutants in the changed lines
 
@@ -171,14 +187,16 @@ Head only, every mutant of the lines `git diff base head` touches in each file, 
 
 | File | Caught | Timed out | Missed | Unviable | Holds |
 |---|---|---|---|---|---|
-| `crates/daemon/src/engine_question.rs` | 13 | 0 | 0 | 0 | yes |
+| `crates/daemon/src/engine_question.rs` | 14 | 0 | 0 | 0 | yes |
 | `crates/daemon/src/engine_stuck.rs` | 0 | 0 | 0 | 1 | yes |
 | `crates/daemon/src/pane_runner.rs` | 2 | 0 | 0 | 2 | yes |
 | `crates/daemon/src/paste_mode.rs` | 3 | 0 | 0 | 0 | yes |
 | `crates/daemon/src/service.rs` | 1 | 0 | 0 | 0 | yes |
 | `crates/daemon/src/tmux_runner.rs` | 17 | 0 | 0 | 6 | yes |
-| `crates/daemon/src/watch/answer_wake/engine.rs` | 16 | 0 | 0 | 5 | yes |
+| `crates/daemon/src/runtime.rs` | 0 | 0 | 0 | 3 | yes |
+| `crates/daemon/src/rpc.rs` | 0 | 0 | 0 | 1 | yes |
 | `crates/daemon/src/workflow_runtime.rs` | 0 | 0 | 0 | 1 | yes |
+| `crates/daemon/src/watch/answer_wake/engine.rs` | 16 | 0 | 0 | 5 | yes |
 | `crates/daemon/src/workflow_runtime/coding_native.rs` | 22 | 0 | 0 | 9 | yes |
 | `crates/daemon/src/workflow_runtime/coding_native_quiesce.rs` | 11 | 0 | 0 | 0 | yes |
 | `crates/daemon/src/workflow_runtime/native_control.rs` | 0 | 0 | 0 | 4 | yes |
@@ -191,39 +209,46 @@ Head only, every mutant of the lines `git diff base head` touches in each file, 
 
 | File | Changed lines covered, base | Changed lines covered, head | Base covered | Head covered | Unchanged lines lost |
 |---|---|---|---|---|---|
-| `crates/daemon/src/engine_question.rs` | 4/5 | 14/15 | 86 | 102 | 0 |
+| `crates/daemon/src/engine_question.rs` | 4/9 | 15/16 | 86 | 108 | 0 |
+| `crates/daemon/src/engine_steering.rs` | - | - | 43 | 51 | 0 |
 | `crates/daemon/src/engine_stuck.rs` | 3/3 | 3/3 | 304 | 304 | 0 |
-| `crates/daemon/src/fanout.rs` | - | - | 248 | 246 | 2 (lines 287, 288 on head) |
-| `crates/daemon/src/foreground.rs` | - | - | 209 | 210 | 0 |
+| `crates/daemon/src/fanout.rs` | - | - | 251 | 259 | 4 (lines 656, 657, 658, 660 on head) |
+| `crates/daemon/src/foreground.rs` | - | - | 210 | 214 | 0 |
 | `crates/daemon/src/pane_runner.rs` | 0/0 | 9/12 | absent | 9 | 0 |
 | `crates/daemon/src/pane_runner/fake.rs` | - | - | 437 | 511 | 0 |
 | `crates/daemon/src/paste_mode.rs` | 6/6 | 20/20 | 287 | 301 | 0 |
+| `crates/daemon/src/people.rs` | - | - | 177 | 184 | 0 |
+| `crates/daemon/src/people_rulings.rs` | - | - | 6 | 7 | 0 |
+| `crates/daemon/src/process_reads.rs` | - | - | 118 | 121 | 0 |
+| `crates/daemon/src/rpc.rs` | 0/1 | 2/2 | 289 | 301 | 0 |
+| `crates/daemon/src/rpc/engine_caller.rs` | - | - | 0 | 6 | 0 |
+| `crates/daemon/src/runtime.rs` | 0/0 | 5/5 | 114 | 119 | 0 |
 | `crates/daemon/src/service.rs` | 1/1 | 3/3 | 1307 | 1309 | 0 |
+| `crates/daemon/src/test_support.rs` | - | - | 113 | 116 | 0 |
 | `crates/daemon/src/tmux_runner.rs` | 4/4 | 22/22 | 48 | 66 | 0 |
 | `crates/daemon/src/tmux_runner/contract.rs` | - | - | 522 | 680 | 0 |
-| `crates/daemon/src/watch/answer_wake/compose/pending.rs` | - | - | 338 | 337 | 1 (lines 436 on head) |
-| `crates/daemon/src/watch/answer_wake/engine.rs` | 20/20 | 73/76 **lower** | 420 | 472 | 1 (lines 484 on head) |
-| `crates/daemon/src/workflow_runtime.rs` | 1/1 | 1/1 | 585 | 585 | 0 |
-| `crates/daemon/src/workflow_runtime/coding_native.rs` | 40/42 | 47/47 | 638 | 645 | 0 |
+| `crates/daemon/src/watch/answer_wake/engine.rs` | 20/20 | 73/76 **lower** | 420 | 473 | 0 |
+| `crates/daemon/src/watch/answer_wake/tmux_bracketing.rs` | - | - | 40 | 38 | 2 (lines 68, 69 on head) |
+| `crates/daemon/src/workflow_runtime.rs` | 1/1 | 1/1 | 584 | 584 | 0 |
+| `crates/daemon/src/workflow_runtime/coding_native.rs` | 40/42 | 46/46 | 638 | 644 | 0 |
 | `crates/daemon/src/workflow_runtime/coding_native_quiesce.rs` | 6/8 | 9/9 | 179 | 184 | 0 |
 | `crates/daemon/src/workflow_runtime/native_control.rs` | 7/7 | 10/10 | 170 | 173 | 0 |
 | `crates/daemon/src/workflow_runtime/native_messages.rs` | 10/10 | 8/8 | 272 | 270 | 0 |
 | `crates/daemon/src/workflow_runtime/service_owner.rs` | 1/1 | 1/1 | 179 | 179 | 0 |
 
-328 other files have the same covered-line count and lose no line.
+321 other files have the same covered-line count and lose no line.
 
 Lost in `crates/daemon/src/fanout.rs`:
 
-- head line 287 (base 287): `*pid = None;`
-- head line 288 (base 288): `return None;`
+- head line 656 (base 656): `}`
+- head line 657 (base 657): `let since = *empty_since.get_or_insert_with(std::time::Instant::now);`
+- head line 658 (base 658): `if since.elapsed() >= IDLE_GRACE {`
+- head line 660 (base 660): `}`
 
-Lost in `crates/daemon/src/watch/answer_wake/compose/pending.rs`:
+Lost in `crates/daemon/src/watch/answer_wake/tmux_bracketing.rs`:
 
-- head line 436 (base 436): `Err(_) => true,`
-
-Lost in `crates/daemon/src/watch/answer_wake/engine.rs`:
-
-- head line 484 (base 406): `stream.get_mut().write_all(b"{}\n").await.unwrap();`
+- head line 68 (base 68): `}`
+- head line 69 (base 69): `tokio::time::sleep(Duration::from_millis(20)).await;`
 
 ### Fix replay
 
@@ -237,4 +262,3 @@ Each fix taken out of head (its non-test files reverted, or a removal patch writ
 ### Verdict
 
 **Does not hold, or not shown**: see the rows above marked no, lower, lost or not red, and any missing part.
-
