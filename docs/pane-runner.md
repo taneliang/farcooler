@@ -114,6 +114,8 @@ real, so these tests run on tokio's real clock.
   build commits.
 - The fake's pids are above any the kernel gives out, so `kill(pid, 0)` and
   `ps` can't see them. Ask `fake.gone(pid)` or `fake.agents().state(pid)`.
+- The agent takes 50 ms to end once it is asked to (`script::ends_after`), so
+  code that goes on before its hold says it has ended is caught.
 - A fake hold serves its socket on a thread that also plays its world every
   2 ms. Unlike a plain `FakeRunner`, a step's agent goes on while nobody looks,
   and after the runtime that started it has been dropped.

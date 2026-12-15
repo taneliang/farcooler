@@ -36,10 +36,13 @@ struct Changes {
     steps: Vec<(&'static str, Step)>,
     /// The file a build commits, and what is in it.
     result: (PathBuf, Vec<u8>),
+    /// How long it takes to end once its hold asks it to.
+    ends_after: Duration,
 }
 
 impl Default for Changes {
-    fn default() -> Self { Self { steps: Vec::new(), result: ("result.txt".into(), b"candidate native PTY".to_vec()) } }
+    fn default() -> Self { Self { steps: Vec::new(), result: ("result.txt".into(), b"candidate native PTY".to_vec()),
+        ends_after: Duration::from_millis(50) } }
 }
 
 /// The machine a runtime's scripted agents run on: a runner for each step, as each has a tmux server of its own.
@@ -81,6 +84,10 @@ impl Agents {
     /// Has a build commit `bytes` at `path`, in place of its own result.
     pub(super) fn commits(&self, path: &str, bytes: &[u8]) { self.changes.lock().unwrap().result = (path.into(), bytes.into()); }
 
+    /// Has the agent take `wait` to end when it is asked to: longer than whatever a test must not let go on before it has.
+    /// Its hold kills it after a second, as a real one does.
+    pub(super) fn end_after(&self, wait: Duration) { self.changes.lock().unwrap().ends_after = wait; }
+
     /// What the agent's process `pid` is doing, whichever step started it.
     pub(super) fn state(&self, pid: i32) -> ProcessState {
         let steps: Vec<_> = self.steps.lock().unwrap().values().cloned().collect();
@@ -120,7 +127,10 @@ fn as_a_real_process() {
     // Each await of a real process's blocks, so one poll runs it to its end.
     let waker = std::task::Waker::noop();
     match std::pin::pin!(agent.run()).poll(&mut std::task::Context::from_waker(waker)) {
-        std::task::Poll::Ready(code) => std::process::exit(code),
+        // Not `exit`: a build measured for coverage writes its profile then, in the step's worktree, where it reads as
+        // the agent's uncommitted work. All it says is flushed already.
+        // SAFETY: ends the process, and nothing here waits to be dropped.
+        std::task::Poll::Ready(code) => unsafe { libc::_exit(code) },
         std::task::Poll::Pending => unreachable!("a real process never waits"),
     }
 }
@@ -134,11 +144,11 @@ fn agent(command: &str, changes: Changes) -> Option<Program> {
     let [_, mode, name] = &words[at..] else { panic!("the scripted agent takes a mode and an agent: {words:?}") };
     let (mode, name) = (mode.clone(), name.clone());
     let env = words.iter().map_while(|word| word.split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
-    Some(script::program(move |script| async move {
+    Some(script::ends_after(changes.ends_after, script::program(move |script| async move {
         script.line().await;
         let tree = script.act(|os| { os.becomes(NAME); os.dir() }).await;
         Agent { body: Body::Fake(script), env: Arc::new(env), tree, mode, name, changes: Arc::new(changes) }.run().await
-    }))
+    })))
 }
 
 /// The words of a shell command written with `shell_quote`.

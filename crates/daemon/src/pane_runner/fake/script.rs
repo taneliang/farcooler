@@ -52,6 +52,21 @@ pub(crate) fn program<F: Future<Output = i32> + Send + 'static>(run: impl FnOnce
     })
 }
 
+/// `program`, which takes `wait` to end once a SIGTERM or a hangup asks it to, as a real one takes a moment. Without
+/// that, whoever goes on before the process has ended is never found out.
+pub(crate) fn ends_after(wait: Duration, mut program: Program) -> Program {
+    let mut ending = false;
+    Box::new(move |event, os| match event {
+        Event::Signal(libc::SIGTERM | libc::SIGHUP) if !ending => { ending = true; os.after(wait); }
+        Event::Timer if ending => os.exit(128 + libc::SIGTERM),
+        _ if ending => {}
+        event => {
+            if matches!(event, Event::Start) { for signal in [libc::SIGTERM, libc::SIGHUP] { os.catch(signal); } }
+            program(event, os);
+        }
+    })
+}
+
 impl Script {
     /// Do `act` as this process, and have what it came to.
     pub(crate) async fn act<T: Send + 'static>(&self, act: impl FnOnce(&mut Os<'_>) -> T + Send + 'static) -> T {

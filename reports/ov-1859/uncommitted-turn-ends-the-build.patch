@@ -1,11 +1,11 @@
 --- a/crates/daemon/src/workflow_runtime/coding_native.rs
 +++ b/crates/daemon/src/workflow_runtime/coding_native.rs
-@@ -668,7 +668,7 @@
-                         // A build that ends its turn with nothing committed may be waiting on something it backgrounded:
-                         // it stays, and its next turn's end is read the same way (ov-1090). A tree that can't be read
-                         // ends the turn as before.
--                        if waiting && reason == EndReason::EndTurn {
-+                        if false && waiting && reason == EndReason::EndTurn {
-                             tracing::info!(effect = %binding.effect.id, "the build ended its turn without committing; waiting for its next turn");
-                             unfinished = Some(clock.now());
-                             continue;
+@@ -536,7 +536,7 @@
+                             #[cfg(test)]
+                             if let Some(waiting) = &self.native_unfinished_waiting { waiting.notify_one(); }
+                         }
+-                        let closing = settled && unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
++                        let closing = settled;
+                         match self.idle_claude_direction(binding, runner, &pane, &owner.tty, closing).await? {
+                             IdleDirection::Empty if closing => return Ok((true, hooks, None)),
+                             IdleDirection::Submitted => {

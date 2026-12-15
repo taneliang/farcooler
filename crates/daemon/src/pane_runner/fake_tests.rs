@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::script::program;
+use super::script::{ends_after, program};
 use super::{Event, FakeRunner, Os};
 use crate::native_hold::{self, Answer};
 use crate::pane_runner::{Open, Pane, PaneRunner, ProcessState, hold_socket};
@@ -84,6 +84,22 @@ async fn a_script_that_panics_says_why_and_fails() {
     let history = runner.history(&pane, 100).await.unwrap();
     assert!(history.contains("the script panicked: no such file"), "{history:?}");
     assert_eq!(runner.panes().await.unwrap()[0].dead_status, Some(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_program_that_takes_a_moment_to_end_outlives_its_signal_by_that() {
+    let dir = farcooler_core::scratch::dir("fake-ends-after");
+    let runner = FakeRunner::new();
+    runner.program("agent", || ends_after(Duration::from_millis(50), idle()));
+    let pane = runner.open(open(&dir, Uuid::now_v7(), "agent")).await.unwrap();
+    let agent = runner.group(&pane).await.unwrap();
+    runner.kill(agent, libc::SIGTERM);
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    assert_eq!(runner.state_of(agent), ProcessState::Running);
+    // A second signal doesn't put it off.
+    runner.kill(agent, libc::SIGHUP);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(runner.state_of(agent), ProcessState::Gone);
 }
 
 // ---- A step's hold at its socket. Each test asks it as the daemon does. ----

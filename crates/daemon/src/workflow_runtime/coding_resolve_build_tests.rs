@@ -112,6 +112,8 @@ async fn a_native_build_whose_pane_went_with_the_daemon_resumes_with_why() {
 #[tokio::test]
 async fn ov1427_restart_reaps_a_native_owner_that_survived_the_runner() {
     let (dir, mut runtime, fake) = super::super::coding_native::tests::native("cancel").await;
+    // So that settling on anything less than the hold's word is caught: closing the pane ends the agent too, but later.
+    fake.agents().end_after(Duration::from_millis(500));
     let mut definition = runtime.configured_definition().unwrap();
     for stage in &mut definition.stages { stage.max_attempts = 1; }
     enqueue(&mut runtime, "w", "one", definition);
