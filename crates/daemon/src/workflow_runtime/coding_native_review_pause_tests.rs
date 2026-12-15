@@ -181,11 +181,12 @@ async fn the_red_main_fix_keeps_running_through_a_gate_in_its_review() {
 fn a_daemon_restarted_during_a_gate_continues_the_review_it_had_paused() {
     let tokio = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let daemon = tokio();
-    let (dir, root, fake) = daemon.block_on(async {
+    let (dir, root, hold, fake) = daemon.block_on(async {
         let (dir, runtime, fake, binding) = working_review(None).await;
         let root = runtime.root.clone();
         let runtime: &'static Runtime = Box::leak(Box::new(runtime));
         let binding: &'static Binding = Box::leak(Box::new(binding));
+        let hold = runtime.native_hold_socket(binding);
         let (cancel, cancelled) = tokio::sync::watch::channel(false);
         std::mem::forget(cancel);
         let mut run = Box::pin(runtime.execute_coding("w", binding, cancelled));
@@ -195,11 +196,12 @@ fn a_daemon_restarted_during_a_gate_continues_the_review_it_had_paused() {
         }
         std::mem::forget(runtime.exec.yielding.admit_gate().await.unwrap());
         std::mem::forget(run);
-        (dir, root, fake)
+        (dir, root, hold, fake)
     });
     // The dead daemon's sweeps end with it.
     daemon.shutdown_background();
-    let dir = dir.path();
+    let folder = dir;
+    let dir = folder.path();
     assert!(both_stopped(&fake, dir), "the gate paused the review");
     assert!(root.join("yielding.json").exists(), "the pause is written down");
     let at = ticks(dir);
@@ -208,4 +210,11 @@ fn a_daemon_restarted_during_a_gate_continues_the_review_it_had_paused() {
         works_on(dir, at).await;
     });
     assert!(!root.join("yielding.json").exists());
+    // The forgotten run keeps the fake's machine, so its hold's thread would play the reviewer and its child past this
+    // test's end, and a tick written while the folder is being removed leaves it behind (ov-1871). The hold answers
+    // once both have ended.
+    use crate::native_hold::{Answer, ask_blocking};
+    assert_eq!(ask_blocking(&hold, "end", HANG), Answer::Said("ended".into()));
+    assert_eq!(fake.agents().alive(), 0, "the reviewer, its child and their hold have ended");
+    folder.close().expect("nothing writes in the folder any more");
 }
