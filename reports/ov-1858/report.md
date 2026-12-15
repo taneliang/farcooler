@@ -123,8 +123,10 @@ carson. Run: https://github.com/taneliang/farcooler/actions/runs/49430708595
 - **Test arguments:** the seam's modules (`pane_runner`, `tmux_runner`,
   `engine_stuck`, `engine_question`, `coding_native`, `native_control`,
   `native_messages`, `answer_wake`, `paste`). Six named slow end-to-end
-  native tests are skipped so each shard fits in its 45 minutes. They
-  still run in CI's suite.
+  native tests are skipped so each shard fits in its 45 minutes. One of
+  them, `native_claude_build_reaches_its_turn_with_a_new_build_folder`, is
+  `#[ignore]` (live agents only) and wouldn't run anyway; the rest still run
+  in CI's suite.
 - **Fix replay:** the two removal patches above.
 
 **Result.** Every part ran.
