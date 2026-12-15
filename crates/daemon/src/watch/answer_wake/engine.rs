@@ -275,6 +275,43 @@ mod tests {
     use farcooler_tmux::TmuxServer;
     use uuid::Uuid;
 
+    /// On a tmux older than 3.7, which can't say whether a pane asked for bracketed paste, the engine knows from what
+    /// the pane's program wrote, followed from before the agent starts (ov-1263). Each run's follower is its own.
+    #[tokio::test]
+    async fn below_tmux_3_7_bracketed_paste_is_what_the_followed_program_asked_for() {
+        use crate::pane_runner::fake::{Event, FakeRunner, Os};
+        use crate::pane_runner::{Open, PaneRunner};
+        let runner = FakeRunner::new();
+        runner.as_tmux_below_3_7();
+        // Asks for bracketed paste, or turns it off, when told to.
+        runner.program("agent", || Box::new(|event, os: &mut Os<'_>| match event {
+            Event::Start => os.read(),
+            Event::Input(line) => {
+                os.say(if line.starts_with(b"on") { "\x1b[?2004h" } else { "\x1b[?2004l" });
+                os.read();
+            }
+            _ => {}
+        }));
+        let dir = farcooler_core::scratch::dir("engine-bracketing");
+        let open = |terminal| Open { worktree: terminal, terminal, title: "engine", dir: &dir, command: "agent", held: false };
+        let (on, off) = (Uuid::now_v7(), Uuid::now_v7());
+        let (on_pane, off_pane) = (runner.open(open(on)).await.unwrap(), runner.open(open(off)).await.unwrap());
+        assert_eq!(runner.bracketed_paste(&on_pane).await.unwrap(), None, "the fake is a tmux that can't say");
+        follow_bracketing(on, &runner, &on_pane).await;
+        follow_bracketing(off, &runner, &off_pane).await;
+        runner.send_text(&on_pane, "on\r").await.unwrap();
+        runner.send_text(&off_pane, "off\r").await.unwrap();
+        let mut seen = (None, None);
+        for _ in 0..500 {
+            seen = (bracketed(&runner, &on_pane).await, bracketed(&runner, &off_pane).await);
+            if seen == (Some(true), Some(false)) { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        forget_run(on);
+        forget_run(off);
+        assert_eq!(seen, (Some(true), Some(false)));
+    }
+
     struct Scratch(TmuxServer);
     impl Drop for Scratch {
         fn drop(&mut self) { farcooler_tmux::reap_server(self.0.socket()); }

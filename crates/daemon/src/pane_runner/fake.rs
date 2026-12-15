@@ -82,7 +82,7 @@ impl FakeRunner {
         let (hooks, sent) = mpsc::unbounded_channel();
         Self(Mutex::new(World {
             began: now, time: now, next_pid: 100, next_pane: 0, programs: Vec::new(), procs: BTreeMap::new(),
-            panes: BTreeMap::new(), stalled: HashSet::new(), hooks,
+            panes: BTreeMap::new(), stalled: HashSet::new(), hooks, below_3_7: false,
         }), Mutex::new(Some(sent)))
     }
 
@@ -124,6 +124,8 @@ impl FakeRunner {
     /// [`FakeRunner::release_reads`].
     pub(crate) fn stall_reads(&self, pid: i32) { self.with(|world| world.stalled.insert(pid)); }
     pub(crate) fn release_reads(&self, pid: i32) { self.with(|world| world.stalled.remove(&pid)); }
+    /// Act as a tmux older than 3.7 (Ubuntu 24.04's 3.4): it can't say whether a pane asked for bracketed paste.
+    pub(crate) fn as_tmux_below_3_7(&self) { self.with(|world| world.below_3_7 = true); }
 
     fn with<T>(&self, act: impl FnOnce(&mut World) -> T) -> T {
         // A program that panicked has already failed its test; let the others say what they saw.
@@ -152,6 +154,8 @@ struct World {
     panes: BTreeMap<String, PaneState>,
     stalled: HashSet<i32>,
     hooks: mpsc::UnboundedSender<Hook>,
+    /// Like a tmux older than 3.7, which renders `#{pane_bracketed_paste}` as nothing.
+    below_3_7: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -695,7 +699,8 @@ impl PaneRunner for FakeRunner {
     async fn cursor(&self, pane: &Pane) -> Result<(u32, u32)> { self.on(pane, |pane| pane.screen.cursor()) }
     async fn modes(&self, pane: &Pane) -> Result<PaneModes> { self.on(pane, |pane| pane.screen.modes()) }
     async fn bracketed_paste(&self, pane: &Pane) -> Result<Option<bool>> {
-        self.on(pane, |pane| Some(pane.screen.bracketed_paste()))
+        let below_3_7 = self.with(|world| world.below_3_7);
+        self.on(pane, |pane| (!below_3_7).then(|| pane.screen.bracketed_paste()))
     }
 
     async fn resize(&self, pane: &Pane, columns: u32, rows: u32) -> Result<()> {
