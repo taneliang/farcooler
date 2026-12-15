@@ -143,11 +143,45 @@ took over 60 minutes. These were the causes, each now fixed in the workflow
   how many are covered: on base the lines the change removes, on head the
   lines it adds. The head's share must not be lower. Then covered lines per
   file on each side, for every package that holds a named file, and the lines
-  lost: a covered line of base that is unchanged on the head (matched by diff)
-  and not covered there. Files with no change are counted, not listed.
+  lost and unstable (below). Files with no change and neither are counted,
+  not listed.
 - **Fix replay.** Each fix: reverted or patched out, then red, green, or why
   it couldn't run. A fix that doesn't revert is not shown, so the verdict fails.
 - **Verdict.** Holds only if every part ran. A shard or package with no result
   makes the table say INCOMPLETE.
 
 Paste the table into the ticket's report.
+
+## How lost lines are judged
+
+Base's tests run three times on one build and head's once (ov-1865). Every
+package's coverage is reported run by run, and each line of base that is
+unchanged on head (matched by diff) and not covered there is one of two
+things:
+
+- **Lost**: all three base runs cover it. It fails the verdict.
+- **Unstable**: only one or two base runs cover it. The table lists it under
+  *Unstable lines* and it doesn't fail the verdict.
+
+Run 49455969296 is why: it failed on five lines of `proc_table.rs`,
+`yielding.rs` and `yielding/heavy_queue.rs`, files its change didn't touch,
+which base covered in one run of three. They are reached only by timing (a
+process read as a zombie, a lock found busy).
+
+Three runs tell these apart, but not for certain. A line base covers one run
+in three is still counted as lost when all three happen to cover it (about 1
+in 27) and head's run misses it. A line base nearly always covers can be
+lost because head's one run missed it. If a lost line's file is one the
+change doesn't touch, read the line, and prove again before you write a test
+for it.
+
+The other numbers are unchanged: the changed lines' bar and the covered-line
+counts compare head's run with base's first. Every run must pass its tests,
+base's second and third too, or the table says INCOMPLETE.
+
+**Corrupt profiles.** A test that kills a process group can kill an
+instrumented child while it writes its `.profraw`. The merge skips such a
+file (`--failure-mode all`) instead of merging nothing, and the table names it
+under *Corrupt profiles*, with its side and run. It loses one process's
+counts, so a line only that process ran reads as not covered in that run: on
+base that makes the line unstable, on head it can make it lost.

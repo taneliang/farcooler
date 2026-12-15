@@ -25,8 +25,9 @@
 # Head runs every mutant of the named files' changed lines (cargo mutants
 # --in-diff of `git diff base head`), split into `shards` jobs (--shard k/n).
 # cargo llvm-cov runs once per package that holds the files, both sides in one
-# job, base then head, so the head's build is incremental; the replay runs
-# beside it. The table job compares them file by file and uploads
+# job, base then head, so the head's build is incremental. Base's tests run
+# three times on its build, to tell a line it covers only sometimes from one it
+# always does (ov-1865); the replay runs after that job. The table job compares them file by file and uploads
 # `test-proof-table` (table.md, table.json); it is also the run's summary.
 # A missing or failed part makes the table say INCOMPLETE rather than pass.
 #
@@ -229,9 +230,10 @@ jobs:
     needs: plan
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    # Both sides of one package, cold: 14-16 minutes for the daemon, so it
-    # keeps no cache.
-    timeout-minutes: 60
+    # Both sides of one package, cold, so it keeps no cache: 14-16 minutes for
+    # the daemon with one run a side (ov-1853), plus base's two further test
+    # runs (ov-1865), which an unfiltered daemon suite makes the larger part.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 1

@@ -36,10 +36,12 @@ counts as caught, as cargo mutants counts it. A shard's baseline must pass.
 The whole-file kill-rate comparison of base and head is gone: on ov-1851's
 proof it was 834 mutants against 40 in its changed lines.
 
-Coverage runs on both sides. Of the named files' lines the diff changes, head's
-covered share of its changed lines must be at least base's of its own; and a
-line is lost when a covered line of base maps to an unchanged line of head
-that isn't covered.
+Coverage runs on both sides, base three times (BASE_RUNS) and head once. Of the
+named files' lines the diff changes, head's covered share of its changed lines
+must be at least base's (its first run) of its own; and a line is lost when a
+line every base run covers maps to an unchanged line of head that isn't
+covered. A line only some base runs cover is listed as unstable and doesn't
+fail. A corrupt .profraw is skipped and named in the table (ov-1865).
 
 Subcommands the workflow runs: queue, plan, mutants, coverage, replay, table.
     scripts/test-proof.py --self-test
@@ -65,6 +67,15 @@ WORKFLOW = "test-proof.yml"
 TABLE_ARTIFACT = "test-proof-table"
 QUEUE_JOB = "Queue"  # the workflow's gate job: a run past it holds a proof slot
 SIDES = ("base", "head")
+# Test runs per side. Base repeats, so a line it covers only sometimes (a lock found busy, a process
+# read as a zombie) is told apart from one it always covers: run 49455969296 failed on five such lines.
+BASE_RUNS = 3
+COVERAGE_RUNS = {"base": BASE_RUNS, "head": 1}
+# llvm-profdata's name for a profile it skipped.
+CORRUPT = re.compile(r"^warning: (\S.*?\.profraw): (.*)$", re.M)
+# cargo test options that choose where the build lands, which `cargo llvm-cov report` must be told too.
+REPORT_FLAGS = {"--release", "-r"}
+REPORT_VALUED = {"--target", "--profile"}
 MUTANTS_OK = {0, 2, 3}  # all caught, some missed, some timed out
 MUTANTS_EXIT = {1: "usage error", 4: "the baseline tests failed", 70: "cargo-mutants failed"}
 
@@ -381,20 +392,57 @@ def lcov_lines(text, root):
             for f, lines in files.items()}
 
 
+def report_args(test_args):
+    """The options of test_args that `cargo llvm-cov report` needs; it takes no target or test selection."""
+    opts = test_args[:test_args.index("--")] if "--" in test_args else test_args
+    out = []
+    for i, a in enumerate(opts):
+        if a in REPORT_FLAGS or a.split("=")[0] in REPORT_VALUED and "=" in a:
+            out.append(a)
+        elif a in REPORT_VALUED:
+            out += opts[i:i + 2]
+    return out
+
+
 def run_coverage(request, side, package, src, out):
+    """Run side's tests COVERAGE_RUNS times on one build, and report each run's lines by itself.
+
+    --failure-mode all: a test that kills a process group can kill an instrumented child while it
+    writes its .profraw; by default llvm-profdata then merges nothing (run 49440663463, both
+    sides). A skipped profile loses that one process's counts, so it is named in the result.
+    """
     Path(out).mkdir(parents=True, exist_ok=True)
     lcov = Path(out, "coverage.lcov")
-    cmd = ["cargo", "llvm-cov", "--lcov", "--output-path", str(lcov), "--package", package, *request["test_args"]]
-    print("+", shlex.join(cmd), flush=True)
-    code = subprocess.run(cmd, cwd=src).returncode
-    result = {"side": side, "package": package, "exit": code, "files": {}}
-    if code == 0:
-        result["files"] = lcov_lines(lcov.read_text(), Path(src).resolve())
+    runs = COVERAGE_RUNS[side]
+    result = {"side": side, "package": package, "exit": 0, "runs": [], "corrupt": []}
+
+    def cargo(*args, **kwargs):
+        cmd = ["cargo", "llvm-cov", *args]
+        print("+", shlex.join(cmd), flush=True)
+        return subprocess.run(cmd, cwd=src, **kwargs)
+
+    for run in range(1, runs + 1):
+        # The first run drops the other side's workspace build; later ones keep this build
+        # and drop only the profiles, so each run's report holds that run alone.
+        code = cargo("clean", "--workspace" if run == 1 else "--profraw-only").returncode
+        code = code or cargo("--no-report", "--package", package, *request["test_args"]).returncode
+        if not code:
+            r = cargo("report", "--failure-mode", "all", "--lcov", "--output-path", str(lcov), "--package", package,
+                      *report_args(request["test_args"]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print(r.stdout, end="", flush=True)
+            code = r.returncode
+            for name, error in CORRUPT.findall(r.stdout):
+                result["corrupt"].append({"run": run, "file": Path(name).name, "error": error})
+                print(f"::warning::{side} coverage of {package}, run {run}: skipped corrupt profile "
+                      f"{Path(name).name}: {error}", flush=True)
+        if code:
+            result.update(exit=code, failed_run=run, runs=[])
+            print(f"::error::{side} coverage of {package}, run {run} of {runs}: cargo llvm-cov exited {code}")
+            break
+        result["runs"].append(lcov_lines(lcov.read_text(), Path(src).resolve()))
         lcov.unlink()
-    else:
-        print(f"::error::{side} coverage of {package}: cargo llvm-cov exited {code}")
     Path(out, "coverage.json").write_text(json.dumps(result))
-    return 0 if code == 0 else 1
+    return 0 if result["exit"] == 0 else 1
 
 
 TEST_PATH = re.compile(r"(^|/)(tests?|testdata|fixtures)/|(^|/)[^/]*(_tests?|-test|_test)\.[a-z]+$"
@@ -505,21 +553,34 @@ def collect(artifacts, request):
             f = d / "mutants.out" / f"{kind}.txt"
             if f.exists():
                 mutants[kind] += mutant_lines(f.read_text())
-    coverage = {s: {} for s in SIDES}
+    coverage, corrupt = {s: {} for s in SIDES}, []
     for s in SIDES:
+        runs = [{} for _ in range(COVERAGE_RUNS[s])]  # per run, across packages: {file: (covered, lines)}
         for p in plan_packages(request):
             f = Path(artifacts, f"coverage-{s}-{p}", "coverage.json")
             if not f.exists():
                 missing.append(f"coverage {s} {p}: no result")
                 continue
             data = json.loads(f.read_text())
+            corrupt += [{"side": s, "package": p, **c} for c in data.get("corrupt", [])]
             if data["exit"]:
-                missing.append(f"coverage {s} {p}: cargo llvm-cov exited {data['exit']}")
+                run = f" on run {data['failed_run']} of {len(runs)}" if len(runs) > 1 else ""
+                missing.append(f"coverage {s} {p}: cargo llvm-cov exited {data['exit']}{run}")
                 continue
-            for path, lines in data["files"].items():
-                cur = coverage[s].setdefault(path, {"covered": set(), "lines": set()})
-                cur["covered"] |= set(lines["covered"])
-                cur["lines"] |= set(lines["lines"])
+            if len(data["runs"]) != len(runs):
+                missing.append(f"coverage {s} {p}: {len(data['runs'])} of {len(runs)} runs")
+                continue
+            for run, files in zip(runs, data["runs"]):
+                for path, lines in files.items():
+                    covered, measured = run.setdefault(path, (set(), set()))
+                    covered |= set(lines["covered"])
+                    measured |= set(lines["lines"])
+        # "covered" and "lines" are the first run's; "every" and "any" compare the runs.
+        for path in set().union(*runs):
+            per = [run.get(path, (set(), set())) for run in runs]
+            coverage[s][path] = {"covered": per[0][0], "lines": per[0][1],
+                                 "every": set.intersection(*(c for c, _ in per)),
+                                 "any": set.union(*(c for c, _ in per))}
     replay = None
     if request["replay"] or request.get("replay_patches"):
         f = Path(artifacts, "replay", "replay.json")
@@ -527,7 +588,7 @@ def collect(artifacts, request):
             replay = json.loads(f.read_text())
         else:
             missing.append("fix replay: no result")
-    return mutants, coverage, replay, missing
+    return mutants, coverage, replay, missing, corrupt
 
 
 def plan_packages(request):
@@ -557,8 +618,8 @@ def compare(request, mutants, coverage, source):
 
     Mutants: head's, in the named files' changed lines; every viable one must be caught (a
     timeout counts as caught). Coverage: of the named files' changed lines, head's covered
-    share is at least base's; and no covered line of base that head leaves unchanged goes
-    uncovered.
+    share is at least base's; and no line that every base run covers and head leaves unchanged
+    goes uncovered. Such a line that only some base runs cover is "unstable": listed, not lost.
     """
     files = request["files"]
     rows = []
@@ -571,8 +632,8 @@ def compare(request, mutants, coverage, source):
     for path in sorted(set(coverage["base"]) | set(coverage["head"]) | set(files)):
         b, h = coverage["base"].get(path), coverage["head"].get(path)
         row = {"file": path, "base": len(b["covered"]) if b else None, "head": len(h["covered"]) if h else None,
-               "lost": [], "named": path in files}
-        old, new = (source("base", path), source("head", path)) if row["named"] or (b and b["covered"]) else (None, None)
+               "lost": [], "unstable": [], "named": path in files}
+        old, new = (source("base", path), source("head", path)) if row["named"] or (b and b["any"]) else (None, None)
         if row["named"]:
             gone, added = changed_lines(old or "", new or "")
             per = {}
@@ -582,20 +643,22 @@ def compare(request, mutants, coverage, source):
             bc, hc = per["base"], per["head"]
             row["changed"] = per
             row["changed_holds"] = not bc["lines"] or hc["covered"] * bc["lines"] >= bc["covered"] * hc["lines"]
-        if b and b["covered"]:
+        if b and b["any"]:
             if new is None:
                 row["deleted"] = True
             else:
                 mapping = line_map(old or "", new)
                 hcov = h["covered"] if h else set()
                 newtext = new.splitlines()
-                row["lost"] = [{"base_line": n, "head_line": mapping[n], "text": newtext[mapping[n] - 1].strip()}
-                               for n in sorted(b["covered"]) if n in mapping and mapping[n] not in hcov]
+                for n in sorted(b["any"]):
+                    if n in mapping and mapping[n] not in hcov:
+                        row["lost" if n in b["every"] else "unstable"].append(
+                            {"base_line": n, "head_line": mapping[n], "text": newtext[mapping[n] - 1].strip()})
         cov_rows.append(row)
     return rows, cov_rows
 
 
-def render(request, rows, cov_rows, replay, missing, run_url=""):
+def render(request, rows, cov_rows, replay, missing, run_url="", corrupt=()):
     r = request
     out = [f"# Test proof: {r['label']}", "",
            f"Base `{r['base'][:9]}`, head `{r['head'][:9]}`. `cargo test` arguments: "
@@ -619,13 +682,15 @@ def render(request, rows, cov_rows, replay, missing, run_url=""):
     out += ["", "## Coverage", "",
             "`cargo llvm-cov` over the same packages and arguments. Changed lines: of the lines the diff changes "
             "in a named file, those llvm-cov measures, covered on base (the lines it removes) and on head (the "
-            "lines it adds); head's share must not be lower. Lost: a covered line of base that is unchanged on "
-            "head and not covered there.", "",
+            f"lines it adds); head's share must not be lower. Base's tests run {BASE_RUNS} times and head's "
+            f"once; base's counts here are its first run's. Lost: a line all {BASE_RUNS} base runs cover, "
+            "unchanged on head and not covered there. A line only some base runs cover is unstable: listed "
+            "below, and it doesn't fail the verdict.", "",
             "| File | Changed lines covered, base | Changed lines covered, head | Base covered | Head covered "
             "| Unchanged lines lost |", "|---|---|---|---|---|---|"]
     same = 0
     for c in cov_rows:
-        if not (c["named"] or c["lost"] or c["base"] != c["head"]):
+        if not (c["named"] or c["lost"] or c["unstable"] or c["base"] != c["head"]):
             same += 1
             continue
         fmt = lambda v: "absent" if v is None else str(v)
@@ -639,9 +704,22 @@ def render(request, rows, cov_rows, replay, missing, run_url=""):
     out += ["", f"{same} other files have the same covered-line count and lose no line."]
     lost_files = [c for c in cov_rows if c["lost"]]
     lower = [c for c in cov_rows if not c.get("changed_holds", True)]
+    listed = lambda lines: [f"- head line {l['head_line']} (base {l['base_line']}): `{l['text'][:100]}`"
+                            for l in lines[:40]] + ([f"- and {len(lines) - 40} more"] if len(lines) > 40 else [])
     for c in lost_files:
-        out += ["", f"Lost in `{c['file']}`:", ""]
-        out += [f"- head line {l['head_line']} (base {l['base_line']}): `{l['text'][:100]}`" for l in c["lost"][:40]]
+        out += ["", f"Lost in `{c['file']}`:", ""] + listed(c["lost"])
+    unstable = [c for c in cov_rows if c["unstable"]]
+    if unstable:
+        out += ["", "### Unstable lines", "",
+                f"Not covered on head, and covered by only some of the {BASE_RUNS} base runs, so not counted "
+                "as lost. They don't fail the verdict."]
+        for c in unstable:
+            out += ["", f"Unstable in `{c['file']}`:", ""] + listed(c["unstable"])
+    if corrupt:
+        out += ["", "### Corrupt profiles", "",
+                "Skipped when merging (`--failure-mode all`). Each loses one process's counts, so a line only "
+                "that process ran reads as not covered in that run.", ""]
+        out += [f"- {x['side']} run {x['run']} (`{x['package']}`): `{x['file']}`: {x['error']}" for x in corrupt]
     if replay is not None:
         out += ["", "## Fix replay", "", "Each fix taken out of head (its non-test files reverted, or a removal patch "
                 "written on head applied), then `cargo test` run. It must go red.", "",
@@ -661,11 +739,11 @@ def render(request, rows, cov_rows, replay, missing, run_url=""):
 
 
 def build_table(request, artifacts, repo, run_url=""):
-    mutants, coverage, replay, missing = collect(artifacts, request)
+    mutants, coverage, replay, missing, corrupt = collect(artifacts, request)
     rows, cov_rows = compare(request, mutants, coverage, lambda s, p: show(repo, request[s], p))
-    md, held = render(request, rows, cov_rows, replay, missing, run_url)
+    md, held = render(request, rows, cov_rows, replay, missing, run_url, corrupt)
     data = {"request": request, "mutants": rows, "coverage": cov_rows, "replay": replay,
-            "missing": missing, "holds": held}
+            "missing": missing, "corrupt_profiles": corrupt, "holds": held}
     return md, data
 
 
@@ -1119,7 +1197,8 @@ def self_test():
         def test_line_map_follows_unchanged_lines(self):
             self.assertEqual(line_map("a\nb\nc\nd\n", "a\nNEW\nb\nd\n"), {1: 1, 2: 3, 4: 4})
 
-        def fixture(self, tmp, head_missed=(), head_caught=(), cover_head=(1, 2, 3)):
+        def fixture(self, tmp, head_missed=(), head_caught=(), cover_head=(1, 2, 3),
+                    cover_base=((1, 2, 3),) * BASE_RUNS, corrupt=()):
             req = make_request("t", "h" * 40, "b" * 40, ["crates/a/src/x.rs"], ["--lib"], 2, [])
             req["packages"] = ["a"]
             def put(side, shard, kind, lines):
@@ -1130,17 +1209,17 @@ def self_test():
                     f.write("".join(f"crates/a/src/x.rs:{n}:1: {m}\n" for n, m in lines))
             put("head", 1, "caught", list(head_caught))
             put("head", 2, "missed", list(head_missed))
-            for side, cov in (("base", (1, 2, 3)), ("head", cover_head)):
+            for side, runs in (("base", cover_base), ("head", (cover_head,))):
                 d = Path(tmp, f"coverage-{side}-a")
                 d.mkdir(parents=True)
-                Path(d, "coverage.json").write_text(json.dumps({"exit": 0, "files": {
-                    "crates/a/src/x.rs": {"covered": list(cov), "lines": [1, 2, 3, 4]}}}))
+                Path(d, "coverage.json").write_text(json.dumps({"exit": 0, "corrupt": list(corrupt), "runs": [
+                    {"crates/a/src/x.rs": {"covered": list(cov), "lines": [1, 2, 3, 4]}} for cov in runs]}))
             return req
 
         def table(self, req, tmp, src):
-            mutants, coverage, replay, missing = collect(tmp, req)
+            mutants, coverage, replay, missing, corrupt = collect(tmp, req)
             rows, cov = compare(req, mutants, coverage, lambda s, p: src[s])
-            return render(req, rows, cov, replay, missing)
+            return render(req, rows, cov, replay, missing, corrupt=corrupt)
 
         def test_held_proof(self):
             with tempfile.TemporaryDirectory() as tmp:
@@ -1200,6 +1279,77 @@ def self_test():
                 self.assertFalse(held)
                 self.assertIn("1 (lines 3 on head)", md)  # base 2 (b) is head 3, uncovered; base 3 (c) is head 4, covered
                 self.assertIn("head line 3 (base 2): `b`", md)
+
+        def test_a_line_only_some_base_runs_cover_is_unstable_not_lost(self):
+            src = {"base": "a\nb\nc\nd\n", "head": "a\nb\nc\nd\n"}
+            caught = [(1, "replace f with 0")]
+            # Line 2 in one base run of three, as yielding.rs 340 in run 49455969296; not the first
+            # for line 3, so what the first run alone says doesn't decide.
+            for runs, line in ((((1, 2), (1,), (1,)), "b"), (((1,), (1, 3), (1, 3)), "c")):
+                with tempfile.TemporaryDirectory() as tmp:
+                    req = self.fixture(tmp, head_caught=caught, cover_head=(1,), cover_base=runs)
+                    md, held = self.table(req, tmp, src)
+                    self.assertTrue(held, md)
+                    self.assertIn("### Unstable lines", md)
+                    self.assertIn(f"`{line}`", md.split("Unstable in `crates/a/src/x.rs`:")[1])
+                    self.assertNotIn("Lost in", md)
+            # Covered in every base run: lost, beside an unstable one.
+            with tempfile.TemporaryDirectory() as tmp:
+                req = self.fixture(tmp, head_caught=caught, cover_head=(1,), cover_base=((1, 2, 3), (1, 2), (1, 2)))
+                md, held = self.table(req, tmp, src)
+                self.assertFalse(held)
+                lost, unstable = md.split("Lost in `crates/a/src/x.rs`:")[1].split("### Unstable lines")
+                self.assertIn("`b`", lost)
+                self.assertNotIn("`c`", lost)
+                self.assertIn("`c`", unstable)
+
+        def test_a_base_without_all_its_runs_is_incomplete(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                req = self.fixture(tmp, head_caught=[(1, "replace f with 0")], cover_base=((1,),))
+                md, held = self.table(req, tmp, {"base": "a\n", "head": "a\n"})
+                self.assertFalse(held)
+                self.assertIn(f"coverage base a: 1 of {BASE_RUNS} runs", md)
+
+        def test_each_run_is_reported_alone_and_a_corrupt_profile_is_named_not_fatal(self):
+            with tempfile.TemporaryDirectory() as tmp:
+                src, bin_ = Path(tmp, "src"), Path(tmp, "bin")
+                src.mkdir(); bin_.mkdir()
+                # A stand-in cargo: its report names a corrupt profile and covers line N on test run N.
+                Path(bin_, "cargo").write_text(f"""#!/bin/sh
+cd '{tmp}'
+echo "$*" >> calls
+case "$2" in
+  --no-report) echo x >> ran; [ -e fail ] && [ "$(wc -l < ran)" = 2 ] && exit 101; exit 0 ;;
+  report) n=$(wc -l < ran); echo "warning: /t/llvm-cov-target/a-9-1_0.profraw: truncated profile data" >&2
+          printf 'SF:{src}/x.rs\\nDA:%d,1\\nend_of_record\\n' $n > "$7" ;;
+esac
+""")
+                Path(bin_, "cargo").chmod(0o755)
+                req = make_request("t", "h", "b", ["x.rs"], ["--release", "--lib", "y::"], 1, [])
+                path = os.environ["PATH"]
+                os.environ["PATH"] = f"{bin_}:{path}"
+                self.addCleanup(os.environ.__setitem__, "PATH", path)
+                code, out = self.said(lambda: run_coverage(req, "base", "a", str(src), str(Path(tmp, "out"))))
+                data = json.loads(Path(tmp, "out", "coverage.json").read_text())
+                self.assertEqual((code, data["exit"]), (0, 0), out)
+                self.assertEqual([r["x.rs"]["covered"] for r in data["runs"]], [[1], [2], [3]])
+                self.assertEqual(data["corrupt"][0], {"run": 1, "file": "a-9-1_0.profraw",
+                                                      "error": "truncated profile data"})
+                self.assertIn("skipped corrupt profile a-9-1_0.profraw", out)
+                calls = Path(tmp, "calls").read_text().splitlines()
+                self.assertEqual([c.split()[2] for c in calls if " clean " in c],
+                                 ["--workspace", "--profraw-only", "--profraw-only"])
+                report = next(c for c in calls if c.startswith("llvm-cov report"))
+                self.assertIn("--failure-mode all", report)
+                self.assertTrue(report.endswith("--package a --release"), report)
+                md, _ = render(req, [], [], None, [], corrupt=[{"side": "base", "package": "a", **data["corrupt"][0]}])
+                self.assertIn("- base run 1 (`a`): `a-9-1_0.profraw`: truncated profile data", md)
+                # A test that fails on a later run leaves no result to compare.
+                Path(tmp, "fail").touch()
+                Path(tmp, "ran").unlink()
+                code, _ = self.said(lambda: run_coverage(req, "base", "a", str(src), str(Path(tmp, "out"))))
+                data = json.loads(Path(tmp, "out", "coverage.json").read_text())
+                self.assertEqual((code, data["exit"], data["failed_run"], data["runs"]), (1, 101, 2, []))
 
         def test_a_missing_shard_makes_it_incomplete(self):
             with tempfile.TemporaryDirectory() as tmp:
