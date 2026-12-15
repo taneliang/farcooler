@@ -1843,8 +1843,9 @@ try {
     page.removeAllListeners('request')
     await statusSays(page, 'Connect to Cosmo', 30_000).catch(() => failures.push("an earlier build's paired browser never reached Connect"))
     // Only meaningful while #status itself is shown, as it is on this screen.
+    // The Connect screen's own second button is Add Runner (ov-1873).
     if (await page.isHidden('#status')) failures.push('the Connect screen is not on #status, so its buttons were not checked')
-    else if (!(await page.isHidden('#status-cancel'))) failures.push('the start screen’s Sign Out and Start Again stayed up after the start finished')
+    else if (!(await page.isHidden('#status-cancel')) && (await page.textContent('#status-cancel')) !== 'Add Runner') failures.push('the start screen’s Sign Out and Start Again stayed up after the start finished')
     else console.log("csp-check: an earlier build's paired browser started on this one, at Connect to Cosmo")
     await edit(page, { registered: registered ?? null, runners: null })
     await page.reload()

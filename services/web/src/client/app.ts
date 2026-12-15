@@ -70,8 +70,10 @@ import { mountWebPush, stopWebPush } from './web-push'
 import { relayCopy, relayRaw as requestRelay } from './relay-client'
 import { type RecoveryPresenter, type RecoveryView, SavedCopies } from './saved-copies'
 import { StartWatch } from './start'
-import { dial, type RunnerConn } from './tunnel'
+import { dial, reach, type RunnerConn } from './tunnel'
 import { RunnerDialer } from './runner-dial'
+import { RunnerChoice } from './runner-choice'
+import { connectHelp } from './connect-help'
 import type { Session } from './session'
 import { localLabel, localSession, localSessionFor, openWire, type Socket } from './local'
 import { vouch as vouchFor } from './vouch'
@@ -106,12 +108,17 @@ const SCREENS = ['status', 'runner-add', 'connect', 'enroll', 'compare', 'join',
 
 function show(screen: typeof SCREENS[number]): void {
   for (const id of SCREENS) $(id).toggleAttribute('hidden', id !== screen)
+  if (screen !== 'status') choice.close()
   shell.set({ screen })
 }
+
+/// The runners under the connect screen, with whether each answers.
+const choice = new RunnerChoice($)
 
 /// A full-page message, with at most one button, and a quiet second one
 /// (Cancel unless `cancelLabel` says otherwise) when `cancel` is given.
 function status(title: string, detail = '', action?: { label: string; run: () => void }, cancel?: () => void, cancelLabel = 'Cancel'): void {
+  choice.close()
   $('status-title').textContent = title
   $('status-detail').textContent = detail
   const button = $<HTMLButtonElement>('status-action')
@@ -133,11 +140,12 @@ const pageLeaving = () => (leavingPage ??= pageLeave(window))
 function runnerDialer(account: string, keyLine: () => string): RunnerDialer {
   const call = (route: string, body: unknown, keepalive?: boolean) => relayRaw(route, body, keepalive)
   /// The page going away, for each dialed connection, after its links (ov-1623).
-  const leaving = pageLeaving().tunnels
+  const tunnel = { call, peer: (config: RTCConfiguration) => new RTCPeerConnection(config), leaving: pageLeaving().tunnels }
   return new RunnerDialer(
     {
       call,
-      dial: target => dial({ call, peer: config => new RTCPeerConnection(config), leaving }, target),
+      dial: target => dial(tunnel, target),
+      reach: target => reach(tunnel, target),
       fingerprint: line => fingerprint(line) ?? '',
       memory: {
         get: key => localStorage.getItem(key),
@@ -536,6 +544,7 @@ async function work(session: Session): Promise<void> {
   if (wanted && !target) {
     status('This runner is unavailable', 'Open this link in a browser paired with the runner.',
       { label: 'Add Again', run: () => void addAgain(session) }, () => void addRunner(session), say({ say: 'add_runner' }))
+    offerRunners(session, null)
     return
   }
   if (!target) {
@@ -547,6 +556,7 @@ async function work(session: Session): Promise<void> {
       () => void addRunner(session),
       say({ say: 'add_runner' }),
     )
+    offerRunners(session, null)
     return
   }
 
@@ -556,8 +566,17 @@ async function work(session: Session): Promise<void> {
     added ? say({ say: 'added_title', runner: target.label }) : connectToIt,
     added ? say({ say: 'added_detail' }) : 'You’ll touch your passkey to sign in.',
     { label: added ? connectToIt : 'Connect', run: () => void connectTo(session, target) },
+    () => void addRunner(session),
+    say({ say: 'add_runner' }),
   )
+  // One just added may not be on the account's list of who it takes yet, so
+  // its check only marks the list.
+  offerRunners(session, target, added ? undefined : { down: word => cantConnect(session, target, word) })
 }
+
+const { offerRunners, connectFix, cantConnect } = connectHelp<Session>({
+  status, choice, listUnenrolled, connectTo, addRunner, addAgain, signOut,
+})
 
 /// The passkey's signature over the SSH login's data: asked for straight
 /// away, which Chrome, Edge and Firefox allow whenever, and Safari while the
@@ -636,18 +655,13 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   let screen: ReturnType<typeof mountWork> | undefined
   let mineFleet: Fleet | null = null
   const writerKey = newWriterKey()
-  const leaveFor = () => {
+  const leave = () => {
     reconnector.stop()
     panes?.dispose()
     panes = null
     stopNeeds()
-    void addRunner(session)
   }
-  /// A can't-connect step's button (copy.ts `connectSteps`).
-  const steps = (fix: Fix) => ({
-    label: fixLabel(fix),
-    run: { add_again: () => void addAgain(session), add_runner: leaveFor, sign_out: signOut, reload: () => location.reload(), retry: () => void connectTo(session, target) }[fix],
-  })
+  const steps = (fix: Fix) => connectFix(session, target, fix, leave)
   const reconnector = new Reconnector<WebRunner, RunnerConn>({
     ...tunnelDeps,
     dial: () => session.dialer.dial(target),
@@ -727,9 +741,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   } catch (e) {
     reconnector.stop()
     const word = (e as Error).message
-    // The step that fixes it, and Add Runner or Try Again beside it (ov-1719).
-    const [fix, other] = connectSteps(word).map(steps)
-    status(`Can’t connect to ${target.label}`, connectFailure(word, target.label), fix, other.run, other.label)
+    cantConnect(session, target, word, leave)
+    offerRunners(session, target, { failed: word })
     return
   }
 

@@ -483,6 +483,15 @@ button.danger { color: var(--danger-text); }
 .unenrolled li { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3) 0; border-top: var(--hairline) solid var(--border); }
 .unenrolled li strong { overflow-wrap: anywhere; }
 .unenrolled li span { color: var(--text-muted); font-size: var(--fs-body); }
+/* The connect screen's runners (ov-1873): name, whether it answers, Connect. */
+.empty:has(> .runner-choice:not([hidden])) { box-sizing: border-box; width: 100%; }
+.runner-choice { margin-top: var(--sp-8); text-align: left; }
+.runner-choice h2 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: 0 0 var(--sp-1); }
+.runner-choice li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-0) var(--sp-3); }
+.runner-choice li :is(strong, span) { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+.runner-choice li [data-answer="yes"] { color: var(--ok-text); }
+.runner-choice li [data-answer="no"] { color: var(--danger-text); }
+.runner-choice li button { grid-column: 2; grid-row: 1 / span 3; }
 /* Connect a Runner (ov-1612), and the commands named in Add Runner's steps. */
 .runner-add > p, .connect p { max-width: var(--measure); overflow-wrap: anywhere; }
 code.inline { font: var(--fs-body)/ var(--lh-prose) var(--font-mono); padding: var(--hairline) var(--sp-2); border-radius: var(--r-md); background: var(--bg-card); overflow-wrap: anywhere; }

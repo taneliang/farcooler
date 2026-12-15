@@ -1150,6 +1150,9 @@ jobs:
         run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
       - run: cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
       - run: node test/browser/csp-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+      # The connect screen with a dead remembered runner (ov-1873): the others,
+      # whether each answers, and a sign-in to one of them.
+      - run: node test/browser/runner-choice-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
       - run: node test/browser/sleep-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --split
       # Which way a session reaches its runner, in all three engines (ov-1536):
       # direct, through TURN over UDP, TCP and TLS, and after the relay changes.

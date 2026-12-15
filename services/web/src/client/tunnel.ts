@@ -189,6 +189,66 @@ export function pathOf(report: RTCStatsReport, relays: ReadonlySet<string> = new
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
+/// Whether `target` answers (ov-1873): offer it a connection, wait for its
+/// word, and end there. Nothing opens: no path is tried, no TURN server is
+/// used here, and the runner's sshd hears nothing, so a look costs it no
+/// unauthenticated login (OpenSSH counts those against the address they come
+/// from). The relay's `open` alone isn't enough: a runner that died without
+/// closing its socket still looks connected there.
+///
+/// Resolves when the runner answers, or ends the session because it is full:
+/// either way it is there. Rejects with the word a dial would give.
+export async function reach(deps: DialDeps, target: Target): Promise<void> {
+  const call = (route: Parameters<DialDeps['call']>[0], body: Record<string, unknown>, keepalive = false) =>
+    deps.call(route, body, keepalive).catch(() => ({ status: 0, body: null }))
+  const opened = await call('rtc/open', { ...target })
+  if (opened.status !== 200) throw new Error(refused(opened.status))
+  const session: unknown = opened.body?.session
+  if (typeof session !== 'string') throw new Error('signaling')
+  const send = (message: Record<string, unknown>, keepalive = false) => call('rtc/send', { ...target, message: { session, ...message } }, keepalive)
+  // Made for its offer alone: with no local description set, it gathers nothing.
+  const pc = deps.peer({})
+  let over = false
+  const answered = async () => {
+    pc.createDataChannel(LABEL)
+    const offer = await send({ type: 'offer', sdp: (await pc.createOffer()).sdp ?? '' })
+    if (offer.status !== 200) throw new Error(refused(offer.status))
+    let after = 0
+    let misses = 0
+    while (!over) {
+      const reply = await call('rtc/poll', { runner: target.runner, session, after, wait: ANSWER_WAIT_MS / 1000 })
+      if (reply.status === 404 || reply.status === 401) throw new Error(refused(reply.status))
+      if (reply.status !== 200 || !Array.isArray(reply.body?.messages)) {
+        if (++misses >= POLL_FAILURES) throw new Error('signaling')
+        await sleep(POLL_GAP_MS * misses)
+        continue
+      }
+      misses = 0
+      after = reply.body.cursor
+      for (const message of reply.body.messages) {
+        if (message.type === 'answer') return // platform copy: the signaling contract's WebRTC message type, not a runner word
+        if (message.type !== 'end') continue
+        const word = endedWord(message.reason)
+        if (word === 'not_enrolled' || word === 'runner_offline') throw new Error(word)
+        return
+      }
+      if (reply.body.ended) throw new Error('no_answer')
+      if (!reply.body.messages.length) await sleep(POLL_GAP_MS)
+    }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('no_answer')), ANSWER_WAIT_MS)))
+  try {
+    await Promise.race([answered(), late])
+  } finally {
+    over = true
+    clearTimeout(timer)
+    pc.close()
+    // Its slot at the relay and the runner, given back at once.
+    void send({ type: 'end', reason: 'closed' }, true)
+  }
+}
+
 /// Open a data channel to `target`'s sshd.
 export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> {
   const call = (route: Parameters<DialDeps['call']>[0], body: Record<string, unknown>) =>

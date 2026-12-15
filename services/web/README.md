@@ -116,6 +116,14 @@ again as a new session, with no reload. The runner line (in the runner's sheet,
 opened from the runner at the sidebar's foot) says "Connected
 directly" or "Connected through a relay".
 
+The connect screen lists every runner of the account (`runner-choice.ts`,
+ov-1873). Each one this browser opens is asked whether it answers: an offer
+through the relay, ended as soon as the runner replies (`reach` in
+`tunnel.ts`), with no passkey touch and nothing sent to its sshd. When the
+runner the page opens on doesn't answer, the screen says so, and any other has
+its own Connect. `test/browser/runner-choice-check.mjs` walks it at a phone's
+and a laptop's width.
+
 The shell's `connect-src` is `'self'` alone: no browser engine holds an ICE
 server to that directive, so the TURN host is not listed (ov-1590). The whole
 policy, and why each directive is what it is, is `shellCsp` in

@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LEAVE_HOPS } from '../src/client/page-leave'
-import { ANSWER_WAIT_MS, CHUNK, dial, OPEN_WAIT_MS, PATH_QUIET_MS, pathCount, pathOf, QUIET_MS, RESTART_WAIT_MS, UPGRADE_MS } from '../src/client/tunnel'
+import { ANSWER_WAIT_MS, CHUNK, dial, OPEN_WAIT_MS, PATH_QUIET_MS, pathCount, pathOf, QUIET_MS, reach, RESTART_WAIT_MS, UPGRADE_MS } from '../src/client/tunnel'
 
 const SESSION = '0123456789abcdef0123456789abcdef'
 /// A restart's session (ov-1653).
@@ -653,5 +653,57 @@ describe('which path the connection is on', () => {
     expect(await conn.path()).toBeNull()
     peer().stats = report(pair('p', 'l', 'r'), candidate('l', 'relay'), candidate('r', 'host')) as unknown as Map<string, any>
     expect(await conn.path()).toBe('relay')
+  })
+})
+
+// ov-1873: whether a runner answers, with nothing opened.
+describe('reaching a runner', () => {
+  const look = (relay = fakeRelay()) => {
+    const peers: FakePeer[] = []
+    const reached = reach(
+      {
+        call: relay.call,
+        peer: config => {
+          const peer = new FakePeer(config)
+          peers.push(peer)
+          return peer as unknown as RTCPeerConnection
+        },
+      },
+      TARGET,
+    ).then(() => 'answered', e => (e as Error).message)
+    return { relay, reached, peers }
+  }
+  const ended = { session: SESSION, type: 'end', reason: 'closed' }
+
+  it('answers once the runner does, gathers nothing, and gives its slot back', async () => {
+    const t = look()
+    await settle()
+    expect(t.relay.sent()).toEqual([{ session: SESSION, type: 'offer', sdp: 'v=0 offer' }])
+    t.relay.say({ type: 'answer', sdp: 'v=0 answer' })
+    expect(await t.reached).toBe('answered')
+    expect(t.peers[0]!.localDescription).toBeNull()
+    expect(t.peers[0]!.remote).toBeNull()
+    expect(t.peers[0]!.closed).toBe(true)
+    expect(t.relay.calls.at(-1)).toEqual({ route: 'rtc/send', body: { ...TARGET, message: ended }, keepalive: true })
+  })
+
+  it('gives up on a runner whose socket is there and that never answers', async () => {
+    const t = look()
+    await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS)
+    expect(await t.reached).toBe('no_answer')
+    expect(t.relay.sent().at(-1)).toEqual(ended)
+  })
+
+  it.each([[503, 'runner_offline'], [404, 'not_enrolled'], [429, 'busy'], [401, 'signed_out'], [502, 'signaling']])('a session refused %i is %s', async (status, word) => {
+    const t = look(fakeRelay({ open: { status, body: null } }))
+    expect(await t.reached).toBe(word)
+    expect(t.peers).toEqual([])
+  })
+
+  it.each([['device_busy', 'answered'], ['busy', 'answered'], ['not_enrolled', 'not_enrolled'], ['stopping', 'runner_offline']])('a runner that ends it %s: %s', async (reason, said) => {
+    const t = look()
+    await settle()
+    t.relay.say({ type: 'end', reason })
+    expect(await t.reached).toBe(said)
   })
 })

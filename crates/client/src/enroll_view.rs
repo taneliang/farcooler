@@ -71,6 +71,17 @@ pub enum Say {
     ConnectAddBrowser { name: String },
     ConnectMalformed,
     ConnectedFrom { place: String },
+
+    // The connect screen's runners (ov-1873): each with whether it answers.
+    RunnersTitle,
+    NotHereTitle,
+    ConnectTo,
+    ConnectToRunner { name: String },
+    CantConnect { name: String },
+    /// `yes`, `no`, `unlisted` (the account says it doesn't take this
+    /// browser), `checking`, or anything else for a check that didn't work.
+    RunnerAnswers { answer: String },
+    OrAnotherRunner,
 }
 
 fn named(runner: Option<String>) -> String {
@@ -134,6 +145,13 @@ pub fn words(say: Say) -> String {
         ),
         Say::ConnectMalformed => "Type the 8 letters the runner shows, like WDJB-MJHT.".into(),
         Say::ConnectedFrom { place } => format!("Connected from {place}"),
+        Say::RunnersTitle => "Your Runners".into(),
+        Say::NotHereTitle => "Not Set Up in This Browser".into(),
+        Say::ConnectTo => "Connect".into(),
+        Say::ConnectToRunner { name } => format!("Connect to {name}"),
+        Say::CantConnect { name } => format!("Can’t connect to {name}"),
+        Say::RunnerAnswers { answer } => runner_answers(&answer).into(),
+        Say::OrAnotherRunner => "Or connect to another of your runners below.".into(),
         Say::CheckCode { failed } => {
             let check = "Check that the new device shows this code, then select They Match there. If it shows another, remove it above.";
             std::iter::once(check.to_string()).chain(failed).collect::<Vec<_>>().join(" ")
@@ -188,6 +206,17 @@ fn last_heard(at: Option<i64>, now: i64) -> String {
     }
 }
 
+/// Whether a runner answered the connect screen's check (ov-1873).
+fn runner_answers(answer: &str) -> &'static str {
+    match answer {
+        "yes" => "Answering",
+        "no" => "Not answering",
+        "unlisted" => "Doesn’t list this browser",
+        "checking" => "Checking…",
+        _ => "Couldn’t check",
+    }
+}
+
 /// A removal is said only for the runners it really left. With none, nothing
 /// claims the device lost anything, and no other runner is named.
 fn removed(device: &str, done: &[String], failed: Vec<String>, offline: &[String]) -> String {
@@ -235,6 +264,17 @@ mod tests {
         assert_eq!(at(60), "Last heard from 1 hour ago");
         assert_eq!(at(47 * 60), "Last heard from 47 hours ago");
         assert_eq!(at(48 * 60), "Last heard from 2 days ago");
+    }
+
+    #[test]
+    fn a_runner_is_said_to_answer_only_when_it_did() {
+        let of = |answer: &str| said(&format!(r#"{{"say":"runner_answers","answer":"{answer}"}}"#));
+        assert_eq!(of("yes"), "Answering");
+        assert_eq!(of("no"), "Not answering");
+        assert_eq!(of("unlisted"), "Doesn’t list this browser");
+        assert_eq!(of("checking"), "Checking…");
+        assert_eq!(of("unchecked"), "Couldn’t check");
+        assert_eq!(said(r#"{"say":"connect_to_runner","name":"carson"}"#), "Connect to carson");
     }
 
     #[test]

@@ -14,9 +14,10 @@ const GRANT = { id: 'grant-1', label: 'studio' }
 
 type Row = { id: string; name: string; users?: string[]; grantKey?: string | null }
 
-function world(options: { runners?: Row[]; teams?: { id: string; role: string }[]; device?: { id: string; state: string } | null; dials?: Record<string, string>; memory?: Record<string, string>; meStatus?: number } = {}) {
+function world(options: { runners?: Row[]; teams?: { id: string; role: string }[]; device?: { id: string; state: string } | null; dials?: Record<string, string>; reaches?: Record<string, string>; memory?: Record<string, string>; meStatus?: number } = {}) {
   const memory = new Map(Object.entries(options.memory ?? {}))
   const dialed: string[] = []
+  const reached: string[] = []
   const calls: string[] = []
   let device = options.device === undefined ? { id: 'device-1', state: 'trusted' } : options.device
   /// By runner id: the word its dial fails with, if it does.
@@ -45,6 +46,10 @@ function world(options: { runners?: Row[]; teams?: { id: string; role: string }[
         if (dials[target.runner]) throw new Error(dials[target.runner])
         return { runner: target.runner } as unknown as RunnerConn
       },
+      reach: async target => {
+        reached.push(`${target.runner}/${target.device}`)
+        if (options.reaches?.[target.runner]) throw new Error(options.reaches[target.runner])
+      },
       fingerprint: () => MINE,
       memory: { get: k => memory.get(k) ?? null, set: (k, v) => void memory.set(k, v), remove: k => void memory.delete(k) },
     },
@@ -52,7 +57,7 @@ function world(options: { runners?: Row[]; teams?: { id: string; role: string }[
     () => 'sk-ecdsa-sha2-nistp256@openssh.com AAAA',
   )
   const id = (conn: unknown) => (conn as { runner: string }).runner
-  return { dialer, dialed, calls, memory, dials, id, setDevice: (d: typeof device) => (device = d) }
+  return { dialer, dialed, reached, calls, memory, dials, id, setDevice: (d: typeof device) => (device = d) }
 }
 
 describe('finding the runner to signal', () => {
@@ -232,5 +237,31 @@ describe('never by a shared name (ov-1719)', () => {
     const w = world({ runners: [{ id: 'stale', name: 'studio' }, { id: 'live', name: 'studio', grantKey: await grantKeyOf(GRANT.id) }] })
     expect(w.id(await w.dialer.dial(GRANT))).toBe('live')
     expect(w.dialed).toEqual(['live/device-1'])
+  })
+})
+
+// ov-1873: the connect screen asks every runner whether it answers.
+describe('looking without connecting', () => {
+  it('says which runners answer, reads the directory once, and dials nothing', async () => {
+    const w = world({ runners: [{ id: 'a', name: 'studio' }, { id: 'b', name: 'laptop' }], reaches: { b: 'no_answer' } })
+    const look = w.dialer.look()
+    const said = await Promise.all([GRANT, { id: 'grant-2', label: 'laptop' }].map(g => look(g).then(() => 'yes', e => e.message)))
+    expect(said).toEqual(['yes', 'no_answer'])
+    expect(w.calls).toEqual(['directory/me', 'directory/teams/runners'])
+    expect(w.dialed).toEqual([])
+    expect(w.reached).toEqual(['a/device-1', 'b/device-1'])
+  })
+
+  it('remembers no runner it only looked at', async () => {
+    const w = world()
+    await w.dialer.look()(GRANT)
+    expect(w.memory.size).toBe(0)
+  })
+
+  it('reads the directory again for the next look', async () => {
+    const w = world()
+    await w.dialer.look()(GRANT)
+    await w.dialer.look()(GRANT)
+    expect(w.calls.filter(c => c === 'directory/teams/runners')).toHaveLength(2)
   })
 })

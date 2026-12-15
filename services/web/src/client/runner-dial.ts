@@ -27,12 +27,18 @@ export interface Grant {
 export interface DialerDeps {
   call(route: string, body: Record<string, unknown>): Promise<{ status: number; body: any }>
   dial(target: Target): Promise<RunnerConn>
+  /// Whether the runner answers an offer, with nothing opened (tunnel.ts
+  /// `reach`): resolves when it does, rejects with the dial's word if not.
+  reach(target: Target): Promise<void>
   /// An OpenSSH key line's `SHA256:` fingerprint (crates/web).
   fingerprint(keyLine: string): string
   /// Which runner each grant turned out to be, kept for the next dial. A
   /// browser that keeps nothing only looks again.
   memory: { get(key: string): string | null; set(key: string, value: string): void; remove(key: string): void }
 }
+
+/// Asks the relay's directory.
+type Directory = (route: string, body: Record<string, unknown>) => Promise<any>
 
 export class RunnerDialer {
   private device: string | null = null
@@ -59,16 +65,16 @@ export class RunnerDialer {
     }
   }
 
-  private async directory(route: string, body: Record<string, unknown>): Promise<any> {
+  private readonly directory: Directory = async (route, body) => {
     const answer = await this.deps.call(route, body).catch(() => null)
     if (answer?.status !== 200) throw new Error(answer?.status === 401 ? 'signed_out' : 'signaling')
     return answer.body
   }
 
   /// This browser's directory device, asked once it may signal.
-  private async myDevice(me?: any): Promise<string> {
+  private async myDevice(directory: Directory, me?: any): Promise<string> {
     if (this.device) return this.device
-    me ??= await this.directory('directory/me', {})
+    me ??= await directory('directory/me', {})
     const mine = this.deps.fingerprint(this.keyLine())
     // Signing in made it one of the account's devices (ov-1601); the runner
     // decides whether it may connect.
@@ -78,11 +84,11 @@ export class RunnerDialer {
   }
 
   /// The runners worth asking for `grant`.
-  private async candidates(grant: Grant, me: any): Promise<string[]> {
+  private async candidates(directory: Directory, grant: Grant, me: any): Promise<string[]> {
     const rows: { id: string; name: string; grantKey?: string | null }[] = []
     for (const team of (me.teams ?? []) as { id: string; role: string }[]) {
       if (team.role === 'billing') continue
-      const listed = await this.directory('directory/teams/runners', { team: team.id })
+      const listed = await directory('directory/teams/runners', { team: team.id })
       for (const runner of listed.runners ?? []) {
         if (runner.access?.some((a: { user: string }) => a.user === this.account) && !rows.some(r => r.id === runner.id)) rows.push(runner)
       }
@@ -91,14 +97,39 @@ export class RunnerDialer {
   }
 
   /// A connection to the runner `grant` names.
-  async dial(grant: Grant): Promise<RunnerConn> {
+  dial(grant: Grant): Promise<RunnerConn> {
+    return this.find(grant, this.directory, async target => {
+      const conn = await this.deps.dial(target)
+      this.dialed.set(conn, target.runner)
+      return conn
+    })
+  }
+
+  /// One look at which runners answer (ov-1873): a function that resolves
+  /// when a grant's runner does, and otherwise rejects with the word its dial
+  /// would. It finds the runner as `dial` does, opens nothing and costs no
+  /// passkey touch. The directory is read once for the whole look.
+  look(): (grant: Grant) => Promise<void> {
+    const asked = new Map<string, Promise<any>>()
+    const once: Directory = (route, body) => {
+      const key = JSON.stringify([route, body])
+      const answer = asked.get(key) ?? this.directory(route, body)
+      asked.set(key, answer)
+      return answer
+    }
+    return async grant => void (await this.find(grant, once, async target => {
+      await this.deps.reach(target)
+      return true
+    }))
+  }
+
+  /// What `reach` makes of the first runner that takes `grant`'s device.
+  private async find<T>(grant: Grant, directory: Directory, reach: (target: Target) => Promise<T>): Promise<T> {
     const wrong = this.wrong.get(grant.id)
     let offline = false
-    const attempt = async (runner: string, device: string): Promise<RunnerConn | null> => {
+    const attempt = async (runner: string, device: string): Promise<T | null> => {
       try {
-        const conn = await this.deps.dial({ runner, device })
-        this.dialed.set(conn, runner)
-        return conn
+        return await reach({ runner, device })
       } catch (e) {
         const word = (e as Error).message
         if (word === 'not_enrolled') return null
@@ -110,7 +141,7 @@ export class RunnerDialer {
 
     const remembered = this.kept(() => this.deps.memory.get(this.key(grant)))
     if (remembered && !wrong?.has(remembered)) {
-      const conn = await attempt(remembered, await this.myDevice())
+      const conn = await attempt(remembered, await this.myDevice(directory))
       if (conn) return conn
       // A refusal means look again. So does offline, once: the runner this
       // grant last reached may be one since installed again under a new row
@@ -118,9 +149,9 @@ export class RunnerDialer {
       if (!offline) this.kept(() => this.deps.memory.remove(this.key(grant)))
     }
 
-    const me = await this.directory('directory/me', {})
-    const device = await this.myDevice(me)
-    for (const runner of await this.candidates(grant, me)) {
+    const me = await directory('directory/me', {})
+    const device = await this.myDevice(directory, me)
+    for (const runner of await this.candidates(directory, grant, me)) {
       if (runner === remembered || wrong?.has(runner)) continue
       const conn = await attempt(runner, device)
       if (conn) return conn

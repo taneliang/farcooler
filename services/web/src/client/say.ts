@@ -6,6 +6,7 @@ import { enrollWords } from 'fc-web'
 type Plain =
   | 'add_runner' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
   | 'code_expired' | 'not_in_account' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
+  | 'runners_title' | 'not_here_title' | 'connect_to' | 'or_another_runner'
   | 'connect_first' | 'choose_runner' | 'reply_not_sent' | 'invitations' | 'decline' | 'connect_malformed'
 
 export type Say =
@@ -28,5 +29,7 @@ export type Say =
   | { say: 'connect_origin'; created_at: number; now: number; place: string | null; here: string | null; country: string | null; warn: boolean }
   | { say: 'connect_refused'; word: 'wrong' | 'limited' | 'offline'; command: string }
   | { say: 'connected_from'; place: string }
+  | { say: 'connect_to_runner' | 'cant_connect'; name: string }
+  | { say: 'runner_answers'; answer: 'yes' | 'no' | 'unlisted' | 'checking' | 'unchecked' }
 
 export const say = (what: Say): string => enrollWords(JSON.stringify(what))
