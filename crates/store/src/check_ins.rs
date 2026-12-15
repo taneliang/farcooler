@@ -739,10 +739,11 @@ impl crate::Store {
         ).optional().map_err(map_err)?;
         if let Some(status) = &mut status {
             // Who turned it on is what the generation's own note recorded, not
-            // whoever holds that device today. No `by` is the owner.
+            // whoever holds that device today. No `by` is the owner. Only the runner's
+            // own note counts: a caller's note can carry any `extra`.
             status.authorizer_handle = conn.query_row(
                 "SELECT json_extract(extra, '$.by') FROM task_notes
-                  WHERE task_id = ?1 AND json_extract(extra, '$.event') = 'check_in_enabled' AND json_extract(extra, '$.generation') = ?2
+                  WHERE task_id = ?1 AND actor = 'runner' AND kind = 'progress' AND json_extract(extra, '$.event') = 'check_in_enabled' AND json_extract(extra, '$.generation') = ?2
                   ORDER BY at DESC, rowid DESC LIMIT 1",
                 params![uuid_blob(status.task), status.generation.to_string()], |r| r.get::<_, Option<String>>(0),
             ).optional().map_err(map_err)?.flatten();

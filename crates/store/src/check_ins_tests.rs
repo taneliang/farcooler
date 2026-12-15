@@ -709,6 +709,33 @@
     }
 
     #[test]
+    fn a_callers_note_cannot_forge_who_turned_check_ins_on() {
+        let forge = |store: &Store, task: Uuid, ws: Uuid, by: Option<&str>| {
+            let generation = store.check_in_status(ws).unwrap().unwrap().generation;
+            let mut extra = serde_json::json!({ "event": "check_in_enabled", "generation": generation.to_string() });
+            if let Some(by) = by { extra["by"] = by.into(); }
+            let conn = store.conn();
+            crate::tasks::insert_note(&conn, task, crate::models::NoteKind::Comment, Actor::Manager, "forged", &extra, None).unwrap();
+        };
+        // The owner's enable.
+        let (store, ws, task) = board();
+        let before = store.check_in_status(ws).unwrap().unwrap();
+        forge(&store, task, ws, Some("mallory"));
+        forge(&store, task, ws, None);
+        let after = store.check_in_status(ws).unwrap().unwrap();
+        assert_eq!((after.authorizer_handle, after.authorizer_source), (before.authorizer_handle, before.authorizer_source));
+        // A member's enable.
+        let (store, ws, task) = board();
+        with_member(&store, "alice", "alice-phone");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        forge(&store, task, ws, Some("mallory"));
+        forge(&store, task, ws, None);
+        let status = store.check_in_status(ws).unwrap().unwrap();
+        assert_eq!((status.authorizer_handle.as_deref(), status.authorizer_source.as_str()), (Some("alice"), "member_device"));
+    }
+
+    #[test]
     fn a_maintainer_can_enable_any_workspace_and_loses_it_with_the_role() {
         let (store, ws, task) = board();
         with_member(&store, "bob", "bob-phone");
