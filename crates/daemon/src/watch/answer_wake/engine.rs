@@ -383,6 +383,41 @@ mod tests {
         }
     }
 
+    /// What a native turn asks before it types into its agent (`native_messages`): the preset's agent, in front on its
+    /// tty and idle at an empty prompt that takes bracketed paste, is found, and takes a message there. Another
+    /// preset's is not found.
+    #[tokio::test]
+    async fn an_idle_agent_in_front_on_its_tty_is_found_and_takes_a_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let (server, pane) = scratch(dir.path(), "claude").await;
+        let runner = crate::tmux_runner::TmuxRunner::unheld(server.0.clone());
+        let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
+        // As the engine does before its agent starts, for a tmux that can't report bracketed paste; the agent then
+        // draws its prompt again, asking for it.
+        follow_bracketing(pane.terminal_id, &runner, &on).await;
+        for mode in ["working", "idle"] {
+            std::fs::write(dir.path().join("control"), mode).unwrap();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        assert!(IdlePrompt::of("codex", &runner, &on, &pane.tty).await.unwrap().is_none(), "claude is in front, not codex");
+        let mut prompt = None;
+        for _ in 0..300 {
+            prompt = IdlePrompt::of("claude", &runner, &on, &pane.tty).await.unwrap();
+            if prompt.is_some() { break; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let prompt = prompt.expect("the idle claude in front on its tty is found");
+        assert!(prompt.submit("found through of").await.unwrap());
+        let submitted = || std::fs::read_to_string(dir.path().join("log")).unwrap_or_default()
+            .lines().any(|l| l.starts_with("SUBMIT ") && l.contains("found through of"));
+        for _ in 0..300 {
+            if submitted() { break; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        forget_run(pane.terminal_id);
+        assert!(submitted(), "{}", std::fs::read_to_string(dir.path().join("log")).unwrap_or_default());
+    }
+
     async fn send(watcher: &Watcher, task: &Task, text: &str) -> pb::MessageSent {
         let answer = watcher.message_send(pb::Request {
             method: "message.send".into(),
