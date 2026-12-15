@@ -16,7 +16,8 @@ walks were most of that time.
   changed (below).
 - **Format**: whatever formatting checks ci.yml runs. There is no `cargo fmt --check`, on purpose.
   ci.yml explains why above its Clippy step.
-- **Tests of the changed area**: nextest runs only the crates the change's own files are in. A
+- **Tests of the changed area**: nextest runs only the crates the change's own files are in, and only
+  the changed modules' tests in the daemon (below). A
   file another crate `include!`s also selects that crate, and so does a fixture that
   `scripts/rust-select.py` READERS names. The selector is `changed_area()`. The run uses the same
   wrappers as before: leak checks, `gate-flaky.py` and quarantine. The doctests, relay, site and
@@ -52,6 +53,34 @@ that names a platform. That is `target_os`, `target_vendor`, `libc::`, `nix::` o
 `std::os::<platform>` in its text before or after the change, a platform in its path, or a
 platform `cfg` on the `mod` that declares it. `cfg(unix)` doesn't count. A change to an item that
 only an unchanged macOS-only file uses is not seen; CI's run turns main red for that.
+
+## A daemon change (ov-1867)
+
+A change to `farcooler-daemon` took 13 to 20 minutes: 250 s to compile from nothing, 160 s to compile
+and link the daemon's 78 test binaries, and 385 s to run its 4,400 tests. Three things cut that. They
+apply only under `--landing`, and `scripts/landing_area.py` holds the first two.
+
+**Tests by module.** The check runs the daemon's unit tests in each changed file, under each changed
+module, beside it by name (`x_tests` for `x`), and in the modules that name it. It also runs the changed
+integration tests, those that use a changed top-level module, and always `rpc_over_socket`. Two limits
+keep it small. A module with more than 300 tests below it (`workflow_runtime`, `watch`) runs only its
+changed files' tests. A module named in more than 8 places doesn't pull those places in. The gate saves
+what it chose, and what it left to CI and why, in `rust-selection.json` under `narrowed`. A changed
+manifest, build script or file it can't place runs all the daemon's tests.
+
+**Compiled dependencies carry over.** Each landing check gets a fresh checkout, so each compiled about
+400 third-party crates in every target folder it used. Now a check leaves those units in
+`~/.cache/farcooler-landing-deps` and the next one takes them. Workspace crates are never kept: every
+check compiles them. The folder is private to the user, capped at 8 GB, and dropped when the toolchain
+changes. Delete it at any time; the next check then starts cold.
+
+**Steps the daemon can't reach.** The web job is skipped when nothing it builds or reads changed. The
+daemon's one reach into it is the Engine view's fixture, which CI still checks. The gate's own
+self-tests are skipped when their scripts didn't change.
+
+Clippy still covers the workspace: with dependencies compiled, one crate saves 4 s of 68. The Apple check
+still reads whole files, not changed lines: neither change that broke macOS (ov-1819, ov-1829) had a
+changed line that names a platform.
 
 ## What moved to CI after landing
 

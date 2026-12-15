@@ -1,0 +1,257 @@
+"""What a landing check of a large crate runs, and what it starts from (ov-1867, docs/landing-check.md).
+
+Two parts, both for --landing alone. CI uses neither.
+
+select() narrows a crate's tests from all of them to the changed modules'. The daemon's 4,400 tests took
+385 s, and its 77 integration binaries another 80 s to link, for any edit to any of its 615 files.
+
+take() and keep() carry the compiled third-party crates from one landing check to the next. Each check
+runs in a fresh checkout, so it compiled about 400 of them in each of its target folders. Only units of
+registry crates are kept, as scripts/dependency-seed.py does for builders and for its reasons: Cargo judges
+a workspace crate by file times, a registry crate by version and flags. Builders' own seed has another
+debug level, so its units are no use here.
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+# ---------------------------------------------------------------- tests
+
+# Crates whose tests are selected by module. The others run whole: they are small.
+CRATES = {"farcooler-daemon": "crates/daemon"}
+# Always run: the built daemon answers over its socket.
+SMOKE = {"farcooler-daemon": ("rpc_over_socket",)}
+# A changed module's whole subtree runs up to this many tests (workflow_runtime has 739, watch 715).
+SUBTREE_TESTS = 300
+# The modules, and the integration tests, that name a changed module run when there are at most this many.
+# More than that means a name everything uses, and is CI's.
+DEPENDENTS = 8
+TEST_ATTRIBUTE = re.compile(r"^\s*#\[(?:tokio::)?test\b", re.M)
+DECLARATION = re.compile(
+    r"^[ \t]*((?:#\[[^\n]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;", re.M)
+PATH_ATTRIBUTE = re.compile(r'path\s*=\s*"([^"]+)"')
+
+
+def module_files(source):
+    """{file: module path} for every file lib.rs reaches through `mod name;`, #[path] included."""
+    found, queue = {}, [(source / "lib.rs", "", source)]
+    while queue:
+        file, module, folder = queue.pop()
+        if file in found:
+            continue
+        found[file] = module
+        for attributes, name in DECLARATION.findall(file.read_text(errors="replace")):
+            given = PATH_ATTRIBUTE.search(attributes)
+            places = [file.parent / given[1]] if given else [folder / f"{name}.rs", folder / name / "mod.rs"]
+            for place in (Path(os.path.normpath(p)) for p in places):
+                if place.is_file():
+                    inner = place.parent if place.name == "mod.rs" else place.parent / place.stem
+                    queue.append((place, f"{module}::{name}".lstrip(":"), inner))
+                    break
+    return found
+
+
+def _names(module):
+    """Matches source that names `module` by its last part: `name::x`, or `name` in a `use`."""
+    name = re.escape(module.split("::")[-1])
+    return re.compile(rf"\b{name}::|^\s*(?:pub\s+)?use\s[^;]*\b{name}\b", re.M)
+
+
+def select(repo, package, changes):
+    """The nextest arguments for `package`'s share of `changes`, or None to run all its tests.
+
+    {"targets": [...], "filter": str, "modules": [...], "tests": [...], "left": [...]}. Runs the tests in each
+    changed file; under a changed module, or beside it by name (`x_tests` for `x`); in the few modules and
+    integration tests that name it; and SMOKE. `left` says what was found and left to CI. None when a changed
+    file is not source this can place: a manifest, a build script, a fixture nothing here includes by name.
+    """
+    root = Path(repo) / CRATES[package]
+    source, prefix = root / "src", CRATES[package] + "/"
+    files = module_files(source)
+    texts = {module: file.read_text(errors="replace") for file, module in files.items()}
+    counts = {module: len(TEST_ATTRIBUTE.findall(text)) for module, text in texts.items()}
+    integration = {file.stem: file.read_text(errors="replace") for file in sorted((root / "tests").glob("*.rs"))}
+    changed, tests, left, binaries = set(), set(SMOKE.get(package, ())), [], False
+    for status, path in changes:
+        if not path.startswith(prefix):
+            continue
+        file, inside = Path(repo) / path, path[len(prefix):]
+        if inside in ("Cargo.toml", "build.rs"):
+            return None
+        if file in files:
+            changed.add(files[file])
+        elif not path.endswith(".rs"):
+            named = re.compile(rf'"[^"\n]*\b{re.escape(file.name)}"')
+            readers = {m for m, text in texts.items() if named.search(text)}
+            readers_tests = {t for t, text in integration.items() if named.search(text)}
+            if not (readers or readers_tests or path.endswith(".md")):
+                return None
+            changed |= readers
+            tests |= readers_tests
+        elif status.startswith("D"):
+            continue  # Its `mod` line went too, and that file is in the change.
+        elif inside.startswith("tests/"):
+            parts = inside.split("/")
+            if len(parts) == 2:
+                tests.add(file.stem)
+            else:  # tests/common/mod.rs: every test that declares it
+                tests |= {t for t, text in integration.items() if re.search(rf"\bmod\s+{re.escape(parts[1])}\b", text)}
+        elif inside.startswith("src/bin/") or inside == "src/main.rs":
+            binaries = True
+        else:
+            return None
+    changed.discard("")  # lib.rs holds declarations, not tests
+    whole, own = set(), set()
+    for module in changed:
+        subtree = [m for m in texts if m == module or m.startswith(module + "::")]
+        number = sum(counts[m] for m in subtree)
+        if number <= SUBTREE_TESTS:
+            whole.add(module)
+        else:
+            own.add(module)
+            left.append(f"{module}: {number} tests below it, over {SUBTREE_TESTS}; only its changed files' run")
+        parent, _, name = module.rpartition("::")
+        beside = re.compile(rf"^{re.escape(parent + '::' if parent else '')}{re.escape(name)}_(?:\w+_)?tests$")
+        whole |= {m for m in texts if beside.match(m)}
+        if name in ("tests", "mod") or name.endswith("_tests"):
+            continue
+        names = _names(module)
+        users = {m for m, text in texts.items() if m not in subtree and counts[m] and names.search(text)}
+        if len(users) <= DEPENDENTS:
+            own |= users
+        else:
+            left.append(f"{module}: named by {len(users)} modules with tests, over {DEPENDENTS}")
+        if not parent:
+            uses = re.compile(rf"\b{package.replace('-', '_')}::(?:{re.escape(name)}\b|\{{[^}}]*\b{re.escape(name)}\b)")
+            users = {t for t, text in integration.items() if uses.search(text)}
+            if len(users) <= DEPENDENTS:
+                tests |= users
+            else:
+                left.append(f"{module}: used by {len(users)} integration tests, over {DEPENDENTS}")
+    whole = {m for m in whole if not any(m.startswith(other + "::") for other in whole)}
+    own = {m for m in own if not any(m == other or m.startswith(other + "::") for other in whole)}
+    terms = [f"test(/^{m}::/)" for m in sorted(whole)]
+    for module in sorted(own):
+        children = sorted(m[len(module) + 2:] for m in texts
+                          if m.startswith(module + "::") and "::" not in m[len(module) + 2:])
+        below = f" - test(/^{module}::({'|'.join(children)})::/)" if children else ""
+        terms.append(f"(test(/^{module}::/){below})")
+    targets = ["--lib"] if terms else []
+    targets += ["--bins"] if binaries else []
+    targets += [word for test in sorted(tests & set(integration)) for word in ("--test", test)]
+    expression = " | ".join(["not kind(lib)"] + ([f"(kind(lib) & ({' | '.join(terms)}))"] if terms else []))
+    return {"targets": targets, "filter": expression, "modules": sorted(whole | own),
+            "tests": sorted(tests & set(integration)), "left": sorted(left)}
+
+
+# ---------------------------------------------------------------- compiled third-party crates
+
+# On the disk the landing trees are on, so moving a target in and out is a rename. Nothing but a landing check
+# uses it, and it never holds a workspace crate. Losing it costs one cold check.
+STORE = Path.home() / ".cache/farcooler-landing-deps"
+STORE_MAX_GB = 8  # old versions pile up as Cargo.lock moves: past this the next check starts cold
+STORE_ENV = "FARCOOLER_LANDING_DEPS"  # another folder, for a trial gate
+PROFILES = ("debug", "release")
+
+
+def _store(store):
+    """The store's own folder, private to this user, or None when it can't be trusted."""
+    store = Path(store or os.environ.get(STORE_ENV) or STORE)
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = store.lstat()
+    ok = store.resolve() == store and info.st_uid == os.getuid() and info.st_mode & 0o777 == 0o700
+    return store if ok else None
+
+
+def _inputs(repo):
+    """What third-party units are compiled by: a store from another toolchain or Cargo is not used."""
+    return (Path(repo) / "rust-toolchain").read_text().strip()
+
+
+def _profiles(target):
+    """target/debug and those nested up to three folders down (target/rust-lints/apple-check/<triple>/debug)."""
+    queue, found = [(Path(target), 0)], []
+    while queue:
+        folder, depth = queue.pop()
+        for entry in sorted(folder.iterdir()):
+            if not entry.is_dir() or entry.is_symlink():
+                continue
+            if entry.name in PROFILES:
+                found.append(entry)
+            elif depth < 3:
+                queue.append((entry, depth + 1))
+    return found
+
+
+def take(repo, target, say=print, store=None):
+    """Move the last landing check's third-party units into a cold target. Any problem means a cold start."""
+    try:
+        kept = _store(store)
+        if kept is None or not (kept / "units").is_dir():
+            return say("lane-gate: compiled dependencies: none kept; this check starts cold (ov-1867)")
+        if (kept / "toolchain").read_text() != _inputs(repo):
+            shutil.rmtree(kept / "units")
+            return say("lane-gate: compiled dependencies: another toolchain's; this check starts cold (ov-1867)")
+        # One rename claims it, so a second gate starts cold instead of sharing.
+        mine = kept / f"taken-{os.getpid()}"
+        (kept / "units").rename(mine)
+        moved = 0
+        for profile in _profiles(mine):
+            place = Path(target) / profile.relative_to(mine)
+            if (place / "build").exists() or (place / ".fingerprint").exists():
+                continue  # a build has started there
+            place.parent.mkdir(parents=True, exist_ok=True)
+            if place.is_dir():
+                place.rmdir()  # only an empty one
+            profile.rename(place)
+            moved += 1
+        shutil.rmtree(mine)
+        say(f"lane-gate: compiled dependencies: {moved} target folder(s) from the last landing check (ov-1867)")
+    except OSError as error:
+        say(f"lane-gate: compiled dependencies not used ({error}); this check starts cold where they are missing")
+
+
+def _path_packages(repo):
+    """Names of every crate built from a folder: the workspace's, and the patched copies in vendor/."""
+    out = subprocess.run(["cargo", "metadata", "--locked", "--offline", "--format-version", "1"],
+                         cwd=repo, capture_output=True, text=True, check=True).stdout
+    return {p["name"] for p in json.loads(out)["packages"] if p["source"] is None}
+
+
+def keep(repo, target, say=print, store=None):
+    """Strip the target to its third-party units and keep those for the next check. Never fails the gate."""
+    try:
+        kept = _store(store)
+        if kept is None or (kept / "units").exists():
+            return
+        spec = importlib.util.spec_from_file_location("gate_dependency_seed",
+                                                      Path(__file__).resolve().parent / "dependency-seed.py")
+        seed = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(seed)
+        ours = _path_packages(repo)
+        for left in kept.glob("taken-*"):  # a gate that was killed
+            shutil.rmtree(left, ignore_errors=True)
+        fresh = kept / f"taken-{os.getpid()}"
+        fresh.mkdir()
+        size = 0
+        for profile in _profiles(target):
+            try:
+                seed.strip_workspace(profile, ours)
+            except SystemExit:  # a layout it can't read, or no crate of ours in it: not vouched for
+                continue
+            size += seed.allocated(profile)
+            place = fresh / profile.relative_to(target)
+            place.parent.mkdir(parents=True, exist_ok=True)
+            profile.rename(place)
+        if not size or size > STORE_MAX_GB << 30:
+            shutil.rmtree(fresh)
+            return say(f"lane-gate: compiled dependencies: {size / (1 << 30):.1f} GB, not kept")
+        (kept / "toolchain").write_text(_inputs(repo))
+        fresh.rename(kept / "units")
+        say(f"lane-gate: compiled dependencies: kept {size / (1 << 30):.1f} GB for the next landing check")
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        say(f"lane-gate: compiled dependencies not kept ({error}); the next check starts cold")

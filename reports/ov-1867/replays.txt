@@ -1,0 +1,69 @@
+1858-cold exit 0 wall 557 s
+1858-warm exit 0 wall 334 s
+1863-warm exit 0 wall 193 s
+1860-warm exit 0 wall 424 s
+planted exit 1 wall 517 s
+== 1858-cold
+doc-comments end 26 []
+relay end 104 [(32, 7, 'npm ci'), (41, 58, 'python3 ../../scripts/gate-flaky.py vitest --')]
+rust-lints end 452 [(32, 224, 'cargo clippy --workspace --all-targets -- -D '), (256, 170, './scripts/apple-check.sh'), (425, 27, 'cargo check --workspace --bins')]
+rust end 555 [(33, 518, 'cargo build --workspace --bins'), (550, 5, 'cargo test --workspace --doc')]
+site end 57 [(32, 7, 'npm ci'), (41, 11, 'npm test')]
+web end 57 []
+wire end 72 [(14, 6, './scripts/daemon-layers.py --self-test'), (32, 40, 'python3 scripts/rust-select-test.py')]
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 3m 43s
+   rust-37410 Finished `dev` profile [unoptimized] target(s) in 3m 58s
+   rust-37410 Finished `test` profile [unoptimized] target(s) in 1m 56s
+   rust-37410 Starting 812 tests across 7 binaries (3192 tests skipped)
+   rust-37410 Summary [ 159.149s] 812 tests run: 812 passed, 3192 skipped
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 2m 49s
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 26.85s
+   rust-89630 Finished `test` profile [unoptimized] target(s) in 0.21s
+== 1858-warm
+doc-comments end 25 []
+relay end 82 [(31, 6, 'npm ci'), (39, 40, 'python3 ../../scripts/gate-flaky.py vitest --')]
+rust-lints end 181 [(31, 67, 'cargo clippy --workspace --all-targets -- -D '), (97, 56, './scripts/apple-check.sh'), (153, 28, 'cargo check --workspace --bins')]
+rust end 333 [(31, 297, 'cargo build --workspace --bins'), (328, 5, 'cargo test --workspace --doc')]
+site end 50 [(31, 6, 'npm ci'), (38, 8, 'npm test')]
+web end 50 []
+wire end 64 [(14, 6, './scripts/daemon-layers.py --self-test'), (31, 33, 'python3 scripts/rust-select-test.py')]
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 1m 06s
+   rust-88748 Finished `dev` profile [unoptimized] target(s) in 55.69s
+   rust-88748 Finished `test` profile [unoptimized] target(s) in 1m 19s
+   rust-88748 Starting 812 tests across 7 binaries (3192 tests skipped)
+   rust-88748 Summary [ 157.622s] 812 tests run: 812 passed, 3192 skipped
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 55.31s
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 27.70s
+   rust-63678 Finished `test` profile [unoptimized] target(s) in 0.22s
+== 1863-warm
+doc-comments end 25 []
+relay end 78 [(26, 6, 'npm ci'), (34, 41, 'python3 ../../scripts/gate-flaky.py vitest --')]
+rust-lints end 174 [(26, 67, 'cargo clippy --workspace --all-targets -- -D '), (93, 54, './scripts/apple-check.sh'), (147, 27, 'cargo check --workspace --bins')]
+rust end 191 [(27, 160, 'cargo build --workspace --bins'), (186, 5, 'cargo test --workspace --doc')]
+site end 45 [(26, 5, 'npm ci'), (33, 8, 'npm test')]
+web end 46 []
+wire end 60 [(14, 6, './scripts/daemon-layers.py --self-test'), (26, 34, 'python3 scripts/rust-select-test.py')]
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 1m 06s
+   rust-37758 Finished `dev` profile [unoptimized] target(s) in 54.83s
+   rust-37758 Finished `test` profile [unoptimized] target(s) in 1m 16s
+   rust-37758 Starting 121 tests across 2 binaries (3807 tests skipped)
+   rust-37758 Summary [  24.674s] 121 tests run: 121 passed, 3807 skipped
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 53.72s
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 27.29s
+   rust-20581 Finished `test` profile [unoptimized] target(s) in 0.20s
+== 1860-warm
+doc-comments end 25 []
+relay end 81 [(29, 5, 'npm ci'), (36, 41, 'python3 ../../scripts/gate-flaky.py vitest --')]
+rust-lints end 180 [(29, 67, 'cargo clippy --workspace --all-targets -- -D '), (96, 56, './scripts/apple-check.sh'), (151, 28, 'cargo check --workspace --bins')]
+rust end 423 [(29, 388, 'cargo build --workspace --bins'), (418, 5, 'cargo test --workspace --doc')]
+site end 48 [(29, 6, 'npm ci'), (36, 8, 'npm test')]
+web end 48 []
+wire end 62 [(14, 6, './scripts/daemon-layers.py --self-test'), (29, 33, 'python3 scripts/rust-select-test.py')]
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 1m 06s
+   rust-96176 Finished `dev` profile [unoptimized] target(s) in 55.65s
+   rust-96176 Finished `test` profile [unoptimized] target(s) in 1m 19s
+   rust-96176 Starting 545 tests across 7 binaries (3429 tests skipped)
+   rust-96176 Summary [ 249.444s] 545 tests run: 545 passed, 3429 skipped
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 55.28s
+   rust-lints Finished `dev` profile [unoptimized] target(s) in 28.05s
+   rust-51988 Finished `test` profile [unoptimized] target(s) in 0.23s

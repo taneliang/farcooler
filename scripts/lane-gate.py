@@ -1207,7 +1207,10 @@ def gate(args):
     expiring = quarantine_scope(repo, files, tmp, ctx)
     plans = {j: steps_for(j, workflows, ctx) for j in JOBS}
     landing_policy.workflow_checks(plans, files, Step, args.landing)
-    landing_policy.select_self_tests(plans["wire"], inputs)  # ov-1721
+    if args.landing:
+        landing_policy.select_landing_self_tests(plans, inputs)  # ov-1867
+    else:
+        landing_policy.select_self_tests(plans["wire"], inputs)  # ov-1721
     landing_policy.select_quarantine_test(plans["rust"], inputs)  # ov-1793
 
     quick = {}
@@ -1235,6 +1238,7 @@ def gate(args):
         landing_policy.select_apple_check(plans["rust"], repo, inputs, args.base)
         if "web" in chosen:
             print("lane-gate: " + landing_policy.select_web_tests(plans["web"], repo, inputs, load_module))
+            landing_policy.select_web_job(plans["web"], repo, inputs, load_module)  # ov-1867
 
     left_out = [j for j in JOBS if j in reach and j not in chosen]
     partial = bool(left_out) and bool(only or skip)
@@ -1487,7 +1491,16 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args):
             # raise load and must not make later families wait on this gate.
             admitted = copy.copy(args)
             admitted.no_load_wait = True
-            return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
+            if "rust" not in chosen or os.environ.get("CARGO_TARGET_DIR"):
+                return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
+            # The engine gives each landing a fresh checkout, and so a cold target (ov-1867).
+            import landing_area
+            (repo / "target").mkdir(exist_ok=True)
+            landing_area.take(repo, repo / "target")
+            try:
+                return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
+            finally:
+                landing_area.keep(repo, repo / "target")
         for j in chosen:
             locked = bool(heavy) and between and j in HEAVY
             if locked and waits and not held:

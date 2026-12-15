@@ -19,12 +19,17 @@ import time
 import unittest
 from unittest.mock import patch
 
+import landing_area as policy_area
 import landing_policy as policy
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("lane_gate", ROOT / "scripts/lane-gate.py")
 lane = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lane)
+
+
+def print_nothing(_line):
+    pass
 
 
 class LandingTests(unittest.TestCase):
@@ -1241,6 +1246,157 @@ class LandingNarrowingTests(unittest.TestCase):
             policy.select_apple_check([kept], repo, [("M", "Cargo.lock")], "HEAD")
             policy.select_apple_check([skipped], repo, [("M", "a/src/unix.rs")], "HEAD")
             self.assertEqual((kept.skip, skipped.skip), (None, policy.APPLE_SKIP))
+
+
+class DaemonLandingTests(unittest.TestCase):
+    """ov-1867: a daemon change's landing check runs what it can reach, from dependencies already compiled."""
+
+    def crate(self, tmp, files):
+        base = {"src/lib.rs": "pub mod big;\npub mod clock;\nmod engine;\n#[cfg(test)]\n#[path = \"odd_name.rs\"]\nmod clock_tests;\n",
+                "src/big.rs": "mod inner;\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn direct() {}\n}\n",
+                "src/big/inner.rs": "#[test]\nfn t() {}\n" * (policy_area.SUBTREE_TESTS + 1),
+                "src/clock.rs": "pub fn now() {}\n",
+                "src/odd_name.rs": "#[test]\nfn ticks() {}\n",
+                "src/engine.rs": "fn f() { crate::clock::now() }\n#[tokio::test]\nasync fn t() {}\n",
+                "src/main.rs": "fn main() {}\n",
+                "tests/rpc_over_socket.rs": "", "tests/uses_clock.rs": "use farcooler_daemon::clock::now;\n",
+                "tests/other.rs": "mod common;\n", "tests/common/mod.rs": "", "Cargo.toml": ""}
+        for name, text in {**base, **files}.items():
+            path = Path(tmp) / "crates/daemon" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+    def select(self, *paths, status="M", files=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.crate(tmp, dict(files))
+            return policy_area.select(Path(tmp), "farcooler-daemon", [(status, f"crates/daemon/{p}") for p in paths])
+
+    def test_a_changed_module_selects_itself_its_tests_and_who_names_it(self):
+        chosen = self.select("src/clock.rs")
+        self.assertEqual(chosen["modules"], ["clock", "clock_tests", "engine"], "#[path] and x_tests included")
+        self.assertEqual(chosen["tests"], ["rpc_over_socket", "uses_clock"])
+        self.assertEqual(chosen["targets"], ["--lib", "--test", "rpc_over_socket", "--test", "uses_clock"])
+        self.assertEqual(chosen["filter"], "not kind(lib) | (kind(lib) & (test(/^clock::/) | test(/^clock_tests::/)"
+                                           " | (test(/^engine::/))))")
+
+    def test_a_large_module_runs_its_own_tests_and_says_what_it_left(self):
+        chosen = self.select("src/big.rs")
+        self.assertIn("(test(/^big::/) - test(/^big::(inner)::/))", chosen["filter"])
+        self.assertIn("tests below it", chosen["left"][0])
+
+    def test_a_name_everything_uses_is_left_to_ci(self):
+        users = {f"src/u{n}.rs": "use crate::clock;\n#[test]\nfn t() {}\n" for n in range(policy_area.DEPENDENTS + 1)}
+        users["src/lib.rs"] = "pub mod clock;\n" + "".join(f"mod u{n};\n" for n in range(policy_area.DEPENDENTS + 1))
+        chosen = self.select("src/clock.rs", files=users.items())
+        self.assertEqual(chosen["modules"], ["clock"])
+        self.assertIn("named by 9 modules", chosen["left"][0])
+
+    def test_integration_tests_helpers_binaries_and_words(self):
+        self.assertEqual(self.select("tests/other.rs")["targets"], ["--test", "other", "--test", "rpc_over_socket"])
+        self.assertIn("other", self.select("tests/common/mod.rs")["tests"])
+        self.assertIn("--bins", self.select("src/main.rs")["targets"])
+        self.assertEqual(self.select("README.md", "src/lib.rs")["targets"], ["--test", "rpc_over_socket"])
+
+    def test_what_it_cannot_place_runs_every_test(self):
+        for path in ("Cargo.toml", "build.rs", "src/unreached.rs", "fixtures/unnamed.json"):
+            with self.subTest(path=path):
+                self.assertIsNone(self.select(path))
+        self.assertIn("engine", self.select("fixtures/named.json", files={
+            "src/engine.rs": 'const F: &str = include_str!("../fixtures/named.json");\n#[test]\nfn t() {}\n'}.items())["modules"])
+
+    def test_every_daemon_source_file_has_a_module(self):
+        """A file the walk misses runs the whole suite: only binaries may."""
+        source = ROOT / "crates/daemon/src"
+        missed = set(source.rglob("*.rs")) - set(policy_area.module_files(source))
+        self.assertEqual({p.relative_to(source).parts[0] for p in missed} - {"bin", "main.rs"}, set())
+
+    def test_the_landing_command_narrows_the_daemon_and_runs_other_crates_whole(self):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1867-plan"), "HEAD")
+        steps = lane.steps_for("rust", {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}, ctx)
+        step = next(s for s in steps if s.name == "Full Rust workspace (local)")
+        chosen = {"targets": ["--lib"], "filter": "test(/^clock::/)", "modules": ["clock"], "tests": [], "left": []}
+        policy.apply_rust("rust", step, {"full": False, "area": True, "packages": ["farcooler-daemon", "farcooler-vt"],
+                                         "narrowed": {"farcooler-daemon": chosen}})
+        runs = [line for line in step.run.splitlines() if "cargo nextest run" in line]
+        self.assertTrue(runs[0].endswith(" --no-tests=warn -p farcooler-vt"), runs[0])
+        self.assertTrue(runs[1].endswith(" --no-tests=warn -p farcooler-daemon --lib -E 'test(/^clock::/)'"), runs[1])
+        self.assertTrue(all(run.startswith("./scripts/test-leak-check.py -- ") for run in runs))
+
+    def test_the_web_job_is_skipped_only_when_nothing_reaches_it(self):
+        def unreached(*paths):
+            return policy.web_unreached(ROOT, [("M", p) for p in paths], lane.load_module)
+        self.assertTrue(unreached("crates/daemon/src/rpc.rs", "docs/a.md", "reports/x.md"))
+        for path in ("crates/client/src/lib.rs", "crates/core/src/lib.rs", "crates/web/src/lib.rs", "Cargo.lock",
+                     "services/web/src/client/app.ts", "scripts/landing_policy.py", ".github/workflows/ci.yml",
+                     "scripts/new-unknown.py", "proto/farcooler.proto"):
+            with self.subTest(path=path):
+                self.assertFalse(unreached("crates/daemon/src/rpc.rs", path))
+        self.assertFalse(policy.web_unreached(ROOT, [], lane.load_module), "no changed file is unsure")
+
+    def test_landing_alone_skips_the_self_tests_a_daemon_edit_cannot_reach(self):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1867-plan"), "HEAD")
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        def runs(*paths, status="M"):
+            plans = {job: lane.steps_for(job, workflows, ctx) for job in ("wire", "rust")}
+            policy.select_landing_self_tests(plans, [(status, p) for p in paths])
+            return {s.run.strip() for steps in plans.values() for s in steps if not s.skip}
+        gate, leak = "python3 scripts/landing-gate-test.py", "./scripts/test-leak-check.py --self-test"
+        daemon = runs("crates/daemon/src/lib.rs", "crates/daemon/src/watch.rs")
+        self.assertFalse(daemon & ({gate} | set(policy.LANDING_SELF_TESTS)))
+        self.assertNotIn(gate, runs("crates/daemon/src/rpc.rs"))
+        self.assertIn(gate, runs("crates/daemon/src/rpc.rs", status="D"))
+        self.assertIn(gate, runs("crates/daemon/src/rpc.rs", "scripts/lane-gate.py"))
+        self.assertLessEqual(set(policy.LANDING_SELF_TESTS), runs("scripts/process_guard.py"))
+        self.assertIn(leak, runs("scripts/gate-flaky.py"))
+        self.assertIn(leak, runs("Makefile"), "an unknown path runs them")
+        # CI's own skip list still counts the daemon's lib.rs as read.
+        self.assertNotIn("landing-gate-test.py", policy.skipped_self_tests([("M", "crates/daemon/src/lib.rs")]))
+
+    def store_fixture(self, tmp):
+        repo = Path(tmp) / "repo"
+        (repo / "target/debug/build").mkdir(parents=True)
+        (repo / "rust-toolchain").write_text("1.100.1\n")
+        for target in ("debug", "rust-lints/debug", "rust-lints/apple-check/aarch64-apple-darwin/debug"):
+            for name in ("ours", "serde"):
+                unit = repo / "target" / target / "build" / name / "0123456789abcdef/out"
+                unit.mkdir(parents=True)
+                (unit / "lib.rlib").write_text(name)
+        return repo, Path(tmp).resolve() / "store"
+
+    def units(self, repo):
+        return sorted(p.relative_to(repo / "target").as_posix() for p in (repo / "target").rglob("lib.rlib"))
+
+    def test_the_next_check_starts_from_third_party_units_and_never_ours(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(policy_area, "_path_packages", return_value={"ours"}):
+            repo, store = self.store_fixture(tmp)
+            policy_area.keep(repo, repo / "target", print_nothing, store)
+            self.assertEqual(self.units(repo), [])
+            (repo / "target/debug").mkdir()
+            policy_area.take(repo, repo / "target", print_nothing, store)
+            unit = "build/serde/0123456789abcdef/out/lib.rlib"
+            self.assertEqual(self.units(repo), [f"debug/{unit}", f"rust-lints/apple-check/aarch64-apple-darwin/debug/{unit}",
+                                                f"rust-lints/debug/{unit}"])
+            self.assertFalse((store / "units").exists(), "taken, so a second gate starts cold")
+            self.assertEqual(store.stat().st_mode & 0o777, 0o700)
+
+    def test_a_store_that_cannot_be_trusted_means_a_cold_start(self):
+        said = []
+        with tempfile.TemporaryDirectory() as tmp, patch.object(policy_area, "_path_packages", return_value={"ours"}):
+            repo, store = self.store_fixture(tmp)
+            policy_area.keep(repo, repo / "target", print_nothing, store)
+            (repo / "rust-toolchain").write_text("1.101.0\n")
+            policy_area.take(repo, repo / "target", said.append, store)
+            self.assertEqual(self.units(repo), [])
+            self.assertIn("another toolchain's", said[-1])
+            store.chmod(0o755)
+            (store / "units").mkdir()
+            policy_area.take(repo, repo / "target", said.append, store)
+            self.assertIn("starts cold", said[-1])
+        with tempfile.TemporaryDirectory() as tmp, patch.object(policy_area, "_path_packages", return_value={"ours"}), \
+                patch.object(policy_area, "STORE_MAX_GB", 0):
+            repo, store = self.store_fixture(tmp)
+            policy_area.keep(repo, repo / "target", said.append, store)
+            self.assertFalse((store / "units").exists(), "over the cap")
 
 
 if __name__ == "__main__":

@@ -149,6 +149,7 @@ SCRIPT_USERS = {
     'scripts/install-git-hooks.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/install-linux-runner.sh': None,  # Full: shipped installer and updater trust root, include_str!'d by standalone_linux.rs so a Rust build input; retain conservative fallback.
     'scripts/install-mac-runner.sh': None,  # Full: shipped installer and updater trust root; retain conservative fallback.
+    'scripts/landing_area.py': None,  # Full: the landing gate's test selection and dependency store.
     'scripts/landing-benchmark-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
     'scripts/landing-benchmark.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/landing-gate': None,  # Full: entry wrapper chooses and admits the entire gate.
@@ -274,7 +275,7 @@ _GATE_TEST_READS = (
     "scripts/landing-gate-test.py", "scripts/landing-gate", "scripts/lane-gate.py", "scripts/landing_policy.py",
     "scripts/ci-changes.py", "scripts/canary-plan.py", "scripts/rust-select.py", "scripts/heavy",
     "scripts/heavy_lock.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
-    "scripts/seed_target.py",
+    "scripts/seed_target.py", "scripts/landing_area.py", "scripts/dependency-seed.py",
     "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/gate_verdict.py",
     "scripts/fixtures/gate-verdicts/", "scripts/quarantine.py",
     "scripts/doc-comment-check.py", "scripts/actionlint.sh", "scripts/actionlint/queue.patch",
@@ -403,6 +404,40 @@ def select_quarantine_test(steps, changes):
     for step in steps:
         if not step.skip and step.run.strip() == QUARANTINE_TEST:
             step.skip = "self-test: nothing it reads changed (scripts/landing_policy.py QUARANTINE_TEST_READS)"
+
+
+# A landing check alone skips these too (ov-1867); CI's list (skipped_self_tests) is not touched.
+# The rust job's leak-check self-tests ran first and one at a time, 40 s, whatever had changed.
+LANDING_SELF_TESTS = {
+    "./scripts/tmux-leak-check.py --self-test": ("scripts/tmux-leak-check.py",),
+    "./scripts/tmux-stale-sockets.py --self-test": ("scripts/tmux-stale-sockets.py",),
+    "./scripts/test-leak-check.py --self-test": (
+        "scripts/test-leak-check.py", "scripts/heavy_lock.py", "scripts/machine_limits.py",
+        "scripts/gate-flaky.py", "scripts/gate_verdict.py", "scripts/quarantine.py"),
+}
+# The gate's tests copy these two into fixtures and assert nothing about what they say: proto-lint and
+# daemon-layers check the real files on every run. Most daemon changes touch one, and each ran 410 s of tests.
+COPIED_ONLY = ("crates/daemon/src/lib.rs", "crates/daemon/src/rpc.rs")
+
+
+def select_landing_self_tests(plans, changes):
+    """A landing check's wire and rust self-tests: select_self_tests, less what only CI needs to repeat."""
+    edited = [(status, path) for status, path in changes if not (status == "M" and path in COPIED_ONLY)]
+    if edited or not changes:
+        select_self_tests(plans["wire"], edited)
+    else:
+        for step in plans["wire"]:
+            if not step.skip and step.run.strip() in SELF_TESTS and "crates/" not in SELF_TESTS[step.run.strip()]:
+                step.skip = SELF_TEST_SKIP
+    # Product source and documents are read by none of these; any other path must be one of the gate's own
+    # scripts that the list leaves out. process_guard runs under all three.
+    for step in plans["rust"]:
+        reads = LANDING_SELF_TESTS.get(step.run.strip())
+        if reads and not step.skip and changes and not any(
+                _listed(path, reads + ("scripts/process_guard.py", ".github/workflows/ci.yml"))
+                or not (_listed(path, _PRODUCT) or path.startswith("scripts/") or ("/" not in path and path.endswith(".md")))
+                for _, path in changes):
+            step.skip = "self-test: nothing it reads changed (scripts/landing_policy.py LANDING_SELF_TESTS); CI runs it"
 
 
 def self_test_id(command):
@@ -594,6 +629,47 @@ def select_web_tests(steps, repo, changes, load_module):
             if selection is not None:
                 step.env = {**step.env, WEB_TESTS_ENV: json.dumps(selection)}
     return f"web vitest: {'the whole suite: ' if selection is None else ''}{why} (ov-1862)"
+
+
+WEB_UNREACHED = "nothing the web job builds or reads changed (scripts/landing_policy.py web_unreached); CI runs it"
+
+
+def web_unreached(repo, changes, load_module):
+    """Whether the change leaves every web step but the Engine view's alone (ov-1867).
+
+    The web job builds crates/web and farcooler-client's examples. The daemon is only a dev-dependency of
+    those, yet a daemon change ran the whole job: 650-680 s, 269 s of it compiling the daemon's unit tests
+    again for the one that writes the Engine view's page. That view is the daemon's only reach into this job.
+    CI checks it on the landing's candidate before main moves.
+    """
+    selection, _why = web_test_selection(repo, changes, load_module)
+    if selection != {"related": [], "needs": False}:
+        return False
+    for _, path in changes:
+        if path.startswith(("services/web/", "services/common/", "crates/web/", "proto/", "test/")):
+            return False
+        if path.startswith(("scripts/", ".github/")):
+            users = SCRIPT_USERS.get(path)
+            if users is None or "web" in users:
+                return False
+    try:
+        shadow = load_module("landing_rust_select", repo / "scripts/rust-select.py")
+        metadata = json.loads(shadow.capture(repo, "cargo", "metadata", "--locked", "--offline",
+                                             "--format-version", "1", "--all-features", "--no-deps"))
+        names, _unplaced = shadow.changed_area(repo, metadata, changes)
+        # crates/web is a workspace of its own; what it links by path is in its manifest.
+        linked = set(re.findall(r'path = "\.\./([\w-]+)"', (repo / "crates/web/Cargo.toml").read_text()))
+        folders = {Path(p["manifest_path"]).parent.name: p["name"] for p in metadata["packages"]}
+        return not set(names) & (_client_closure(metadata) | {folders[f] for f in linked if f in folders})
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return False
+
+
+def select_web_job(steps, repo, changes, load_module):
+    """Skip the landing plan's web steps when the change reaches none of them."""
+    if web_unreached(repo, changes, load_module):
+        for step in steps:
+            step.skip = step.skip or WEB_UNREACHED
 
 
 # What the csp-check walks and sleep-check cover (ov-1508, ov-1530): a change under one of these
@@ -886,6 +962,7 @@ def area_selection(repo, changes, load_module):
         metadata = json.loads(shadow.capture(repo, "cargo", "metadata", "--locked", "--offline",
                                              "--format-version", "1", "--all-features", "--no-deps"))
         names, unplaced = shadow.changed_area(repo, metadata, changes)
+        narrowed = narrowed_tests(repo, names, changes)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         return {"full": False, "area": True, "packages": [], "selected_binaries": [], "skipped_binaries": [],
                 "reasons": [f"changed area unavailable ({exc}); no Rust tests here, CI runs the full suite after landing"],
@@ -895,7 +972,28 @@ def area_selection(repo, changes, load_module):
     if unplaced:
         shown = ", ".join(unplaced[:5]) + (f" and {len(unplaced) - 5} more" if len(unplaced) > 5 else "")
         reasons.append(f"in no crate, left to CI: {shown}")
-    return with_binaries(shadow, metadata, {"full": False, "area": True, "packages": names, "reasons": reasons})
+    for name, chosen in narrowed.items():
+        reasons.append(f"{name}: {len(chosen['modules'])} changed or dependent module(s) and "
+                       f"{len(chosen['tests'])} integration test(s) (ov-1867)")
+    proposal = with_binaries(shadow, metadata, {"full": False, "area": True, "packages": names, "reasons": reasons,
+                                                "narrowed": narrowed})
+    for name, chosen in narrowed.items():
+        runs = {f"{name}::{test}" for test in chosen["tests"]} | ({name} if "--lib" in chosen["targets"] else set())
+        dropped = {b for b in proposal["selected_binaries"]
+                   if b.split("::")[0] == name and b not in runs
+                   and not ("::bin/" in b and "--bins" in chosen["targets"])}
+        proposal["selected_binaries"] = sorted(set(proposal["selected_binaries"]) - dropped)
+        proposal["skipped_binaries"] = sorted(set(proposal["skipped_binaries"]) | dropped)
+    return proposal
+
+
+def narrowed_tests(repo, names, changes):
+    """{crate: scripts/landing_area.py's selection} for the changed crates too big to test whole (ov-1867)."""
+    if not (Path(repo) / "crates/daemon/src/lib.rs").is_file():
+        return {}  # A fixture workspace.
+    import landing_area
+    chosen = {name: landing_area.select(repo, name, changes) for name in names if name in landing_area.CRATES}
+    return {name: selection for name, selection in chosen.items() if selection is not None}
 
 
 def with_binaries(shadow, metadata, proposal):
@@ -968,11 +1066,14 @@ def apply_rust(job, step, proposal):
                 step.skip = AREA_NONE
                 return
             head, _sep, _archive = command.partition(" --archive-file ")
-            packages = " ".join(f"-p {shlex.quote(p)}" for p in proposal["packages"])
+            narrowed = proposal.get("narrowed", {})
+            runs = [" ".join(f"-p {shlex.quote(p)}" for p in proposal["packages"] if p not in narrowed)]
+            runs += [shlex.join(["-p", name, *chosen["targets"], "-E", chosen["filter"]])
+                     for name, chosen in sorted(narrowed.items())]
             # CI's step builds the binaries before its aliases point at them; the archive did that here (ov-1724).
             lines[:-1] = [AREA_BUILD.strip()] + lines[:-1]
             # A crate in the area may have no tests of its own; that is not a failure here.
-            lines[-1] = f"{head} --no-tests=warn {packages}"
+            lines[-1:] = [f"{head} --no-tests=warn {packages}" for packages in runs if packages]
             step.run = "\n".join(lines) + "\n"
             return
         if not proposal["full"]:
