@@ -29,17 +29,10 @@ mod coding_execute;
 mod command_runner;
 mod ticket_brief;
 #[cfg(test)]
-macro_rules! wait_until_async {
-    ($deadline:expr, $interval:expr, async || $condition:block) => {{
-        let deadline = $deadline;
-        let interval = $interval;
-        loop {
-            if (async { $condition }).await { break true; }
-            if tokio::time::Instant::now() >= deadline { break false; }
-            tokio::time::sleep_until((tokio::time::Instant::now() + interval).min(deadline)).await;
-        }
-    }};
-}
+#[macro_use]
+mod test_waits;
+#[cfg(test)]
+use test_waits::wait_until;
 mod coding_native;
 mod failure_reason;
 mod native_control;
@@ -1484,19 +1477,6 @@ mod main_bundle_tests;
 
 #[cfg(test)]
 mod script_hooks_tests;
-
-#[cfg(test)]
-async fn wait_until(deadline: tokio::time::Instant, interval: std::time::Duration, mut condition: impl FnMut() -> bool) -> bool {
-    loop {
-        if condition() {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep_until((tokio::time::Instant::now() + interval).min(deadline)).await;
-    }
-}
 
 #[cfg(test)]
 pub(crate) mod read_perf_tests;
