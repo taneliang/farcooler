@@ -122,7 +122,7 @@ fn engine_cutover_f08_every_current_table_and_column_is_seeded_and_conserved() {
     }
     // The other documented delta: registry 68 narrows four guards for a ticket at rest (ov-965), and only those.
     assert!(!raw.conserved_by(&after), "the freeze migrated the source past 65");
-    let raw=verify::narrowed(raw);
+    let raw=verify::with_enabler_columns(verify::narrowed(raw));
     assert!(raw.conserved_by(&after));
     record_fixture("f08",&plan,&store);
     let mut corrupted=after.clone();

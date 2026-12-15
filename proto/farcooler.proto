@@ -6813,6 +6813,8 @@ message CheckInStatus {
   // Who turned it on: the member's handle (a workspace's lead or a Maintainer),
   // or empty for the runner's owner.
   string authorizer_handle = 21;
+  // As what: "owner", "lead" (of this workspace) or "maintainer".
+  string authorizer_role = 22;
 }
 
 // An owner can inspect target operations even when no schedule or workspace

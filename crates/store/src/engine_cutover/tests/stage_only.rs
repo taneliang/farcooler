@@ -278,6 +278,14 @@ fn a_released_install_at_67_carries_its_tickets_forward() {
     assert!(store.set_task_status(ticket.id, TaskStatus::Done, Actor::User).is_err(), "and the column stays the engine's");
 }
 
+/// Registry 72 (ov-1875) added two columns to `check_in_schedules`; a roll back to an earlier registry drops them, and
+/// the catalog text must come back exactly as `CHECK_IN_SCHEDULES_SQL`.
+fn roll_back_enabler_columns(conn: &Connection) {
+    conn.execute_batch("ALTER TABLE check_in_schedules DROP COLUMN authorizer_handle; ALTER TABLE check_in_schedules DROP COLUMN authorizer_role;").unwrap();
+    let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE name='check_in_schedules'", [], |r| r.get(0)).unwrap();
+    assert_eq!(sql, crate::check_ins::CHECK_IN_SCHEDULES_SQL);
+}
+
 /// Put the database at `path` back exactly as registry 67 left it: its guards, its stamps, no marker. Only the
 /// objects later migrations changed are touched. Compare against a database migrated only to 67.
 fn roll_back_to_67(path: &std::path::Path) {
@@ -296,6 +304,7 @@ fn roll_back_to_67(path: &std::path::Path) {
         let sql: String = reference.query_row("SELECT sql FROM sqlite_master WHERE name=?1", [name], |r| r.get(0)).unwrap();
         conn.execute_batch(&format!("DROP TRIGGER {name}; {sql};")).unwrap();
     }
+    roll_back_enabler_columns(&conn);
     conn.execute("UPDATE meta SET value='67' WHERE key='schema_version'", []).unwrap();
     conn.execute("UPDATE meta SET value=?1 WHERE key='compatible_down_to'", [crate::compat::floor_at(67).to_string()]).unwrap();
     let objects = |c: &Connection| { let mut o = Manifest::capture(c).unwrap().objects; o.remove("meta"); o };
@@ -362,8 +371,9 @@ fn registry_70_cutover_keeps_read_indexes_and_backfills_board_order() {
     {
         let conn = store.conn();
         conn.execute("UPDATE ticket_lines SET plan_rank=1 WHERE task_id=?1", [second.id.as_bytes().as_slice()]).unwrap();
-        conn.execute_batch("DROP TABLE task_board_positions;
-            UPDATE meta SET value='70' WHERE key IN ('schema_version', 'compatible_down_to');").unwrap();
+        conn.execute_batch("DROP TABLE task_board_positions;").unwrap();
+        roll_back_enabler_columns(&conn);
+        conn.execute_batch("UPDATE meta SET value='70' WHERE key IN ('schema_version', 'compatible_down_to');").unwrap();
     }
     drop(store);
 
@@ -633,4 +643,58 @@ fn a_start_is_held_back_by_a_followers_quarantine() {
         "and says so (ov-1220): {why}");
     s.conn().execute("DELETE FROM engine_cutover_quarantine WHERE resource='own-follower'", []).unwrap();
     assert!(start("start-2").is_ok(), "lifted, it starts");
+}
+
+/// Registry 72 (ov-1875): the catalog is pinned exactly, `check_in_schedules` included. A file at 72 holds the two
+/// columns' exact text; a file at 71 holds none; a hand-changed table is quarantined, not trusted.
+#[test]
+fn registry_72_pins_the_check_in_schedule_columns_exactly() {
+    let unknown = |conn: &Connection| preflight(conn).unwrap().quarantines.iter().any(|q| q.resource == "schema:unknown");
+    let fresh = || {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite");
+        drop(Store::open(&path).unwrap());
+        (dir, Connection::open(&path).unwrap())
+    };
+    let (_dir, conn) = fresh();
+    assert_eq!(preflight(&conn).unwrap().registry, 72);
+    assert!(!unknown(&conn), "the registry-72 catalog is the pinned one");
+    // The same file claiming 71 has columns registry 71 never had.
+    conn.execute("UPDATE meta SET value='71' WHERE key='schema_version'", []).unwrap();
+    assert!(unknown(&conn));
+    // At 71 as 71 left it: no columns, the original text.
+    roll_back_enabler_columns(&conn);
+    assert!(!unknown(&conn));
+    // A file at 72 whose table lacks them, or has another column, or a loosened CHECK, is not the pinned one.
+    conn.execute("UPDATE meta SET value='72' WHERE key='schema_version'", []).unwrap();
+    assert!(unknown(&conn), "72 without its columns");
+    let (_dir, conn) = fresh();
+    conn.execute_batch("ALTER TABLE check_in_schedules ADD COLUMN extra TEXT").unwrap();
+    assert!(unknown(&conn), "another column");
+    let (_dir, conn) = fresh();
+    conn.execute_batch("PRAGMA writable_schema=ON; UPDATE sqlite_master SET sql=replace(sql, '''lead'', ', '') WHERE name='check_in_schedules';").unwrap();
+    assert!(unknown(&conn), "a changed CHECK");
+}
+
+/// A registry-71 install with an enabled schedule: the cutover carries the row, and it reads as the owner's.
+#[test]
+fn a_registry_71_schedule_is_carried_over_as_the_owners() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let store = Store::open(&path).unwrap().legacy_for_tests();
+    let repo = store.register_repository_for_test("Schedules");
+    let ws = store.ensure_main_workspace(repo).unwrap().id;
+    let task = store.create_task(ws, "audit", Actor::User).unwrap().id;
+    {
+        let conn = store.conn();
+        conn.execute("INSERT INTO check_in_schedules (workspace_id, task_id, generation, authorizer_source, authorized_at, template_version, next_due, state) VALUES (?1, ?2, ?3, 'local_person', 1, 1, 3600001, 'disabled')",
+            rusqlite::params![ws.as_bytes().as_slice(), task.as_bytes().as_slice(), uuid::Uuid::now_v7().as_bytes().as_slice()]).unwrap();
+        roll_back_enabler_columns(&conn);
+        conn.execute_batch("UPDATE meta SET value='71' WHERE key IN ('schema_version', 'compatible_down_to');").unwrap();
+    }
+    drop(store);
+    cut_over(&path, 71).unwrap().unwrap();
+    let store = Store::open(&path).unwrap();
+    let row: (Option<String>, String) = store.conn().query_row("SELECT authorizer_handle, authorizer_role FROM check_in_schedules", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(row, (None, "owner".to_string()));
 }

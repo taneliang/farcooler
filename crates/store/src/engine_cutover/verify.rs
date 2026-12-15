@@ -9,7 +9,25 @@ pub(super) fn row_key(table:&manifest::Table,row:&[Cell]) -> String {
 /// migrates the source to the current registry) compares against this, not the raw plan. Only the exact text that registry wrote is
 /// replaced, so a guard changed by hand still fails conservation.
 pub(super) fn as_registry68(plan:&Preflight) -> manifest::Manifest {
-    if (65..68).contains(&plan.registry) { narrowed(plan.raw.clone()) } else { plan.raw.clone() }
+    let raw = if (65..68).contains(&plan.registry) { narrowed(plan.raw.clone()) } else { plan.raw.clone() };
+    if plan.registry < 72 { with_enabler_columns(raw) } else { raw }
+}
+/// A source from before registry 72 (ov-1875) as that registry leaves it: `check_in_schedules` gains
+/// `authorizer_handle` (empty) and `authorizer_role` ('owner': only the owner could enable then) on every row,
+/// and its catalog text grows by exactly those columns. Only the exact text registry 71 and earlier wrote is
+/// replaced, so a table changed by hand still fails conservation.
+pub(super) fn with_enabler_columns(mut raw:manifest::Manifest) -> manifest::Manifest {
+    use manifest::{Cell,Column};
+    let Some((_,_,sql))=raw.objects.get_mut("check_in_schedules") else { return raw };
+    if sql.as_deref()!=Some(crate::check_ins::CHECK_IN_SCHEDULES_SQL) { return raw; }
+    *sql=Some(crate::check_ins::schedules_sql_with_enabler());
+    if let Some(table)=raw.tables.get_mut("check_in_schedules") {
+        table.columns.push(Column{name:"authorizer_handle".into(),declared_type:"TEXT".into(),not_null:false,default:None,primary_key_order:0});
+        table.columns.push(Column{name:"authorizer_role".into(),declared_type:"TEXT".into(),not_null:true,default:Some("'owner'".into()),primary_key_order:0});
+        for row in &mut table.rows { row.push(Cell::Null); row.push(Cell::Text(b"owner".to_vec())); }
+        table.rows.sort_by_cached_key(|row| serde_json::to_vec(row).expect("closed cells"));
+    }
+    raw
 }
 /// `raw` with the four guards' pre-68 text, where it is exactly that, replaced by registry 68's.
 pub(super) fn narrowed(mut raw:manifest::Manifest) -> manifest::Manifest {
@@ -26,7 +44,7 @@ pub(super) fn narrowed(mut raw:manifest::Manifest) -> manifest::Manifest {
 /// against the retained source fields by `check`.
 pub(super) fn catalog_matches(plan:&Preflight, after:&manifest::Manifest) -> bool {
     if plan.registry == 60 {
-        return registry71_catalog_matches(after)
+        return composed_catalog_matches(after, 72)
             && after.tables.iter().all(|(name, table)| plan.raw.tables.contains_key(name)
                 || name == crate::tasks::BOARD_ORDER_TABLE || table.rows.is_empty());
     }

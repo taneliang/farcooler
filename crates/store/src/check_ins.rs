@@ -39,16 +39,9 @@ macro_rules! authorizer_still_valid {
     };
 }
 
-fn valid_pane_id(pane: &str) -> bool {
-    pane.strip_prefix('%').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// Older runners cannot honour the admission fence and must not open this
-/// schema. Registration uses `Older::Refused`, regardless of its additive DDL.
-pub(crate) fn migration_check_ins(tx: &Transaction) -> rusqlite::Result<()> {
-    tx.execute_batch(
-        r#"
-        CREATE TABLE check_in_schedules (
+/// The schedules table as migration `check_ins` created it, byte for byte: SQLite keeps this
+/// text in its catalog, and the engine cutover pins it (`engine_cutover::composed_catalog_matches`).
+pub(crate) const CHECK_IN_SCHEDULES_SQL: &str = r#"CREATE TABLE check_in_schedules (
             workspace_id BLOB PRIMARY KEY NOT NULL,
             task_id BLOB NOT NULL,
             generation BLOB NOT NULL,
@@ -60,7 +53,29 @@ pub(crate) fn migration_check_ins(tx: &Transaction) -> rusqlite::Result<()> {
             state TEXT NOT NULL CHECK (state IN ('enabled', 'disabled', 'suspended')),
             eligibility_epoch INTEGER NOT NULL DEFAULT 0,
             reason TEXT
-        );
+        )"#;
+
+/// What migration `check_in_enabler` appends (ov-1875): who turned the schedule on, and as what,
+/// written in the same statement that enables it. SQLite stores an added column as text spliced in
+/// before the table's closing parenthesis, so the catalog after it is exactly `schedules_sql_with_enabler`.
+const ENABLER_COLUMNS: &str = ", authorizer_handle TEXT, authorizer_role TEXT NOT NULL DEFAULT 'owner' CHECK (authorizer_role IN ('owner', 'lead', 'maintainer'))";
+
+/// `CHECK_IN_SCHEDULES_SQL` as the catalog holds it once the enabler columns are added.
+pub(crate) fn schedules_sql_with_enabler() -> String {
+    let head = CHECK_IN_SCHEDULES_SQL.strip_suffix(')').expect("the table text ends in its parenthesis");
+    format!("{head}{ENABLER_COLUMNS})")
+}
+
+fn valid_pane_id(pane: &str) -> bool {
+    pane.strip_prefix('%').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Older runners cannot honour the admission fence and must not open this
+/// schema. Registration uses `Older::Refused`, regardless of its additive DDL.
+pub(crate) fn migration_check_ins(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(CHECK_IN_SCHEDULES_SQL)?;
+    tx.execute_batch(
+        r#"
         CREATE TABLE check_in_occurrences (
             id BLOB PRIMARY KEY NOT NULL,
             workspace_id BLOB NOT NULL,
@@ -216,6 +231,15 @@ pub(crate) fn migration_check_ins(tx: &Transaction) -> rusqlite::Result<()> {
 pub(crate) fn migration_check_in_destination(tx: &Transaction) -> rusqlite::Result<()> {
     tx.execute_batch("ALTER TABLE check_in_occurrences ADD COLUMN tty TEXT;
                       ALTER TABLE check_in_occurrences ADD COLUMN process_incarnation INTEGER;")
+}
+
+/// Record who turned a schedule on, and as what, on the schedule row itself (ov-1875), so a status
+/// reads one row and never a note or a live device. A row from before this is the owner's: only the
+/// owner could enable then. Older runners would enable without writing these, and the default would
+/// then call a member's enable the owner's, so none may open this schema (`Older::Refused`).
+pub(crate) fn migration_check_in_enabler(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch("ALTER TABLE check_in_schedules ADD COLUMN authorizer_handle TEXT;
+        ALTER TABLE check_in_schedules ADD COLUMN authorizer_role TEXT NOT NULL DEFAULT 'owner' CHECK (authorizer_role IN ('owner', 'lead', 'maintainer'));")
 }
 
 impl crate::Store {
@@ -619,15 +643,28 @@ impl crate::Store {
               WHERE workspace_id = ?1 AND state IN ('pending', 'uncertain')",
             params![uuid_blob(workspace)],
         ).map_err(map_err)?;
+        // Who enables, and as what, is written with the generation it enables: the lead of this
+        // workspace is a lead; any other member that got here is a Maintainer. No handle is the owner.
+        let role = match handle {
+            None => "owner",
+            Some(handle) => {
+                let leads: bool = tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM workspace_leads WHERE workspace_id = ?1 AND handle = ?2)",
+                    params![uuid_blob(workspace), handle], |r| r.get(0),
+                ).map_err(map_err)?;
+                if leads { "lead" } else { "maintainer" }
+            }
+        };
         let generation = uuid::Uuid::now_v7();
         tx.execute(
-            "INSERT INTO check_in_schedules (workspace_id, task_id, generation, authorizer_device, authorizer_source, authorized_at, template_version, next_due, state)
-             VALUES (?1, ?2, ?3, ?4, CASE WHEN ?4 IS NULL THEN 'local_person' ELSE 'owner_device' END, ?5, 1, ?6, 'enabled')
+            "INSERT INTO check_in_schedules (workspace_id, task_id, generation, authorizer_device, authorizer_source, authorized_at, template_version, next_due, state, authorizer_handle, authorizer_role)
+             VALUES (?1, ?2, ?3, ?4, CASE WHEN ?4 IS NULL THEN 'local_person' ELSE 'owner_device' END, ?5, 1, ?6, 'enabled', ?7, ?8)
              ON CONFLICT(workspace_id) DO UPDATE SET task_id = excluded.task_id, generation = excluded.generation,
                  authorizer_device = excluded.authorizer_device, authorizer_source = excluded.authorizer_source, authorized_at = excluded.authorized_at,
+                 authorizer_handle = excluded.authorizer_handle, authorizer_role = excluded.authorizer_role,
                  template_version = excluded.template_version, next_due = excluded.next_due,
                  state = 'enabled', eligibility_epoch = check_in_schedules.eligibility_epoch + 1, reason = NULL",
-            params![uuid_blob(workspace), uuid_blob(task), uuid_blob(generation), device, now, next_due],
+            params![uuid_blob(workspace), uuid_blob(task), uuid_blob(generation), device, now, next_due, handle, role],
         ).map_err(map_err)?;
         crate::tasks::insert_note(
             &tx, task, crate::models::NoteKind::Progress, crate::models::Actor::Runner,
@@ -636,7 +673,7 @@ impl crate::Store {
                 None => "A verified owner enabled fixed hourly workspace check-ins.".to_string(),
             },
             &serde_json::json!({ "event": "check_in_enabled", "generation": generation.to_string(), "by": handle,
-                "source": if handle.is_some() { "member_device" } else if device.is_some() { "owner_device" } else { "local_person" } }), None,
+                "role": role, "source": if handle.is_some() { "member_device" } else if device.is_some() { "owner_device" } else { "local_person" } }), None,
         )?;
         tx.commit().map_err(map_err)?;
         Ok(generation)
@@ -688,8 +725,10 @@ pub struct CheckInStatus {
     pub task: uuid::Uuid,
     pub generation: uuid::Uuid,
     pub authorizer_device: Option<String>,
-    /// The member who turned it on, from the device that did; `None` is the owner.
+    /// The member who turned it on, as the schedule row recorded when it was enabled; `None` is the owner.
     pub authorizer_handle: Option<String>,
+    /// As what they did: `owner`, `lead` (of this workspace) or `maintainer`.
+    pub authorizer_role: String,
     pub authorizer_source: String,
     pub authorized_at: i64,
     pub next_due: i64,
@@ -723,7 +762,7 @@ impl crate::Store {
         let mut status = conn.query_row(
             concat!("SELECT s.workspace_id, s.task_id, s.generation, s.authorizer_device, s.authorizer_source, s.authorized_at, s.next_due,
                     CASE WHEN s.state = 'enabled' AND NOT ", authorizer_still_valid!(), " THEN 'suspended' ELSE s.state END,
-                    NULL,
+                    s.authorizer_handle, s.authorizer_role,
                     CASE WHEN EXISTS (SELECT 1 FROM check_in_cleanup_fence) THEN 'cleanup_completion_unknown'
                          WHEN EXISTS (SELECT 1 FROM check_in_target_reservations r WHERE r.workspace_id = s.workspace_id)
                          THEN 'target_change_in_progress'
@@ -734,20 +773,12 @@ impl crate::Store {
             |r| Ok(CheckInStatus {
                 workspace: get_uuid(r, 0)?, task: get_uuid(r, 1)?, generation: get_uuid(r, 2)?,
                 authorizer_device: r.get(3)?, authorizer_source: r.get(4)?, authorized_at: r.get(5)?, next_due: r.get(6)?,
-                state: r.get(7)?, authorizer_handle: r.get(8)?, reason: r.get(9)?, occurrence: None,
+                state: r.get(7)?, authorizer_handle: r.get(8)?, authorizer_role: r.get(9)?, reason: r.get(10)?, occurrence: None,
             }),
         ).optional().map_err(map_err)?;
         if let Some(status) = &mut status {
-            // Who turned it on is what the generation's own note recorded, not
-            // whoever holds that device today. No `by` is the owner. Only the runner's
-            // own note counts: a caller's note can carry any `extra`.
-            status.authorizer_handle = conn.query_row(
-                "SELECT json_extract(extra, '$.by') FROM task_notes
-                  WHERE task_id = ?1 AND actor = 'runner' AND kind = 'progress' AND json_extract(extra, '$.event') = 'check_in_enabled' AND json_extract(extra, '$.generation') = ?2
-                  ORDER BY at DESC, rowid DESC LIMIT 1",
-                params![uuid_blob(status.task), status.generation.to_string()], |r| r.get::<_, Option<String>>(0),
-            ).optional().map_err(map_err)?.flatten();
-            // The column holds the shape the CHECK allows; a member's enable is a member's device.
+            // Read only from the schedule row. The column keeps the shape its CHECK allows, so a
+            // member's enable reads `owner_device` there; say what it was.
             if status.authorizer_handle.is_some() { status.authorizer_source = "member_device".to_string(); }
             status.occurrence = conn.query_row(
                 "SELECT id, state, terminal_id, thread_id, due_at, claimed_at, admitted_at, submitted_at, confirmed_at, observation, reason

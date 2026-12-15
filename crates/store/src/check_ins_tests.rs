@@ -777,3 +777,79 @@
         store.conn().execute("INSERT INTO released_devices (client_id) VALUES ('alice-phone')", []).unwrap();
         assert!(matches!(member_enable(&store, ws, task, "alice-phone", "alice"), Err(DomainError::InvalidArgument { .. })));
     }
+
+    fn owner_enable(store: &Store, ws: Uuid, task: Uuid, device: Option<&str>) {
+        let generation = store.check_in_status(ws).unwrap().unwrap().generation;
+        store.enable_check_in(crate::EnableCheckIn {
+            workspace: ws, task, device, handle: None,
+            expected_generation: Some(generation), expected_occurrence: None, acknowledge_uncertain: false, now: 100,
+        }).unwrap();
+    }
+
+    fn who(store: &Store, ws: Uuid) -> (Option<String>, String, String) {
+        let status = store.check_in_status(ws).unwrap().unwrap();
+        (status.authorizer_handle, status.authorizer_role, status.authorizer_source)
+    }
+
+    #[test]
+    fn status_reads_the_schedule_row_with_no_note_at_all() {
+        let (store, ws, task) = board();
+        with_member(&store, "alice", "alice-phone");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        // Every note is gone, the runner's own enable note included: nothing changes.
+        store.conn().execute_batch("DROP TRIGGER task_notes_forbid_delete; DELETE FROM task_notes;").unwrap();
+        assert_eq!(store.conn().query_row("SELECT count(*) FROM task_notes WHERE json_extract(extra, '$.event') = 'check_in_enabled'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        assert_eq!(who(&store, ws), (Some("alice".into()), "lead".into(), "member_device".into()));
+        // The row itself holds it.
+        let row: (Option<String>, String, String) = store.conn().query_row(
+            "SELECT authorizer_handle, authorizer_role, authorizer_source FROM check_in_schedules WHERE workspace_id = ?1",
+            [uuid_blob(ws)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!(row, (Some("alice".into()), "lead".into(), "owner_device".into()), "the CHECK keeps owner_device in the column");
+    }
+
+    #[test]
+    fn the_recorded_role_is_owner_lead_or_maintainer() {
+        let (store, ws, task) = board();
+        // Before anyone enables through the store: a row without them is the owner's.
+        assert_eq!(who(&store, ws), (None, "owner".into(), "local_person".into()));
+        owner_enable(&store, ws, task, None);
+        assert_eq!(who(&store, ws), (None, "owner".into(), "local_person".into()));
+        with_member(&store, "alice", "alice-phone");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        assert_eq!(who(&store, ws), (Some("alice".into()), "lead".into(), "member_device".into()));
+        with_member(&store, "bob", "bob-phone");
+        store.set_member_role("bob", crate::member_roles::Role::Maintainer, "user").unwrap();
+        member_enable(&store, ws, task, "bob-phone", "bob").unwrap();
+        assert_eq!(who(&store, ws), (Some("bob".into()), "maintainer".into(), "member_device".into()));
+    }
+
+    #[test]
+    fn an_owners_enable_clears_a_members_handle_and_role() {
+        let (store, ws, task) = board();
+        with_member(&store, "alice", "alice-phone");
+        store.set_workspace_lead(ws, Some("alice")).unwrap();
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        assert_eq!(who(&store, ws).0.as_deref(), Some("alice"));
+        owner_enable(&store, ws, task, None);
+        assert_eq!(who(&store, ws), (None, "owner".into(), "local_person".into()));
+        // And a member's, replacing the owner's again.
+        member_enable(&store, ws, task, "alice-phone", "alice").unwrap();
+        assert_eq!(who(&store, ws), (Some("alice".into()), "lead".into(), "member_device".into()));
+    }
+
+    #[test]
+    fn a_schedule_from_before_the_columns_is_the_owners() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let tx = conn.unchecked_transaction().unwrap();
+        tx.execute_batch(super::CHECK_IN_SCHEDULES_SQL).unwrap();
+        tx.execute_batch("INSERT INTO check_in_schedules (workspace_id, task_id, generation, authorizer_source, authorized_at, template_version, next_due, state)
+                          VALUES (x'01', x'02', x'03', 'owner_device', 1, 1, 1, 'enabled')").unwrap();
+        super::migration_check_in_enabler(&tx).unwrap();
+        let row: (Option<String>, String) = tx.query_row("SELECT authorizer_handle, authorizer_role FROM check_in_schedules", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(row, (None, "owner".into()));
+        let sql: String = tx.query_row("SELECT sql FROM sqlite_schema WHERE name = 'check_in_schedules'", [], |r| r.get(0)).unwrap();
+        assert_eq!(sql, super::schedules_sql_with_enabler(), "the catalog holds exactly the text the cutover pins");
+        assert!(tx.execute("UPDATE check_in_schedules SET authorizer_role = 'viewer'", []).is_err(), "only the three roles");
+    }

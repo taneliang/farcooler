@@ -458,6 +458,7 @@ pub fn check_in_status(svc: &Service, watcher: &Watcher, workspace: Uuid) -> Res
         next_due_ms: status.next_due,
         authorizer_source: status.authorizer_source,
         authorizer_handle: status.authorizer_handle.unwrap_or_default(),
+        authorizer_role: status.authorizer_role,
         ..Default::default()
     };
     if !watcher.check_in_is_armed() {
@@ -642,14 +643,15 @@ mod tests {
         enable_check_in(&svc, &watcher, &peer, None, workspace, pick(task)).await.unwrap();
         let shown = check_in_status(&svc, &watcher, workspace).unwrap();
         assert!(shown.configured);
-        assert_eq!(shown.authorizer_handle, "alice");
+        assert_eq!((shown.authorizer_handle.as_str(), shown.authorizer_role.as_str()), ("alice", "lead"));
     }
 
     #[tokio::test]
     async fn a_maintainer_can_turn_check_ins_on_in_a_workspace_they_do_not_lead() {
         let (_dir, svc, watcher, workspace, task, peer) = member_board(true, false).await;
         enable_check_in(&svc, &watcher, &peer, None, workspace, pick(task)).await.unwrap();
-        assert_eq!(check_in_status(&svc, &watcher, workspace).unwrap().authorizer_handle, "alice");
+        let shown = check_in_status(&svc, &watcher, workspace).unwrap();
+        assert_eq!((shown.authorizer_handle.as_str(), shown.authorizer_role.as_str()), ("alice", "maintainer"));
     }
 
     #[tokio::test]
@@ -659,7 +661,7 @@ mod tests {
         enable_check_in(&svc, &watcher, &owner, None, workspace, pick(task)).await.unwrap();
         let shown = check_in_status(&svc, &watcher, workspace).unwrap();
         assert!(shown.configured);
-        assert_eq!(shown.authorizer_handle, "");
+        assert_eq!((shown.authorizer_handle.as_str(), shown.authorizer_role.as_str()), ("", "owner"));
     }
 
     #[tokio::test]

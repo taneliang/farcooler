@@ -630,6 +630,7 @@ async fn workspace_via(
                         .map(|p| serde_json::json!({ "why": p.why, "fix": p.fix })).collect::<Vec<_>>(),
                     "on": status.configured && status.state == "enabled",
                     "turned_on_by": status.configured.then(|| if status.authorizer_handle.is_empty() { "owner".to_string() } else { status.authorizer_handle.clone() }),
+                    "turned_on_as": status.configured.then(|| status.authorizer_role.clone()),
                     "authorizer_source": status.authorizer_source, "authorized_at_ms": status.authorized_at_ms,
                     "occurrence": (!status.occurrence_id.is_empty()).then(|| uuid_of(&status.occurrence_id).to_string()),
                     "occurrence_state": status.occurrence_state, "occurrence_reason": status.occurrence_reason,
@@ -643,7 +644,7 @@ async fn workspace_via(
             } else {
                 println!("hourly check-in: {}  next due: {}", status.state, status.next_due_ms);
                 let who = if status.authorizer_handle.is_empty() { "the owner".to_string() } else { status.authorizer_handle.clone() };
-                println!("  turned on by {who} ({}) at {}", status.authorizer_source, status.authorized_at_ms);
+                println!("  turned on by {who} as {} ({}) at {}", status.authorizer_role, status.authorizer_source, status.authorized_at_ms);
                 for problem in check_in_words::problems(&status, &workspace) {
                     println!("  why: {}", problem.why);
                     println!("  fix: {}", problem.fix);
