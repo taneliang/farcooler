@@ -1,4 +1,4 @@
-use crate::workflow_runtime::{Phase, coding::CodingHarness, coding_native::tests::native, coding_tests::admitted, tests::{enqueue, finish}};
+use crate::workflow_runtime::{Outcome, Phase, coding::CodingHarness, coding_native::tests::native, coding_tests::admitted, tests::{enqueue, finish}};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
@@ -62,8 +62,10 @@ else:
     let binding = admitted(&runtime).await;
     std::fs::write(dir.path().join("tree"), runtime.tree(&binding).to_str().unwrap()).unwrap();
     let (_cancel, cancelled) = tokio::sync::watch::channel(false);
-    tokio::time::timeout(Duration::from_secs(60), runtime.execute_coding("w", &binding, cancelled)).await
+    let outcome = tokio::time::timeout(Duration::from_secs(60), runtime.execute_coding("w", &binding, cancelled)).await
         .expect("the build settles").unwrap();
+    // Passed means the agent ended the turn itself, so what it wrote before its Stop is there to read (ov-1863).
+    assert!(matches!(outcome, Outcome::Passed(_)), "{outcome:?}");
 
     let env: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("vm-env")).unwrap()).unwrap();
     let scratch = env["FARCOOLER_SCRATCH"].as_str().expect("a build has scratch");
@@ -75,7 +77,7 @@ else:
     }).await.expect("the VM the builder left running is stopped with its step");
     assert_eq!(std::fs::read_to_string(dir.path().join("limactl.log")).unwrap(), format!("{scratch}/l stop --force fcdiag\n"));
     assert_eq!(std::fs::read_to_string(dir.path().join("docker.log")).unwrap(), "stop aaa\nstop bbb\n");
-    runtime.observe("w", &binding.effect, crate::workflow_runtime::Outcome::Uncertain, false, 3).unwrap();
+    runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 3).unwrap();
     let state = finish(&mut runtime, "w").await;
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
 }
@@ -103,8 +105,10 @@ async fn ov_1604_a_vm_the_engine_cant_stop_is_named_on_the_ticket_with_its_stop_
     runtime.pump(2).await.unwrap();
     let binding = crate::workflow_runtime::coding_tests::admitted_in(&runtime, &workspace).await;
     let (_cancel, cancelled) = tokio::sync::watch::channel(false);
-    tokio::time::timeout(Duration::from_secs(60), runtime.execute_coding(&workspace, &binding, cancelled)).await
+    let outcome = tokio::time::timeout(Duration::from_secs(60), runtime.execute_coding(&workspace, &binding, cancelled)).await
         .expect("the build settles").unwrap();
+    // Passed means the agent ended the turn itself, so what it wrote before its Stop is there to read (ov-1863).
+    assert!(matches!(outcome, Outcome::Passed(_)), "{outcome:?}");
     let env: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("vm-env")).unwrap()).unwrap();
     let command = format!("LIMA_HOME='{}' limactl stop --force fcdiag", env["LIMA_HOME"].as_str().expect("LIMA_HOME is set"));
     let notes = svc.store.notes_for(task.id, None).unwrap();
