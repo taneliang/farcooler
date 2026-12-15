@@ -1,4 +1,11 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use uuid::Uuid;
+
 use super::{read, press, Keys, Refused, DOWN, UP, LONGEST_ANSWER, TYPED};
+use crate::pane_runner::{fake::{Event, FakeRunner}, Open, Pane, PaneRunner};
 
 const ASKING: &str = include_str!("../../core/captures/claude-asking.txt");
 const TRUST: &str = include_str!("../../core/captures/claude-trust-gate.txt");
@@ -106,74 +113,52 @@ fn answers_that_cannot_be_given_are_refused() {
     assert_eq!(closed.plan("in my own words"), Err(Refused::OptionsOnly));
 }
 
+/// A pane on the fake that draws `screen`, then keeps every byte typed into it. Real tmux delivers the same keys and
+/// words: `tmux_runner::contract` holds both runners to that.
+async fn showing(screen: &'static str) -> (FakeRunner, Pane, Arc<Mutex<Vec<u8>>>) {
+    let (runner, typed) = (FakeRunner::new(), Arc::new(Mutex::new(Vec::new())));
+    let kept = typed.clone();
+    runner.program("agent", move || {
+        let kept = kept.clone();
+        Box::new(move |event, os| match event {
+            // It draws a moment after it starts, once the pane has the size the box was captured at.
+            Event::Start => os.after(Duration::from_millis(50)),
+            Event::Timer => { os.raw(); os.say(&screen.replace('\n', "\r\n")); os.read(); }
+            Event::Input(bytes) => { kept.lock().unwrap().extend(bytes); os.read(); }
+            _ => {}
+        })
+    });
+    let open = Open { worktree: Uuid::now_v7(), terminal: Uuid::now_v7(), title: "t", dir: Path::new("/"), command: "agent", held: false };
+    let pane = runner.open(open).await.expect("a pane");
+    runner.resize(&pane, 100, 40).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    (runner, pane, typed)
+}
+
 /// The keys reach the pane as a person's would: arrows, the words, then Enter.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn pressing_an_answer_types_into_the_pane() {
-    use uuid::Uuid;
-    assert!(farcooler_core::programs::find("tmux").is_some(), "these tests need tmux");
-    let dir = farcooler_core::scratch::dir("engine-question");
-    let out = dir.join("got");
-    let tmux = farcooler_tmux::TmuxServer::in_dir(&format!("test-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
-    struct Reap(String);
-    impl Drop for Reap { fn drop(&mut self) { farcooler_tmux::reap_server(&self.0); } }
-    let _reap = Reap(tmux.socket().to_owned());
-    // Raw mode, so the arrows and Enter arrive as bytes rather than being edited by the line discipline.
-    let script = format!("stty raw -echo; head -c 12 > '{}'; sleep 600", out.display());
-    let window = tmux.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", &format!("sh -c \"{script}\""))
-        .await.expect("a window");
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let (runner, pane, typed) = showing("").await;
     let keys = Keys { moves: vec![DOWN, DOWN], words: Some("hello".into()), label: String::new() };
-    let runner = crate::tmux_runner::TmuxRunner::unheld(tmux.clone());
-    let pane = crate::pane_runner::Pane { id: window.pane_id.clone(), window: window.window_id.clone(), terminal: Uuid::nil(), hold: None };
     press(&runner, &pane, &keys).await.unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let got = loop {
-        let got = std::fs::read(&out).unwrap_or_default();
-        if got.len() >= 12 || std::time::Instant::now() > deadline { break got; }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    };
-    assert_eq!(got, b"\x1b[B\x1b[Bhello\r");
-    let _ = std::fs::remove_dir_all(dir);
+    runner.screen(&pane).await.unwrap();
+    assert_eq!(*typed.lock().unwrap(), b"\x1b[B\x1b[Bhello\r");
 }
 
 /// `answer` reads the question off the pane's screen, presses its keys there, and names the option it chose; a screen
 /// with no question box is refused and nothing is typed.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_answer_is_read_off_the_pane_and_pressed_into_it() {
-    use uuid::Uuid;
-    let dir = farcooler_core::scratch::dir("engine-answer");
-    let (question, out) = (dir.join("question"), dir.join("got"));
-    std::fs::write(&question, TALL).unwrap();
-    let tmux = farcooler_tmux::TmuxServer::in_dir(&format!("test-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
-    struct Reap(String);
-    impl Drop for Reap { fn drop(&mut self) { farcooler_tmux::reap_server(&self.0); } }
-    let _reap = Reap(tmux.socket().to_owned());
-    let script = format!("sleep 0.3; cat '{}'; stty raw -echo; head -c 7 > '{}'; sleep 600", question.display(), out.display());
-    let window = tmux.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "t", "/", &format!("sh -c \"{script}\""))
-        .await.expect("a window");
-    tmux.resize_window(&window.window_id, 100, 40).await.unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !tmux.capture_screen(&window.pane_id).await.unwrap_or_default().contains("Enter to select") {
-        assert!(std::time::Instant::now() < deadline, "the question never showed");
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    assert_eq!(super::answer(&tmux, &window.pane_id, "3").await.unwrap(), "Leave it for now");
-    let got = loop {
-        let got = std::fs::read(&out).unwrap_or_default();
-        if got.len() >= 7 || std::time::Instant::now() > deadline { break got; }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    };
-    assert_eq!(got, b"\x1b[B\x1b[B\r");
+    let (runner, pane, typed) = showing(TALL).await;
+    assert_eq!(super::answer(&runner, &pane, "3").await.unwrap(), "Leave it for now");
+    runner.screen(&pane).await.unwrap();
+    assert_eq!(*typed.lock().unwrap(), b"\x1b[B\x1b[B\r");
 
-    let idle = tmux.create_terminal_window(Uuid::now_v7(), Uuid::now_v7(), "idle", "/", "sh -c 'echo nothing asked; sleep 600'")
-        .await.expect("a window");
-    while !tmux.capture_screen(&idle.pane_id).await.unwrap_or_default().contains("nothing asked") {
-        assert!(std::time::Instant::now() < deadline, "the idle pane never drew");
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    assert!(super::answer(&tmux, &idle.pane_id, "1").await.is_err(), "a screen with no question is refused");
-    let _ = std::fs::remove_dir_all(dir);
+    let (runner, pane, typed) = showing("nothing asked").await;
+    assert!(runner.screen(&pane).await.unwrap().contains("nothing asked"));
+    assert!(super::answer(&runner, &pane, "1").await.is_err(), "a screen with no question is refused");
+    runner.screen(&pane).await.unwrap();
+    assert!(typed.lock().unwrap().is_empty());
 }
 
 /// A key is whole bytes of hex; anything else is refused rather than read past its end.

@@ -828,7 +828,8 @@ impl Rpc {
                 let Some(request::Payload::WorkflowCommand(p)) = req.payload else { return Err(DomainError::NotFound) };
                 let (item, answer) = crate::engine_question::ask_of(&p).ok_or(DomainError::InvalidArgument { what: "answer" })?;
                 let (runtime, pane) = crate::watch_view::lookup(&workspace.to_string(), &item).ok_or(DomainError::NotFound)?;
-                crate::engine_question::reply(&runtime.tmux, &pane.pane_id, &item, &answer).await.map(result::Value::WorkflowReply)
+                let on = crate::pane_runner::Pane { id: pane.pane_id, window: pane.window_id, terminal: pane.terminal_id, hold: None };
+                crate::engine_question::reply(&runtime.panes(), &on, &item, &answer).await.map(result::Value::WorkflowReply)
             }
             // ---- reads ----
             "host.get" | "host.health" => {
@@ -2389,3 +2390,7 @@ mod idle_spawn_tests;
 #[cfg(test)]
 #[path = "rpc/disk_tests.rs"]
 mod disk_tests;
+
+#[cfg(test)]
+#[path = "rpc/workflow_answer_tests.rs"]
+mod workflow_answer_tests;

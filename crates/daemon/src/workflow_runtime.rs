@@ -262,11 +262,9 @@ pub struct Exec {
     #[cfg(test)]
     native_unfinished_waiting: Option<std::sync::Arc<tokio::sync::Notify>>,
     /// A test's stand-in for the machine's running boot; `None` reads the kernel's (ov-1620).
-    #[cfg(test)]
-    pub(super) boot: Option<crate::boot_session::Boot>,
+    #[cfg(test)] pub(super) boot: Option<crate::boot_session::Boot>,
     /// A test's runner for every native step's panes, in place of each step's private tmux server (ov-1858).
-    #[cfg(test)]
-    pub(super) pane_runner: Option<std::sync::Arc<dyn crate::pane_runner::PaneRunner>>,
+    #[cfg(test)] pub(super) pane_runner: Option<std::sync::Arc<dyn crate::pane_runner::PaneRunner>>,
     open_file_checks: Option<build_cleanup::OpenFileChecks>,
     /// Builders pause while a landing gate runs, in every copy (ov-1214).
     pub(crate) yielding: crate::yielding::Yielding,

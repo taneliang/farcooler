@@ -57,8 +57,7 @@
   "bin",
   "request_watchdog",
   "compose_log",
-  "shutdown",
-  "tmux_runner"
+  "shutdown"
  ],
  "modules": {
   "git": [
@@ -149,7 +148,6 @@
    "engine_question",
    "landing_templates",
    "landing_update",
-   "native_hold",
    "path_routes",
    "provider_limit",
    "runner_move",
@@ -236,6 +234,7 @@
    "shared_logins",
    "stream_end",
    "test_support",
+   "tmux_runner",
    "web_door",
    "web_pane",
    "workspace_home",
@@ -248,8 +247,9 @@
   "process": [
    "clock",
    "boot_session",
-   "process_reads",
-   "pane_runner"
+   "native_hold",
+   "pane_runner",
+   "process_reads"
   ]
  }
 }

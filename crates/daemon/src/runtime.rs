@@ -16,6 +16,7 @@ use farcooler_tmux::{LiveInventory, TmuxServer};
 use uuid::Uuid;
 
 use crate::paths;
+use crate::tmux_runner::TmuxRunner;
 
 mod fanout;
 mod typed;
@@ -74,7 +75,18 @@ pub fn last_input(root: &std::path::Path, terminal: Uuid) -> Option<i64> {
     }))
 }
 
+/// A runner on `tmux` that opens nothing held, for a caller that has the server and no [`Runtime`].
+pub(crate) fn panes_on(tmux: TmuxServer) -> TmuxRunner { TmuxRunner::unheld(tmux) }
+
+/// The runner of one native step on its private server `tmux`, its holds listening in `root`.
+pub(crate) fn step_panes(tmux: TmuxServer, root: std::path::PathBuf) -> TmuxRunner {
+    TmuxRunner::for_step(tmux, fanout_binary(), root)
+}
+
 impl Runtime {
+    /// What types into and reads this runtime's panes.
+    pub(crate) fn panes(&self) -> TmuxRunner { panes_on(self.tmux.clone()) }
+
     /// Open at the user's runtime directory.
     pub async fn open() -> Result<Self> {
         Self::open_in(&paths::ensure_runtime_dir()?).await

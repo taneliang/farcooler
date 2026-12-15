@@ -4761,7 +4761,7 @@ impl Service {
             return;
         };
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-        let (modes, runner) = (self.paste_modes.clone(), crate::tmux_runner::TmuxRunner::unheld(self.runtime().tmux.clone()));
+        let (modes, runner) = (self.paste_modes.clone(), self.runtime().panes());
         let on = crate::pane_runner::Pane { id: pane.pane_id, window: pane.window_id, terminal: pane.terminal_id, hold: None };
         runtime.spawn(async move { modes.follow(&runner, &on).await });
     }

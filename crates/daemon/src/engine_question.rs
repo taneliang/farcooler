@@ -12,6 +12,8 @@
 //! for the owner here.
 use farcooler_core::activity::{footer_lines, trust};
 
+use crate::pane_runner::{Pane, PaneRunner};
+
 /// The part of the question box's footer that no other prompt draws.
 const FOOTER: &str = "↑/↓ to navigate";
 /// The option a person picks to answer in their own words.
@@ -190,28 +192,25 @@ pub(crate) fn ask_of(payload: &farcooler_protocol::v1::WorkflowCommand) -> Optio
 }
 
 /// The `workflow.answer` reply: answer the question on `item`'s live `pane` and name the option chosen.
-pub(crate) async fn reply(tmux: &farcooler_tmux::TmuxServer, pane: &str, item: &str, said: &str)
+pub(crate) async fn reply(runner: &dyn PaneRunner, pane: &Pane, item: &str, said: &str)
     -> farcooler_core::Result<farcooler_protocol::v1::WorkflowReply> {
-    let chose = answer(tmux, pane, said).await?;
+    let chose = answer(runner, pane, said).await?;
     Ok(farcooler_protocol::v1::WorkflowReply { schema: 1, json: serde_json::json!({ "item": item, "answered": chose }).to_string() })
 }
 
 /// Answer the question the agent in `pane` waits on. Refuses a screen with no question box, which is every trust
 /// and permission prompt. Returns the option chosen.
-pub(crate) async fn answer(tmux: &farcooler_tmux::TmuxServer, pane: &str, answer: &str) -> farcooler_core::Result<String> {
+pub(crate) async fn answer(runner: &dyn PaneRunner, pane: &Pane, answer: &str) -> farcooler_core::Result<String> {
     use farcooler_core::DomainError;
-    let screen = tmux.capture_screen(pane).await?;
+    let screen = runner.screen(pane).await?;
     let question = read(&screen).ok_or(DomainError::Conflict { what: "no_question" })?;
     let keys = question.plan(answer).map_err(|r| DomainError::InvalidArgument { what: r.what() })?;
-    let runner = crate::tmux_runner::TmuxRunner::unheld(tmux.clone());
-    let pane = crate::pane_runner::Pane { id: pane.to_owned(), window: String::new(), terminal: uuid::Uuid::nil(), hold: None };
-    press(&runner, &pane, &keys).await?;
+    press(runner, pane, &keys).await?;
     Ok(keys.label)
 }
 
 /// Press `keys` in `pane`, a beat apart, as a person would.
-pub(crate) async fn press(runner: &dyn crate::pane_runner::PaneRunner, pane: &crate::pane_runner::Pane, keys: &Keys)
-    -> farcooler_core::Result<()> {
+pub(crate) async fn press(runner: &dyn PaneRunner, pane: &Pane, keys: &Keys) -> farcooler_core::Result<()> {
     const BEAT: std::time::Duration = std::time::Duration::from_millis(40);
     for key in &keys.moves {
         runner.send_bytes(pane, &bytes(key)?).await?;

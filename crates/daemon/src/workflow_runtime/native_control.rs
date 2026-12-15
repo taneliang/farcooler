@@ -156,7 +156,7 @@ pub(super) async fn controlled<T>(turn: impl std::future::Future<Output = Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tmux_runner::TmuxRunner;
+    use crate::runtime::panes_on;
     use farcooler_tmux::TmuxServer;
     #[tokio::test]
     async fn a_native_pause_freezes_processes_and_the_steps_deadline_then_resumes_the_same_pane() {
@@ -179,7 +179,7 @@ mod tests {
         let clock = ActiveClock::new();
         let mut stop_reply = None;
         let mut frozen = None;
-        let runner = TmuxRunner::unheld(tmux.clone());
+        let runner = panes_on(tmux.clone());
         let pane = Pane { id: pane.pane_id, window: pane.window_id, terminal: id, hold: Some(hold.clone()) };
         let turn = controlled(std::future::pending::<Result<()>>(), &runner, &pane, &hold, id,
             &clock, Duration::from_millis(250), orders, cancel, &mut frozen, None, &mut stop_reply);
@@ -237,7 +237,7 @@ mod tests {
     /// Canary failed six builds, with no reason, whose limit ran out during a 40-minute gate.
     #[tokio::test]
     async fn a_gate_holding_a_builder_past_its_limit_does_not_time_it_out() {
-        let tmux = TmuxRunner::unheld(TmuxServer::in_dir("gate-held", Uuid::now_v7(), &farcooler_core::scratch::dir("gate-held")));
+        let tmux = panes_on(TmuxServer::in_dir("gate-held", Uuid::now_v7(), &farcooler_core::scratch::dir("gate-held")));
         let pane = Pane { id: "%0".into(), window: String::new(), terminal: Uuid::now_v7(), hold: None };
         let yielding = crate::yielding::Yielding::default();
         // No hold listens here, so stopping and continuing it signals nothing.

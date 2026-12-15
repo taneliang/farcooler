@@ -32,6 +32,11 @@ into the agent's pane goes through it:
   pump uses too.
 - Recovery and quiescence: `pane_life`, the log's tail, closing the window.
 
+Callers get their runner from `Runtime` (`Runtime::panes`, `runtime::panes_on`,
+`runtime::step_panes`) or as an argument, and don't name `TmuxRunner`: it sits
+in the service layer, which the engine and the wake delivery may not use more
+than they already do (`scripts/daemon-layers.py`).
+
 A test can hand an `Exec` a runner of its own (`Exec::pane_runner`, a
 test-only field). What still talks to tmux or the hold directly:
 

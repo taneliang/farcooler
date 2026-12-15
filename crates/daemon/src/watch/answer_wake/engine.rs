@@ -147,7 +147,7 @@ impl Watcher {
             let why = (!handed_off).then(|| "Couldn't confirm the message reached its engine agent".to_string());
             return Some(self.settle(wake, Some(task), why));
         }
-        let runner = crate::tmux_runner::TmuxRunner::unheld(runtime.tmux.clone());
+        let runner = runtime.panes();
         let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
         let prompt = match IdlePrompt::read(&runner, &on, &pane.tty, (preset, pid)).await {
             Ok(Some(prompt)) => prompt,
@@ -368,7 +368,7 @@ mod tests {
     /// `settle_stand_in` has a stand-in do, and the follower sees it.
     async fn bracketing_followed(dir: &std::path::Path, workspace: &str, item: &str) {
         let (runtime, pane) = crate::watch_view::lookup(workspace, item).unwrap();
-        let runner = crate::tmux_runner::TmuxRunner::unheld(runtime.tmux.clone());
+        let runner = runtime.panes();
         let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
         follow_bracketing(pane.terminal_id, &runner, &on).await;
         for mode in ["working", "idle"] {
@@ -390,7 +390,7 @@ mod tests {
     async fn an_idle_agent_in_front_on_its_tty_is_found_and_takes_a_message() {
         let dir = tempfile::tempdir().unwrap();
         let (server, pane) = scratch(dir.path(), "claude").await;
-        let runner = crate::tmux_runner::TmuxRunner::unheld(server.0.clone());
+        let runner = crate::runtime::panes_on(server.0.clone());
         let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
         // As the engine does before its agent starts, for a tmux that can't report bracketed paste; the agent then
         // draws its prompt again, asking for it.

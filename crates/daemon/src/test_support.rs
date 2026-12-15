@@ -50,6 +50,11 @@ impl Drop for ScratchDir {
     }
 }
 
+/// The production runner on a test's own tmux server.
+pub(crate) fn panes_on(tmux: &farcooler_tmux::TmuxServer) -> Arc<dyn crate::pane_runner::PaneRunner> {
+    Arc::new(crate::runtime::panes_on(tmux.clone()))
+}
+
 /// A service with one registered repository, on a real git repo on disk.
 ///
 /// Real repositories rather than hand-written fixtures: `reconcile.rs`'s

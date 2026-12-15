@@ -266,8 +266,7 @@ impl Exec {
     pub(super) fn pane_runner(&self, binding: &Binding) -> Arc<dyn PaneRunner> {
         #[cfg(test)]
         if let Some(runner) = &self.pane_runner { return runner.clone(); }
-        Arc::new(crate::tmux_runner::TmuxRunner::for_step(server(&self.root, binding), crate::runtime::fanout_binary(),
-            self.root.clone()))
+        Arc::new(crate::runtime::step_panes(server(&self.root, binding), self.root.clone()))
     }
     /// A retained owner's pane, as its runner names it.
     fn owner_pane(&self, owner: &NativeOwner) -> Pane {
