@@ -69,11 +69,14 @@ what it chose, and what it left to CI and why, in `rust-selection.json` under `n
 manifest, build script or file it can't place runs all the daemon's tests.
 
 **Compiled dependencies carry over.** Each landing check gets a fresh checkout, so each compiled about
-400 third-party crates in every target folder it used. Now a check leaves those units in
-`~/.cache/farcooler-landing-deps` and the next one takes them. Workspace crates are never kept: every
-check compiles them. The folder is private to the user, capped at 8 GB, and dropped when the toolchain
-changes. Delete it at any time; the next check then starts cold. Only a real gate run uses it: the
-gate's own tests, which call the same code on the real checkout, can't.
+400 third-party crates in every target folder it used. Now a check leaves those units in `landing-deps`,
+beside the engine's landing trees (`<runner>/workflow/landing-deps`), and the next one takes them. It has
+to be beside them: units move by rename, which fails between two mounts, even two bind mounts of one disk.
+Workspace crates are never kept: every check compiles them. The folder is private to the user, capped at
+8 GB, and dropped when the toolchain changes. Delete it at any time; the next check then starts cold. The
+`compiled dependencies` rows in the gate's summary say what was taken and kept, or why not. Only a real
+gate run in an engine landing tree uses it. The gate's own tests can't, and a person's own checkout keeps
+its `target/` whole.
 
 **Steps the daemon can't reach.** The web job is skipped when nothing it builds or reads changed. The
 daemon's one reach into it is the Engine view's fixture, which CI still checks. The gate's own
