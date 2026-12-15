@@ -134,6 +134,7 @@ pub(super) mod scripted {
     /// TimedOut failure that is safe to retry, or a cancelled exit with no code. The log is the program's output.
     pub(super) async fn run(program: Arc<dyn Program>, run: CommandRun<'_>) -> Result<ProcessExit, ProcessFailure> {
         let call = Call::new(unwrapped(run.argv).to_vec(), run.environment.clone(), run.tree.to_owned());
+        let _presence = super::super::execution::in_process();
         let mut cancel = run.cancel;
         let cancelled = async move {
             loop {

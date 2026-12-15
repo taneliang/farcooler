@@ -45,6 +45,18 @@ pub(crate) fn process(pid: u32) -> Process {
     }
     Process(activity)
 }
+/// A step the test process runs in place of a child (ov-1860) reads as a live process does: started, and present
+/// until its run returns, as a process is while its adapter settles. It has no process group, so the board reads
+/// no landing check or heavy-lock wait for it; those rows run a real process.
+#[cfg(test)]
+pub(crate) fn in_process() -> Process {
+    let activity = ACTIVITY.try_with(Arc::clone).ok();
+    if let Some(activity) = &activity {
+        activity.started.store(true, Ordering::SeqCst);
+        activity.settle();
+    }
+    Process(activity)
+}
 impl Process {
     pub(crate) fn settle(&self) {
         if let Some(activity) = &self.0 { activity.settle(); }
@@ -285,6 +297,47 @@ mod tests {
         std::fs::remove_file(steps.join("rust.json")).unwrap();
         let step = landing_check(dir.path()).unwrap();
         assert_eq!((step.label.as_str(), step.since_ms), ("Web tests", 1800));
+    }
+
+    /// A landing gate's current check reaches an open Plan as it changes, and only then. The gate's log directory
+    /// is kept on its activity, where the board's view reads the check. Steps run in the test process (ov-1860)
+    /// reach this watcher only by a board whose name is a UUID, so it is driven here directly.
+    #[tokio::test]
+    async fn a_landing_gates_current_check_moves_the_plan_only_when_it_changes() {
+        let (_dir, svc, _repo) = crate::test_support::fixture().await;
+        let board = uuid::Uuid::new_v4();
+        let watcher = crate::watch::Watcher::new(svc.clone());
+        crate::engine_stuck::listen(&watcher);
+        let logs = tempfile::tempdir().unwrap();
+        let steps = logs.path().join("active-steps");
+        std::fs::create_dir(&steps).unwrap();
+        let step = |label: &str| std::fs::write(steps.join("rust.json"),
+            format!(r#"{{"label":"{label}","since_ms":{}}}"#, now())).unwrap();
+        step("Clippy");
+        let activity = Arc::new(Activity::default());
+
+        tokio::time::pause();
+        let board_name = board.to_string();
+        let watch = ACTIVITY.scope(activity.clone(), watch_landing_progress(&board_name, Some(logs.path())));
+        tokio::pin!(watch);
+        let mut run_for = async |seconds| {
+            tokio::select! { never = &mut watch => match never {}, () = tokio::time::sleep(Duration::from_secs(seconds)) => {} }
+        };
+        let mut seen = watcher.plan_revisions.current(board);
+        let mut moved = || { let was = seen; seen = watcher.plan_revisions.current(board); seen > was };
+        run_for(1).await;
+        assert_eq!(activity.landing_logs.get().map(PathBuf::as_path), Some(logs.path()), "the view reads the check here");
+        assert!(moved(), "a check that starts moves the plan");
+        run_for(10).await;
+        assert!(!moved(), "the same check, in the same minute, moves nothing");
+        step("Unit tests");
+        run_for(5).await;
+        assert!(moved(), "the next check moves the plan");
+        std::fs::remove_file(steps.join("rust.json")).unwrap();
+        run_for(5).await;
+        assert!(moved(), "so does the gate finishing its checks");
+        run_for(10).await;
+        assert!(!moved());
     }
 
     fn admit(runtime: &Runtime) -> Effect {

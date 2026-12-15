@@ -712,6 +712,35 @@ async fn a_gate_left_running_by_a_dead_daemon_is_ended_and_run_again() {
     assert_eq!(outbox(&runtime, StageKind::Run), 2, "the gate ran again on a clean tree");
 }
 
+/// A landing group's gate with no process of its own yet (a step the test process runs, or a gate not yet
+/// spawned) reads as running, with no current check and no heavy-lock wait: both are read from the gate's
+/// process group, which `heavy_lock` and the process rows cover (ov-1860).
+#[tokio::test]
+async fn a_landing_gate_without_a_process_group_runs_with_no_check_shown() {
+    let (dir, mut runtime) = lander("update-wait").await;
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    let state = until(&mut runtime, |s| s.items.values().any(|g|
+        g.group_of.is_some() && g.definition.stages[g.stage].kind == StageKind::Run)).await;
+    let group = group_id(&state);
+    let (read, marker) = (runtime.exec.clone(), dir.path().join("marker"));
+    let look = async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !marker.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
+        }).await.expect("the gate started");
+        let get = read.read_get("w").unwrap();
+        let item = &get["state"]["items"][&group];
+        std::fs::write(marker.with_extension("release"), b"").unwrap();
+        item.clone()
+    };
+    let (result, item) = tokio::join!(runtime.pump(1), look);
+    result.unwrap();
+    assert_eq!(item["phase"], "Running", "{item}");
+    assert!(item["execution"]["landing_check"].is_null() && item["execution"]["heavy_lock_wait"].is_null(), "{item}");
+    until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+}
+
 /// ov-979: a Run gate in a tree the app lists has what changes noted as it runs. A person works in the tree
 /// while the gate runs, then the daemon dies. On restart the run stops and lists every change, names what the
 /// ledger saw (the person's file too: a look can't tell who wrote it) as changed while the gate ran, and removes nothing.
