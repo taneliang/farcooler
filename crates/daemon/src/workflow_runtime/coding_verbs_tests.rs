@@ -1385,6 +1385,55 @@ os.execv('/usr/bin/git', ['/usr/bin/git', *args])
     }
 }
 
+/// A fold that wrote its index and then stopped before its fact (the daemon died between them) goes on when
+/// run again and folds to the same commit; an index that says something else stops it. A retried fold reaches
+/// its own index only when it folds to the same commit, and cherry-picks of the same second do that by chance.
+/// A member already on the base folds to the base itself, every time.
+#[tokio::test]
+async fn a_fold_run_again_over_its_own_index_goes_on_and_over_another_stops() {
+    let (_dir, mut runtime) = lander("pass").await;
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    for time in 2..40 {
+        let active = runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.active);
+        if active.is_some_and(|s| s.effect.kind == EffectKind::Execute(StageKind::Fold)) { break; }
+        runtime.pump(time).await.unwrap();
+    }
+    let mut binding = admitted(&runtime).await;
+    assert_eq!(binding.effect.kind, EffectKind::Execute(StageKind::Fold));
+    let base = binding.effect.candidate.clone().unwrap();
+    for member in &mut binding.effect.members { member.candidate = base.clone(); }
+    let index = runtime.fold_index(&binding, &base);
+    let fold = async |runtime: &Runtime| {
+        let (_hold, cancel) = tokio::sync::watch::channel(false);
+        let outcome = runtime.execute_verb(&binding, &StageKind::Fold, cancel).await.unwrap();
+        let fact = std::fs::read(runtime.verb_path(&binding)).ok()
+            .map(|raw| serde_json::from_slice::<serde_json::Value>(&raw).unwrap());
+        (outcome, fact)
+    };
+
+    let (first, fact) = fold(&runtime).await;
+    let fact = fact.expect("the fold wrote its fact");
+    assert_eq!((fact["label"].as_str(), fact["candidate"].as_str()), (Some("passed"), Some(base.as_str())), "{first:?}");
+    let written = std::fs::read(&index).unwrap();
+
+    std::fs::remove_file(runtime.verb_path(&binding)).unwrap();
+    let (again, fact) = fold(&runtime).await;
+    assert_eq!(again, first, "the same fold over its own index goes on");
+    assert_eq!(fact.unwrap()["label"], "passed");
+    assert_eq!(std::fs::read(&index).unwrap(), written);
+
+    std::fs::remove_file(runtime.verb_path(&binding)).unwrap();
+    let mut other: serde_json::Value = serde_json::from_slice(&written).unwrap();
+    other["base"] = serde_json::json!("0".repeat(40));
+    std::fs::remove_file(&index).unwrap();
+    std::fs::write(&index, serde_json::to_vec(&other).unwrap()).unwrap();
+    let (refused, fact) = fold(&runtime).await;
+    assert_eq!((refused, fact), (Outcome::SafeFailure, None), "an index that says another base is not overwritten");
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(&index).unwrap()).unwrap(), other);
+}
+
 #[tokio::test]
 async fn a_fold_tree_deleted_mid_gate_retries_the_gate_without_split() {
     let (dir, mut runtime) = lander("pass").await;
