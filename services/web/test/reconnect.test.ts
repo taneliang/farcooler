@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
-  ASLEEP_MS, AUTO_FOR_MS, type Deps, HEARD_WAIT_MS, RESTART_FOR_MS, RESTART_GAPS_MS, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, RETRY_GAPS_MS, Reconnector, Replacement, firstOpening, paneOutput, recheckOnReturn,
+  ASLEEP_MS, AUTO_FOR_MS, type Deps, HEARD_WAIT_MS, RESTART_FOR_MS, RESTART_GAPS_MS, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, RETRY_GAPS_MS, Reconnector, Replacement, cameBack, firstOpening, paneOutput, recheckOnReturn,
 } from '../src/client/reconnect'
 import { LEAVE_HOPS } from '../src/client/page-leave'
 
@@ -578,6 +578,16 @@ describe('why a link opened, and a link the page lets go (ov-1623)', () => {
     [undefined, 'page-open'],
   ])('names the first link of a page loaded by %s %s', (type, why) => {
     expect(firstOpening(type)).toBe(why)
+  })
+
+  it.each([
+    ['its entry is this runner’s', 'r1', 'page-reload', true],
+    ['its entry is this runner’s, by Back', 'r1', 'page-back', true],
+    ['its entry is another runner’s', 'r2', 'page-reload', false],
+    ['a reload lost its entry’s state', undefined, 'page-reload', true],
+    ['it was opened afresh', undefined, 'page-open', false],
+  ] as const)('knows whether the page came back when %s (ov-1888)', (_when, kept, opening, back) => {
+    expect(cameBack(kept, 'r1', opening)).toBe(back)
   })
 
   it('tells the runner a link was replaced, and gives the word a moment before it closes', async () => {

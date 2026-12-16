@@ -5,7 +5,7 @@
 import { runnerHealth, type WebRunner } from 'fc-web'
 
 import { connectFailure, connectSteps, type Fix } from './copy'
-import { firstOpening, type LinkView, type Opening, type Reconnector } from './reconnect'
+import { cameBack, firstOpening, type LinkView, type Opening, type Reconnector } from './reconnect'
 import { shell } from './shell/store'
 import type { Path, RunnerConn } from './tunnel'
 
@@ -24,6 +24,8 @@ export class FrontLink {
   path: Path | null = null
   /// Whether this page has opened its first link to the runner in front.
   private openedOne = false
+  /// How the page was loaded, once its first link has asked.
+  private loaded: Opening | null = null
 
   constructor(private readonly page: FrontPage) {}
 
@@ -33,7 +35,13 @@ export class FrontLink {
     if (this.openedOne) return 'connect'
     this.openedOne = true
     const entry = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined
-    return firstOpening(entry?.type)
+    return (this.loaded = firstOpening(entry?.type))
+  }
+
+  /// Whether the page came back to the runner of `scope` (reconnect.ts
+  /// `cameBack`): the others then wait for Connect, and ask for no touch.
+  cameBack(scope: string): boolean {
+    return cameBack(history.state?.workspaceScope, scope, this.loaded)
   }
 
   /// The shared core's words for the connection (`workday::health`).

@@ -86,6 +86,16 @@ export function firstOpening(navigation: string | undefined): Opening {
   return 'page-open'
 }
 
+/// Whether the page came back to the runner of `scope`, rather than being
+/// opened on it: `kept` is the scope its history entry holds. A reload can
+/// lose that: Chromium reloads the old address with no state when a
+/// `replaceState` that changes the address crosses the reload, as the one
+/// that writes a runner's name does (ov-1888). Then the navigation's own word
+/// decides.
+export function cameBack(kept: unknown, scope: string, opening: Opening | null): boolean {
+  return typeof kept === 'string' ? kept === scope : opening === 'page-reload'
+}
+
 /// How long a tab may be away before coming back moves the connection
 /// rather than asks it (ov-1653). The runner's ICE says `disconnected` after
 /// 5 s without the page and gives up at 30 s; a page frozen for less still has

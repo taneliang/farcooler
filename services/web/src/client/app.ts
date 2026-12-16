@@ -802,7 +802,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   for (const r of session.device.runners ?? []) {
     if (r.id === target.id) mine.add(r.id, r.label, depsOf(reconnector))
     else if (r.why !== '') mine.addUnreachable(r.id, r.label, unreachable(r.why, r.label, r.cause))
-    else joinRunner(session, r, mine, !returning)
+    else joinRunner(session, r, mine, !front.cameBack(scope))
   }
   const liveRunner = () => {
     const current = reconnector.current

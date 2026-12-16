@@ -926,11 +926,26 @@ async function everyRunner(page) {
       { id: 'r2', label: 'build-box', user: me, host_key: second.hostKey, token: '', why: '' },
     ],
   })
-  const before = touches
+  const deferred = page.locator('.g-needs-runner').filter({ hasText: 'build-box' })
+  const connectOther = deferred.getByRole('button', { name: 'Connect', exact: true })
+  // Chromium reloads with no history state when the page writes its address
+  // as the reload starts, as it does once the runner's name is read: build-box
+  // then signed in with no Connect (ov-1888). Here the state is always gone.
+  await page.evaluate(() => history.replaceState(null, '', location.href))
+  const lost = touches
   await page.reload()
   await statusSays(page, 'Connect to studio')
   await page.click('#status-action')
   await atWork(page, { timeout: 120_000 })
+  await showNeeds(page)
+  await connectOther.waitFor({ timeout: 60_000 })
+  if (touches - lost !== 1) failures.push(`a reload that lost its history state cost ${touches - lost} touches, not 1`)
+  const before = touches
+  await page.reload()
+  await statusSays(page, 'Connect to studio')
+  await page.click('#status-action')
+  // The reload was on Needs you, which holds the old work page hidden behind it.
+  await atWork(page, { state: 'attached', timeout: 120_000 })
   await showNeeds(page)
   // Glacier's Needs you (ov-1755): a row's data-need is the item's id, after
   // its runner's id and a bar when the runner is behind the one in front, and
@@ -939,8 +954,6 @@ async function everyRunner(page) {
   const rows = () => page.$$eval('.g-needs .g-need', rows => rows.map(r => ({
     text: r.querySelector('.g-title')?.textContent ?? '', from: r.dataset.need.includes('|') ? r.dataset.need.split('|')[0] : '',
   }))).then(list => list.map(({ text, from }) => ({ text, runner: named[from] ?? from })))
-  const deferred = page.locator('.g-needs-runner').filter({ hasText: 'build-box' })
-  const connectOther = deferred.getByRole('button', { name: 'Connect', exact: true })
   const secondCard = page.locator('.g-needs .g-need').nth(1)
   await connectOther.waitFor({ timeout: 60_000 })
   const deferredText = await deferred.evaluate(note => note.firstElementChild?.textContent)
