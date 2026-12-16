@@ -92,7 +92,9 @@ const card = page => page.locator('.ticket-card')
 const list = page => page.locator('.ticket-list')
 const state = page => page.evaluate(() => window.__ticket.state)
 
-for (const width of [320, 768, 1280]) {
+// The widths side by side, each test in a browser context of its own (ov-1878): nearly all of a test is
+// waiting for the pointer to rest, and one after another they took 54 s.
+await Promise.all([320, 768, 1280].map(async width => {
   for (const viewer of [false, true]) {
     const as = viewer ? 'watching' : 'typing'
     await test(`${width}px ${as}: resting on a key shows its ticket`, async (page, tag) => {
@@ -182,7 +184,7 @@ for (const width of [320, 768, 1280]) {
       await card(page).waitFor({ state: 'detached' })
     }
   }, { width })
-}
+}))
 
 await test('output that moves the key takes its card with it, and Escape still reaches the program', async page => {
   await print(page, 'ov-1613')

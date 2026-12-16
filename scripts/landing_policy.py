@@ -156,6 +156,7 @@ SCRIPT_USERS = {
     'scripts/install-linux-runner.sh': None,  # Full: shipped installer and updater trust root, include_str!'d by standalone_linux.rs so a Rust build input; retain conservative fallback.
     'scripts/install-mac-runner.sh': None,  # Full: shipped installer and updater trust root; retain conservative fallback.
     'scripts/landing_area.py': None,  # Full: the landing gate's test selection and dependency store.
+    'scripts/landing_reach.py': None,  # Full: it decides which steps of every family a landing check runs (ov-1878).
     'scripts/landing-benchmark-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
     'scripts/landing-benchmark.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/landing-gate': None,  # Full: entry wrapper chooses and admits the entire gate.
@@ -281,7 +282,7 @@ _GATE_TEST_READS = (
     "scripts/landing-gate-test.py", "scripts/landing-gate", "scripts/lane-gate.py", "scripts/landing_policy.py",
     "scripts/ci-changes.py", "scripts/canary-plan.py", "scripts/rust-select.py", "scripts/heavy",
     "scripts/heavy_lock.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
-    "scripts/seed_target.py", "scripts/landing_area.py", "scripts/gate_self_tests.py", "scripts/dependency-seed.py",
+    "scripts/seed_target.py", "scripts/landing_area.py", "scripts/landing_reach.py", "scripts/gate_self_tests.py", "scripts/dependency-seed.py",
     "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/gate_verdict.py",
     "scripts/fixtures/gate-verdicts/", "scripts/quarantine.py",
     "scripts/doc-comment-check.py", "scripts/actionlint.sh", "scripts/actionlint/queue.patch",
@@ -644,6 +645,14 @@ def select_web_tests(steps, repo, changes, load_module):
     return f"web vitest: {'the whole suite: ' if selection is None else ''}{why} (ov-1862)"
 
 
+def web_crates(repo, metadata):
+    """The workspace crates the web client's module and examples are built from, by name."""
+    # crates/web is a workspace of its own; what it links by path is in its manifest.
+    linked = set(re.findall(r'path = "\.\./([\w-]+)"', (repo / "crates/web/Cargo.toml").read_text()))
+    folders = {Path(p["manifest_path"]).parent.name: p["name"] for p in metadata["packages"]}
+    return _client_closure(metadata) | {folders[f] for f in linked if f in folders}
+
+
 WEB_UNREACHED = "nothing the web job builds or reads changed (scripts/landing_policy.py web_unreached); CI runs it"
 
 
@@ -670,10 +679,7 @@ def web_unreached(repo, changes, load_module):
         metadata = json.loads(shadow.capture(repo, "cargo", "metadata", "--locked", "--offline",
                                              "--format-version", "1", "--all-features", "--no-deps"))
         names, _unplaced = shadow.changed_area(repo, metadata, changes)
-        # crates/web is a workspace of its own; what it links by path is in its manifest.
-        linked = set(re.findall(r'path = "\.\./([\w-]+)"', (repo / "crates/web/Cargo.toml").read_text()))
-        folders = {Path(p["manifest_path"]).parent.name: p["name"] for p in metadata["packages"]}
-        return not set(names) & (_client_closure(metadata) | {folders[f] for f in linked if f in folders})
+        return not set(names) & web_crates(repo, metadata)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         return False
 
@@ -683,6 +689,45 @@ def select_web_job(steps, repo, changes, load_module):
     if web_unreached(repo, changes, load_module):
         for step in steps:
             step.skip = step.skip or WEB_UNREACHED
+
+
+def select_reached(plans, repo, changes, load_module):
+    """A landing check's compiles, browser checks and service jobs follow the change (ov-1878, landing_reach.py).
+
+    Returns a line for the gate to print. A workspace it cannot read leaves every step in."""
+    import landing_reach
+    landing_reach.select_services(plans, changes, SCRIPT_USERS)
+    try:
+        shadow = load_module("landing_rust_select", repo / "scripts/rust-select.py")
+        metadata = json.loads(shadow.capture(repo, "cargo", "metadata", "--locked", "--offline",
+                                             "--format-version", "1", "--all-features", "--no-deps"))
+        names, unplaced = shadow.changed_area(repo, metadata, changes)
+        web_rust = bool(set(names) & web_crates(repo, metadata)) or any(
+            path.startswith(("crates/", "proto/", ".cargo/", "test/", "rust-toolchain")) or
+            path in landing_reach.RUST_ANYWAY + ("Cargo.toml", "Cargo.lock") for path in unplaced)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        return f"every step runs: the workspace could not be read ({error}) (ov-1878)"
+    landing_reach.select_rust(plans, changes, names)
+    select_clippy(plans.get("rust", ()), metadata, names, unplaced)
+    return landing_reach.select_web(plans.get("web", []), repo, changes, web_rust, SCRIPT_USERS)
+
+
+def select_clippy(steps, metadata, names, unplaced):
+    """Lint the changed crates and those that depend on them, unless the daemon is one.
+
+    With the daemon in it there is nothing to save: its test build is nearly all of Clippy's time (ov-1867)."""
+    import landing_reach
+    if not names or (unplaced and not landing_reach.rust_untouched([("M", path) for path in unplaced], ())):
+        return
+    reached, grown = set(names), True
+    while grown:
+        more = {p["name"] for p in metadata["packages"] if {d["name"] for d in p["dependencies"]} & reached} - reached
+        reached, grown = reached | more, bool(more)
+    if "farcooler-daemon" in reached:
+        return
+    for step in clippy_steps(steps):
+        if not step.skip:
+            step.run = step.run.replace(" --workspace ", "".join(f" -p {name}" for name in sorted(reached)) + " ", 1)
 
 
 # What the csp-check walks and sleep-check cover (ov-1508, ov-1530): a change under one of these
@@ -912,8 +957,8 @@ def budget_worker(env, workers):
 def record_timing(logdir, job, step, result, started, ended):
     """Flush each completed step so an interrupted gate retains real timings.
 
-    A job has one worker and one file, so parallel families never interleave
-    JSON writes. These timestamps include preflight and Cargo lock waits.
+    A job has one file. Its quick checks run side by side (ov-1878), and each
+    row is one appended write, so rows never mix. These timestamps include preflight and Cargo lock waits.
     """
     row = {"job": job, "command": step.label(), "run": step.run,
            "result": result, "seconds": ended - started,
@@ -1046,7 +1091,41 @@ def apply(plans, proposal):
 AREA_ARCHIVE = "test archive: a landing check builds only the changed area's tests; CI runs the full suite after landing (ov-1856)"
 # A landing check's build of the runtime binaries in target/, which the web job's builds reuse (ov-1744).
 AREA_BUILD = "cargo build --workspace --bins\n"
+# With the daemon in the area, one command builds its tests and the binaries they start (ov-1878). Built first and
+# apart, the binaries had other features (no dev-dependencies), so store, client, rtc and the daemon compiled twice:
+# 109 s against 78 s. A test of the CLI's is what makes Cargo build `farcooler` here; the filter leaves it out.
+AREA_CLI = ("farcooler-cli", "runtime_selection")
 AREA_NONE = "no crate in the changed area; the build and Clippy still run, and CI runs the full suite after landing (ov-1856)"
+
+
+def area_together(proposal):
+    """nextest's arguments for the area as one build, or None when it takes the workspace's binaries apart."""
+    import landing_area
+    daemon = "farcooler-daemon"
+    chosen = proposal.get("narrowed", {}).get(daemon)
+    plain = [p for p in proposal["packages"] if p != daemon]
+    ids = [i for i in proposal.get("selected_binaries", ()) if i.split("::")[0] in plain]
+    # --lib takes every selected crate's, and the daemon's is a minute's compile its own change didn't ask for.
+    # farcooler-rtc's tests start turnsrv, a binary of a crate that is not in the area.
+    if not chosen or "farcooler-rtc" in plain or ("--lib" not in chosen["targets"] and any("::" not in i for i in ids)):
+        return None
+    if plain and not ids:
+        return None  # the workspace was not read
+    own = sorted({*chosen["tests"], *landing_area.SMOKE[daemon]})
+    tests = {i.split("::")[1] for i in ids if "::" in i and "::bin/" not in i}
+    bins = "--bins" in chosen["targets"]
+    targets = (["--lib"] if "--lib" in chosen["targets"] else []) \
+        + (["--bins"] if bins or any("::bin/" in i for i in ids) else []) \
+        + [word for test in sorted({*tests, *own, AREA_CLI[1]}) for word in ("--test", test)]
+    kinds = ["kind(lib)", *(["kind(bin)"] if bins else []), *(f"binary(={test})" for test in own)]
+    terms = [f"package(={p})" for p in plain] + [f"(package(={daemon}) & ({' | '.join(kinds)}) & ({chosen['filter']}))"]
+    packages = [word for p in sorted({*plain, daemon, AREA_CLI[0]}) for word in ("-p", p)]
+    return shlex.join([*packages, *targets, "-E", " | ".join(terms)])
+
+
+def builds_the_area(step):
+    """Whether the step leaves the area's units in target/ for the web job's builds (ov-1744)."""
+    return not step.skip and (AREA_BUILD in step.run or f" --test {AREA_CLI[1]} " in step.run)
 
 
 def apply_rust(job, step, proposal):
@@ -1061,6 +1140,11 @@ def apply_rust(job, step, proposal):
     """
     if job == "rust" and proposal.get("area") and step.name == "Rust test archive (local)":
         step.skip = AREA_ARCHIVE
+        return
+    if job == "rust" and proposal.get("area") and step.run.strip() == "cargo test --workspace --doc" and area_together(proposal):
+        # The crates the tests just built; the rest of the workspace would compile for no doctest of the change's.
+        packages = sorted({*proposal["packages"], AREA_CLI[0]})
+        step.run = f"cargo test {' '.join(f'-p {p}' for p in packages)} --doc\n"
         return
     if job == "rust" and step.name == "Full Rust workspace (local)":
         wrappers = "./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- "
@@ -1082,6 +1166,10 @@ def apply_rust(job, step, proposal):
                 return
             head, _sep, _archive = command.partition(" --archive-file ")
             narrowed = proposal.get("narrowed", {})
+            together = area_together(proposal)
+            if together:
+                step.run = "\n".join([*lines[:-1], f"{head} --no-tests=warn {together}"]) + "\n"
+                return
             runs = [" ".join(f"-p {shlex.quote(p)}" for p in proposal["packages"] if p not in narrowed)]
             runs += [shlex.join(["-p", name, *chosen["targets"], "-E", chosen["filter"]])
                      for name, chosen in sorted(narrowed.items())]
@@ -1171,11 +1259,13 @@ def beside_target(repo, name):
 # by side (ov-1726). Serial, they took 17 minutes on carson. Two of the jobs are
 # split again, because each alone ran about as long as the 7 minutes the whole
 # web part is held to: web-engine is the Engine view check out of web-tests, and
-# web-sleep is sleep-check out of web-walks.
-WEB_FAMILIES = ("web-tests", "web-engine", "web-bundles", "web-browser-checks", "web-walks", "web-sleep",
-                "web-workday")
+# web-sleep is sleep-check out of web-walks. Two more for the browser checks, which mostly wait (ov-1878):
+# web-glacier is web-tests' four, and web-pages the second half of web-browser-checks.
+WEB_FAMILIES = ("web-tests", "web-engine", "web-glacier", "web-bundles", "web-browser-checks", "web-pages",
+                "web-walks", "web-sleep", "web-workday")
+WEB_PAGES = ("plan-render-check.mjs", "shell-check.mjs", "gallery-check.mjs", "connect-capture.mjs", "work-check.mjs")
 # These read the dist/ or the wasm module web-bundles writes, as CI's `needs` says.
-AFTER_BUNDLES = ("web-browser-checks", "web-walks", "web-sleep", "web-workday")
+AFTER_BUNDLES = ("web-browser-checks", "web-pages", "web-walks", "web-sleep", "web-workday")
 BUILD_CACHE_MAX_GB = 8
 
 
@@ -1203,6 +1293,10 @@ def web_families(steps):
         shared = ci == "web-tests" and step.run.strip() == "npm ci"
         if ci == "web-tests" and "engine-fixture.json" in step.run:
             ci = "web-engine"
+        elif ci == "web-tests" and "node test/browser/" in step.run and "--self-test" not in step.run:
+            ci = "web-glacier"
+        if ci == "web-browser-checks" and any(name in step.run for name in WEB_PAGES):
+            ci = "web-pages"
         if ci == "web-walks" and "sleep-check.mjs" in step.run:
             ci = "web-sleep"
         (setup if shared or ci not in families_ else families_[ci]).append(step)
@@ -1338,12 +1432,14 @@ def build_ahead(steps):
 # While another family runs, the next one waits this long after the last start,
 # so the load read has had time to show it. Without it every family that waited
 # was let in on the same reading, and four browser suites started together.
-ADMIT_GAP_SECONDS = 15
+# Five seconds, not fifteen: nine families at fifteen put the last two minutes in (ov-1878). Their builds share
+# one job pool, and what a browser check adds to the load is mostly its start.
+ADMIT_GAP_SECONDS = 5
 # Who goes first when several wait: web-bundles, which four families read, then
 # the longest. In the order their threads woke, web-bundles started 60 s in and
 # the web part took 448 s warm.
 ADMIT_ORDER = ("web-bundles", "web-tests", "web-workday", "web-walks", "web-engine", "web-sleep",
-               "web-browser-checks")
+               "web-browser-checks", "web-pages", "web-glacier")
 
 
 def shared_jobs(folder, jobs):
@@ -1415,13 +1511,19 @@ def run_web(plans, repo, tmp, ctx, logdir, args, run_one_job, relay_done):
                 target = Path(cache) if kind == "web-walks" else Path(cache) / kind
                 step.env = {**step.env, "CARGO_TARGET_DIR": str(target)}
 
+    if cache:
+        import landing_reach
+        kept = landing_reach.reuse([step for steps in families_.values() for step in steps], repo, cache)
+        rows.append(("landing", "web builds kept from an earlier check", ", ".join(kept) or "none", "", ""))
     done = {name: threading.Event() for name in families_}
     results = {name: (False, []) for name in families_}
     running, admission = [0], threading.Condition()
     limit = getattr(args, "web_load_limit", None)
     last = [float("-inf")]
     # Everyone is in line before any thread starts, so the first in is the first in ADMIT_ORDER.
-    waiting = {ADMIT_ORDER.index(name) for name in families_}
+    # A family with nothing to run takes no turn: three of them held the others back 45 s (ov-1878).
+    idle = {name for name, steps in families_.items() if all(step.skip for step in steps)}
+    waiting = {ADMIT_ORDER.index(name) for name in families_ if name not in idle}
 
     def enter(name):
         rank = ADMIT_ORDER.index(name)
@@ -1463,7 +1565,9 @@ def run_web(plans, repo, tmp, ctx, logdir, args, run_one_job, relay_done):
             # A step that only compiles reads nothing web-bundles writes.
             lines = step.run.removeprefix(WALK_TARGET).strip().splitlines()
             builds_only = all(line.startswith("cargo build ") and not line.endswith("\\") for line in lines)
-            if name in AFTER_BUNDLES and "web-bundles" in done and not builds_only:
+            # Of web-pages, only those handed the module's folder.
+            reads = name in AFTER_BUNDLES and (name != "web-pages" or "WEB_WASM_DIR" in step.env)
+            if reads and "web-bundles" in done and not builds_only:
                 waits.append(after(name, done["web-bundles"], why=bundles_failed))
             # The connect walk runs `npm ci` in services/relay, which would
             # empty node_modules under the relay family's tests.
@@ -1475,14 +1579,16 @@ def run_web(plans, repo, tmp, ctx, logdir, args, run_one_job, relay_done):
     def worker(name):
         own_rows, bad = [], False
         try:
-            enter(name)
+            if name not in idle:
+                enter(name)
             try:
                 if not (args.stop_event and args.stop_event.is_set()):
                     settings = copy.copy(args)
                     settings.import_env = exported
                     bad = one(name, families_[name], own_rows, settings)
             finally:
-                leave()
+                if name not in idle:
+                    leave()
             if bad and args.stop_event:
                 args.stop_event.set()
         finally:
@@ -1510,6 +1616,7 @@ WEB_ARCHIVE_BUILDS = (
     ("-p farcooler-daemon --lib ov1486_a_board", "--workspace --lib ov1486_a_board"),
     ("-p farcooler-client --example work_view_bin", "--workspace --example work_view_bin"),
 )
+WEB_AREA_ENGINE = "-p farcooler-daemon -p farcooler-cli --lib ov1486_a_board"
 # The third is a hook inside `npm test` (services/web/package.json, pretest:needs),
 # which takes its package selection from this variable.
 WEB_PLAN_VIEW_SELECT = "FARCOOLER_PLAN_VIEW_SELECT"
@@ -1533,6 +1640,10 @@ def web_shares_archive_build(steps, profile):
     in 165 s narrow (reports/ov-1744). Narrow, work_view_bin resolved other features and rebuilt 56."""
     for step in steps:
         run = step.run
+        if not profile:
+            # An area build has made the daemon's unit tests or nothing has: --workspace --lib would build every
+            # crate's. With the CLI named too, its units are the area build's own (ov-1878).
+            run = run.replace(WEB_ARCHIVE_BUILDS[0][0], WEB_AREA_ENGINE)
         for narrow, wide in WEB_ARCHIVE_BUILDS:
             run = run.replace(narrow, wide)
         if run != step.run:
@@ -1587,6 +1698,24 @@ def walks_build_after_the_archive(plans, archive, profile):
     archive.done = threading.Event()
     plans[WALKS_JOB] = [build]
     return build
+
+
+PAGE_JOB = "rust-engine-page"
+
+
+def engine_page_step(plans, repo, cache):
+    """A step that leaves the Engine view's page for later web checks once the daemon's tests end, or None (ov-1878)."""
+    area = next((s for s in plans["rust"] if builds_the_area(s) and " -p farcooler-daemon " in s.run and " --lib " in s.run), None)
+    if not cache or area is None or any(not s.skip and "engine-fixture.json" in s.run for s in plans.get("web", ())):
+        return None
+    import landing_reach
+    run = landing_reach.page_ahead(repo, cache)
+    if run is None:
+        return None
+    page = copy.copy(area)
+    page.job, page.name, page.run, page.env = PAGE_JOB, "Engine view page for later web checks (local)", run, dict(area.env)
+    page.after, page.done, page.passed, area.done = area, None, None, threading.Event()
+    return page
 
 
 def step_ended(step, passed):
@@ -1683,11 +1812,14 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             archive = None
         if archive is not None:
             shared = {k: v for k, v in archive.env.items() if k.startswith("CARGO_PROFILE_")}
-        elif any(not s.skip and AREA_BUILD in s.run for s in plans["rust"]):
+        elif any(builds_the_area(s) for s in plans["rust"]):
             shared = {}
     if "rust" in chosen:
         lints, features = beside_tests(plans["rust"])
-        for job, steps in (("rust-features", features), ("rust-lints", lints)):
+        # apple-check.sh has a target of its own (target/apple-check), so it need not wait for Clippy (ov-1878).
+        apple = [s for s in lints if s.run.strip() == APPLE_CHECK and not s.skip]
+        for job, steps in (("rust-features", features), ("rust-lints", [s for s in lints if s not in apple]),
+                           ("rust-apple", apple)):
             if not steps:
                 continue
             plans[job] = [copy.copy(step) for step in steps]
@@ -1695,7 +1827,7 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
                 step.job = job
                 if step.run.lstrip().startswith("cargo "):
                     step.env = {**step.env, "CARGO_TARGET_DIR": beside_target(repo, job)}
-                if job == "rust-lints":
+                if job in ("rust-lints", "rust-apple"):
                     step.nice = LINT_NICE
             beside.append(job)
         plans["rust"] = [s for s in plans["rust"] if s not in lints + features]
@@ -1723,6 +1855,10 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
         web_shares_archive_build(plans["web"], shared)
         if archive is not None and walks_build_after_the_archive(plans, archive, shared):
             beside.append(WALKS_JOB)
+    page = engine_page_step(plans, repo, getattr(args, "build_cache", None)) if "rust" in chosen else None
+    if page:
+        plans[PAGE_JOB] = [page]
+        beside.append(PAGE_JOB)
     # Web has families and threads of its own (run_web), so it holds no worker.
     split_web = "web" in chosen and any(getattr(s, "ci", None) in WEB_FAMILIES for s in plans["web"])
     pooled = [job for job in chosen if not (split_web and job == "web")]

@@ -17,9 +17,9 @@
 // host run has a file to run: that build, not vitest, was most of the step's time. Unset, everything runs, as
 // in CI.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { FACTS_REPORTER, gateRecord } from '../../../scripts/gate-vitest-record.mjs'
@@ -70,13 +70,38 @@ function vitest(args, files = []) {
   }
 }
 
+// plan_view_bin, where test/needs-core-setup.ts looks for it. A landing check names a folder for it
+// (FARCOOLER_KEPT_PLAN_VIEW, scripts/landing_reach.py, ov-1878), called by a digest of the Rust it is built from: it is
+// copied from there, or built and left there. Unset, it is built, as in CI.
+function planViewBin() {
+  const kept = process.env.FARCOOLER_KEPT_PLAN_VIEW
+  const examples = join(resolve(ROOT, process.env.CARGO_TARGET_DIR ?? '../../target'), 'debug/examples')
+  const binary = join(examples, 'plan_view_bin')
+  if (kept && existsSync(join(kept, 'plan_view_bin'))) {
+    mkdirSync(examples, { recursive: true })
+    rmSync(binary, { force: true }) // Cargo's is a hard link to its unit: never write through it
+    copyFileSync(join(kept, 'plan_view_bin'), binary)
+    console.log('web tests: plan_view_bin kept from an earlier check of the same Rust')
+    return
+  }
+  const build = spawnSync('npm', ['run', 'pretest:needs'], { stdio: 'inherit', cwd: ROOT })
+  if (build.status !== 0) process.exit(build.status ?? 1)
+  if (!kept) return
+  try {
+    const fresh = mkdtempSync(join(dirname(kept), '.new.'))
+    copyFileSync(binary, join(fresh, 'plan_view_bin'))
+    renameSync(fresh, kept)
+  } catch (error) {
+    console.log(`web tests: plan_view_bin was not kept (${error.message})`)
+  }
+}
+
 const lint = spawnSync('npm', ['run', 'lint:tokens'], { stdio: 'inherit', cwd: ROOT })
 if (lint.status !== 0) process.exit(lint.status ?? 1)
 const picked = []
 for (const args of RUNS) picked.push({ args, files: await filesFor(args) })
 if (picked.some(({ args, files }) => args[1] === NEEDS && files?.length !== 0)) {
-  const build = spawnSync('npm', ['run', 'pretest:needs'], { stdio: 'inherit', cwd: ROOT })
-  if (build.status !== 0) process.exit(build.status ?? 1)
+  planViewBin()
 }
 let code = 0
 for (const { args, files } of picked) {

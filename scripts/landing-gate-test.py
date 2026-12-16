@@ -847,7 +847,7 @@ class LandingTests(unittest.TestCase):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text(text)
             git("init", "-q")
-            for name in ["landing-gate", "lane-gate.py", "ci-changes.py", "heavy_lock.py", "machine_limits.py", "process_guard.py", "landing_policy.py", "gate_evidence.py", "gate_disk.py", "gate_self_tests.py"]:
+            for name in ["landing-gate", "lane-gate.py", "ci-changes.py", "heavy_lock.py", "machine_limits.py", "process_guard.py", "landing_policy.py", "gate_evidence.py", "gate_disk.py", "gate_self_tests.py", "landing_reach.py"]:
                 target = repo / "scripts" / name
                 target.parent.mkdir(exist_ok=True)
                 shutil.copyfile(ROOT / "scripts" / name, target)

@@ -216,6 +216,27 @@ def _profiles(target):
     return found
 
 
+TAKEN = ".landing-deps-taken.json"
+
+
+def _units(profile):
+    """The names of the units in a profile folder, in either of Cargo's layouts."""
+    return sorted(p.relative_to(profile).as_posix() for pattern in ("build/*/*", ".fingerprint/*")
+                  for p in profile.glob(pattern))
+
+
+def _as_taken(target, profile):
+    """Whether nothing was compiled in `profile` since take() put it there.
+
+    Then it has no crate of ours, which strip_workspace can't tell from a layout it does not know. A check that
+    left out the Apple check, or every compile, so dropped those units, and the next one started cold (ov-1878)."""
+    try:
+        units = json.loads((Path(target) / TAKEN).read_text())[profile.relative_to(target).as_posix()]
+    except (OSError, ValueError, KeyError):
+        return False
+    return bool(units) and units == _units(profile)
+
+
 def take(repo, target, say=print, store=None):
     """Move the last landing check's third-party units into a cold target. Any problem means a cold start."""
     try:
@@ -228,7 +249,7 @@ def take(repo, target, say=print, store=None):
         # One rename claims it, so a second gate starts cold instead of sharing.
         mine = kept / f"taken-{os.getpid()}"
         (kept / "units").rename(mine)
-        moved = 0
+        moved = {}
         for profile in _profiles(mine):
             place = Path(target) / profile.relative_to(mine)
             if (place / "build").exists() or (place / ".fingerprint").exists():
@@ -237,9 +258,10 @@ def take(repo, target, say=print, store=None):
             if place.is_dir():
                 place.rmdir()  # only an empty one
             profile.rename(place)
-            moved += 1
+            moved[place.relative_to(target).as_posix()] = _units(place)
+        (Path(target) / TAKEN).write_text(json.dumps(moved))
         shutil.rmtree(mine)
-        say(f"lane-gate: compiled dependencies: {moved} target folder(s) from the last landing check (ov-1867)")
+        say(f"lane-gate: compiled dependencies: {len(moved)} target folder(s) from the last landing check (ov-1867)")
     except (OSError, ValueError) as error:
         say(f"lane-gate: compiled dependencies not used ({error}); this check starts cold where they are missing")
 
@@ -270,10 +292,12 @@ def keep(repo, target, say=print, store=None):
         fresh.mkdir()
         size = 0
         for profile in _profiles(target):
+            idle = _as_taken(target, profile)
             try:
                 seed.strip_workspace(profile, ours)
             except SystemExit:  # a layout it can't read, or no crate of ours in it: not vouched for
-                continue
+                if not idle:
+                    continue
             size += seed.allocated(profile)
             place = fresh / profile.relative_to(target)
             place.parent.mkdir(parents=True, exist_ok=True)

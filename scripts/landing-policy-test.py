@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ from unittest.mock import patch
 import gate_self_tests
 import landing_area as policy_area
 import landing_policy as policy
+import landing_reach as reach
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("lane_gate", ROOT / "scripts/lane-gate.py")
@@ -885,7 +887,10 @@ chmod +x "$root/bin/wasm-bindgen"
                 self.assertFalse(policy.run(["rust", "web"], {"rust": rust, "web": web}, [], ROOT, Path(t), ctx,
                                             Path(t), args, job))
             self.assertNotIn(policy.WALKS_JOB, seen)
-            for narrow, wide in policy.WEB_ARCHIVE_BUILDS:
+            engine, example = policy.WEB_ARCHIVE_BUILDS
+            # ov-1878: the engine build names the area build's two crates, not every crate's unit tests.
+            self.assertFalse(any(engine[1] in s.run for s in seen["web"]))
+            for narrow, wide in ((engine[0], policy.WEB_AREA_ENGINE), example):
                 self.assertEqual(any(wide in s.run for s in seen["web"]), widened, wide)
                 self.assertEqual(any(narrow in s.run for s in seen["web"]), not widened, narrow)
             self.assertEqual(any(policy.WEB_PLAN_VIEW_SELECT in s.env for s in seen["web"]), widened)
@@ -1017,9 +1022,12 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertTrue(all("sleep-check.mjs" in s.run for s in families["web-sleep"]))
             self.assertFalse([s for s in families["web-walks"] if "sleep-check.mjs" in s.run])
             self.assertEqual(len([s for s in families["web-walks"] if "--tunnel-delay 100" in s.run]), 1)
+            self.assertEqual([re.search(r"browser/([\w-]+)", s.run)[1] for s in families["web-glacier"]],
+                             ["budget-check", "frame-check", "pane-check", "board-glacier-check"])
+            self.assertTrue(any("perf-compare.mjs --self-test" in s.run for s in families["web-tests"]))
             module, = [s for s in plan if "test-module.sh" in s.run]
             self.assertIn(module, families["web-bundles"], "what the checks load is built before they start")
-        self.assertEqual(sorted([*lane.WEB_CI_JOBS, "web-engine", "web-sleep"]), sorted(policy.WEB_FAMILIES))
+        self.assertEqual(sorted([*lane.WEB_CI_JOBS, "web-engine", "web-sleep", "web-glacier", "web-pages"]), sorted(policy.WEB_FAMILIES))
 
     def fake_web(self):
         def step(ci, name, run="true\n", cwd="services/web"):
@@ -1031,7 +1039,9 @@ chmod +x "$root/bin/wasm-bindgen"
                 step("web-walks", "daemon", "cargo build --example fake_daemon\n"),
                 step("web-walks", "sleep", "node test/browser/sleep-check.mjs\n"),
                 step("web-walks", "echo", "node test/browser/csp-check.mjs --tunnel-delay 100\n"),
+                step("web-tests", "glacier", "node test/browser/frame-check.mjs\n"),
                 step("web-bundles", "bundle"), step("web-browser-checks", "checks"),
+                step("web-browser-checks", "pages", "node test/browser/shell-check.mjs\n"),
                 step("web-walks", "walks"),
                 step("web-workday", "connect", "npm ci\nnode test/e2e/connect-walk.mjs\n", "services/relay")]
 
@@ -1172,7 +1182,7 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertFalse(policy.run(["web"], {"web": plan}, [], ROOT, Path(t), {}, Path(t),
                                         argparse.Namespace(workers=1, web_load_limit=24.0), job))
         starts.sort()
-        self.assertEqual(len(starts), 3)
+        self.assertEqual(len(starts), 4)
         self.assertTrue(all(b - a >= 0.19 for a, b in zip(starts, starts[1:])), starts)
 
     def test_web_bundles_is_let_in_first_and_the_rest_in_a_set_order(self):
@@ -1757,6 +1767,7 @@ class DaemonLandingTests(unittest.TestCase):
         policy.apply_rust("rust", step, {"full": False, "area": True, "packages": ["farcooler-daemon", "farcooler-vt"],
                                          "narrowed": {"farcooler-daemon": chosen}})
         runs = [line for line in step.run.splitlines() if "cargo nextest run" in line]
+        self.assertEqual(len(runs), 2, "farcooler-vt's test binaries are not named, so it runs apart")
         self.assertTrue(runs[0].endswith(" --no-tests=warn -p farcooler-vt"), runs[0])
         self.assertTrue(runs[1].endswith(" --no-tests=warn -p farcooler-daemon --lib -E 'test(/^clock::/)'"), runs[1])
         self.assertTrue(all(run.startswith("./scripts/test-leak-check.py -- ") for run in runs))
@@ -1916,6 +1927,211 @@ class DaemonLandingTests(unittest.TestCase):
             repo, store = self.store_fixture(tmp)
             policy_area.keep(repo, repo / "target", said.append, store)
             self.assertFalse((store / "units").exists(), "over the cap")
+
+    def test_units_nothing_was_compiled_beside_are_kept_for_the_next_check(self):
+        """ov-1878: a check that compiled nothing in a folder found no crate of ours there, and dropped it."""
+        with tempfile.TemporaryDirectory() as tmp, patch.object(policy_area, "_path_packages", return_value={"ours"}):
+            repo, store = self.store_fixture(tmp)
+            policy_area.keep(repo, repo / "target", print_nothing, store)
+            policy_area.take(repo, repo / "target", print_nothing, store)
+            taken = self.units(repo)
+            self.assertEqual(len(taken), 3)
+            # This check builds in one folder, leaves one alone, and one holds a unit nobody can vouch for.
+            (repo / "target/debug/build/ours/1123456789abcdef").mkdir(parents=True)
+            (repo / "target/rust-lints/debug/build/0unknown/1123456789abcdef").mkdir(parents=True)
+            policy_area.keep(repo, repo / "target", print_nothing, store)
+            shutil.rmtree(repo / "target")
+            (repo / "target").mkdir()
+            policy_area.take(repo, repo / "target", print_nothing, store)
+            self.assertEqual(self.units(repo), [unit for unit in taken if not unit.startswith("rust-lints/debug")])
+
+
+class LandingReachTests(unittest.TestCase):
+    """ov-1878: a landing check's steps follow the change, and web builds are kept by their source."""
+
+    def plans(self, *paths, status="M"):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1878-plan"), "HEAD")
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        plans = {job: lane.steps_for(job, workflows, ctx) for job in ("rust", "relay", "site", "web")}
+        changes = [(status, path) for path in paths]
+        policy.web_walks(plans["web"], list(paths), landing=True)
+        policy.select_reached(plans, ROOT, changes, lane.load_module)
+        return {job: "\n".join(s.run for s in steps if not s.skip) for job, steps in plans.items()}
+
+    def test_compiles_run_for_anything_they_read_and_nothing_else(self):
+        compiles = ("cargo clippy", "cargo check --workspace --bins", "cargo test --workspace --doc")
+        for path in ("services/web/src/client/plan.ts", "scripts/landing_policy.py", "docs/a.md", "services/relay/src/index.ts"):
+            with self.subTest(path=path):
+                runs = self.plans(path)
+                self.assertFalse([c for c in compiles if c in runs["rust"]])
+                self.assertNotIn("wasm32-unknown-unknown\n", "\n".join(
+                    line + "\n" for line in runs["web"].splitlines() if line.startswith("cargo check ")))
+        for path in ("crates/cli/src/main.rs", "Cargo.lock", "rust-toolchain", ".cargo/config.toml", "proto/a.proto",
+                     ".github/workflows/ci.yml", "scripts/version.sh", "test/live_agents.rs", "docs/light-review.md", "new/unknown"):
+            with self.subTest(path=path):
+                runs = self.plans("docs/a.md", path)
+                self.assertEqual([c for c in compiles if c not in runs["rust"]], [])
+        self.assertFalse(reach.rust_untouched([], []), "no changed file is unsure")
+
+    def test_clippy_takes_the_crates_that_depend_on_the_change(self):
+        for path, scope in (("crates/cli/src/main.rs", "cargo clippy -p farcooler-cli --all-targets"),
+                            ("crates/store/src/lib.rs", "cargo clippy --workspace --all-targets"),
+                            ("crates/daemon/src/rpc.rs", "cargo clippy --workspace --all-targets")):
+            with self.subTest(path=path):
+                self.assertIn(scope, self.plans(path)["rust"])
+        both = [("M", "crates/cli/src/main.rs"), ("M", "Cargo.lock")]
+        self.assertIn("cargo clippy --workspace ", self.plans(*(p for _, p in both))["rust"])
+
+    def test_browser_checks_follow_what_they_load(self):
+        def checks(*paths, **kw):
+            return set(re.findall(r"test/browser/([\w-]+)\.mjs", self.plans(*paths, **kw)["web"])) - {"perf-compare"}
+        everything = checks("services/web/package.json")
+        self.assertGreaterEqual(len(everything), 14)
+        self.assertEqual(checks("services/web/test/browser/pane-harness.tsx"), {"pane-check"})
+        self.assertEqual(checks("services/web/src/index.ts"), set(), "the Worker is in no page")
+        self.assertIn("plan-render-check", checks("test/fixtures/plan-pipeline.json"))
+        for path in ("services/web/scripts/styles.mjs", "scripts/landing_policy.py", "scripts/nobody-reviewed.py",
+                     ".github/workflows/ci.yml", "unknown/file"):
+            with self.subTest(path=path):
+                self.assertLessEqual(everything - {"engine-check"}, checks(path))
+        self.assertEqual(checks("services/web/src/client/gone.ts", status="D"), everything - {"engine-check"})
+        self.assertIn("engine-check", checks("services/web/test/browser/engine-harness.ts"))
+        self.assertIn("engine-check", checks("crates/client/src/engine_view.rs"))
+        rust = checks("crates/client/src/lib.rs")
+        self.assertIn("ticket-check", rust, "it loads the wasm module")
+        self.assertNotIn("pane-check", rust)
+
+    def test_the_module_is_built_only_for_a_check_that_loads_it(self):
+        self.assertNotIn("test-module.sh", self.plans("services/web/test/browser/pane-harness.tsx")["web"])
+        self.assertIn("test-module.sh", self.plans("services/web/test/browser/ticket-harness.ts")["web"])
+
+    def test_a_service_runs_for_what_it_reads(self):
+        def services(path):
+            plans = self.plans(path)
+            return [name for name in ("relay", "site") if plans[name]]
+        for path, want in (("services/relay/src/index.ts", ["relay"]), ("services/site/src/index.ts", ["site"]),
+                           ("services/common/session.ts", ["relay", "site"]), ("test/fixtures/a.json", ["relay", "site"]),
+                           ("services/relay/wrangler.toml", ["relay", "site"]),
+                           ("crates/daemon/src/rpc.rs", []), ("services/web/src/index.ts", []), ("docs/a.md", []),
+                           ("scripts/lane-gate.py", ["relay", "site"]), (".github/workflows/ci.yml", ["relay", "site"]),
+                           ("scripts/copy-lint.py", []), ("unknown", ["relay", "site"])):
+            with self.subTest(path=path):
+                self.assertEqual(services(path), want)
+
+    def test_services_read_nothing_outside_the_folders_listed(self):
+        for name, reads in reach.SERVICES.items():
+            root, outside = ROOT / "services" / name, set()
+            for file in root.rglob("*"):
+                if "node_modules" in file.parts or file.suffix not in (".ts", ".mjs", ".json", ".toml", ".sh"):
+                    continue
+                for found in re.findall(r"""['"`]((?:\.\./)+[\w./*-]+)""", file.read_text(errors="replace")):
+                    path = os.path.relpath(os.path.normpath(file.parent / found), ROOT)
+                    if path != "." and not path.startswith((f"services/{name}", "..")) and (ROOT / path.split("*")[0]).exists():
+                        outside.add(path)
+            # gate-vitest-record.mjs is in SCRIPT_USERS, which covers it.
+            self.assertEqual([p for p in sorted(outside) if not reach._under(p, reads)
+                              and "relay" not in (policy.SCRIPT_USERS.get(p) or {"relay"} if p.startswith("scripts/") else ())], [])
+
+    def test_the_daemons_area_is_one_build(self):
+        area = policy.area_selection(ROOT, [("M", "crates/daemon/src/clock.rs"), ("M", "crates/store/src/lib.rs")], lane.load_module)
+        words = policy.area_together(area)
+        self.assertIn("-p farcooler-cli -p farcooler-daemon -p farcooler-store --lib ", words)
+        self.assertIn("--test rpc_over_socket", words)
+        self.assertIn("--test runtime_selection", words, "it has Cargo build the farcooler the daemon's tests start")
+        self.assertNotIn("binary(=runtime_selection)", words)
+        self.assertIn("package(=farcooler-store) | (package(=farcooler-daemon) & (kind(lib) |", words)
+        for others in (["farcooler-rtc"], ["farcooler-store"]):  # turnsrv is no binary of the area's; nothing named
+            self.assertIsNone(policy.area_together({**area, "packages": ["farcooler-daemon", *others], "selected_binaries": []}))
+        self.assertIsNone(policy.area_together({**area, "narrowed": {}}), "a manifest runs every daemon test, as before")
+
+    def test_a_source_digest_moves_with_what_a_build_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            def put(path, text):
+                (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                (repo / path).write_text(text)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            for path in ("Cargo.lock", "rust-toolchain", "proto/a.proto", "crates/a/Cargo.toml", "crates/b/Cargo.toml",
+                         "crates/b/src/lib.rs", "docs/read.md", "docs/other.md", "services/web/a.ts", "scripts/version.sh"):
+                put(path, "one")
+            put("crates/a/src/lib.rs", 'include_str!("../../../docs/read.md")')
+            first = reach.source_digest(repo, {"a"})
+            for path, moves in (("Cargo.lock", True), ("rust-toolchain", True), ("proto/a.proto", True), ("crates/a/new.txt", True),
+                                ("crates/b/Cargo.toml", True), ("docs/read.md", True), ("scripts/version.sh", True),
+                                ("newfolder/x", True), ("crates/b/src/lib.rs", False), ("docs/other.md", False),
+                                ("services/web/a.ts", False)):
+                with self.subTest(path=path):
+                    before = (repo / path).read_text() if (repo / path).exists() else None
+                    put(path, "two")
+                    self.assertEqual(reach.source_digest(repo, {"a"}) != first, moves)
+                    (repo / path).unlink() if before is None else put(path, before)
+                    self.assertEqual(reach.source_digest(repo, {"a"}), first)
+
+    def test_a_web_build_is_left_and_then_taken(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp).resolve()
+            bin_, web, target, out = tmp / "bin", tmp / "repo/services/web", tmp / "target", tmp / "module"
+            for folder in (bin_, web, tmp / "repo/crates/web"):
+                folder.mkdir(parents=True)
+            built = tmp / "built"
+            for path, text in ((bin_ / "cargo", f'#!/bin/sh\necho "$@" >> {built}\nmkdir -p "$CARGO_TARGET_DIR/debug/examples"\n'
+                                'echo view > "$CARGO_TARGET_DIR/debug/examples/work_view_bin"\n'
+                                '[ -z "$FARCOOLER_ENGINE_FIXTURE" ] || echo page > "$FARCOOLER_ENGINE_FIXTURE"\n'),
+                               (tmp / "repo/crates/web/test-module.sh", f'#!/bin/sh\necho module >> {built}\nmkdir -p "$1"\necho m > "$1/a.wasm"\n')):
+                path.write_text(text)
+                path.chmod(0o755)
+            def steps():
+                made = [lane.Step("web", "module", '../../crates/web/test-module.sh "$MODULE_DIR"\n', "services/web", {"MODULE_DIR": str(out)}),
+                        lane.Step("web", "work", 'cargo build --example work_view_bin\ntest -s "$CARGO_TARGET_DIR/debug/examples/work_view_bin"\n', "services/web"),
+                        lane.Step("web", "engine", f'fixture="{tmp}/engine-fixture.json"\nrm -f "$fixture"\n'
+                                  'FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --lib ov1486_a_board\ngrep -q page "$fixture"\n', "services/web"),
+                        lane.Step("web", "tests", "npm test\n", "services/web")]
+                return made
+            def go():
+                shutil.rmtree(out, ignore_errors=True)
+                shutil.rmtree(target, ignore_errors=True)
+                built.write_text("")
+                plan = steps()
+                taken = reach.reuse(plan, tmp / "repo", tmp / "cache")
+                for step in plan[:3]:
+                    done = subprocess.run(["bash", "-c", step.run], cwd=web, capture_output=True, text=True, env={
+                        **os.environ, **step.env, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "CARGO_TARGET_DIR": str(target)})
+                    self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertTrue((out / "a.wasm").is_file())
+                return taken, len(built.read_text().splitlines()), plan
+            kinds = {kind: {"web"} for kind in reach.KINDS}
+            with patch.object(reach, "_kept_crates", return_value=kinds), patch.object(reach, "source_digest", return_value="d1"):
+                taken, builds, plan = go()
+                self.assertEqual((taken, builds), ([], 3))
+                self.assertEqual(plan[0].env["CARGO_PROFILE_RELEASE_LTO"], "off")
+                self.assertEqual(plan[3].env[reach.PLAN_VIEW_ENV], str(tmp / "cache/kept/plan-view/d1"))
+                taken, builds, plan = go()
+                self.assertEqual((taken, builds), (["web-module", "work-view", "engine-page"], 0))
+                self.assertIsNone(reach.page_ahead(tmp / "repo", tmp / "cache"), "a kept page is not written again")
+            with patch.object(reach, "_kept_crates", return_value=kinds), patch.object(reach, "source_digest", return_value="d2"):
+                self.assertEqual(go()[:2], ([], 3), "other source is built")
+            with patch.object(reach, "_kept_crates", side_effect=ValueError("no workspace")), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(go()[:2], ([], 3))
+
+    def test_quick_checks_run_together_fetches_in_turn_and_a_failure_is_red(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            tmp = Path(tmp)
+            meet = "touch {0}; for _ in $(seq 200); do [ -e {1} ] && exit 0; sleep 0.05; done; exit 1\n"
+            quick = {"wire": [lane.Step("wire", "a", meet.format(tmp / "a", tmp / "b")), lane.Step("wire", "b", meet.format(tmp / "b", tmp / "a")),
+                              lane.Step("wire", "f1", f"true git fetch x; sleep 0.2; echo 1 >> {tmp}/order\n"),
+                              lane.Step("wire", "f2", f"true git fetch y; echo 2 >> {tmp}/order\n")], "rust": []}
+            args = argparse.Namespace(landing=True, strict_leaks=False, workers=1, fail_fast=True, no_load_wait=False)
+            rows = []
+            # Another folder than `tmp`: a path under the context's is moved to each step's own.
+            ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1878-plan"), "HEAD")
+            self.assertFalse(lane.run_quick(quick, rows, ROOT, tmp, ctx, tmp, args, together=True))
+            self.assertEqual([r[1] for r in rows], [s.label() for s in quick["wire"]], "the table keeps the plan's order")
+            self.assertEqual((tmp / "order").read_text().split(), ["1", "2"])
+            self.assertEqual(list((tmp / "active-steps").iterdir()), [])
+            again = tmp / "again"
+            again.mkdir()
+            self.assertTrue(lane.run_quick({"wire": [lane.Step("wire", "no", "exit 3\n")]}, [], ROOT, again,
+                                           ctx, again, args, together=True))
 
 
 if __name__ == "__main__":

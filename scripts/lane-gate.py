@@ -7,7 +7,8 @@ build, Clippy and the lints, and only the changed area's crates' tests (rust-sel
 no reverse closure), and never the browser walks. The full suite and the walks run in CI after landing, so a wrong
 skip turns main red and its red-main fix jumps the queue. rust-selection.json in the log directory names the test
 binaries run and skipped. It also runs only the web vitest files the change can affect, and apple-check.sh only for
-an Apple-facing file (ov-1862). --landing is also the local engine policy (ov-1185): bounded parallel families, release
+an Apple-facing file (ov-1862). Compiles, browser checks, relay and site run only for a change that reaches them, and
+web builds are kept by their source between checks (ov-1878, landing_reach.py). --landing is also the local engine policy (ov-1185): bounded parallel families, release
 bundle proof left to CI, and warm target kept. CI on main remains full proof. Each selection is saved with step logs.
 
 FARCOOLER_GATE_SCCACHE=1 opts into the gate-owned compiler cache (ov-1333).
@@ -54,7 +55,7 @@ site retain CI coverage for every non-doc change. Wire's slow self-tests of this
 landing_policy.SELF_TESTS); an unlisted script runs them all. --dry-run shows each skip. Cross-cutting
 inputs (Cargo.lock, the protocol crate, workflows, unknown paths) run everything.
 The ov-1116 reverse crate closure narrows the plain gate's default-host nextest run (ov-1268); a landing check runs
-the changed area alone. Doctests, feature checks and clippy stay full, and CI on main still runs the whole Rust suite,
+the changed area alone. In the plain gate doctests, feature checks and clippy stay full, and CI on main still runs the whole Rust suite,
 so a miss is caught within one CI run.
 
 The local gate skips the Linux-only Web downloads. A heavy job waits while the 1-minute load average
@@ -768,7 +769,9 @@ def active_step(logdir, step):
     # can never see a half-written start timestamp or step label.
     progress = logdir / "active-steps"
     progress.mkdir(exist_ok=True)
-    path = progress / f"{step.job}.json"
+    # The quick checks of one job run side by side (ov-1878); web's families are jobs of their own here.
+    own = getattr(step, "github", "")
+    path = progress / f"{step.job}{own if own.startswith('-quick') else ''}.json"
     pending = path.with_suffix(".tmp")
     pending.write_text(json.dumps({"label": f"{step.job} · {step.name or step.label()}",
                                    "since_ms": time.time_ns() // 1_000_000}))
@@ -1248,6 +1251,7 @@ def gate(args):
         if "web" in chosen:
             print("lane-gate: " + landing_policy.select_web_tests(plans["web"], repo, inputs, load_module))
             landing_policy.select_web_job(plans["web"], repo, inputs, load_module)  # ov-1867
+        print("lane-gate: " + landing_policy.select_reached({j: plans[j] for j in chosen}, repo, inputs, load_module))
 
     left_out = [j for j in JOBS if j in reach and j not in chosen]
     partial = bool(left_out) and bool(only or skip)
@@ -1302,7 +1306,7 @@ def gate(args):
                 rows.append(("lane-gate", "rustc --version", f"FAIL: {e}", "", ""))
                 return 1
             rows.append(("lane-gate", "rustc --version", version, "", ""))
-        failed = run_quick(quick, rows, repo, tmp, ctx, logdir, args)
+        failed = run_quick(quick, rows, repo, tmp, ctx, logdir, args, together=args.landing and not args.quick_only)
         if not failed and not args.quick_only:
             try:
                 proposal = prepare_build_plan(repo, args, chosen, plans, inputs)
@@ -1420,11 +1424,13 @@ def clean_target_after_pass(repo, say=print):
         say(f"lane-gate: removed {target} (the gate passed; --keep-target keeps it)", flush=True)
 
 
-def run_quick(quick, rows, repo, tmp, ctx, logdir, args):
+def run_quick(quick, rows, repo, tmp, ctx, logdir, args, *, together=False):
     import copy
 
     settings = copy.copy(args)
     settings.no_load_wait = True
+    if together:
+        return run_quick_together(quick, rows, repo, tmp, ctx, logdir, settings)
     for job, steps in quick.items():
         if not steps:
             continue
@@ -1433,6 +1439,49 @@ def run_quick(quick, rows, repo, tmp, ctx, logdir, args):
         if run_one_job(job, quick, rows, repo, job_tmp, ctx, logdir, settings, quick=True):
             return True
     return False
+
+
+QUICK_WORKERS = 6
+
+
+def run_quick_together(quick, rows, repo, tmp, ctx, logdir, settings):
+    """A landing check's quick checks, QUICK_WORKERS at a time: 43 small scripts took 27 s in a row (ov-1878).
+
+    Each reads the tree or works in its own temporary folder. Those that fetch share git's FETCH_HEAD, so they
+    go one after another. A failure starts no more of them; the builds wait for them all, as before."""
+    import copy
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    chains, fetching = [], []
+    for job, steps in quick.items():
+        for step in steps:
+            if "git fetch " in step.run:
+                fetching.append((job, step))
+            else:
+                chains.append([(job, step)])
+    chains += [fetching] if fetching else []
+    stop = threading.Event()
+
+    def one(numbered):
+        number, chain = numbered
+        own, failed = [], False
+        for at, (job, step) in enumerate(chain):
+            if stop.is_set():
+                break
+            folder = tmp / f"quick-{number}-{at}"
+            folder.mkdir()
+            step = copy.copy(step)
+            step.github = f"-quick-{number}"
+            if run_one_job(job, {job: [step]}, own, repo, folder, ctx, logdir, settings, quick=True):
+                failed = True
+                if getattr(settings, "fail_fast", False):
+                    stop.set()
+        return failed, own
+    with ThreadPoolExecutor(QUICK_WORKERS) as pool:
+        results = list(pool.map(one, enumerate(chains)))
+    for _, own in results:
+        rows.extend(own)
+    return any(failed for failed, _ in results)
 
 
 def split_rust_target_setup(chosen, plans):

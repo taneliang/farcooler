@@ -9,8 +9,8 @@ walks were most of that time.
 ## What the landing check runs
 
 - **Build**: `cargo check --workspace --bins`, and `cargo build --workspace --bins` before the
-  area's tests (they start the built binaries). The web job builds its own Rust, and the wasm32
-  `cargo check` runs too.
+  area's tests (they start the built binaries). A daemon change builds both with one command (ov-1878,
+  below). The web job builds its own Rust, and the wasm32 `cargo check` runs too.
 - **Lints**: `cargo clippy --workspace --all-targets -- -D warnings` (this also type-checks every
   test), the wire lints and self-tests, and `scripts/apple-check.sh` when an Apple-facing file
   changed (below).
@@ -21,8 +21,8 @@ walks were most of that time.
   file another crate `include!`s also selects that crate, and so does a fixture that
   `scripts/rust-select.py` READERS names. The selector is `changed_area()`. The run uses the same
   wrappers as before: leak checks, `gate-flaky.py` and quarantine. The doctests, relay, site and
-  the web job's non-walk browser checks still run. The web job's vitest runs only what the change
-  can affect (below).
+  the web job's non-walk browser checks run when the change reaches them (ov-1878, below), and so do the
+  build and lints above. The web job's vitest runs only what the change can affect (below).
 
 The gate prints the area as `Rust coverage: the changed area only (...)`. It saves the test
 binaries it ran and skipped in `rust-selection.json`, in the log folder.
@@ -97,9 +97,42 @@ inside `lane-gate.py --self-test`, which is six tests.
   must keep to its own temporary folder, sockets and locks.
 - A review (`--quick-only`), the plain gate and CI still run them one by one.
 
-Clippy still covers the workspace: with dependencies compiled, one crate saves 4 s of 68. The Apple check
-still reads whole files, not changed lines: neither change that broke macOS (ov-1819, ov-1829) had a
+The Apple check still reads whole files, not changed lines: neither change that broke macOS (ov-1819, ov-1829) had a
 changed line that names a platform.
+
+## Only what the change reaches, and builds kept between checks (ov-1878)
+
+A full check took 265 s on Dec 15, most of it compiling Rust for changes with no Rust in them, and running
+every browser check for any web change. `scripts/landing_reach.py` holds the rules. They apply only under
+`--landing`; CI still runs every step on every push. A path the rules don't know runs everything.
+
+**Steps skipped.** Each skip is in the gate's table with its reason.
+
+| Step | Runs when |
+| --- | --- |
+| Clippy, `cargo check`, doctests | a Rust input changed: anything outside `services/`, `docs/`, `reports/`, `scripts/`, `.github/`, `.config/` and `.claude/`, or a file there that a crate includes or a test reads |
+| A browser check | a file it loads changed, or the Rust behind the wasm module or view example it uses. Shared web setup, a removed web source file or a script nobody has listed runs them all |
+| The Engine view check | its own files, or the client's or daemon's `engine_view`/`engine_page` source, changed |
+| The wasm module | a browser check that loads it runs |
+| relay, site | the service, `services/common/`, a fixture, or a script or workflow that may run them changed |
+
+What a browser check loads is every quoted path, followed from file to file, that names a file in the
+repository. A check that builds a path from parts must also name the file whole, or a change to that file
+won't run it here.
+
+**Clippy** covers the changed crates and those that depend on them. A change the daemon depends on still lints
+the workspace, since the daemon is most of the time.
+
+**One build for the daemon's tests.** `cargo build --workspace --bins` and then nextest compiled many crates
+twice, because the tests turn on more Cargo features. One nextest command now builds both.
+
+**Web builds are kept by their source** in `~/.cache/farcooler-gate/kept`: the wasm module, the two view
+examples and the Engine view's page. Each is filed under a digest of everything its build can read, so other
+source never matches. The last six of each stay. When the module has to be built, it is built with light
+optimization: no check here judges its size or speed, and CI builds the shipped one. A daemon check leaves
+the Engine view's page for the next web check. Delete the folder at any time.
+
+**Quick checks** run six at a time, and `git fetch` steps one after another.
 
 ## What moved to CI after landing
 
