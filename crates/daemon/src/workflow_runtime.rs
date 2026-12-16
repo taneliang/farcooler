@@ -604,7 +604,7 @@ impl Runtime {
         #[cfg(test)]
         if let Some((clock, step)) = self.exec.test_clock.clone().filter(|(_, step)| !step.is_zero()) {
             // The waits sleep on the test clock; it moves as they fall asleep, so a wait never takes real time.
-            return tokio::select! { biased; swept = self.pump_on(now_ms) => swept, () = clock.drive(step) => unreachable!("the clock drive ends") };
+            return tokio::select! { biased; swept = self.pump_on(now_ms) => swept, never = clock.drive(step) => match never {} };
         }
         self.pump_on(now_ms).await
     }
@@ -1177,7 +1177,8 @@ impl Runtime {
                 let mut exec = self.exec.clone();
                 exec.launched = Some((clock(), exec.clock.now()));
                 let (run_workspace, run_binding) = (workspace.clone(), binding.clone());
-                futures.push(effect_slot(execution::ACTIVITY.scope(activity.clone(), async move {
+                let wait_clock = exec.clock.clone();
+                futures.push(effect_slot(execution::WAIT_CLOCK.scope(wait_clock, execution::ACTIVITY.scope(activity.clone(), async move {
                     // Internal adapters own an async session; native agents and configured commands
                     // publish presence only after the real PTY or child exists.
                     let process = exec.coding.is_some() && matches!(run_binding.effect.kind,
@@ -1186,7 +1187,7 @@ impl Runtime {
                     if matches!(run_binding.effect.kind, EffectKind::Decide { .. }) { exec.execute_hook(&run_binding, Some(cancelled)).await }
                     else if exec.coding.is_some() { exec.execute_coding(&run_workspace, &run_binding, cancelled).await }
                     else { exec.execute(&run_workspace, &run_binding).await }
-                })));
+                }))));
                 running.push(Running { workspace: workspace.clone(), effect, binding, cancel, pool, _tree: tree, _landing: landing, reconciling: false });
             }
             self.recovery.keep_only(workspace, &uncertain);

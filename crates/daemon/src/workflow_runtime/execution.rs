@@ -33,6 +33,8 @@ impl Activity {
 }
 pub(super) type Activities = Arc<Mutex<BTreeMap<(String, String), Arc<Activity>>>>;
 tokio::task_local! { pub(crate) static ACTIVITY: Arc<Activity>; }
+// The clock a running effect's waits read: its copy of the runtime's, so a test's clock reaches them (`coding_verbs::pause`).
+tokio::task_local! { pub(super) static WAIT_CLOCK: Arc<dyn crate::clock::Clock>; }
 
 /// Pins a real child until its supervisor stops observing it, including cancellation.
 pub(crate) struct Process(Option<Arc<Activity>>);

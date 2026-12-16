@@ -416,7 +416,7 @@ impl Exec {
                 self.write_fact(binding, "timeout", &last, serde_json::json!({ "polls": poll + 1 }))?;
                 return self.reconcile_verb(binding, &StageKind::AwaitBase).await;
             }
-            if pause(&*self.clock, every, &cancel).await { return Ok(Outcome::Interrupted); }
+            if pause(every, &cancel).await { return Ok(Outcome::Interrupted); }
         }
         unreachable!("the poll count is unbounded")
     }
@@ -525,14 +525,14 @@ impl Exec {
                 && self.clock_ms() < deadline && self.ancestor_ci_pending(binding, &candidate, poll, &cancel).await;
             let label = match (retry_pending, status) {
                 (false, CiStatus::Failed) if parent_pending => {
-                    if pause(&*self.clock, every, &cancel).await { return Ok(Outcome::Interrupted); }
+                    if pause(every, &cancel).await { return Ok(Outcome::Interrupted); }
                     continue;
                 }
                 // A workflow still running can add a regression to an otherwise inherited failure.
                 (false, CiStatus::Failed) if main && self.can_read_failed_tests()
                     && required.iter().any(|check| matches!(check.status, CiStatus::Running | CiStatus::Queued | CiStatus::Unknown))
                     && self.clock_ms() < deadline => {
-                        if pause(&*self.clock, every, &cancel).await { return Ok(Outcome::Interrupted); }
+                        if pause(every, &cancel).await { return Ok(Outcome::Interrupted); }
                         continue;
                     }
                 (false, CiStatus::Passed) => "passed",
@@ -540,7 +540,7 @@ impl Exec {
                 (false, CiStatus::Superseded) => "cancelled",
                 (false, _) if self.clock_ms() >= deadline => "timeout",
                 _ => {
-                    if pause(&*self.clock, every, &cancel).await { return Ok(Outcome::Interrupted); }
+                    if pause(every, &cancel).await { return Ok(Outcome::Interrupted); }
                     continue;
                 }
             };
@@ -1094,7 +1094,9 @@ pub(super) async fn on_remote(repository: &Path, target: &str, candidate: &str) 
 }
 
 /// Sleep `every` milliseconds. True when a cancel came first.
-pub(super) async fn pause(clock: &dyn crate::clock::Clock, every: u64, cancel: &tokio::sync::watch::Receiver<bool>) -> bool {
+pub(super) async fn pause(every: u64, cancel: &tokio::sync::watch::Receiver<bool>) -> bool {
+    // The running effect's clock (a test's moves only when told to); the system's outside an effect.
+    let clock = super::execution::WAIT_CLOCK.try_with(std::sync::Arc::clone).unwrap_or_else(|_| crate::clock::system());
     let mut watching = cancel.clone();
     tokio::select! {
         _ = clock.sleep(Duration::from_millis(every)) => *cancel.borrow(),
