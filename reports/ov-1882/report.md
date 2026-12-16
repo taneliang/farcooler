@@ -55,3 +55,17 @@ starts, and this change doesn't touch caller identification. It passed on
 GitHub's runner (run 49797444818), so I read it as this machine.
 
 ## Proof
+
+**Holds**: [run 49819520777](https://github.com/taneliang/farcooler/actions/runs/49819520777),
+base `b301131c1`, head `5032dae8a`, table in
+[`proof-49819520777.md`](proof-49819520777.md). Every mutant in the changed
+lines is caught, changed-line coverage is no lower, and no covered line is lost.
+
+The first run ([`proof-49803792328.md`](proof-49803792328.md)) did not hold: 11
+unchanged lines had lost their cover, and `5032dae8a` added tests for them. Its
+six fix replays all went red; the second run did not repeat them.
+
+The branch was then rebased onto `dd16a62ad` (ov-1883, ov-1884), so the commits
+named above are the ones from before it. The one conflict was in
+`.config/nextest.toml`, resolved by keeping ov-1884's `binary(it)` selection
+without the vanished-server clause. No proof was run again.
