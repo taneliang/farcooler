@@ -82,6 +82,14 @@ pub enum Say {
     /// browser), `checking`, or anything else for a check that didn't work.
     RunnerAnswers { answer: String },
     OrAnotherRunner,
+
+    // A link that names its runner (ov-1885).
+    FindingRunner,
+    WhichRunner,
+    WhichRunnerDetail { count: usize, name: String },
+    OpenRunner,
+    /// `at` is what tells it from another of its name: its host, or its install.
+    OpenRunnerAt { name: String, at: String },
 }
 
 fn named(runner: Option<String>) -> String {
@@ -152,6 +160,12 @@ pub fn words(say: Say) -> String {
         Say::CantConnect { name } => format!("Can’t connect to {name}"),
         Say::RunnerAnswers { answer } => runner_answers(&answer).into(),
         Say::OrAnotherRunner => "Or connect to another of your runners below.".into(),
+        Say::FindingRunner => "Finding the runner…".into(),
+        Say::WhichRunner => "Which runner?".into(),
+        Say::WhichRunnerDetail { count, name } => format!("{count} of your runners are called “{name}”. Choose the one this link is for."),
+        Say::OpenRunner => "Open".into(),
+        Say::OpenRunnerAt { name, at } if at.is_empty() => format!("Open {name}"),
+        Say::OpenRunnerAt { name, at } => format!("Open {name}, {at}"),
         Say::CheckCode { failed } => {
             let check = "Check that the new device shows this code, then select They Match there. If it shows another, remove it above.";
             std::iter::once(check.to_string()).chain(failed).collect::<Vec<_>>().join(" ")
@@ -275,6 +289,18 @@ mod tests {
         assert_eq!(of("checking"), "Checking…");
         assert_eq!(of("unchecked"), "Couldn’t check");
         assert_eq!(said(r#"{"say":"connect_to_runner","name":"carson"}"#), "Connect to carson");
+    }
+
+    #[test]
+    fn a_link_two_runners_fit_asks_which() {
+        assert_eq!(said(r#"{"say":"which_runner"}"#), "Which runner?");
+        assert_eq!(
+            said(r#"{"say":"which_runner_detail","count":2,"name":"studio"}"#),
+            "2 of your runners are called “studio”. Choose the one this link is for."
+        );
+        assert_eq!(said(r#"{"say":"open_runner"}"#), "Open");
+        assert_eq!(said(r#"{"say":"open_runner_at","name":"Studio","at":"attic.lan"}"#), "Open Studio, attic.lan");
+        assert_eq!(said(r#"{"say":"open_runner_at","name":"Studio","at":""}"#), "Open Studio");
     }
 
     #[test]

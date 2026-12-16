@@ -98,11 +98,11 @@ export function connectHelp<S extends Session>(page: ConnectHelpPage<S>) {
     const runners = session.device.runners ?? []
     const word = linkedRunner()
     if (!word || session.local || runners.some(r => r.id === word)) return true
-    page.status('Finding the runner…', '')
+    page.status(say({ say: 'finding_runner' }), '')
     await nameRunners(session)
     const found = findRunners(links.known(), word)
     if (found.length > 1) {
-      page.status('Which runner?', `${found.length} of your runners are called “${word}”. Choose the one this link is for.`)
+      page.status(say({ say: 'which_runner' }), say({ say: 'which_runner_detail', count: found.length, name: word }))
       page.choice.ask(found, grant => {
         // Only the runner: the workspace and ticket are what the link is for.
         const url = links.here()

@@ -90,8 +90,8 @@ export class RunnerChoice {
       host.textContent = [runner.host, !runner.host || twin ? runner.installId : null].filter(Boolean).join(' · ')
       const button = document.createElement('button')
       button.type = 'button'
-      button.textContent = 'Open'
-      button.setAttribute('aria-label', `Open ${[name.textContent, host.textContent].filter(Boolean).join(', ')}`)
+      button.textContent = say({ say: 'open_runner' })
+      button.setAttribute('aria-label', say({ say: 'open_runner_at', name: name.textContent, at: host.textContent }))
       button.onclick = () => pick(runner)
       item.append(name, host, button)
       return item
