@@ -17,7 +17,30 @@ into the one table in `crates/cli/src/old_runner_tests.rs` (`905a98ace`, and
 | `cli/src/daemon_link.rs` | Its tests use stub servers and `daemon_binary` resolution tests; none spawns `farcoolerd` |
 | One real-`farcoolerd` smoke test per binary | client: yes (above). cli: the CLI binaries' own `tests/*.rs` (outside this ticket) keep theirs; left alone |
 | Old-runner refusals as one table | `cli/src/old_runner_tests.rs`, `client/src/ffi/old_runner_tests.rs` |
-| Test proof | GitHub run PROOF_LINK (see "Test proof" below) |
+| Test proof | Holds: GitHub run https://github.com/taneliang/farcooler/actions/runs/49718793466 (see "Test proof" below) |
+
+## Test proof
+
+`scripts/test-proof.py run` on GitHub, head `98fa5fe53` (the ticket's code at
+`9a44bd642` plus this report) against base `b8f2a1ce9`, files
+`crates/cli/src/{people,plan_agent,plan_landing,plan,people_access}.rs`, test
+args `-p farcooler-cli --bin farcooler`, so the farcooler bin's tests run.
+Run: https://github.com/taneliang/farcooler/actions/runs/49718793466
+
+Result: **Holds.** Mutants in the changed lines: none to run (the production
+change is the one `landing` arm in `plan::run_parsed`, no viable mutant).
+Changed-line coverage `plan.rs` base 0/1, head 1/2; every other file 0/0.
+Covered lines base to head: people.rs 229/229, people_access.rs 61/61,
+plan.rs 572/573, plan_agent.rs 217/217, plan_landing.rs 129/129. No covered
+line lost; the 78 other files lose none. The table is the run's
+`test-proof-table` artifact.
+
+Three tests are skipped (`-- --skip`) on both sides: `a_hostile_path_or_ref_is_only_a_name`,
+`the_branch_s_own_committers_are_found_and_are_not_suggested` and
+`a_runner_on_this_commit_matches_in_every_spelling`. They read the proof
+branch's own git history (the first run, 49717273298, failed those three on
+base and head alike, so coverage had no result). None of them touch the
+refusal tests moved here. Everything else in the bin ran.
 
 ## Wall time of the moved suites
 
