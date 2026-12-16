@@ -46,7 +46,16 @@ fn runner_rows<'a>(plan: &'a input::Plan, context: &'a input::Context, workflow:
 }
 
 pub(super) fn groups(plan: &input::Plan, context: &input::Context, workflow: Option<&Presentation>) -> Vec<LandingGroupView> {
-    runner_rows(plan, context, workflow.is_some()).chain(workflow.into_iter().flat_map(|w| &w.landing_groups).map(|g| {
+    // The runner stops counting a failed group once its record is over (ov-1891): closed, its
+    // tickets done, or taken by a later one. Its row follows the plan's.
+    let over = move |workspace: &str, g: &crate::workflow_presentation::LandingGroup| {
+        let id = farcooler_workflow::group_landing_id(workspace, &g.id);
+        // A plan that lists no landing at all says nothing about any group.
+        g.failure.is_some() && !plan.landings.is_empty()
+            && !plan.landings.iter().any(|l| l.id == id && l.state != "dropped")
+    };
+    let engine = workflow.into_iter().flat_map(move |w| w.landing_groups.iter().filter(move |g| !over(&w.workspace, g)));
+    runner_rows(plan, context, workflow.is_some()).chain(engine.map(|g| {
         let mut lines = vec![g.step.clone(), elapsed(plan, g.since)];
         if let Some(wait) = &g.heavy_lock_wait { lines.push(wait.clone()); }
         lines.extend(g.members.iter().map(|key| ticket(plan, context, key)));
@@ -62,6 +71,24 @@ pub(super) fn groups(plan: &input::Plan, context: &input::Context, workflow: Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// ov-1891: a failed group whose landing the runner closed leaves the queue.
+    #[test]
+    fn a_failed_group_with_a_closed_record_is_not_drawn() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../test/fixtures/landing-queue.json")).unwrap();
+        let group = "group-00000000000000000003-landing";
+        let drawn = |state: &str| {
+            let mut request = fixture["request"].clone();
+            let id = farcooler_workflow::group_landing_id("workspace", group);
+            request["plan"]["landings"] = serde_json::json!([{ "id": id, "number": 0, "title": "Landing", "state": state }]);
+            let answer: serde_json::Value = serde_json::from_str(&super::super::json(&request.to_string())).unwrap();
+            let groups = answer["view"]["landingGroups"].to_string();
+            (groups.contains(group), answer)
+        };
+        let (kept, answer) = drawn("open");
+        assert!(kept, "{answer}");
+        let (kept, answer) = drawn("dropped");
+        assert!(!kept, "{answer}");
+    }
     #[test]
     fn landing_row_shows_the_heavy_lock_holder() {
         let mut fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../test/fixtures/landing-queue.json")).unwrap();

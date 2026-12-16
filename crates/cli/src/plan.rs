@@ -247,7 +247,7 @@ pub(crate) async fn run_parsed<L: DispatchLink>(
     match command {
         crate::Command::Plan(args) => run_on(link, board, args.cmd, actor, false, 0).await,
         crate::Command::Agent(args) => agent::run_on(link, board, args.cmd, actor, false).await,
-        crate::Command::Landing(args) => landing::run_on(link, board, args.cmd, false, 0).await,
+        crate::Command::Landing(args) => landing::run_on(link, board, args.cmd, actor, false, 0).await,
         _ => panic!("not plan, agent or landing"),
     }
 }
@@ -261,8 +261,8 @@ pub async fn agents(runner: Option<&str>, args: AgentArgs, json: bool) -> Fallib
 
 /// `farcooler landing ...`, on a connected runner.
 pub async fn landings(runner: Option<&str>, args: LandingArgs, json: bool) -> Fallible {
-    let (mut link, board, _) = open(runner, &args.common).await?;
-    println!("{}", landing::run_on(&mut link, &board, args.cmd, json, now_ms()).await?);
+    let (mut link, board, actor) = open(runner, &args.common).await?;
+    println!("{}", landing::run_on(&mut link, &board, args.cmd, &actor, json, now_ms()).await?);
     Ok(())
 }
 

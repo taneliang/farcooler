@@ -227,15 +227,21 @@ fn is_former_prefixes_table(object: &(String, String, Option<String>)) -> bool {
     object.0 == "table" && object.1 == crate::former_prefixes::TABLE && object.2.as_deref() == Some(crate::former_prefixes::SCHEMA)
 }
 
+fn is_landing_closures_table(object: &(String, String, Option<String>)) -> bool {
+    object.0 == "table" && object.1 == crate::landing_closures::TABLE && object.2.as_deref() == Some(crate::landing_closures::SCHEMA)
+}
+
 /// Registry 72 (ov-1875) adds two columns to `check_in_schedules`, so its catalog entry differs from the
 /// pinned one by exactly that text. From 72 up, that text must be exactly what `schedules_sql_with_enabler`
 /// gives; it is then put back to the original so the rest of the catalog is held to the same pin as before.
 /// Before 72 the original text is required as it is.
 ///
 /// Registry 73 (ov-1885) adds one table, `workspace_former_prefixes`, held to its exact declaration.
+/// Registry 74 (ov-1891) adds one more, `landing_closures`, held the same way.
 fn composed_catalog_matches(raw: &Manifest, registry: u32) -> bool {
     let mut objects = raw.objects.clone();
     if registry >= 73 && !objects.remove(crate::former_prefixes::TABLE).as_ref().is_some_and(is_former_prefixes_table) { return false }
+    if registry >= 74 && !objects.remove(crate::landing_closures::TABLE).as_ref().is_some_and(is_landing_closures_table) { return false }
     let Some((_, _, sql)) = objects.get_mut("check_in_schedules") else { return false };
     if registry >= 72 {
         if sql.as_deref() != Some(crate::check_ins::schedules_sql_with_enabler().as_str()) { return false }
@@ -256,7 +262,7 @@ fn uuid(value: &Cell) -> Result<String> {
 /// Capture before Store::open: no waits sweep or schema stamp can erase raw facts.
 pub fn preflight(conn: &Connection) -> Result<Preflight> {
     let registry = crate::migrate::read_schema_version(conn).map_err(|e| Error::Refused(e.to_string()))?;
-    if !matches!(registry,60|65..=73) { return refuse("expected raw registry 60 or an exact composed registry from 65 through 73"); }
+    if !matches!(registry,60|65..=74) { return refuse("expected raw registry 60 or an exact composed registry from 65 through 74"); }
     let unsafe_generation:bool=registry>=65 && conn.query_row("SELECT EXISTS(SELECT 1 FROM workflow_resource_generations WHERE typeof(generation)!='integer' OR generation<0 OR generation=9223372036854775807)
         OR EXISTS(SELECT 1 FROM workflow_resources r LEFT JOIN workflow_resource_generations g ON g.resource=r.resource WHERE g.resource IS NULL OR typeof(r.generation)!='integer' OR r.generation!=g.generation)",[],|r|r.get(0))?;
     if unsafe_generation {return refuse("resource generation is invalid, exhausted or inconsistent; no authority transfer");}

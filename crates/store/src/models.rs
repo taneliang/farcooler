@@ -432,6 +432,11 @@ pub enum TaskStatus {
 }
 
 impl TaskStatus {
+    /// Done or cancelled: nothing more is coming.
+    pub fn is_closed(self) -> bool {
+        matches!(self, TaskStatus::Done | TaskStatus::Cancelled)
+    }
+
     /// The stored form, which is also the form a `StatusChange` note's `from`
     /// and `to` carry. One vocabulary, so a note reads the same as the column
     /// it describes.

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::{self as pb, Request, Scope, request, result};
+use farcooler_store::models::Actor;
 use farcooler_store::agents::{AgentPlace, AgentRole, NewAgent};
 use farcooler_store::models::TaskStatus;
 use farcooler_store::plan::{BoardTheme, NewTheme, ThemeState, ThemeUpdate};
@@ -187,6 +188,18 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                 next_before: next,
             }))
         }
+        "landing.close" => {
+            let Some(request::Payload::LandingClose(p)) = req.payload else { return Err(payload_missing()) };
+            let workspace = required_id(&p.workspace_id)?;
+            let actor = actor_from_wire(&p.actor)?;
+            // The orchestrator's record, or a person's: never an agent's.
+            if !(actor.is_person() || actor == Actor::Manager) {
+                return Err(DomainError::InvalidArgument { what: "actor" });
+            }
+            let view = svc.store.close_landing(workspace, required_id(&p.landing_id)?, &p.reason, actor)?;
+            watcher.announce_plan_changed(workspace, actor);
+            Ok(result::Value::Landing(crate::rpc_landings::pb_landing_view(&view)))
+        }
         "plan.events" => {
             let Some(request::Payload::PlanEvents(p)) = req.payload else { return Err(payload_missing()) };
             let subject = match p.subject {
@@ -202,7 +215,10 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                 }
                 Some(pb::plan_events_request::Subject::LandingId(id)) => {
                     let id = required_id(&id)?;
-                    svc.store.landing(id)?;
+                    // An engine group has no stored row: only what closed it (ov-1891).
+                    if svc.store.landing_closures(id)?.is_empty() {
+                        svc.store.landing(id)?;
+                    }
                     LineSubject::Landing(id)
                 }
                 None => return Err(DomainError::InvalidArgument { what: "subject" }),

@@ -44,11 +44,12 @@ pub(super) fn narrowed(mut raw:manifest::Manifest) -> manifest::Manifest {
 /// against the retained source fields by `check`.
 pub(super) fn catalog_matches(plan:&Preflight, after:&manifest::Manifest) -> bool {
     if plan.registry == 60 {
-        return composed_catalog_matches(after, 73)
+        return composed_catalog_matches(after, 74)
             && after.tables.iter().all(|(name, table)| plan.raw.tables.contains_key(name)
                 || name == crate::tasks::BOARD_ORDER_TABLE || table.rows.is_empty());
     }
-    // Migration 71 adds the board ordering table and 73 the former prefixes (ov-1885), each retaining every source
+    // Migration 71 adds the board ordering table 73 the former prefixes (ov-1885) and 74 the landing
+    // closures (ov-1891), each retaining every source
     // field. A source from before one gains exactly that table; the former prefixes start empty.
     let mut added = Vec::new();
     if plan.registry < 71 {
@@ -59,6 +60,12 @@ pub(super) fn catalog_matches(plan:&Preflight, after:&manifest::Manifest) -> boo
     if plan.registry < 73 {
         let name = crate::former_prefixes::TABLE;
         if !after.objects.get(name).is_some_and(is_former_prefixes_table)
+            || !after.tables.get(name).is_some_and(|table| table.rows.is_empty()) { return false }
+        added.push(name);
+    }
+    if plan.registry < 74 {
+        let name = crate::landing_closures::TABLE;
+        if !after.objects.get(name).is_some_and(is_landing_closures_table)
             || !after.tables.get(name).is_some_and(|table| table.rows.is_empty()) { return false }
         added.push(name);
     }

@@ -9,6 +9,7 @@
 //! farcooler landing list
 //! farcooler landing show <group-uuid>
 //! farcooler landing show 12
+//! farcooler landing close <group-uuid> --reason "..."
 //! ```
 //!
 //! `landing show` prints the landing's details and the timeline for stored
@@ -17,16 +18,18 @@
 //! A child of `plan.rs`, whose board and refusal helpers it shares.
 
 use clap::{Args, Subcommand};
-use farcooler_protocol::v1 as pb;
+use farcooler_protocol::capability;
+use farcooler_protocol::v1::{self as pb, request, result};
 use serde_json::json;
 
 use super::overview_text::{agent_name, key_of};
 use super::{
-    Common, Failed, age, ago, events_json, events_of, get_plan_detail, id_text, needs_the_line, on_a_board,
-    spend_words,
+    Common, Failed, age, ago, events_json, events_of, expect_value, get_plan_detail, id_text, needs_the_line,
+    on_a_board, refused_saying, spend_words, unreadable,
 };
 use crate::ci_words::{landing_phase_word, landing_state_word, read_for, stale, summary};
 use crate::tasks::{Board, DispatchLink};
+use crate::{req_for, with};
 
 /// `farcooler landing`.
 #[derive(Debug, Clone, Args)]
@@ -46,6 +49,26 @@ pub(crate) enum LandingCmd {
         /// The historical landing number or the engine group UUID from landing list.
         selector: String,
     },
+    /// Close a Red or Stalled landing record, with a reason kept in its
+    /// history. A record whose tickets are all done, or that a later landing
+    /// superseded, closes by itself.
+    Close {
+        /// The historical landing number or the engine group UUID from landing list.
+        selector: String,
+        /// Why it is over.
+        #[arg(long)]
+        reason: String,
+    },
+}
+
+/// This module's sentences for the words the runner refuses a close with.
+fn said_here(what: &str) -> Option<&'static str> {
+    Some(match what {
+        "landing_not_stuck" => "That landing isn't Red or Stalled, so there is nothing to close.",
+        "reason" => "Say why with --reason, in one line of up to 300 characters.",
+        "actor" => "Only the orchestrator or a person can close a landing.",
+        _ => return None,
+    })
 }
 
 /// Landed or dropped.
@@ -211,6 +234,7 @@ pub(super) async fn run_on<L: DispatchLink>(
     link: &mut L,
     board: &Board,
     cmd: LandingCmd,
+    actor: &str,
     json: bool,
     now: i64,
 ) -> Result<String, Failed> {
@@ -219,7 +243,7 @@ pub(super) async fn run_on<L: DispatchLink>(
     let board = &board;
     let selector = match &cmd {
         LandingCmd::List => None,
-        LandingCmd::Show { selector } => Some(Selector::parse(selector)?),
+        LandingCmd::Show { selector } | LandingCmd::Close { selector, .. } => Some(Selector::parse(selector)?),
     };
     // A number narrows the read on the runner. An engine group is picked here.
     let number = match selector {
@@ -229,18 +253,40 @@ pub(super) async fn run_on<L: DispatchLink>(
     let subject = pb::plan_detail_read::Subject::Landings(pb::PlanLandingQuery { number });
     let plan = get_plan_detail(link, &ws, Some(subject)).await?;
     match cmd {
+        LandingCmd::Close { reason, .. } => {
+            let found = find_landing(&plan, selector.expect("close parsed a selector"))?;
+            if !link.capabilities().iter().any(|c| c == capability::LANDING_CLOSE) {
+                return Err("This runner needs an update to close a landing.".into());
+            }
+            let payload = request::Payload::LandingClose(pb::LandingClose {
+                workspace_id: ws.clone(), landing_id: found.id.clone(), reason, actor: actor.into(),
+            });
+            let mut r = with(req_for("landing.close", board.repository), payload);
+            r.required_capabilities.push(capability::LANDING_CLOSE.into());
+            let answer = link.call(r).await.map_err(|e| refused_saying(e, said_here, "The runner couldn't close that landing. Try again."))?;
+            let result::Value::Landing(closed) = expect_value(answer.value)? else { return Err(unreadable()) };
+            Ok(if json {
+                farcooler_client::plan_json::landing_json(&plan, &closed).to_string()
+            } else {
+                format!("Closed {}. {}", landing_label(&closed), closed.reason.unwrap_or_default())
+            })
+        }
         LandingCmd::List => Ok(if json {
             let all: Vec<_> = plan.landings.iter().map(|l| farcooler_client::plan_json::landing_json(&plan, l)).collect();
             json!({ "landings": all }).to_string()
         } else if plan.landings.is_empty() {
             "No landings yet. The board's workflow lands its tickets: `farcooler workflow get <board>` shows its runs.".into()
         } else {
-            plan.landings.iter().flat_map(|l| landing_text(&plan, l, now)).collect::<Vec<_>>().join("\n")
+            // What is still moving or stuck first, newest first in each half.
+            let mut listed: Vec<&pb::Landing> = plan.landings.iter().collect();
+            listed.sort_by_key(|l| (is_settled(l), std::cmp::Reverse(l.state_since)));
+            listed.into_iter().flat_map(|l| landing_text(&plan, l, now)).collect::<Vec<_>>().join("\n")
         }),
         LandingCmd::Show { .. } => {
             let found = find_landing(&plan, selector.expect("show parsed a selector"))?;
-            // Engine groups have workflow history. The line timeline only accepts stored landing IDs.
-            let events = if found.number == 0 {
+            // Engine groups have workflow history. The line timeline holds only stored landings,
+            // and the closure of one closed by hand.
+            let events = if found.number == 0 && !found.reason.as_deref().is_some_and(|r| r.starts_with("Closed by ")) {
                 Vec::new()
             } else {
                 events_of(link, board, pb::plan_events_request::Subject::LandingId(found.id.clone())).await?

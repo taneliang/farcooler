@@ -352,6 +352,8 @@ message Request {
     // its block.
     // `landing.list` (ov-1765), behind `landing_list`.
     LandingListRequest landing_list = 700;
+    // `landing.close` (ov-1891), answered by `landing`.
+    LandingClose landing_close = 701;
     LinkEnding link_ending = 670;
     // `link.opening` (ov-1623): why a client opened the link, for the same
     // log. Filed by the transport too, and answered by nothing. 681-689 are
@@ -6347,6 +6349,19 @@ message LandingListRequest {
   // The `next_before` of the page before, to read the landings older than
   // it. Absent for the newest.
   optional string before = 3;
+}
+
+// `landing.close` (ov-1891), at `control`, behind `landing_close`: close a
+// Red or Stalled landing record with a reason. Nothing of the landing is
+// rewritten: the closure is added to its history, and the record reads as
+// Dropped from then on, until the landing moves again. By the orchestrator or
+// a person. Refusals: `landing_not_stuck`, `reason`, `actor`.
+message LandingClose {
+  bytes workspace_id = 1;
+  // `Landing.id`, a stored landing's or an engine group's.
+  bytes landing_id = 2;
+  string reason = 3;
+  string actor = 4;
 }
 
 message LandingList {

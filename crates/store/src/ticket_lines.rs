@@ -596,7 +596,12 @@ impl Store {
                 })
             })
             .map_err(map_err)?;
-        rows.collect::<rusqlite::Result<_>>().map_err(map_err)
+        let mut events: Vec<LineEvent> = rows.collect::<rusqlite::Result<_>>().map_err(map_err)?;
+        if let LineSubject::Landing(id) = subject {
+            events.extend(crate::landing_closures::events_of(&conn, id, since_ms)?);
+            events.sort_by_key(|e| (e.at, e.id));
+        }
+        Ok(events)
     }
 }
 

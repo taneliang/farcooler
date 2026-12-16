@@ -9,7 +9,7 @@ async fn landing_in(link: &mut Runner, args: &str, json: bool) -> Result<String,
         crate::Command::Landing(a) => a.cmd,
         _ => panic!("not landing"),
     };
-    landing::run_on(link, &the_board(), cmd, json, NOW).await
+    landing::run_on(link, &the_board(), cmd, "manager", json, NOW).await
 }
 
 async fn landing_say(link: &mut Runner, args: &str) -> Result<String, Failed> {
@@ -104,4 +104,23 @@ async fn an_engine_uuid_and_a_historical_number_select_different_landings() {
     assert_eq!(historical["number"], 9);
     assert_ne!(historical["id"], engine["id"]);
     assert_eq!(last(&link).method, "plan.events");
+}
+
+/// `landing close` sends the landing's id and the reason (ov-1891); the list
+/// puts settled landings last.
+#[tokio::test]
+async fn close_sends_the_reason_and_settled_landings_list_last() {
+    let mut link = runner();
+    let _ = landing_say(&mut link, "close 9 --reason superseded").await;
+    assert_eq!(last(&link).method, "landing.close");
+    let Some(request::Payload::LandingClose(p)) = &last(&link).payload else { panic!() };
+    assert_eq!((p.landing_id.clone(), p.reason.as_str()), (tid(0x6001), "superseded"));
+
+    let mut plan = the_plan();
+    plan.landings.insert(0, pb::Landing {
+        number: 3, state: pb::LandingState::Dropped as i32, title: "Gone".into(), state_since: NOW, ..Default::default()
+    });
+    let mut link = Runner { plan: Some(plan), ..runner() };
+    let text = landing_say(&mut link, "list").await.unwrap();
+    assert!(text.starts_with("Mac interface polish (Landing 9)"), "{text}");
 }

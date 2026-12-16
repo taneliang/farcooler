@@ -273,7 +273,8 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::AgentEnd
         | M::RulingAdd
         | M::RulingSet
-        | M::RulingKeepAll => Plan,
+        | M::RulingKeepAll
+        | M::LandingClose => Plan,
 
         M::PrReady | M::PrThreadReply => Owners(Why::PostsAsTheOwner),
 

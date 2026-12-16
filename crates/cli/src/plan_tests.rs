@@ -300,6 +300,7 @@ fn runner() -> Runner {
             "workstreams",
             "tasks",
             capability::BOARD_PLAN,
+            capability::LANDING_CLOSE,
             capability::BOARD_LINE,
             capability::BOARD_RULINGS,
             capability::BOARD_COST,
@@ -441,6 +442,10 @@ impl DispatchLink for Runner {
                     set.settled_by = Some(p.actor);
                     result::Value::BoardRuling(set)
                 }
+                ("landing.close", Some(request::Payload::LandingClose(p))) => result::Value::Landing(pb::Landing {
+                    id: p.landing_id, state: pb::LandingState::Dropped as i32, reason: Some(format!("Closed by {}: {}", p.actor, p.reason)),
+                    ..Default::default()
+                }),
                 ("ruling.keep_all", Some(request::Payload::RulingKeepAll(_))) => {
                     let mut open: Vec<_> = plan.rulings.into_iter().filter(|r| r.state == pb::BoardRulingState::Standing as i32).collect();
                     open.iter_mut().for_each(|r| r.state = pb::BoardRulingState::Confirmed as i32);

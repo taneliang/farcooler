@@ -247,6 +247,16 @@ impl Store {
     /// Historical landings and the cards they name, for the CLI history read.
     pub fn landing_history(&self, workspace: Uuid) -> Result<(Vec<LandingView>, Vec<CardRef>)> {
         let mut landings = self.landings(workspace)?;
+        // Which tickets a later landing took: an engine group, or a later stored landing.
+        let grouped: HashSet<Uuid> = self.workflow_groups(workspace)?.into_iter().flat_map(|g| g.tickets).collect();
+        let mut last: HashMap<Uuid, u32> = HashMap::new();
+        for landing in &landings {
+            for id in &landing.tickets {
+                let number = last.entry(*id).or_default();
+                *number = (*number).max(landing.number);
+            }
+        }
+        let closures = self.landing_closures_on(workspace)?;
         landings.sort_by(|a, b| b.state_since.cmp(&a.state_since).then_with(|| a.id.cmp(&b.id)));
         let conn = self.conn();
         crate::agents::board_exists(&conn, workspace)?;
@@ -254,14 +264,17 @@ impl Store {
         let mut views = Vec::new();
         for landing in landings {
             let mut titles = Vec::new();
+            let mut open = 0;
+            let replaced = !landing.tickets.is_empty()
+                && landing.tickets.iter().all(|id| grouped.contains(id) || last.get(id).is_some_and(|n| *n > landing.number));
             for id in &landing.tickets {
                 let card = conn.query_row("SELECT id, key, title, status FROM tasks WHERE id = ?1 AND workspace_id = ?2", params![uuid_blob(*id), uuid_blob(workspace)], |r| {
                     let status: String = r.get(3)?;
                     Ok(CardRef { task_id: get_uuid(r, 0)?, key: r.get(1)?, title: r.get(2)?, status: TaskStatus::parse(&status).unwrap_or(TaskStatus::Backlog) })
                 });
                 match card {
-                    Ok(card) => { titles.push(sentence(&card.title)); cards.insert(*id, card); }
-                    Err(rusqlite::Error::QueryReturnedNoRows) => (),
+                    Ok(card) => { open += usize::from(!card.status.is_closed()); titles.push(sentence(&card.title)); cards.insert(*id, card); }
+                    Err(rusqlite::Error::QueryReturnedNoRows) => open += 1,
                     Err(e) => return Err(map_err(e)),
                 }
             }
@@ -270,7 +283,10 @@ impl Store {
                 None => Spend::default(),
             };
             let ended = crate::landing_phase::history(&landing);
-            views.push(LandingView { title: landing_title(&landing), landing, summary: titles.join("; "), spend, phase: ended.phase, phase_since: ended.since, reason: None });
+            let done = !landing.tickets.is_empty() && open == 0;
+            let mut view = LandingView { title: landing_title(&landing), landing, summary: titles.join("; "), spend, phase: ended.phase, phase_since: ended.since, reason: None };
+            crate::landing_closures::settle(&mut view, &closures, done, replaced);
+            views.push(view);
         }
         Ok((views, cards.into_values().collect()))
     }
@@ -374,9 +390,12 @@ impl Store {
         let trend_from = trend_start(now_ms);
         let mut trends = vec![[0.0f64; TREND_DAYS]; themes.len()];
         let mut lines = Vec::new();
-        for line in crate::ticket_lines::lines_of(&conn, workspace)? {
-            if !statuses.contains_key(&line.task_id) {
-                continue;
+        for mut line in crate::ticket_lines::lines_of(&conn, workspace)? {
+            let Some(card) = statuses.get(&line.task_id) else { continue };
+            // A closed card left in `landing` isn't landing any more (ov-1891). Read only:
+            // the stored line and its history stay as they are.
+            if line.stage == Stage::Landing && card.status.is_closed() {
+                line.stage = if card.status == TaskStatus::Done { Stage::Landed } else { Stage::Dropped };
             }
             let theme = theme_of.get(&line.task_id).copied();
             let in_window = !(line.stage.is_closed() && line.stage_since < closed_since_ms);
@@ -421,6 +440,7 @@ impl Store {
         // The engine's landing groups draw as landings too (ov-958); their tickets are named here.
         drop(conn);
         let (groups, main_ci) = self.workflow_groups_and_main_ci(workspace)?;
+        let mut superseded = HashSet::new();
         for mut group in groups {
             // A ticket that left this board is not drawn on it; a finished group left empty goes too.
             group.tickets.retain(|t| statuses.contains_key(t));
@@ -435,6 +455,9 @@ impl Store {
             }
             let summary = group.tickets.iter().filter_map(|t| statuses.get(t)).map(|c| sentence(&c.title)).collect::<Vec<_>>().join("; ");
             let landing = group.landing(workspace, read);
+            if group.superseded {
+                superseded.insert(landing.id);
+            }
             landings.push(LandingView {
                 title: landing_title(&landing), landing, summary, spend: Spend::default(),
                 phase: group.phase(read), phase_since: group.since, reason: group.reason,
@@ -445,6 +468,15 @@ impl Store {
             && !ci.iter().any(|read| read.sha == main.sha && read.fetched_at >= main.since && read.status == crate::board_ci::CiStatus::Passed)
         {
             draw_red_main(&mut landings, workspace, main.since, origin.as_deref());
+        }
+        // A Red or Stalled record that is over stops reading as one (ov-1891).
+        let closures = self.landing_closures_on(workspace)?;
+        for view in &mut landings {
+            // Main being red is about the branch, whatever its tickets did.
+            let done = view.title != farcooler_core::MAIN_IS_RED && !view.landing.tickets.is_empty()
+                && view.landing.tickets.iter().all(|t| statuses.get(t).is_some_and(|c| c.status.is_closed()));
+            let replaced = superseded.contains(&view.landing.id);
+            crate::landing_closures::settle(view, &closures, done, replaced);
         }
         let conn = self.conn();
         let mut board_counts = StatusCounts::default();

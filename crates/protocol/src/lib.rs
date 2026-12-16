@@ -285,6 +285,9 @@ pub mod capability {
     /// landings a page at a time, newest first, each with its steps, its
     /// commits and a version. A client without it reads `plan.get`.
     pub const LANDING_LIST: &str = "landing_list";
+    /// `landing.close` (ov-1891): a Red or Stalled landing record closed with
+    /// a reason, kept in its history.
+    pub const LANDING_CLOSE: &str = "landing_close";
     /// Worktrees, repositories and roots. The floor: a daemon without this is
     /// not a daemon, and every build that has ever existed has it.
     ///
@@ -847,7 +850,7 @@ pub mod capability {
     /// hellos, which makes the list diffable in a log.
     pub const ALL: &[&str] =
         &[
-            WORKFLOW_COMMANDS, LINK_PING, LANDING_LIST, WORKTREES, TERMINALS, AGENT, CHANGES, STACK, LAYOUT, PASTE, THEMES,
+            WORKFLOW_COMMANDS, LINK_PING, LANDING_LIST, LANDING_CLOSE, WORKTREES, TERMINALS, AGENT, CHANGES, STACK, LAYOUT, PASTE, THEMES,
             ENROLLMENT, WATCHING, TERMINAL_STREAM, WORKTREE_ORDER, TASKS,
             LAUNCH_PROMPT, TERMINAL_TASK, WORKTREE_FORK_ONLY, WORKSTREAMS, ORCHESTRATOR_HANDOFF,
             NEEDS_YOU, WAKE_ON_ANSWER, STREAM_SIZE_MARKERS, TASK_NOTICES, REPORT, AGENT_USAGE,
@@ -1153,6 +1156,7 @@ pub mod method {
         PlanGet = "plan.get" => BOARD_PLAN,
         PlanEvents = "plan.events" => BOARD_PLAN,
         LandingList = "landing.list" => LANDING_LIST,
+        LandingClose = "landing.close" => LANDING_CLOSE,
         BoardThemeCreate = "board_theme.create" => BOARD_PLAN,
         BoardThemeUpdate = "board_theme.update" => BOARD_PLAN,
         BoardThemeCards = "board_theme.cards" => BOARD_PLAN,

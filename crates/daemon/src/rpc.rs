@@ -559,7 +559,8 @@ fn scope_of(method: Method) -> Scope {
         | Method::AgentEnd | Method::AgentStop
         | Method::RulingAdd
         | Method::RulingSet
-        | Method::RulingKeepAll => Scope::Control,
+        | Method::RulingKeepAll
+        | Method::LandingClose => Scope::Control,
         // Workspaces: the list is the shape of the fleet, like
         // `worktree.list`; paths in it are redacted below `host_admin` by the
         // converter, as everywhere.
@@ -2004,7 +2005,7 @@ impl Rpc {
             // The plan layer (ov-268); the arms live in `rpc_plan`.
             "plan.get" | "plan.events" | "landing.list" | "board_theme.list" | "board_theme.create" | "board_theme.update" | "board_theme.move"
             | "board_theme.cards" | "line.set" | "line.order" | "agent.record" | "agent.work" | "agent.end"
-            | "ruling.add" | "ruling.set" | "ruling.keep_all" => {
+            | "ruling.add" | "ruling.set" | "ruling.keep_all" | "landing.close" => {
                 crate::rpc_plan::dispatch(svc, &self.watcher, self.peer.scope, req).await
             }
             "agent.stop" => crate::rpc_agent_stop::dispatch(svc, &self.watcher, &self.peer, self.caller_pid, req).await, // ov-872: a pane by `terminal.stop`'s path and gate

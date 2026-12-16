@@ -29,7 +29,7 @@ use crate::board_ci::{CiRead, CiStatus, sha_subject};
 use crate::error::map_err;
 use crate::landing_phase::LandingPhase;
 use crate::landings::{Landing, LandingState, Route};
-use crate::models::get_uuid;
+use crate::models::{TaskStatus, get_uuid};
 use crate::store::Store;
 
 /// A live group as the board draws it.
@@ -53,6 +53,8 @@ pub struct GroupLanding {
     pub steps: Vec<GroupStep>,
     /// Each member ticket with the commit it joined with.
     pub commits: Vec<(Uuid, String)>,
+    /// It had tickets and a later or live group took every one of them.
+    pub superseded: bool,
     /// The item's fence: it rises with every move, so it makes a floor for a landing's version (ov-1765).
     pub fence: u64,
 }
@@ -107,7 +109,7 @@ impl GroupLanding {
     /// The `Landing` row it renders as. Its id is stable for the group, and its number is 0:
     /// the title is what a person reads.
     pub fn landing(&self, workspace: Uuid, ci: Option<&CiRead>) -> Landing {
-        let id = Uuid::parse_str(&digest(&("overlay", workspace, &self.group))[4..36]).unwrap_or_else(|_| Uuid::nil());
+        let id = Uuid::parse_str(&farcooler_workflow::group_landing_id(&workspace.to_string(), &self.group)).unwrap_or_else(|_| Uuid::nil());
         Landing {
             id, workspace_id: workspace, number: 0, route: Route::Push, base: String::new(),
             pushed_sha: self.pushed_sha.clone(), state: self.state(ci), state_since: self.since,
@@ -162,7 +164,7 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
             Some((task_of(i)?, by_ticket.get(i.as_str()).map(|c| (*c).to_owned()).unwrap_or_default()))
         }).collect();
         GroupLanding {
-            steps, commits, fence: item.fence,
+            steps, commits, superseded: false, fence: item.fence,
             group: id.clone(), name,
             tickets: item.members.iter().map(|m| &m.item).chain(&item.handed).filter_map(|i| task_of(i)).collect(),
             after_push: sha.is_some(), pushed_sha: sha, since: if item.since_ms > 0 { item.since_ms } else { since(id) },
@@ -174,7 +176,7 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
     for (id, archived) in &state.archive {
         let (Phase::Done, Some(group)) = (&archived.phase, &archived.group) else { continue };
         all.push(GroupLanding {
-            steps: Vec::new(), fence: 0,
+            steps: Vec::new(), superseded: false, fence: 0,
             commits: group.tickets.iter().filter_map(|i| Some((task_of(i)?, group.pushed.clone().unwrap_or_default()))).collect(),
             group: id.clone(), name: group.name.clone(),
             tickets: group.tickets.iter().filter_map(|i| task_of(i)).collect(),
@@ -189,7 +191,9 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
     let mut claimed = std::collections::BTreeSet::new();
     let mut keep = vec![true; all.len()];
     for i in order {
+        let held = !all[i].tickets.is_empty();
         all[i].tickets.retain(|t| claimed.insert(*t));
+        all[i].superseded = held && all[i].tickets.is_empty();
         // Commits follow the tickets kept, so a ticket shows on one landing only.
         let kept = all[i].tickets.clone();
         all[i].commits.retain(|(t, _)| kept.contains(t));
@@ -317,11 +321,11 @@ impl Store {
         let (ci, names) = {
             let conn = self.conn();
             let ci = crate::board_ci::ci_of(&conn, workspace)?;
-            let mut stmt = conn.prepare_cached("SELECT key, title FROM tasks WHERE id = ?1").map_err(map_err)?;
-            let mut names: std::collections::HashMap<Uuid, (String, String)> = std::collections::HashMap::new();
+            let mut stmt = conn.prepare_cached("SELECT key, title, status FROM tasks WHERE id = ?1").map_err(map_err)?;
+            let mut names: std::collections::HashMap<Uuid, (String, String, String)> = std::collections::HashMap::new();
             for id in groups.iter().flat_map(|g| g.tickets.iter().chain(g.commits.iter().map(|(t, _)| t))) {
                 if names.contains_key(id) { continue; }
-                let row = stmt.query_row(params![crate::models::uuid_blob(*id)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                let row = stmt.query_row(params![crate::models::uuid_blob(*id)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
                     .optional().map_err(map_err)?;
                 if let Some(row) = row { names.insert(*id, row); }
             }
@@ -331,15 +335,22 @@ impl Store {
             let read = group.pushed_sha.as_deref().map(sha_subject).and_then(|s| ci.iter().find(|c| c.subject == s));
             let landing = group.landing(workspace, read);
             let summary = group.tickets.iter().filter_map(|t| names.get(t))
-                .map(|(_, title)| crate::plan_read::sentence(title)).collect::<Vec<_>>().join("; ");
+                .map(|(_, title, _)| crate::plan_read::sentence(title)).collect::<Vec<_>>().join("; ");
             let view = crate::plan_read::LandingView {
                 title: crate::landings::landing_title(&landing), landing, summary, spend: Default::default(),
                 phase: group.phase(read), phase_since: group.since, reason: group.reason.clone(),
             };
             (group, view)
         }).collect();
+        let closures = self.landing_closures_on(workspace)?;
+        for (group, view) in &mut out {
+            let done = !view.landing.tickets.is_empty() && view.landing.tickets.iter().all(|t| {
+                names.get(t).and_then(|(_, _, status)| TaskStatus::parse(status)).is_some_and(TaskStatus::is_closed)
+            });
+            crate::landing_closures::settle(view, &closures, done, group.superseded);
+        }
         out.sort_by_key(|e| std::cmp::Reverse((e.1.landing.state_since, e.1.landing.id)));
-        Ok((out, names.into_iter().map(|(id, (key, _))| (id, key)).collect()))
+        Ok((out, names.into_iter().map(|(id, (key, _, _))| (id, key)).collect()))
     }
 
     fn landing_entry_of(&self, keys: &TicketKeys, group: GroupLanding, view: crate::plan_read::LandingView) -> LandingEntry {

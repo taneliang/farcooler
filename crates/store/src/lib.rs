@@ -29,6 +29,7 @@ mod crash_signatures;
 mod error;
 pub mod landing;
 pub mod landings;
+pub mod landing_closures;
 pub mod landing_phase;
 mod former_prefixes;
 mod lane_migrations;

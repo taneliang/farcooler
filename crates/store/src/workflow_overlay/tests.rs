@@ -555,3 +555,100 @@ fn a_pass_over_hundreds_of_failed_groups_and_a_long_history_stays_cheap() {
         assert!(took < std::time::Duration::from_millis(1500), "{took:?}");
     }
 }
+
+// ov-1891: a Red or Stalled record that is over stops reading as one.
+
+fn set_status(store: &Store, task: Uuid, status: &str) {
+    store.conn().execute("UPDATE tasks SET status = ?2 WHERE id = ?1", params![task.as_bytes().as_slice(), status]).unwrap();
+}
+
+fn stored_state(store: &Store, ws: Uuid) -> String {
+    store.conn().query_row("SELECT state FROM workflow_states WHERE workspace = ?1", params![ws.to_string()], |r| r.get(0)).unwrap()
+}
+
+fn page_of_one(store: &Store, ws: Uuid) -> LandingEntry {
+    store.landing_page(ws, None, 10, usize::MAX, &|_| 1).unwrap().0.remove(0)
+}
+
+#[test]
+fn a_stalled_group_is_over_once_every_ticket_is_done_or_cancelled() {
+    let (store, ws, tasks) = board_with_group(group(2, Phase::Failed, None, &[]), &["first", "second"]);
+    let before = stored_state(&store, ws);
+    set_status(&store, tasks[0].id, "done");
+    assert_eq!(store.plan(ws, i64::MIN).unwrap().landings[0].phase, LandingPhase::Stalled, "one ticket is still open");
+    set_status(&store, tasks[1].id, "cancelled");
+    let view = store.plan(ws, i64::MIN).unwrap().landings.remove(0);
+    assert_eq!((view.phase, view.landing.state), (LandingPhase::Dropped, LandingState::Dropped));
+    assert_eq!(view.reason.as_deref(), Some("Closed: every ticket on it is done or cancelled."));
+    assert_eq!(page_of_one(&store, ws).view.phase, LandingPhase::Dropped, "landing.list agrees");
+    assert_eq!(stored_state(&store, ws), before, "nothing is rewritten");
+}
+
+#[test]
+fn closing_by_hand_adds_an_event_and_holds_until_the_landing_moves() {
+    let (store, ws, _) = board_with_group(group(2, Phase::Failed, None, &[]), &["only"]);
+    let id = store.plan(ws, i64::MIN).unwrap().landings[0].landing.id;
+    assert!(store.close_landing(ws, id, "  ", Actor::Manager).is_err(), "a reason is required");
+    let closed = store.close_landing(ws, id, "superseded by hand", Actor::Manager).unwrap();
+    assert_eq!(closed.phase, LandingPhase::Dropped);
+    assert_eq!(closed.reason.as_deref(), Some("Closed by manager: superseded by hand"));
+    assert_eq!(store.plan(ws, i64::MIN).unwrap().landings[0].phase, LandingPhase::Dropped);
+    assert_eq!(page_of_one(&store, ws).view.phase, LandingPhase::Dropped);
+    let events = store.line_events(crate::ticket_lines::LineSubject::Landing(id), 0).unwrap();
+    let [event] = events.as_slice() else { panic!("one closure: {events:?}") };
+    assert_eq!((event.kind.as_str(), event.actor.as_str(), event.body.as_str()), ("closed", "manager", "Closed: superseded by hand"));
+    assert!(store.close_landing(ws, id, "again", Actor::Manager).is_err(), "it is no longer stuck");
+
+    // A later failure of the same group is news.
+    let mut state = store.workflow_state(&ws.to_string()).unwrap().unwrap();
+    state.items.values_mut().find(|i| i.group_of.is_some()).unwrap().since_ms = crate::tasks::now_millis() + 60_000;
+    store.conn().execute("UPDATE workflow_states SET state = ?2 WHERE workspace = ?1",
+        params![ws.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
+    assert_eq!(store.plan(ws, i64::MIN).unwrap().landings[0].phase, LandingPhase::Stalled);
+}
+
+#[test]
+fn a_group_whose_tickets_a_later_one_took_is_over() {
+    let (store, ws, tasks) = board_with_group(group(3, Phase::Uncertain, None, &[]), &["only"]);
+    let mut state = store.workflow_state(&ws.to_string()).unwrap().unwrap();
+    let mut later = group(2, Phase::Running, None, &[]);
+    later.members = vec![Member { item: tasks[0].key.clone(), candidate: "c2".into() }];
+    later.since_ms = 500;
+    state.items.insert("group-00000000000000000009-landing".into(), later);
+    store.conn().execute("UPDATE workflow_states SET state = ?2 WHERE workspace = ?1",
+        params![ws.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
+    let landings = store.plan(ws, i64::MIN).unwrap().landings;
+    let old = landings.iter().find(|l| l.landing.tickets.is_empty()).unwrap();
+    assert_eq!((old.phase, old.reason.as_deref()), (LandingPhase::Dropped, Some("Closed: a later landing took its tickets.")));
+}
+
+#[test]
+fn a_stored_red_landing_is_over_once_its_ticket_is_done() {
+    let (store, ws, tasks) = board_with_group(group(2, Phase::Running, None, &[]), &["grouped"]);
+    let task = store.create_task(ws, "old", Actor::User).unwrap();
+    let id = Uuid::now_v7();
+    store.conn().execute("INSERT INTO landings(id,workspace_id,number,route,base,state,state_since,title,collecting,actor,created_at,resource_version)
+        VALUES(?1,?2,1,'push','','red',5,'',0,'manager',5,1)", params![id.as_bytes().as_slice(), ws.as_bytes().as_slice()]).unwrap();
+    store.conn().execute("INSERT INTO landing_tickets VALUES(?1,?2,1)", params![id.as_bytes().as_slice(), task.id.as_bytes().as_slice()]).unwrap();
+    let read = || store.landing_history(ws).unwrap().0.remove(0);
+    assert_eq!(read().phase, LandingPhase::CiFailed);
+    set_status(&store, task.id, "done");
+    assert_eq!(read().phase, LandingPhase::Dropped);
+    assert_eq!(store.landing(id).unwrap().state, LandingState::Red, "the row is as it was");
+    let _ = tasks;
+}
+
+#[test]
+fn a_done_card_left_at_the_landing_stage_is_not_stuck_landing() {
+    let store = Store::open_in_memory().unwrap().legacy_for_tests();
+    let repo = store.register_repository_for_test("Line");
+    let ws = store.ensure_main_workspace(repo).unwrap().id;
+    let task = store.create_task(ws, "old", Actor::User).unwrap();
+    store.ensure_on_line(task.id, Actor::User).unwrap();
+    store.conn().execute("UPDATE ticket_lines SET stage = 'landing', stage_since = 1 WHERE task_id = ?1", params![task.id.as_bytes().as_slice()]).unwrap();
+    assert!(store.plan(ws, i64::MIN).unwrap().lines[0].stale);
+    set_status(&store, task.id, "done");
+    let plan = store.plan(ws, i64::MIN).unwrap();
+    assert_eq!((plan.lines[0].line.stage, plan.lines[0].stale), (crate::ticket_lines::Stage::Landed, false));
+    assert_eq!(store.ticket_line(task.id).unwrap().stage, crate::ticket_lines::Stage::Landing, "the line is as it was");
+}

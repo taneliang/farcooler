@@ -41,6 +41,14 @@ pub struct LandingCiWait {
     pub since_ms: i64,
 }
 
+/// The id of the landing a group draws as (ov-958): stable for the board and the group, so the
+/// runner and a client name the same record. A UUID in its hyphenated form.
+pub fn group_landing_id(workspace: &str, group: &str) -> String {
+    let hex = crate::digest(&("overlay", workspace, group));
+    let hex = &hex[4..36];
+    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+}
+
 pub fn landing_group_number(id: &str) -> String {
     id.strip_prefix("group-").and_then(|s| s.split('-').next())
         .and_then(|s| s.parse::<u64>().ok()).map_or_else(|| id.to_owned(), |n| n.to_string())

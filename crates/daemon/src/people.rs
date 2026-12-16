@@ -248,6 +248,7 @@ macro_rules! actor_field {
             P::RulingAdd(p) => &$($m)* p.actor,
             P::RulingSet(p) => &$($m)* p.actor,
             P::RulingKeepAll(p) => &$($m)* p.actor,
+            P::LandingClose(p) => &$($m)* p.actor,
             P::MessageSend(p) => &$($m)* p.actor,
             _ => return None,
         })

@@ -218,6 +218,7 @@ pub(super) fn route(method: Method) -> Option<&'static str> {
         | Method::BoardThemeUpdate
         | Method::BoardThemeCards
         | Method::BoardThemeMove
+        | Method::LandingClose
         | Method::LineSet
         | Method::AgentRecord
         | Method::AgentWork
