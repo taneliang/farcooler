@@ -1,6 +1,6 @@
 //! Time as a copy of `Exec` reads it: its effects' stamps, and the test clock its waits run on.
-#[cfg(test)]
 use std::time::Duration;
+use tokio::time::Instant;
 use super::{Exec, now};
 
 impl Exec {
@@ -11,6 +11,10 @@ impl Exec {
             None => now(),
         }
     }
+    /// The deadline `after` from now on this copy's clock.
+    pub(super) fn due_in(&self, after: Duration) -> Instant { self.clock.now() + after }
+    /// Whether `deadline` has come on this copy's clock.
+    pub(super) fn is_due(&self, deadline: Instant) -> bool { self.clock.now() >= deadline }
     /// The sweep's stamps: `now_ms`, moved on by this copy's clock since the call.
     pub(super) fn stamps(&self, now_ms: i64) -> impl Fn() -> i64 + Send + Sync + use<> {
         let (clock, from) = (self.clock.clone(), self.clock.now());

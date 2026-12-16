@@ -487,7 +487,7 @@ impl Runtime {
         let mut stopping = false;
         let mut scan = true;
         let mut cleanup_requested = !continuous || recover_trees
-            || self.next_cleanup.is_some_and(|due| tokio::time::Instant::now() >= due);
+            || self.next_cleanup.is_some_and(|due| self.is_due(due));
         let mut cleanup = None;
         // Another read of a red main's CI, off the dispatch path (ov-1618).
         let mut main_look = None;
@@ -513,7 +513,7 @@ impl Runtime {
             // A round may walk many trees (ov-1376). Coalesce requests while it is running
             // and keep dispatching commands and effects, even if cleanup is the only work left.
             if cleanup_requested && cleanup.is_none() && !stopping {
-                let at = tokio::time::Instant::now();
+                let at = self.clock.now();
                 let eligible = self.cleanup_started.map_or(at, |last| last + cleanup_interval);
                 if at >= eligible {
                     let exec = self.exec.clone();
@@ -550,7 +550,7 @@ impl Runtime {
                 }, if !stopping => Event::Shutdown,
                 message = inbox.recv() => Event::Message(message),
                 result = async { cleanup.as_mut().expect("cleanup in progress").await }, if cleanup.is_some() => Event::CleanupFinished(result),
-                _ = build_cleanup::wait_for_retry(self.next_cleanup), if !stopping => Event::CleanupRetry,
+                _ = build_cleanup::wait_for_retry(self.clock.clone(), self.next_cleanup), if !stopping => Event::CleanupRetry,
                 result = async { main_look.as_mut().expect("look in progress").await }, if main_look.is_some() => Event::MainLooked(result),
             };
             match event {
@@ -689,7 +689,7 @@ impl Runtime {
         self.shutdown = Some(shutdown.clone());
         self.continuous = true;
         self.retain_interrupted_runs()?;
-        self.next_cleanup = Some(tokio::time::Instant::now());
+        self.next_cleanup = Some(self.clock.now());
         if self.service_mode {
             self.exec.open_file_checks.get_or_insert_with(Default::default);
         }
@@ -700,13 +700,13 @@ impl Runtime {
             for _ in 0..32 {
                 let Ok(message) = self.inbox.try_recv() else { break; };
                 if !message.is_read_only() {
-                    self.next_cleanup = Some(tokio::time::Instant::now());
+                    self.next_cleanup = Some(self.clock.now());
                 }
                 self.receive(message).await;
             }
             if self.pump(now()).await? > 0 { continue; }
             loop {
-                let deadline = self.next_lease;
+                let (deadline, clock) = (self.next_lease, self.clock.clone());
                 tokio::select! {
                     changed = shutdown.changed() => {
                         if changed.is_err() || *shutdown.borrow() { return Ok(()); }
@@ -716,7 +716,7 @@ impl Runtime {
                         let read_only = message.is_read_only();
                         self.receive(message).await;
                         if !read_only {
-                            self.next_cleanup = Some(tokio::time::Instant::now());
+                            self.next_cleanup = Some(self.clock.now());
                             break;
                         }
                     }
@@ -727,7 +727,7 @@ impl Runtime {
                             None => std::future::pending::<()>().await,
                         }
                     } => break,
-                    _ = build_cleanup::wait_for_retry(self.next_cleanup) => break,
+                    _ = build_cleanup::wait_for_retry(clock, self.next_cleanup) => break,
                 }
             }
         }

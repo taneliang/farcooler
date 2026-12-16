@@ -5,18 +5,11 @@ mod in_process;
 use farcooler_protocol::capability::BOARD_PLAN;
 use farcooler_protocol::v1::{self as pb, Scope, request as payload, result};
 use farcooler_store::models::Actor;
-use farcooler_store::testing::old_landing;
+use farcooler_store::testing::seed_board;
 use in_process::*;
 use uuid::Uuid;
 
 const ARCHIVED_RUNS: usize = 1450;
-
-/// Seeding a board of 1,500 cards is thousands of commits, and a test's database has nothing to survive a power cut
-/// for. Flushing each one made these tests wait on the disk: 96 s against 9 s in memory on a busy Linux runner, past
-/// the landing gate's 120 s.
-fn without_disk_flushes(store: &farcooler_store::Store) {
-    farcooler_store::testing::exec_for_tests(store, "PRAGMA synchronous = OFF");
-}
 
 fn id(uuid: Uuid) -> bytes::Bytes {
     bytes::Bytes::copy_from_slice(uuid.as_bytes())
@@ -67,47 +60,37 @@ async fn scoped_theme_commands_accept_a_full_uuid() {
 #[tokio::test]
 async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
     use farcooler_store::models::TaskStatus;
-    use farcooler_store::plan::{NewTheme, ThemeUpdate};
-    use farcooler_store::ticket_lines::{LineUpdate, NewTicketLine, Stage};
 
     let h = start_legacy(Scope::Control).await;
     let repo = a_repository(&h);
     let store = &h.service.store;
-    without_disk_flushes(store);
     let now = farcooler_store::testing::now_millis();
-    let mut tasks = Vec::new();
-    for n in 0..1500 {
-        let title = format!("Ticket {n}. {}", "Keep the current board usable while the completed work accumulates. ".repeat(4));
-        let task = store.create_task(repo.workspace, title.trim_end(), Actor::Manager).unwrap();
-        store.put_on_line(task.id, &NewTicketLine {
-            reason: "Keep the evidence for the completed ticket available when reading its details. ".repeat(3),
-            branch: format!("ticket-{n}/{}", "implementation-and-verification-".repeat(6)),
-            ..Default::default()
-        }, Actor::Manager).unwrap();
-        if n >= 50 {
-            store.update_line(task.id, &LineUpdate {
-                stage: Some(Stage::Dropped), ..Default::default()
-            }, Actor::Manager).unwrap();
-            store.set_task_status(task.id, TaskStatus::Cancelled, Actor::Manager).unwrap();
+    let tasks = seed_board(store, repo.workspace, Actor::Manager, |board| {
+        let mut tasks = Vec::new();
+        for n in 0..1500 {
+            let title = format!("Ticket {n}. {}", "Keep the current board usable while the completed work accumulates. ".repeat(4));
+            let task = board.card(title.trim_end());
+            board.on_line(&task, "Keep the evidence for the completed ticket available when reading its details. ".repeat(3).trim_end(),
+                &format!("ticket-{n}/{}", "implementation-and-verification-".repeat(6)));
+            if n >= 50 {
+                board.dropped(&task);
+                board.status(&task, TaskStatus::Cancelled);
+            }
+            tasks.push(task.id);
         }
-        tasks.push(task.id);
-    }
-    for n in 0..25 {
-        let cards = if n == 0 { &tasks[..300] } else { &tasks[250 + n * 50..300 + n * 50] };
-        let theme = store.create_theme(repo.workspace, &NewTheme {
-            name: format!("Theme {n}"), outcome: "Keep the board readable".into(),
-        }, cards, Actor::Manager).unwrap();
-        store.update_theme(theme.id, &ThemeUpdate {
-            story: Some("Now on the board".into()), next: Some("Next on the board".into()),
-            ..Default::default()
-        }, Actor::Manager).unwrap();
-    }
-    for (n, cards) in tasks.chunks(15).take(99).enumerate() {
-        old_landing(store, repo.workspace, n as u32 + 1, "landed", None, cards, now + n as i64);
-    }
-    old_landing(store, repo.workspace, 100, "landed", None, &tasks[1200..], now + 99);
-    // Enough more that the history outgrows one page.
-    old_landing(store, repo.workspace, 101, "landed", None, &tasks[..300], now + 100);
+        for n in 0..25 {
+            let cards = if n == 0 { &tasks[..300] } else { &tasks[250 + n * 50..300 + n * 50] };
+            board.theme(&format!("Theme {n}"), "Keep the board readable", "Now on the board", "Next on the board",
+                n as u32 + 1, cards);
+        }
+        for (n, cards) in tasks.chunks(15).take(99).enumerate() {
+            board.old_landing(n as u32 + 1, "landed", cards, now + n as i64);
+        }
+        board.old_landing(100, "landed", &tasks[1200..], now + 99);
+        // Enough more that the history outgrows one page.
+        board.old_landing(101, "landed", &tasks[..300], now + 100);
+        tasks
+    });
 
     seed_large_workflow_archive(store, repo.workspace);
     h.service.start_workflows().unwrap();
@@ -254,36 +237,24 @@ async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
 
 #[tokio::test]
 async fn a_large_live_board_keeps_its_lines_cards_and_active_landings() {
-    use farcooler_store::plan::{NewTheme, ThemeUpdate};
-    use farcooler_store::ticket_lines::NewTicketLine;
-
     let h = start_legacy(Scope::Control).await;
     let repo = a_repository(&h);
     let store = &h.service.store;
-    without_disk_flushes(store);
     let now = farcooler_store::testing::now_millis();
-    let mut tasks = Vec::new();
-    let mut keys = Vec::new();
-    for n in 0..1500 {
-        let title = format!("Ticket {n} {}", "長い見出し".repeat(30));
-        let task = store.create_task(repo.workspace, title.trim_end(), Actor::Manager).unwrap();
-        store.put_on_line(task.id, &NewTicketLine {
-            reason: "r".repeat(280),
-            branch: format!("ticket-{n}/{}", "b".repeat(200)),
-            ..Default::default()
-        }, Actor::Manager).unwrap();
-        tasks.push(task.id);
-        keys.push(task.key);
-    }
-    for (n, cards) in tasks.chunks(60).enumerate() {
-        let theme = store.create_theme(repo.workspace, &NewTheme {
-            name: format!("Theme {n}"), outcome: "Keep the board readable".into(),
-        }, cards, Actor::Manager).unwrap();
-        store.update_theme(theme.id, &ThemeUpdate {
-            story: Some(live_story(n)), next: Some(format!("Next {n}")),
-            ..Default::default()
-        }, Actor::Manager).unwrap();
-    }
+    let (tasks, keys) = seed_board(store, repo.workspace, Actor::Manager, |board| {
+        let (mut tasks, mut keys) = (Vec::new(), Vec::new());
+        for n in 0..1500 {
+            let title = format!("Ticket {n} {}", "長い見出し".repeat(30));
+            let task = board.card(title.trim_end());
+            board.on_line(&task, &"r".repeat(280), &format!("ticket-{n}/{}", "b".repeat(200)));
+            tasks.push(task.id);
+            keys.push(task.key);
+        }
+        for (n, cards) in tasks.chunks(60).enumerate() {
+            board.theme(&format!("Theme {n}"), "Keep the board readable", &live_story(n), &format!("Next {n}"), n as u32 + 1, cards);
+        }
+        (tasks, keys)
+    });
     seed_active_landings(store, repo.workspace, &tasks, &keys, now);
 
     let session = farcooler_client::session::Session::connect_local(&h.socket).await.unwrap();

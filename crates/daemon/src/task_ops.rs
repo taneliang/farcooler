@@ -845,23 +845,22 @@ mod tests {
     async fn a_long_board_lists_within_the_frame_cap() {
         use prost::Message;
         let (_dir, svc, repository) = crate::test_support::fixture().await;
-        let watcher = Watcher::new(svc.clone());
         let line = |n: usize, what: &str| format!("{what} {n}: {}", "the long body a real ticket carries ".repeat(4));
-        for n in 0..1500 {
-            let task = create(&svc, &watcher, &pb::TaskCreate {
-                repository_id: repository.as_bytes().to_vec().into(),
-                title: format!("ticket {n}"),
-                intent: line(n, "intent").repeat(4),
-                acceptance: (0..4).map(|a| pb::TaskAcceptanceItem { text: line(a, "acceptance"), ..Default::default() }).collect(),
-                constraints: vec![line(n, "constraint"), line(n, "constraint")],
-                actor: "user".into(),
-                ..Default::default()
-            }).unwrap();
-            let id = required_id(&task.id).unwrap();
-            svc.store.add_note(id, farcooler_store::models::NoteKind::Progress, Actor::User,
-                &"a long progress note ".repeat(200), serde_json::json!({})).unwrap();
-            if n < 1400 { svc.store.set_task_status(id, farcooler_store::models::TaskStatus::Done, Actor::User).unwrap(); }
-        }
+        let board = svc.store.ensure_main_workspace(repository).unwrap().id;
+        farcooler_store::testing::seed_board(&svc.store, board, Actor::User, |board| {
+            for n in 0..1500 {
+                let task = board.card_with(&farcooler_store::models::TaskUpdate {
+                    title: format!("ticket {n}"),
+                    intent: line(n, "intent").repeat(4),
+                    acceptance: (0..4).map(|a| AcceptanceItem { id: Uuid::now_v7(), text: line(a, "acceptance"), met: false }).collect(),
+                    constraints: vec![line(n, "constraint"), line(n, "constraint")],
+                    labels: Vec::new(),
+                    worktree_id: None,
+                });
+                board.progress_note(&task, &"a long progress note ".repeat(200));
+                if n < 1400 { board.status(&task, farcooler_store::models::TaskStatus::Done); }
+            }
+        });
         let ask = |page_after: Option<bytes::Bytes>| pb::TaskListRequest {
             repository_id: repository.as_bytes().to_vec().into(), page_after, ..Default::default() };
         let frame = |list: &pb::TaskList| farcooler_protocol::framing::encode(&pb::WireEnvelope {

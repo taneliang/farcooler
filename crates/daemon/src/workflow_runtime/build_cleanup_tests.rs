@@ -1,6 +1,9 @@
-//! Every fixture stops before build, then crosses the real build -> review transition.
+//! Every fixture stops before build, then crosses the real build -> review transition. Every runtime reads a
+//! `TestClock` (`reopened` for a restarted one), so a cleanup's retry comes when the test says, not a second later.
 use super::*;
 use super::tests::enqueue;
+use super::coding_verbs_tests::reopened;
+use crate::clock::{Clock, TestClock};
 
 async fn building() -> (tempfile::TempDir, Runtime, PathBuf) {
     building_with(None).await
@@ -11,6 +14,7 @@ async fn building_with(folders: Option<Vec<String>>) -> (tempfile::TempDir, Runt
 async fn building_with_review_at(folders: Option<Vec<String>>, review_at: usize) -> (tempfile::TempDir, Runtime, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+    runtime.on_clock(&TestClock::new());
     let mut definition = coding_definition(false);
     definition.build_folders = folders;
     let mut review = definition.stages[1].clone();
@@ -143,7 +147,7 @@ async fn build_cleanup_cancellation_releases_output_and_recovery_keeps_the_resul
     runtime.internal("w", Command::Cancel { item: "one".into(), reason: None }, Grant::Controller, 3).unwrap();
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(4).await.unwrap();
     assert!(!tree.join("target").exists());
     assert!(!tree.join("apps/android/app/build").exists());
@@ -152,7 +156,7 @@ async fn build_cleanup_cancellation_releases_output_and_recovery_keeps_the_resul
     assert_eq!(records[0].result.as_ref().unwrap().bytes_freed, 14);
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(5).await.unwrap();
     assert_eq!(runtime.store.workflow_cleanups("w").unwrap()[0].result, records[0].result);
 }
@@ -370,7 +374,7 @@ async fn build_cleanup_crash_after_deletion_does_not_replay_against_rebuilt_outp
     // A later owner repopulates the same path before recovery sees the old effect.
     std::fs::create_dir_all(tree.join("target")).unwrap();
     std::fs::write(tree.join("target/new-output"), b"keep new build").unwrap();
-    let runtime = Runtime::open(&root).unwrap();
+    let runtime = reopened(&root);
     runtime.exec.release_builds(&["w".into()]).await.unwrap();
     assert_eq!(std::fs::read(tree.join("target/new-output")).unwrap(), b"keep new build");
     let result = runtime.store.workflow_cleanups("w").unwrap().remove(0).result.unwrap();
@@ -488,7 +492,7 @@ async fn build_cleanup_cancelled_group_defers_output_while_a_source_file_is_open
     drop(handle);
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.release_builds_at(&["w".into()], i64::MAX, || Ok(())).await.unwrap();
     assert!(!archive.exists(), "ended groups retry after file closure");
     assert_eq!(std::fs::read(tree.join("personal-notes")).unwrap(), b"keep");
@@ -660,6 +664,10 @@ async fn build_cleanup_resumed_run_rebuilds_from_a_cold_target() {
 async fn scheduled_cleanup(with_running_effect: bool) {
     use super::coding_tests::{admitted, configured};
     let (dir, mut runtime) = configured(false, "cancel").await;
+    // Nothing moves the clock but this test, so only a retry it advances to can release the output.
+    let clock = TestClock::new();
+    runtime.on_clock(&clock);
+    runtime.drive_by(Duration::ZERO);
     // Real Git and lsof calls compete with parallel tests. Keep the companion
     // effect alive beyond both observation deadlines so this still proves that
     // cleanup wakes independently, rather than waiting for that effect to end.
@@ -694,14 +702,21 @@ async fn scheduled_cleanup(with_running_effect: bool) {
     assert!(tree.join("target/output").exists());
     drop(open);
     let released = tokio::time::timeout(Duration::from_secs(30), async {
-        while tree.join("target").exists() { tokio::time::sleep(Duration::from_millis(20)).await; }
+        // The retry's sleep may not exist yet when the skip is first recorded, so move on until it has fired.
+        while tree.join("target").exists() {
+            clock.advance(Duration::from_secs(1));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }).await.is_ok();
     if with_running_effect {
         assert!(exec.tree_lock(&exec.item_tree("w", "running")).try_write().is_err(),
             "cleanup must run before the other effect ends");
     }
-    // Once cleanup settles, idle runtimes must go back to sleeping without periodic sweeps.
-    if released && !with_running_effect { tokio::time::sleep(Duration::from_millis(1200)).await; }
+    // Once cleanup settles, an idle runtime sleeps until the hourly maintenance, with no sweep due sooner.
+    if released && !with_running_effect {
+        clock.asleep(Duration::from_secs(3600)).await;
+        assert!(!clock.sleeping(Duration::from_secs(60)), "an idle runtime is waking for periodic sweeps");
+    }
     stop.send(true).unwrap();
     let runtime = task.await.unwrap();
     assert!(released, "cleanup needs its own wakeup after the open file closes");
@@ -769,6 +784,19 @@ async fn build_cleanup_admits_a_new_start_while_the_open_file_check_is_slow() {
 }
 
 #[tokio::test]
+async fn build_cleanup_a_retry_is_due_when_its_delay_has_passed_on_the_clock() {
+    let (_dir, mut runtime, _tree) = building().await;
+    let clock = TestClock::new();
+    runtime.on_clock(&clock);
+    let due = runtime.exec.due_in(Duration::from_secs(1));
+    clock.advance(Duration::from_millis(999));
+    assert!(!runtime.exec.is_due(due));
+    clock.advance(Duration::from_millis(1));
+    assert!(runtime.exec.is_due(due));
+    assert_eq!(due, clock.now());
+}
+
+#[tokio::test]
 async fn build_cleanup_holds_effects_on_the_same_tree_until_it_finishes() {
     let (_dir, mut runtime, tree) = building().await;
     let cleanup = runtime.tree_lock(&tree).try_write_owned().unwrap();
@@ -804,7 +832,7 @@ async fn build_cleanup_startup_reclaims_finished_group_output_and_preserves_loca
     runtime.store.workflow_cleanup_result(&record.effect, &Default::default()).unwrap();
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(100).await.unwrap();
     assert_eq!(std::fs::read(tracked).unwrap(), b"unstaged edit");
     assert_eq!(adapters::git(&tree, &["show", ":source.txt"]).await.unwrap(), "staged edit");
@@ -826,7 +854,7 @@ async fn recovery_accounts_for_idle_output_left_by_an_older_engine() {
     std::fs::write(tree.join("target/old-output"), b"left behind").unwrap();
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(100).await.unwrap();
     assert!(!tree.join("target").exists());
     let records = runtime.store.workflow_cleanups("w").unwrap();
@@ -1050,7 +1078,9 @@ async fn startup_reclaims_unrecorded_private_output_and_keeps_live_group_output(
 
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
+    // The clock stands still, so each retry's deadline is exactly its delay from now.
+    runtime.drive_by(Duration::ZERO);
     // The legacy and current names map to one lock for a given digest. Use a
     // source reader on the current tree and a held lock on a different digest.
     let reader = File::open(orphan_trees[0].join("uncommitted.txt")).unwrap();
@@ -1062,7 +1092,9 @@ async fn startup_reclaims_unrecorded_private_output_and_keeps_live_group_output(
     assert_eq!(std::fs::read(&separate_output).unwrap(), layouts[0].1);
     let held_deadline = runtime.orphan_cleanup_retries[&orphan_trees[0]];
     let lock_deadline = runtime.orphan_cleanup_retries[&orphan_trees[1]];
-    assert!(held_deadline.duration_since(lock_deadline) > Duration::from_secs(60));
+    let now = runtime.clock.now();
+    assert_eq!(held_deadline - now, build_cleanup::CHECKOUT_RETRY);
+    assert_eq!(lock_deadline - now, build_cleanup::CLEANUP_RETRY);
     assert!(runtime.next_cleanup.unwrap() <= lock_deadline);
     for tree in &orphan_trees {
         assert!(tree.join(layouts[0].0).is_file());
@@ -1072,13 +1104,13 @@ async fn startup_reclaims_unrecorded_private_output_and_keeps_live_group_output(
     drop(reader);
     drop(lock);
     // Make the engine lock retry due while the checkout check is still deferred.
-    runtime.orphan_cleanup_retries.insert(orphan_trees[1].clone(), tokio::time::Instant::now());
+    runtime.orphan_cleanup_retries.insert(orphan_trees[1].clone(), runtime.clock.now());
     runtime.pump(100).await.unwrap();
     assert!(!orphan_trees[1].join("target/rust-tests.tar.zst").exists());
     assert!(orphan_trees[0].join("target/rust-tests.tar.zst").exists());
     assert_eq!(runtime.orphan_cleanup_retries[&orphan_trees[0]], held_deadline);
     assert!(!runtime.orphan_cleanup_retries.contains_key(&orphan_trees[1]));
-    runtime.orphan_cleanup_retries.insert(orphan_trees[0].clone(), tokio::time::Instant::now());
+    runtime.orphan_cleanup_retries.insert(orphan_trees[0].clone(), runtime.clock.now());
     runtime.pump(100).await.unwrap();
     assert!(orphan_trees.iter().all(|tree| !runtime.orphan_cleanup_retries.contains_key(tree)));
     for path in orphan_caches { assert!(!path.exists(), "retained {}", path.display()); }

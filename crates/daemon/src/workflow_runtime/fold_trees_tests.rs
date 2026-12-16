@@ -286,10 +286,14 @@ async fn a_cancelled_group_keeps_its_output_until_the_running_effect_settles() {
     runtime.release_builds_at(&["w".into()], now() + 16_000, || Ok(())).await.unwrap();
     assert_eq!(runtime.read_plan_get("w").unwrap()["landing_tree_holds"][0], *hold);
     drop(open);
+    // The service loop's retry comes on its clock, which this test moves as it waits.
+    let clock = crate::clock::TestClock::new();
+    runtime.on_clock(&clock);
     let reader = runtime.exec.clone();
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(async move { runtime.run(shutdown).await.unwrap(); runtime });
-    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(59), Duration::from_millis(20), || !tree.exists()).await,
+    let released = || { clock.advance(Duration::from_secs(1)); !tree.exists() };
+    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(59), Duration::from_millis(20), released).await,
         "cancelled landing stayed: {}", reader.read_plan_get("w").unwrap()["landing_tree_holds"]);
     stop.send(true).unwrap();
     let runtime = task.await.unwrap();

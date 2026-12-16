@@ -1,5 +1,6 @@
 use farcooler_protocol::v1 as pb;
 use farcooler_store::models::{Actor, TaskStatus};
+use farcooler_store::testing::seed_board;
 use prost::Message;
 use uuid::Uuid;
 
@@ -41,14 +42,15 @@ async fn a_large_boards_first_read_is_small_and_done_is_paged() {
     let (_dir, svc, repo) = crate::test_support::fixture().await;
     let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
     let title = "Runner: task.list sends only what changed since a board revision, ".repeat(3);
-    let mut done = Vec::new();
-    for n in 0..1761 {
-        let task = svc.store.create_task(workspace, &title, Actor::User).unwrap();
-        if n % 3 == 0 {
-            svc.store.set_task_status(task.id, TaskStatus::Done, Actor::User).unwrap();
-            done.push(id_bytes(task.id));
-        }
-    }
+    let mut done: Vec<_> = seed_board(&svc.store, workspace, Actor::User, |board| {
+        (0..1761).filter_map(|n| {
+            let task = board.card(&title);
+            (n % 3 == 0).then(|| {
+                board.status(&task, TaskStatus::Done);
+                id_bytes(task.id)
+            })
+        }).collect()
+    });
     // Every ticket at once, were a client to ask: still inside the budget.
     let all = list(&svc, ask(workspace)).unwrap();
     assert_eq!((all.summaries.len(), &all.next_page_after, all.items.len()), (1761, &None, 0));

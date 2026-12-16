@@ -75,7 +75,7 @@ impl Exec {
                 Err(error) => tracing::warn!(%error, "could not sweep unowned scratch folders"),
             }
         }
-        let now = Instant::now();
+        let now = self.clock.now();
         if recover_trees {
             match self.private_trees() {
                 Ok(trees) => orphans.extend(trees.into_iter().map(|tree| (tree, now))),
@@ -92,7 +92,7 @@ impl Exec {
             Ok(pending) => orphans.extend(pending),
             Err(error) => {
                 tracing::warn!(%error, "could not sweep legacy build output");
-                let retry_at = Instant::now() + CLEANUP_RETRY;
+                let retry_at = self.due_in(CLEANUP_RETRY);
                 orphans.extend(due.iter().cloned().map(|tree| (tree, retry_at)));
             }
         }
@@ -104,9 +104,9 @@ impl Exec {
 }
 
 /// Retry on a monotonic deadline, only while a cleanup blocker remains.
-pub(super) async fn wait_for_retry(deadline: Option<tokio::time::Instant>) {
+pub(super) async fn wait_for_retry(clock: std::sync::Arc<dyn crate::clock::Clock>, deadline: Option<tokio::time::Instant>) {
     match deadline {
-        Some(time) => tokio::time::sleep_until(time).await,
+        Some(time) => clock.sleep(time.saturating_duration_since(clock.now())).await,
         None => std::future::pending::<()>().await,
     }
 }
@@ -283,7 +283,7 @@ impl Exec {
                 .chain(cargo_cache_folders(tree)).collect();
             if paths.is_empty() { continue; }
             let Ok(guard) = self.tree_lock(tree).try_write_owned() else {
-                pending.insert(tree.clone(), Instant::now() + CLEANUP_RETRY);
+                pending.insert(tree.clone(), self.due_in(CLEANUP_RETRY));
                 continue;
             };
             if !self.store.workflow_cleanup_has_authority()? { break; }
@@ -309,7 +309,7 @@ impl Exec {
                     Err(reason) => tracing::debug!(?path, %reason, "legacy build output retained"),
                 }
                 if let Some(delay) = retry {
-                    pending.insert(tree.clone(), Instant::now() + delay);
+                    pending.insert(tree.clone(), self.due_in(delay));
                     break;
                 }
             }
@@ -346,7 +346,7 @@ impl Exec {
         self.release_builds_at(workspaces, now(), &mut before_result).await
     }
     pub(super) async fn release_builds_at(&self, workspaces: &[String], at: i64, mut before_result: impl FnMut() -> Result<()>) -> Result<Option<Instant>> {
-        let start = Instant::now();
+        let start = self.clock.now();
         let mut deadline = None;
         let mut schedule = |time| deadline = deadline.into_iter().chain(Some(time)).min();
         for workspace in workspaces {
@@ -358,7 +358,7 @@ impl Exec {
                 }
                 if let Some(directory) = &effect.directory {
                     if self.release_owned_directory(&effect, directory, record.result.as_ref(), at).await? {
-                        schedule(Instant::now() + CLEANUP_RETRY);
+                        schedule(self.due_in(CLEANUP_RETRY));
                     }
                     continue;
                 }
@@ -366,7 +366,7 @@ impl Exec {
                 // Retry rather than settle a skip. A cancellation can end the item before its
                 // already-running future is joined, and a waiting branch can also be in use.
                 let Ok(held) = self.tree_lock(&tree).try_write_owned() else {
-                    schedule(Instant::now() + CLEANUP_RETRY);
+                    schedule(self.due_in(CLEANUP_RETRY));
                     continue;
                 };
                 if !self.store.workflow_cleanup_begin(&effect, record.result.as_ref())? { continue; }
@@ -390,7 +390,7 @@ impl Exec {
                 if result.retry {
                     let delay = result.retry_at_ms.map_or(CLEANUP_RETRY, |until|
                         Duration::from_millis(until.saturating_sub(now()).max(0) as u64));
-                    schedule(Instant::now() + delay);
+                    schedule(self.due_in(delay));
                 }
             }
         }

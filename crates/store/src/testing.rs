@@ -8,6 +8,10 @@ use uuid::Uuid;
 
 use crate::models::uuid_blob;
 
+#[path = "testing_board.rs"]
+mod board;
+pub use board::{Board, seed_board};
+
 /// An explicit legacy-fixture open: normalizes an old-schema file the way the
 /// pre-cutover build did. Behind the `testing` feature only; production has no
 /// flag, environment variable or argument that reaches this.
@@ -246,8 +250,11 @@ pub fn count_rows_for_tests(store: &crate::Store, table: &str) -> i64 {
 /// word) since `state_since`, with `sha` pushed and `tickets` on it. Nothing
 /// writes landings any more, so a test seeds the history it reads.
 pub fn old_landing(store: &crate::Store, workspace: Uuid, number: u32, state: &str, sha: Option<&str>, tickets: &[Uuid], state_since: i64) -> Uuid {
+    old_landing_in(&store.conn(), workspace, number, state, sha, tickets, state_since)
+}
+
+fn old_landing_in(conn: &Connection, workspace: Uuid, number: u32, state: &str, sha: Option<&str>, tickets: &[Uuid], state_since: i64) -> Uuid {
     let id = Uuid::now_v7();
-    let conn = store.conn();
     conn.execute(
         "INSERT INTO landings (id, workspace_id, number, route, base, pushed_sha, state, state_since, title, collecting, actor, created_at, resource_version)
          VALUES (?1, ?2, ?3, 'push', 'origin/main', ?4, ?5, ?6, '', 0, 'manager', 1, 1)",
@@ -286,7 +293,8 @@ pub fn seed_landing_groups(store: &crate::Store, workspace: Uuid, n: usize) -> V
     };
     let stages = vec![stage("base", StageKind::AwaitBase), stage("fold", StageKind::Fold), stage("gate", StageKind::Run),
         stage("push", StageKind::Push), stage("ci", StageKind::AwaitCi)];
-    let tasks: Vec<_> = (0..n).map(|i| store.create_task(workspace, &format!("t{i}"), crate::models::Actor::User).unwrap()).collect();
+    seed_board(store, workspace, crate::models::Actor::User, |board| {
+    let tasks: Vec<_> = (0..n).map(|i| board.card(&format!("t{i}"))).collect();
     let mut state = State::empty(workspace.to_string(), 1);
     state.revision = 3;
     for (i, task) in tasks.iter().enumerate() {
@@ -302,13 +310,13 @@ pub fn seed_landing_groups(store: &crate::Store, workspace: Uuid, n: usize) -> V
             sent_back: vec![], fold_returned: None, brief: None, follows: None, followers: vec![], passes: Default::default() };
         state.items.insert(format!("group-{i:03}"), item);
     }
-    let conn = store.conn();
+    let conn = board.conn;
     conn.execute("INSERT INTO workflow_states(workspace,revision,epoch,state) VALUES(?1,3,1,?2)",
         params![workspace.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
     for t in &tasks {
         conn.execute("INSERT INTO workflow_owned_items(workspace,item,task_id) VALUES(?1,?2,?3)",
             params![workspace.to_string(), t.key, t.id.as_bytes().as_slice()]).unwrap();
     }
-    drop(conn);
     tasks
+    })
 }
