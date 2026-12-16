@@ -1,0 +1,427 @@
+// Enrolling this browser with a passkey, and signing it out, against a real
+// sshd in front of the fake daemon (ov-764, ov-767), on one Chromium profile:
+//
+// - boot (the wasm module), Make Passkey, the enrollment screen with the
+//   passkey's sk-ecdsa line in the code, and no unsigned camera fallback;
+// - a stored code past the ceremony's window is replaced, another account's
+//   passkey and runners are discarded, and a slice-1 device (a WebCrypto
+//   Ed25519 key) is asked for a passkey and a new enrollment;
+// - an unsigned teammate reply is refused; a signed reply verifies the device
+//   and runner authority and asks before it joins; Connect opens a terminal
+//   through sshd, whose Key A line is the offer's sk-ecdsa key and whose forced
+//   command is the fake daemon; the runner gets the keystrokes and sshd logs
+//   ECDSA-SK;
+// - eight reconnects cost one touch each, a refused prompt offers Use Passkey,
+//   and the runner with its pin altered is refused without a touch;
+// - on an authenticator with PRF (ov-779): a sealed copy reaches the relay;
+//   after the site's storage is cleared, Use Passkey brings the runners back
+//   at one touch and no ceremony. Every step before it runs on an
+//   authenticator without PRF, which is the browser that keeps working as
+//   before;
+// - the passkey can't be used from the parent domain's other child
+//   (canary.farcooler.com for canary): Chromium refuses it (ov-767
+//   acceptance 2);
+// - Sign Out deletes the passkey's id, the runners and the passkey's sealed
+//   copy at the relay.
+//
+//   node test/browser/walk-device.mjs daemon --part enroll --fake-daemon BINARY
+
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { HOST, LIVE, SIBLING, appWalk, authenticator, built, clearSite, connect, credential, device, edit, enrolling, failures, holdAccount, makePasskey, me, origin, relaunchWithPrf, reports, runner, session, shoot, statusSays, touches, watch } from './app-host.mjs'
+
+/// The eviction walk's passkey, as the relay keys its copy: Sign Out must
+/// delete that copy.
+let walkCredential = null
+
+async function evictionWalk() {
+  const { page } = await relaunchWithPrf()
+  await page.goto(`${origin}/version.json`)
+  await clearSite(session.context, page)
+  reports.vaults?.clear()
+  // And the earlier walks' pin statements (ov-1597), whose passkey this
+  // browser doesn't hold: either would offer Reconnect rather than Make Passkey.
+  reports.pins = []
+  await page.goto(origin)
+  await makePasskey(page)
+  const fresh = await device(page)
+  const offer = JSON.parse(fresh.offer)
+  // The phone's reply, taken: the runner admits the offer's key, and the
+  // device keeps the runner and no offer.
+  runner.enroll(offer.key_a)
+  await edit(page, { offer: null, offerShownAt: null, runners: [{ id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: '', why: '' }] })
+  const before = (await device(page)).vaulted
+  await page.reload()
+  await connect(page)
+  let enrolled = await device(page)
+  const id = enrolled.passkey.id.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+  // The copy is saved after the login, not during it: wait for the one with
+  // the runner in it.
+  const saved = Date.now()
+  while (enrolled.vaulted === before && Date.now() - saved < 10_000) enrolled = await device(page)
+  if (enrolled.vaulted === before) failures.push('the sealed copy was not saved again once the device had its runner')
+  const copy = reports.vaults?.get(id)
+  if (!copy) failures.push('no sealed copy reached the relay')
+  else {
+    const clear = Buffer.from(copy.sealed, 'base64url').toString('latin1')
+    if (['studio', runner.hostKey, '"runners"'].some(s => clear.includes(s))) failures.push('the sealed copy holds a runner or host key in the clear')
+  }
+  console.log(`a passkey with PRF sealed its copy, which reached the relay (${reports.vaultSaves} saves)`)
+
+  // A full account refuses the copy: the page says so, and the next touch
+  // after there's room saves it again (ov-779 review M1, L2).
+  reports.vaults.delete(id)
+  reports.vaultFull = true
+  await page.reload()
+  await connect(page)
+  await page.waitForSelector('#copy-note:not([hidden])', { timeout: 10_000 }).catch(() => failures.push('a refused copy wasn’t shown'))
+  const said = await page.textContent('#copy-note-text')
+  if (!/Sign out of a browser you no longer use/.test(said ?? '')) failures.push(`a full account’s refusal said “${said}”`)
+  await shoot(page, 'copy-refused')
+  reports.vaultFull = false
+  await page.reload()
+  await connect(page)
+  const healing = Date.now()
+  while (!reports.vaults.has(id) && Date.now() - healing < 10_000) await page.waitForTimeout(100)
+  if (!reports.vaults.has(id)) failures.push('the copy a full account refused wasn’t saved again at the next touch')
+  else console.log('a full account’s refusal was shown, and the next touch saved the copy again')
+  walkCredential = id
+
+  // The site's storage is cleared: one touch brings the runners back.
+  const registrations = reports.registered
+  await clearSite(session.context, page)
+  if (await device(page)) failures.push('clearing the site left the device behind')
+  await page.reload()
+  await statusSays(page, 'Reconnect with your passkey')
+  await shoot(page, 'restore')
+  const at = touches
+  await page.click('#status-action')
+  await statusSays(page, 'Connect to studio')
+  const restoring = touches - at
+  const restored = await device(page)
+  if (restoring !== 1) failures.push(`restoring cost ${restoring} touches, not 1`)
+  if (restored.offer || reports.registered !== registrations || !(await page.isHidden('#enroll'))) failures.push('restoring went through a ceremony')
+  if (restored.passkey?.id !== enrolled.passkey.id || !restored.registered) failures.push('the restored device has another passkey, or is not registered')
+  await connect(page)
+  // The sibling-domain step after this asks for this passkey.
+  await session.passkeys.held(enrolled.passkey.id)
+  console.log(`after the site's storage was cleared, Use Passkey cost ${restoring} touch and no ceremony, and Connect opened the terminal at ${touches - at - restoring} more`)
+}
+
+// The dial ends on a refusal or the work screen. Observe either so an
+// unexpected outcome fails when it appears, with the sentence on screen.
+async function waitForPinRefusal(page) {
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const status = document.getElementById('status')
+    const title = document.getElementById('status-title')
+    const detail = document.getElementById('status-detail')
+    const work = document.getElementById('work')
+    const inspect = () => {
+      if (!work.hidden) return finish('a terminal opened with the pin altered')
+      if (status.hidden) return
+      if (title.textContent === 'Sign in to studio') return finish('the altered pin reached Use Passkey')
+      if (title.textContent !== 'Can’t connect to studio') return
+      if (detail.textContent.includes('host key has changed')) return finish()
+      finish(`the altered pin was refused for a different reason: ${detail.textContent}`)
+    }
+    const observer = new MutationObserver(inspect)
+    const watchdog = setTimeout(() => finish(`the altered-pin dial did not finish: ${title.textContent} ${detail.textContent}`), 120_000)
+    const finish = problem => {
+      observer.disconnect()
+      clearTimeout(watchdog)
+      if (problem) reject(new Error(problem))
+      else resolve()
+    }
+    observer.observe(status, { attributeFilter: ['hidden'], childList: true, subtree: true })
+    observer.observe(work, { attributeFilter: ['hidden'] })
+    inspect()
+  }))
+}
+
+/// The type and application string of an sk-ecdsa key line: the latter is
+/// its passkey's RP ID.
+function skKey(line) {
+  const blob = Buffer.from(line.split(' ')[1], 'base64')
+  let at = 0
+  const string = () => {
+    const n = blob.readUInt32BE(at)
+    const out = blob.subarray(at + 4, at + 4 + n)
+    at += 4 + n
+    return out
+  }
+  const fields = [string(), string(), string(), string()]
+  return { type: fields[0].toString(), application: fields[3].toString() }
+}
+
+/// A device-signed reply with a runner attestation, made by the Rust core.
+function signedReply(offer, unsigned = false) {
+  return JSON.parse(execFileSync('cargo', ['run', '--quiet', '--manifest-path', '../../crates/web/Cargo.toml',
+    '--example', 'ceremony_reply', '--', JSON.stringify(offer), runner.hostKey, me, ...(unsigned ? ['unsigned'] : [])],
+    { encoding: 'utf8' }))
+}
+
+await appWalk(async () => {
+  let { page } = session
+  // Boot, a button for the passkey (Safari prompts only from a click), and
+  // the code.
+  await page.goto(origin)
+  await statusSays(page, 'Make a passkey')
+  await shoot(page, 'passkey')
+  if ((await device(page))?.passkey) failures.push('a passkey was kept before anybody asked for one')
+  await makePasskey(page)
+  console.log(`a passkey was made and the enrollment screen is up, ${await page.textContent('#offer-fingerprint')}`)
+  await shoot(page, 'enroll')
+  let kept = await device(page)
+  const offer = JSON.parse(kept.offer)
+  const made = await session.passkeys.held(kept.passkey?.id)
+  const key = skKey(offer.key_a)
+  if (key.type !== 'sk-ecdsa-sha2-nistp256@openssh.com' || key.application !== HOST) failures.push(`the offer's key is ${key.type} for ${key.application}`)
+  if (made.length !== 1 || made[0].rpId !== HOST || !made[0].isResidentCredential) failures.push(`the authenticator holds ${JSON.stringify(made.map(c => [c.rpId, c.isResidentCredential]))}`)
+  if (!kept.passkey || kept.ssh) failures.push('the device keeps something other than a passkey')
+  if (kept.account !== 'acct-test') failures.push(`the device is kept for ${kept.account}, not the signed-in account`)
+  if (offer.channel !== built || offer.account !== 'acct-test' || Object.keys(offer).some(k => k.startsWith('node'))) failures.push(`the offer is wrong: ${JSON.stringify(offer)}`)
+  // Exactly one: the registration with the directory (ov-771), which proves the
+  // browser holds the key. Making the passkey itself, and showing the code, cost none.
+  if (touches !== 1) failures.push(`making the passkey cost ${touches} sign-ins, not the one registration`)
+  console.log(`the offer's key is ${key.type} for ${key.application}`)
+
+  if (await page.$('#scan')) failures.push('an unsigned camera reply can bypass device verification')
+
+  // A stored code past the window is discarded for a new one.
+  await edit(page, { offerShownAt: Date.now() - 10 * 60_000 })
+  await page.reload()
+  await enrolling(page)
+  kept = await device(page)
+  if (JSON.parse(kept.offer).ceremony === offer.ceremony || Date.now() - kept.offerShownAt > 60_000) failures.push('a stored code past its window was kept')
+  else console.log('a stored code past its window was replaced')
+
+  // Another account's device is never used: its passkey and runners go.
+  await edit(page, { account: 'acct-someone-else', runners: [{ id: 'x', label: 'theirs', user: 'u', host_key: 'SHA256:x', token: '', why: '' }] })
+  await page.reload()
+  await statusSays(page, 'Make a passkey')
+  kept = await device(page)
+  if (kept.account !== 'acct-test' || kept.runners || kept.passkey) failures.push("another account's passkey or runners were used")
+  else console.log("another account's device was discarded")
+
+  // A slice-1 device, whose key was WebCrypto Ed25519, is asked for a
+  // passkey and a new enrollment, and says why.
+  await edit(page, { ssh: { slice: 1 }, runners: [{ id: 'old', label: 'old', user: 'u', host_key: 'SHA256:x', token: '', why: '' }] })
+  await page.reload()
+  await statusSays(page, 'now signs in to your runners with a passkey')
+  kept = await device(page)
+  if (kept.ssh || kept.runners) failures.push("a slice-1 device's key or runners were kept")
+  else console.log('a slice-1 device was asked for a passkey')
+  await shoot(page, 'migrated')
+  await makePasskey(page)
+  await session.passkeys.held((await device(page)).passkey.id)
+  if (!credential) failures.push("the authenticator doesn't hold the device's passkey")
+  // The same account's passkey has the same user handle every time, so an
+  // authenticator replaces it rather than keeping one per enrollment.
+  else if (credential.userHandle !== made[0].userHandle) failures.push('a second passkey for the same account has a new user handle')
+  else console.log('the same account made its passkey under the same user handle')
+
+  // A browser paired by an earlier build (deb71c680, Oct 27) starts on this
+  // one (ov-869): its record has a passkey and runners but no `registered`,
+  // and runners without `cause`. On a slow start the screen says which step
+  // it is on and counts, and at ten seconds offers a way forward, rather
+  // than "Starting Far Cooler…" alone; the start then finishes behind it.
+  const registered = (await device(page)).registered
+  await edit(page, { registered: null, offer: null, offerShownAt: null, runners: [{ id: 'cosmo', label: 'Cosmo', user: 'u', host_key: 'SHA256:x', token: '', why: '' }] })
+  holdAccount(13_000)
+  // The wasm module downloads while the account is checked, not after it
+  // (ov-869). The stub relay holds the account for 13 s and serves the wasm
+  // at once, so a start that loads it after the account asks for it only at
+  // 13 s or later.
+  const wasmAsked = []
+  page.on('request', request => /\.wasm$/.test(new URL(request.url()).pathname) && wasmAsked.push(Date.now()))
+  const reloaded = Date.now()
+  await page.reload()
+  await statusSays(page, 'Checking your account…', 3_000).catch(() => failures.push('a slow start never said it was checking the account'))
+  const slow = await page
+    .waitForFunction(
+      () => document.getElementById('status-action')?.textContent === 'Reload' && !document.getElementById('status-action')?.hidden && document.getElementById('status-cancel')?.textContent === 'Sign Out and Start Again' && !document.getElementById('status-cancel')?.hidden && /1\d s so far/.test(document.getElementById('status-detail')?.textContent ?? ''),
+      null,
+      { timeout: 12_000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    )
+  if (!slow) failures.push(`a slow start showed no way forward by ten seconds: ${JSON.stringify(await page.textContent('#status'))}`)
+  else if (wasmAsked.length < 1 || Math.max(...wasmAsked) - reloaded > 6_000) failures.push(`the wasm module was not asked for while the account was checked: ${wasmAsked.map(at => at - reloaded)} ms after the reload`)
+  else console.log(`a slow start offered Reload and Sign Out and Start Again after ${Math.round((Date.now() - reloaded) / 1000)} s`)
+  await shoot(page, 'slow-start')
+  holdAccount(0)
+  page.removeAllListeners('request')
+  await statusSays(page, 'Connect to Cosmo', 30_000).catch(() => failures.push("an earlier build's paired browser never reached Connect"))
+  // Only meaningful while #status itself is shown, as it is on this screen.
+  // The Connect screen's own second button is Add Runner (ov-1873).
+  if (await page.isHidden('#status')) failures.push('the Connect screen is not on #status, so its buttons were not checked')
+  else if (!(await page.isHidden('#status-cancel')) && (await page.textContent('#status-cancel')) !== 'Add Runner') failures.push('the start screen’s Sign Out and Start Again stayed up after the start finished')
+  else console.log("an earlier build's paired browser started on this one, at Connect to Cosmo")
+  await edit(page, { registered: registered ?? null, runners: null })
+  await page.reload()
+  await enrolling(page)
+
+  runner.enroll(JSON.parse((await device(page)).offer).key_a)
+  // An unsigned teammate reply is refused before the signed reply arrives.
+  const current = JSON.parse((await device(page)).offer)
+  reports.ceremonyReply = signedReply(current, true)
+  await page.waitForTimeout(3000)
+  if (!(await page.isHidden('#compare')) || (await device(page)).runners) failures.push('an unsigned teammate reply was offered')
+  const signed = signedReply(current)
+  reports.ceremonyReply = signed
+  await page.waitForSelector('#compare:not([hidden])', { timeout: 60_000 })
+  const code = (await page.textContent('#compare-code')).replace(/\s/g, '')
+  if (code !== signed.code) failures.push(`the device and browser codes differ: ${code}, ${signed.code}`)
+  await page.click('#compare-yes')
+  await page.waitForSelector('#join:not([hidden])', { timeout: 60_000 })
+  const title = await page.textContent('#join-title')
+  if (title !== 'Join Your Teammate’s Runner “studio”?') failures.push(`the join prompt says ${JSON.stringify(title)}`)
+  if ((await device(page)).runners) failures.push("a teammate's runners were joined before the person said yes")
+  console.log(`a teammate's reply asked first: ${title}`)
+  await shoot(page, 'join')
+  await page.click('#join-yes')
+
+  // Connect is a button, and a terminal opens through sshd at one touch.
+  await statusSays(page, 'Connect to studio')
+  await shoot(page, 'connect')
+  // Typed as soon as the terminal has focus, which is BEFORE the runner
+  // has accepted the attach on a slow link: the page must hold those
+  // keystrokes, not drop them (CI's slower runner caught it dropping them).
+  const before = touches
+  await connect(page, false)
+  if (touches - before !== 1) failures.push(`connecting cost ${touches - before} touches, not 1`)
+  const early = !(await page.$(LIVE))
+  await page.keyboard.type('echo hi')
+  await page.waitForSelector(LIVE, { timeout: 60_000 })
+  // Then waited for, on the runner's own record of what arrived.
+  const deadline = Date.now() + 30_000
+  while (runner.typed() !== 'echo hi' && Date.now() < deadline) await new Promise(r => setTimeout(r, 100))
+  const typed = runner.typed()
+  if (typed !== 'echo hi') failures.push(`the runner got ${JSON.stringify(typed)}, not "echo hi"`)
+  const log = readFileSync(runner.log, 'utf8')
+  if (!log.split('\n').some(l => l.includes('Accepted publickey') && l.includes('ECDSA-SK'))) failures.push('sshd logged no ECDSA-SK login')
+  console.log(`Connect opened a terminal through sshd with the passkey (ECDSA-SK), and the runner got the keystrokes${early ? ' typed before the pane was live' : ''}`)
+
+  await shoot(page, 'terminal')
+
+  // Each reconnect is one touch, counted on eight.
+  const counted = []
+  for (let i = 0; i < 8; i++) {
+    const at = touches
+    await page.reload()
+    await connect(page)
+    counted.push(touches - at)
+  }
+  if (counted.some(n => n !== 1)) failures.push(`eight reconnects cost ${JSON.stringify(counted)} touches`)
+  else console.log(`eight reconnects cost one touch each: ${JSON.stringify(counted)}`)
+
+  // A browser that refuses to prompt (Safari, once the handshake outlasted
+  // the Connect click) gets Use Passkey, whose click signs at one touch.
+  await page.reload()
+  await statusSays(page, 'Connect to studio')
+  await page.evaluate(() => (globalThis.__fcRefuseOnce = true))
+  let at = touches
+  await page.click('#status-action')
+  await statusSays(page, 'Sign in to studio')
+  await shoot(page, 'use-passkey')
+  await page.click('#status-action')
+  await page.waitForSelector(LIVE, { timeout: 60_000 })
+  if (touches - at !== 1) failures.push(`Use Passkey cost ${touches - at} touches, not 1`)
+  else console.log('a refused prompt offered Use Passkey, which signed at one touch')
+  // Its Cancel ends the attempt with the declined sentence and no touch.
+  await page.reload()
+  await statusSays(page, 'Connect to studio')
+  await page.evaluate(() => (globalThis.__fcRefuseOnce = true))
+  at = touches
+  await page.click('#status-action')
+  await statusSays(page, 'Sign in to studio')
+  await page.click('#status-cancel')
+  await statusSays(page, 'didn’t get your passkey')
+  if (touches !== at) failures.push('Cancel on Use Passkey spent a touch')
+  else console.log('Cancel on Use Passkey ended the attempt without a touch')
+
+  // The pin altered: refused with the host-key sentence, no terminal, and
+  // no touch: the passkey is never asked for a runner it doesn't trust.
+  const enrolled = await device(page)
+  const alteredPin = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+  await edit(page, { runners: enrolled.runners.map(runner => ({
+    ...runner,
+    host_key: alteredPin,
+  })) })
+  await page.reload()
+  // Catch a rolled-back fixture edit before Connect can use the real pin.
+  const reloadedRunners = (await device(page))?.runners
+  if (!reloadedRunners?.length || reloadedRunners.some(runner => runner.host_key !== alteredPin)) {
+    throw new Error('the altered host key was missing from the device after reload')
+  }
+  const pinned = touches
+  await statusSays(page, 'Connect to studio')
+  await page.click('#status-action')
+  await waitForPinRefusal(page)
+  if (touches !== pinned) failures.push('the passkey was asked to sign for a runner whose pin was altered')
+  console.log('an altered pin was refused with the host-key sentence, without a touch')
+  await shoot(page, 'refused')
+
+  await evictionWalk()
+  page = session.page
+  await page.goto(origin)
+
+  // ov-767 acceptance 2: the passkey, made for the app host, can't be used
+  // from the parent domain's other child. Chromium refuses both asks: for
+  // the app host's RP ID (not that origin's to claim) and for its own (no
+  // such credential).
+  const sibling = await session.context.newPage()
+  watch(sibling)
+  const siblingKeys = await authenticator(session.context, sibling)
+  await sibling.goto(`https://${SIBLING}/version.json`)
+  const unused = touches
+  const refused = await sibling.evaluate(
+    async ({ host, sibling, id }) => {
+      const ask = rpId =>
+        navigator.credentials
+          .get({ publicKey: { challenge: new Uint8Array(32), rpId, allowCredentials: [{ type: 'public-key', id: new Uint8Array(id) }], userVerification: 'discouraged', timeout: 5000 } })
+          .then(
+            () => 'signed',
+            e => e.name,
+          )
+      return { appHost: await ask(host), own: await ask(sibling) }
+    },
+    { host: HOST, sibling: SIBLING, id: Array.from(Buffer.from(credential.credentialId, 'base64')) },
+  )
+  const held = await siblingKeys.held(credential.credentialId)
+  if (held.length !== 1 || held[0].rpId !== HOST) failures.push('the sibling page had no passkey to refuse')
+  if (refused.appHost !== 'SecurityError' || refused.own !== 'NotAllowedError' || touches !== unused)
+    failures.push(`from ${SIBLING} the passkey was not refused: ${JSON.stringify(refused)}, ${touches - unused} touches`)
+  else console.log(`from ${SIBLING} Chromium refused the passkey: ${JSON.stringify(refused)}`)
+  // The shell itself, served from that host, can't make one for the app host.
+  await sibling.goto(`https://${SIBLING}/`)
+  // The account has a sealed copy now (evictionWalk), so the shell opens on Reconnect; Make a New Passkey is the way to
+  // the same ask.
+  await statusSays(sibling, 'Reconnect with your passkey')
+  await sibling.click('#status-cancel')
+  await statusSays(sibling, 'Make a passkey')
+  await sibling.click('#status-action')
+  await statusSays(sibling, 'couldn’t make a passkey')
+  console.log(`the shell served from ${SIBLING} couldn't make a passkey for ${HOST}`)
+  await sibling.close()
+
+  // Sign Out takes the passkey's id and the runners with it. It lives in
+  // Settings (ov-1778): the sidebar's at work, the foot's Settings on a
+  // screen before it (here, Connect), where the frame has no sidebar.
+  const settingsStop = page.locator('.g-sb-foot [data-stop="settings"]')
+  await (await settingsStop.isVisible() ? settingsStop : page.locator('#open-settings')).click()
+  await page.locator('#settings form[action="/sign-out"] button').click()
+  await page.waitForFunction(() => document.body?.innerText === 'signed out', null, { timeout: 30_000 })
+  await page.goto(`${origin}/version.json`)
+  if (await device(page)) failures.push('Sign Out left the passkey and runners behind')
+  else console.log('Sign Out deleted the passkey and runners')
+  if (walkCredential) {
+    if (reports.vaults?.has(walkCredential)) failures.push('Sign Out left the passkey’s sealed copy at the relay')
+    else console.log('Sign Out deleted the passkey’s sealed copy at the relay')
+  }
+})

@@ -1,5 +1,5 @@
 /// The orchestrator pane (ov-1743) in Glacier's frame, over an in-memory
-/// runner, in ov-1751's five states. pane-check.mjs drives `window.__pane`.
+/// runner, in ov-1751's five states. pane-part.mjs drives `window.__pane`.
 ///
 /// `?state=` picks what the runner holds: `talking`, `working` (an agent
 /// started, the orchestrator on a turn), `question` (a question open), `landing`

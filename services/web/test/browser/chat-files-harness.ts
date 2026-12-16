@@ -1,4 +1,4 @@
-/// chat-files-check.mjs's page: the scripted conversation (chat-page.ts) on
+/// chat-files-part.mjs's page: the scripted conversation (chat-page.ts) on
 /// index.html under the React shell (ov-1510), so the chat's column is as wide
 /// as the signed-in app makes it at each width (ov-1520).
 

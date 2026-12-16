@@ -356,7 +356,7 @@ fn shown(page: &serde_json::Value) -> std::collections::BTreeSet<String> {
 
 /// A board with 340 items whose whole state is far past one control frame: the Engine view reads it in one
 /// reply that fits, and shows every ticket. With `FARCOOLER_ENGINE_FIXTURE` set, the page this real read made
-/// is written there for the browser check (`services/web/test/browser/engine-check.mjs`).
+/// is written there for the browser check (`services/web/test/browser/engine-part.mjs`).
 #[tokio::test]
 async fn ov1486_a_board_of_340_items_loads_in_one_bounded_read() {
     use farcooler_client::plan_pages::PlanPages;

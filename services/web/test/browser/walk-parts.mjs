@@ -1,5 +1,5 @@
-// What the walks that run in all three engines share (sleep-check.mjs and
-// rtc-walk.mjs): a passkey every engine can sign with, a real sshd in front of
+// What the walks that run in all three engines share (sleep-part.mjs and
+// paths-part.mjs): a passkey every engine can sign with, a real sshd in front of
 // crates/web's fake daemon, and how each engine is launched.
 
 import { execFileSync, spawnSync } from 'node:child_process'

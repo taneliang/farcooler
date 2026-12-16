@@ -11,7 +11,7 @@
     "test:needs": "vitest run --config vitest.needs.config.ts",
     "test:workflow": "node scripts/workflow-test.mjs",
     "pretest:engine": "cd ../.. && FARCOOLER_ENGINE_FIXTURE=\"$PWD/services/web/engine-fixture.json\" cargo test -p farcooler-daemon --lib ov1486_a_board -j 6",
-    "test:engine": "node test/browser/engine-check.mjs engine-fixture.json",
+    "test:engine": "node test/browser/walk-ticket.mjs engine --fixture engine-fixture.json",
     "size-gate": "node scripts/size-gate.mjs dist"
   },
   "devDependencies": {

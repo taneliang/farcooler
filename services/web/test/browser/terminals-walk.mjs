@@ -1,6 +1,6 @@
 // New shell and agent terminals on a runner, each read back through the
-// runner's own CLI (ov-1491). Shared by the hosted workday (csp-check.mjs) and
-// the local one (local-workday.mjs, ov-1471), so both walk the same steps.
+// runner's own CLI (ov-1491). The hosted workday (workday-part.mjs)
+// walks them on each of its two runners.
 
 import { execFileSync } from 'node:child_process'
 

@@ -1,5 +1,5 @@
 /// The conversation view alone, on a page of the shell's own layout, with a
-/// scripted runner (ov-776): what test/browser/chat-check.mjs drives in a real
+/// scripted runner (ov-776): what test/browser/chat-part.mjs drives in a real
 /// browser. Nothing here is shipped; `FakeRunner` plays the three calls the
 /// wasm module gives the view.
 

@@ -1,6 +1,6 @@
 // A terminal just started, whose read of the runner answers late or never,
 // against the person having gone elsewhere by then (ov-1808). In the real app:
-// work-check.mjs mounts the work screen without the app's navigation, so it
+// work-part.mjs mounts the work screen without the app's navigation, so it
 // can't see which moves the app tells it about.
 //
 // The reads are held by one edit to the served app bundle: each

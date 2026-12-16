@@ -1,4 +1,4 @@
-// The page idle-check.mjs loads (ov-1762): Glacier's Board and orchestrator
+// The page idle-part.mjs loads (ov-1762): Glacier's Board and orchestrator
 // thread, and Needs you's topic, over the real wasm session to a real
 // runner through `farcooler web`, with the push transport.
 //

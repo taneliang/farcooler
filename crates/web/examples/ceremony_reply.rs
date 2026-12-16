@@ -28,7 +28,7 @@ fn main() {
     if args.get(4).is_some_and(|a| a == "unsigned") { manifest.proof = None; }
     // `own`: the person's own phone answering, as the offer's account and with
     // no teammate named, which the page opens without a device signature
-    // (pins-check.mjs, ov-1597).
+    // (pins-part.mjs, ov-1597).
     let own = args.get(4).is_some_and(|a| a == "own");
     if own { manifest.granted_by = None; manifest.proof = None; }
     let (sealed, code) = ceremony::seal_reply(&offer, &manifest).unwrap();

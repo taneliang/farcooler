@@ -100,13 +100,13 @@ export const RESTART_WAIT_MS = 15_000
 /// round trip, so 6 s quiet is a probe unanswered for 3 s, and leaves the
 /// restart time to start before the 9 s rule would end the link. Chromium's
 /// ICE did not say `disconnected` within those 9 s when its relay went
-/// (rtc-walk's network change, ov-1653).
+/// (paths-part.mjs's network change, ov-1653).
 export const QUIET_MS = 6_000
 /// How long the path itself must have carried nothing, as the peer
 /// connection's stats count it, for that quiet to mean the path is gone. The
 /// runner's SCTP acknowledges each probe the page sends, and ICE's consent
 /// checks are answered, whether or not the runner's daemon is slow to reply:
-/// so a busy runner (sleep-check's busy-runner-5s) keeps a path that carries,
+/// so a busy runner (sleep-part.mjs's busy-runner-5s) keeps a path that carries,
 /// and is left to the 9 s rule, while a path that is gone carries nothing at
 /// all.
 export const PATH_QUIET_MS = 4_000

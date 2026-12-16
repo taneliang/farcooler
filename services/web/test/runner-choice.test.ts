@@ -1,5 +1,5 @@
 // What the connect screen says of a runner by its check's word (ov-1873).
-// The screen itself is test/browser/runner-choice-check.mjs.
+// The screen itself is test/browser/runner-choice-part.mjs.
 
 import { describe, expect, it, vi } from 'vitest'
 

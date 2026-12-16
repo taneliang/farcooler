@@ -1,4 +1,6 @@
-// The join walk of csp-check.mjs (ov-1490): no native app anywhere.
+// Joining a runner, and approving and removing a second browser, with no native
+// app anywhere (ov-1490). `joinWalk` is the join journey's, `revokeWalk` the
+// device journey's; both start with the first of these:
 //
 // - a new browser's first screen is Add Runner; the one command it shows, run
 //   as `farcooler join` in the real runner's terminal, adds the runner, which
@@ -19,99 +21,11 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { createServer } from 'node:http'
-import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { device, freshBrowser, makePasskey, me, origin, runner, session, shoot, statusSays, workdayCli } from './app-host.mjs'
 import { runCommand, spaceOptions } from './frame-steps.mjs'
-
-const hex = () => randomBytes(32).toString('hex')
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
-const DAY = 86_400_000
-
-export async function startJoinStub() {
-  const tickets = new Map()
-  const claims = new Map()
-  const replies = new Map()
-  const audit = []
-  // The account already has a runner this browser has never been added to.
-  const runners = [{ id: 'dir-build-box', name: 'build-box', lastSeenAt: Date.now() - 3 * DAY, access: [{ user: 'acct-test' }] }]
-  const put = (ceremony, sealed) => replies.set(ceremony, [{ sealed, posted_by: 'acct-test', posted_by_email: 'owner@example.com' }])
-
-  /// What the CLI calls, over real HTTP on loopback.
-  const server = createServer(async (request, response) => {
-    let text = ''
-    for await (const chunk of request) text += chunk
-    const body = JSON.parse(text || '{}')
-    const answer = (value, status = 200) => {
-      response.writeHead(status, { 'content-type': 'application/json' })
-      response.end(JSON.stringify(value))
-    }
-    const route = request.url.replace('/v1/join/', '')
-    if (route === 'check') return tickets.get(body.ticket)?.claim === null ? answer({ ok: true }) : answer({ error: 'not found' }, 404)
-    if (route === 'reply') {
-      const ticket = tickets.get(body.ticket)
-      if (!ticket || ticket.claim !== null) return answer({ error: 'not found' }, 404)
-      ticket.claim = hex()
-      claims.set(ticket.claim, ticket)
-      put(ticket.ceremony, body.sealed)
-      return answer({ claim: ticket.claim })
-    }
-    if (route === 'register') {
-      const ticket = claims.get(body.claim)
-      if (!ticket) return answer({ error: 'not found' }, 404)
-      if (!ticket.approved) return answer({ error: 'waiting' }, 409)
-      if (!String(body.proof).includes('BEGIN SSH SIGNATURE') || !String(body.runnerKey).startsWith('ssh-ed25519 ')) return answer({ error: 'proof' }, 403)
-      claims.delete(body.claim)
-      if (!runners.some(r => r.name === body.name)) runners.push({ id: `dir-${body.name}`, name: body.name, lastSeenAt: Date.now(), access: [{ user: 'acct-test' }] })
-      audit.push('runner.registered')
-      return answer({ runner: `dir-${body.name}`, team: 'team-personal', token: hex() })
-    }
-    answer({ error: 'not found' }, 404)
-  })
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-
-  return {
-    relay: `http://127.0.0.1:${server.address().port}`,
-    audit,
-    runners,
-    close: () => server.close(),
-    /// What the page calls through the Worker, or null for a route the shell
-    /// server answers.
-    async page(request) {
-      const path = new URL(request.url).pathname
-      if (!path.startsWith('/api/relay/')) return null
-      const route = path.slice('/api/relay/'.length)
-      const body = await request.json().catch(() => ({}))
-      if (route === 'directory/me') return json({ user: { id: 'acct-test', email: 'owner@example.com' }, teams: [{ id: 'team-personal', personal: true, role: 'admin' }] })
-      if (route === 'directory/teams/runners') return json({ runners })
-      if (route === 'join/ticket') {
-        const ticket = hex()
-        tickets.set(ticket, { ceremony: body.ceremony, claim: null, approved: false })
-        return json({ ticket, team: 'team-personal', expiresAt: Date.now() + 120_000 })
-      }
-      if (route === 'join/approve') {
-        const ticket = [...claims.values()].find(t => t.ceremony === body.ceremony)
-        if (!ticket) return json({ error: 'not found' }, 404)
-        ticket.approved = true
-        audit.push('runner.join_approved')
-        return json({ ok: true })
-      }
-      if (route === 'ceremony/reply') {
-        const waiting = replies.get(body.ceremony)
-        replies.delete(body.ceremony)
-        return waiting ? json({ replies: waiting }) : json({ error: 'not found' }, 404)
-      }
-      if (route === 'ceremony/reply/post') {
-        put(body.ceremony, body.sealed)
-        return json({ ok: true })
-      }
-      return null
-    },
-  }
-}
 
 const assert = (ok, message) => {
   if (!ok) throw new Error(message)
@@ -119,8 +33,8 @@ const assert = (ok, message) => {
 const wait = { timeout: 60_000 }
 const code = async (page, id = '#compare-code') => (await page.textContent(id)).replace(/\s/g, '')
 
-export async function joinWalk({ session, startRunner, stub, cli, me, shoot, origin, statusSays, makePasskey, fresh, device }) {
-  const runner = startRunner()
+/// What both walks do, on one runner and one first browser.
+function joining(stub) {
   const env = { ...process.env, FARCOOLER_HOME: runner.runtime, USER: me }
   const keys = join(runner.dir, '.ssh', 'authorized_keys')
   const lines = () => (existsSync(keys) ? readFileSync(keys, 'utf8').split('\n').filter(l => l.includes('--client ')) : [])
@@ -169,7 +83,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
       await fits(page, 'Add Runner')
       await shot(page, capture)
     }
-    const run = spawn(cli, [verb, joinCode, '--relay', stub.relay, '--host-key', join(runner.dir, 'host.pub'), '--label', label, '--user', me], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+    const run = spawn(workdayCli, [verb, joinCode, '--relay', stub.relay, '--host-key', join(runner.dir, 'host.pub'), '--label', label, '--user', me], { env, stdio: ['pipe', 'pipe', 'pipe'] })
     let said = ''
     run.stderr.on('data', d => (said += d))
     run.stdout.on('data', d => (said += d))
@@ -210,21 +124,32 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
     if (capture) await shot(page, capture)
   }
 
-  // 1. A new account's first browser: Add Runner is the first screen.
-  const a = session.page
-  await a.goto(origin)
-  await makePasskey(a, false)
-  assert((await device(a)).runners === undefined, 'a new browser has no runners')
-  await a.evaluate(() => (window.__sameDocument = true))
-  await a.locator('#unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
-  await addByCommand(a, 'studio', 'first')
-  assert(lines().length === 1, `the runner has ${lines().length} device lines`)
-  await open(a, 'studio', 'runner-added')
-  assert(await a.evaluate(() => window.__sameDocument === true), 'the runner appeared without a reload')
-  assert((await spaceOptions(a)).length, 'the workspaces are in the palette')
-  console.log('join: a new browser’s first screen was Add Runner, and farcooler join added the runner and its workspaces with no reload')
+  /// A new account's first browser: Add Runner is the first screen, and its command adds studio.
+  async function firstRunner(capture) {
+    const a = session.page
+    await a.goto(origin)
+    await makePasskey(a, false)
+    assert((await device(a)).runners === undefined, 'a new browser has no runners')
+    await a.evaluate(() => (window.__sameDocument = true))
+    await a.locator('#unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
+    await addByCommand(a, 'studio', capture && 'first')
+    assert(lines().length === 1, `the runner has ${lines().length} device lines`)
+    await open(a, 'studio', capture && 'runner-added')
+    assert(await a.evaluate(() => window.__sameDocument === true), 'the runner appeared without a reload')
+    assert((await spaceOptions(a)).length, 'the workspaces are in the palette')
+    console.log('join: a new browser’s first screen was Add Runner, and farcooler join added the runner and its workspaces with no reload')
+    return a
+  }
 
-  // 2. The account's other runner is listed in the runner's sheet, from the runner at the sidebar's foot (ov-1778),
+  return { env, lines, shot, newPasskey, onScreen, fits, addByCommand, open, firstRunner }
+}
+
+/// Join a runner: the first browser adds one, and is told of the one it can't open.
+export async function joinWalk(stub) {
+  const { shot, fits, open, firstRunner } = joining(stub)
+  const a = await firstRunner(true)
+
+  // The account's other runner is listed in the runner's sheet, from the runner at the sidebar's foot (ov-1778),
   // with the step to add it.
   await a.locator('[data-stop="runner"]').click()
   await a.locator('#side-unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
@@ -248,9 +173,15 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   await a.click('#join-back')
   await open(a, 'studio')
   console.log('join: a runner the account has and this browser can’t open was listed, with the step to set it up')
+}
 
-  // 3. A second browser, approved by the first with no app.
-  const second = await fresh()
+/// Enrol and revoke a device: the first browser approves a second, then removes it.
+export async function revokeWalk(stub) {
+  const { env, lines, shot, newPasskey, onScreen, fits, addByCommand, open, firstRunner } = joining(stub)
+  const a = await firstRunner(false)
+
+  // 1. A second browser, approved by the first with no app.
+  const second = await freshBrowser()
   const b = second.page
   await b.goto(origin)
   await newPasskey(b, true)
@@ -295,7 +226,7 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   await open(b, 'studio', 'approved-browser-open')
   console.log('join: a second browser was approved from the first, both showed one code, and it opened the runner')
 
-  // 4. Removed, it loses access at once.
+  // 2. Removed, it loses access at once.
   await sheet.locator('#devices-close').click()
   await runCommand(a, 'Devices')
   await sheet.locator('#devices-list li').nth(1).waitFor(wait)
@@ -322,13 +253,13 @@ export async function joinWalk({ session, startRunner, stub, cli, me, shoot, ori
   assert(logged.map(l => l.split(' ')[0]).join() === 'device_added,device_added,device_removed', `the audit log holds ${logged}`)
   console.log('join: the runner’s audit log holds both approvals and the removal')
 
-  // 5. No enrolled browser left: back in from the runner's own terminal.
+  // 3. No enrolled browser left: back in from the runner's own terminal.
   await session.context.close()
   await second.context.close()
   const left = lines().map(l => /--client (\S+)/.exec(l)[1])
-  for (const id of left) execFileSync(cli, ['client', 'revoke', id], { env })
+  for (const id of left) execFileSync(workdayCli, ['client', 'revoke', id], { env })
   assert(lines().length === 0, 'every enrolled browser is gone')
-  const third = await fresh()
+  const third = await freshBrowser()
   const c = third.page
   await c.goto(origin)
   await newPasskey(c, false)

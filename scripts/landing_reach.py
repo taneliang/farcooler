@@ -34,9 +34,10 @@ RUST_ANYWAY = (".github/workflows/ci.yml", VERSION)
 WEB_SHARED = ("services/web/package.json", "services/web/package-lock.json", "services/web/scripts/",
               "services/web/tsconfig.json", "services/web/tsconfig.client.json", "services/web/public/",
               ".github/workflows/ci.yml", ".nvmrc")
-BROWSER_CHECK = re.compile(r"node (test/browser/[\w-]+\.mjs)")
-ENGINE_CHECK = "test/browser/engine-check.mjs"
-# The Rust that makes the page engine-check.mjs draws: the client core's view, and the daemon test that writes it.
+# A browser script and, for a journey's walk, the stage it runs (services/web/test/browser/journey.mjs).
+BROWSER_CHECK = re.compile(r"node (test/browser/[\w-]+\.mjs)(?: ([a-z]+)\b)?")
+ENGINE_CHECK = ("test/browser/walk-ticket.mjs", "engine")
+# The Rust that makes the page the Engine view's check draws: the client core's view, and the daemon test that writes it.
 ENGINE_SOURCE = re.compile(r"crates/(?:client|daemon)/src/(?:\w+/)*engine_(?:view|page)")
 # What each service's tests and bundle read outside its own folder; landing-policy-test.py lists their `../` paths.
 SERVICES = {"relay": ("services/relay/", "services/common/", "test/fixtures/"),
@@ -114,6 +115,25 @@ def loads(repo, script):
     return {os.path.relpath(file, repo) for file in seen}
 
 
+def stage_parts(source, stage):
+    """The parts a walk's `stage` names, as its source spells them (`  page: ['./a-part.mjs', ...],`), or []."""
+    listed = re.search(rf"^  {re.escape(stage)}: \[(.*?)\]", source, re.M | re.S) if stage else None
+    return [text for _, text in LITERAL.findall(listed[1])] if listed else []
+
+
+def check_loads(repo, check):
+    """What a (script, stage) check loads: the stage's own parts, not the walk's others. The whole script if unsure."""
+    script, stage = check
+    parts = stage_parts((Path(repo) / WEB / script).read_text(), stage)
+    if not parts:
+        return loads(repo, script)
+    folder = os.path.dirname(script)
+    found = {WEB + script} | loads(repo, f"{folder}/journey.mjs")
+    for part in parts:
+        found |= loads(repo, os.path.normpath(os.path.join(folder, part)))
+    return found
+
+
 def _web_whole(changes, script_users):
     """The first path that makes every browser check run: shared setup, a removed file, or one nobody reviewed."""
     for status, path in changes:
@@ -148,10 +168,10 @@ def select_web(steps, repo, changes, web_rust, script_users):
             continue
         elif ENGINE_CHECK in checks:
             # A daemon test writes its page: the dearest build in the job. So shared setup alone does not wake it.
-            if changes and not changed & loads(repo, ENGINE_CHECK) and not any(ENGINE_SOURCE.match(p) for p in changed):
+            if changes and not changed & check_loads(repo, ENGINE_CHECK) and not any(ENGINE_SOURCE.match(p) for p in changed):
                 _skip(step, ENGINE_SKIP)
         elif not whole and not (web_rust and ("WEB_WASM_DIR" in step.env or "cargo build " in run)) \
-                and not any(changed & loads(repo, check) for check in checks):
+                and not any(changed & check_loads(repo, check) for check in checks):
             _skip(step, CHECK_SKIP)
         if not step.skip:
             ran += checks
@@ -159,7 +179,7 @@ def select_web(steps, repo, changes, web_rust, script_users):
         for step in steps:
             if "test-module.sh" in step.run:
                 _skip(step, MODULE_SKIP)
-    names = ", ".join(Path(check).stem for check in ran) or "none"
+    names = ", ".join(f"{Path(script).stem} {stage}".strip() for script, stage in ran) or "none"
     return f"web browser checks: {f'all that apply, for {whole}: ' if whole else ''}{names} (ov-1878)"
 
 

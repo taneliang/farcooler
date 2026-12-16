@@ -24,7 +24,7 @@
 # 15%, unless its _unscaled says why not (ov-1842). The reference's page goes
 # through the same steps as far as the thread's sweep, and a short-burst check
 # marked "scaled": "own" is scaled by its twin there instead. Keystroke echo's
-# walk ends once echo is recorded (csp-check --echo-only): ci.yml walks the
+# walk ends once echo is recorded (walk-chat.mjs daemon --echo-only): ci.yml walks the
 # rest. A regression fails this workflow on main,
 # naming the check, the baseline and the measurement in an annotation and in
 # the run's summary. Changing a baseline is a reviewed edit to that file.
@@ -143,7 +143,7 @@ jobs:
           fixture="$RUNNER_TEMP/engine-fixture.json"
           rm -f "$fixture"
           FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
-          node test/browser/engine-check.mjs "$fixture"
+          node test/browser/walk-ticket.mjs engine --fixture "$fixture"
       - name: Keystroke echo under load, on the canary bundle
         if: ${{ !cancelled() }}
         run: |
@@ -151,7 +151,7 @@ jobs:
           ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm-canary"
           WEB_WASM_DIR="$RUNNER_TEMP/wasm-canary" ./build.sh --channel canary --build "$GITHUB_SHA"
           cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
-          node test/browser/csp-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100 --echo-only
+          node test/browser/walk-chat.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100 --echo-only
       - name: Judge every measurement against its baseline
         if: ${{ !cancelled() }}
         run: |

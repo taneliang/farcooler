@@ -25,15 +25,19 @@ import tempfile
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import landing_reach  # noqa: E402
 
 # One changed path that runs the browser walks, and one that reaches the web job without them.
 VARIANTS = (("with the browser walks", "services/web/x"), ("without the browser walks", "services/relay/x"))
-SCRIPT = re.compile(r"(?<![\w/.-])(?:test|scripts)/[\w/.-]+\.mjs")
+# A script, and the stage a journey's walk runs (services/web/test/browser/journey.mjs).
+SCRIPT = re.compile(r"(?<![\w/.-])((?:test|scripts)/[\w/.-]+\.mjs)(?: ([a-z]+)\b)?")
 NEEDS = {
     "wasm": re.compile(r"""process\.env(?:\.WEB_WASM_DIR\b|\[['"]WEB_WASM_DIR['"]\])|\{[^{}]*\bWEB_WASM_DIR\b[^{}]*\}\s*=\s*process\.env\b"""),
     # A path under dist, or 'dist' itself as the default a script resolves and hands on (ov-1642).
     "dist": re.compile(r"""\b(?:join|resolve)\(dist,|\$\{dist\}/|(?:\?\?|:|\bresolve\()\s*['"]dist['"]"""),
 }
+IMPORT = re.compile(r"""\bfrom '(\./[\w-]+\.mjs)'""")
 # services/web/build.sh, which writes dist/; crates/web/build.sh builds only the module.
 DIST_BUILD = re.compile(r"(?<![\w/.])\./build\.sh --channel ")
 
@@ -41,6 +45,22 @@ DIST_BUILD = re.compile(r"(?<![\w/.])\./build\.sh --channel ")
 def needs(source):
     """What a check's script reads that only a build writes."""
     return {need for need, pattern in NEEDS.items() if pattern.search(source)}
+
+
+def check_needs(path, stage):
+    """What a check reads: of a walk's stage, what its parts and the .mjs files they import read."""
+    source = path.read_text()
+    found, seen = needs(source), set()
+    queue = [path.parent / part for part in landing_reach.stage_parts(source, stage)]
+    while queue:
+        file = queue.pop().resolve()
+        if file in seen or not file.is_file():
+            continue
+        seen.add(file)
+        text = file.read_text()
+        found |= needs(text)
+        queue += [file.parent / name for name in IMPORT.findall(text)]
+    return found
 
 
 def plan_problems(steps, root):
@@ -51,11 +71,11 @@ def plan_problems(steps, root):
             continue
         if "test-module.sh" in step.run:
             modules.add(step.env.get("MODULE_DIR"))
-        for name in SCRIPT.findall(step.run):
+        for name, stage in SCRIPT.findall(step.run):
             path = root / (step.cwd or ".") / name
             if not path.is_file():
                 continue
-            need = needs(path.read_text())
+            need = check_needs(path, stage)
             # Only the step's env: counts: lane-gate builds a module for those directories and no others.
             if "wasm" in need and step.env.get("WEB_WASM_DIR") not in modules - {None}:
                 yield name, ("reads WEB_WASM_DIR, and nothing in the local gate builds one for it; "
@@ -89,7 +109,7 @@ def load_lane(root):
 def self_test():
     lane = load_lane(ROOT)
     ci = (ROOT / ".github/workflows/ci.yml").read_text()
-    after = "      - run: node test/browser/shell-check.mjs\n"
+    after = "        run: node test/browser/walk-chat.mjs page\n"
     assert ci.count(after) == 1, "the fixture's anchor step left ci.yml"
     wasm = "const dir = process.env.WEB_WASM_DIR\n"
     dist = "const built = readFileSync(join(dist, 'version.json'), 'utf8')\n"
@@ -99,7 +119,7 @@ def self_test():
     # The tree's own findings are the scan's to report, not a self-test failure.
     standing = set(problems(ci, ROOT, lane))
 
-    def run(label, source, wanted, extra="", command="node test/browser/self-test-fixture.mjs"):
+    def run(label, source, wanted, extra="", command="node test/browser/self-test-fixture.mjs", part=""):
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)
             browser = root / "services/web/test/browser"
@@ -108,6 +128,7 @@ def self_test():
             for real in (ROOT / "services/web/test/browser").glob("*.mjs"):
                 (browser / real.name).write_text(real.read_text())
             (browser / "self-test-fixture.mjs").write_text(source)
+            (browser / "planted-part.mjs").write_text(part)
             planted = ci.replace(after, f"{after}      - run: {command}\n{extra}")
             got = [line for line in problems(planted, root, lane) if line not in standing]
         named = [line for line in got if "self-test-fixture.mjs" in line]
@@ -129,10 +150,14 @@ def self_test():
     run("... or spelling it in a template", "readFileSync(`${dist}/version.json`)\n", [(no_walks, "dist/")])
     # With the walks, their canary build has written dist/ before this step.
     run("a check reading dist/ where no walk builds it", dist, [(no_walks, "dist/")])
-    # local-workday.mjs only hands the directory to farcooler web, and slipped past (ov-1642).
+    # The local core's walk only hands the directory to farcooler web, and slipped past (ov-1642).
     run("... or defaulting a flag to it and handing it on", "const dist = resolve(flag('--dist') ?? 'dist')\n", [(no_walks, "dist/")])
     run("... or resolving it outright", "serve(resolve('dist'))\n", [(no_walks, "dist/")])
     run("... or choosing it when no flag is given", "const dist = resolve(at >= 0 ? args[at + 1] : 'dist')\n", [(no_walks, "dist/")])
+    run("a walk whose stage has a part that reads it", "await journey({\n  page: ['./planted-part.mjs'],\n}, part => import(part))\n",
+        [(walks, "WEB_WASM_DIR"), (no_walks, "WEB_WASM_DIR")], command="node test/browser/self-test-fixture.mjs page", part=wasm)
+    run("... and one that reads it in another stage", "await journey({\n  page: ['./none-part.mjs'],\n  other: ['./planted-part.mjs'],\n})\n",
+        [], command="node test/browser/self-test-fixture.mjs page", part=wasm)
     run("a check that needs neither", plain, [])
     # Left to CI by name: the same dist reader, listed in WEB_LINUX_ONLY.
     kept = lane.WEB_LINUX_ONLY
@@ -142,10 +167,10 @@ def self_test():
     finally:
         lane.WEB_LINUX_ONLY = kept
     # Reading nothing would pass every plan: the real readers must be seen.
-    for script, need in (("chat-check", "wasm"), ("pins-check", "dist"), ("local-workday", "dist")):
-        seen = needs((ROOT / f"services/web/test/browser/{script}.mjs").read_text())
+    for walk, stage, need in (("walk-chat", "page", "wasm"), ("walk-device", "dist", "dist"), ("walk-ticket", "runner", "dist")):
+        seen = check_needs(ROOT / f"services/web/test/browser/{walk}.mjs", stage)
         if need not in seen:
-            failures.append(f"{script} was not seen to need {need}: {seen}")
+            failures.append(f"{walk} {stage} was not seen to need {need}: {seen}")
     for line in failures:
         print(f"FAIL: {line}")
     print("web-gate-inputs self-test: " + ("FAILED" if failures else "ok"))

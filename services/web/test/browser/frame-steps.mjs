@@ -36,6 +36,17 @@ export async function spaceOptions(page) {
   return options
 }
 
+/// The palette's workspaces, once `ok` takes them.
+export async function waitForOptions(page, ok, timeout = 60_000) {
+  const until = Date.now() + timeout
+  for (;;) {
+    const options = await spaceOptions(page)
+    if (ok(options)) return options
+    if (Date.now() > until) throw new Error(`the workspace picker offers ${JSON.stringify(options)}`)
+    await page.waitForTimeout(500)
+  }
+}
+
 /// Pick the workspace with this label through the palette.
 export async function pickSpace(page, label) {
   // The workspaces arrive with the runner's inventory: ask once the frame names one.

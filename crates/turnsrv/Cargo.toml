@@ -8,7 +8,7 @@ publish = false
 
 # A local TURN server that stands in for Cloudflare TURN in tests: the runner's
 # relayed paths (crates/rtc/tests/it/relayed_paths.rs, scripts/rtc-paths.sh) and
-# the web client's browser walks (services/web/test/browser/rtc-walk.mjs).
+# the web client's browser walks (services/web/test/browser/paths-part.mjs).
 # Not product code; nothing depends on it.
 #
 # Every dependency is one the lock already builds for farcooler-rtc, and TLS is

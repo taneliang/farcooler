@@ -34,7 +34,7 @@ function projectLayout(request: string): string {
 }
 
 function mountLayout(work: WorkView): WorkspaceLayout {
-  const layout = new WorkspaceLayout('board-check', runnerName, projectLayout, view => {
+  const layout = new WorkspaceLayout('board-part', runnerName, projectLayout, view => {
     const label = (id: string) => view.actions.find(item => item.id === id)!.label
     shell.command('nav', 'board', { label: label('board'), disabled: false })
     for (const tool of ['orchestrator', 'workflow', 'commands'] as const) shell.command('tools', tool, { label: label(tool) })
@@ -135,7 +135,7 @@ async function main(): Promise<void> {
     if (work) layout?.contextFor(route.space, route.page, work, 'seat')
     screen.show(board, route.space, repo, route.boardTask, route.review)
   }
-  const history = new WorkspaceHistory('board-check', runner, boardRoute(), route => route, render)
+  const history = new WorkspaceHistory('board-part', runner, boardRoute(), route => route, render)
   render(history.route)
 }
 void main()

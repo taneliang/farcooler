@@ -1,0 +1,86 @@
+# Browser walks: one for each user journey
+
+Every check of the web client in a real browser belongs to one of seven user journeys, or to layout. Each journey
+has one walk (ov-1890; the plan is item 12 in docs/research/test-architecture.md). This page says which walk covers
+what, and where each older script went.
+
+## Running one
+
+A walk has **stages**, by what they need. A stage's **parts** run side by side in one Chromium. Run them from
+`services/web`:
+
+```sh
+node test/browser/walk-chat.mjs page                  # every part of the stage
+node test/browser/walk-chat.mjs page --part split     # one part
+node test/browser/walk-chat.mjs page --shots DIR      # screenshots under DIR/<part>
+node test/browser/walk-chat.mjs page --workers 1      # one part at a time
+```
+
+| Stage | Needs | Where it runs |
+| --- | --- | --- |
+| `page` | Harness pages. Some need `WEB_WASM_DIR`, and walk-ticket needs `WORK_VIEW_BIN` | The landing check and CI |
+| `engine` | `--fixture`, a page the daemon test `ov1486_a_board` writes | The landing check and CI |
+| `dist` | The built client in `dist/` | CI |
+| `daemon` | `dist/`, sshd, and `--fake-daemon` | CI, and a plain `scripts/lane-gate.py` |
+| `engines` | As `daemon`, with `--turnsrv`, and Chromium, WebKit and Firefox | CI |
+| `runner` | `dist/`, sshd, tmux, `--workday-runner` and `--workday-cli` | CI, and a plain `scripts/lane-gate.py` |
+
+The landing check runs a stage only when the change reaches a file that stage's parts load
+(`scripts/landing_reach.py`). It reads the parts from the walk's own list, so keep that a plain list of quoted paths.
+
+To add a check, put it in the part that already walks that screen. Add a part only for something no part sets up.
+
+## The map
+
+Parts are `services/web/test/browser/<part>-part.mjs`.
+
+| Journey | Walk | Stage: parts | What was there before |
+| --- | --- | --- | --- |
+| Join a runner | `walk-join.mjs` | page: `connect` | connect-capture |
+| | | daemon: `runner-choice`, `readable-link` | runner-choice-check, readable-link-check |
+| | | runner: `join` | csp-check `--join`, steps 1 and 2 |
+| Start a ticket and land it | `walk-ticket.mjs` | page: `work`, `ticket-key`, `board`, `board-glacier`, `plan-render` | work-check, ticket-check, board-check, board-glacier-check, plan-render-check |
+| | | engine: `engine` | engine-check |
+| | | runner: `workday` | csp-check `--workday-runner` |
+| | | runner: `local-core` | local-workday, all but its daemon restart |
+| Answer a needs-you, from a phone and from the keyboard | `walk-needs-you.mjs` | page: `needs` | needs-check |
+| | | daemon: `runners` | csp-check: every runner, workspaces, the plan column, ticket detail and the PDF decision |
+| Chat in a terminal pane | `walk-chat.mjs` | page: `chat`, `split`, `pane`, `chat-files` | chat-check, split-check, pane-check, chat-files-check |
+| | | daemon: `terminals` | csp-check: twelve panes, echo under load, split and drafts, images, switching, the low session limit |
+| Enrol and revoke a device | `walk-device.mjs` | dist: `passkey-keep`, `pins` | passkey-keep-check, pins-check |
+| | | daemon: `enroll` | csp-check: the passkey, enrollment, reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
+| | | runner: `revoke` | csp-check `--join`, steps 3 to 5 |
+| Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |
+| | | engines: `paths` | rtc-walk |
+| | | runner: `idle`, `restart` | idle-check; local-workday's daemon restart |
+| Move a runner | `services/relay/test/e2e/connect-walk.mjs` | the one script, unchanged | Steps 4 and 5 move a runner between accounts (`--claim`). Steps 1 to 3 are the runner's side of joining, and stay because they set that up |
+| None: layout | `layout-check.mjs` | page: `frame`, `shell`, `gallery` | frame-check, shell-check, gallery-check |
+
+Shared by the parts, and never run alone:
+
+| File | What it holds |
+| --- | --- |
+| `journey.mjs` | The runner of stages and parts |
+| `app-host.mjs` | The built client under production's CSP, in front of real sshds. It fails a part on any CSP violation or page error |
+| `local-host.mjs` | The same client through `farcooler web`. It fails a part on any request that leaves the computer |
+| `workday-steps.mjs` | One workday's steps, for `workday` and `local-core` |
+| `join-walk.mjs`, `join-stub.mjs` | Joining's steps, for `join` and `revoke`, and the relay's join routes |
+| `terminals-walk.mjs`, `late-read-walk.mjs`, `walk-parts.mjs`, `frame-steps.mjs`, `shell-audit.mjs`, `rtc-stub.mjs`, `measure.mjs`, `perf.mjs` | Steps and helpers, as before |
+
+## What stays in vitest
+
+| Rule | Owner |
+| --- | --- |
+| The shell's CSP, directive by directive, and each given once | `services/web/test/headers.test.ts` |
+| The frame's pure rules: widths to pane modes, the key map, region order, the palette's matches | `services/web/test/glacier-shell.test.ts`. `frame` checks that a real page follows them |
+
+vitest here runs in a Workers pool with no layout, so nothing that measures a box can move to it.
+
+## In the browser, but not a journey
+
+| Script | What it is for |
+| --- | --- |
+| `budget-check.mjs`, `perf-compare.mjs`, `board-profile.mjs` | Performance. The first two run in CI and perf.yml |
+| `review-check.mjs` | Started by a Rust test, `crates/client/src/session/workflow/tests/socket/web_review.rs` |
+| `account-capture`, `owner-capture`, `phone-capture`, `plan-capture`, `screens-capture`, `workflow-cancelled-capture` | Screenshots for a person, run by hand |
+| `real-refusals-hold`, `real-refusals-fingerprint-check`, `real-refusals/`, `stun-probe` | Probes of real services, run by hand |

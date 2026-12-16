@@ -3,9 +3,9 @@
 # without CI's pinned Linux tools (scripts/lane-gate.py runs this; ov-1499).
 #
 #   crates/web/test-module.sh [--bundle] <out-dir>
-#   WEB_WASM_DIR=<out-dir> node test/browser/chat-check.mjs   (in services/web)
+#   WEB_WASM_DIR=<out-dir> node test/browser/walk-chat.mjs page --part chat   (in services/web)
 #
-# --bundle builds everything services/web/build.sh needs for the csp-check
+# --bundle builds everything services/web/build.sh needs for the daemon walks
 # walks (ov-1508): both wasm modules, as CI's canary build does, with this
 # host's wasm-opt and Go. It needs a clean tree, since a dirty one stamps the
 # local channel.

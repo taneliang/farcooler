@@ -161,9 +161,9 @@ wait for slots is inside a step's time in the summary's timings file, not in its
   depend on the changed ones. A change to `farcooler-core` now runs only core's tests in the check,
   not the daemon's. The archive took 360 s and nextest 475 s (medians, ov-1849). A path in no
   crate selects no tests here. That covers `Cargo.lock`, the toolchain, a script or a workflow.
-- **The browser walks.** These are the csp-check walks, sleep-check, the local core workday, the
-  idle check and the connect walk. The plain `scripts/lane-gate.py` (no `--landing`) still runs
-  them for a change under `services/web/`, `crates/web/` or `crates/client/`.
+- **The browser walks.** These are the journeys' `daemon`, `engines` and `runner` stages
+  (docs/browser-walks.md) and the connect walk. The plain `scripts/lane-gate.py` (no `--landing`) still runs
+  them, but for `engines`, for a change under `services/web/`, `crates/web/` or `crates/client/`.
 
 `--full-rust` still runs the whole suite in a landing check, if you ask for it.
 

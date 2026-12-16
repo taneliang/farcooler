@@ -1,0 +1,179 @@
+// The steps of a workday on a real runner, once, for the hosted walk
+// (workday-part.mjs, through sshd and two runners) and for this computer's own
+// core (local-core-part.mjs, through `farcooler web`): a ticket's agent started
+// on a checkout, its trouble and its hand-overs, the answer it waits for, its
+// diff, and its landing. A step that fails throws.
+
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { unlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
+
+export const wait = { timeout: 30_000 }
+export const assert = (ok, message) => { if (!ok) throw new Error(message) }
+export const CONNECTED = /^Connected directly$/
+export const LIVE = '#terminal .terminal-host:not([hidden])[data-attached="true"]'
+export const writerStatus = tab => tab.locator('.terminal-writer:not([hidden])')
+const writerChat = page => page.locator('.chat-host:not([hidden])[data-attached="true"]')
+export const newTerminal = page => page.getByRole('dialog', { name: 'New Terminal' })
+
+/// New Terminal, on the workday repository's Review checkout.
+export async function chooseCheckout(page) {
+  const work = newTerminal(page)
+  await runCommand(page, 'New Terminal')
+  await work.getByLabel('Repository').selectOption({ label: 'workday' })
+  const worktree = work.getByLabel('Worktree', { exact: true })
+  const checkout = await worktree.locator('option').filter({ hasText: 'Review checkout' }).getAttribute('value')
+  await worktree.selectOption(checkout)
+}
+
+/// Start Codex on the checkout. Answers the terminal the address then names.
+export async function startAgent(page) {
+  const work = newTerminal(page)
+  await chooseCheckout(page)
+  await work.getByLabel('Terminal Type').selectOption('codex')
+  await work.getByRole('button', { name: 'Start Terminal' }).click()
+  await work.waitFor({ state: 'hidden', ...wait })
+  await page.locator('#terminal-name').filter({ hasText: /^Codex$/ }).waitFor(wait)
+  const started = new URL(page.url()).searchParams.get('terminal')
+  assert(started, 'the new agent was selected')
+  console.log('selected a checkout and started Codex')
+  return started
+}
+
+/// tmux's inventory goes and comes back, in the fixture runner's folder `dir`, under one connection.
+export async function tmuxOutage(page, dir) {
+  // Keep a live tmux pane so the runner has an inventory to read on each poll.
+  const inventoryUnavailable = join(dir, 'tmux-inventory-unavailable')
+  writeFileSync(inventoryUnavailable, '')
+  try {
+    await page.locator('#runtime-health').filter({ hasText: /^Runner degraded\. Check tmux on this runner\.$/ }).waitFor({ ...wait, state: 'attached' })
+    await page.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
+  } finally {
+    unlinkSync(inventoryUnavailable)
+  }
+  await page.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor({ ...wait, state: 'attached' })
+  console.log('runner health showed tmux degradation and recovery on the same connection')
+}
+
+/// Recover the fixture's lost agent. Answers its address, with its conversation in front and this tab its writer.
+export async function recoverLost(page, started, shoot) {
+  // Back from tmux's outage the Agents list reads the runner again: Codex is listed (ov-1778).
+  await terminalRows(page).filter({ hasText: 'Codex' }).waitFor(wait)
+  // A lost terminal is one line under Agents, and its sheet lists it (ov-1778).
+  const sidebar = page.locator('#lost-sheet')
+  const lost = sidebar.getByRole('link', { name: 'Lost workday agent', exact: true })
+  await page.locator('[data-stop="lost"]').click()
+  await lost.waitFor(wait)
+  await shoot(page, 'workday-lost-terminal')
+  await lost.click()
+  await page.locator('#terminal-state').filter({ hasText: /^Lost$/ }).waitFor(wait)
+  await page.locator('[data-stop="lost"]').click()
+  await sidebar.getByRole('button', { name: 'Recover Lost workday agent', exact: true }).click()
+  // Recover closes the sheet: the recovered terminal opens on the page, not under it (ov-1778).
+  await sidebar.waitFor({ state: 'hidden', ...wait })
+  await page.locator('#terminal-state').filter({ hasText: /^Running$/ }).waitFor(wait)
+  await page.locator('#terminal-name').filter({ hasText: /^Lost workday agent$/ }).waitFor(wait)
+  const terminalUrl = page.url()
+  assert(new URL(terminalUrl).searchParams.get('terminal') !== started, 'recovery selected the recovered agent')
+  await page.click('#view-conversation')
+  await writerChat(page).locator('.chat-input:not([readonly])').waitFor(wait)
+  console.log('recovered a lost terminal')
+  return terminalUrl
+}
+
+/// A second tab on the same terminal, opened by `open(tab, url)`, reads it and can't write.
+export async function secondTab(context, terminalUrl, open) {
+  const notice = 'Another client is writing to this terminal.'
+  const viewer = await context.newPage()
+  try {
+    await open(viewer, terminalUrl)
+    await viewer.click('#view-conversation')
+    const chat = viewer.locator('.chat-host:not([hidden])[data-attached="true"]')
+    await writerStatus(viewer).getByText(notice, { exact: true }).waitFor(wait)
+    assert(await chat.locator('.chat-input').getAttribute('readonly') !== null, 'the competing composer was read-only')
+    for (const control of ['.chat-send', '.chat-stop', '.chat-attach']) {
+      assert(await chat.locator(control).isDisabled(), `the competing conversation disabled ${control}`)
+    }
+    await viewer.click('#view-terminal')
+    await viewer.waitForSelector(LIVE, wait)
+    await writerStatus(viewer).getByText(notice, { exact: true }).waitFor(wait)
+    await writerStatus(viewer).getByText('Viewer', { exact: true }).waitFor(wait)
+  } finally {
+    await viewer.close()
+  }
+  console.log('a second tab was read-only')
+}
+
+/// The Mac's persistent input pipe takes the terminal over, and the browser keeps its draft.
+export async function nativeTakeover(page, terminalUrl, cli, runtime) {
+  // Exercise the explicit takeover used by the Mac's persistent input pipe.
+  const terminal = new URL(terminalUrl).searchParams.get('terminal')
+  const nativeEnv = { ...process.env, FARCOOLER_HOME: runtime }
+  const native = spawn(cli, ['terminal', 'input', terminal], {
+    env: nativeEnv, stdio: ['pipe', 'ignore', 'inherit'],
+  })
+  const nativeExited = once(native, 'exit')
+  try {
+    const marker = 'native-writer-check'
+    await writerChat(page).locator('.chat-input').fill('keep this draft')
+    native.stdin.write('take-over\n' + Buffer.from(marker).toString('hex') + '\n')
+    const deadline = Date.now() + wait.timeout
+    let screen = ''
+    while (!screen.includes(marker) && Date.now() < deadline) {
+      screen = execFileSync(cli, ['terminal', 'screen', terminal], { env: nativeEnv, encoding: 'utf8' })
+      if (!screen.includes(marker)) await new Promise(done => setTimeout(done, 100))
+    }
+    assert(screen.includes(marker), 'native input reached tmux while the browser held its lease')
+
+    const displaced = 'Another client took over this terminal.'
+    await writerStatus(page).getByText(displaced, { exact: true }).waitFor(wait)
+    await writerChat(page).locator('.chat-input[readonly]').waitFor(wait)
+    assert(await writerChat(page).locator('.chat-input').inputValue() === 'keep this draft', 'the takeover kept the browser draft')
+    await page.click('#view-terminal')
+    await page.waitForSelector(LIVE, wait)
+    await writerStatus(page).getByText(displaced, { exact: true }).waitFor(wait)
+  } finally {
+    native.stdin.end()
+    const [code] = await nativeExited
+    assert(code === 0, 'the native input channel closed cleanly')
+  }
+  console.log('the native input pipe took over and the browser kept its draft read-only')
+}
+
+/// Answer the agent's question on Needs you.
+export async function answerNeed(page) {
+  await showNeeds(page)
+  // A row of the runner in front: its id carries no runner before a bar (Glacier's Needs you, ov-1755).
+  const decision = page.locator('.g-needs .g-need:not([data-need*="|"])').filter({ hasText: 'Run the deployment checks?' })
+  await decision.locator('.g-need-line').click(wait)
+  await decision.getByRole('button', { name: 'Run checks', exact: true }).click()
+  await decision.waitFor({ state: 'detached', ...wait })
+  console.log('answered Needs you')
+}
+
+/// Read the checkout's committed diff.
+export async function reviewChanges(page) {
+  const work = newTerminal(page)
+  await terminalRows(page).first().click()
+  await chooseCheckout(page)
+  await work.getByRole('button', { name: 'Review Changes' }).click()
+  const changes = page.getByRole('dialog', { name: 'Review Changes' })
+  await changes.locator('pre').filter({ hasText: '+Verified deployment plan' }).waitFor(wait)
+  await changes.getByRole('button', { name: 'Done' }).click()
+  await work.getByRole('button', { name: 'Done' }).click()
+  console.log('read the committed diff')
+}
+
+/// Follow the landing in Plan, as the runner in `dir` moves it.
+export async function followLanding(page, dir) {
+  await showPlan(page)
+  writeFileSync(join(dir, 'open-landing'), '')
+  const landing = page.locator('#plan section').filter({ has: page.getByRole('heading', { name: /^Landing(?: 0)?$/ }) })
+  await landing.getByText('Checking Here', { exact: true }).waitFor(wait)
+  writeFileSync(join(dir, 'advance-landing'), '')
+  await landing.getByText(/^checking on ci$/i).waitFor(wait)
+  console.log('followed the runner’s landing in Plan')
+}
