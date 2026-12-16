@@ -1296,6 +1296,9 @@ def gate(args):
     logdir.mkdir(parents=True, exist_ok=True)
     (logdir / FAILING_TALLY).unlink(missing_ok=True)  # an earlier gate's in the same directory is not this one's
     tracked_before = tracked_state(repo)
+    if args.landing and not args.quick_only:
+        import machine_budget
+        args.budget = machine_budget.open_budget()  # every family's steps, and other gates', draw on it (ov-1887)
     rows, failed = [], True  # until run_jobs says otherwise: an exception is a failure
     try:
         # CI's setup steps tell us which selected jobs need Rust.
@@ -1332,6 +1335,8 @@ def gate(args):
         if not full:
             raise
     finally:
+        if getattr(args, "budget", None):
+            args.budget.close()
         try:
             if not args.quick_only:
                 print_summary(rows, repo, args.base, logdir, failed, left_out if partial else [], summary_path(repo),
@@ -1588,7 +1593,7 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args, *, carry_depende
     return failed
 
 
-# run_web's jobserver FIFO (ov-1726).
+# A jobserver FIFO: run_web's (ov-1726), or the machine budget's (ov-1887).
 KEEP_ENV = {"MAKEFLAGS"}
 
 
@@ -1611,6 +1616,7 @@ def at_job_temp(step, planned, tmp):
 
 def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
     import landing_policy
+    import machine_budget
     failed = False
     if j in HEAVY and not args.no_load_wait:
         wait_for_load()
@@ -1657,11 +1663,20 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
             continue
         if not getattr(args, "quick_only", False):
             print(f"  run  {s.label()}", flush=True)
-        # `env` itself, not a copy: what a step writes to $GITHUB_ENV is read
-        # back into it for the steps after (ov-812). The step's own `env:` is laid over it inside run_step.
-        result, secs, counts, ok, log, output = run_step_safely(
-            at_job_temp(s, ctx.get("runner.temp"), tmp), repo, env, logdir, tmp,
-            getattr(args, "fail_fast", False), quick=quick, landing=getattr(args, "landing", False))
+        ready = at_job_temp(s, ctx.get("runner.temp"), tmp)
+        with machine_budget.step(getattr(args, "budget", None), ready.run, {**env, **ready.env},
+                                 stop_event.is_set if stop_event else lambda: False, print,
+                                 bool(getattr(s, "nice", 0))) as slots:
+            if slots is None:
+                break  # the gate stopped while this step waited for its slots
+            if slots:
+                ready = copy.copy(ready)
+                ready.env = {**ready.env, **slots}
+            # `env` itself, not a copy: what a step writes to $GITHUB_ENV is read
+            # back into it for the steps after (ov-812). The step's own `env:` is laid over it inside run_step.
+            result, secs, counts, ok, log, output = run_step_safely(
+                ready, repo, env, logdir, tmp,
+                getattr(args, "fail_fast", False), quick=quick, landing=getattr(args, "landing", False))
         rows.append((j, s.label(), result, f"{secs:.0f}", counts))
         landing_policy.step_ended(s, ok)
         if getattr(args, "landing", False):

@@ -25,6 +25,7 @@ import gate_self_tests
 import landing_area as policy_area
 import landing_policy as policy
 import landing_reach as reach
+import machine_budget
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("lane_gate", ROOT / "scripts/lane-gate.py")
@@ -1153,6 +1154,32 @@ chmod +x "$root/bin/wasm-bindgen"
         (shared, users), = flags.items()
         self.assertRegex(shared, r"--jobserver-auth=fifo:")
         self.assertEqual(users, set(policy.WEB_FAMILIES))
+
+    def test_every_family_of_a_gate_draws_on_one_machine_budget(self):
+        """ov-1887: one jobserver for Rust, relay and web, a fixed share for lints, and each step inside slots another gate can't have."""
+        seen = 'test -p "${MAKEFLAGS##*fifo:}" && echo "$MAKEFLAGS" >> "$OUT"; : cargo\n'
+        def step(job, ci=None, run=seen):
+            made = lane.Step(job, ci or job, run)
+            made.ci = ci
+            return made
+        args = argparse.Namespace(workers=4, strict_leaks=False, no_load_wait=True, landing=True)
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()) as out:
+            t = Path(t)
+            args.budget = machine_budget.Budget(t / "slots", 12, build_jobs=4, load_limit=20, load=lambda: 0)
+            self.addCleanup(args.budget.close)
+            plans = {"rust": [step("rust"), step("rust", run=f'cargo clippy --version; echo "$CARGO_BUILD_JOBS$MAKEFLAGS" > "{t}/lint"\n'),
+                              step("rust", run=f': cargo nextest run; echo "threads=$NEXTEST_TEST_THREADS" >> "{t}/threads"\n')],
+                     "relay": [step("relay")], "web": [step("web", "web-tests"), step("web", "web-bundles")]}
+            rows = []
+            (t / "run").mkdir()
+            with patch.dict(os.environ, {"OUT": str(t / "flags")}):
+                failed = policy.run(["rust", "relay", "web"], plans, rows, ROOT, t / "run",
+                                    lane.make_ctx(ROOT, t / "run", "HEAD"), t, args, lane.run_one_job)
+            self.assertFalse(failed, (rows, out.getvalue()))
+            flags = (t / "flags").read_text().split("\n")[:-1]
+            self.assertEqual((len(flags), set(flags)), (4, {args.budget.makeflags}))
+            self.assertEqual((t / "lint").read_text(), "2\n")
+            self.assertRegex((t / "threads").read_text(), r"^threads=([2-9]|1[0-6])\n$")
 
     def test_the_job_pool_fifo_a_web_step_is_given_exists(self):
         """ov-1726: moving the plan's runner.temp to the job's folder must not move the FIFO."""

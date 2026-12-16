@@ -86,7 +86,7 @@ self-tests are skipped when their scripts didn't change.
 **The gate's own self-tests run side by side (ov-1876).** When a change does touch the gate's inputs, up
 to four of its self-tests run at once, beside the builds (`scripts/gate_self_tests.py`). They used to run
 one after another, for about 490 s. None needs to be alone. The limit counts every test running, also
-inside `lane-gate.py --self-test`, which is six tests.
+inside `lane-gate.py --self-test`, which is seven tests.
 
 - **Which run:** those whose inputs changed, by the lists in `scripts/landing_policy.py`. A path in no list
   runs them all, unless it is in `LANDING_UNREAD`. `reports/ov-1876/unread.sh` proves that list; run it
@@ -134,6 +134,26 @@ optimization: no check here judges its size or speed, and CI builds the shipped 
 the Engine view's page for the next web check. Delete the folder at any time.
 
 **Quick checks** run six at a time, and `git fetch` steps one after another.
+
+## One CPU budget for the whole machine (ov-1887)
+
+Families used to size themselves alone: each Cargo ran as many compilers as the machine's whole share, and
+nextest 16 threads, whatever ran beside them. A second check doubled that. Now every step of a landing check
+holds slots from one machine-wide set (`scripts/machine_budget.py`), and so does a cargo command under
+`scripts/heavy`.
+
+- **Size:** three quarters of `load_limit`, and at least `build_jobs`: 15 on carson. A slot is about one busy core.
+- **Compilers:** all of a gate's Cargos share one jobserver. Its tokens are slots, lent while a compiler wants them.
+  Lints, which run niced, take a fixed half of `build_jobs` instead, so the builds the gate waits for go first.
+- **Tests:** a nextest run takes up to half the slots, and its thread count follows from what it got.
+- **Two gates:** each may use everything the other doesn't want. When one is short, the one over an even share
+  gives slots back as its compilers end.
+- **Near the load limit** (70% of it) no tokens are lent, and at 80% a gate starts a step only when it has none
+  running, so work outside the budget has room.
+
+A slot is a file lock, so a killed gate leaves none behind, and a gate the engine stopped isn't counted. The
+wait for slots is inside a step's time in the summary's timings file, not in its `Secs`. Run
+`scripts/machine_budget.py` to see who holds what. CI has no budget: its jobs have machines of their own.
 
 ## What moved to CI after landing
 

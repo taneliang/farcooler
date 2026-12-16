@@ -14,6 +14,7 @@ are left out: the command waits for the load and runs under the step's CARGO_BUI
 build_slots and landing pauses do the rest (ov-1845). A person's own terminal queues as before.
 In a lane worktree a cargo command also builds without debug info and keeps target/ under 20 GB, which
 keeps the disk from filling (ov-837, scripts/heavy_lock.py); FARCOOLER_LEAN_BUILD=off opts out.
+A cargo command also runs inside the CPU slots every gate shares (scripts/machine_budget.py, ov-1887).
 Use it for builds and test suites: cargo and the web and relay test suites.
 """
 import argparse
@@ -25,6 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import heavy_lock as hl  # noqa: E402
+import machine_budget  # noqa: E402
 
 
 def main(argv):
@@ -58,16 +60,29 @@ def main(argv):
         # The step's build_jobs: the runner sets CARGO_BUILD_JOBS only when the workflow names it, and the lock no longer
         # spaces the steps' builds out, so an unset one takes the machine default, as lane-gate.py does.
         extra[hl.machine_limits.BUILD_JOBS_ENV] = str(hl.machine_limits.build_jobs())
-        return run(cmd, held=True, extra=extra)
+        return run_in_budget(cmd, extra)
     poll = float(os.environ.get("HEAVY_POLL", hl.LOCK_POLL))
     announce = float(os.environ.get("HEAVY_ANNOUNCE", 60))
     if args.light:  # no place in the gate queue; the load wait above and a light slot are the whole gate (ov-843)
         with hl.light_slot(shlex.join(cmd), slots=None, limit=args.load_limit, poll=poll, announce=announce, say=lambda m, **k: print(m, file=sys.stderr, **k)):
-            return run(cmd, held=True, extra=hl.lean_cargo_env(top) if hl.runs_cargo(cmd) else {})
+            return run_in_budget(cmd, hl.lean_cargo_env(top) if hl.runs_cargo(cmd) else {})
     hl.wait_for_load(args.load_limit, load=hl.load5, say=say_load)
     with hl.machine_lock(top, shlex.join(cmd), poll=poll, announce=announce, say=lambda m, **k: print(m, file=sys.stderr, **k)):
         extra = hl.prepare_lane_build(top, say=lambda m, **k: print(m, file=sys.stderr, **k)) if hl.runs_cargo(cmd) else {}
-        return run(cmd, held=True, extra=extra)
+        return run_in_budget(cmd, extra)
+
+
+def run_in_budget(cmd, extra):
+    """`run` under the lock's marker; a cargo command holds its share of the machine's CPU slots (ov-1887)."""
+    say = lambda m, **k: print(m, file=sys.stderr, **k)
+    # Cargo has one job of its own, so the tokens are the rest of the build jobs.
+    budget = machine_budget.open_budget(say, most=hl.machine_limits.build_jobs() - 1) if hl.runs_cargo(cmd) else None
+    try:
+        with machine_budget.step(budget, shlex.join(cmd), {**os.environ, **extra}, say=say) as slots:
+            return run(cmd, held=True, extra={**extra, **slots})
+    finally:
+        if budget:
+            budget.close()
 
 
 def run(cmd, held=False, extra=None):

@@ -187,6 +187,8 @@ SCRIPT_USERS = {
     'scripts/manager-skill-pressure/run-claude.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/scenarios.md': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/score.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/machine-budget-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite.
+    'scripts/machine_budget.py': None,  # Full: lane-gate and heavy run their steps in its slots (ov-1887).
     'scripts/machine_limits.py': None,  # Full: lane-gate and heavy_lock read build jobs and the load limit from it.
     'scripts/migration-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/merge-runner-manifest.sh': None,  # Full: runner manifest merge and verify run by canary.yml and both package tests; retain conservative fallback.
@@ -275,13 +277,13 @@ def script_users(path, commands):
 _EVIDENCE_READS = (
     "scripts/gate-evidence-test.py", "scripts/gate_evidence.py", "scripts/gate-summary-check.py",
     "scripts/lane-gate.py", "scripts/landing_policy.py", "scripts/ci-changes.py", "scripts/heavy_lock.py",
-    "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/doc-comment-check.py",
+    "scripts/machine_budget.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/doc-comment-check.py",
     ".github/workflows/ci.yml",
 )
 _GATE_TEST_READS = (
     "scripts/landing-gate-test.py", "scripts/landing-gate", "scripts/lane-gate.py", "scripts/landing_policy.py",
     "scripts/ci-changes.py", "scripts/canary-plan.py", "scripts/rust-select.py", "scripts/heavy",
-    "scripts/heavy_lock.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
+    "scripts/heavy_lock.py", "scripts/machine_budget.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
     "scripts/seed_target.py", "scripts/landing_area.py", "scripts/landing_reach.py", "scripts/gate_self_tests.py", "scripts/dependency-seed.py",
     "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/gate_verdict.py",
     "scripts/fixtures/gate-verdicts/", "scripts/quarantine.py",
@@ -297,7 +299,7 @@ _GATE_TEST_READS = (
 # lane-gate --self-test runs the landing gate's, policy's, benchmark's and process
 # guard's tests too; the fixture and lifetime tests run all of it again.
 _LANE_READS = _GATE_TEST_READS + (
-    "scripts/landing-policy-test.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
+    "scripts/landing-policy-test.py", "scripts/machine-budget-test.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
     "scripts/process_guard_test.py", "scripts/tmux-leak-check.py", "scripts/test-leak-check.py",
     "scripts/web-gate-inputs.py", "scripts/gate-test-fixture.py", "scripts/gate-test-fixture-test.py",
     "scripts/lane-gate-lifetime-test.py", ".github/actionlint.yaml", "services/web/test/browser/", "crates/protocol/build.rs",
@@ -320,7 +322,7 @@ SELF_TESTS = {  # ci.yml's wire command -> what it reads
         "scripts/rust-select-test.py", "scripts/rust-select.py", "scripts/rust-select-landings.json",
         "scripts/canary-plan.py", ".github/workflows/ci.yml", "crates/"),
     "HEAVY_LOCK_HELD=1 ./scripts/heavy_lock.py --self-test": (
-        "scripts/heavy", "scripts/heavy_lock.py", "scripts/machine_limits.py"),
+        "scripts/heavy", "scripts/heavy_lock.py", "scripts/machine_budget.py", "scripts/machine_limits.py"),
     "./scripts/canary-baseline-test.sh": (
         "scripts/canary-baseline-test.sh", "scripts/canary-baseline.sh", "scripts/proto-lint.py"),
     "./scripts/gh-download-test.sh": ("scripts/gh-download-test.sh", "scripts/gh-download.sh"),
@@ -949,7 +951,7 @@ def budget_worker(env, workers):
     # sixteen buys the margin (520-580 s in three gates, reports/ov-1656). The flakes nextest.toml records were at ten on CI; the gate also
     # reruns a test that fails once, alone (gate-flaky.py). Twice the cores at
     # most, so a small machine is not oversubscribed. Keep CI's groups and
-    # stricter user limits.
+    # stricter user limits. A step in the machine budget gets fewer when its slots are fewer (machine_budget.py).
     env.setdefault("NEXTEST_TEST_THREADS", str(min(16, 2 * (os.cpu_count() or 1))))
     env["GOFLAGS"] = (env.get("GOFLAGS", "") + f" -p={share}").strip()
 
@@ -1494,14 +1496,16 @@ def run_web(plans, repo, tmp, ctx, logdir, args, run_one_job, relay_done):
 
     # The walk steps are copies of the plan's, made before any gets a family's settings.
     families_ = {name: [copy.copy(step) for step in steps] for name, steps in families_.items()}
-    makeflags, jobserver = shared_jobs(job_tmp, machine_limits.build_jobs())
+    # With a machine budget (ov-1887) each step gets that one's jobserver as it starts, shared by every family.
+    makeflags, jobserver = (None, None) if getattr(args, "budget", None) else shared_jobs(job_tmp, machine_limits.build_jobs())
     prepared = set()
     for name, steps in families_.items():
         families_[name] = [copy.copy(step) for step in build_ahead(steps)]
         for step in families_[name]:
             step.job, step.github = name, "-" + name
             step.nice_builds = True
-            step.env = {**step.env, "MAKEFLAGS": makeflags}
+            if makeflags:
+                step.env = {**step.env, "MAKEFLAGS": makeflags}
             kind = cached_target(step)
             if cache and kind and not step.skip:
                 if kind not in prepared:
@@ -1598,7 +1602,8 @@ def run_web(plans, repo, tmp, ctx, logdir, args, run_one_job, relay_done):
     with ThreadPoolExecutor(max_workers=max(1, len(families_))) as pool:
         for future in [pool.submit(worker, name) for name in families_]:
             future.result()
-    os.close(jobserver)
+    if jobserver is not None:
+        os.close(jobserver)
     for name in families_:
         bad, own_rows = results[name]
         rows.extend(own_rows)

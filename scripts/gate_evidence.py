@@ -213,7 +213,7 @@ def scope_for(lane, repo, base, inputs_path, strict_leaks=False):
         env["GATE_BASE"] = base_sha
         environments[job] = env
     implementations = {}
-    for name in ("gate_evidence.py", "lane-gate.py", "landing_policy.py", "heavy_lock.py", "machine_limits.py"):
+    for name in ("gate_evidence.py", "lane-gate.py", "landing_policy.py", "heavy_lock.py", "machine_budget.py", "machine_limits.py"):
         path = pathlib.Path(__file__).with_name(name)
         require(path.read_bytes() == (repo / "scripts" / name).read_bytes(),
                 f"runner differs from checkout: {name}")

@@ -208,7 +208,7 @@ class DocsAndWorkflowTests(unittest.TestCase):
 # A folder this broad says nothing about which files are read, so READERS cannot answer for it.
 # Each source here was read: what it takes from the folder is listed in READERS, or is .rs.
 REVIEWED_WALKS = {
-    "crates/daemon/src/yielding/tests.rs": {"scripts/"},  # heavy, heavy_lock.py, machine_limits.py
+    "crates/daemon/src/yielding/tests.rs": {"scripts/"},  # heavy, heavy_lock.py, machine_budget.py, machine_limits.py
 }
 
 

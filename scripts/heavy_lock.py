@@ -742,6 +742,7 @@ def self_test():
     # need fresh takers even when the suite itself runs inside that wrapper.
     with patch.dict(os.environ):
         os.environ.pop(HELD_ENV, None)
+        os.environ["FC_MACHINE_BUDGET_HELD"] = "1"  # its stand-in builds take none of the machine's CPU slots (ov-1887)
         for name in STEP_MARKERS:  # the suite runs inside a runner step too; its takers are a person's unless a test says not
             os.environ.pop(name, None)
         return _self_test()
