@@ -159,6 +159,19 @@ pub(crate) trait PaneRunner: Send + Sync {
     /// The tmux server, for what only real tmux serves: the watch view people attach to.
     fn tmux(&self) -> Option<&farcooler_tmux::TmuxServer> { None }
 
+    // What a caller otherwise reads from the host itself, which knows nothing of the fake's processes. Each is `None`
+    // on real panes, where the caller reads it as it always has; production has none of them (ov-1882).
+
+    /// The processes in the foreground of the terminal `tty`.
+    #[cfg(test)]
+    fn in_foreground(&self, _tty: &str) -> Option<Vec<Process>> { None }
+    /// Whether claude's session registry says `pid` is between turns.
+    #[cfg(test)]
+    fn turn_over(&self, _pid: i32) -> Option<bool> { None }
+    /// What `native_hold::record::clear_dead` finds of the hold at `socket`.
+    #[cfg(test)]
+    fn dead_hold(&self, _socket: &Path) -> Option<std::io::Result<crate::native_hold::record::Dead>> { None }
+
     /// The whole process table, or `None` when it couldn't be read in time.
     async fn processes(&self) -> Option<Vec<Process>>;
     async fn process_state(&self, pid: i32) -> ProcessState;

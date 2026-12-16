@@ -273,22 +273,6 @@ impl Exec {
         Pane { id: owner.pane.clone(), window: String::new(), terminal: owner.terminal,
             hold: owner.hold.then(|| self.native_hold_socket(&owner.binding)) }
     }
-    /// The pane command that runs `script` under this binding's hold, as its runner opens a held pane.
-    #[cfg(test)]
-    pub(super) fn held(&self, binding: &Binding, script: &str) -> Result<String> {
-        let hold = crate::runtime::fanout_binary().ok_or(Error::Refused("this runner's farcoolerd can't be found to hold the agent"))?;
-        Ok(native_hold::pane_command(&hold, &self.native_hold_socket(binding), script))
-    }
-    /// Whether the binding's hold answers. Until it does nothing it runs has been let out of the launch barrier.
-    #[cfg(test)]
-    pub(super) async fn hold_ready(&self, binding: &Binding) -> bool {
-        let socket = self.native_hold_socket(binding);
-        for _ in 0..100 {
-            if native_hold::ask(&socket, "ready", Duration::from_secs(1)).await == Answer::Said("ready".into()) { return true; }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        false
-    }
     fn native_path(&self, binding: &Binding, suffix: &str) -> PathBuf {
         self.root.join("receipts").join(format!("{}.native-{suffix}.json", digest(&binding.effect)))
     }
@@ -1100,3 +1084,7 @@ mod idle_tests;
 #[cfg(test)]
 #[path = "coding_native_review_pause_tests.rs"]
 mod review_pause_tests;
+
+#[cfg(test)]
+#[path = "coding_native_pane_contract_tests.rs"]
+mod pane_contract;

@@ -15,6 +15,7 @@ numbers. This is the seam that lets such a test run without them (ov-1796).
 | `TmuxRunner`, real tmux and processes | `crates/daemon/src/tmux_runner.rs` |
 | The contract suite | `crates/daemon/src/tmux_runner/contract.rs` |
 | What its panes run, in shell and in the fake | `crates/daemon/src/tmux_runner/contract/acts.rs` |
+| The native engine's real-pane tests | `crates/daemon/src/workflow_runtime/coding_native_pane_contract_tests.rs` |
 
 The trait covers three things: pane I/O (open, type, read the screen, resize,
 respawn, close), the process table, and freezing, thawing and ending what runs
@@ -48,13 +49,19 @@ What still talks to tmux or the hold directly:
   doesn't have, so a fake step has no watch view).
 - `native_server_empty`, which needs tmux's word that no server runs. A fake
   step has no server, so it always reads as empty.
-- `IdlePrompt`, which reads the real process table by tty.
 - The hold's own socket: its status, pause, stop and end in `native_turn`,
   `native_control` and quiescence, and the landing gate's `yielding`. The fake
   answers there too, so this code runs unchanged on it (ov-1859).
 
 `FakeRunner` is still compiled for tests only, and the process table and
 freezing are used only by tests so far.
+
+Three things production code reads from the kernel or from disk, a fake runner
+answers instead, through methods that exist only in test builds (ov-1882):
+
+- `in_foreground`: who is in front on a tty, for `IdlePrompt`.
+- `turn_over`: whether claude's own session file says its turn is over.
+- `dead_hold`: what a killed hold left running.
 
 ## Write a test on the fake
 
@@ -119,11 +126,23 @@ real, so these tests run on tokio's real clock.
 - A fake hold serves its socket on a thread that also plays its world every
   2 ms. Unlike a plain `FakeRunner`, a step's agent goes on while nobody looks,
   and after the runtime that started it has been dropped.
-- A test that proves real tmux, the real hold or what `ps` says calls
-  `fake.on_tmux()` before it launches. The same agent then runs as a real
-  process: the test binary, started again.
+- A scripted agent that waits to be typed to calls
+  `agent.at_prompt(shells)`, which returns what was submitted.
+- A pane of the test's own, with an owner written down as `run_native` writes
+  one, comes from `coding_native::tests::owned_by`. `kill_hold` kills its hold.
+- A test that proves real tmux, a real login shell or what the kernel says
+  belongs in `coding_native::pane_contract`. It calls `fake.on_tmux()` before
+  it launches, and the same agent then runs as a real process: the test binary,
+  started again. Only that module does, and the ignored live Codex probe.
 
 ## The contract suite
+
+Two modules make it up, and they are where native step tests start a real tmux
+server (other native tests may still ask a server that was never started):
+`tmux_runner::contract` for the runner, and `coding_native::pane_contract` for
+what only a whole native step on real panes can prove (the launch through a
+login shell, tmux's refusals, the stall watch, a landing gate, the watch
+listing).
 
 Every test in `contract.rs` runs as `contract::fake::<name>` and as
 `contract::tmux::<name>`:
@@ -162,9 +181,9 @@ thing.
   size markers, and the terminal's echo of what is typed.
 - 256-color and RGB colors come back as RGB.
 - In a raw terminal each call is one read. A real program may get it in pieces.
-- A step's hold writes only its `.exit`, not the records of what it ended or
-  left (`.proc`, `.cleanup`, `.leftovers`), so a test of those, or of a hold
-  that was killed, needs the real one.
+- A step's hold records what it ended and left as soon as it acts. The real one
+  looks on a clock of its own, so a child forked just before it is killed may
+  be missing from its record.
 - The hold spares nothing. The real one leaves a VM, a compile cache and the
   runner alone.
 - Programs the engine starts without a pane, such as a command harness, are not

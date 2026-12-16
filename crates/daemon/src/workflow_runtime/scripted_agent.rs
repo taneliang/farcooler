@@ -6,8 +6,8 @@
 //! A test that needs more of a build or a review adds a step in Rust ([`Agents::before`]) where it once spliced Python
 //! into the script.
 //!
-//! The tests that prove the real launch, the real hold or what `ps` says call `Fake::on_tmux`. The same agent then runs
-//! as a real process in a real pane: this test binary, started again on [`as_a_real_process`].
+//! `coding_native::pane_contract` calls `Fake::on_tmux`, to prove the real launch, the real hold or what the kernel says.
+//! The same agent then runs as a real process in a real pane: this test binary, started again on [`as_a_real_process`].
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -68,7 +68,8 @@ impl Agents {
     pub(super) fn also_at(self: &Arc<Self>, root: &Path) { MACHINES.lock().unwrap().push((root.to_owned(), self.clone())); }
     pub(super) fn remove(self: &Arc<Self>) { MACHINES.lock().unwrap().retain(|(_, agents)| !Arc::ptr_eq(agents, self)); }
 
-    fn step(&self, root: &Path, terminal: Uuid) -> Arc<FakeRunner> {
+    /// The runner of the step whose terminal is `terminal`: for a test that puts a pane of its own there.
+    pub(super) fn step(&self, root: &Path, terminal: Uuid) -> Arc<FakeRunner> {
         self.steps.lock().unwrap().entry(terminal).or_insert_with(|| {
             let runner = FakeRunner::for_step(root.to_owned(), terminal);
             let changes = self.changes.clone();
@@ -229,6 +230,15 @@ impl Agent {
         let Body::Fake(script) = &self.body else { panic!("a real agent starts real commands") };
         script.act(move |os| os.spawn(args, program)).await
     }
+    /// As [`Agent::spawn`], in a session of its own.
+    pub(super) async fn spawn_session(&self, args: &'static str, program: Program) -> i32 {
+        let Body::Fake(script) = &self.body else { panic!("a real agent starts real commands") };
+        script.act(move |os| os.spawn_session(args, program)).await
+    }
+    /// A shell the agent backgrounded, in its own group, that never ends by itself. The fake only.
+    pub(super) async fn backgrounds_a_shell(&self) -> i32 {
+        self.spawn("/bin/sh -c while :; do sleep 0.2; done", Box::new(|_, _| {})).await
+    }
     /// Run a `sleep` in the agent's group to its end.
     async fn waits_on_a_child(&self, wait: Duration) {
         if let Body::Process = self.body {
@@ -267,7 +277,7 @@ impl Agent {
     }
     /// As `farcooler hook` does (crates/cli/src/hook.rs, first_contact): a hook that isn't gating writes its line and
     /// hangs up at once, without reading the daemon's answer (ov-1075).
-    async fn hook(&self, event: &str, extra: Value) {
+    pub(super) async fn hook(&self, event: &str, extra: Value) {
         let (socket, line) = (PathBuf::from(self.need("FARCOOLER_NATIVE_HOOK_SOCKET")), self.line(event, &[], extra));
         self.away(move || {
             use std::io::Write;
@@ -275,7 +285,7 @@ impl Agent {
         }).await.expect("the hook was sent");
     }
     /// A hook whose answer the agent waits for. `takes` is what it can do with it.
-    async fn ask(&self, event: &str, takes: &[&str], extra: Value) -> Value {
+    pub(super) async fn ask(&self, event: &str, takes: &[&str], extra: Value) -> Value {
         let (socket, line) = (PathBuf::from(self.need("FARCOOLER_NATIVE_HOOK_SOCKET")), self.line(event, takes, extra));
         self.away(move || {
             use std::io::{BufRead, Write};
@@ -289,20 +299,25 @@ impl Agent {
     /// Run the PreToolUse command of the accepted pinned settings, `--gating` and all, through the actual CLI, and have
     /// the harness's own output: not the daemon's internal wire response.
     async fn pinned_tool_hook(&self) -> Value {
+        let reply = self.pinned_hook("PreToolUse", json!({ "tool_name": "Write", "tool_input": { "file_path": "result.txt" } })).await;
+        reply.expect("the hook answered")["hookSpecificOutput"].clone()
+    }
+    /// Run the pinned settings' command for `event`, as claude does, with `extra` in its payload: what the CLI printed.
+    pub(super) async fn pinned_hook(&self, event: &str, extra: Value) -> Option<Value> {
         use std::io::Write;
         let settings: Value = serde_json::from_slice(&std::fs::read(self.need("TEST_AGENT_SETTINGS")).unwrap()).unwrap();
         let mut shell = self.command("/bin/sh");
-        shell.arg("-c").arg(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap())
+        shell.arg("-c").arg(settings["hooks"][event][0]["hooks"][0]["command"].as_str().unwrap())
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let payload = json!({ "session_id": self.need("FARCOOLER_NATIVE_SESSION"), "cwd": self.tree,
-            "tool_name": "Write", "tool_input": { "file_path": "result.txt" } });
+        let mut payload = json!({ "session_id": self.need("FARCOOLER_NATIVE_SESSION"), "cwd": self.tree });
+        payload.as_object_mut().unwrap().extend(extra.as_object().expect("a hook's fields").clone());
         let out = self.away(move || {
             let mut hook = shell.spawn().unwrap();
             hook.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
             hook.wait_with_output().unwrap()
         }).await;
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        serde_json::from_slice::<Value>(&out.stdout).unwrap()["hookSpecificOutput"].clone()
+        (!out.stdout.is_empty()).then(|| serde_json::from_slice(&out.stdout).unwrap())
     }
 
     fn is(&self, modes: &[&str]) -> bool { modes.contains(&self.mode.as_str()) }
@@ -489,55 +504,120 @@ impl Agent {
         self.hook("stop", json!({ "transcript_path": transcript })).await;
     }
 
-    /// Ends with a process of its own still there, which only its hold can account for. Real processes only: what a
-    /// hold does about one is the kernel's business, and the fake's hold writes none of it down.
-    #[expect(clippy::zombie_processes, reason = "outliving this agent is what the child is for")]
+    /// Ends with a process of its own still there, which only its hold can account for.
     async fn leaves_something_running(&self) {
+        match self.mode.as_str() {
+            "vm" => self.leaves_a_vm().await,
+            "leftover-group" => {
+                // In the agent's group, deaf to `SIGTERM`: only the hold's kill ends it.
+                let pid = self.spawn("/bin/sleep 60", Box::new(|event, os| if let Event::Start = event {
+                    os.ignore(libc::SIGTERM);
+                    os.ignore(libc::SIGHUP);
+                })).await;
+                std::fs::write(self.shared("leftover"), pid.to_string()).unwrap();
+                self.hook("Stop", json!({ "last_assistant_message": "Build is done." })).await;
+            }
+            mode => {
+                // Outside the group, as a tool shell is: ending by itself after 3 s, or once the test says.
+                let (args, release) = match mode {
+                    "leftover-exit" => ("/bin/sleep 3", None),
+                    _ => ("sh", Some(self.shared("release-leftover"))),
+                };
+                let began = Duration::from_millis(100);
+                let pid = self.spawn_session(args, Box::new(move |event, os| {
+                    let waiting = release.as_ref().is_some_and(|release| !release.exists());
+                    match event {
+                        Event::Start => os.after(if release.is_some() { began } else { Duration::from_secs(3) }),
+                        Event::Timer if waiting => os.after(began),
+                        Event::Timer => os.exit(0),
+                        _ => {}
+                    }
+                })).await;
+                std::fs::write(self.shared("leftover"), pid.to_string()).unwrap();
+                if mode == "leftover-resolve" {
+                    self.ask("Stop", &[], json!({ "last_assistant_message": "Saved before quiescence." })).await;
+                }
+            }
+        }
+    }
+
+    /// As ov-1504's builder did (ov-1604): start a VM that outlives the turn, outside the agent's session. A real
+    /// process in either body: the engine stops it with the VM's own tool and asks the kernel about it.
+    async fn leaves_a_vm(&self) {
         use std::os::unix::process::CommandExt;
-        assert!(matches!(self.body, Body::Process), "{} needs a real hold: call Fake::on_tmux", self.mode);
         let shell = |script: &str, args: &[&str]| {
             let mut shell = Command::new("/bin/sh");
             shell.arg("-c").arg(script).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
             shell
         };
-        if self.mode == "leftover-group" {
-            use std::io::BufRead;
-            let mut child = shell("trap '' TERM; echo ready; exec /bin/sleep 60", &[]).stdout(Stdio::piped()).spawn().unwrap();
-            let mut ready = String::new();
-            std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut ready).unwrap();
-            assert_eq!(ready, "ready\n");
-            std::fs::write(self.shared("leftover"), child.id().to_string()).unwrap();
-            return self.hook("Stop", json!({ "last_assistant_message": "Build is done." })).await;
-        }
-        let mut session = if self.mode == "vm" {
-            // As ov-1504's builder did (ov-1604): start a VM that outlives the turn, outside the agent's session.
+        let mut session = {
             let env: BTreeMap<_, _> = ["FARCOOLER_SCRATCH", "LIMA_HOME", "COLIMA_HOME"].into_iter().map(|key| (key, self.var(key))).collect();
             std::fs::write(self.shared("vm-env"), json!(env).to_string()).unwrap();
             let instance = self.var("LIMA_HOME").map_or_else(|| self.shared("dot-lima"), PathBuf::from).join("fcdiag");
             std::fs::create_dir_all(&instance).unwrap();
             shell("i=0; while [ \"$i\" -lt 600 ]; do sleep .1; i=$((i+1)); done",
                 &["limactl", "hostagent", "--pidfile", instance.join("ha.pid").to_str().unwrap(), "fcdiag"])
-        } else if self.mode == "leftover-exit" {
-            shell("exec /bin/sleep 3", &[])
-        } else {
-            shell("i=0; while [ \"$i\" -lt 300 ] && [ ! -e \"$1\" ]; do sleep .1; i=$((i+1)); done",
-                &["leftover", self.shared("release-leftover").to_str().unwrap()])
         };
         // SAFETY: setsid is async-signal-safe.
         unsafe { session.pre_exec(|| if libc::setsid() < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }); }
-        let pid = session.spawn().unwrap().id().to_string();
-        if self.mode == "vm" {
-            let home = self.var("LIMA_HOME").map_or_else(|| self.shared("dot-lima"), PathBuf::from);
-            std::fs::write(home.join("fcdiag/ha.pid"), &pid).unwrap();
-        }
-        std::fs::write(self.shared(if self.mode == "vm" { "vm-pid" } else { "leftover" }), &pid).unwrap();
-        // Let the hold see the parent edge before macOS reparents this child.
+        let mut child = session.spawn().unwrap();
+        let pid = child.id().to_string();
+        // Collected when it ends, or the test process would hold it as a zombie, which reads as still running.
+        std::thread::spawn(move || child.wait());
+        let home = self.var("LIMA_HOME").map_or_else(|| self.shared("dot-lima"), PathBuf::from);
+        std::fs::write(home.join("fcdiag/ha.pid"), &pid).unwrap();
+        std::fs::write(self.shared("vm-pid"), &pid).unwrap();
+        // Let a real hold see the parent edge before macOS reparents this child.
         self.sleep(Duration::from_millis(350)).await;
-        match self.mode.as_str() {
-            "vm" => self.hook("Stop", json!({ "last_assistant_message": "Reproduced it in a VM." })).await,
-            "leftover-resolve" => { self.ask("Stop", &[], json!({ "last_assistant_message": "Saved before quiescence." })).await; }
-            _ => {}
+        self.hook("Stop", json!({ "last_assistant_message": "Reproduced it in a VM." })).await;
+    }
+
+    // ---- At its prompt ----
+
+    /// Draw the agent's empty prompt, or one holding `typed`, as claude or codex does: the screen the engine reads a
+    /// prompt from. `shells` is how many background shells claude's mode line counts.
+    pub(super) async fn draws_prompt(&self, shells: usize, typed: &str) {
+        let mut rows = vec![" Scripted agent".to_owned(), String::new()];
+        // A long draft wraps under its first row, as claude and codex indent it.
+        let typed = typed.chars().collect::<Vec<_>>().chunks(100).map(String::from_iter).collect::<Vec<_>>().join("\r\n  ");
+        let typed = typed.as_str();
+        if self.name == "codex" {
+            let typed = if typed.is_empty() { "\x1b[2mExplain this codebase\x1b[0m" } else { typed };
+            rows.extend([format!("\u{203a} {typed}"), String::new(), "  gpt-5 high \u{b7} ~/src".to_owned()]);
+        } else {
+            let rule = "\u{2500}".repeat(70);
+            let mode = match shells {
+                0 => " \u{b7} ? for shortcuts".to_owned(),
+                n => {
+                    rows.push(format!("\u{273b} Worked for 3s \u{b7} {n} shell still running"));
+                    format!(" \u{b7} {n} shell{}", if n > 1 { "s" } else { "" })
+                }
+            };
+            rows.extend([rule.clone(), format!("\u{276f}\u{a0}{typed}"), rule, format!("  \u{23f8} manual mode on{mode}")]);
         }
+        // Bracketed paste, then the screen over again.
+        self.say(&format!("\x1b[?2004h\x1b[2J\x1b[H{}", rows.join("\r\n"))).await;
+    }
+
+    /// Sit at the empty prompt until something is typed there and submitted: what was. The fake only.
+    pub(super) async fn at_prompt(&self, shells: usize) -> String {
+        let Body::Fake(script) = &self.body else { panic!("a real agent draws its own prompt") };
+        let name = if self.name == "codex" { "codex" } else { "claude" };
+        script.act(move |os| {
+            os.becomes(name);
+            os.raw();
+            os.turn_over(true);
+        }).await;
+        let mut typed = String::new();
+        loop {
+            self.draws_prompt(shells, &typed).await;
+            let bytes = script.line().await;
+            if bytes == b"\r" { break; }
+            let text = String::from_utf8(bytes).expect("typed text");
+            typed.push_str(text.trim_start_matches("\x1b[200~").trim_end_matches("\x1b[201~"));
+        }
+        script.act(|os| os.turn_over(false)).await;
+        typed
     }
 
     // ---- An agent's review gate ----

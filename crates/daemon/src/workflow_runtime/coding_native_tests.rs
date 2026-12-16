@@ -1,7 +1,8 @@
 use super::*;
 use super::super::{coding_tests::{configured, admitted}, tests::{enqueue, finish}};
 use super::super::scripted_agent::{self, Agents};
-use crate::pane_runner::ProcessState;
+use crate::pane_runner::{Open, Pane, PaneRunner, ProcessState};
+use crate::pane_runner::fake::{Event, FakeRunner, Program};
 
 /// The scripted agent a fixture's steps start, in `mode`. It runs on the fake until [`Fake::on_tmux`].
 pub(crate) struct Fake { agents: std::sync::Arc<Agents>, mode: String, agent: String }
@@ -18,7 +19,7 @@ impl Fake {
         TEST_ARGV.with(|p| *p.borrow_mut() = Some(scripted_agent::argv(mode, &self.agent)));
     }
     /// Run the steps in real panes on real tmux under the real hold, and the agent as a real process: for a test of
-    /// those, or of what the kernel says of them.
+    /// those, or of what the kernel says of them. Such a test belongs in `pane_contract`.
     pub(in crate::workflow_runtime) fn on_tmux(&self) {
         assert!(farcooler_core::programs::find("tmux").is_some(), "native ownership proof requires real tmux");
         self.agents.remove();
@@ -28,12 +29,80 @@ impl Fake {
     pub(in crate::workflow_runtime) fn also_at(&self, root: &std::path::Path) { self.agents.also_at(root); }
     /// What a test changes in the agent.
     pub(in crate::workflow_runtime) fn agents(&self) -> &Agents { &self.agents }
+    /// The agents, for a step another harness runs.
+    pub(in crate::workflow_runtime) fn shared_agents(&self) -> std::sync::Arc<Agents> { self.agents.clone() }
+    /// Fake runners for the steps of a runtime whose harness a test writes itself.
+    pub(in crate::workflow_runtime) fn for_steps_at(root: &std::path::Path) -> Self {
+        Self { agents: Agents::install(root), mode: String::new(), agent: "claude".into() }
+    }
     /// Whether the fake's process `pid` has ended. The kernel knows none of them, so `kill(pid, 0)` can't say.
     pub(in crate::workflow_runtime) fn gone(&self, pid: i32) -> bool { self.agents.state(pid) == ProcessState::Gone }
 }
 /// The pid the fixture's agent wrote when it started.
 pub(in crate::workflow_runtime) fn started_pid(dir: &tempfile::TempDir) -> i32 {
     std::fs::read_to_string(dir.path().join("started")).unwrap().parse().unwrap()
+}
+/// An owner as `run_native` leaves one, whose agent is `program`: its pane on the step's fake runner, under a hold
+/// unless `held` is false, and the owner written down.
+pub(super) async fn owned_by(runtime: &Runtime, fake: &Fake, binding: &Binding, held: bool,
+    program: impl Fn() -> Program + Send + 'static) -> (std::sync::Arc<FakeRunner>, Pane, NativeOwner)
+{
+    let id = terminal(binding);
+    let runner = fake.agents.step(&runtime.root, id);
+    runner.program("a pane of the test's", program);
+    let tree = runtime.tree(binding);
+    let pane = runner.open(Open { worktree: id, terminal: id, title: "a test's owner", dir: &tree, command: "a pane of the test's", held })
+        .await.unwrap();
+    let row = runner.panes().await.unwrap().into_iter().find(|p| p.pane_id == pane.id).unwrap();
+    let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.id.clone(), tty: row.tty, hold: held, supervisor: None };
+    durable(&runtime.native_path(binding, "owner"), &serde_json::to_vec(&owner).unwrap()).unwrap();
+    (runner, pane, owner)
+}
+/// Kills the fake hold of `pane`, and waits until its socket refuses, as a dead one's does. Returns the hold's pid.
+pub(super) async fn kill_hold(runner: &FakeRunner, pane: &Pane) -> i32 {
+    let hold = runner.pid(pane).await.unwrap() as i32;
+    runner.kill(hold, libc::SIGKILL);
+    let socket = pane.hold.clone().expect("a held pane");
+    assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(10), Duration::from_millis(5),
+        || std::os::unix::net::UnixStream::connect(&socket).is_err()).await, "the hold {hold} still answers");
+    hold
+}
+/// A program that starts one in a session of its own, outside the agent's group, and lives. Its pid goes to `said`.
+pub(super) fn leaves_a_stray(said: std::sync::Arc<std::sync::atomic::AtomicI32>, stray: impl Fn() -> Program + Send + 'static)
+    -> impl Fn() -> Program + Send + 'static
+{
+    let stray = std::sync::Arc::new(std::sync::Mutex::new(stray));
+    move || {
+        let (said, stray) = (said.clone(), stray.clone());
+        Box::new(move |event, os| if let Event::Start = event {
+            said.store(os.spawn_session("sleep 600", stray.lock().unwrap()()), std::sync::atomic::Ordering::SeqCst);
+        })
+    }
+}
+/// A program that only lives.
+pub(in crate::workflow_runtime) fn idles() -> Program { Box::new(|_, _| {}) }
+/// A real process leading a terminal of its own, and that terminal: what a tty read as busy takes.
+pub(in crate::workflow_runtime) struct OnATty { pub(in crate::workflow_runtime) tty: String, child: std::process::Child, _master: std::fs::File }
+impl Drop for OnATty { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
+pub(in crate::workflow_runtime) fn on_a_tty() -> OnATty {
+    use std::os::fd::FromRawFd;
+    use std::os::unix::process::CommandExt;
+    let (mut master, mut slave) = (-1, -1);
+    let mut name = [0 as libc::c_char; 128];
+    assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, name.as_mut_ptr(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
+    let (master, slave) = unsafe { (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave)) };
+    let mut command = std::process::Command::new("/bin/sleep");
+    command.arg("30").stdin(slave);
+    // SAFETY: setsid and ioctl are async-signal-safe; stdin is the terminal by now.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 { return Err(std::io::Error::last_os_error()); }
+            Ok(())
+        });
+    }
+    let child = command.spawn().unwrap();
+    let tty = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_str().unwrap().to_owned();
+    OnATty { tty, child, _master: master }
 }
 pub(crate) async fn native(mode: &str) -> (tempfile::TempDir, Runtime, Fake) { native_agent(mode, "claude").await }
 /// `agent` is `claude`, `codex` or `cursor`, each with its hooks pinned as before ov-1088 (Codex's and Cursor's
@@ -116,114 +185,6 @@ fn workflow_native_startup_refusal_requires_the_codex_error_line() {
     assert!(startup_refusal(Agent::Claude, line).is_none());
     assert!(startup_refusal(Agent::Codex, &format!("quoted: {line}")).is_none());
     assert!(startup_refusal(Agent::Codex, "Ready. All checks passed.").is_none());
-}
-
-#[tokio::test]
-async fn ov_1308_codex_long_ticket_starts_with_bounded_window_command() {
-    use farcooler_store::models::{Actor, AcceptanceItem, TaskUpdate};
-    let (dir, mut runtime, fake) = native_agent("pass", "codex-engine").await;
-    fake.on_tmux();
-    // This executable receives the generated CLI arguments after both file substitutions
-    // have run in the login shell. It never reads TEST_LAUNCHED_PROMPT[_FILE].
-    let stand_in = dir.path().join("codex-stand-in");
-    std::fs::write(&stand_in, r#"#!/usr/bin/python3
-import json, os, pathlib, sys
-assert sys.argv[1] == 'codex', sys.argv
-assert os.getpid() == os.getpgrp(), 'the agent replaced its launch shells'
-assert 'TEST_LAUNCHED_PROMPT' not in os.environ
-assert 'TEST_LAUNCHED_PROMPT_FILE' not in os.environ
-pathlib.Path(__file__).with_name('received.json').write_text(json.dumps(sys.argv[2:]))
-os.environ['TEST_LAUNCHED_PROMPT'] = sys.argv[-1]
-agent = AGENT
-os.execv(agent[0], agent)
-"#.replace("AGENT", &serde_json::to_string(&scripted_agent::real_argv("pass", "codex")).unwrap())).unwrap();
-    std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let _stand_in = crate::service::test_agent::stand_in(&stand_in);
-    TEST_ARGV.with(|p| p.borrow_mut().take());
-    let host = Uuid::now_v7();
-    let root = runtime.store.create_repository_root(host, "/long-ticket", 0).unwrap();
-    let repo = runtime.store.create_repository(host, root.id, "long", "/long-ticket/.git", "").unwrap();
-    let ws = runtime.store.ensure_main_workspace(repo.id).unwrap();
-    let task = runtime.store.create_task(ws.id, "Long ticket", Actor::User).unwrap();
-    let update = TaskUpdate { title: task.title.clone(), intent: "i'\"$`\n".repeat(2000),
-        acceptance: vec![AcceptanceItem { id: Uuid::now_v7(), text: "a'\"$`".repeat(1600), met: false }],
-        constraints: vec![], labels: vec![], worktree_id: None };
-    assert_eq!(update.intent.len() + update.acceptance[0].text.len(), 20_000);
-    runtime.store.update_task(task.id, task.resource_version, &update).unwrap();
-    let definition = runtime.configured_definition().unwrap();
-    enqueue(&mut runtime, "w", &task.key, definition);
-    runtime.pump(2).await.unwrap();
-    let binding = admitted(&runtime).await;
-    runtime.install_codex_hooks(&binding, &runtime.tree(&binding)).await.unwrap();
-    let command = runtime.coding_command(&binding).unwrap();
-    assert!(command.argv.windows(2).any(|args| args == ["/bin/sh", "-c"]), "{command:?}");
-    assert!(!command.environment.keys().any(|key| key.starts_with("TEST_LAUNCHED_PROMPT")));
-    let window = native_launch(&command, &runtime.quarantine_receipt(&binding));
-    assert!(window.len() < 8192, "{} bytes", window.len());
-    assert!(window.contains("launch-brief") && window.contains("launch-hooks"));
-    assert!(!window.contains("hooks="));
-    let brief = runtime.root.join("receipts").join(format!("{}.launch-brief", digest(&binding.effect)));
-    let text = std::fs::read_to_string(&brief).unwrap();
-    assert!(text.contains(&update.intent) && text.contains(&update.acceptance[0].text));
-    assert_eq!(runtime.coding_command(&binding).unwrap(), command);
-    let (_cancel, orders) = tokio::sync::watch::channel(false);
-    let outcome = runtime.execute_coding("w", &binding, orders).await.unwrap();
-    assert!(matches!(outcome, Outcome::Passed(_)), "{outcome:?}");
-    let received: Vec<String> = serde_json::from_slice(&std::fs::read(dir.path().join("received.json")).unwrap()).unwrap();
-    assert_eq!(received.last(), Some(&text), "the complete published ticket reaches Codex as one argument");
-    let configs: Vec<_> = received.windows(2).filter(|args| args[0] == "--config").map(|args| args[1].as_str()).collect();
-    let hooks = runtime.codex_hook_override(&binding).unwrap().unwrap();
-    assert!(configs.contains(&hooks.as_str()), "Codex receives the complete pinned hooks config: {configs:?}");
-    let received_hooks: toml::Value = configs.iter().find(|c| c.starts_with("hooks=")).unwrap().parse().unwrap();
-    let expected_hooks = crate::hook_install::native_codex_hooks(&runtime.root.join("h.sock"));
-    assert_eq!(serde_json::to_value(&received_hooks["hooks"]).unwrap(), expected_hooks["hooks"]);
-    assert!(!brief.exists(), "the generated shell consumed the brief file");
-    // Recovery must reconstruct the same command after the shell consumes its input.
-    assert_eq!(runtime.coding_command(&binding).unwrap(), command);
-}
-
-#[tokio::test]
-async fn ov_1308_window_refusal_fails_with_tmux_reason() {
-    for review in [false, true] {
-        let (dir, mut runtime, fake) = native_agent("pass", "codex").await;
-        let mut definition = runtime.configured_definition().unwrap();
-        if review {
-            definition = super::super::gate_tests::definition(&runtime);
-            definition.stages.retain(|s| !matches!(s.kind, StageKind::Review(Reviewer::Orchestrator(_) | Reviewer::Person(_))));
-            definition.models.insert("agent-review".into(), vec!["codex".into()]);
-        }
-        enqueue(&mut runtime, "w", "one", definition);
-        if review {
-            let mut ready = false;
-            for time in 2..20 {
-                runtime.pump(time).await.unwrap();
-                ready = runtime.store.workflow_outbox("w").unwrap().iter().any(|s|
-                    s.active && s.effect.kind == EffectKind::Execute(StageKind::Review(Reviewer::Agent)));
-                if ready { break; }
-            }
-            assert!(ready, "build and checks must pass before the review launch fails");
-        }
-        // Real tmux rejects this window before its launch barrier can be released.
-        fake.on_tmux();
-        TEST_ARGV.with(|p| *p.borrow_mut() = Some(vec!["/bin/echo".into(), "x".repeat(40_000)]));
-        let state = finish(&mut runtime, "w").await;
-        let item = &state.items["one"];
-        assert_eq!(item.phase, Phase::Failed);
-        let reason = item.failure.as_ref().unwrap();
-        assert!(reason.contains("native managed PTY could not open") && reason.contains("command too long"), "{reason}");
-        // The workflow.get view serializes this execution state, and restart retains its reason.
-        let state = runtime.execution_state("w").unwrap().unwrap();
-        assert_eq!(state.items["one"].failure.as_ref(), Some(reason));
-        let view = runtime.wire_command("w", "orchestrator", farcooler_protocol::workflow_commands::Action::Get).unwrap();
-        assert_eq!(view["state"]["items"]["one"]["failure"].as_str(), Some(reason.as_str()));
-        let outputs: Vec<_> = std::fs::read_dir(runtime.root.join("receipts")).unwrap()
-            .filter_map(|e| e.ok()).filter(|e| e.path().extension().is_some_and(|x| x == "output")).collect();
-        assert!(outputs.iter().any(|e| std::fs::read_to_string(e.path()).unwrap().contains("command too long")));
-        let reason = reason.clone();
-        drop(runtime);
-        let reopened = Runtime::open(&dir.path().join("runtime")).unwrap();
-        assert_eq!(reopened.state("w").unwrap().unwrap().items["one"].failure.as_ref(), Some(&reason));
-    }
 }
 
 #[tokio::test]
@@ -567,27 +528,33 @@ async fn native_claude_configuration_refuses_missing_or_non_gating_context_hooks
 #[tokio::test]
 async fn workflow_coding_native_real_pty_normalized_hooks_and_quiescence() {
     let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).try_init();
-    // Each agent's hooks on the fake, then the whole of it once in a real PTY, as a real process under the real hold.
-    for (agent, real) in [("claude", false), ("codex", false), ("cursor", false), ("codex-engine", false), ("codex-engine", true)] {
-        eprintln!("native fixture agent: {agent}, real: {real}");
-        let (dir, mut runtime, fake) = native_agent("pass", agent).await;
-        if real { fake.on_tmux(); }
-        let definition = runtime.configured_definition().unwrap();
-        enqueue(&mut runtime, "w", "one", definition);
-        assert_eq!(finish(&mut runtime, "w").await.items["one"].phase, Phase::Done, "{agent}");
-        if agent == "codex-engine" {
-            // Codex ran with the hooks, and they stayed the worktree's: what landed holds no hooks file.
-            let landed = adapters::git(&runtime.repository(), &["ls-tree", "-r", "--name-only", runtime.landing_ref()]).await.unwrap();
-            assert!(landed.contains("result.txt") && !landed.contains(".codex"), "{landed}");
-        }
-        let pid = started_pid(&dir);
-        // The pid says which of the two it was: no process can have one of the fake's.
-        assert_eq!(pid < 5_000_000, real, "{agent}: {pid}");
-        assert!(if real { unsafe { libc::kill(pid, 0) != 0 } } else { fake.gone(pid) }, "native TUI must be reaped before candidate success");
-        let left: Vec<_> = std::fs::read_dir(&runtime.root).unwrap().map(|e| e.unwrap().file_name())
-            .filter(|n| n.to_string_lossy().ends_with(".sock")).collect();
-        assert!(left.is_empty(), "{agent}: {left:?}");
+    // Each agent's hooks. `pane_contract` runs one of them in a real PTY, as a real process under the real hold.
+    for agent in ["claude", "codex", "cursor", "codex-engine"] {
+        runs_to_done(agent, false).await;
     }
+}
+
+/// A native build of `agent` to `Done`, on the fake, or in a real PTY when `real`: its hooks normalized, its process
+/// reaped and its socket gone.
+pub(super) async fn runs_to_done(agent: &str, real: bool) {
+    eprintln!("native fixture agent: {agent}, real: {real}");
+    let (dir, mut runtime, fake) = native_agent("pass", agent).await;
+    if real { fake.on_tmux(); }
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, "w", "one", definition);
+    assert_eq!(finish(&mut runtime, "w").await.items["one"].phase, Phase::Done, "{agent}");
+    if agent == "codex-engine" {
+        // Codex ran with the hooks, and they stayed the worktree's: what landed holds no hooks file.
+        let landed = adapters::git(&runtime.repository(), &["ls-tree", "-r", "--name-only", runtime.landing_ref()]).await.unwrap();
+        assert!(landed.contains("result.txt") && !landed.contains(".codex"), "{landed}");
+    }
+    let pid = started_pid(&dir);
+    // The pid says which of the two it was: no process can have one of the fake's.
+    assert_eq!(pid < 5_000_000, real, "{agent}: {pid}");
+    assert!(if real { unsafe { libc::kill(pid, 0) != 0 } } else { fake.gone(pid) }, "native TUI must be reaped before candidate success");
+    let left: Vec<_> = std::fs::read_dir(&runtime.root).unwrap().map(|e| e.unwrap().file_name())
+        .filter(|n| n.to_string_lossy().ends_with(".sock")).collect();
+    assert!(left.is_empty(), "{agent}: {left:?}");
 }
 #[tokio::test]
 async fn ov_1217_long_ticket_build_and_review_settle_from_native_hooks() {
@@ -868,34 +835,6 @@ async fn workflow_native_stop_reaps_a_paused_agent_without_cancelling_its_run() 
     let (outcome, ()) = tokio::join!(runtime.execute_coding("w", &binding, cancel), stop);
     assert_eq!(outcome.unwrap(), Outcome::SafeFailure);
     assert_eq!(runtime.state("w").unwrap().unwrap(), state, "Stop leaves settlement to the engine");
-}
-
-/// The stall watch finds a real agent's processes through its hold (ov-1515).
-#[tokio::test]
-async fn ov_1515_the_stall_watch_reads_a_held_agents_processes() {
-    let (dir, mut runtime, fake) = native("cancel").await;
-    fake.on_tmux();
-    let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
-    runtime.pump(2).await.unwrap();
-    let binding = admitted(&runtime).await;
-    let pulse = crate::engine_stuck::Pulse::of(runtime.process_log(&binding), runtime.native_hold_socket(&binding));
-    let (cancel, cancelled) = tokio::sync::watch::channel(false);
-    let started = dir.path().join("started");
-    let read = async {
-        // The fixture creates the file before it writes its pid into it, so wait for the pid itself.
-        let mut agent = None::<i32>;
-        assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(10), Duration::from_millis(10),
-            || { agent = std::fs::read_to_string(&started).ok().and_then(|pid| pid.parse().ok()); agent.is_some() }).await,
-            "interactive fixture did not start");
-        let agent = agent.unwrap();
-        // The agent and the command it is waiting on.
-        let found = pulse.cpu().await;
-        cancel.send_replace(true);
-        (agent, found)
-    };
-    let (_, (agent, found)) = tokio::join!(runtime.execute_coding("w", &binding, cancelled), read);
-    let found = found.expect("the hold names its agent");
-    assert!(found.contains_key(&agent), "{agent} in {found:?}");
 }
 
 #[tokio::test]

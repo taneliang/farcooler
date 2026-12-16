@@ -54,9 +54,12 @@ impl Served {
     /// does: a caller that finds no socket reads it next.
     fn finished(&self) -> bool {
         let Some(runner) = self.runner.upgrade() else { let _ = std::fs::remove_file(&self.socket); return true };
-        let Some((code, natural)) = runner.with(|world| world.ended.get(&self.pid).copied()) else { return false };
+        let (ended, alive) = runner.with(|world| (world.ended.get(&self.pid).copied(), world.procs.contains_key(&self.pid)));
+        // Killed: its socket stays, and refuses whoever connects, as a killed hold's does.
+        let Some((code, natural)) = ended else { return !alive };
         if natural { let _ = std::fs::write(self.socket.with_extension("exit"), code.to_string()); }
         let _ = std::fs::remove_file(&self.socket);
+        let _ = std::fs::remove_file(self.socket.with_extension("proc"));
         true
     }
 
