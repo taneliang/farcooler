@@ -1,0 +1,13 @@
+diff --git a/crates/store/src/engine_cutover/rehearsal.rs b/crates/store/src/engine_cutover/rehearsal.rs
+index d68db0848..bfbdc244b 100644
+--- a/crates/store/src/engine_cutover/rehearsal.rs
++++ b/crates/store/src/engine_cutover/rehearsal.rs
+@@ -243,7 +243,7 @@ impl PrivateRehearsal {
+     pub fn reconcile(&self, fact: &ExternalFact, read_back: Option<&ExternalFact>) -> Result<bool> {
+         self.check_dir("journal")?;
+         let name=farcooler_workflow::digest(&(&fact.operation,&fact.resource));
+-        let original:ExternalFact=serde_json::from_slice(&read_metadata(&self.root.join("journal").join(format!("effect-{}.json",name.replace(':',"-"))))?)?;
++        let original:ExternalFact=serde_json::from_slice(&fs::read(&self.root.join("journal").join(format!("effect-{}.json",name.replace(':',"-"))))?)?;
+         if original!=*fact { return refuse("post-backup effect identity changed"); }
+         Ok(read_back.is_some_and(|observed|observed.operation==fact.operation && observed.request_hash==fact.request_hash
+             && observed.resource==fact.resource && observed.incarnation==fact.incarnation && observed.receipt.is_some()))

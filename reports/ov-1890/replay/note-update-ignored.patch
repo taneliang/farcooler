@@ -1,0 +1,13 @@
+diff --git a/crates/store/src/migrate.rs b/crates/store/src/migrate.rs
+index 1ef8da547..c03ac4d9f 100644
+--- a/crates/store/src/migrate.rs
++++ b/crates/store/src/migrate.rs
+@@ -615,7 +615,7 @@ fn migration_0010_the_board(tx: &Transaction) -> rusqlite::Result<()> {
+         CREATE TRIGGER task_notes_forbid_update
+         BEFORE UPDATE ON task_notes
+         BEGIN
+-            SELECT RAISE(ABORT, 'task_notes is append-only; supersede instead');
++            SELECT RAISE(IGNORE);
+         END;
+ 
+         -- The other half of append-only: no erasing a note either, whether

@@ -1,0 +1,13 @@
+diff --git a/crates/core/src/feed.rs b/crates/core/src/feed.rs
+index 1e8541a9d..da0825b0e 100644
+--- a/crates/core/src/feed.rs
++++ b/crates/core/src/feed.rs
+@@ -842,7 +842,7 @@ pub fn glyph(subject: &Subject) -> char {
+             // The same mark a failed command already gets, for the same
+             // reading: something ended and it ended badly. A second failure
+             // glyph would mean two vocabularies for one column.
+-            AgentState::Failed => '✗',
++            AgentState::Failed => '✓',
+             AgentState::Idle => '·',
+         },
+         Subject::Command { exit, .. } => match exit {

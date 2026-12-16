@@ -1,0 +1,22 @@
+diff --git a/crates/core/src/redact.rs b/crates/core/src/redact.rs
+index b304f4578..9f2f36026 100644
+--- a/crates/core/src/redact.rs
++++ b/crates/core/src/redact.rs
+@@ -383,7 +383,7 @@ fn redact_authority(authority: &str) -> Option<String> {
+     /// Shortest userinfo that is a credential rather than a username.
+     const TOKEN_LENGTH: usize = 20;
+ 
+-    let at_pos = authority.rfind('@')?;
++    let at_pos = authority.find('@')?;
+     // `host` keeps the '@' so the rebuilt string does not have to add one.
+     let (userinfo, host) = authority.split_at(at_pos);
+ 
+@@ -457,7 +457,7 @@ fn redact_userinfo_past_a_slash(token: &str) -> Option<String> {
+ /// One `?`/`#`-bounded span with everything from its first ':' to its last
+ /// '@' replaced. `None` when the span has no '@', or no ':' before it.
+ fn redact_slashed_userinfo(span: &str) -> Option<String> {
+-    let at_pos = span.rfind('@')?;
++    let at_pos = span.find('@')?;
+     let (userinfo, host) = span.split_at(at_pos);
+     let colon = userinfo.find(':')?;
+     let user = &userinfo[..colon];
