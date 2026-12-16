@@ -680,7 +680,7 @@ async fn a_completed_builder_releases_its_slot_once_its_hold_stops_what_it_left(
 
 #[tokio::test]
 async fn ov_1475_native_build_passes_after_an_exited_agent_leaves_a_detached_sleep() {
-    let (dir, mut runtime, _fake) = tests::native("leftover-exit").await;
+    let (dir, mut runtime, fake) = tests::native("leftover-exit").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     let started = tokio::time::Instant::now();
@@ -693,7 +693,9 @@ async fn ov_1475_native_build_passes_after_an_exited_agent_leaves_a_detached_sle
         if matches!(item.phase, Phase::Done | Phase::Failed) {
             assert!(dir.path().join("leftover").exists(), "the agent launched its detached sleep");
             assert_eq!(item.phase, Phase::Done, "{item:?}");
-            assert!(started.elapsed() >= Duration::from_secs(3), "the run waited for the detached sleep");
+            let sleep: i32 = std::fs::read_to_string(dir.path().join("leftover")).unwrap().parse().unwrap();
+            assert!(fake.gone(sleep), "the run settled while the detached sleep was running");
+            assert!(started.elapsed() >= Duration::from_millis(1500), "the run waited for the detached sleep");
             return;
         }
     }
