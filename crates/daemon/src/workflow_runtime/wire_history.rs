@@ -453,4 +453,15 @@ mod tests {
         assert_eq!(first["digest"], second["digest"]);
         assert_eq!(format!("{}{}", first["chunk"].as_str().unwrap(), second["chunk"].as_str().unwrap()), value.to_string());
     }
+
+    /// A read names the run to start only on an archived ticket that can start again.
+    #[test]
+    fn only_an_archived_run_that_can_start_again_is_given_a_run_to_start() {
+        for (phase, startable) in [(Phase::Done, false), (Phase::Cancelled, true)] {
+            let item = Archived { phase, candidate: None, group: None, start_load: None, closed: None,
+                last_run: None, history: Vec::new() };
+            let value = archived_value("one", &item).unwrap();
+            assert_eq!((value.get("run").is_some(), value.get("pin").is_some()), (startable, startable), "{value}");
+        }
+    }
 }

@@ -1180,6 +1180,13 @@ mod tests {
         assert!(!is_dirty(&d).await.unwrap(), "nothing here is the user's");
         let tree = crate::change_set::working_tree(&d).await.unwrap();
         assert!(!tree.is_dirty(), "and the diff view opens empty: {tree:?}");
+
+        // Staged, the same file is in their next commit, and so is theirs.
+        assert!(SyncCommand::new("git").current_dir(&d).args(["add", "--", ".codex/hooks.json"]).status().unwrap().success());
+        assert!(is_dirty(&d).await.unwrap(), "a staged file is uncommitted work");
+        let tree = crate::change_set::working_tree(&d).await.unwrap();
+        let staged: Vec<_> = tree.staged.iter().map(|f| (f.path.as_str(), f.status)).collect();
+        assert_eq!(staged, [(".codex/hooks.json", crate::change_set::FileStatus::Added)]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
