@@ -504,6 +504,9 @@ async fn a_wait_leaves_the_work_pool_alone() {
     enqueue_item(&mut runtime, "w", "two", definition);
     command(&runtime, Command::Queue { item: "one".into() });
     runtime.continuous = true;
+    // The clock stands still, so the wait stays held however long the test takes; the watcher moves it on at the end.
+    runtime.drive_by(Duration::ZERO);
+    let (clock, _) = runtime.test_clock.clone().unwrap();
     // Two's build is held until one's group is at its CI wait, then released: its check must run beside the wait.
     let send = runtime.send.clone();
     let watcher = tokio::spawn(async move {
@@ -523,6 +526,12 @@ async fn a_wait_leaves_the_work_pool_alone() {
                 false
             }) && !ended;
         std::fs::write(go, "x").unwrap();
+        if seen {
+            // The sweep's once-a-second rescan is asleep: it rescans, then the wait's patience runs out.
+            clock.asleep(Duration::from_secs(1)).await;
+            clock.advance(Duration::from_secs(1));
+            clock.advance(Duration::from_secs(6));
+        }
         seen
     });
     // Bounded, so a wait that wrongly held the work place fails this test instead of stalling the sweep.

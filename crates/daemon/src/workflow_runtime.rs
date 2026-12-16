@@ -745,7 +745,7 @@ impl Runtime {
             if running.is_empty() && cleanup.is_none() && main_look.is_none() { break; }
             let mut shutdown = self.shutdown.clone();
             let event = tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(1)), if self.continuous && !stopping => Event::Tick,
+                _ = self.clock.sleep(Duration::from_secs(1)), if self.continuous && !stopping => Event::Tick,
                 (index, result) = next_finished(futures) => Event::Finished(index, result),
                 _ = async {
                     match &mut shutdown {
