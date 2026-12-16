@@ -677,8 +677,7 @@ mod tests {
     /// clear. Any other '@' is left alone.
     #[test]
     fn an_at_sign_ends_userinfo_only_before_the_host() {
-        let mut wrong = Vec::new();
-        for (raw, want) in [
+        let cases = [
             ("https://user:p@w:ord@host/db", "https://user:…@host/db"),
             ("postgres://user:pa@ss@localhost/db", "postgres://user:…@localhost/db"),
             // In the path, after the first '/': there is no userinfo at all.
@@ -691,13 +690,9 @@ mod tests {
             ("https://host?foo=SECRETVALUE:pw@evil", "https://host?foo=SECRETVALUE:pw@evil"),
             ("https://host?a=b@c&d=e@f", "https://host?a=b@c&d=e@f"),
             ("https://host#anchor:with@sign", "https://host#anchor:with@sign"),
-        ] {
-            let got = redact(raw);
-            if got != want {
-                wrong.push(format!("{raw} became {got}, not {want}"));
-            }
-        }
-        assert!(wrong.is_empty(), "{wrong:#?}");
+        ];
+        // Compared as one list, so a failure shows every row that is wrong.
+        assert_eq!(cases.map(|(raw, _)| redact(raw)), cases.map(|(_, want)| want));
     }
 
     #[test]

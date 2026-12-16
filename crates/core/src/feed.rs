@@ -1588,23 +1588,20 @@ mod tests {
     #[test]
     fn each_rung_narrows_the_one_below_it() {
         let secs = Duration::from_secs;
-        let mut wrong = Vec::new();
-        for (name, state, want) in [
-            ("blocked", blocked_agent("codex", secs(90), Some("Run: cargo test?")), ("Run: cargo test?", "codex needs you", '?')),
-            ("working", working_agent("claude", secs(240), Some("Writing haiku.txt")), ("Writing haiku.txt", "claude 4m", '●')),
-            ("done", done_agent("claude", secs(30), Some("Writing haiku.txt")), ("Writing haiku.txt", "claude done", '✓')),
-            ("a failed turn", failed_agent("cursor", secs(30), Some("Running that command")), ("Running that command", "cursor failed", '✗')),
-            ("a failed turn with no step", failed_agent("cursor", secs(30), None), ("cursor failed", "cursor failed", '✗')),
-            ("a failed command", failed_command("cargo test", Some(101), None, secs(132)), ("cargo test · exit 101 · 2m 12s", "cargo test failed", '✗')),
-            ("a running command", running_command("pnpm dev", secs(5)), ("pnpm dev · running · 5s", "pnpm dev running", '●')),
-            ("an ok command", ok_command("git status", secs(0)), ("git status · ok · 0s", "git status ok", '✓')),
-        ] {
-            let (line, headline, glyph) = (line(&state), headline(&state), glyph(&state));
-            if (line.as_str(), headline.as_str(), glyph) != want {
-                wrong.push(format!("{name}: {:?}, not {want:?}", (line, headline, glyph)));
-            }
-        }
-        assert!(wrong.is_empty(), "{wrong:#?}");
+        let cases = [
+            ("blocked", blocked_agent("codex", secs(90), Some("Run: cargo test?")), "Run: cargo test?", "codex needs you", '?'),
+            ("working", working_agent("claude", secs(240), Some("Writing haiku.txt")), "Writing haiku.txt", "claude 4m", '●'),
+            ("done", done_agent("claude", secs(30), Some("Writing haiku.txt")), "Writing haiku.txt", "claude done", '✓'),
+            ("a failed turn", failed_agent("cursor", secs(30), Some("Running that command")), "Running that command", "cursor failed", '✗'),
+            ("a failed turn with no step", failed_agent("cursor", secs(30), None), "cursor failed", "cursor failed", '✗'),
+            ("a failed command", failed_command("cargo test", Some(101), None, secs(132)), "cargo test · exit 101 · 2m 12s", "cargo test failed", '✗'),
+            ("a running command", running_command("pnpm dev", secs(5)), "pnpm dev · running · 5s", "pnpm dev running", '●'),
+            ("an ok command", ok_command("git status", secs(0)), "git status · ok · 0s", "git status ok", '✓'),
+        ];
+        // Compared as one list, so a failure shows every row that is wrong.
+        let got = cases.each_ref().map(|(name, state, ..)| (*name, line(state), headline(state), glyph(state)));
+        let want = cases.each_ref().map(|(name, _, line, headline, glyph)| (*name, line.to_string(), headline.to_string(), *glyph));
+        assert_eq!(got, want);
     }
 
     /// A failed turn is news of the same kind a failed command is, so the two

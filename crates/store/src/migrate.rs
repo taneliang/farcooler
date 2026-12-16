@@ -1253,8 +1253,7 @@ mod tests {
     /// turns the pragma on, as `Store::init` does. The other two leave it off.
     #[test]
     fn a_note_cannot_be_updated_deleted_or_replaced() {
-        let mut wrong = Vec::new();
-        for (name, pragma, write) in [
+        let got = [
             ("updated", "", "UPDATE task_notes SET body = 'rewritten' WHERE id = x'01'"),
             ("deleted", "", "DELETE FROM task_notes WHERE id = x'01'"),
             (
@@ -1263,21 +1262,17 @@ mod tests {
                 "INSERT OR REPLACE INTO task_notes (id, task_id, kind, actor, at, body, extra)
                  VALUES (x'01', x'02', 'decision', 'user', 0, 'rewritten, same id', '{}')",
             ),
-        ] {
+        ]
+        .map(|(name, pragma, write)| {
             let conn = open_with_a_task();
             conn.execute_batch(pragma).unwrap();
-            let refused = conn.execute(write, []).map_err(|err| err.to_string());
-            if !matches!(&refused, Err(err) if err.contains("append-only") || err.contains("trigger")) {
-                wrong.push(format!("{name}: the schema itself must refuse, got {refused:?}"));
-            }
-            // The error must mean the write never happened. REPLACE keeps the
-            // id, so the body is the only way to tell a rewrite happened.
-            let body = note_body(&conn);
-            if body.as_deref() != Some(THE_ORIGINAL_BODY) {
-                wrong.push(format!("{name}: the note now reads {body:?}"));
-            }
-        }
-        assert!(wrong.is_empty(), "{wrong:#?}");
+            (name, conn.execute(write, []).map_err(|err| err.to_string()), note_body(&conn))
+        });
+        // The schema itself refuses each, and the error means the write never
+        // happened: REPLACE keeps the id, so the body is the only way to tell.
+        let refused = Err("task_notes is append-only; supersede instead".to_string());
+        let want = ["updated", "deleted", "replaced"].map(|name| (name, refused.clone(), Some(THE_ORIGINAL_BODY.to_string())));
+        assert_eq!(got, want);
     }
 
     #[test]
