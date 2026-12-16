@@ -1234,78 +1234,49 @@ mod tests {
     /// changed by the statement under test.
     const THE_ORIGINAL_BODY: &str = "because";
 
-    fn note_body(conn: &Connection) -> String {
-        conn.query_row("SELECT body FROM task_notes WHERE id = x'01'", [], |r| r.get(0)).unwrap()
+    fn note_body(conn: &Connection) -> Option<String> {
+        conn.query_row("SELECT body FROM task_notes WHERE id = x'01'", [], |r| r.get(0)).ok()
     }
 
-    /// A note is a record, and a record that can be rewritten is not one.
+    /// A note is a record, and one that can be rewritten or erased is not.
     ///
     /// Enforced in the schema rather than left to the code, because "the code
     /// never does that" is exactly the guarantee that decays. The whole value
     /// of the decision log is that a reader can trust it was not edited after
     /// the fact.
-    #[test]
-    fn a_note_cannot_be_updated() {
-        let conn = open_with_a_task();
-        let err = conn
-            .execute("UPDATE task_notes SET body = 'rewritten' WHERE id = x'01'", [])
-            .expect_err("a note must not be rewritable");
-        assert!(
-            err.to_string().contains("append-only") || err.to_string().contains("trigger"),
-            "the schema itself refuses, not a comment asking nicely: {err}"
-        );
-        assert_eq!(
-            note_body(&conn),
-            THE_ORIGINAL_BODY,
-            "the error must mean the write never happened, not merely that one was reported"
-        );
-    }
-
-    /// The other half of append-only: erasing a note is exactly as forbidden
-    /// as rewriting it. A record you can delete is a record you can make
-    /// disappear the moment it becomes inconvenient, which is the same
-    /// failure the UPDATE trigger exists to prevent.
-    #[test]
-    fn a_note_cannot_be_deleted() {
-        let conn = open_with_a_task();
-        let err = conn
-            .execute("DELETE FROM task_notes WHERE id = x'01'", [])
-            .expect_err("a note must not be erasable");
-        assert!(
-            err.to_string().contains("append-only") || err.to_string().contains("trigger"),
-            "the schema itself refuses, not a comment asking nicely: {err}"
-        );
-        assert_eq!(note_body(&conn), THE_ORIGINAL_BODY, "the row must still be there at all");
-    }
-
+    ///
     /// `INSERT OR REPLACE` is the case that matters most: it is an ordinary
     /// upsert idiom, it keeps the row's id, and a `BEFORE DELETE` trigger
     /// alone does NOT stop it — SQLite only runs delete triggers for
-    /// REPLACE's implicit delete when `recursive_triggers` is on. This test
-    /// turns that pragma on itself (mirroring what `Store::init` does) so it
-    /// is exercising the same configuration a real `Store` runs with, not a
-    /// looser one that happens to also refuse the write for an unrelated
-    /// reason.
+    /// REPLACE's implicit delete when `recursive_triggers` is on, so that row
+    /// turns the pragma on, as `Store::init` does. The other two leave it off.
     #[test]
-    fn a_note_cannot_be_replaced() {
-        let conn = open_with_a_task();
-        conn.execute_batch("PRAGMA recursive_triggers = ON;").unwrap();
-        let err = conn
-            .execute(
+    fn a_note_cannot_be_updated_deleted_or_replaced() {
+        let mut wrong = Vec::new();
+        for (name, pragma, write) in [
+            ("updated", "", "UPDATE task_notes SET body = 'rewritten' WHERE id = x'01'"),
+            ("deleted", "", "DELETE FROM task_notes WHERE id = x'01'"),
+            (
+                "replaced",
+                "PRAGMA recursive_triggers = ON;",
                 "INSERT OR REPLACE INTO task_notes (id, task_id, kind, actor, at, body, extra)
                  VALUES (x'01', x'02', 'decision', 'user', 0, 'rewritten, same id', '{}')",
-                [],
-            )
-            .expect_err("a note must not be replaceable, same id or not");
-        assert!(
-            err.to_string().contains("append-only") || err.to_string().contains("trigger"),
-            "the schema itself refuses, not a comment asking nicely: {err}"
-        );
-        assert_eq!(
-            note_body(&conn),
-            THE_ORIGINAL_BODY,
-            "REPLACE keeps the id, so a body check is the only way to tell a rewrite happened"
-        );
+            ),
+        ] {
+            let conn = open_with_a_task();
+            conn.execute_batch(pragma).unwrap();
+            let refused = conn.execute(write, []).map_err(|err| err.to_string());
+            if !matches!(&refused, Err(err) if err.contains("append-only") || err.contains("trigger")) {
+                wrong.push(format!("{name}: the schema itself must refuse, got {refused:?}"));
+            }
+            // The error must mean the write never happened. REPLACE keeps the
+            // id, so the body is the only way to tell a rewrite happened.
+            let body = note_body(&conn);
+            if body.as_deref() != Some(THE_ORIGINAL_BODY) {
+                wrong.push(format!("{name}: the note now reads {body:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

@@ -461,12 +461,4 @@ mod tests {
         assert!(matches!(err, DomainError::NotFound), "{err:?}");
         assert!(s.crash_signatures().unwrap().is_empty());
     }
-
-    /// The migration is the 52nd (0061) and `Welcome`.
-    #[test]
-    fn the_migration_is_welcome() {
-        let it = &crate::migrate::MIGRATIONS[51];
-        assert!(std::ptr::fn_addr_eq(it.0, migration_0061_crash_signatures as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-        assert_eq!(it.1, crate::compat::Older::Welcome);
-    }
 }

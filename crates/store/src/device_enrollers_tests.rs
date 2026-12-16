@@ -60,23 +60,6 @@ fn the_record_goes_with_its_member() {
     assert!(store.device_released("phone-u").unwrap());
 }
 
-/// The migration is the 49th (0058) and `Welcome`: a build from before it
-/// never names the table.
-#[test]
-fn the_migration_is_welcome() {
-    let it = &crate::migrate::MIGRATIONS[48];
-    assert!(std::ptr::fn_addr_eq(it.0, migration_0058_device_enrollers as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-    assert_eq!(it.1, crate::compat::Older::Welcome);
-}
-
-/// 0063 (ov-828) is the 54th and `Welcome`.
-#[test]
-fn the_pending_teammates_migration_is_welcome() {
-    let it = &crate::migrate::MIGRATIONS[53];
-    assert!(std::ptr::fn_addr_eq(it.0, migration_0063_pending_teammates as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-    assert_eq!(it.1, crate::compat::Older::Welcome);
-}
-
 /// A teammate's device the owner is adding (ov-828 S1) is nobody's from its
 /// write, and the sweep leaves it for the bind; bound, it is the member's
 /// and waits on nothing, and taken off them it is swept as any other.

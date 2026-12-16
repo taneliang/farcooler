@@ -60,12 +60,3 @@ fn a_cap_can_only_be_viewer_or_member() {
     assert!(conn.execute("INSERT INTO step_up_keys (client_id, alg, pubkey, state, registered_at) VALUES ('d', 'p256', x'00', 'maybe', 0)", []).is_err());
     assert!(conn.execute("INSERT INTO step_up_keys (client_id, alg, pubkey, state, registered_at) VALUES ('d', 'p256', x'00', 'proposed', 0)", []).is_ok());
 }
-
-/// The migration is the 57th (0066) and `Welcome`: a build from before it
-/// never names the tables.
-#[test]
-fn the_migration_is_welcome() {
-    let it = &crate::migrate::MIGRATIONS[56];
-    assert!(std::ptr::fn_addr_eq(it.0, migration_0066_person_access as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-    assert_eq!(it.1, crate::compat::Older::Welcome);
-}

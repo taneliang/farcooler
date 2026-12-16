@@ -85,11 +85,3 @@ fn the_column_holds_only_the_two_roles() {
     let wrote = s.conn().execute("UPDATE members SET role = 'owner' WHERE handle = 'bob'", []);
     assert!(wrote.is_err(), "{wrote:?}");
 }
-
-/// The migration is the 51st (0060) and `Welcome`.
-#[test]
-fn the_migration_is_welcome() {
-    let it = &crate::migrate::MIGRATIONS[50];
-    assert!(std::ptr::fn_addr_eq(it.0, migration_0060_member_roles as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-    assert_eq!(it.1, crate::compat::Older::Welcome);
-}

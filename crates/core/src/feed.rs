@@ -1574,68 +1574,37 @@ mod tests {
 
     // -- Each rung narrows the one below it --
 
-    /// A blocked agent: `line` is the question itself, `headline` compresses
-    /// it to "needs you", `glyph` compresses that further to one character.
-    /// Each rung is derivable from the one below — the property the whole
-    /// ladder exists to guarantee.
-    #[test]
-    fn each_rung_narrows_the_one_below_it_when_blocked() {
-        let s = blocked_agent("codex", Duration::from_secs(90), Some("Run: cargo test?"));
-        let l = line(&s);
-        let h = headline(&s);
-        let g = glyph(&s);
-        assert_eq!(l, "Run: cargo test?", "line carries the question itself");
-        assert!(l.ends_with('?'), "a blocked line is a question: {l:?}");
-        assert!(h.ends_with("needs you"), "headline compresses that question, it does not drop it: {h:?}");
-        assert_eq!(g, '?', "glyph compresses headline's verdict further, to one character");
-    }
-
-    #[test]
-    fn each_rung_narrows_the_one_below_it_when_working() {
-        let s = working_agent("claude", Duration::from_secs(240), Some("Writing haiku.txt"));
-        let l = line(&s);
-        let h = headline(&s);
-        let g = glyph(&s);
-        assert_eq!(l, "Writing haiku.txt", "line is the signal line");
-        assert!(!h.contains("needs you") && !h.contains("done"), "headline must not claim blocked or done: {h:?}");
-        assert!(h.contains("4m"), "headline elaborates line with how long, not what: {h:?}");
-        assert_eq!(g, '●', "glyph agrees this is in-progress, not blocked or done");
-    }
-
-    #[test]
-    fn each_rung_narrows_the_one_below_it_when_done() {
-        let s = done_agent("claude", Duration::from_secs(30), Some("Writing haiku.txt"));
-        let l = line(&s);
-        let h = headline(&s);
-        let g = glyph(&s);
-        assert_eq!(l, "Writing haiku.txt", "a finished agent's line is the last thing it did");
-        assert!(h.ends_with("done"), "headline: {h:?}");
-        assert_eq!(g, '✓');
-    }
-
-    /// A turn that DIED must not read like one that succeeded.
+    /// `line` says what is happening, `headline` compresses it to a verdict or
+    /// how long, and `glyph` compresses that to one character. Each rung is
+    /// derivable from the one below — the property the whole ladder exists to
+    /// guarantee.
     ///
-    /// The finding this variant exists for: a cursor turn that ended on
-    /// `status: "error"` folded to the same `✓ done` a clean turn does, so a
-    /// fleet glanced at from a lock screen said every pane was fine. The
-    /// failure mark is the one a failed command already uses, so a reader
-    /// learns one vocabulary rather than two.
+    /// A turn that DIED must not read like one that succeeded: a cursor turn
+    /// that ended on `status: "error"` once folded to the same `✓ done` a clean
+    /// turn does, so a fleet glanced at from a lock screen said every pane was
+    /// fine. Its mark is the one a failed command already uses. With nothing in
+    /// its feed — the real fixture's failing turn wrote no step at all — its
+    /// line falls back to the headline, never to silence.
     #[test]
-    fn each_rung_narrows_the_one_below_it_for_a_failed_turn() {
-        let s = failed_agent("cursor", Duration::from_secs(30), Some("Running that command"));
-        assert_eq!(line(&s), "Running that command", "the last thing it did before it died");
-        assert_eq!(headline(&s), "cursor failed");
-        assert_eq!(glyph(&s), '✗');
-
-        // Nothing in the feed — the real fixture's failing turn wrote no step
-        // at all — so the line falls back to the headline rather than to
-        // silence, and still says the turn failed.
-        let bare = failed_agent("cursor", Duration::from_secs(30), None);
-        assert_eq!(line(&bare), "cursor failed");
-
-        // And it is not simply "done" wearing a different word: the glyph a
-        // clean turn gets is the one this must never be.
-        assert_ne!(glyph(&s), glyph(&done_agent("cursor", Duration::from_secs(30), None)));
+    fn each_rung_narrows_the_one_below_it() {
+        let secs = Duration::from_secs;
+        let mut wrong = Vec::new();
+        for (name, state, want) in [
+            ("blocked", blocked_agent("codex", secs(90), Some("Run: cargo test?")), ("Run: cargo test?", "codex needs you", '?')),
+            ("working", working_agent("claude", secs(240), Some("Writing haiku.txt")), ("Writing haiku.txt", "claude 4m", '●')),
+            ("done", done_agent("claude", secs(30), Some("Writing haiku.txt")), ("Writing haiku.txt", "claude done", '✓')),
+            ("a failed turn", failed_agent("cursor", secs(30), Some("Running that command")), ("Running that command", "cursor failed", '✗')),
+            ("a failed turn with no step", failed_agent("cursor", secs(30), None), ("cursor failed", "cursor failed", '✗')),
+            ("a failed command", failed_command("cargo test", Some(101), None, secs(132)), ("cargo test · exit 101 · 2m 12s", "cargo test failed", '✗')),
+            ("a running command", running_command("pnpm dev", secs(5)), ("pnpm dev · running · 5s", "pnpm dev running", '●')),
+            ("an ok command", ok_command("git status", secs(0)), ("git status · ok · 0s", "git status ok", '✓')),
+        ] {
+            let (line, headline, glyph) = (line(&state), headline(&state), glyph(&state));
+            if (line.as_str(), headline.as_str(), glyph) != want {
+                wrong.push(format!("{name}: {:?}, not {want:?}", (line, headline, glyph)));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// A failed turn is news of the same kind a failed command is, so the two
@@ -1646,39 +1615,6 @@ mod tests {
         assert_eq!(rank(&failed_agent("cursor", age, None)), rank(&done_agent("claude", age, None)));
         assert!(rank(&blocked_agent("codex", age, Some("proceed?"))) < rank(&failed_agent("cursor", age, None)));
         assert!(rank(&failed_agent("cursor", age, None)) < rank(&working_agent("claude", age, None)));
-    }
-
-    #[test]
-    fn each_rung_narrows_the_one_below_it_for_a_failed_command() {
-        let s = failed_command("cargo test", Some(101), None, Duration::from_secs(132));
-        let l = line(&s);
-        let h = headline(&s);
-        let g = glyph(&s);
-        assert_eq!(l, "cargo test · exit 101 · 2m 12s");
-        assert!(h.ends_with("failed"), "headline: {h:?}");
-        assert_eq!(g, '✗');
-    }
-
-    #[test]
-    fn each_rung_narrows_the_one_below_it_for_a_running_command() {
-        let s = running_command("pnpm dev", Duration::from_secs(5));
-        let l = line(&s);
-        let h = headline(&s);
-        let g = glyph(&s);
-        assert_eq!(l, "pnpm dev · running · 5s");
-        assert!(h.ends_with("running"), "headline: {h:?}");
-        assert_eq!(g, '●');
-    }
-
-    #[test]
-    fn each_rung_narrows_the_one_below_it_for_an_ok_command() {
-        let s = ok_command("git status", Duration::from_secs(0));
-        let l = line(&s);
-        let h = headline(&s);
-        let g = glyph(&s);
-        assert_eq!(l, "git status · ok · 0s");
-        assert!(h.ends_with("ok"), "headline: {h:?}");
-        assert_eq!(g, '✓');
     }
 
     // -- Rungs stay within budget --

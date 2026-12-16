@@ -392,15 +392,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The migration is the 46th (0055) and `Welcome`: a build from before it
-    /// never names either column, and reads the table as it did.
-    #[test]
-    fn the_flags_migration_is_welcome() {
-        let it = &crate::migrate::MIGRATIONS[45];
-        assert!(std::ptr::fn_addr_eq(it.0, super::migration_0055_login_flags as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-        assert_eq!(it.1, crate::compat::Older::Welcome);
-    }
-
     /// A note is made once, only for the member's current generation, and is
     /// cleared whole; a removed member's goes with their row.
     #[test]

@@ -3,7 +3,8 @@
 
 use rusqlite::Connection;
 
-use super::{MIGRATIONS, migrate, migrate_only_to};
+use super::{MIGRATIONS, Migration, migrate, migrate_only_to};
+use crate::compat::Older;
 
 fn open() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
@@ -140,4 +141,36 @@ fn a_split_from_before_the_sources_role_was_recorded_reads_as_unknown() {
         .expect("the old split is still there, with the column");
     assert_eq!(split_of, Some(vec![7]), "its origin stands");
     assert_eq!(from_orchestrator, None, "whether that was the orchestrator isn't known");
+}
+
+/// Each sits at its place in the list and is `Welcome`: a build from before
+/// it never names its tables or columns, so it can still open the file.
+#[test]
+fn migrations_an_older_build_can_open_are_welcome() {
+    let cases: [(usize, &str, Migration); 15] = [
+        (26, "0026 rulings", crate::rulings::migration_0026_rulings),
+        (30, "0030 ruling reversals", crate::rulings::migration_0030_ruling_reversals),
+        (43, "0052 pull request nudges", crate::pr_nudges::migration_0052_pr_nudge),
+        (45, "0054 member connectors", crate::member_connectors::migration_0054_member_connectors),
+        (46, "0055 login flags", crate::claude_logins::migration_0055_login_flags),
+        (48, "0057 member login policy", crate::member_login_policy::migration_0057_member_login_policy),
+        (49, "0058 device enrollers", crate::device_enrollers::migration_0058_device_enrollers),
+        (50, "0059 member marks", crate::member_marks::migration_0059_member_marks),
+        (51, "0060 member roles", crate::member_roles::migration_0060_member_roles),
+        (52, "0061 crash signatures", crate::crash_signatures::migration_0061_crash_signatures),
+        (53, "0062 compose waits", crate::compose_waits::migration_0062_compose_waits),
+        (54, "0063 pending teammates", crate::device_enrollers::migration_0063_pending_teammates),
+        (55, "0064 revoked marks", crate::revoked_marks::migration_0064_revoked_marks),
+        (56, "0065 device added by", crate::device_added_by::migration_0065_device_added_by),
+        (57, "0066 person access", crate::access::migration_0066_person_access),
+    ];
+    let wrong: Vec<_> = cases
+        .into_iter()
+        .filter(|(nth, _, migration)| {
+            let (registered, older) = &MIGRATIONS[nth - 1];
+            !std::ptr::fn_addr_eq(*registered, *migration) || *older != Older::Welcome
+        })
+        .map(|(nth, name, _)| format!("{name} is not the {nth}th, or not Welcome"))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

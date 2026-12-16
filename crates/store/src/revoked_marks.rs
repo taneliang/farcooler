@@ -70,12 +70,4 @@ mod tests {
         store.lift_revoked_mark("phone").unwrap();
         assert_eq!(store.revoked_marks().unwrap(), vec!["mac".to_string()]);
     }
-
-    /// 0064 (ov-832) is the 55th and `Welcome`.
-    #[test]
-    fn the_revoked_marks_migration_is_welcome() {
-        let it = &crate::migrate::MIGRATIONS[54];
-        assert!(std::ptr::fn_addr_eq(it.0, migration_0064_revoked_marks as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-        assert_eq!(it.1, crate::compat::Older::Welcome);
-    }
 }

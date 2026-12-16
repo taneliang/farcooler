@@ -672,25 +672,32 @@ mod tests {
         assert!(out.contains("page=2"), "the harmless parameter survives: {out}");
     }
 
+    /// Userinfo runs to the LAST '@' before the host, so a password holding
+    /// its own '@' is cut whole: taking the first one ships the rest in the
+    /// clear. Any other '@' is left alone.
     #[test]
-    fn an_at_sign_inside_a_password_does_not_leak_a_fragment() {
-        // Userinfo runs to the LAST '@' before the host — a password
-        // containing its own unescaped '@' must not be mistaken for the
-        // userinfo terminator, or everything after it ships in the clear.
-        assert_eq!(redact("https://user:p@w:ord@host/db"), "https://user:…@host/db");
-    }
-
-    #[test]
-    fn a_second_at_sign_inside_a_password_does_not_leak_a_fragment() {
-        assert_eq!(redact("postgres://user:pa@ss@localhost/db"), "postgres://user:…@localhost/db");
-    }
-
-    #[test]
-    fn an_at_sign_only_in_the_path_is_left_alone() {
-        // No '@' appears before the first '/', so there is no userinfo at all.
-        for raw in ["https://x.com/a@b", "https://x.com/path/to@thing"] {
-            assert_eq!(redact(raw), raw, "a path '@' was mistaken for userinfo");
+    fn an_at_sign_ends_userinfo_only_before_the_host() {
+        let mut wrong = Vec::new();
+        for (raw, want) in [
+            ("https://user:p@w:ord@host/db", "https://user:…@host/db"),
+            ("postgres://user:pa@ss@localhost/db", "postgres://user:…@localhost/db"),
+            // In the path, after the first '/': there is no userinfo at all.
+            ("https://x.com/a@b", "https://x.com/a@b"),
+            ("https://x.com/path/to@thing", "https://x.com/path/to@thing"),
+            // With no scheme it isn't a URI: ssh's own `user@host`.
+            ("ssh -i ~/.ssh/id_rsa user@host", "ssh -i ~/.ssh/id_rsa user@host"),
+            // In a query or fragment, the value before it is no password.
+            // (A secret query key is the query rules' job, not this one.)
+            ("https://host?foo=SECRETVALUE:pw@evil", "https://host?foo=SECRETVALUE:pw@evil"),
+            ("https://host?a=b@c&d=e@f", "https://host?a=b@c&d=e@f"),
+            ("https://host#anchor:with@sign", "https://host#anchor:with@sign"),
+        ] {
+            let got = redact(raw);
+            if got != want {
+                wrong.push(format!("{raw} became {got}, not {want}"));
+            }
         }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]
@@ -711,16 +718,6 @@ mod tests {
     }
 
     #[test]
-    fn an_at_sign_with_no_scheme_is_left_alone() {
-        // `user@host` with no leading `scheme://` isn't a URI at all — ssh's
-        // own `user@host` syntax must not be misread as userinfo.
-        assert_eq!(
-            redact("ssh -i ~/.ssh/id_rsa user@host"),
-            "ssh -i ~/.ssh/id_rsa user@host"
-        );
-    }
-
-    #[test]
     fn non_ascii_userinfo_does_not_panic() {
         let out = redact("postgres://user:пароль@host/db");
         assert!(!out.contains("пароль"), "{out}");
@@ -734,20 +731,6 @@ mod tests {
         assert_eq!(redact("https://user:pw@host?q=a@b"), "https://user:…@host?q=a@b");
         assert_eq!(redact("https://user:pw@host#frag@ment"), "https://user:…@host#frag@ment");
         assert_eq!(redact("https://user:pw@host?a=1#f@g"), "https://user:…@host?a=1#f@g");
-    }
-
-    #[test]
-    fn an_at_sign_in_a_query_is_not_userinfo() {
-        // There is no userinfo here at all — the '@' is inside the query, so
-        // the value before it must not be mistaken for a password and cut.
-        // (A genuinely secret query key is the query rules' job, not this one.)
-        for raw in [
-            "https://host?foo=SECRETVALUE:pw@evil",
-            "https://host?a=b@c&d=e@f",
-            "https://host#anchor:with@sign",
-        ] {
-            assert_eq!(redact(raw), raw, "a query or fragment '@' was read as userinfo");
-        }
     }
 
     #[test]

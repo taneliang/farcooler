@@ -50,12 +50,3 @@ fn a_panes_shared_flag_changes_only_for_its_generation() {
     assert_eq!(s.terminal_login(pane).unwrap(), Some(shared));
     let _ = std::fs::remove_dir_all(&dir);
 }
-
-/// The migration is the 48th (0057) and `Welcome`: a build from before it
-/// never names the table or the column.
-#[test]
-fn the_migration_is_welcome() {
-    let it = &crate::migrate::MIGRATIONS[47];
-    assert!(std::ptr::fn_addr_eq(it.0, migration_0057_member_login_policy as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-    assert_eq!(it.1, crate::compat::Older::Welcome);
-}
