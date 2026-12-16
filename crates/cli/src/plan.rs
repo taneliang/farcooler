@@ -247,7 +247,8 @@ pub(crate) async fn run_parsed<L: DispatchLink>(
     match command {
         crate::Command::Plan(args) => run_on(link, board, args.cmd, actor, false, 0).await,
         crate::Command::Agent(args) => agent::run_on(link, board, args.cmd, actor, false).await,
-        _ => panic!("neither plan nor agent"),
+        crate::Command::Landing(args) => landing::run_on(link, board, args.cmd, false, 0).await,
+        _ => panic!("not plan, agent or landing"),
     }
 }
 

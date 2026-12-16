@@ -181,10 +181,5 @@ async fn stop_says_when_it_cant() {
     let err = agent_say(&mut link, "stop a002").await.unwrap_err();
     assert!(err.to_string().starts_with("Far Cooler can stop a pane, or a Claude subagent, but not this harness's subagents."), "{err}");
     assert!(err.to_string().contains("stop the orchestrator's pane"), "{err}");
-
-    let mut link = runner();
-    link.capabilities.retain(|c| c != capability::AGENT_STOP);
-    let err = agent_say(&mut link, "stop a002").await.unwrap_err();
-    assert_eq!(err.to_string(), agent::NEEDS_STOP);
-    assert!(link.sent.is_empty());
+    // A runner from before `agent.stop` is refused in old_runner_tests.rs.
 }

@@ -134,11 +134,7 @@ async fn adding_a_teammate_sends_their_directory_account() {
     assert!(link.sent[0].required_capabilities.iter().any(|c| c == capability::MEMBER_ACCOUNTS));
 
     // A runner from before accounts would drop it: refused, with nothing sent.
-    let mut old = Runner { accounts: false, ..runner() };
-    let cmd = member_cmd("farcooler member add bob --name Bob --device phone-b --account user_bob");
-    let refused = member_on(&mut old, cmd, false).await.expect_err("refused").to_string();
-    assert!(refused.contains("too old to record a teammate's directory account"), "{refused}");
-    assert!(old.sent.is_empty(), "something was sent: {:?}", old.sent);
+    // (refused before anything is sent: old_runner_tests.rs)
     // Without an account, an older runner adds people as it always did.
     let mut old = Runner { accounts: false, ..runner() };
     assert!(member_on(&mut old, member_cmd("farcooler member add bob --name Bob"), false).await.is_ok());
@@ -337,10 +333,6 @@ async fn own_login_sets_one_switch_and_says_what_it_means() {
     let off = member_on(&mut Runner { sign_in: true, ..runner() }, member_cmd("farcooler member own-login claude off"), false).await.unwrap();
     assert!(off.starts_with("members may now use this runner's own Claude login, from each pane's next start: your account, quota and history"), "{off}");
 
-    let mut old = runner();
-    let refused = member_on(&mut old, member_cmd("farcooler member own-login cursor on"), false).await.expect_err("refused").to_string();
-    assert!(refused.contains("can't let members share its logins yet"), "{refused}");
-    assert!(old.sent.is_empty());
     use clap::Parser as _;
     assert!(crate::Cli::try_parse_from(["farcooler", "member", "own-login", "aider", "on"]).is_err(), "only the three agents");
 }
@@ -371,11 +363,6 @@ async fn adding_from_a_read_sends_what_was_read() {
     assert_eq!(read(&link), None);
     assert!(!link.sent[0].required_capabilities.iter().any(|c| c == capability::MEMBER_DEVICES_READ));
 
-    let mut old = Runner { devices_read: false, ..runner() };
-    let cmd = member_cmd("farcooler member add bob --name Bob --device phone-b --if-devices=");
-    let refused = member_on(&mut old, cmd, false).await.expect_err("refused").to_string();
-    assert!(refused.contains("can't check what you read"), "{refused}");
-    assert!(old.sent.is_empty(), "something was sent: {:?}", old.sent);
 
     let mut stale = Runner { refuse: Some((pb::ErrorCode::ResourceConflict, "devices_changed")), ..runner() };
     let cmd = member_cmd("farcooler member add bob --name Bob --device phone-b --if-devices=");

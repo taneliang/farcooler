@@ -77,10 +77,7 @@ async fn landings_are_only_read_here() {
         let argv = format!("farcooler landing {args} --workspace main");
         assert!(crate::Cli::try_parse_from(argv.split_whitespace()).is_err(), "{args} still parses");
     }
-    let mut old = runner();
-    old.capabilities.retain(|c| c != capability::BOARD_LINE);
-    assert_eq!(landing_say(&mut old, "list").await.unwrap_err().to_string(), NEEDS_LINE);
-    assert!(old.sent.is_empty());
+    // A runner without the line is refused in old_runner_tests.rs.
 }
 
 #[tokio::test]

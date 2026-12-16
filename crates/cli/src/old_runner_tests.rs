@@ -125,6 +125,14 @@ fn rows() -> Vec<Row> {
     add(&people, "member connectors alice --allow Slack", Refused(connectors, false));
     let sign_in = "this runner's Far Cooler can't sign a member in to Claude yet. update it and try again";
     add(&people, "member claude-sign-in bob", Refused(sign_in, false));
+    let no_accounts = "this runner's Far Cooler is too old to record a teammate's directory account, so they weren't added. update it and try again";
+    add(&people, "member add bob --name Bob --device phone-b --account user_bob", Refused(no_accounts, false));
+    let no_logins = "this runner's Far Cooler can't let members share its logins yet. update it and try again";
+    add(&people, "member own-login cursor on", Refused(no_logins, false));
+    let no_read = "this runner's Far Cooler can't check what you read before changing someone's devices. update it, or leave out --if-devices";
+    add(&people, "member add bob --name Bob --device phone-b --if-devices=", Refused(no_read, false));
+    add(&no_line, "landing list", Refused(LINE, false));
+    add(&board_without(&[cap::AGENT_STOP]), "agent stop a002", Refused("This runner needs an update to stop an agent.", false));
 
     // The owner's own words: a manager is refused these for who they are.
     for command in ["plan ruling keep R-2", "plan ruling keep --all", "plan ruling reverse R-2 --sha abcd"] {
@@ -156,7 +164,7 @@ async fn run(link: &mut Old, command: &'static str, actor: &str) -> Result<(), B
     match words[0] {
         "lfs" => crate::worktree_lfs::hydrate_lfs(link, Uuid::nil()).await.map(|_| ()),
         "mark-read" => crate::board_reads::mark_read(link, &the_board(), None, vec![(Uuid::nil(), 5)]).await.map(|_| ()),
-        "landing" => crate::repo_landing::read(link, None, None, false).await.map(|_| ()),
+        "landing" if words.len() == 1 => crate::repo_landing::read(link, None, None, false).await.map(|_| ()),
         "needs-you" => crate::needs_you::needs_you_read(link, false).await.map(|_| ()),
         "task" => {
             let cmd = Starts::try_parse_from(words).expect(command).cmd;
@@ -165,11 +173,11 @@ async fn run(link: &mut Old, command: &'static str, actor: &str) -> Result<(), B
         _ => {
             let mut argv = vec!["farcooler"];
             argv.extend(&words);
-            if matches!(words[0], "plan" | "agent") {
+            if matches!(words[0], "plan" | "agent" | "landing") {
                 argv.extend(["--workspace", "main"]);
             }
             match Cli::try_parse_from(argv).expect(command).command {
-                command @ (Command::Plan(_) | Command::Agent(_)) => {
+                command @ (Command::Plan(_) | Command::Agent(_) | Command::Landing(_)) => {
                     crate::plan::run_parsed(link, &the_board(), command, actor).await.map(|_| ())
                 }
                 Command::Files(cmd) => crate::files::files_over(link, cmd, true).await.map(|_| ()),

@@ -37,3 +37,11 @@ the time the 50 after tests take. After, the stand-in agent
 (`test/stand_in_agent.sh`) makes the same tests pass.
 (The first before run was discarded: it shared the after tree's target
 directory, the build failed, and nothing ran; the other runs used their own.)
+
+## Follow-up: remaining old-runner refusals
+
+Moved into the table in `crates/cli/src/old_runner_tests.rs` (exact sentences kept, matching assertions dropped from the old tests): `agent stop` (AGENT_STOP), `member add --account`, `member own-login cursor on`, `member add --if-devices=`, and `landing list` (needs BOARD_LINE; `plan::run_parsed` now also runs `landing`).
+
+Kept: `plan theme move beta --to 1` in plan_move_tests.rs. `plan.get` goes first (to resolve the theme name), so a refusal row needs a runner that answers `plan.get` with themes; the table's runner answers nothing. The test also shares fixtures with the earlier checks in the same test.
+
+Checked: `cargo nextest run -p farcooler-cli --bin farcooler --test-threads 4`: 632 passed. The integration binaries that need a daemon failed in this sandbox and were not touched.
