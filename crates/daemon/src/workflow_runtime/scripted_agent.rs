@@ -518,16 +518,16 @@ impl Agent {
                 self.hook("Stop", json!({ "last_assistant_message": "Build is done." })).await;
             }
             mode => {
-                // Outside the group, as a tool shell is: ending by itself after 3 s, or once the test says.
+                // Outside the group, as a tool shell is: ending by itself inside the hold's 2 s grace, or once the test says.
                 let (args, release) = match mode {
-                    "leftover-exit" => ("/bin/sleep 3", None),
+                    "leftover-exit" => ("/bin/sleep 1.5", None),
                     _ => ("sh", Some(self.shared("release-leftover"))),
                 };
                 let began = Duration::from_millis(100);
                 let pid = self.spawn_session(args, Box::new(move |event, os| {
                     let waiting = release.as_ref().is_some_and(|release| !release.exists());
                     match event {
-                        Event::Start => os.after(if release.is_some() { began } else { Duration::from_secs(3) }),
+                        Event::Start => os.after(if release.is_some() { began } else { Duration::from_millis(1500) }),
                         Event::Timer if waiting => os.after(began),
                         Event::Timer => os.exit(0),
                         _ => {}
