@@ -1172,7 +1172,11 @@ chmod +x "$root/bin/wasm-bindgen"
                      "relay": [step("relay")], "web": [step("web", "web-tests"), step("web", "web-bundles")]}
             rows = []
             (t / "run").mkdir()
-            with patch.dict(os.environ, {"OUT": str(t / "flags")}):
+            # The gate refuses a `cargo nextest` step on a machine without it, as CI's wire job is (ov-1889).
+            (t / "bin").mkdir()
+            (t / "bin/cargo-nextest").write_text("#!/bin/sh\n")
+            (t / "bin/cargo-nextest").chmod(0o700)
+            with patch.dict(os.environ, {"OUT": str(t / "flags"), "PATH": f"{t / 'bin'}{os.pathsep}{os.environ['PATH']}"}):
                 failed = policy.run(["rust", "relay", "web"], plans, rows, ROOT, t / "run",
                                     lane.make_ctx(ROOT, t / "run", "HEAD"), t, args, lane.run_one_job)
             self.assertFalse(failed, (rows, out.getvalue()))
