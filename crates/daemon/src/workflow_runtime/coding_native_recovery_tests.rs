@@ -666,9 +666,10 @@ async fn a_completed_builder_releases_its_slot_once_its_hold_stops_what_it_left(
     let release = ReleaseLeftover(dir.path().join("release-leftover"));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
+    // Before the launch: the fake's agent can leave its command running inside this pump.
+    let started = tokio::time::Instant::now();
     runtime.pump(2).await.unwrap();
     let socket = runtime.native_hold_socket(&admitted(&runtime).await);
-    let started = tokio::time::Instant::now();
     let state = tokio::time::timeout(Duration::from_secs(25), super::super::tests::finish(&mut runtime, "w"))
         .await.expect("the detached command must not hold the ticket");
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
@@ -682,8 +683,8 @@ async fn ov_1475_native_build_passes_after_an_exited_agent_leaves_a_detached_sle
     let (dir, mut runtime, _fake) = tests::native("leftover-exit").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
-    runtime.pump(2).await.unwrap();
     let started = tokio::time::Instant::now();
+    runtime.pump(2).await.unwrap();
     for time in 3..40 {
         runtime.pump(time).await.unwrap();
         let state = runtime.state("w").unwrap().unwrap();
