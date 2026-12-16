@@ -735,7 +735,8 @@ class LandingTests(unittest.TestCase):
                 started = {}
                 wasm_running = threading.Event()
                 def job(j, plans, rows, repo, tmp, ctx, logdir, args):
-                    started[j] = plans[j]
+                    # The web job runs as families (ov-1726): `started["web"]` is all of them.
+                    started.setdefault("web-wasm" if j == "web-wasm" else "web", []).extend(plans[j])
                     if j == "web-wasm":
                         wasm_running.set()
                     if j == "web":
@@ -748,14 +749,16 @@ class LandingTests(unittest.TestCase):
                     got = policy.run(["web"], {"web": web}, rows, ROOT, Path(t), {}, Path(t),
                                      argparse.Namespace(workers=1), job)
                 self.assertEqual(got, failing, "a broken wasm build fails the gate")
-                self.assertEqual(sorted(r[0] for r in rows), ["landing", "web", "web-wasm"])
+                self.assertIn("web-wasm", [r[0] for r in rows])
+                self.assertIn("web", [r[0] for r in rows])
                 self.assertFalse(any("wasm32-unknown-unknown" in s.run and s.run.startswith("cargo check")
                                      for s in started["web"]), "the web job no longer runs it")
                 moved, = started["web-wasm"]
                 self.assertEqual(moved.job, "web-wasm")
                 self.assertEqual(moved.env["CARGO_TARGET_DIR"], str(ROOT / "target/web-wasm"))
                 self.assertEqual(moved.nice, policy.LINT_NICE)
-                self.assertEqual(len(started["web"]), len(web) - 1)
+                # The families add copies of two build steps (build_ahead, own_daemon_build); none is dropped.
+                self.assertEqual(sorted({s.run for s in started["web"]}), sorted({s.run for s in web if s is not wasm[0]}))
                 self.assertEqual(wasm[0].job, "web", "the caller's plan is not rewritten")
                 self.assertTrue(any(s is wasm[0] for s in web))
 
@@ -874,7 +877,8 @@ chmod +x "$root/bin/wasm-bindgen"
             policy.web_walks(web, ["services/web/src/a.ts"], landing=True)
             seen = {}
             def job(name, plans, rows, *rest):
-                seen[name] = plans[name]
+                # The web job runs as families (ov-1726): seen["web"] is all of them.
+                seen.setdefault("web" if name.startswith("web") else name, []).extend(plans[name])
                 return False
             args = argparse.Namespace(workers=2, fail_fast=False)
             with tempfile.TemporaryDirectory() as t:
@@ -990,6 +994,335 @@ chmod +x "$root/bin/wasm-bindgen"
                 timings = [json.loads(line) for line in (t / f"{job}-timings.jsonl").read_text().splitlines()]
                 self.assertEqual([r["result"] for r in timings], ["pass", "pass"])
                 self.assertTrue(all(r["seconds"] >= 0 for r in timings))
+
+    def web_plan(self, path):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1726-plan"), "HEAD")
+        plan = {"wire": [], "web": lane.steps_for("web", {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}, ctx)}
+        policy.workflow_checks(plan, [path], lane.Step)
+        return plan["web"]
+
+    def test_web_families_hold_every_step_of_the_serial_plan_once_in_order(self):
+        """ov-1726: splitting the web job drops, repeats and reorders nothing."""
+        for path in ("services/web/a.ts", "services/relay/a.ts"):
+            plan = self.web_plan(path)
+            setup, families = policy.web_families(plan)
+            split = setup + [step for steps in families.values() for step in steps]
+            self.assertEqual(sorted(map(id, split)), sorted(map(id, plan)))
+            for steps in families.values():
+                self.assertEqual(steps, [s for s in plan if s in steps])
+            self.assertEqual(tuple(families), policy.WEB_FAMILIES)
+            self.assertEqual([s.run.strip() for s in setup], ["npm ci"])
+            engine, = families["web-engine"]
+            self.assertIn("engine-check.mjs", engine.run)
+            self.assertTrue(all("sleep-check.mjs" in s.run for s in families["web-sleep"]))
+            self.assertFalse([s for s in families["web-walks"] if "sleep-check.mjs" in s.run])
+            self.assertEqual(len([s for s in families["web-walks"] if "--tunnel-delay 100" in s.run]), 1)
+            module, = [s for s in plan if "test-module.sh" in s.run]
+            self.assertIn(module, families["web-bundles"], "what the checks load is built before they start")
+        self.assertEqual(sorted([*lane.WEB_CI_JOBS, "web-engine", "web-sleep"]), sorted(policy.WEB_FAMILIES))
+
+    def fake_web(self):
+        def step(ci, name, run="true\n", cwd="services/web"):
+            made = lane.Step("web", name, run, cwd)
+            made.ci = ci
+            return made
+        return [step("web-tests", "install", "npm ci\n"), step("web-tests", "tests"),
+                step("web-tests", "engine", "node test/browser/engine-check.mjs engine-fixture.json\n"),
+                step("web-walks", "daemon", "cargo build --example fake_daemon\n"),
+                step("web-walks", "sleep", "node test/browser/sleep-check.mjs\n"),
+                step("web-walks", "echo", "node test/browser/csp-check.mjs --tunnel-delay 100\n"),
+                step("web-bundles", "bundle"), step("web-browser-checks", "checks"),
+                step("web-walks", "walks"),
+                step("web-workday", "connect", "npm ci\nnode test/e2e/connect-walk.mjs\n", "services/relay")]
+
+    def test_web_builds_give_way_to_the_walks_and_tests_beside_them(self):
+        plan = self.web_plan("services/web/a.ts")
+        lines = [line.strip() for s in plan if not s.skip for line in policy.nice_builds(s.run).splitlines()]
+        niced = [line.split()[3:5] for line in lines if line.startswith(f"nice -n {policy.LINT_NICE} ")]
+        self.assertEqual(sorted(niced), [["../../crates/web/test-module.sh", "--bundle"]]
+                         + [["cargo", "build"]] * 4 + [["cargo", "check"]])
+        self.assertFalse([line for line in lines if line.startswith(("cargo build ", "cargo check "))])
+        self.assertTrue(any(line.startswith('TMPDIR="$RUNNER_TEMP" node test/browser/csp-check.mjs') for line in lines))
+        own = os.getpriority(os.PRIO_PROCESS, 0)
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            t = Path(t)
+            fake = t / "cargo"
+            fake.write_text('#!/bin/sh\necho "$1 $(ps -o nice= -p $$ | tr -d " ")"\n')
+            fake.chmod(0o700)
+            step = lane.Step("web-walks", "n", "cargo build x\ncargo test x\n")
+            step.nice_builds = True
+            env = {**os.environ, "PATH": f"{t}{os.pathsep}{os.environ['PATH']}"}
+            code, _, output, _ = lane.run_step(step, ROOT, env, t, t)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.split(), ["build", str(min(19, own + policy.LINT_NICE)), "test", str(own)])
+
+    def test_web_families_run_together_and_each_step_waits_for_what_it_reads(self):
+        together = threading.Barrier(2, timeout=10)
+        built = threading.Event()
+        events = []
+        def job(j, plans, rows, *rest):
+            if j in ("web-tests", "web-bundles"):
+                together.wait()
+            if j == "web-bundles":
+                self.assertTrue(built.wait(10), "a build alone does not wait for the bundles")
+            if j == "relay":
+                time.sleep(0.3)
+            for step in plans[j]:
+                if getattr(step, "wait", None):
+                    step.skip = step.wait()
+                events.append(("start", j, step.name))
+                if step.run.startswith("cargo build "):
+                    built.set()
+                events.append(("end", j, step.name))
+            rows.append((j, "steps", "pass", "0", ""))
+            return False
+        with tempfile.TemporaryDirectory() as t:
+            rows = []
+            self.assertFalse(policy.run(["relay", "web"], {"relay": [], "web": self.fake_web()}, rows, ROOT,
+                                        Path(t), {}, Path(t), argparse.Namespace(workers=1), job))
+        at = lambda kind, name: events.index(next(e for e in events if e[0] == kind and e[2] == name))
+        for name in ("tests", "engine", "bundle", "checks", "walks", "daemon", "sleep", "connect"):
+            self.assertLess(at("end", "install"), at("start", name), "npm ci comes first")
+        self.assertEqual([e[2] for e in events if e[:2] == ("start", "web-sleep")], ["daemon", "sleep"])
+        for name in ("checks", "walks", "sleep", "connect"):
+            self.assertLess(at("end", "bundle"), at("start", name))
+        self.assertLess(at("start", "daemon"), at("start", "bundle"))
+        self.assertEqual([r[0] for r in rows if r[0] != "relay"],
+                         ["web", *policy.WEB_FAMILIES, "landing", "landing"])
+
+    def test_the_connect_walk_waits_for_the_relay_family(self):
+        events = []
+        def job(j, plans, *rest):
+            if j == "relay":
+                time.sleep(0.3)
+                events.append("relay done")
+            for step in plans.get(j, []):
+                if getattr(step, "wait", None):
+                    step.wait()
+                events.append(step.name)
+            return False
+        with tempfile.TemporaryDirectory() as t:
+            self.assertFalse(policy.run(["relay", "web"], {"relay": [], "web": self.fake_web()}, [], ROOT,
+                                        Path(t), {}, Path(t), argparse.Namespace(workers=1), job))
+        self.assertLess(events.index("relay done"), events.index("connect"))
+        self.assertLess(events.index("checks"), events.index("relay done"), "no other step waits for the relay")
+
+    def test_a_failed_web_bundle_leaves_its_readers_unrun_and_fails(self):
+        seen = {}
+        def job(j, plans, *rest):
+            for step in plans[j]:
+                if getattr(step, "wait", None):
+                    step.skip = step.wait()
+                seen[step.name] = step.skip
+            return j == "web-bundles"
+        with tempfile.TemporaryDirectory() as t:
+            self.assertTrue(policy.run(["web"], {"web": self.fake_web()}, [], ROOT, Path(t), {}, Path(t),
+                                       argparse.Namespace(workers=1), job))
+        for name in ("checks", "walks", "echo", "connect"):
+            self.assertIn("web-bundles failed", seen[name], seen)
+        self.assertIsNone(seen["tests"])
+
+    def test_web_builds_share_one_job_pool(self):
+        flags = {}
+        def job(j, plans, *rest):
+            for step in plans[j]:
+                flags.setdefault(step.env.get("MAKEFLAGS"), set()).add(j)
+            if j == "web-tests":
+                fifo = next(iter(plans[j])).env["MAKEFLAGS"].split("fifo:")[1]
+                fd = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+                tokens = os.read(fd, 1000)
+                os.write(fd_w := os.open(fifo, os.O_WRONLY), tokens)
+                os.close(fd_w)
+                os.close(fd)
+                self.assertEqual(len(tokens), 3)
+            return False
+        with tempfile.TemporaryDirectory() as t, patch.object(policy.machine_limits, "build_jobs", return_value=3):
+            self.assertFalse(policy.run(["web"], {"web": self.fake_web()}, [], ROOT, Path(t), {}, Path(t),
+                                        argparse.Namespace(workers=1), job))
+        flags.pop(None, None)  # setup runs alone, with Cargo's own count
+        (shared, users), = flags.items()
+        self.assertRegex(shared, r"--jobserver-auth=fifo:")
+        self.assertEqual(users, set(policy.WEB_FAMILIES))
+
+    def test_the_job_pool_fifo_a_web_step_is_given_exists(self):
+        """ov-1726: moving the plan's runner.temp to the job's folder must not move the FIFO."""
+        def step(ci):
+            made = lane.Step("web", ci, 'test -p "${MAKEFLAGS##*fifo:}" || { echo "$MAKEFLAGS"; exit 1; }\n')
+            made.ci = ci
+            return made
+        args = argparse.Namespace(workers=1, strict_leaks=False, no_load_wait=True, landing=True)
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()) as out:
+            t = Path(t)
+            ctx = lane.make_ctx(ROOT, t, "HEAD")
+            self.assertEqual(ctx["runner.temp"], str(t), "the folder at_job_temp rewrites")
+            rows = []
+            self.assertFalse(policy.run(["web"], {"web": [step("web-tests"), step("web-bundles")]}, rows, ROOT, t,
+                                        ctx, t, args, lane.run_one_job), out.getvalue())
+
+    def test_web_families_are_let_in_a_gap_apart_under_the_load_limit(self):
+        starts = []
+        def job(j, plans, *rest):
+            if j != "web":
+                starts.append(time.monotonic())
+                time.sleep(0.6)
+            return False
+        plan = [s for s in self.fake_web() if s.ci in ("web-tests", "web-bundles")]
+        with tempfile.TemporaryDirectory() as t, patch.object(os, "getloadavg", return_value=(0, 0, 0)), \
+                patch.object(policy, "ADMIT_GAP_SECONDS", 0.2):
+            self.assertFalse(policy.run(["web"], {"web": plan}, [], ROOT, Path(t), {}, Path(t),
+                                        argparse.Namespace(workers=1, web_load_limit=24.0), job))
+        starts.sort()
+        self.assertEqual(len(starts), 3)
+        self.assertTrue(all(b - a >= 0.19 for a, b in zip(starts, starts[1:])), starts)
+
+    def test_web_bundles_is_let_in_first_and_the_rest_in_a_set_order(self):
+        """ov-1726: four families read the bundles, so they don't queue behind the rest."""
+        for _ in range(5):
+            order = []
+            def job(j, plans, *rest):
+                if j != "web":
+                    order.append(j)
+                return False
+            plan = [s for s in self.fake_web() if s.ci in ("web-tests", "web-bundles", "web-walks")]
+            with tempfile.TemporaryDirectory() as t, patch.object(os, "getloadavg", return_value=(0, 0, 0)), \
+                    patch.object(policy, "ADMIT_GAP_SECONDS", 0.05):
+                self.assertFalse(policy.run(["web"], {"web": plan}, [], ROOT, Path(t), {}, Path(t),
+                                            argparse.Namespace(workers=1, web_load_limit=24.0), job))
+            self.assertEqual(order[0], "web-bundles", order)
+        self.assertEqual(sorted(policy.ADMIT_ORDER), sorted(policy.WEB_FAMILIES))
+
+    def test_web_families_start_one_at_a_time_over_the_load_limit(self):
+        running, most, lock = [0], [0], threading.Lock()
+        def job(j, plans, *rest):
+            for step in plans[j]:  # a family waiting on another gives up its place, or neither would start
+                if getattr(step, "wait", None):
+                    step.wait()
+            with lock:
+                running[0] += 1
+                most[0] = max(most[0], running[0])
+            time.sleep(0.05)
+            with lock:
+                running[0] -= 1
+            return False
+        with tempfile.TemporaryDirectory() as t, patch.object(os, "getloadavg", return_value=(99, 99, 99)):
+            self.assertFalse(policy.run(["web"], {"web": self.fake_web()}, [], ROOT, Path(t), {}, Path(t),
+                                        argparse.Namespace(workers=1, web_load_limit=24.0), job))
+        self.assertEqual(most[0], 1)
+
+    def test_web_families_share_a_runner_temp_and_setup_exports_but_not_env_files(self):
+        def step(ci, run):
+            made = lane.Step("web", ci, run)
+            made.ci = ci
+            return made
+        meet = ('touch "$RUNNER_TEMP/{0}"; for i in $(seq 100); do [ -e "$RUNNER_TEMP/{1}" ] && break; '
+                'sleep 0.1; done\necho OWN={0} >> "$GITHUB_ENV"\n')
+        plan = [step("setup", 'echo SHARED=yes >> "$GITHUB_ENV"\n'),
+                step("web-tests", meet.format("a", "b")), step("web-tests", 'test "$OWN$SHARED" = ayes\n'),
+                step("web-bundles", meet.format("b", "a")), step("web-bundles", 'test "$OWN$SHARED" = byes\n')]
+        args = argparse.Namespace(workers=1, strict_leaks=False, no_load_wait=True, landing=True)
+        with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
+            t = Path(t)
+            rows = []
+            self.assertFalse(policy.run(["web"], {"web": plan}, rows, ROOT, t, lane.make_ctx(ROOT, t, "HEAD"),
+                                        t, args, lane.run_one_job), rows)
+            self.assertTrue((t / "web/a").exists() and (t / "web/b").exists())
+            self.assertTrue((t / "web-bundles-timings.jsonl").exists())
+
+    def test_side_by_side_web_builds_the_workday_binaries_ahead(self):
+        plan = self.web_plan("services/web/a.ts")
+        seen = {}
+        def job(j, plans, *rest):
+            seen[j] = plans[j]
+            return False
+        with tempfile.TemporaryDirectory() as t:
+            self.assertFalse(policy.run(["web"], {"web": plan}, [], ROOT, Path(t), {}, Path(t),
+                                        argparse.Namespace(workers=1), job))
+        workday = [s for s in seen["web-workday"] if not s.skip]
+        ahead, walk = workday[0], workday[1]
+        self.assertFalse(getattr(ahead, "wait", None), "it reads nothing the bundles write")
+        self.assertTrue(walk.wait)
+        built = ahead.run.removeprefix(policy.WALK_TARGET).splitlines()
+        self.assertEqual(len(built), 2)
+        self.assertTrue(all(line.startswith("cargo build ") and line in walk.run for line in built), built)
+        self.assertEqual(ahead.env.get("FARCOOLER_CHANNEL"), "canary")
+
+    def test_the_cache_makes_cargo_compile_a_local_crate_again(self):
+        """ov-1726: against the real Cargo here, whatever its target layout is.
+
+        The source changes but keeps an old time, as another checkout's can, so
+        only the pruning can make Cargo look again."""
+        with tempfile.TemporaryDirectory() as t:
+            repo, target = Path(t) / "repo", Path(t) / "target"
+            (repo / "src").mkdir(parents=True)
+            (repo / "Cargo.toml").write_text('[package]\nname = "mine"\nversion = "0.1.0"\nedition = "2021"\n')
+            source = repo / "src/main.rs"
+            source.write_text('fn main() { print!("first"); }\n')
+            env = {**os.environ, "CARGO_TARGET_DIR": str(target)}
+            env.pop("RUSTC_WRAPPER", None)
+            run = lambda: subprocess.run(["cargo", "run", "--quiet"], cwd=repo, env=env, check=True,
+                                         capture_output=True, text=True).stdout
+            self.assertEqual(run(), "first")
+            source.write_text('fn main() { print!("second"); }\n')
+            os.utime(source, (1, 1))
+            self.assertEqual(run(), "first", "Cargo goes by file times")
+            policy.prepare_build_cache(repo, target)
+            self.assertEqual(run(), "second")
+
+    def test_wasm_and_walk_builds_use_a_cache_that_keeps_only_third_party_units(self):
+        plan = self.web_plan("services/web/a.ts")
+        kinds = [policy.cached_target(s) for s in plan if not s.skip and policy.cached_target(s)]
+        self.assertEqual(sorted(set(kinds) - {"fake-daemon"}), ["wasm-check", "wasm-module", "web-native",
+                                                              "web-walks"])
+        native = [s.run for s in plan if not s.skip and policy.cached_target(s) == "web-native"]
+        self.assertEqual(len(native), 3, "npm test, the Engine view and the work view share one target")
+        self.assertTrue(any(policy.is_web_npm_test(run) for run in native))
+        daemon = [s for s in plan if not s.skip and "fake_daemon" in s.run]
+        self.assertEqual([policy.cached_target(s) for s in daemon], ["fake-daemon"] * len(daemon))
+        own, = [s for s in plan if s.run.startswith("cargo test ") and "crates/web/Cargo.toml" in s.run]
+        self.assertEqual(policy.cached_target(own), "fake-daemon")
+        self.assertGreater(len(daemon), 2, "the build and the walks that run it look in the same place")
+        self.assertIn("farcooler-client", policy.local_packages(ROOT))
+        self.assertIn("farcooler-web", policy.local_packages(ROOT))
+        self.assertNotIn("wasm-bindgen", policy.local_packages(ROOT))
+        seen = {}
+        def job(j, plans, *rest):
+            for step in plans[j]:
+                if policy.cached_target(step) and not step.skip:
+                    seen[policy.cached_target(step)] = step.env["CARGO_TARGET_DIR"]
+            return False
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            units = [t / "cache" / kind / layout / ".fingerprint" / f"{name}-0123456789abcdef"
+                     for kind, layout in (("wasm-check", "debug"), ("wasm-module", "wasm32-unknown-unknown/release"),
+                                          ("web-walks", "debug"))
+                     for name in ("farcooler-client", "serde")]
+            for unit in units:
+                unit.mkdir(parents=True)
+            self.assertFalse(policy.run(["web"], {"web": plan}, [], ROOT, t, {}, t,
+                                        argparse.Namespace(workers=1, build_cache=t / "cache"), job))
+            self.assertEqual([u.exists() for u in units], [False, True] * 3)
+            self.assertEqual(seen, {**{kind: str(t / "cache" / kind) for kind in
+                                       ("wasm-check", "wasm-module", "fake-daemon", "web-native")},
+                                    "web-walks": str(t / "cache")})
+            (t / "cache/wasm-check/blob").write_bytes(b"x" * 65536)  # empty folders count 0 KB on xfs
+            policy.prepare_build_cache(ROOT, t / "cache/wasm-check", max_gb=0)
+            self.assertFalse(units[1].exists(), "over the size limit the cache starts again")
+        self.assertTrue(all("CARGO_TARGET_DIR" not in s.env for s in plan), "the caller's plan is not rewritten")
+
+    def test_build_cache_has_its_own_lock_that_is_taken_without_waiting(self):
+        """ov-1726: a paused builder's gate keeps the cache; a landing gate then builds beside it, not behind it."""
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t) / "cache"
+            with policy.build_cache_lock(root) as first:
+                self.assertEqual(first, root)
+                started = time.monotonic()
+                with policy.build_cache_lock(root) as second:
+                    self.assertIsNone(second, "in use: no cache, and no waiting")
+                self.assertLess(time.monotonic() - started, 5)
+            with policy.build_cache_lock(root) as again:
+                self.assertEqual(again, root, "free once the holder is gone")
+            with policy.build_cache_lock(None) as off:
+                self.assertIsNone(off)
 
     def test_three_file_fold_plan_uses_group_base_and_only_reached_rust_binaries(self):
         """ov-1305: execute the planner with a stale remote ref and a pinned group base."""

@@ -3,15 +3,19 @@
 Families have private GitHub environment files. Cargo arbitrates its shared target directory with its own
 lock; do not give each worker a cold target. The exceptions are the Rust lints
 and feature tests, which run beside the archive in targets of their own
-(beside_target). Admission still uses scripts/heavy.
+(beside_target). The web job runs as CI's families (run_web).
+Admission still uses scripts/heavy.
 """
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
+import copy
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -719,8 +723,7 @@ def web_walks(steps, files, landing=False):
             # while both families run (ov-1185). The local core workday and the
             # connect walk run that farcooler, so they look in the same place
             # (ov-1621, ov-1642).
-            step.run = ('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'
-                        + step.run)
+            step.run = WALK_TARGET + step.run
 
 
 def workflow_checks(plans, files, step_type, landing=False):
@@ -1164,6 +1167,341 @@ def beside_target(repo, name):
     return str((Path(repo) / base) / name)
 
 
+# CI's web jobs (lane-gate WEB_CI_JOBS), which the local landing also runs side
+# by side (ov-1726). Serial, they took 17 minutes on carson. Two of the jobs are
+# split again, because each alone ran about as long as the 7 minutes the whole
+# web part is held to: web-engine is the Engine view check out of web-tests, and
+# web-sleep is sleep-check out of web-walks.
+WEB_FAMILIES = ("web-tests", "web-engine", "web-bundles", "web-browser-checks", "web-walks", "web-sleep",
+                "web-workday")
+# These read the dist/ or the wasm module web-bundles writes, as CI's `needs` says.
+AFTER_BUNDLES = ("web-browser-checks", "web-walks", "web-sleep", "web-workday")
+BUILD_CACHE_MAX_GB = 8
+
+
+# A line that only builds. A step may build and then walk, so it is the line that gives way.
+BUILD_LINE = re.compile(r"^([ \t]*)(?=cargo (?:build|check) |(?:\.\./\.\./)?crates/web/test-module\.sh )", re.M)
+
+
+def nice_builds(run):
+    """`run` with its builds at LINT_NICE (ov-1726).
+
+    The web families put builds beside tests with time limits of their own,
+    which CI runs on separate machines: the relay's tests have limits of vitest's."""
+    return BUILD_LINE.sub(rf"\1nice -n {LINT_NICE} ", run)
+
+
+def web_families(steps):
+    """(setup, {family: steps}) for the web plan, every step in exactly one.
+
+    Setup is what all families need first: the Cargo fetch, and the one
+    `npm ci` in services/web, which CI's other jobs each repeat and the local
+    plan runs once, in web-tests. A step keeps its place within its family."""
+    setup, families_ = [], {name: [] for name in WEB_FAMILIES}
+    for step in steps:
+        ci = getattr(step, "ci", None)
+        shared = ci == "web-tests" and step.run.strip() == "npm ci"
+        if ci == "web-tests" and "engine-fixture.json" in step.run:
+            ci = "web-engine"
+        if ci == "web-walks" and "sleep-check.mjs" in step.run:
+            ci = "web-sleep"
+        (setup if shared or ci not in families_ else families_[ci]).append(step)
+    return setup, {name: own for name, own in families_.items() if own}
+
+
+def build_cache_root():
+    """Where wasm and walk builds outlive a landing's worktree. FARCOOLER_GATE_CACHE=off turns it off."""
+    chosen = os.environ.get("FARCOOLER_GATE_CACHE")
+    if chosen == "off":
+        return None
+    if chosen:
+        return Path(chosen)
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "farcooler-gate"
+
+
+@contextlib.contextmanager
+def build_cache_lock(root):
+    """Yields `root` while this process holds the cache's own lock, else None.
+
+    The heavy lock is no proof of sole use: the engine pauses builders for a
+    landing and the gate passes a stopped holder, whose cargo still holds its
+    flock on the cached target, and a script/heavy child can carry
+    HEAVY_LOCK_HELD without the lock (ov-1845). So the cache has a lock of its
+    own, taken without waiting. Whoever can't take it builds in its own worktree
+    and never waits on, or prunes, a target another gate or a paused builder
+    is using (ov-1726)."""
+    if root is None:
+        yield None
+        return
+    import fcntl
+    root = Path(root)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        fd = os.open(root / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        yield None
+        return
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print(f"lane-gate: build cache {root} is in use; building in this checkout's own targets", flush=True)
+            yield None
+            return
+        yield root
+    finally:
+        os.close(fd)  # closing drops the flock
+
+
+def cached_target(step):
+    """The name of the cached target a step builds in, or None.
+
+    The two wasm builds; the fake daemon, the steps that run it and crates/web's
+    own tests; the canary farcooler and farcoolerd the workday walks run, which
+    were most of that family's six minutes; and web-native, the three host builds
+    of the client and daemon, which would otherwise queue behind the Rust job for
+    target/'s Cargo lock. Those three (`npm test` builds plan_view_bin, then the
+    Engine view and work view checks) compile the same crates, so one target
+    compiles them once."""
+    if getattr(step, "shares_target", False):
+        return None  # built in the archive's target on purpose (ov-1744)
+    run = step.run.lstrip()
+    if run.startswith(WALK_TARGET):
+        return "web-walks"
+    if ("--example fake_daemon" in run or "examples/fake_daemon" in run
+            or (run.startswith("cargo test ") and "crates/web/Cargo.toml" in run)):
+        return "fake-daemon"
+    if ("engine-fixture.json" in run or "--example work_view_bin" in run
+            or (getattr(step, "ci", None) == "web-tests" and is_web_npm_test(run))):
+        return "web-native"
+    if run.startswith("cargo check ") and "--target wasm32-unknown-unknown" in run:
+        return "wasm-check"
+    return "wasm-module" if "crates/web/test-module.sh" in run else None
+
+
+def local_packages(repo):
+    """This repository's own crates: the Cargo.lock entries with no registry or git source."""
+    names = set()
+    for lock in ("Cargo.lock", "crates/web/Cargo.lock"):
+        path = Path(repo) / lock
+        if not path.is_file():
+            continue
+        for block in path.read_text().split("[[package]]")[1:]:
+            name = re.search(r'^name = "([^"]+)"', block, re.M)
+            if name and not re.search(r"^source = ", block, re.M):
+                names.add(name[1])
+    return names
+
+
+def prepare_build_cache(repo, target, max_gb=BUILD_CACHE_MAX_GB):
+    """Keep third-party outputs only, as CI's rust-cache does.
+
+    Cargo judges a path crate fresh by file times, so another worktree's output
+    could pass for this one's. Without their fingerprints this repository's
+    crates are always compiled from the checkout being gated. Registry crates
+    are fixed by version, and Cargo keys them on toolchain and flags itself."""
+    target = Path(target)
+    if target.is_dir():
+        size = subprocess.run(["du", "-sk", str(target)], capture_output=True, text=True).stdout.split()
+        if size and int(size[0]) > max_gb * 1024 * 1024:
+            shutil.rmtree(target, ignore_errors=True)
+    names = local_packages(repo)
+    # Cargo keeps a unit as build/<package>/<hash>/ (1.100, carson's), or as
+    # .fingerprint/<package>-<hash>/ beside build/<package>-<hash>/ (older).
+    for kind in ("build", ".fingerprint"):
+        for pattern in (f"*/{kind}/*", f"*/*/{kind}/*"):
+            for unit in target.glob(pattern):
+                if unit.name in names or re.sub(r"-[0-9a-f]{16}$", "", unit.name) in names:
+                    shutil.rmtree(unit)
+    target.mkdir(parents=True, exist_ok=True)
+
+
+def build_ahead(steps):
+    """The workday family, with its binaries built before the step that walks them.
+
+    That step builds and then walks, so it waits for web-bundles with its build
+    still to do. The added step runs only its `cargo build` lines, which reads
+    nothing the bundles write; the walk's own lines then find them built."""
+    for i, step in enumerate(steps):
+        if step.skip or not step.run.startswith(WALK_TARGET) or getattr(step, "shares_target", False):
+            continue
+        builds = [line for line in step.run[len(WALK_TARGET):].splitlines()
+                  if line.startswith("cargo build ") and not line.endswith("\\")]
+        if builds:
+            ahead = copy.copy(step)
+            ahead.name = "workday binaries, built beside the bundles (local)"
+            ahead.run = WALK_TARGET + "".join(line + "\n" for line in builds)
+            return [*steps[:i], ahead, *steps[i:]]
+    return steps
+
+
+# While another family runs, the next one waits this long after the last start,
+# so the load read has had time to show it. Without it every family that waited
+# was let in on the same reading, and four browser suites started together.
+ADMIT_GAP_SECONDS = 15
+# Who goes first when several wait: web-bundles, which four families read, then
+# the longest. In the order their threads woke, web-bundles started 60 s in and
+# the web part took 448 s warm.
+ADMIT_ORDER = ("web-bundles", "web-tests", "web-workday", "web-walks", "web-engine", "web-sleep",
+               "web-browser-checks")
+
+
+def shared_jobs(folder, jobs):
+    """(MAKEFLAGS, fd): one GNU make jobserver for every web build (ov-1726).
+
+    Each family's Cargo would otherwise run `jobs` compilers of its own. With
+    one pool they run `jobs` between them, plus the one each Cargo always has.
+    The tokens live in a FIFO, which lasts while `fd` is open."""
+    fifo = Path(folder) / "web-jobserver"
+    os.mkfifo(fifo)
+    fd = os.open(fifo, os.O_RDWR)
+    os.write(fd, b"+" * jobs)
+    return f"-j --jobserver-auth=fifo:{fifo}", fd
+
+
+def own_daemon_build(families_):
+    """web-sleep builds the fake daemon for itself: web-walks' build line again.
+
+    Cargo's lock on the shared target makes the later one wait for the first
+    and then find it built."""
+    builds = [step for step in families_.get("web-walks", ()) if not step.skip
+              and step.run.startswith("cargo build ") and "--example fake_daemon" in step.run]
+    if builds and any(not step.skip for step in families_.get("web-sleep", ())):
+        families_["web-sleep"] = [copy.copy(builds[0]), *families_["web-sleep"]]
+
+
+def run_web(plans, repo, tmp, ctx, logdir, args, run_one_job, relay_done):
+    """The web job as CI's families, side by side. (failed, rows)."""
+    setup, families_ = web_families(plans["web"])
+    own_daemon_build(families_)
+    job_tmp = tmp / "web"
+    job_tmp.mkdir()
+    rows, exported = [], {}
+    started = time.monotonic()
+    cache = getattr(args, "build_cache", None)
+
+    def one(name, steps, own_rows, settings):
+        try:
+            return run_one_job(name, {name: steps}, own_rows, repo, job_tmp, ctx, logdir, settings)
+        except Exception as exc:
+            own_rows.append((name, "family runner", f"FAIL: {type(exc).__name__}: {exc}", "", ""))
+            return True
+
+    failed = False
+    if setup:
+        settings = copy.copy(args)
+        settings.export_env = exported
+        failed = one("web", [copy.copy(step) for step in setup], rows, settings)
+    if failed and args.stop_event:
+        args.stop_event.set()
+        return failed, rows
+
+    # The walk steps are copies of the plan's, made before any gets a family's settings.
+    families_ = {name: [copy.copy(step) for step in steps] for name, steps in families_.items()}
+    makeflags, jobserver = shared_jobs(job_tmp, machine_limits.build_jobs())
+    prepared = set()
+    for name, steps in families_.items():
+        families_[name] = [copy.copy(step) for step in build_ahead(steps)]
+        for step in families_[name]:
+            step.job, step.github = name, "-" + name
+            step.nice_builds = True
+            step.env = {**step.env, "MAKEFLAGS": makeflags}
+            kind = cached_target(step)
+            if cache and kind and not step.skip:
+                if kind not in prepared:
+                    prepared.add(kind)
+                    prepare_build_cache(repo, Path(cache) / kind)
+                # The walk steps add /web-walks to it themselves (WALK_TARGET).
+                target = Path(cache) if kind == "web-walks" else Path(cache) / kind
+                step.env = {**step.env, "CARGO_TARGET_DIR": str(target)}
+
+    done = {name: threading.Event() for name in families_}
+    results = {name: (False, []) for name in families_}
+    running, admission = [0], threading.Condition()
+    limit = getattr(args, "web_load_limit", None)
+    last = [float("-inf")]
+    # Everyone is in line before any thread starts, so the first in is the first in ADMIT_ORDER.
+    waiting = {ADMIT_ORDER.index(name) for name in families_}
+
+    def enter(name):
+        rank = ADMIT_ORDER.index(name)
+        with admission:
+            waiting.add(rank)
+            # One family always runs; another starts only under the limit.
+            while limit is not None:
+                early = last[0] + ADMIT_GAP_SECONDS - time.monotonic() if running[0] else 0
+                if rank == min(waiting) and early <= 0 and (not running[0] or os.getloadavg()[0] < limit):
+                    break
+                admission.wait(early if early > 0 else 5)
+            waiting.discard(rank)
+            running[0] += 1
+            last[0] = time.monotonic()
+            admission.notify_all()
+
+    def leave():
+        with admission:
+            running[0] -= 1
+            admission.notify_all()
+
+    def after(name, *events, why=lambda: None):
+        """A step's `wait`: its family gives up its place until `events`, then says why to skip, if at all."""
+        def wait():
+            if not all(event.is_set() for event in events):
+                leave()
+                for event in events:
+                    event.wait()
+                enter(name)
+            return why()
+        return wait
+
+    def bundles_failed():
+        return "web-bundles failed, so what this reads was not built" if results["web-bundles"][0] else None
+
+    for name, steps in families_.items():
+        for step in steps:
+            waits = []
+            # A step that only compiles reads nothing web-bundles writes.
+            lines = step.run.removeprefix(WALK_TARGET).strip().splitlines()
+            builds_only = all(line.startswith("cargo build ") and not line.endswith("\\") for line in lines)
+            if name in AFTER_BUNDLES and "web-bundles" in done and not builds_only:
+                waits.append(after(name, done["web-bundles"], why=bundles_failed))
+            # The connect walk runs `npm ci` in services/relay, which would
+            # empty node_modules under the relay family's tests.
+            if "connect-walk.mjs" in step.run:
+                waits.append(after(name, relay_done))
+            if waits:
+                step.wait = lambda waits=waits: next(filter(None, [wait() for wait in waits]), None)
+
+    def worker(name):
+        own_rows, bad = [], False
+        try:
+            enter(name)
+            try:
+                if not (args.stop_event and args.stop_event.is_set()):
+                    settings = copy.copy(args)
+                    settings.import_env = exported
+                    bad = one(name, families_[name], own_rows, settings)
+            finally:
+                leave()
+            if bad and args.stop_event:
+                args.stop_event.set()
+        finally:
+            results[name] = (bad, own_rows)
+            done[name].set()
+
+    with ThreadPoolExecutor(max_workers=max(1, len(families_))) as pool:
+        for future in [pool.submit(worker, name) for name in families_]:
+            future.result()
+    os.close(jobserver)
+    for name in families_:
+        bad, own_rows = results[name]
+        rows.extend(own_rows)
+        failed = bad or failed
+    rows.append(("landing", "web families wall time", "FAIL" if failed else "pass",
+                 f"{time.monotonic() - started:.2f}", ""))
+    return failed, rows
+
+
 # The web job's builds in the gate's target, widened to the archive's package
 # selection. Cargo resolves features over the packages selected, so `-p` alone
 # built the daemon's dependency tree a second time (ov-1744). Only --lib and one
@@ -1198,9 +1536,10 @@ def web_shares_archive_build(steps, profile):
         for narrow, wide in WEB_ARCHIVE_BUILDS:
             run = run.replace(narrow, wide)
         if run != step.run:
-            step.run, step.env = run, {**step.env, **profile}
+            step.run, step.env, step.shares_target = run, {**step.env, **profile}, True
         elif is_web_npm_test(run):
             step.env = {**step.env, **profile, WEB_PLAN_VIEW_SELECT: "--workspace"}
+            step.shares_target = True
 
 
 # The browser walks' canary farcoolerd, farcooler and workday runner (ci.yml's web-workday job) build
@@ -1239,6 +1578,7 @@ def walks_build_after_the_archive(plans, archive, profile):
     for narrow in WALK_BUILDS:
         walk.run = walk.run.replace(narrow, WALK_BUILD)
     walk.env = {**walk.env, **profile}
+    walk.shares_target = True  # the thread below builds in the seeded target; the family only walks
     build = copy.copy(archive)
     build.job, build.name = WALKS_JOB, "Browser walks' canary binaries (local)"
     build.run = WALK_SEED + WALK_TARGET + WALK_BUILD
@@ -1288,6 +1628,9 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
     args = copy.copy(args)
     args.stop_event = threading.Event() if getattr(args, "fail_fast", False) else None
     stopped = args.stop_event.is_set if args.stop_event else lambda: False
+    relay_done = threading.Event()
+    if "relay" not in chosen:
+        relay_done.set()
     def worker(jobs):
         own_rows = []
         failed = False
@@ -1309,6 +1652,8 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
                     step_ended(step, False)
             if failed and args.stop_event:
                 args.stop_event.set()
+        if "relay" in jobs:
+            relay_done.set()
         return failed, own_rows
 
     # The archive build and the full test run after it set the Rust plan's
@@ -1362,9 +1707,14 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
         wasm = wasm_checks(plans["web"])
         if wasm:
             plans["web-wasm"] = [copy.copy(step) for step in wasm]
+            target = beside_target(repo, "web-wasm")
+            cache = getattr(args, "build_cache", None)
+            if cache:  # third-party wasm32 units kept across gates, as for the other web builds (ov-1726)
+                prepare_build_cache(repo, Path(cache) / "wasm-check")
+                target = str(Path(cache) / "wasm-check")
             for step in plans["web-wasm"]:
                 step.job = "web-wasm"
-                step.env = {**step.env, "CARGO_TARGET_DIR": beside_target(repo, "web-wasm")}
+                step.env = {**step.env, "CARGO_TARGET_DIR": target}
                 step.nice = LINT_NICE
             beside.append("web-wasm")
             plans["web"] = [s for s in plans["web"] if s not in wasm]
@@ -1373,15 +1723,20 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
         web_shares_archive_build(plans["web"], shared)
         if archive is not None and walks_build_after_the_archive(plans, archive, shared):
             beside.append(WALKS_JOB)
+    # Web has families and threads of its own (run_web), so it holds no worker.
+    split_web = "web" in chosen and any(getattr(s, "ci", None) in WEB_FAMILIES for s in plans["web"])
+    pooled = [job for job in chosen if not (split_web and job == "web")]
     started = time.monotonic()
     with ThreadPoolExecutor(max_workers=args.workers) as pool, \
-            ThreadPoolExecutor(max_workers=max(1, len(beside))) as threads:
+            ThreadPoolExecutor(max_workers=len(beside) + 1) as threads:
         tests_done = []
-        futures = [pool.submit(worker, jobs) for jobs in families(chosen)]
+        futures = [pool.submit(worker, jobs) for jobs in families(pooled)]
         for job in beside:
             futures.append(threads.submit(worker, [job]))
             if job in self_tests:
                 futures[-1].add_done_callback(lambda _: tests_done.append(time.monotonic() - started))
+        if split_web:
+            futures.append(threads.submit(run_web, plans, repo, tmp, ctx, logdir, args, run_one_job, relay_done))
         failed = False
         for future in futures:
             bad, job_rows = future.result()

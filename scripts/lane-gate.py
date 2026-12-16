@@ -64,6 +64,7 @@ Without --landing (ov-1856), a change under services/web, crates/web or crates/c
 csp-check walks (ov-1508): the fake daemon one, the join walk and the two-runner
 workday, its sleep-check (ov-1530) and the local core workday (ov-1642). They need wasm-opt (brew install binaryen), Go, tmux, Playwright's
 Chromium and a committed tree, and their canary daemon builds in target/web-walks.
+--landing runs the web job as CI's five jobs side by side, with the Engine view check and sleep-check in two more (ov-1726; scripts/landing_policy.py run_web). It keeps the third-party output of its wasm, fake daemon, workday-walk and host client/daemon builds in ~/.cache/farcooler-gate (FARCOOLER_GATE_CACHE=off, or another folder).
 Every web run also checks the Engine view (ov-1532): a daemon test writes the
 page, and engine-check.mjs drives it in Chromium.
 
@@ -396,6 +397,7 @@ def steps_for(job, workflows, ctx):
                 run = expand(run, ctx)
             step = Step(job, name, run, wd, env, skip)
             step.walk = job == "web" and not skip and bool(WEB_WALK.search(run))
+            step.ci = ci_id
             steps.append(step)
     if job == "rust":
         # CI builds one archive per platform and runs it in partitions. The
@@ -478,9 +480,11 @@ def web_test_modules(steps):
         if not step.skip and "WEB_WASM_DIR" in step.env:
             readers.setdefault(step.env["WEB_WASM_DIR"], i)
     for out, i in sorted(readers.items(), key=lambda reader: -reader[1]):
-        steps.insert(i, Step("web", "web module for the browser checks (local)",
-                             '../../crates/web/test-module.sh "$MODULE_DIR"\n',
-                             "services/web", {"MODULE_DIR": out}))
+        module = Step("web", "web module for the browser checks (local)",
+                      '../../crates/web/test-module.sh "$MODULE_DIR"\n',
+                      "services/web", {"MODULE_DIR": out})
+        module.ci = "web-bundles"  # CI's bundles job makes what the checks load
+        steps.insert(i, module)
 
 
 # ---------------------------------------------------------------- which jobs
@@ -776,8 +780,10 @@ def active_step(logdir, step):
 
 
 def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, landing=False):
-    gh_env, gh_path = tmp / "github_env", tmp / "github_path"
-    gh_output = tmp / "github_output"
+    # Web's families share one RUNNER_TEMP but not these files (ov-1726).
+    own = getattr(step, "github", "")
+    gh_env, gh_path = tmp / ("github_env" + own), tmp / ("github_path" + own)
+    gh_output = tmp / ("github_output" + own)
     gh_env.write_text("")
     gh_path.write_text("")
     gh_output.write_text("")
@@ -792,6 +798,9 @@ def run_step(step, repo, env, logdir, tmp, fail_fast=False, *, quick=False, land
     log = logdir / f"{step.job}-{abs(hash(step.run)) % 10**8}.log"
     started = time.monotonic()
     command = step.run
+    if getattr(step, "nice_builds", False):
+        import landing_policy
+        command = landing_policy.nice_builds(command)
     card_file = None
     if VERDICT_STEP.search(step.run):
         e["GATE_STEP_LOG"] = str(log)  # the log a flake's or red-main card names (ov-1807)
@@ -1474,7 +1483,11 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args, *, carry_depende
     # Always acquire heavy before cache. Reversing the order can deadlock gates.
     # A landing gate passes a holder the engine paused for it.
     priority = {"landing": True} if landing else {}
-    with (machine_lock(repo, "gate: " + ", ".join(j for j in chosen if j in HEAVY), **priority) if heavy and not between else contextlib.nullcontext()), cache_session:
+    cache_lock = contextlib.nullcontext(None)
+    if landing and heavy:
+        import landing_policy
+        cache_lock = landing_policy.build_cache_lock(landing_policy.build_cache_root())
+    with (machine_lock(repo, "gate: " + ", ".join(j for j in chosen if j in HEAVY), **priority) if heavy and not between else contextlib.nullcontext()), cache_session, cache_lock as cache_root:
         if getattr(args, "landing", False):
             import landing_policy
             import gate_disk
@@ -1495,6 +1508,13 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args, *, carry_depende
             # raise load and must not make later families wait on this gate.
             admitted = copy.copy(args)
             admitted.no_load_wait = True
+            # Web's families are admitted one by one under the same limit, and
+            # share a build cache only while this gate holds the cache's own lock,
+            # taken without waiting. The heavy lock is no proof of sole use: a
+            # builder the engine paused is passed by the gate and keeps cargo's
+            # flock on the cached target (ov-1726).
+            admitted.web_load_limit = None if args.no_load_wait else machine_limits.load_limit()
+            admitted.build_cache = cache_root
             if not carry_dependencies or "rust" not in chosen or os.environ.get("CARGO_TARGET_DIR"):
                 return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
             # The engine gives each landing a fresh checkout, and so a cold target (ov-1867).
@@ -1519,18 +1539,24 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args, *, carry_depende
     return failed
 
 
+# run_web's jobserver FIFO (ov-1726).
+KEEP_ENV = {"MAKEFLAGS"}
+
+
 def at_job_temp(step, planned, tmp):
     """`step` with the plan's ${{ runner.temp }} moved to this job's RUNNER_TEMP.
 
     The plan fills the expression in before --landing gives each job its own
     folder, while a command's $RUNNER_TEMP names that folder. Without this, one
-    step writes where the next doesn't look (ov-1508)."""
+    step writes where the next doesn't look (ov-1508). KEEP_ENV is left alone:
+    run_web already names those paths in the web job's folder, which is below
+    the planned one, so moving them would name it twice (ov-1726)."""
     if not planned or planned == str(tmp):
         return step
     def move(text):
         return text.replace(planned, str(tmp))
     moved = copy.copy(step)
-    moved.run, moved.env = move(step.run), {k: move(v) for k, v in step.env.items()}
+    moved.run, moved.env = move(step.run), {k: v if k in KEEP_ENV else move(v) for k, v in step.env.items()}
     return moved
 
 
@@ -1554,11 +1580,16 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
     elif j in {"rust", "rust-lints"}:
         env.update(hl.prepare_lane_build(repo))
     env.update(flaky_env(logdir))
+    env.update(getattr(args, "import_env", {}))
     env.update(verdict_env(repo, ctx))
+    started_env = dict(env)
     if not getattr(args, "quick_only", False):
         print(f"\n[{j}]", flush=True)
     for s in plans[j]:
         stop_event = getattr(args, "stop_event", None)
+        # A web step that reads another family's output waits for it (ov-1726).
+        if getattr(s, "wait", None) and not s.skip:
+            s.skip = s.wait()
         if stop_event and stop_event.is_set():
             break
         skip = s.skip
@@ -1599,6 +1630,9 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
                 print(f"  FAILED, log {log}\n" + "\n".join("    " + l for l in tail.splitlines()))
             if getattr(args, "fail_fast", False):
                 break
+    exported = getattr(args, "export_env", None)
+    if exported is not None:
+        exported.update({k: v for k, v in env.items() if started_env.get(k) != v})
     return failed
 
 
