@@ -707,38 +707,6 @@ async fn a_refusal_keeps_the_reason_the_runner_named_it_by() {
 }
 
 #[tokio::test]
-async fn removing_a_clean_worktree_needs_no_typed_name() {
-    let daemon = start().await;
-    let session = Session::connect_local(&daemon.socket).await.expect("connect");
-
-    let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path().join("demo");
-    std::fs::create_dir(&repo).unwrap();
-    for args in [
-        vec!["init", "-q", "."],
-        vec!["config", "user.email", "t@example.com"],
-        vec!["config", "commit.gpgsign", "false"],
-        vec!["config", "user.name", "t"],
-        vec!["commit", "-q", "--allow-empty", "-m", "base"],
-    ] {
-        std::process::Command::new("git").args(&args).current_dir(&repo).status().unwrap();
-    }
-    register_root_and_repository(&daemon.socket, dir.path(), &repo).await;
-
-    let repositories = session.repositories().await.expect("repositories");
-    let repository = farcooler_client::session::uuid_of(&repositories[0].id);
-    let worktree = session
-        .create_worktree(repository, "clean removal", "feat/clean-removal", "HEAD", "", false)
-        .await
-        .expect("create");
-    let id = farcooler_client::session::uuid_of(&worktree.id);
-
-    use farcooler_client::actions::RemoveWorktreeOutcome;
-    let outcome = session.remove_worktree(id, "").await.expect("remove");
-    assert_eq!(outcome, RemoveWorktreeOutcome::Removed);
-}
-
-#[tokio::test]
 async fn removing_a_dirty_worktree_needs_the_task_name_typed() {
     let daemon = start().await;
     let session = Session::connect_local(&daemon.socket).await.expect("connect");

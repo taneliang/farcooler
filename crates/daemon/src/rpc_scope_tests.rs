@@ -165,8 +165,8 @@ fn removal_status_scan_runs_on_a_worker() {
     assert!(worker.contains("spawn_blocking(move || runtime.block_on(work(svc)))"));
 }
 
-/// Exercise the RPC boundary as well as the service: a missing or wrong name
-/// must preserve dirty files, and a clean worktree still needs no name.
+/// The typed name is the RPC's rule (`docs/test-owners.md`): a missing or wrong
+/// one must preserve dirty files, and the worktree's own name removes it.
 #[tokio::test]
 async fn removal_rpc_preserves_the_dirty_worktree_confirmation() {
     let (dir, svc, repo) = crate::test_support::fixture().await;
@@ -191,9 +191,10 @@ async fn removal_rpc_preserves_the_dirty_worktree_confirmation() {
         assert_eq!(error.code, farcooler_protocol::v1::ErrorCode::ConfirmationRequired as i32);
         assert_eq!(std::fs::read_to_string(&scratch).unwrap(), "work in progress");
     }
-    std::fs::remove_file(scratch).unwrap();
     let reply = factory.handle(Request {
         method:"worktree.remove".into(), target_resource_id:Some(crate::wire::id_bytes(ws.id)),
+        payload:Some(request::Payload::TypedConfirmation(
+            farcooler_protocol::v1::TypedConfirmation { typed_confirmation:ws.name() })),
         ..Default::default()
     }).await;
     assert!(matches!(reply.outcome, Some(response::Outcome::Result(_))), "{reply:?}");

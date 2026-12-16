@@ -780,6 +780,9 @@ mod scripted_agent;
 #[cfg(test)]
 mod template_repo;
 #[cfg(test)]
+#[path = "../tests/fixtures/coding_config.rs"]
+mod coding_config;
+#[cfg(test)]
 mod concurrency_tests;
 #[cfg(test)]
 mod start_time_tests;

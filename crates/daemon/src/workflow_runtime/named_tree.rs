@@ -490,7 +490,10 @@ mod tests {
         let dir = repo();
         refuse_adopting_changes(dir.path()).await.unwrap();
         std::fs::write(dir.path().join("mine.txt"), "someone's work").unwrap();
-        assert!(refuse_adopting_changes(dir.path()).await.is_err());
+        // A refusal the engine takes as a failed step, never an unknown outcome, and it says what to do (ov-1074).
+        let Err(Error::Domain(refused)) = refuse_adopting_changes(dir.path()).await else { panic!("not refused with a sentence") };
+        let said = refused.to_string();
+        assert!(said.contains("changes") && said.contains("Commit them") && said.contains("discard them"), "{said}");
         assert_eq!(read(&dir, "mine.txt"), "someone's work");
     }
     fn ledger(dir: &tempfile::TempDir) -> PathBuf { dir.path().join(".git").join("gate-files.json") }

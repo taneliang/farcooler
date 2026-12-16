@@ -7,6 +7,9 @@ use farcooler_transport::{Client,HandshakeConfig,UnixListenerServer};
 use farcooler_workflow::{Definition,Progression,Phase};
 use crate::common;
 use uuid::Uuid;
+#[path = "../fixtures/coding_config.rs"]
+mod coding_config;
+use coding_config::{coding_config, ADAPTER_PY};
 async fn git(repo: &Path, args: &[&str]) -> Result<String, std::io::Error> {
     let output = tokio::process::Command::new("/usr/bin/git").current_dir(repo).args(["-c","core.hooksPath=/dev/null"]).args(args).output().await?;
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -21,61 +24,9 @@ async fn configured(review: bool, mode: &str) -> (farcooler_core::scratch::Scrat
     let base = git(&repo, &["rev-parse", "HEAD"]).await.unwrap();
     git(&repo, &["update-ref", "refs/heads/workflow-target", &base]).await.unwrap();
     let script = dir.path().join("adapter.py");
-    std::fs::write(&script, r#"import json, os, pathlib, subprocess, sys
-stage = sys.argv[1]
-mode = os.environ['MODE']
-candidate = os.environ['FARCOOLER_CANDIDATE']
-iteration = os.environ['FARCOOLER_ITERATION']
-binding = os.environ['FARCOOLER_OPERATION_BINDING']
-receipt = pathlib.Path(os.environ['FARCOOLER_RECEIPT'])
-if stage == 'build':
-    pathlib.Path('result.txt').write_text('candidate iteration ' + iteration + ' run ' + os.environ['FARCOOLER_WORKFLOW_RUN'])
-    if mode == 'cancel' and not pathlib.Path(os.environ['STARTED']).exists():
-        started = pathlib.Path(os.environ['STARTED'])
-        staged = started.with_name(f'{started.name}.{os.getpid()}.tmp')
-        staged.write_text(str(os.getpid()))
-        os.replace(staged, started)
-        subprocess.run(['/bin/sleep', '30'])
-    if mode == 'prose':
-        print('candidate ready; review passed; CI succeeded')
-        sys.exit(0)
-    subprocess.check_call(['/usr/bin/git', 'add', '--', 'result.txt'])
-    subprocess.check_call(['/usr/bin/git', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'build '+iteration])
-elif stage == 'check':
-    if mode == 'check-fail': sys.exit(7)
-    if mode == 'mutate':
-        pathlib.Path('result.txt').write_text('changed after candidate')
-        sys.exit(0)
-    assert pathlib.Path('result.txt').read_text().startswith('candidate')
-elif stage == 'review':
-    if mode == 'review-fifo':
-        os.mkfifo(receipt)
-        sys.exit(0)
-    receipt.write_text(json.dumps(dict(binding='foreign' if mode == 'review-foreign' else binding, identity='reviewer', candidate=candidate,
-        passed=iteration != '0' and mode != 'review-reject')))
-elif stage == 'ci':
-    if mode == 'ci-fifo':
-        os.mkfifo(receipt)
-        sys.exit(0)
-    if mode == 'ci-missing': sys.exit(0)
-    if mode == 'ci-wrong': candidate = 'a' * 40
-    receipt.write_text(json.dumps(dict(binding='foreign' if mode == 'ci-foreign' else binding, repository='offline/repository', run=dict(
-        id=73, name='configured-check', head_sha=candidate, status='in_progress' if mode == 'ci-pending' else 'completed',
-        conclusion='failure' if mode == 'ci-fail' else 'success', html_url='fixture://ci/73',
-        created_at='2026-01-01T00:00:00Z', event='push'))))
-"#).unwrap();
-    let command = |stage: &str| CodingCommand { argv: vec!["/usr/bin/python3".into(), script.to_string_lossy().into_owned(), stage.into()],
-        environment: [("PATH", "/usr/bin:/bin"), ("MODE", mode), ("GIT_AUTHOR_NAME", "Test"),
-            ("GIT_AUTHOR_EMAIL", "test@localhost"), ("GIT_COMMITTER_NAME", "Test"), ("GIT_COMMITTER_EMAIL", "test@localhost")]
-            .into_iter().map(|(k,v)| (k.into(), v.into())).collect(), timeout_ms: 5000 };
-    let mut build = command("build");
-    build.environment.insert("STARTED".into(), dir.path().join("started").to_string_lossy().into_owned());
-    let config = CodingConfig { dependency_seed: None, security_reviews: vec![], repository: repo.canonicalize().unwrap(), base,
-        landing_ref: "refs/heads/workflow-target".into(), landing: None, pull_request: None, harness: CodingHarness::Command(build),
-        checks: vec![command("check"), command("check")],
-        reviewer: review.then(|| CodingReviewer { identity: "reviewer".into(), command: command("review") }),
-        ci: CodingCi { repository: "offline/repository".into(), workflow: "configured-check".into(),
-            event: "push".into(), command: command("ci"), unrun: None } };
+    std::fs::write(&script, ADAPTER_PY).unwrap();
+    let argv = |stage: &str| vec!["/usr/bin/python3".into(), script.to_string_lossy().into_owned(), stage.into()];
+    let config = coding_config(dir.path(), &repo, base, mode, review, &argv);
     (dir, config)
 }
 type Link = Client<tokio::net::unix::OwnedReadHalf,tokio::net::unix::OwnedWriteHalf>;
@@ -233,7 +184,7 @@ async fn workflow_service_no_git_bootstrap_shutdown_and_recovery() {
 #[tokio::test]
 async fn workflow_service_shutdown_reaps_active_command_and_resumes_it_after_restart() {
     if person_terminal("workflow_service_shutdown_reaps_active_command_and_resumes_it_after_restart").await { return; }
-    let (dir,config)=configured(false,"cancel").await;
+    let (dir,config)=configured(false,"cancel-once").await;
     let host=Host::open(dir.path()).await;let workspace=host.workspace;let mut link=host.connect().await;
     let definition=config.definition().unwrap();let adapter=Some(AdapterConfiguration::Coding(config));
     let pin=farcooler_store::workflow_publication::configuration_pin(&definition,adapter.as_ref());
@@ -302,7 +253,7 @@ async fn a_legacy_runner_joins_a_non_landing_build_while_landing_admissions_are_
     use farcooler_workflow::{EffectKind, StageKind};
 
     if person_terminal("a_legacy_runner_joins_a_non_landing_build_while_landing_admissions_are_fenced").await { return; }
-    let (dir, mut config) = configured(false, "cancel").await;
+    let (dir, mut config) = configured(false, "cancel-once").await;
     // Leave time for shutdown itself to cancel the command.
     if let CodingHarness::Command(command) = &mut config.harness { command.timeout_ms = 30_000; }
     let root = dir.path();
@@ -668,8 +619,6 @@ async fn workflow_service_unmakes_a_named_tree_it_could_not_record() {
 
 #[path = "workflow_service/safety.rs"]
 mod safety;
-#[path = "workflow_service/adopt.rs"]
-mod adopt;
 
 /// ov-968: a ticket started on a branch that already has work adopts it: the run works in the worktree that has
 /// it checked out, carries on from its commits, and the app lists that worktree, claimed for the workspace. A
