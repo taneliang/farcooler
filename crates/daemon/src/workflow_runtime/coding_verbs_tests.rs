@@ -833,9 +833,8 @@ async fn a_group_whose_leader_is_killed_but_not_yet_reaped_is_not_an_error() {
     let pid = gate.id().unwrap();
     crate::effect_runner::Owner::write(&path, pid).unwrap();
     unsafe { libc::kill(pid as i32, libc::SIGKILL); }
-    // Wait until the zombie shows (killpg no longer says alive), without reaping it.
-    // Where killpg still answers for a zombie (Linux), the group never reads as gone until it is reaped.
-    wait_until(tokio::time::Instant::now() + Duration::from_secs(1), Duration::from_millis(5), || unsafe { libc::killpg(pid as i32, 0) } != 0).await;
+    // Wait until the process shows as a zombie, without reaping it. (`killpg` can't say: Linux answers it for one.)
+    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(10), Duration::from_millis(5), || crate::proc_table::stopped_or_gone(pid as i32)).await, "the gate ended");
     let reaper = tokio::spawn(async move { gate.wait().await });
     assert!(crate::effect_runner::Owner::reap(&path).await.is_ok(), "a zombie-only group is not an error");
     reaper.await.unwrap().unwrap();
