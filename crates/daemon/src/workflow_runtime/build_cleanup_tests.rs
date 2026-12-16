@@ -714,8 +714,12 @@ async fn scheduled_cleanup(with_running_effect: bool) {
     }
     // Once cleanup settles, an idle runtime sleeps until the hourly maintenance, with no sweep due sooner.
     if released && !with_running_effect {
-        clock.asleep(Duration::from_secs(3600)).await;
-        assert!(!clock.sleeping(Duration::from_secs(60)), "an idle runtime is waking for periodic sweeps");
+        // The round that removed target/ may still be finishing, beside its sweep's one-second tick: wait for both.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !clock.sleeping(Duration::from_secs(3600)) || clock.sleeping(Duration::from_secs(60)) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }).await.expect("an idle runtime is waking for periodic sweeps");
     }
     stop.send(true).unwrap();
     let runtime = task.await.unwrap();
