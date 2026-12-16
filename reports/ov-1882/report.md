@@ -51,7 +51,7 @@ engine's own timers, which the fake doesn't shorten.
 
 `watch::answer_wake::tests::seat_tests::outside_the_runner_an_agent_is_still_an_agent`
 fails on this machine, alone too. It reads the real ancestors of a process it
-starts, and this change doesn't touch caller identification. I didn't run it on
-`main` here.
+starts, and this change doesn't touch caller identification. It passed on
+GitHub's runner (run 49797444818), so I read it as this machine.
 
 ## Proof
