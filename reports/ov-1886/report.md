@@ -21,6 +21,13 @@ Added: one staged-file assertion in an existing `git.rs` test, and one unit test
 beside `wire_history::archived_value`. The first complete proof showed that only
 the deleted adopt test reached those two lines in its filter.
 
+**The other four repeats in section 3.4** (agent rows, a large board, CSP and
+migration order) are not on the ticket's deletion list, so their tests stay. The
+first version of the map left them out and said it covered section 3.4. It now
+names each one's owner and which plan item takes the repeat. No item takes the
+CLI's `workflow_get_large_board` or the migration checks. The adopted-tree rule
+also names `Exec::verify_tree`.
+
 ## Count and wall time
 
 `cargo nextest run -p farcooler-daemon -p farcooler-client --test-threads 4`,
