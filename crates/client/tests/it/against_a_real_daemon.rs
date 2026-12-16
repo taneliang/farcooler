@@ -1912,6 +1912,8 @@ async fn a_held_ask_reaches_needs_you_as_the_shared_fixture_spells_it() {
     assert_eq!(spelled["question"], spelled["actions"][0]["title"]);
     assert_eq!(item["actions"][1]["title"], spelled["actions"][1]["title"]);
     asking.session.agent_answer(terminal, &id, "deny", Default::default()).await.expect("the answer landed");
+    // The hook writes in the scratch directory as it goes, which must outlast it.
+    assert!(asking.exists("hook-exited", std::time::Duration::from_secs(30)).await, "the hook never exited");
     asking.ran_the_stand_in();
 }
 
