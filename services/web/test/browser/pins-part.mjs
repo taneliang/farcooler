@@ -29,11 +29,12 @@
 // for the sealed reply, as app-host.mjs does.
 
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
 import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
@@ -85,12 +86,11 @@ const HOST_KEY = `SHA256:${randomBytes(32).toString('base64').replace(/=+$/, '')
 const ATTACKER_KEY = `SHA256:${randomBytes(32).toString('base64').replace(/=+$/, '')}`
 
 /// The person's own phone's sealed reply to `offer`, made by the Rust core.
-function ownReply(offer) {
-  return JSON.parse(
-    execFileSync('cargo', ['run', '--quiet', '--manifest-path', '../../crates/web/Cargo.toml', '--example', 'ceremony_reply', '--', JSON.stringify(offer), HOST_KEY, 'owner', 'own'], {
-      encoding: 'utf8',
-    }),
-  )
+/// Not execFileSync: the build can take a minute, and this process also serves
+/// the pages of the part beside this one.
+async function ownReply(offer) {
+  const { stdout } = await promisify(execFile)('cargo', ['run', '--quiet', '--manifest-path', '../../crates/web/Cargo.toml', '--example', 'ceremony_reply', '--', JSON.stringify(offer), HOST_KEY, 'owner', 'own'])
+  return JSON.parse(stdout)
 }
 
 const failures = []
@@ -190,7 +190,7 @@ try {
     if (await A.page.locator('#runner-add:not([hidden])').count()) await A.page.click('#join-from-device')
     await A.page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: 60_000 })
     const offer = JSON.parse((await device(A.page)).offer)
-    const reply = ownReply(offer)
+    const reply = await ownReply(offer)
     reports.ceremonyReply = reply
     await A.page.waitForSelector('#compare:not([hidden])', { timeout: 60_000 })
     const code = (await A.page.textContent('#compare-code')).replace(/\s/g, '')

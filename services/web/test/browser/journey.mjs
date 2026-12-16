@@ -11,6 +11,8 @@
 // A part is a module that runs when it is imported, as a test file does. It
 // throws, or calls `finish` with its failures. The parts of a stage share one
 // headless Chromium and run side by side, at most `--workers` at a time.
+// They also share this process, which serves their pages, so a part never waits
+// on a build or anything else slow with execFileSync.
 // `--shots DIR` saves screenshots under DIR/<part>.
 //
 // Chromium comes from playwright-core (CHROME_PATH overrides it).
