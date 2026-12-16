@@ -269,7 +269,13 @@ impl Exec {
     pub(super) async fn forget_dead_hold(&self, owner: &NativeOwner) -> Result<()> {
         if !owner.hold { return Ok(()); }
         let socket = self.native_hold_socket(&owner.binding);
-        let dead = tokio::task::spawn_blocking(move || native_hold::record::clear_dead(&socket)).await
+        #[cfg(test)]
+        let runner = self.pane_runner(&owner.binding);
+        let dead = tokio::task::spawn_blocking(move || {
+            #[cfg(test)]
+            if let Some(said) = runner.dead_hold(&socket) { return said; }
+            native_hold::record::clear_dead(&socket)
+        }).await
             .map_err(|_| Error::Refused("the runner could not look for the hold's processes"))??;
         match dead {
             native_hold::record::Dead::Waiting(reason) => Err(Error::NativeLeftovers(reason)),

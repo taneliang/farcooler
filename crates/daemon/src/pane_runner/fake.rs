@@ -34,6 +34,8 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::native_hold::Leftover;
+use crate::native_hold::record::Dead;
 use super::{Freeze, Open, Output, Pane, PaneRunner, Process, ProcessState, Unopened};
 use screen::Screen;
 
@@ -94,7 +96,7 @@ impl FakeRunner {
         let (done, finished) = std::sync::mpsc::channel();
         Self { step, me, world: Mutex::new(World {
             began: now, time: now, next_pane: 0, programs: Vec::new(), procs: BTreeMap::new(),
-            panes: BTreeMap::new(), stalled: HashSet::new(), done, finished, ended: BTreeMap::new(), below_3_7: false,
+            panes: BTreeMap::new(), stalled: HashSet::new(), done, finished, ended: BTreeMap::new(), killed: Vec::new(), below_3_7: false,
         }) }
     }
 
@@ -158,6 +160,8 @@ struct World {
     finished: std::sync::mpsc::Receiver<i32>,
     /// The holds that have ended: their agent's status, and whether it ended by itself.
     ended: BTreeMap<i32, (i32, bool)>,
+    /// The holds that were killed, and so proved nothing.
+    killed: Vec<Killed>,
     /// Like a tmux older than 3.7, which renders `#{pane_bracketed_paste}` as nothing.
     below_3_7: bool,
 }
@@ -191,10 +195,21 @@ struct Proc {
     runs_from: Instant,
     exit: Option<Exit>,
     hold: Option<Hold>,
+    /// What claude's session registry would say of it: its turn is over.
+    turn_over: bool,
+}
+
+/// What a hold that was killed had under it.
+struct Killed {
+    socket: PathBuf,
+    leader: i32,
+    below: HashSet<i32>,
 }
 
 struct Hold {
     leader: i32,
+    /// Where it listens, and beside which it writes what it did.
+    socket: PathBuf,
     /// The leader's status, as a shell reports it.
     code: Option<i32>,
     /// It was asked to end its agent while that still ran, so the status is no exit of the agent's own.
@@ -332,6 +347,7 @@ impl World {
             parent, group: group.unwrap_or(pid), tty, args: args.to_owned(), program: Some(program), caught: HashSet::new(),
             ignored: HashSet::new(), reads: false, timer: None, inbox: VecDeque::from([Event::Start]), signals: VecDeque::new(),
             stopped: false, stop_pending: false, waits_for: None, execs: None, runs_from: self.time, exit: None, hold: None,
+            turn_over: false,
         });
         pid
     }
@@ -346,7 +362,11 @@ impl World {
         let leader = self.start(hold, None, tty, &args, program);
         let held = self.procs.get_mut(&hold).expect("the hold just started");
         held.inbox.clear();
-        held.hold = Some(Hold { leader, code: None, ended_early: false, ending: None, emptied: None, step: 0, strays: HashSet::new() });
+        let socket = pane.hold.clone().expect("a held pane");
+        // As `native_hold` does, clear what an earlier hold at this socket wrote, then record this one.
+        for extension in ["exit", "cleanup", "leftovers"] { let _ = std::fs::remove_file(socket.with_extension(extension)); }
+        crate::native_hold::record::write_for_a_fake(&socket, hold, leader);
+        held.hold = Some(Hold { leader, socket, code: None, ended_early: false, ending: None, emptied: None, step: 0, strays: HashSet::new() });
         hold
     }
 
@@ -378,6 +398,11 @@ impl World {
     }
 
     fn die(&mut self, pid: i32, exit: Exit) {
+        if let Some(hold) = self.procs.get(&pid).and_then(|p| p.hold.as_ref()).filter(|_| !self.ended.contains_key(&pid)) {
+            let (socket, leader) = (hold.socket.clone(), hold.leader);
+            let below = self.procs.keys().copied().filter(|&of| self.descends(of, pid)).collect();
+            self.killed.push(Killed { socket, leader, below });
+        }
         let Some(proc) = self.procs.remove(&pid) else { return };
         self.let_go(pid);
         // An orphan goes to the hold above it, which is a subreaper, or to init.
@@ -412,14 +437,39 @@ impl World {
     /// Everything descended from the hold `pid` that left its agent's group.
     fn strays(&self, pid: i32) -> Vec<i32> {
         let Some(hold) = self.procs.get(&pid).and_then(|p| p.hold.as_ref()) else { return Vec::new() };
-        let below = |mut of: i32| {
-            while let Some(proc) = self.procs.get(&of) {
-                if proc.parent == pid { return true; }
-                of = proc.parent;
+        self.procs.iter().filter(|&(&of, p)| p.group != hold.leader && self.descends(of, pid)).map(|(&of, _)| of).collect()
+    }
+
+    fn descends(&self, mut of: i32, from: i32) -> bool {
+        while let Some(proc) = self.procs.get(&of) {
+            if proc.parent == from { return true; }
+            of = proc.parent;
+        }
+        false
+    }
+
+    /// What a killed hold at `socket` left alive: its agent's group, and what was under it.
+    fn left_by(&self, socket: &Path) -> Vec<Leftover> {
+        let Some(killed) = self.killed.iter().rev().find(|killed| killed.socket == socket) else { return Vec::new() };
+        self.procs.iter()
+            .filter(|&(&pid, p)| p.group == killed.leader || killed.below.contains(&pid)
+                || killed.below.iter().any(|&above| self.descends(pid, above)))
+            .map(|(&pid, p)| Leftover { pid, command: p.args.clone() }).collect()
+    }
+
+    fn named(&self, pids: &[i32]) -> Vec<Leftover> {
+        pids.iter().filter_map(|&pid| Some(Leftover { pid, command: self.procs.get(&pid)?.args.clone() })).collect()
+    }
+
+    fn table(&self) -> Vec<Process> {
+        self.procs.iter().map(|(&pid, proc)| {
+            let pane = proc.tty.as_ref().and_then(|id| self.panes.get(id));
+            let foreground = pane.is_some_and(|pane| pane.foreground == proc.group);
+            Process {
+                pid, parent: proc.parent, group: proc.group, tty: pane.map_or_else(|| "??".into(), |pane| pane.tty.clone()),
+                foreground, args: if foreground { proc.args.clone() } else { String::new() },
             }
-            false
-        };
-        self.procs.iter().filter(|&(&of, p)| p.group != hold.leader && below(of)).map(|(&of, _)| of).collect()
+        }).collect()
     }
 
     fn hold_of(&mut self, pane: &Pane) -> Option<(i32, &mut Hold)> {
@@ -482,12 +532,21 @@ impl World {
         let strays = self.strays(pid);
         let hold = self.procs.get_mut(&pid).and_then(|p| p.hold.as_mut()).expect("a hold");
         let leader = hold.leader;
+        let socket = hold.socket.clone();
         if hold.emptied.is_none() {
             hold.step = 1;
+            // What it had to kill, as `native_hold::end` writes it down.
+            let killed = self.named(&self.group(leader));
+            if !killed.is_empty() { write_json(&socket.with_extension("cleanup"), &killed); }
             return self.signal_group(leader, libc::SIGKILL);
         }
         let kill = hold.step == 2;
         hold.step = if kill { 3 } else { 2 };
+        // Named before the signal, as `native_hold::leftovers` does: a command line goes with its process.
+        if !kill {
+            let record = serde_json::json!({ "stopped": self.named(&strays), "left": [] });
+            write_json(&socket.with_extension("leftovers"), &record);
+        }
         for stray in strays {
             if kill { self.signal(stray, libc::SIGKILL); continue; }
             self.signal(stray, libc::SIGTERM);
@@ -549,6 +608,11 @@ impl World {
     }
 }
 
+fn write_json(path: &Path, what: &impl serde::Serialize) {
+    // A plain fake's sockets are nowhere, and nothing reads what its holds did.
+    let _ = std::fs::write(path, serde_json::to_vec(what).expect("a record"));
+}
+
 /// What the shell does with a command it can't find.
 fn not_found(command: &str) -> Program {
     let said = format!("sh: 1: {command}: not found\n");
@@ -608,6 +672,9 @@ impl Os<'_> {
 
     /// Become another command line, as `exec` does.
     pub(crate) fn becomes(&mut self, args: &str) { args.clone_into(&mut self.proc().args); }
+
+    /// Say what claude's session registry would: whether its turn is over.
+    pub(crate) fn turn_over(&mut self, over: bool) { self.proc().turn_over = over; }
 
     pub(crate) fn exit(&mut self, code: i32) { self.proc().exit = Some(Exit::Code(code)); }
 
@@ -794,19 +861,23 @@ impl PaneRunner for FakeRunner {
         });
     }
 
+    fn in_foreground(&self, tty: &str) -> Option<Vec<Process>> {
+        let tty = tty.strip_prefix("/dev/").unwrap_or(tty);
+        Some(self.with(|world| world.table().into_iter().filter(|p| p.foreground && p.tty == tty).collect()))
+    }
+    fn turn_over(&self, pid: i32) -> Option<bool> {
+        Some(self.with(|world| world.procs.get(&pid).is_some_and(|p| p.turn_over)))
+    }
+    fn dead_hold(&self, socket: &Path) -> Option<std::io::Result<Dead>> {
+        Some(crate::native_hold::record::clear_dead_of(socket, |_| Some(self.with(|world| world.left_by(socket)))))
+    }
+
     async fn processes(&self) -> Option<Vec<Process>> {
         if self.with(|world| world.stalled.iter().any(|pid| world.procs.contains_key(pid))) {
             tokio::time::sleep(READ).await;
             return None;
         }
-        Some(self.with(|world| world.procs.iter().map(|(&pid, proc)| {
-            let pane = proc.tty.as_ref().and_then(|id| world.panes.get(id));
-            let foreground = pane.is_some_and(|pane| pane.foreground == proc.group);
-            Process {
-                pid, parent: proc.parent, group: proc.group, tty: pane.map_or_else(|| "??".into(), |pane| pane.tty.clone()),
-                foreground, args: if foreground { proc.args.clone() } else { String::new() },
-            }
-        }).collect()))
+        Some(self.with(|world| world.table()))
     }
 
     async fn process_state(&self, pid: i32) -> ProcessState {

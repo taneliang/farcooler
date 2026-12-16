@@ -16,6 +16,7 @@ use farcooler_vt::grid::{Cell, snapshot};
 use uuid::Uuid;
 
 use super::TmuxRunner;
+use crate::native_hold::record::Dead;
 use crate::pane_runner::fake::FakeRunner;
 use crate::pane_runner::{Freeze, Open, Pane, PaneRunner, Process, ProcessState};
 use crate::proc_table::StalledRead;
@@ -96,20 +97,27 @@ contract! {
     ending_takes_what_left_the_group_too
     a_held_agents_own_exit_is_its_panes
     closing_a_held_pane_ends_its_agent
+    a_killed_hold_is_cleared_only_once_what_it_left_has_gone
 }
 
 // ---- Where a test runs ----
 
 struct Bed { on: On, dir: farcooler_core::scratch::Scratch, opened: Mutex<Vec<Pane>> }
 
-enum On { Fake(FakeRunner), Tmux(TmuxRunner) }
+enum On { Fake(Arc<FakeRunner>), Tmux(TmuxRunner) }
 
 /// The process table's lane, cut short: a read that is held still misses it at once, and one that isn't may miss it on
 /// a loaded machine, so a test asks this one again.
 static SHORT: Lane = Lane::new("contract-table", 1, Duration::from_millis(300)).exact();
 
 impl Bed {
-    fn fake() -> Self { Self::on(|_| On::Fake(FakeRunner::new())) }
+    fn fake() -> Self { Self::on(|_| On::Fake(Arc::new(FakeRunner::new()))) }
+
+    /// A fake whose holds answer at real sockets, as a native step's do. Real tmux's always do.
+    fn with_holds(mut self) -> Self {
+        if let On::Fake(fake) = &mut self.on { *fake = FakeRunner::for_step(self.dir.to_path_buf(), Uuid::now_v7()); }
+        self
+    }
 
     fn tmux() -> Self {
         Self::on(|dir| {
@@ -124,8 +132,16 @@ impl Bed {
         Self { on: make(dir.path()), dir, opened: Mutex::default() }
     }
 
+    fn kill(&self, pid: i32) {
+        match &self.on {
+            On::Fake(fake) => fake.kill(pid, libc::SIGKILL),
+            // SAFETY: a signal to a process this test's own pane started.
+            On::Tmux(_) => { unsafe { libc::kill(pid, libc::SIGKILL) }; }
+        }
+    }
+
     fn runner(&self) -> &dyn PaneRunner {
-        match &self.on { On::Fake(fake) => fake, On::Tmux(tmux) => tmux }
+        match &self.on { On::Fake(fake) => &**fake, On::Tmux(tmux) => tmux }
     }
 
     /// `act`'s command, which the fake now knows how to run.
@@ -230,7 +246,7 @@ impl<'a> Stall<'a> {
     fn at(bed: &'a mut Bed, pid: i32) -> (Self, &'a dyn PaneRunner) {
         if let On::Tmux(runner) = &mut bed.on { runner.read_through(&SHORT); }
         match &bed.on {
-            On::Fake(fake) => { fake.stall_reads(pid); (Self::Fake(fake, pid), fake) }
+            On::Fake(fake) => { fake.stall_reads(pid); (Self::Fake(fake, pid), &**fake) }
             On::Tmux(tmux) => (Self::Tmux(StalledRead::install(pid)), tmux),
         }
     }
@@ -841,6 +857,27 @@ async fn closing_a_held_pane_ends_its_agent(bed: Bed) {
     let pids: BTreeSet<_> = [bed.pid(&pane).await, bed.runner().group(&pane).await.unwrap(), child].into();
     assert!(bed.runner().close(&pane).await.unwrap());
     for pid in pids { bed.is(pid, ProcessState::Gone).await; }
+}
+
+/// ov-1734: a hold killed with its agent's stray still running leaves its socket, which refuses, and what recovery reads
+/// there names the stray until it ends.
+async fn a_killed_hold_is_cleared_only_once_what_it_left_has_gone(bed: Bed) {
+    let bed = bed.with_holds();
+    let pane = bed.hold(Act::has_a_stray()).await;
+    let stray = bed.number(&pane, "stray").await;
+    let hold = bed.pid(&pane).await;
+    let socket = pane.hold.clone().expect("a held pane");
+    // A real hold writes down what it has seen under it on a clock of its own.
+    if matches!(bed.on, On::Tmux(_)) { tokio::time::sleep(Duration::from_secs(2)).await; }
+    bed.kill(hold);
+    bed.until("its socket refuses", async || std::os::unix::net::UnixStream::connect(&socket).is_err()).await;
+    let look = || bed.runner().dead_hold(&socket).unwrap_or_else(|| crate::native_hold::record::clear_dead(&socket)).unwrap();
+    let Dead::Waiting(why) = look() else { panic!("the stray is still running") };
+    assert!(why.contains(&format!("(PID {stray})")), "{why}");
+    assert!(socket.exists());
+    bed.kill(stray);
+    bed.until("the dead hold is cleared", async || matches!(look(), Dead::Cleared)).await;
+    assert!(!socket.exists());
 }
 
 // ---- A native step's runner (ov-1858) ----

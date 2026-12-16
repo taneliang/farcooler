@@ -765,7 +765,7 @@ struct Lineage { me: u64, known: HashSet<u64>, blind: bool }
 struct Row { pid: i32, pgid: i32, id: u64, parent: u64, responsible: bool, stopped: bool, command: [u8; 16] }
 
 #[derive(serde::Serialize, serde::Deserialize)]
-pub(crate) struct Leftover { pid: i32, command: String }
+pub(crate) struct Leftover { pub(crate) pid: i32, pub(crate) command: String }
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) enum HoldStatus {

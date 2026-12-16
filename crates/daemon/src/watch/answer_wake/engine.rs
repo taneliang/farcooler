@@ -109,7 +109,7 @@ impl Watcher {
         let text = self.message_text(wake, task);
         // A busy Claude takes context on its next tool call. No Enter, draft modification or
         // permission decision: the native host owns and authenticates this run's hook connection.
-        let idle = match between(preset, pid, Background::None).await {
+        let idle = match between(&runtime.panes(), preset, pid, Background::None).await {
             Ok(idle) => idle,
             Err(_) => return unread(),
         };
@@ -180,7 +180,7 @@ impl<'a> IdlePrompt<'a> {
     /// `pane`'s terminal is the run's, which its bracketed-paste follower is kept by.
     pub(crate) async fn of(preset: &str, runner: &'a dyn PaneRunner, pane: &'a Pane, tty: &'a str)
         -> Result<Option<Self>, Held> {
-        let Some(agent) = foreground(tty).await?.filter(|(front, _)| *front == preset) else { return Ok(None) };
+        let Some(agent) = in_front_on(runner, tty).await?.filter(|(front, _)| *front == preset) else { return Ok(None) };
         Self::read(runner, pane, tty, agent).await
     }
 
@@ -189,7 +189,7 @@ impl<'a> IdlePrompt<'a> {
         let rules = Registry::built_in();
         let Ok(screen) = runner.screen(pane).await else { return Ok(None) };
         let Some(background) = at_prompt(&rules, agent.0, &screen) else { return Ok(None) };
-        if !between(agent.0, agent.1, background).await?
+        if !between(runner, agent.0, agent.1, background).await?
             || composer::read(agent.0, &screen) != composer::Composer::Empty
             || bracketed(runner, pane).await != Some(true) {
             return Ok(None);
@@ -211,7 +211,8 @@ impl<'a> IdlePrompt<'a> {
                 let Ok(screen) = self.runner.screen(self.pane).await else { break };
                 if expected.shown_by(&composer::read(preset, &screen)) {
                     if let Some(background) = at_prompt(&self.rules, preset, &screen)
-                        && between(preset, pid, background).await? && foreground(self.tty).await? == Some(self.agent) {
+                        && between(self.runner, preset, pid, background).await?
+                        && in_front_on(self.runner, self.tty).await? == Some(self.agent) {
                         return Ok(self.runner.send_bytes(self.pane, b"\r").await.is_ok());
                     }
                     break;
@@ -220,6 +221,21 @@ impl<'a> IdlePrompt<'a> {
         }
         Ok(false)
     }
+}
+
+/// The agent in front on the pane's terminal, and its pid: `foreground`, or in a test, what a fake runner has there.
+async fn in_front_on(_runner: &dyn PaneRunner, tty: &str) -> Result<Option<(&'static str, i32)>, Held> {
+    #[cfg(test)]
+    if let Some(processes) = _runner.in_foreground(tty) {
+        let program = |args: &str| args.split(' ').next().unwrap_or_default().to_owned();
+        let listing: String = processes.iter()
+            .map(|p| format!("{} {} S+ {}\n", p.pid, p.parent, program(&p.args))).collect();
+        return Ok(super::in_front(&listing).and_then(|(pid, _)| {
+            let args = &processes.iter().find(|p| p.pid == pid)?.args;
+            Some((super::agent_of_process(&program(args), args)?, pid))
+        }));
+    }
+    foreground(tty).await
 }
 
 /// Whether the engine pane's program asked for bracketed paste: tmux's own flag, or, on a tmux older than 3.7 which
@@ -252,8 +268,10 @@ fn at_prompt(rules: &Registry, preset: &str, screen: &str) -> Option<Background>
 
 // Claude's spinner can disappear before its turn does. Its live session registry wins over the screen: beside the
 // `background` the screen shows, as `registry_turn::said_beside` reads it (`shell` is between turns beside shells).
-async fn between(preset: &str, pid: i32, background: Background) -> Result<bool, Held> {
+async fn between(_runner: &dyn PaneRunner, preset: &str, pid: i32, background: Background) -> Result<bool, Held> {
     if preset != "claude" { return Ok(true); }
+    #[cfg(test)]
+    if let Some(over) = _runner.turn_over(pid) { return Ok(over); }
     Ok(super::registry_turn::said_beside_of(pid, background).await? == super::registry_turn::Said::Idle)
 }
 

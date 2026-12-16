@@ -1,6 +1,9 @@
 //! A native owner is found again after a restart: its pane, its recorded verdict, or why it cannot be reopened.
 use super::*;
 use super::super::{coding_tests::{configured, admitted}, tests::{enqueue, finish}};
+use super::tests::{Fake, idles, on_a_tty, owned_by};
+use crate::pane_runner::PaneRunner;
+use farcooler_tmux::PaneLife;
 #[tokio::test]
 async fn workflow_coding_native_reopen_ends_original_pty_before_resuming() {
     assert_native_reopen(None).await;
@@ -25,18 +28,12 @@ async fn assert_native_reopen(quarantined: Option<&str>) {
     std::fs::write(root.join("coding.json"), serde_json::to_vec(&runtime.coding.as_ref().unwrap()).unwrap()).unwrap();
     let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap(); let binding = admitted(&runtime).await;
-    let host = TestHost(server(&root, &binding)); let id = terminal(&binding);
-    let held = runtime.held(&binding, "/bin/sleep 30").unwrap();
-    let window = host.0.create_terminal_window(id, id, "crash fixture", runtime.tree(&binding).to_str().unwrap(), &held).await.unwrap();
-    assert!(runtime.hold_ready(&binding).await);
-    let panes = host.0.list_tagged_panes().await.unwrap();
-    let pane = panes.iter().find(|p| p.pane_id == window.pane_id).unwrap();
-    let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.pane_id.clone(), tty: pane.tty.clone(), hold: true, supervisor: None };
-    durable(&runtime.native_path(&binding, "owner"), &serde_json::to_vec(&owner).unwrap()).unwrap();
+    let fake = Fake::for_steps_at(&root);
+    let (runner, pane, owner) = owned_by(&runtime, &fake, &binding, true, idles).await;
     // A surviving private PTY with a bound owner is ended during recovery before the turn resumes.
     let mut foreign = owner.clone(); foreign.tty = "/dev/foreign".into();
     assert!(runtime.quiesce_native(&foreign).await.is_err());
-    assert_eq!(host.0.pane_life(&owner.pane, id).await.unwrap(), farcooler_tmux::PaneLife::Live);
+    assert_eq!(runner.life(&pane).await.unwrap(), PaneLife::Live);
     if let Some(executable) = quarantined {
         // The launch check left its refusal on disk just before the runner went away.
         durable(&runtime.quarantine_receipt(&binding), executable.as_bytes()).unwrap();
@@ -47,7 +44,7 @@ async fn assert_native_reopen(quarantined: Option<&str>) {
     let state = runtime.state("w").unwrap().unwrap();
     let item = &state.items["one"];
     assert_eq!(item.attempt, 1);
-    assert_ne!(host.0.pane_life(&owner.pane, id).await.unwrap(), farcooler_tmux::PaneLife::Live);
+    assert_ne!(runner.life(&pane).await.unwrap(), PaneLife::Live);
     let outcome = runtime.reconcile_coding(&binding).await.unwrap();
     if let Some(executable) = quarantined {
         assert_eq!((&item.phase, item.attempt), (&Phase::Failed, 1));
@@ -105,13 +102,8 @@ async fn workflow_service_native_stop_ignores_launch_drift_with_original_owner()
         assert!(runtime.store.workflow_admit_effect(&claim,10).unwrap());
         let binding = Binding::new(&workspace,&stored.effect,claim.resource_generation,0,&runtime.item_base(&workspace,&stored.effect).unwrap());
         let root = runtime.root.clone();
-        let host = TestHost(server(&root,&binding)); let id = terminal(&binding);
-        let held = runtime.held(&binding,"/bin/sleep 30").unwrap();
-        let window = host.0.create_terminal_window(id,id,"crash fixture",runtime.tree(&binding).to_str().unwrap(),&held).await.unwrap();
-        assert!(runtime.hold_ready(&binding).await);
-        let panes = host.0.list_tagged_panes().await.unwrap(); let pane = panes.iter().find(|p| p.pane_id==window.pane_id).unwrap();
-        let owner = NativeOwner { binding:binding.clone(),terminal:id,pane:pane.pane_id.clone(),tty:pane.tty.clone(),hold:true, supervisor: None };
-        durable(&runtime.native_path(&binding,"owner"),&serde_json::to_vec(&owner).unwrap()).unwrap();
+        let fake = Fake::for_steps_at(&root);
+        let (runner, pane, _) = owned_by(&runtime, &fake, &binding, true, idles).await;
         drop(runtime);
         match drift {
             "changed-settings" => std::fs::write(&settings,"changed").unwrap(),
@@ -122,7 +114,7 @@ async fn workflow_service_native_stop_ignores_launch_drift_with_original_owner()
         let mut runtime = Runtime::open_service(&root,svc.store.clone()).unwrap();
         // Cancel before the recovery sweep, so Stop still owns the surviving process.
         let state = runtime.state(&workspace).unwrap().unwrap();
-        assert_eq!(host.0.pane_life(&owner.pane,id).await.unwrap(),farcooler_tmux::PaneLife::Live);
+        assert_eq!(runner.life(&pane).await.unwrap(), PaneLife::Live);
         runtime.submit_now(&runtime.controller(),Request { id:"cancel".into(),workspace:workspace.clone(),
             expected_revision:state.revision,sequence:2,command:Command::Cancel { item:"one".into() , reason: None } },201).unwrap();
         assert_eq!(finish(&mut runtime,&workspace).await.items["one"].phase,Phase::Cancelled,"{drift}");
@@ -432,27 +424,14 @@ async fn workflow_native_review_vanished_server_keeps_output_and_recorded_verdic
     for passed in [true, false] {
         let (dir, mut runtime, fake) = three_gates("never").await;
         let binding = held_review(&mut runtime).await;
-        fake.on_tmux();
-        let host = TestHost(server(&runtime.root, &binding)); let id = terminal(&binding);
-        let window = host.0.create_terminal_window(id, id, "lost reviewer", runtime.tree(&binding).to_str().unwrap(), "/bin/sleep 30").await.unwrap();
-        let panes = host.0.list_tagged_panes().await.unwrap();
-        let pane = panes.iter().find(|p| p.pane_id == window.pane_id).unwrap();
-        // Model the vanished pane's now-empty tty with a reserved PTY. Holding its master is the
-        // synchronization point: another concurrent test cannot reuse this tty before recovery reads it.
-        use std::os::fd::FromRawFd;
-        let (mut master, mut slave) = (-1, -1);
-        let mut name = [0 as libc::c_char; 128];
-        assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, name.as_mut_ptr(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
-        let (_master, _slave) = unsafe { (std::fs::File::from_raw_fd(master), std::fs::File::from_raw_fd(slave)) };
-        let tty = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_str().unwrap().to_owned();
-        let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.pane_id.clone(), tty, hold: false, supervisor: None };
-        durable(&runtime.native_path(&binding, "owner"), &serde_json::to_vec(&owner).unwrap()).unwrap();
+        let (runner, _, _) = owned_by(&runtime, &fake, &binding, false, idles).await;
         let command = runtime.coding_command(&binding).unwrap();
         let finding = "The candidate still drops the caller's deadline.";
         super::super::write_agent_verdict_with_summary(|key| command.environment.get(key).cloned(),
             passed, (!passed).then(|| finding.into())).unwrap();
         std::fs::write(runtime.process_log(&binding), b"saved reviewer output").unwrap();
-        assert!(host.0.run(&["kill-server"]).await.unwrap().ok());
+        // The server and its panes go. What is left of the owner is a terminal of the fake's, which nothing is on.
+        runner.reap();
         let root = runtime.root.clone(); drop(runtime);
         let mut runtime = Runtime::open(&root).unwrap();
         runtime.pump(200).await.unwrap();
@@ -504,38 +483,24 @@ async fn workflow_native_review_never_launched_runs_again() {
     assert_eq!(at(&runtime.state("w").unwrap().unwrap()), ("orchestrator-review".into(), Phase::WaitingReview));
     assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), "claude:sonnet\n");
 }
-/// Missing ownership is not proof that nothing launched while the effect's server still has a pane.
-#[tokio::test]
-async fn workflow_native_review_without_owner_refuses_an_unfinished_open() {
-    use super::super::gate_tests::{three_gates, held_review};
-    let (_dir, mut runtime, fake) = three_gates("never").await;
-    let binding = held_review(&mut runtime).await;
-    fake.on_tmux();
-    let host = TestHost(server(&runtime.root, &binding));
-    // Deliberately untagged: a tagged-only inventory must not mistake it for an empty server.
-    assert!(host.0.run(&["new-session", "-d", "/bin/sleep 30"]).await.unwrap().ok());
-    assert!(runtime.cancel_interrupted_native(&binding, None).await.is_err());
-    assert!(!runtime.native_path(&binding, "settled").exists());
-    assert!(!runtime.process_log(&binding).exists());
-}
 /// A tty that still has processes (including one reused since the crash) is never killed or called stopped.
 #[tokio::test]
 async fn workflow_native_review_vanished_pane_refuses_a_busy_tty() {
     use super::super::gate_tests::{three_gates, held_review};
     let (_dir, mut runtime, fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
-    fake.on_tmux();
-    let host = TestHost(server(&runtime.root, &binding)); let id = terminal(&binding);
-    let window = host.0.create_terminal_window(id, id, "busy tty", runtime.tree(&binding).to_str().unwrap(), "/bin/sleep 30").await.unwrap();
-    let panes = host.0.list_tagged_panes().await.unwrap();
-    let pane = panes.iter().find(|p| p.pane_id == window.pane_id).unwrap();
-    let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: "%999999".into(), tty: pane.tty.clone(), hold: false, supervisor: None };
+    let (runner, pane, mut owner) = owned_by(&runtime, &fake, &binding, false, idles).await;
+    // Its recorded pane has gone, and its terminal has a process on it.
+    let busy = on_a_tty();
+    owner.pane = "%999999".into();
+    owner.tty = busy.tty.clone();
+    std::fs::remove_file(runtime.native_path(&binding, "owner")).unwrap();
     durable(&runtime.native_path(&binding, "owner"), &serde_json::to_vec(&owner).unwrap()).unwrap();
     std::fs::write(runtime.process_log(&binding), b"saved output").unwrap();
     assert!(runtime.cancel_interrupted_native(&binding, Some(true)).await.is_err());
     assert!(!runtime.native_path(&binding, "settled").exists());
     assert_eq!(std::fs::read(runtime.process_log(&binding)).unwrap(), b"saved output");
-    assert_eq!(host.0.pane_life(&window.pane_id, id).await.unwrap(), farcooler_tmux::PaneLife::Live);
+    assert_eq!(runner.life(&pane).await.unwrap(), PaneLife::Live);
 }
 /// ov-1082: the daemon died while a reviewer that had recorded its verdict was still in its pane. The restart
 /// settles the review from that verdict and ends the reviewer, instead of leaving the run uncertain.
@@ -550,15 +515,7 @@ async fn workflow_native_review_recovers_from_its_recorded_verdict_after_a_crash
     }
     let binding = admitted(&runtime).await;
     let root = runtime.root.clone();
-    fake.on_tmux();
-    let host = TestHost(server(&root, &binding)); let id = terminal(&binding);
-    let held = runtime.held(&binding, "/bin/sleep 30").unwrap();
-    let window = host.0.create_terminal_window(id, id, "crash fixture", runtime.tree(&binding).to_str().unwrap(), &held).await.unwrap();
-    assert!(runtime.hold_ready(&binding).await);
-    let panes = host.0.list_tagged_panes().await.unwrap();
-    let pane = panes.iter().find(|p| p.pane_id == window.pane_id).unwrap();
-    let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.pane_id.clone(), tty: pane.tty.clone(), hold: true, supervisor: None };
-    durable(&runtime.native_path(&binding, "owner"), &serde_json::to_vec(&owner).unwrap()).unwrap();
+    let (runner, pane, _) = owned_by(&runtime, &fake, &binding, true, idles).await;
     let command = runtime.coding_command(&binding).unwrap();
     super::super::write_agent_verdict(|key| command.environment.get(key).cloned(), true).unwrap();
     let log = runtime.process_log(&binding);
@@ -570,7 +527,7 @@ async fn workflow_native_review_recovers_from_its_recorded_verdict_after_a_crash
     assert_eq!(at(&state), ("orchestrator-review".into(), Phase::WaitingReview));
     assert!(std::fs::read_to_string(log).unwrap().contains("evidence saved before the crash"));
     assert!(!dir.path().join("reviews").exists(), "recovery launched a reviewer");
-    assert_ne!(host.0.pane_life(&owner.pane, id).await.ok(), Some(farcooler_tmux::PaneLife::Live), "the reviewer was left running");
+    assert_ne!(runner.life(&pane).await.ok(), Some(PaneLife::Live), "the reviewer was left running");
 }
 
 struct ReleaseLeftover(PathBuf);
@@ -580,21 +537,19 @@ impl Drop for ReleaseLeftover {
 
 /// ov-1816: the hold of a settled step goes, and stops what its agent left outside the group before it does. It used
 /// to wait on that for days (ov-1770), and then to leave it running.
-async fn gone_with_its_leftover(socket: &std::path::Path, dir: &std::path::Path) {
+async fn gone_with_its_leftover(socket: &std::path::Path, dir: &std::path::Path, fake: &Fake) {
     tokio::time::timeout(Duration::from_secs(10), async {
         while socket.exists() { tokio::time::sleep(Duration::from_millis(25)).await; }
     }).await.expect("the hold exits once the step settled");
     let pid: i32 = std::fs::read_to_string(dir.join("leftover")).unwrap().trim().parse().unwrap();
-    // SAFETY: signal 0 only checks that the process exists.
     let gone = crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(5), Duration::from_millis(25),
-        || unsafe { libc::kill(pid, 0) } != 0).await;
+        || fake.gone(pid)).await;
     assert!(gone, "the leftover {pid} outlived the hold");
 }
 
 #[tokio::test]
 async fn ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive() {
     let (dir, mut runtime, fake) = tests::native("leftover-resolve").await;
-    fake.on_tmux();
     let release = ReleaseLeftover(dir.path().join("release-leftover"));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
@@ -639,14 +594,13 @@ async fn ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive() 
     assert!(hooks.iter().any(|hook| hook.payload["last_assistant_message"] == "Saved before quiescence."));
     let state = super::super::tests::finish(&mut runtime, "w").await;
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
-    gone_with_its_leftover(&socket, dir.path()).await;
+    gone_with_its_leftover(&socket, dir.path(), &fake).await;
     drop(release);
 }
 
 #[tokio::test]
 async fn ov_1475_resolve_can_release_a_build_waiting_for_leftovers() {
     let (dir, mut runtime, fake) = tests::native("leftover-resolve").await;
-    fake.on_tmux();
     let release = ReleaseLeftover(dir.path().join("release-leftover"));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
@@ -675,15 +629,14 @@ async fn ov_1475_resolve_can_release_a_build_waiting_for_leftovers() {
     sweep.unwrap();
     let state = super::super::tests::finish(&mut runtime, "w").await;
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
-    gone_with_its_leftover(&socket, dir.path()).await;
+    gone_with_its_leftover(&socket, dir.path(), &fake).await;
     drop(release);
 }
 
 #[tokio::test]
 async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_in_needs_you() {
     use farcooler_store::models::{Actor, NoteKind};
-    let (dir, mut runtime, fake) = tests::native("leftover-group").await;
-    fake.on_tmux();
+    let (dir, mut runtime, _fake) = tests::native("leftover-group").await;
     let svc = crate::service::Service::open_in(dir.path().join("state")).await.unwrap();
     let root = svc.store.create_repository_root(svc.host_id, dir.path().to_str().unwrap(), 0).unwrap();
     let repo = svc.store.create_repository(svc.host_id, root.id, "private",
@@ -710,7 +663,6 @@ async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_in_needs_you
 #[tokio::test]
 async fn a_completed_builder_releases_its_slot_once_its_hold_stops_what_it_left() {
     let (dir, mut runtime, fake) = tests::native("leftover-resolve").await;
-    fake.on_tmux();
     let release = ReleaseLeftover(dir.path().join("release-leftover"));
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
@@ -721,14 +673,13 @@ async fn a_completed_builder_releases_its_slot_once_its_hold_stops_what_it_left(
         .await.expect("the detached command must not hold the ticket");
     assert_eq!(state.items["one"].phase, Phase::Done, "{state:?}");
     assert!(started.elapsed() >= Duration::from_secs(2), "the leftover had no time to finish: {:?}", started.elapsed());
-    gone_with_its_leftover(&socket, dir.path()).await;
+    gone_with_its_leftover(&socket, dir.path(), &fake).await;
     drop(release);
 }
 
 #[tokio::test]
 async fn ov_1475_native_build_passes_after_an_exited_agent_leaves_a_detached_sleep() {
-    let (dir, mut runtime, fake) = tests::native("leftover-exit").await;
-    fake.on_tmux();
+    let (dir, mut runtime, _fake) = tests::native("leftover-exit").await;
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();

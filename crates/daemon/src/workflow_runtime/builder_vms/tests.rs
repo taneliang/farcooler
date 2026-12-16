@@ -30,8 +30,7 @@ impl Drop for Reap {
 
 #[tokio::test]
 async fn ov_1604_a_builders_vm_is_in_its_scratch_and_stopped_when_the_step_ends() {
-    let (dir, mut runtime, fake) = native("vm").await;
-    fake.on_tmux();
+    let (dir, mut runtime, _fake) = native("vm").await;
     let _reap = Reap(dir.path().join("vm-pid"));
     let bin = dir.path().join("bin");
     tool(&bin, "limactl", &format!(r#"
@@ -86,8 +85,7 @@ else:
 #[tokio::test]
 async fn ov_1604_a_vm_the_engine_cant_stop_is_named_on_the_ticket_with_its_stop_command() {
     use farcooler_store::models::{Actor, NoteKind};
-    let (dir, mut runtime, fake) = native("vm").await;
-    fake.on_tmux();
+    let (dir, mut runtime, _fake) = native("vm").await;
     let _reap = Reap(dir.path().join("vm-pid"));
     let svc = crate::service::Service::open_in(dir.path().join("state")).await.unwrap();
     let root = svc.store.create_repository_root(svc.host_id, dir.path().to_str().unwrap(), 0).unwrap();

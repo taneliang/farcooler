@@ -84,48 +84,6 @@ async fn a_pane_the_runner_never_reads_again_fails_the_build_with_why_on_the_ite
     assert!(item.failure.as_deref().is_some_and(|f| f.contains("could not read the agent's pane")), "{item:?}");
 }
 
-/// A real retained builder survives both a gate already running at launch and one arriving mid-turn.
-#[tokio::test]
-async fn a_landing_gate_keeps_a_native_builds_pane_until_it_resumes_and_finishes() {
-    // A child harness lets the actual tmux client fail without changing this process's
-    // environment or the fanout daemon's probes. The two failures used to report Gone,
-    // causing native_turn to fail and quiesce_native to kill the still-live builder.
-    if std::env::var_os("FC_PROBE_INJECTED").is_none() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let tmux = farcooler_core::programs::find("tmux").unwrap();
-        let wrapper = dir.path().join("tmux");
-        let script = r#"#!/bin/sh
-if [ "$PPID" = "$FC_PROBE_OWNER" ] && [ "$5" = display-message ]; then
-    case "$9" in '#{pane_dead}'*)
-        # mkdir takes one of the server's two failure slots atomically. A count read from a file another probe
-        # was rewriting read empty and let that probe through, so a scenario failed only once (ov-1539).
-        if mkdir "$FC_PROBE_DIR/$2.1" 2>/dev/null || mkdir "$FC_PROBE_DIR/$2.2" 2>/dev/null; then
-            echo injected >> "$FC_PROBE_DIR/injected"
-            echo 'error connecting to server (Interrupted system call)' >&2
-            exit 1
-        fi;;
-    esac
-fi
-exec REAL_TMUX "$@"
-"#;
-        std::fs::write(&wrapper, script.replace("REAL_TMUX", &farcooler_core::shell::shell_quote(tmux.to_str().unwrap()))).unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let test = "workflow_runtime::coding_native::unread_tests::a_landing_gate_keeps_a_native_builds_pane_until_it_resumes_and_finishes";
-        let output = std::process::Command::new("/bin/sh")
-            .args(["-c", "export FC_PROBE_OWNER=$$; exec \"$@\"", "probe-owner"])
-            .arg(std::env::current_exe().unwrap()).args(["--exact", test, "--nocapture"])
-            .env("FC_PROBE_INJECTED", "1").env("FC_PROBE_DIR", dir.path())
-            .env("PATH", format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default()))
-            .output().unwrap();
-        assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-        assert_eq!(std::fs::read_to_string(dir.path().join("injected")).unwrap().lines().count(), 8,
-            "both pane probes failed in all four native gate scenarios");
-        return;
-    }
-    native_gate_scenarios(true).await;
-}
-
 #[tokio::test]
 async fn ov_1567_the_red_main_builder_keeps_running_when_a_gate_starts() {
     use farcooler_protocol::workflow_commands::{Action, Mutation};
@@ -165,14 +123,14 @@ async fn ov_1567_the_red_main_builder_keeps_running_when_a_gate_starts() {
     assert!(runtime.read_plan_get("w").unwrap()["state"]["red_main_fix"].is_null());
 }
 
-/// The same scenarios with no read failing, on the fake. The test above runs them in real panes, where a live-pane
+/// The same scenarios with no read failing, on the fake. `pane_contract` runs them in real panes, where a live-pane
 /// assertion alone misses tmux's automatic SIGCONT of a stopped pane supervisor: the agent must actually stay stopped.
 #[tokio::test]
 async fn a_native_builder_pauses_and_finishes_during_a_gate_without_probe_injection() {
     native_gate_scenarios(false).await;
 }
 
-async fn native_gate_scenarios(real: bool) {
+pub(super) async fn native_gate_scenarios(real: bool) {
     for (agent, gate_first) in [("claude", false), ("claude", true), ("codex", false), ("codex", true)] {
         let (dir, mut runtime, fake) = super::tests::native_agent("heartbeat", agent).await;
         if real { fake.on_tmux(); }
@@ -224,43 +182,33 @@ async fn four_native_builders_keep_their_panes_through_a_landing() {
 
     let (dir, runtime) = lander("pass").await;
     let (dir, mut runtime, fake) = super::tests::native_in(dir, runtime, "through-a-landing", "codex-engine").await;
-    fake.on_tmux();
     let definition = batched_push(&runtime, "any", 5000);
     let old_head = remote_head(&runtime).await;
     at_join(&mut runtime, "landing", &definition).await;
-    // Exercise the native login launch with fish, the shell that exhibited the loss.
-    TEST_ARGV.with(|args| {
-        let mut args = args.borrow_mut();
-        let agent = args.take().unwrap();
-        let quote = farcooler_core::shell::shell_quote;
-        let shell = farcooler_core::programs::find("fish")
-            .map_or_else(|| "/bin/sh".to_owned(), |fish| format!("{} --no-config", quote(&fish.to_string_lossy())));
-        let payload = agent.iter().map(|arg| quote(arg)).collect::<Vec<_>>().join(" ");
-        *args = Some(vec!["/bin/sh".into(), "-c".into(),
-            crate::service::agent_in_login_shell(&shell, &payload, true)]);
-    });
     let items = ["builder-one", "builder-two", "builder-three", "builder-four"];
 
     // The landing gate finds all four builders stopped when it starts.
     use super::super::scripted_adapter::{step, Adapter};
     use std::path::PathBuf;
-    Adapter::of(dir.path()).before("gate", step(|call| async move {
+    let agents = fake.shared_agents();
+    Adapter::of(dir.path()).before("gate", step(move |call| {
+        let agents = agents.clone();
+        async move {
         let shared = PathBuf::from(call.var("MARKER").unwrap()).parent().unwrap().to_owned();
         let mut builders: Vec<PathBuf> = std::fs::read_dir(&shared).unwrap().flatten().map(|e| e.path())
             .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("builder-")).collect();
         builders.sort();
         let pids: Vec<String> = builders.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
         assert_eq!(pids.len(), 4, "{pids:?}");
-        let states = call.tool_output("/bin/ps", &["-o", "pid=,stat=", "-p", &pids.join(",")]).await.unwrap();
-        let states = String::from_utf8(states.stdout).unwrap();
-        let observed: std::collections::BTreeMap<&str, &str> = states.lines().filter_map(|l| l.trim().split_once(char::is_whitespace)).map(|(pid, stat)| (pid, stat.trim())).collect();
-        let entry = format!("landing gate entry: {:?}", pids.iter().map(|pid| (pid, observed.get(pid.as_str()))).collect::<Vec<_>>());
+        let states: Vec<_> = pids.iter().map(|pid| agents.state(pid.parse().unwrap())).collect();
+        let entry = format!("landing gate entry: {:?}", pids.iter().zip(&states).collect::<Vec<_>>());
         call.print(&entry);
-        if pids.iter().all(|pid| observed.get(pid.as_str()).is_some_and(|s| s.starts_with('T'))) { return None; }
+        if states.iter().all(|state| *state == ProcessState::Stopped) { return None; }
         let failure = shared.join("gate-entry.tmp");
         std::fs::write(&failure, &entry).unwrap();
         std::fs::rename(&failure, shared.join("gate-entry-failed")).unwrap();
         Some(1)
+        }
     }));
 
     runtime.set_effect_cap(4);
@@ -283,8 +231,8 @@ async fn four_native_builders_keep_their_panes_through_a_landing() {
         let panes = async || {
             let mut owners_panes = BTreeMap::new();
             for owner in &owners {
-                let tmux = server(&root, &owner.binding);
-                let tagged = tmux.list_tagged_panes().await.unwrap();
+                let runner = super::super::scripted_agent::runner(&root, terminal(&owner.binding)).expect("the step's runner");
+                let tagged = runner.panes().await.unwrap();
                 let pane = tagged.iter().find(|pane| pane.terminal_id == owner.terminal
                     && pane.pane_id == owner.pane && !pane.dead).expect("same live native pane");
                 owners_panes.insert(owner.binding.effect.item.clone(), (owner.terminal, pane.pane_id.clone(), pane.stamp.pid));

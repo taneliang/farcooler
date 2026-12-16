@@ -20,7 +20,7 @@ use crate::process_reads::owner_start_micros;
 pub(super) const MARKER: &str = "FARCOOLER_NATIVE_HOLD_SOCKETS";
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct Record {
+pub(crate) struct Record {
     hold: i32,
     started: Option<i64>,
     group: i32,
@@ -85,6 +85,17 @@ pub(crate) enum Dead {
 
 /// Look at what a dead hold left. Blocking.
 pub(crate) fn clear_dead(socket: &Path) -> std::io::Result<Dead> {
+    clear_dead_of(socket, |record| left_by(socket, record))
+}
+
+/// The record a fake hold keeps, so that what names a hold reads it as it reads a real one's.
+#[cfg(test)]
+pub(crate) fn write_for_a_fake(socket: &Path, hold: i32, group: i32) {
+    Record { hold, started: None, group, seen: Vec::new() }.write(socket);
+}
+
+/// [`clear_dead`], finding what is left with `left_by`: the host's process table, or a fake runner's.
+pub(crate) fn clear_dead_of(socket: &Path, left_by: impl Fn(&Record) -> Option<Vec<Leftover>>) -> std::io::Result<Dead> {
     // A live hold that is busy or stopped still takes a connection; only a dead one's socket refuses it.
     match UnixStream::connect(socket) {
         Err(error) if error.kind() == ErrorKind::ConnectionRefused => {}
@@ -94,7 +105,7 @@ pub(crate) fn clear_dead(socket: &Path) -> std::io::Result<Dead> {
     let named = name(socket);
     // Twice: a process that forks and exits during one look can hide its child from it.
     for _ in 0..2 {
-        let Some(left) = left_by(socket, &record) else {
+        let Some(left) = left_by(&record) else {
             return Ok(Dead::Waiting(format!("Waiting to read the process table: {named} is gone, and the runner can't yet \
                 tell whether its processes are.")));
         };

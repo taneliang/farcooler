@@ -156,51 +156,62 @@ pub(super) async fn controlled<T>(turn: impl std::future::Future<Output = Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::panes_on;
-    use farcooler_tmux::TmuxServer;
+    use crate::pane_runner::Open;
+    use crate::pane_runner::fake::{Event, FakeRunner};
     #[tokio::test]
     async fn a_native_pause_freezes_processes_and_the_steps_deadline_then_resumes_the_same_pane() {
         let dir = farcooler_core::scratch::dir("native-pause");
         let id = Uuid::now_v7();
-        let tmux = TmuxServer::in_dir(&format!("pause-{id}"), id, &dir);
-        struct Reap<'a>(&'a TmuxServer);
-        impl Drop for Reap<'_> { fn drop(&mut self) { farcooler_tmux::reap_server(self.0.socket()); } }
-        let _reap = Reap(&tmux);
-        let hold = dir.join("p.hold.sock");
-        let program = crate::native_hold::pane_command(&crate::test_binary::daemon_binary().unwrap(), &hold,
-            "sh -c 'while :; do echo tick >> ticks; sleep 0.02; done'");
-        let window = tmux.create_terminal_window(id, id, "pause", dir.to_str().unwrap(), &program).await.unwrap();
-        let pane = tmux.list_tagged_panes().await.unwrap().into_iter().find(|p| p.pane_id == window.pane_id).unwrap();
-        let ticks = dir.join("ticks");
-        for _ in 0..200 { if ticks.exists() { break; } tokio::time::sleep(Duration::from_millis(10)).await; }
-        assert!(ticks.exists());
+        let runner = FakeRunner::for_step(dir.to_path_buf(), id);
+        let beats = dir.join("ticks");
+        let ticks = beats.clone();
+        // The agent's command ticks into a file for as long as it runs.
+        runner.program("an agent", move || {
+            let ticks = ticks.clone();
+            Box::new(move |event, os| if let Event::Start = event {
+                let ticks = ticks.clone();
+                os.spawn("/bin/sh -c tick", Box::new(move |event, os| if matches!(event, Event::Start | Event::Timer) {
+                    use std::io::Write;
+                    writeln!(std::fs::File::options().create(true).append(true).open(&ticks).unwrap(), "tick").unwrap();
+                    os.after(Duration::from_millis(20));
+                }));
+            })
+        });
+        let pane = runner.open(Open { worktree: id, terminal: id, title: "pause", dir: &dir, command: "an agent", held: true })
+            .await.unwrap();
+        let hold = pane.hold.clone().expect("a held pane");
+        let ticks = beats;
+        // Looking at the fake is what plays its programs on.
+        let played = async || { runner.life(&pane).await.unwrap(); std::fs::read(&ticks).unwrap_or_default() };
+        assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(5),
+            Duration::from_millis(10), || ticks.exists()).await);
         let (send, orders) = mpsc::channel(8);
         let (_cancel, cancel) = tokio::sync::watch::channel(false);
         let clock = ActiveClock::new();
         let mut stop_reply = None;
         let mut frozen = None;
-        let runner = panes_on(tmux.clone());
-        let pane = Pane { id: pane.pane_id, window: pane.window_id, terminal: id, hold: Some(hold.clone()) };
-        let turn = controlled(std::future::pending::<Result<()>>(), &runner, &pane, &hold, id,
+        let turn = controlled(std::future::pending::<Result<()>>(), &*runner, &pane, &hold, id,
             &clock, Duration::from_millis(250), orders, cancel, &mut frozen, None, &mut stop_reply);
         let steer = async {
             let order = |op| { let (reply, answer) = oneshot::channel(); let send = send.clone(); async move {
                 send.send((op, reply)).await.unwrap(); answer.await.unwrap().unwrap();
             }};
             order(Control::Pause).await;
-            let paused = std::fs::read(&ticks).unwrap();
+            let paused = played().await;
             let at = clock.now();
             tokio::time::sleep(Duration::from_millis(400)).await;
-            assert_eq!(std::fs::read(&ticks).unwrap(), paused, "the native process and its descendants are frozen");
+            assert_eq!(played().await, paused, "the native process and its descendants are frozen");
             assert_eq!(clock.now(), at, "quiet-period accounting is frozen too");
             order(Control::Pause).await; // idempotent; doesn't reset the clock
             order(Control::Resume).await;
             // Waits on the tick, not 100 ms of a loaded runner's clock (ov-1539).
-            assert!(crate::workflow_runtime::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
-                Duration::from_millis(10), || std::fs::read(&ticks).unwrap().len() > paused.len()).await, "the same process resumed");
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+            while played().await.len() <= paused.len() {
+                assert!(tokio::time::Instant::now() < deadline, "the same process resumed");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
         };
         let (outcome, ()) = tokio::join!(turn, steer);
-        farcooler_tmux::reap_server(tmux.socket());
         assert!(matches!(outcome.unwrap(), Turn::TimedOut), "only active time expires the step");
     }
 
@@ -237,13 +248,13 @@ mod tests {
     /// Canary failed six builds, with no reason, whose limit ran out during a 40-minute gate.
     #[tokio::test]
     async fn a_gate_holding_a_builder_past_its_limit_does_not_time_it_out() {
-        let tmux = panes_on(TmuxServer::in_dir("gate-held", Uuid::now_v7(), &farcooler_core::scratch::dir("gate-held")));
+        let runner = FakeRunner::new();
         let pane = Pane { id: "%0".into(), window: String::new(), terminal: Uuid::now_v7(), hold: None };
         let yielding = crate::yielding::Yielding::default();
         // No hold listens here, so stopping and continuing it signals nothing.
         let builder = yielding.builder(crate::yielding::Target::Hold("/nonexistent/gate-held.hold.sock".into()));
         let run = |held: bool| {
-            let (tmux, pane, builder, yielding) = (&tmux, &pane, &builder, &yielding);
+            let (runner, pane, builder, yielding) = (&runner, &pane, &builder, &yielding);
             async move {
                 let (_send, orders) = mpsc::channel(8);
                 let (_cancel, cancel) = tokio::sync::watch::channel(false);
@@ -254,7 +265,7 @@ mod tests {
                 let turn = async { tokio::time::sleep(Duration::from_millis(300)).await; Ok(()) };
                 let release = async move { tokio::time::sleep(Duration::from_millis(400)).await; drop(gate); };
                 let quiet = clock.clone();
-                let (outcome, ()) = tokio::join!(controlled(turn, tmux, pane, Path::new("/nonexistent/gate-held.hold.sock"), Uuid::now_v7(), &clock,
+                let (outcome, ()) = tokio::join!(controlled(turn, runner, pane, Path::new("/nonexistent/gate-held.hold.sock"), Uuid::now_v7(), &clock,
                     Duration::from_millis(200), orders, cancel, &mut frozen, Some(builder), &mut stop_reply), release);
                 (outcome.unwrap(), quiet.now())
             }
