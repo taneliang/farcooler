@@ -47,6 +47,7 @@ mod coding_candidate;
 mod coding_ci_rerun;
 mod coding_settle;
 mod close_run;
+mod effect_clock;
 mod coding_pr;
 mod review_agent;
 mod fold_trees;
@@ -277,18 +278,6 @@ impl Exec {
     fn places(&self) -> std::sync::MutexGuard<'_, Places> {
         self.places.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    /// The sweep's clock, moved on by the time this effect has been running.
-    pub(super) fn clock_ms(&self) -> i64 {
-        match self.launched {
-            Some((at, started)) => at.saturating_add(i64::try_from(self.clock.now().saturating_duration_since(started).as_millis()).unwrap_or(i64::MAX)),
-            None => now(),
-        }
-    }
-    /// The sweep's stamps: `now_ms`, moved on by this copy's clock since the call.
-    fn stamps(&self, now_ms: i64) -> impl Fn() -> i64 + Send + Sync + use<> {
-        let (clock, from) = (self.clock.clone(), self.clock.now());
-        move || now_ms.saturating_add(i64::try_from(clock.now().saturating_duration_since(from).as_millis()).unwrap_or(i64::MAX))
-    }
     /// Each item holds its own resource, so items in one repository never wait on each other
     /// for it. What serializes work on the repository is its own refs, not this name (ov-952).
     pub(crate) fn item_resource(workspace: &str, item: &str) -> String {
@@ -308,18 +297,6 @@ impl Exec {
     }
     pub fn state(&self, workspace: &str) -> Result<Option<State>> {
         Ok(self.store.workflow_state(workspace)?)
-    }
-}
-#[cfg(test)]
-impl Exec {
-    /// Run this copy's waits on a clock that stands still until a test moves it.
-    pub(crate) fn on_clock(&mut self, clock: &crate::clock::TestClock) {
-        self.clock = std::sync::Arc::new(clock.clone());
-        self.test_clock = Some((clock.clone(), Duration::from_millis(20)));
-    }
-    /// How far `pump` moves the test clock each time a wait falls asleep: zero leaves it standing still.
-    pub(crate) fn drive_by(&mut self, step: Duration) {
-        if let Some((_, by)) = &mut self.test_clock { *by = step; }
     }
 }
 impl std::ops::Deref for Runtime { type Target = Exec; fn deref(&self) -> &Exec { &self.exec } }

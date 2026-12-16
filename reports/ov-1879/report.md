@@ -108,3 +108,10 @@ The two ENOSPC tests run alone went from 19 s and 17 s to 10 s each (commit `59c
   with "process start identity query unavailable". `Owner::reap` probes the pid, then reads its start time, and the
   aborted gate can exit in between. It failed on base in run 49751001042 and on head `e60307255` in run 49732863550.
 - The race-dependent line in `legacy_git_writers.rs` can fail a later proof that filters on these suites.
+
+## After the landing gate
+
+The gate refused `crates/daemon/src/workflow_runtime.rs` at 1,509 lines (budget 1,500). `Exec`'s clock methods
+(`clock_ms`, `stamps`, `on_clock`, `drive_by`) moved unchanged to `workflow_runtime/effect_clock.rs`; the file is now
+1,486 lines. The proof above was run before this move, so its line numbers for that file are the old ones. It was not
+run again, as the move changes no code path. `workflow_runtime::` at 4 threads: 745 passed, 15 ignored.
