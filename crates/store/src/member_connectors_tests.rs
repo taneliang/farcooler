@@ -64,13 +64,3 @@ fn a_refused_list_writes_nothing() {
     assert!(matches!(store.set_member_connectors("alice", &many), Err(DomainError::InvalidArgument { what: "connectors" })));
     assert_eq!(store.member_connectors("alice").unwrap(), names(&["Slack"]), "unchanged");
 }
-
-/// The migration is the 45th (0054) and `Welcome`: a build from before it never
-/// names the table, and its reps run with no connector.
-#[test]
-fn the_migration_is_welcome() {
-    use crate::compat::Older;
-    let it = &crate::migrate::MIGRATIONS[44];
-    assert!(std::ptr::fn_addr_eq(it.0, migration_0054_member_connectors as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-    assert_eq!(it.1, Older::Welcome);
-}

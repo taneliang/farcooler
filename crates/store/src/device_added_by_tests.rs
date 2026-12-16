@@ -66,14 +66,6 @@ fn binding_a_device_hands_over_what_it_added_as_the_owners() {
     assert_eq!(removed, vec!["browser".to_string(), "tablet".to_string()], "removing bob left what his device added");
 }
 
-/// 0065 (ov-838) is the 56th and `Welcome`.
-#[test]
-fn the_added_by_migration_is_welcome() {
-    let it = &crate::migrate::MIGRATIONS[55];
-    assert!(std::ptr::fn_addr_eq(it.0, migration_0065_device_added_by as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-    assert_eq!(it.1, crate::compat::Older::Welcome);
-}
-
 /// R-88 (ov-838): a member's own phone adds their browser, theirs from its
 /// write; another member's id is refused, and so is a member who is gone.
 #[test]

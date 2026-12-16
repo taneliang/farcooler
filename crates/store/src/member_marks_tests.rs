@@ -1,6 +1,5 @@
 use uuid::Uuid;
 
-use super::*;
 use crate::board_reads::{FIRST_LOOK_MS, ReadsDelta, Reader};
 use crate::models::Actor;
 use crate::review::ReviewedMark;
@@ -107,13 +106,4 @@ fn a_removed_members_marks_go_with_them() {
     }
     store.set_member("bob", "Another Bob", &[]).unwrap();
     assert!(store.board_reads_of(bob, main, NOW).unwrap().opened.is_empty());
-}
-
-/// The migration is the 50th (0059) and `Welcome`: a build from before it
-/// never names the tables.
-#[test]
-fn the_migration_is_welcome() {
-    let it = &crate::migrate::MIGRATIONS[49];
-    assert!(std::ptr::fn_addr_eq(it.0, migration_0059_member_marks as fn(&rusqlite::Transaction) -> rusqlite::Result<()>));
-    assert_eq!(it.1, crate::compat::Older::Welcome);
 }

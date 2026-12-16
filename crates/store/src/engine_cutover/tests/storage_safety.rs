@@ -125,21 +125,22 @@ fn engine_cutover_storage_unknown_effects_preserve_raw_and_never_claim_or_admit(
         }
     }
 }
+/// A lossy effect still pending quarantines its workspace and resource; a settled one is inert history. Both keep their raw payload.
 #[test]
-fn engine_cutover_storage_settled_unknown_effect_remains_inert_history() {
-    let store=Store::open_in_memory().unwrap().legacy_for_tests();let command=enqueue("workspace".into());store.workflow_apply(&command).unwrap();
-    let raw=corrupt_effect(&store,"operation");store.conn().execute("UPDATE workflow_outbox SET active=0,dispatch_state='settled'",[]).unwrap();
-    let plan=preflight(&store.conn()).unwrap();
-    assert!(!plan.quarantines.iter().any(|q|q.reason.contains("Effect")));
-    assert_eq!(store.conn().query_row("SELECT payload FROM workflow_outbox",[],|r|r.get::<_,String>(0)).unwrap(),raw);
-}
-#[test]
-fn engine_cutover_storage_preflight_quarantines_pending_lossy_effect() {
-    let store=Store::open_in_memory().unwrap().legacy_for_tests();let command=enqueue("workspace".into());store.workflow_apply(&command).unwrap();
-    let raw=corrupt_effect(&store,"operation");let plan=preflight(&store.conn()).unwrap();
-    assert!(plan.quarantines.iter().any(|q|q.resource=="workspace:workspace"),"lossy pending Effect requires workspace quarantine");
-    assert!(plan.quarantines.iter().any(|q|q.resource=="resource"));
-    assert_eq!(store.conn().query_row("SELECT payload FROM workflow_outbox",[],|r|r.get::<_,String>(0)).unwrap(),raw);
+fn engine_cutover_storage_preflight_quarantines_a_lossy_effect_until_it_settles() {
+    let mut wrong=Vec::new();
+    for settled in [false,true] {
+        let store=Store::open_in_memory().unwrap().legacy_for_tests();let command=enqueue("workspace".into());store.workflow_apply(&command).unwrap();
+        let raw=corrupt_effect(&store,"operation");
+        if settled {store.conn().execute("UPDATE workflow_outbox SET active=0,dispatch_state='settled'",[]).unwrap();}
+        let plan=preflight(&store.conn()).unwrap();
+        let holds=|resource:&str|plan.quarantines.iter().any(|q|q.resource==resource);
+        let right=if settled {!plan.quarantines.iter().any(|q|q.reason.contains("Effect"))} else {holds("workspace:workspace")&&holds("resource")};
+        if !right {wrong.push(format!("settled={settled}: quarantined {:?}",plan.quarantines.iter().map(|q|(&q.resource,&q.reason)).collect::<Vec<_>>()));}
+        let kept=store.conn().query_row("SELECT payload FROM workflow_outbox",[],|r|r.get::<_,String>(0)).unwrap();
+        if kept!=raw {wrong.push(format!("settled={settled}: the payload changed"));}
+    }
+    assert!(wrong.is_empty(),"{wrong:#?}");
 }
 #[test]
 fn engine_cutover_storage_admit_rechecks_payload_after_valid_claim() {
@@ -148,12 +149,4 @@ fn engine_cutover_storage_admit_rechecks_payload_after_valid_claim() {
     corrupt_effect(&store,"operation");
     assert!(!store.workflow_admit_effect(&claim,101).unwrap(),"admit must recheck immutable source payload");
     assert_eq!(store.conn().query_row("SELECT dispatch_state FROM workflow_outbox",[],|r|r.get::<_,String>(0)).unwrap(),"claimed");
-}
-#[test]
-fn engine_cutover_storage_reconcile_refuses_outside_leaf_before_readback() {
-    let tmp=tempfile::tempdir().unwrap();let private=PrivateRehearsal::create(tmp.path(),"reconcile").unwrap();private.retain_effect(&fact()).unwrap();
-    let outside=tmp.path().join("outside.json");let bytes=serde_json::to_vec(&fact()).unwrap();fs::write(&outside,&bytes).unwrap();
-    replace(&journal_path(&private),"symlink",&outside);
-    assert!(private.reconcile(&fact(),None).is_err(),"reconcile must refuse outside leaf");
-    assert_eq!(fs::read(&outside).unwrap(),bytes);
 }

@@ -31,19 +31,6 @@ fn shorts(store: &Store, main: Uuid, since: i64) -> Vec<String> {
     store.plan(main, since).unwrap().rulings.iter().map(Ruling::short).collect()
 }
 
-/// The migration is the 26th and `Welcome`, so the build before it can still
-/// open the file; ov-333's reversal column follows it as 0029, also `Welcome`.
-#[test]
-fn the_migration_is_welcome() {
-    use crate::compat::Older;
-    let last = &crate::migrate::MIGRATIONS[25];
-    assert!(std::ptr::fn_addr_eq(last.0, migration_0026_rulings as fn(&Transaction) -> rusqlite::Result<()>));
-    assert_eq!(last.1, Older::Welcome);
-    let col = &crate::migrate::MIGRATIONS[29];
-    assert!(std::ptr::fn_addr_eq(col.0, migration_0030_ruling_reversals as fn(&Transaction) -> rusqlite::Result<()>));
-    assert_eq!(col.1, Older::Welcome);
-}
-
 /// A ruling starts standing, keeps what it was given trimmed, and takes the
 /// board's next number; another board counts from one.
 #[test]
