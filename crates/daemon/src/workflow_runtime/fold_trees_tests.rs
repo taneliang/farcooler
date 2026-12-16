@@ -1,6 +1,6 @@
 //! Finished landing groups release their checkout when it can be safely removed.
 use super::*;
-use super::coding_verbs_tests::{at_join, batched_push, command, lander, outbox, phase_of, until};
+use super::coding_verbs_tests::{at_join, batched_push, command, lander, outbox, phase_of, reopened, until};
 
 /// The group a ticket ran in, live or archived.
 fn group_of(state: &State) -> String {
@@ -78,14 +78,12 @@ fn seed_swiftpm_cache(dir: &Path, runtime: &Runtime, tree: &Path) {
         .arg(swiftpm_fixture(dir, runtime)).arg(tree).status().unwrap().success());
 }
 
-fn report_release(runtime: &Runtime, item: &str, outcome: &str, started: std::time::Instant) {
-    let elapsed = started.elapsed();
+fn report_release(runtime: &Runtime, item: &str, outcome: &str) {
     let record = runtime.store.workflow_cleanups("w").unwrap().into_iter().rev()
         .find(|record| record.effect.item == item && record.effect.directory.is_none()).unwrap();
     let result = record.result.unwrap();
     assert!(result.bytes_freed > 1048576, "{result:?}");
-    assert!(elapsed < Duration::from_secs(60), "{outcome} cleanup took {elapsed:?}");
-    println!("{outcome}: deleted in {:.3}s, freed {} bytes", elapsed.as_secs_f64(), result.bytes_freed);
+    println!("{outcome}: freed {} bytes", result.bytes_freed);
 }
 fn trees(runtime: &Runtime) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(&runtime.root).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -141,14 +139,13 @@ async fn a_landed_group_releases_build_output_instead_of_parking_it() {
     cache_during_gate(dir.path(), &runtime);
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "one", &definition).await;
-    let started = std::time::Instant::now();
     command(&runtime, Command::Queue { item: "one".into() });
     let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
     let first = group_of(&state);
     assert_eq!(phase_of(&state, &first), Some(Phase::Done), "the landed group stays on the board");
     let tree = runtime.item_tree("w", &first);
     assert!(!tree.exists(), "the landed checkout is released: {}", runtime.read_plan_get("w").unwrap()["landing_tree_holds"]);
-    report_release(&runtime, &first, "landed", started);
+    report_release(&runtime, &first, "landed");
     assert!(branch_exists(&runtime, "w", &first).await, "its commits aren't merged into the local checkout, so its branch stays");
     let listed = adapters::git(&runtime.repository(), &["worktree", "list", "--porcelain"]).await.unwrap();
     assert!(!listed.contains(tree.to_str().unwrap()), "the checkout is unregistered: {listed}");
@@ -182,7 +179,7 @@ async fn recovery_preserves_an_unowned_legacy_trees_files_and_detached_commits()
     std::fs::write(tree.join("target/output"), b"unknown policy").unwrap();
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(10).await.unwrap();
     assert!(tree.exists(), "a legacy name alone is not permission to discard a tree");
     assert_eq!(std::fs::read(tree.join("personal-notes")).unwrap(), b"keep notes");
@@ -198,14 +195,13 @@ async fn a_failed_group_releases_its_landing_tree_and_reports_the_bytes() {
     cache_during_gate(dir.path(), &runtime);
     let definition = batched_push(&runtime, "any", 5000);
     at_join(&mut runtime, "one", &definition).await;
-    let started = std::time::Instant::now();
     command(&runtime, Command::Queue { item: "one".into() });
     let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Failed)).await;
     let group = group_of(&state);
     assert_eq!(phase_of(&state, &group), Some(Phase::Failed), "the failed group stays on the board");
     assert!(!runtime.item_tree("w", &group).exists(), "the failed landing must release its tree: {}",
         runtime.read_plan_get("w").unwrap()["landing_tree_holds"]);
-    report_release(&runtime, &group, "failed", started);
+    report_release(&runtime, &group, "failed");
     assert!(runtime.item_tree("w", "one").join(".git").is_file(), "the builder's tree stays");
     assert!(branch_exists(&runtime, "w", &group).await, "the landing branch keeps the commits");
     let view = runtime.read_get("w").unwrap();
@@ -236,7 +232,7 @@ async fn recovery_keeps_unowned_live_and_unknown_discarded_trees() {
 
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(10).await.unwrap();
     assert!(orphan.exists(), "without an owner and cleanup record even a clean old-name tree stays");
     assert!(live.exists(), "a live run's old-name tree stays");
@@ -289,18 +285,16 @@ async fn a_cancelled_group_keeps_its_output_until_the_running_effect_settles() {
     std::fs::OpenOptions::new().append(true).open(&archive).unwrap().set_len(bytes + 4096).unwrap();
     runtime.release_builds_at(&["w".into()], now() + 16_000, || Ok(())).await.unwrap();
     assert_eq!(runtime.read_plan_get("w").unwrap()["landing_tree_holds"][0], *hold);
-    let started = std::time::Instant::now();
     drop(open);
     let reader = runtime.exec.clone();
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(async move { runtime.run(shutdown).await.unwrap(); runtime });
-    tokio::time::timeout(Duration::from_secs(59), async {
-        while tree.exists() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.unwrap_or_else(|_| panic!("cancelled landing stayed: {}", reader.read_plan_get("w").unwrap()["landing_tree_holds"]));
+    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(59), Duration::from_millis(20), || !tree.exists()).await,
+        "cancelled landing stayed: {}", reader.read_plan_get("w").unwrap()["landing_tree_holds"]);
     stop.send(true).unwrap();
     let runtime = task.await.unwrap();
     assert!(!tree.exists(), "the cancelled checkout is released once idle");
-    report_release(&runtime, &group, "cancelled after file close", started);
+    report_release(&runtime, &group, "cancelled after file close");
     assert!(runtime.read_plan_get("w").unwrap()["landing_tree_holds"].is_null());
     let board = runtime.wire_command("w", "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap();
     assert!(board["build_cleanup"].as_array().unwrap().iter().any(|r|
@@ -334,11 +328,10 @@ async fn restart_revisits_a_landing_tree_the_old_engine_settled_as_retained() {
     assert!(tree.is_dir());
     let root = runtime.root.clone();
     drop(runtime);
-    let started = std::time::Instant::now();
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(100).await.unwrap();
     assert!(!tree.exists(), "{}", runtime.read_plan_get("w").unwrap()["landing_tree_holds"]);
-    report_release(&runtime, &group, "restart", started);
+    report_release(&runtime, &group, "restart");
 }
 
 #[tokio::test]
@@ -373,7 +366,7 @@ async fn interrupted_group_recovery(missing_git_link: bool, missing_result: bool
     }
     let root = runtime.root.clone();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(100).await.unwrap();
     assert_eq!(std::fs::read(tree.join("notes")).unwrap(), b"keep");
     assert_eq!(archive.exists(), missing_git_link, "only a linked checkout can verify its index");

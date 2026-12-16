@@ -97,7 +97,7 @@ async fn gate_with_missing_start_identity(empty_record: bool) {
     }
     let root = runtime.root.clone();
     drop(runtime);
-    let runtime = Runtime::open(&root).unwrap();
+    let runtime = reopened(&root);
     let recovered = if empty_record {
         runtime.reconcile_coding(&binding).await
     } else {

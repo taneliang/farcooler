@@ -68,7 +68,7 @@ async fn an_automatic_push_check_keeps_uncertain_when_the_bare_target_is_unreada
 async fn a_delayed_bare_receive_can_land_after_the_runner_crashes() {
     const CRASH_ROOT: &str = "FARCOOLER_TEST_DELAYED_PUSH_ROOT";
     if let Some(root) = std::env::var_os(CRASH_ROOT) {
-        let runtime = Runtime::open(Path::new(&root)).unwrap();
+        let runtime = reopened(Path::new(&root));
         let stored = runtime.store.workflow_outbox("w").unwrap().into_iter().find(|s| s.active).unwrap();
         let state = runtime.state("w").unwrap().unwrap();
         let binding = Binding::new("w", &stored.effect, stored.resource_generation.unwrap(),
@@ -93,7 +93,10 @@ async fn delayed_bare_receive(crash_root: &str, legacy: bool) {
     let first = remote_head(&runtime).await;
     let bare = runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.clone();
     let hook = bare.join("hooks/pre-receive");
-    std::fs::write(&hook, "#!/bin/sh\n: > push-paused\nfor i in $(seq 1500); do\n  test ! -f push-release || exit 0\n  sleep 0.02\ndone\nexit 1\n").unwrap();
+    // The hook holds the push on a FIFO: it ends when the test opens the other end, with no polling in the script.
+    let release = bare.join("push-release");
+    assert!(std::process::Command::new("/usr/bin/mkfifo").arg(&release).status().unwrap().success());
+    std::fs::write(&hook, "#!/bin/sh\n: > push-paused\nread _ < push-release\nexit 0\n").unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let root = runtime.root.clone();
@@ -102,15 +105,13 @@ async fn delayed_bare_receive(crash_root: &str, legacy: bool) {
         .arg("--exact").arg(format!("{}::a_delayed_bare_receive_can_land_after_the_runner_crashes",
             module_path!().split_once("::").unwrap().1))
         .env(crash_root, &root).kill_on_drop(true).spawn().unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while !bare.join("push-paused").exists() {
-            assert!(sender.try_wait().unwrap().is_none(), "the sender exited before Git reached the hook");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }).await.unwrap();
+    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(10), Duration::from_millis(10), || {
+        assert!(sender.try_wait().unwrap().is_none() || bare.join("push-paused").exists(), "the sender exited before Git reached the hook");
+        bare.join("push-paused").exists()
+    }).await, "Git never reached the hook");
     sender.kill().await.unwrap();
 
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     if legacy { std::fs::remove_file(runtime.push_lock_path(&binding.effect)).unwrap(); }
     runtime.pump(50).await.unwrap();
     let group = binding.effect.item.clone();
@@ -119,12 +120,15 @@ async fn delayed_bare_receive(crash_root: &str, legacy: bool) {
     let checked = runtime.state("w").unwrap().unwrap();
     let target_while_paused = remote_head(&runtime).await;
 
-    std::fs::write(bare.join("push-release"), b"").unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while remote_head(&runtime).await != candidate {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }).await.unwrap();
+    // No reader means the hook is gone, and the open fails instead of waiting.
+    { use std::os::unix::fs::OpenOptionsExt; std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&release).unwrap(); }
+    let mut head = remote_head(&runtime).await;
+    for _ in 0..1000 {
+        if head == candidate { break; }
+        tokio::task::yield_now().await;
+        head = remote_head(&runtime).await;
+    }
+    assert_eq!(head, candidate, "the released push never landed");
     assert_eq!(target_while_paused, first);
     assert_eq!(checked.items[&group].phase, Phase::Uncertain);
     assert!(checked.items[&group].failure.as_deref().unwrap().contains("may still be running"));

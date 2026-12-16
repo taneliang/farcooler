@@ -76,6 +76,21 @@ mod test {
         }
     }
 
+    impl TestClock {
+        /// Move time on by `step` each time something falls asleep, for as long as it is polled: a wait that
+        /// polls and sleeps runs through its sleeps as fast as its work lets it, and the time it counts is
+        /// still the clock's. It never ends, so race it against the work.
+        pub(crate) async fn drive(&self, step: Duration) {
+            let mut time = self.time.subscribe();
+            loop {
+                if time.wait_for(|time| time.sleepers.iter().any(|&wake| wake > time.passed)).await.is_err() { return; }
+                self.advance(step);
+                // Let the woken sleep leave the list before looking for the next one.
+                tokio::task::yield_now().await;
+            }
+        }
+    }
+
     impl Clock for TestClock {
         fn now(&self) -> Instant { self.start + self.time.borrow().passed }
 

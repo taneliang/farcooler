@@ -74,6 +74,14 @@ const GATE: &str = r#"elif stage == 'gate':
     assert any(p.read_text().startswith('candidate') for p in pathlib.Path('.').glob('*.txt'))
 "#;
 
+/// A runtime opened over `root`, its waits on a test clock that moves as they fall asleep (`Runtime::pump`), so a
+/// patience runs out in the time the polls take, not the patience.
+pub(super) fn reopened(root: &Path) -> Runtime {
+    let mut runtime = Runtime::open(root).unwrap();
+    runtime.on_clock(&crate::clock::TestClock::new());
+    runtime
+}
+
 /// A configured runtime whose landing target is a private bare repository. Every ticket's build writes a file of
 /// its own, so tickets fold without clashing, and the second check is a gate that can move the remote under the group.
 pub(super) async fn lander(mode: &str) -> (tempfile::TempDir, Runtime) {
@@ -119,7 +127,7 @@ async fn lander_as(mode: &str, process: bool, configure: impl FnOnce(&mut Coding
     configure(&mut config);
     std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
     drop(runtime);
-    (dir, Runtime::open(&root).unwrap())
+    (dir, reopened(&root))
 }
 
 /// `configured`'s `adapter.py` made the lander's: a file per run, the landing gate, and its CI modes.
@@ -390,7 +398,7 @@ async fn a_push_recovered_after_a_crash_settles_from_its_fact_and_is_never_repea
     let log = std::fs::read(runtime.remote_log(&binding)).unwrap();
     // The runner died before it wrote the result.
     let root = runtime.root.clone(); drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
     assert_eq!(remote_head(&runtime).await, pushed, "recovery pushed nothing more");
     assert_eq!(std::fs::read(runtime.remote_log(&binding)).unwrap(), log);
@@ -408,7 +416,7 @@ async fn a_push_with_no_settlement_after_a_crash_stays_uncertain_and_sends_nothi
     let binding = admitted(&runtime).await; // admitted, then the runner died
     assert!(matches!(binding.effect.kind, EffectKind::Execute(StageKind::Push)));
     let root = runtime.root.clone(); drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(50).await.unwrap();
     let state = runtime.state("w").unwrap().unwrap();
     assert_eq!(state.items[&group_id(&state)].phase, Phase::Uncertain);
@@ -436,6 +444,8 @@ async fn waiting_for_a_base_whose_ci_is_pending_times_out_and_waiting_for_ci_tha
         let (_dir, mut runtime) = lander(mode).await;
         let first = remote_head(&runtime).await;
         let definition = batched_push(&runtime, base_mode, 300);
+        // Each sleep takes the clock past the patience: the wait times out at its second look.
+        runtime.drive_by(Duration::from_millis(300));
         at_join(&mut runtime, "one", &definition).await;
         command(&runtime, Command::Queue { item: "one".into() });
         until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Failed)).await;
@@ -581,7 +591,7 @@ async fn uncertain_push(sent: bool) -> (tempfile::TempDir, Runtime, String) {
         std::fs::remove_file(runtime.verb_path(&binding)).unwrap(); // the push landed, the word that it did was lost
     }
     let root = runtime.root.clone(); drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(50).await.unwrap();
     let state = runtime.state("w").unwrap().unwrap();
     let group = group_id(&state);
@@ -705,7 +715,7 @@ async fn a_gate_left_running_by_a_dead_daemon_is_ended_and_run_again() {
     std::fs::write(runtime.tree(&binding).join("half-built.txt"), "left by the gate").unwrap();
     let reaped = tokio::spawn(async move { gate.wait().await });
     let root = runtime.root.clone(); drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
     // Waiting on it proves it ended: a gate nobody ended would sleep for ten minutes.
     tokio::time::timeout(Duration::from_secs(5), reaped).await.expect("the old gate was not ended").unwrap().unwrap();
@@ -727,9 +737,7 @@ async fn a_landing_gate_without_a_process_group_runs_with_no_check_shown() {
     let group = group_id(&state);
     let (read, marker) = (runtime.exec.clone(), dir.path().join("marker"));
     let look = async {
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while !marker.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
-        }).await.expect("the gate started");
+        assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(10), Duration::from_millis(10), || marker.exists()).await, "the gate started");
         let get = read.read_get("w").unwrap();
         let item = &get["state"]["items"][&group];
         std::fs::write(marker.with_extension("release"), b"").unwrap();
@@ -762,16 +770,10 @@ async fn a_run_gate_restarting_in_a_named_tree_keeps_a_persons_changes() {
     let (_cancel, cancelled) = tokio::sync::watch::channel(false);
     let gate = tokio::spawn(async move { exec.execute_coding("w", &running, cancelled).await });
     let noted = |name: &str| std::fs::read_to_string(&ledger).is_ok_and(|l| l.contains(name));
-    tokio::time::timeout(Duration::from_secs(30), async { loop {
-        if noted("half-built.out") { break; }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }}).await.expect("the running gate's file was noted");
+    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_millis(50), || noted("half-built.out")).await, "the running gate's file was noted");
     // A person works in the tree while the gate runs, and the daemon notes it.
     std::fs::write(path.join("mine.txt"), "a person's work").unwrap();
-    tokio::time::timeout(Duration::from_secs(30), async { loop {
-        if noted("mine.txt") { break; }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }}).await.expect("the person's file was noted");
+    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_millis(50), || noted("mine.txt")).await, "the person's file was noted");
     // The daemon dies mid-gate; its gate is ended on restart. The ledger outlives them both.
     gate.abort();
     assert!(gate.await.unwrap_err().is_cancelled());
@@ -823,8 +825,9 @@ async fn a_group_whose_leader_is_killed_but_not_yet_reaped_is_not_an_error() {
     crate::effect_runner::Owner::write(&path, pid).unwrap();
     unsafe { libc::kill(pid as i32, libc::SIGKILL); }
     // Wait until the zombie shows (killpg no longer says alive), without reaping it.
-    for _ in 0..200 { if unsafe { libc::killpg(pid as i32, 0) } != 0 { break; } tokio::time::sleep(Duration::from_millis(5)).await; }
-    let reaper = tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(100)).await; gate.wait().await });
+    // Where killpg still answers for a zombie (Linux), the group never reads as gone until it is reaped.
+    wait_until(tokio::time::Instant::now() + Duration::from_secs(1), Duration::from_millis(5), || unsafe { libc::killpg(pid as i32, 0) } != 0).await;
+    let reaper = tokio::spawn(async move { gate.wait().await });
     assert!(crate::effect_runner::Owner::reap(&path).await.is_ok(), "a zombie-only group is not an error");
     reaper.await.unwrap().unwrap();
 }
@@ -853,7 +856,7 @@ async fn a_restart_during_ci_looks_again_and_the_pushed_group_ends_as_landed() {
     assert!(matches!(binding.effect.kind, EffectKind::Execute(StageKind::AwaitCi)));
     let pushed = remote_head(&runtime).await;
     let root = runtime.root.clone(); drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     // CI never finishes, so the wait times out: the group fails, after the push.
     let state = until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Failed)).await;
     assert_eq!(outbox(&runtime, StageKind::AwaitCi), 2, "the restart cost no attempt: CI was looked at again");
@@ -944,7 +947,7 @@ async fn a_gate_in_the_fold_tree_sees_the_account_and_the_refs_a_lane_gate_reads
     let root = runtime.root.clone();
     std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
     drop(runtime);
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     let repo = runtime.repository();
     adapters::git(&repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]).await.unwrap();
     let definition = batched_push(&runtime, "any", 5000);
@@ -1002,7 +1005,8 @@ async fn a_ci_wait_waits_on_every_workflow_it_names_that_the_push_started() {
         config.ci.command.environment.insert("CI_RUNS".into(), runs.into());
         std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
         drop(runtime);
-        let mut runtime = Runtime::open(&root).unwrap();
+        let mut runtime = reopened(&root);
+        if label == "timeout" { runtime.drive_by(Duration::from_millis(800)); }
         let mut definition = batched_push(&runtime, "any", 800);
         if named { definition.groups.get_mut("landing").unwrap().steps[4].operation.arguments.push(also.clone()); }
         runtime.coding.as_ref().unwrap().validate_definition(&definition).unwrap();
@@ -1151,9 +1155,8 @@ async fn a_reviewed_ticket_joins_automatically_and_a_landing_gate_leaves_build_c
     adapter.before("gate", scripted::step(move |_| {
         let admitted = seen.clone();
         async move {
-            let until = tokio::time::Instant::now() + Duration::from_secs(4);
-            while !admitted.exists() && tokio::time::Instant::now() < until { tokio::time::sleep(Duration::from_millis(20)).await; }
-            (!admitted.exists()).then_some(8)
+            let seen = wait_until(tokio::time::Instant::now() + Duration::from_secs(4), Duration::from_millis(20), || admitted.exists()).await;
+            (!seen).then_some(8)
         }
     }));
     let started = marker.clone();
@@ -1163,17 +1166,13 @@ async fn a_reviewed_ticket_joins_automatically_and_a_landing_gate_leaves_build_c
     let places = runtime.places.clone();
     let gate_id = group.clone();
     let observer = tokio::spawn(async move {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
-        loop {
-            let both = {
-                let places = places.lock().unwrap();
-                places.holding.iter().any(|p| p.item == gate_id && p.kind == EffectKind::Execute(StageKind::Run))
-                    && places.holding.iter().any(|p| p.item == "two" && p.kind == EffectKind::Execute(StageKind::Build))
-            };
-            if both { std::fs::write(admitted, "admitted").unwrap(); return true; }
-            if tokio::time::Instant::now() >= deadline { return false; }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let both = wait_until(tokio::time::Instant::now() + Duration::from_secs(6), Duration::from_millis(10), || {
+            let places = places.lock().unwrap();
+            places.holding.iter().any(|p| p.item == gate_id && p.kind == EffectKind::Execute(StageKind::Run))
+                && places.holding.iter().any(|p| p.item == "two" && p.kind == EffectKind::Execute(StageKind::Build))
+        }).await;
+        if both { std::fs::write(admitted, "admitted").unwrap(); }
+        both
     });
     runtime.pump(11).await.unwrap();
     assert!(observer.await.unwrap(), "the landing gate must not consume the builder's place");
@@ -1311,15 +1310,28 @@ async fn interrupted_ci_later_green_finishes_on_the_pushed_sha() {
     let definition = batched_push(&runtime, "any", 5000);
     // Check the post-push timestamp directly, leaving real Python CI polls enough
     // patience under shared-host load rather than depending on a 400 ms deadline.
+    // The push takes "one second" of the test clock: the hook holds it on a FIFO until the test has moved the
+    // clock on and opens the other end.
     let hook = dir.path().join("private-remote.git/hooks/pre-receive");
-    std::fs::write(&hook, "#!/bin/sh\nsleep 1\n").unwrap();
+    let (entered, release) = (dir.path().join("push-entered"), dir.path().join("push-release"));
+    assert!(std::process::Command::new("/usr/bin/mkfifo").arg(&release).status().unwrap().success());
+    std::fs::write(&hook, format!("#!/bin/sh\n: > {}\nread _ < {}\nexit 0\n", entered.display(), release.display())).unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
     at_join(&mut runtime, "one", &definition).await;
     command(&runtime, Command::Queue { item: "one".into() });
     for time in 2..5 { runtime.pump(time).await.unwrap(); }
-    let started = std::time::Instant::now();
-    runtime.pump(5).await.unwrap();
-    let resume_at = 5 + i64::try_from(started.elapsed().as_millis()).unwrap() + 10;
+    let (clock, _) = runtime.test_clock.clone().unwrap();
+    use crate::clock::Clock as _;
+    let started = clock.now();
+    let pushing = async {
+        assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_millis(10), || entered.exists()).await, "the push reached the hook");
+        clock.advance(Duration::from_secs(1));
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&release).unwrap();
+    };
+    let (pumped, ()) = tokio::join!(runtime.pump(5), pushing);
+    pumped.unwrap();
+    let resume_at = 5 + i64::try_from(clock.now().duration_since(started).as_millis()).unwrap() + 10;
     let binding = admitted(&runtime).await;
     assert_eq!(binding.effect.kind, EffectKind::Execute(StageKind::AwaitCi));
     assert!(binding.effect.created_ms >= 1005, "CI must start after the one-second push: {:?}", binding.effect);
@@ -1333,7 +1345,7 @@ async fn interrupted_ci_later_green_finishes_on_the_pushed_sha() {
         std::fs::write(&marker, "poll").unwrap();
         async { None }
     }));
-    let mut runtime = Runtime::open(&root).unwrap();
+    let mut runtime = reopened(&root);
     runtime.pump(resume_at).await.unwrap();
     runtime.pump(resume_at + 1).await.unwrap();
     let state = until(&mut runtime, |s| matches!(phase_of(s, "one"), Some(Phase::Done | Phase::Failed))).await;

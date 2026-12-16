@@ -215,7 +215,11 @@ pub struct Exec {
     coding: Option<CodingConfig>,
     /// When this copy was started, by the sweep's clock and by the monotonic one, so a wait measures
     /// its patience on the same clock its effect was created on.
-    launched: Option<(i64, std::time::Instant)>,
+    launched: Option<(i64, tokio::time::Instant)>,
+    /// Time as this copy's waits read it. A test sets it (`Exec::on_clock`).
+    clock: std::sync::Arc<dyn crate::clock::Clock>,
+    #[cfg(test)]
+    test_clock: Option<(crate::clock::TestClock, Duration)>,
     /// This sweep is draining its effects, either for shutdown or after a runner error.
     runner_interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Cleanup takes exclusive access to a tree. Dispatch only tries the lock, so other trees can proceed.
@@ -276,7 +280,7 @@ impl Exec {
     /// The sweep's clock, moved on by the time this effect has been running.
     pub(super) fn clock_ms(&self) -> i64 {
         match self.launched {
-            Some((at, started)) => at.saturating_add(i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX)),
+            Some((at, started)) => at.saturating_add(i64::try_from(self.clock.now().saturating_duration_since(started).as_millis()).unwrap_or(i64::MAX)),
             None => now(),
         }
     }
@@ -300,6 +304,29 @@ impl Exec {
     pub fn state(&self, workspace: &str) -> Result<Option<State>> {
         Ok(self.store.workflow_state(workspace)?)
     }
+}
+#[cfg(test)]
+impl Exec {
+    /// Time since this call on the test clock, when a test has set one: the sweep's stamps then read the test's time.
+    fn stopwatch(&self) -> Option<Box<dyn Fn() -> Duration + Send + Sync>> {
+        use crate::clock::Clock as _;
+        let (clock, _) = self.test_clock.clone()?;
+        let at = clock.now();
+        Some(Box::new(move || clock.now().saturating_duration_since(at)))
+    }
+    /// Run this copy's waits on a clock that stands still until a test moves it.
+    pub(crate) fn on_clock(&mut self, clock: &crate::clock::TestClock) {
+        self.clock = std::sync::Arc::new(clock.clone());
+        self.test_clock = Some((clock.clone(), Duration::from_millis(20)));
+    }
+    /// How far `pump` moves the test clock each time a wait falls asleep: zero leaves it standing still.
+    pub(crate) fn drive_by(&mut self, step: Duration) {
+        if let Some((_, by)) = &mut self.test_clock { *by = step; }
+    }
+}
+#[cfg(not(test))]
+impl Exec {
+    fn stopwatch(&self) -> Option<Box<dyn Fn() -> Duration + Send + Sync>> { None }
 }
 impl std::ops::Deref for Runtime { type Target = Exec; fn deref(&self) -> &Exec { &self.exec } }
 impl std::ops::DerefMut for Runtime { fn deref_mut(&mut self) -> &mut Exec { &mut self.exec } }
@@ -449,7 +476,7 @@ impl Runtime {
         let size = machine_limits::this_machine(&root);
         let runtime = Self { inbox, send, next_lease: None, next_cleanup: None, orphan_cleanup_retries: BTreeMap::new(), next_process_log_prune: None, next_scratch_sweep: None, continuous: false,
             #[cfg(test)] sweeps: 0, #[cfg(test)] fail_observe: Default::default(), #[cfg(test)] drained: 0,
-            exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root, store, service_mode: false, resource, base, coding, launched: None, runner_interrupted: Default::default(), host: None,
+            exec: Exec { yielding: crate::yielding::Yielding::at(&root, Some(store.clone())), activities: Default::default(), places: std::sync::Arc::new(std::sync::Mutex::new(Places::load(&root, machine_limits::runner_slots(&size))?)), machine_size: size, machine: None, root, store, service_mode: false, resource, base, coding, launched: None, clock: crate::clock::system(), #[cfg(test)] test_clock: None, runner_interrupted: Default::default(), host: None,
                 seeding: Default::default(), tree_locks: Default::default(), disk_usage: Default::default(), holds: Default::default(), live_builds: Default::default(), seeds: Default::default(), #[cfg(test)] user_home: None, #[cfg(test)] build_free_bytes: Some(u64::MAX), #[cfg(test)] target_cap_bytes: None, #[cfg(test)] process_headroom: Some(farcooler_core::process_limit::Headroom { used: 0, limit: usize::MAX }), #[cfg(test)] seed_clone: None, #[cfg(test)] seed_load: None, #[cfg(test)] scratch_base: None, #[cfg(test)] build_base: None, #[cfg(test)] cleanup_check: None, #[cfg(test)] cleanup_test_probe: None, #[cfg(test)] native_unfinished_waiting:  None, #[cfg(test)] boot: None, #[cfg(test)] pane_runner: None, open_file_checks: None },
             notice_wake: None, configuration_locks: Default::default(), shutdown: None, instance: Uuid::now_v7(), last_occupancy: None, trees_recovered: false, next_join_refresh: None, next_main_check: None, last_main_look: None, cleanup_started: None, cancel_refused: Default::default(), recovery: Default::default(), restart_pacing: Default::default(), scheduling: Default::default(),
             _writer: writer, _repository_writer: repository_writer, _landing_writer: landing_writer };
@@ -574,6 +601,14 @@ impl Runtime {
     /// Effects run concurrently, within the places of each one's pool. A plain sweep starts what is
     /// ready now and waits for it; the service loop also starts follow-on effects as each ends.
     pub async fn pump(&mut self, now_ms: i64) -> Result<usize> {
+        #[cfg(test)]
+        if let Some((clock, step)) = self.exec.test_clock.clone().filter(|(_, step)| !step.is_zero()) {
+            // The waits sleep on the test clock; it moves as they fall asleep, so a wait never takes real time.
+            return tokio::select! { biased; swept = self.pump_on(now_ms) => swept, () = clock.drive(step) => unreachable!("the clock drive ends") };
+        }
+        self.pump_on(now_ms).await
+    }
+    async fn pump_on(&mut self, now_ms: i64) -> Result<usize> {
         #[cfg(test)] { self.sweeps += 1; }
         // The inbox is read while effects run, so cancels and decisions are never held up.
         let (_, placeholder) = mpsc::channel(1);
@@ -616,8 +651,9 @@ impl Runtime {
         let started = std::time::Instant::now();
         let continuous_started = tokio::time::Instant::now();
         let continuous = self.continuous;
+        let watch = self.stopwatch();
         let clock = || {
-            let elapsed = if continuous { continuous_started.elapsed() } else { started.elapsed() };
+            let elapsed = if let Some(watch) = &watch { watch() } else if continuous { continuous_started.elapsed() } else { started.elapsed() };
             now_ms.saturating_add(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
         };
         let mut count = 0;
@@ -926,7 +962,8 @@ impl Runtime {
             }
         }
         let started = std::time::Instant::now();
-        let clock = || now_ms.saturating_add(i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX));
+        let watch = self.stopwatch();
+        let clock = || now_ms.saturating_add(i64::try_from(watch.as_ref().map_or_else(|| started.elapsed(), |watch| watch()).as_millis()).unwrap_or(i64::MAX));
         for workspace in workspaces {
             let published = if self.service_mode { self.store.workflow_configuration(workspace)? } else { None };
             let mut uncertain = BTreeSet::new();
@@ -1138,7 +1175,7 @@ impl Runtime {
                 // This effect runs on its own copy of the item's configuration, so the next
                 // item's selection cannot change what it sees.
                 let mut exec = self.exec.clone();
-                exec.launched = Some((clock(), std::time::Instant::now()));
+                exec.launched = Some((clock(), exec.clock.now()));
                 let (run_workspace, run_binding) = (workspace.clone(), binding.clone());
                 futures.push(effect_slot(execution::ACTIVITY.scope(activity.clone(), async move {
                     // Internal adapters own an async session; native agents and configured commands

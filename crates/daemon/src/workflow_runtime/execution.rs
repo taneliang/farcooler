@@ -528,7 +528,7 @@ mod tests {
             assert_eq!(view.holders, vec!["w/one"]);
         }
         // A claim that expires before admission returns to its original place in line.
-        runtime.exec.launched = Some((at + 30_001, std::time::Instant::now()));
+        runtime.exec.launched = Some((at + 30_001, runtime.exec.clock.now()));
         let state = runtime.execution_state("w").unwrap().unwrap();
         for (id, position) in [("one", 1), ("two", 2), ("three", 3)] {
             let view = state.items[id].execution.as_ref().unwrap();

@@ -95,7 +95,7 @@ async fn script_hooks_restart_mid_call_recovers_receipt_or_spends_one_retry() {
         assert!(runtime.store.workflow_admit_effect(&claim, 20).unwrap());
         let binding = Binding::new("w", &effect, 0, 0, &runtime.base);
         if receipt {
-            runtime.exec.launched = Some((20, std::time::Instant::now()));
+            runtime.exec.launched = Some((20, tokio::time::Instant::now()));
             let outcome = runtime.execute_hook(&binding, None).await.unwrap();
             assert!(matches!(outcome, Outcome::Hook(HookResult::Receipt { .. })), "{outcome:?}");
         }
@@ -184,7 +184,7 @@ async fn spawn_failure_removes_checkout_and_worktree_registration() {
     std::fs::write(&path, &bytes).unwrap();
     let mut binding = binding;
     if let EffectKind::Decide { policy, .. } = &mut binding.effect.kind { policy.digest = digest(&bytes); }
-    runtime.exec.launched = Some((20, std::time::Instant::now()));
+    runtime.exec.launched = Some((20, tokio::time::Instant::now()));
     assert!(matches!(runtime.execute_hook(&binding, None).await.unwrap(), Outcome::Hook(HookResult::Missing)));
     let checkout = runtime.exec.root.join(format!("hook-tree-{}", effect.id));
     assert!(!checkout.exists());

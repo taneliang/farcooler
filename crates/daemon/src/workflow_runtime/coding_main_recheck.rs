@@ -63,7 +63,7 @@ impl Runtime {
             exec.coding = bundle.adapter.map(|farcooler_protocol::workflow_config::AdapterConfiguration::Coding(config)| config);
             exec.base = exec.coding.as_ref().map_or_else(|| "0".repeat(40), |c| c.base.clone());
         }
-        exec.launched = Some((now_ms, std::time::Instant::now()));
+        exec.launched = Some((now_ms, exec.clock.now()));
         let base = exec.item_base(&red.workspace, &stored.effect)?;
         let iteration = self.state(&red.workspace)?.and_then(|s| s.items.get(&red.group).map(|i| i.iteration)).unwrap_or(1);
         let binding = Binding::new(&red.workspace, &stored.effect, generation, iteration, &base);

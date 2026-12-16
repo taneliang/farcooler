@@ -319,7 +319,7 @@ impl Exec {
                 self.finish(binding, "timeout", &candidate, serde_json::json!({ "polls": poll + 1 }))?;
                 return self.settle(binding, &StageKind::AwaitPr).await;
             }
-            if pause(every, &cancel).await { return Ok(Outcome::Interrupted); }
+            if pause(&*self.clock, every, &cancel).await { return Ok(Outcome::Interrupted); }
         }
         unreachable!("the poll count is unbounded")
     }

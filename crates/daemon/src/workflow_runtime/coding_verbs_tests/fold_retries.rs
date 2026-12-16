@@ -15,20 +15,28 @@ async fn enospc_during_cherry_pick_retries_the_fold_without_split_or_rework() {
         for item in ["ahead", "one", "two"] { at_join(&mut runtime, item, &definition).await; }
         // Fail exactly one fold pick, either before it writes anything or after it
         // stages the patch but before it can commit. Other Git calls remain real.
-        let wrapper = dir.path().join("git-enospc.py");
+        let wrapper = dir.path().join("git-enospc.sh");
         let marker = dir.path().join("enospc");
-        std::fs::write(&wrapper, format!(r#"#!/usr/bin/python3
-import os, pathlib, subprocess, sys
-args = sys.argv[1:]
-marker = pathlib.Path({marker:?})
-if 'cherry-pick' in args and '-x' in args and not marker.exists():
-    marker.write_text('injected')
-    if {staged}:
-        subprocess.check_call(['/usr/bin/git', *args[:-1], '--no-commit', args[-1]])
-    print('fatal: cannot write index: No space left on device', file=sys.stderr)
-    sys.exit(128)
-os.execv('/usr/bin/git', ['/usr/bin/git', *args])
-"#, marker = marker.to_str().unwrap(), staged = if staged { "True" } else { "False" })).unwrap();
+        // A shell script, not Python: every Git call of the runtime goes through it, and a Python start-up each
+        // made this test most of its time.
+        std::fs::write(&wrapper, format!(r#"#!/bin/sh
+case " $* " in
+*" cherry-pick "*)
+  case " $* " in *" -x "*) pick=1;; *) pick=;; esac
+  if [ -n "$pick" ] && [ ! -e {marker:?} ]; then
+    echo injected > {marker:?}
+    if {staged}; then
+      n=$#; i=1
+      while [ $i -lt $n ]; do a=$1; shift; set -- "$@" "$a"; i=$((i+1)); done
+      last=$1; shift
+      /usr/bin/git "$@" --no-commit "$last" || exit $?
+    fi
+    echo 'fatal: cannot write index: No space left on device' >&2
+    exit 128
+  fi;;
+esac
+exec /usr/bin/git "$@"
+"#, marker = marker.to_str().unwrap(), staged = staged)).unwrap();
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _restore = RestoreGit;
         crate::git::PROGRAM.with(|p| *p.borrow_mut() = Some(wrapper.into_os_string()));
@@ -139,22 +147,25 @@ async fn prelaunch_gate_enospc_retries_boundedly_without_split_or_rework() {
         let (dir, mut runtime) = lander("pass").await;
         let definition = batched_push(&runtime, "any", 5000);
         for item in ["ahead", "one", "two"] { at_join(&mut runtime, item, &definition).await; }
-        let wrapper = dir.path().join("git-prelaunch-enospc.py");
+        let wrapper = dir.path().join("git-prelaunch-enospc.sh");
         let marker = dir.path().join("prelaunch-failures");
         // Only the batch's pre-launch settlement fails. No gate process has started,
         // and the real Git error is returned through git_recorded as Error::Refused.
-        std::fs::write(&wrapper, format!(r#"#!/usr/bin/python3
-import os, pathlib, sys
-args = sys.argv[1:]
-marker = pathlib.Path({marker:?})
-if args == ['reset', '--hard', '--quiet'] and len(list(pathlib.Path.cwd().glob('result-*.txt'))) > 1:
-    count = int(marker.read_text()) if marker.exists() else 0
-    if {persistent} or count == 0:
-        marker.write_text(str(count + 1))
-        print('fatal: cannot write index: No space left on device', file=sys.stderr)
-        sys.exit(128)
-os.execv('/usr/bin/git', ['/usr/bin/git', *args])
-"#, marker = marker.to_str().unwrap(), persistent = if persistent { "True" } else { "False" })).unwrap();
+        std::fs::write(&wrapper, format!(r#"#!/bin/sh
+if [ "$*" = "reset --hard --quiet" ]; then
+  set -- result-*.txt
+  if [ $# -gt 1 ]; then
+    count=0; [ -f {marker:?} ] && count=$(cat {marker:?})
+    if {persistent} || [ $count -eq 0 ]; then
+      printf %s $((count + 1)) > {marker:?}
+      echo 'fatal: cannot write index: No space left on device' >&2
+      exit 128
+    fi
+  fi
+  exec /usr/bin/git reset --hard --quiet
+fi
+exec /usr/bin/git "$@"
+"#, marker = marker.to_str().unwrap(), persistent = persistent)).unwrap();
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _restore = RestoreGit;
         crate::git::PROGRAM.with(|p| *p.borrow_mut() = Some(wrapper.into_os_string()));

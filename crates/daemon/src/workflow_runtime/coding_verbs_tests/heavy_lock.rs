@@ -38,11 +38,7 @@ async fn workflow_get_names_paused_heavy_holder(legacy: bool) {
             .args(["-c", "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(60)"])
             .arg(&ready).env("TMPDIR", &legacy_tmp).spawn().unwrap();
         // The system Python launcher can still be replacing itself after spawn returns.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-        while !ready.exists() {
-            assert!(tokio::time::Instant::now() < deadline, "legacy holder did not start");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(3), Duration::from_millis(10), || ready.exists()).await, "legacy holder did not start");
         (holder_dir, child)
     } else {
         let child = dies_with_the_test(&mut tokio::process::Command::new("/bin/sleep")).arg("60").spawn().unwrap();
@@ -50,11 +46,7 @@ async fn workflow_get_names_paused_heavy_holder(legacy: bool) {
     };
     let pid = holder.id().unwrap();
     unsafe { libc::kill(pid as i32, libc::SIGSTOP); }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    while !crate::proc_table::stopped_or_gone(pid as i32) {
-        assert!(tokio::time::Instant::now() < deadline);
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(3), Duration::from_millis(10), || crate::proc_table::stopped_or_gone(pid as i32)).await);
     let holder_ticket = holder_dir.join(format!("{:020}-{pid}.ticket", 1));
     std::fs::write(&holder_ticket, format!("worktree /fixture/paused-builder, PID {pid}, started earlier, running tests\n")).unwrap();
     let definition = batched_push(&runtime, "any", 5000);
@@ -69,12 +61,8 @@ async fn workflow_get_names_paused_heavy_holder(legacy: bool) {
         s.active && s.effect.item == group && s.effect.kind == EffectKind::Execute(StageKind::Run)).unwrap().effect;
     let owner = runtime.root.join("receipts").join(format!("{}.owner.json", digest(&effect)));
     let diagnosis = async {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
-        let owner: crate::effect_runner::Owner = loop {
-            if let Ok(raw) = std::fs::read(&owner) { break serde_json::from_slice(&raw).unwrap(); }
-            assert!(tokio::time::Instant::now() < deadline, "gate failed to launch in {:?}", dir.path());
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        };
+        assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(4), Duration::from_millis(10), || owner.exists()).await, "gate failed to launch in {:?}", dir.path());
+        let owner: crate::effect_runner::Owner = serde_json::from_slice(&std::fs::read(&owner).unwrap()).unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let waiter = ticket_dir.join(format!("{now:020}-{}.ticket", owner.pid));
         std::fs::write(&waiter, "landing ticket").unwrap();
