@@ -64,17 +64,17 @@ pub enum WorkflowCmd {
     ///
     /// Pipe --json stdout directly to a parser. If you store it in a shell variable,
     /// use printf '%s\n' "$value" to pass it on. Shell echo can interpret JSON escapes.
-    Get { workspace: Uuid, #[arg(long)] full: bool },
+    Get { workspace: String, #[arg(long)] full: bool },
     /// Export the published definition and adapter as JSON for workspace workflow-draft --file.
-    Bundle { workspace: Uuid },
+    Bundle { workspace:String },
     /// Read one ticket's recent process logs across runs. Use `history logs --item` for all retained entries.
-    Logs { workspace: Uuid, item: String },
+    Logs { workspace: String, item: String },
     /// Print a receipt by the id a failure reason cites, as in `(receipt wf1:….json)`. The runner reads it from its
     /// own folder, so a cited receipt can always be read.
-    Receipt { workspace: Uuid, id: String },
+    Receipt { workspace: String, id: String },
     /// Read a page of retained history. Concatenate chunk strings using next_offset, then parse the JSON.
     History {
-        workspace: Uuid,
+        workspace:String,
         #[arg(value_parser = ["items", "groups", "archive", "cleanup", "publications", "notices", "logs", "runs", "source_sequences"])]
         section: String,
         #[arg(long, default_value_t = 0)] offset: u64,
@@ -82,62 +82,62 @@ pub enum WorkflowCmd {
         #[arg(long)] item: Option<String>,
     },
     /// Restore the previous workflow bundle, retaining a new audit entry. Owner in person only.
-    Rollback { workspace: Uuid, #[arg(long, default_value="Restore previous workflow")] reason:String },
+    Rollback { workspace: String, #[arg(long, default_value="Restore previous workflow")] reason:String },
     /// Admit against the exact configuration pin selected from get.
-    Enqueue { workspace: Uuid, item: String, #[arg(long)] pin:String, #[command(flatten)] identity:Identity },
+    Enqueue { workspace: String, item: String, #[arg(long)] pin:String, #[command(flatten)] identity:Identity },
     /// Approve only the run, candidate and definition that were inspected.
-    Approve { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[arg(long)] candidate:Option<String>,#[command(flatten)] identity:Identity },
+    Approve { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[arg(long)] candidate:Option<String>,#[command(flatten)] identity:Identity },
     /// Accept a semantic review or request rework using the inspected evidence JSON file.
-    Review { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[arg(long)] evidence:std::path::PathBuf,#[arg(long)] passed:bool,#[command(flatten)] identity:Identity },
+    Review { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[arg(long)] evidence:std::path::PathBuf,#[arg(long)] passed:bool,#[command(flatten)] identity:Identity },
     /// Request bounded rework with a reason tied to the exact inspected evidence.
     ///
     /// Retransmit only to the same selected authenticated runner/principal, keeping reason,
     /// evidence contents, run/pin and all identity arguments unchanged. No state is reloaded.
     /// On an uncertain answer, inspect the original runner; do not allocate a fresh identity.
     /// A changed destination is a new invocation, not recovery of the original recipient.
-    Rework { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
+    Rework { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
         #[arg(long)] evidence:std::path::PathBuf,#[arg(long)] reason:String,#[command(flatten)] identity:Identity },
     /// Request cancellation of the inspected run.
-    Cancel { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    Cancel { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Close an Uncertain cancellation after you have checked that its processes have ended and its external
     /// effects are accounted for. Owner in person only. --reason records what was lost and what you checked.
     /// Then reopen the ticket to run it again. A push must be settled with `settle` instead.
-    ResolveCancellation { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
+    ResolveCancellation { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
         #[arg(long)] reason:String,#[command(flatten)] identity:Identity },
     /// Close work completed outside this run. --sha must be a full commit on the landing target;
     /// --continues-under names another open ticket in this workspace. Any active operation is stopped before the card closes.
-    Close { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
+    Close { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
         #[arg(long,required_unless_present="continues_under",conflicts_with="continues_under")] sha:Option<String>,
         #[arg(long,required_unless_present="sha")] continues_under:Option<String>,#[command(flatten)] identity:Identity },
     /// Retry a failed step within its published retry allowance. After the review send-back limit,
     /// rebuild in the existing checkout with the last finding and a fresh allowance at that gate.
-    Retry { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    Retry { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Mark or clear the ticket addressing a red landing target.
     #[command(name = "red-main-fix")]
-    SetRedMainFix { workspace: Uuid, item: String, setting: crate::workspaces::OnOff, #[command(flatten)] identity: RoutineIdentity },
+    SetRedMainFix { workspace: String, item: String, setting: crate::workspaces::OnOff, #[command(flatten)] identity: RoutineIdentity },
     /// Hold a ticket run, ending its active agent and keeping it out of landing. A ticket in a landing group
     /// leaves it, any time before the group pushes, and is not queued again until resumed.
-    Hold { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    Hold { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Continue a ticket run held with workflow hold.
-    ResumeTicket { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    ResumeTicket { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Settle an uncertain build or worktree step, or a build waiting for detached processes. For a native build,
     /// a saved result can settle the step once its hold confirms the agent exited and its process group is empty.
     /// For a worktree step, the runner checks for a directory, registered worktree or branch before allowing a retry.
-    Resolve { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[command(flatten)] identity:Identity },
+    Resolve { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[command(flatten)] identity:Identity },
     /// Queue a ticket waiting at its join step into the open group for that step.
-    Queue { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    Queue { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Take a ticket out of its landing group, any time before the group pushes. A group that had started runs
     /// again without it. A board that queues on its own may queue the ticket again; use hold to keep it out.
-    Leave { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    Leave { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Settle a push whose outcome was lost, after looking at the target yourself. The runner reads the
     /// target first and refuses a word it contradicts. Pass `--landed true` if the commit is on the target.
-    Settle { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[arg(long, action = clap::ArgAction::Set, required = true)] landed:bool,#[command(flatten)] identity:Identity },
+    Settle { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[arg(long, action = clap::ArgAction::Set, required = true)] landed:bool,#[command(flatten)] identity:Identity },
     /// Bring a ticket under the engine with no run: it sits in Backlog until the orchestrator moves it.
-    Track { workspace:Uuid,item:String,#[arg(long)] column:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    Track { workspace:String,item:String,#[arg(long)] column:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Move a tracked ticket to a column: backlog, todo, doing, review or decision; done or cancelled close it.
-    Move { workspace:Uuid,item:String,#[arg(long)] to:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[command(flatten)] identity:Identity },
+    Move { workspace:String,item:String,#[arg(long)] to:String,#[arg(long)] run:String,#[arg(long)] pin:String,#[command(flatten)] identity:Identity },
     /// Start a run on a tracked ticket, or replace a cancelled or failed run under its key.
-    Start { workspace:Uuid,item:String,#[arg(long)] start_pin:Option<String>,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,
+    Start { workspace:String,item:String,#[arg(long)] start_pin:Option<String>,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,
         /// A build step's model, as `<step>=<model>` (`build=codex:gpt-5.5`), from the ones the workflow lists. Once per
         /// step; a step left out runs with its default.
         #[arg(long="model",value_name="STEP=MODEL")] models:Vec<String>,
@@ -155,34 +155,34 @@ pub enum WorkflowCmd {
     /// Send a run back to its build step, which starts again in the same worktree. The agent is told --reason.
     /// Taken while the run waits for a review, an approval or its landing group, or has failed, or while its build is
     /// Uncertain once that build's agent has ended.
-    SendBack { workspace:Uuid,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,
+    SendBack { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,
         /// Why, for the agent: what to change. At most 4096 bytes; the first 1500 are in its brief.
         #[arg(long)] reason:String,#[command(flatten)] identity:RoutineIdentity },
     /// Move a queued, failed or running ticket to another model, keeping its worktree: `workflow model <workspace>
     /// <key> claude:opus`. The model is one the step lists. A running agent is stopped and the step starts again on
     /// the new model; a failed run runs again.
-    Model { workspace:Uuid,item:String,model:String,
+    Model { workspace:String,item:String,model:String,
         /// The step to move, where the run's own step (or the build before it) isn't the one meant.
         #[arg(long)] step:Option<String>,
         #[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Close a failed run as landed, when its commit is already on the target branch. The runner reads the remote
     /// first and refuses a commit that is not on the target there. Taken only while the run is Failed.
-    Landed { workspace:Uuid,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
+    Landed { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
         /// The commit, in full, that the run's work landed as.
         #[arg(long)] sha:String,#[command(flatten)] identity:Identity },
     /// Reopen a closed ticket: it comes back as a ticket at rest, in --column (todo when left out), under its own name.
-    Reopen { workspace:Uuid,item:String,#[arg(long)] column:Option<String>,#[command(flatten)] identity:Identity },
+    Reopen { workspace:String,item:String,#[arg(long)] column:Option<String>,#[command(flatten)] identity:Identity },
     /// Stream a running engine agent's terminal to stdout, read-only: its picture, then live bytes, until
     /// the agent's turn ends. Nothing is ever sent to the agent. Owner only.
-    Watch { workspace:Uuid,item:String },
+    Watch { workspace:String,item:String },
     /// Suspend the current native agent step and its timeout, keeping the same run and session.
-    Pause { workspace:Uuid,item:String },
+    Pause { workspace:String,item:String },
     /// Continue a paused native agent step in the same session.
-    Resume { workspace:Uuid,item:String },
+    Resume { workspace:String,item:String },
     /// Answer the question a running engine agent waits on in its terminal; the item reads Waiting on a question,
     /// with the question and its options. Give an option's number, or your own words in quotes. The agent carries on
     /// in the same session. A trust or permission prompt is never answered here.
-    Answer { workspace:Uuid,item:String,
+    Answer { workspace:String,item:String,
         /// An option's number, or words of your own for the question's "Type something" option.
         answer:String },
     /// For an agent the engine started to review a ticket: record your verdict. Only this counts; what you
@@ -196,9 +196,13 @@ pub enum WorkflowCmd {
         summary: Option<String>,
     },
 }
+/// The workspace ID `WorkflowCmd::find` left where the word was.
+fn found(workspace:&str) -> Result<Uuid, Box<dyn std::error::Error>> {
+    Uuid::parse_str(workspace).map_err(|_| format!("no workspace matching {workspace:?}").into())
+}
 impl WorkflowCmd {
     pub fn action(self) -> Result<(Uuid, Action), Box<dyn std::error::Error>> {
-        Ok(match self {
+        let (workspace, action) = match self {
             Self::Rollback { .. } => return Err("rollback is prepared from current state".into()),
             Self::Get { workspace, .. } | Self::Bundle { workspace } => (workspace, Action::Get),
             Self::Logs { workspace, item } => (workspace,Action::Logs { item }),
@@ -262,25 +266,63 @@ impl WorkflowCmd {
             Self::Resolve { workspace,item,run,pin,identity } => (workspace,Action::Resolve { mutation:identity.mutation(),item,run,pin }),
             Self::Watch { .. } => return Err("watch is a stream, not a command".into()),
             Self::Verdict { .. } => return Err("a verdict is written where the review step reads it, not sent".into()),
+        };
+        Ok((found(&workspace)?, action))
+    }
+    /// The workspace and every ticket this command names, as typed. None for `verdict`, which names neither.
+    fn named(&mut self) -> Option<(&mut String, Vec<&mut String>)> {
+        Some(match self {
+            Self::Get { workspace, .. } | Self::Bundle { workspace } | Self::Receipt { workspace, .. } | Self::Rollback { workspace, .. } => (workspace, vec![]),
+            Self::History { workspace, item, .. } => (workspace, item.iter_mut().collect()),
+            Self::Start { workspace, item, with, .. } => (workspace, std::iter::once(item).chain(with).collect()),
+            Self::Close { workspace, item, continues_under, .. } => (workspace, std::iter::once(item).chain(continues_under).collect()),
+            Self::Logs { workspace, item } | Self::Enqueue { workspace, item, .. } | Self::Approve { workspace, item, .. }
+            | Self::Review { workspace, item, .. } | Self::Rework { workspace, item, .. } | Self::Cancel { workspace, item, .. }
+            | Self::ResolveCancellation { workspace, item, .. } | Self::Retry { workspace, item, .. } | Self::SetRedMainFix { workspace, item, .. }
+            | Self::Hold { workspace, item, .. } | Self::ResumeTicket { workspace, item, .. } | Self::Resolve { workspace, item, .. }
+            | Self::Queue { workspace, item, .. } | Self::Leave { workspace, item, .. } | Self::Settle { workspace, item, .. }
+            | Self::Track { workspace, item, .. } | Self::Move { workspace, item, .. } | Self::SendBack { workspace, item, .. }
+            | Self::Model { workspace, item, .. } | Self::Landed { workspace, item, .. } | Self::Reopen { workspace, item, .. }
+            | Self::Watch { workspace, item } | Self::Pause { workspace, item } | Self::Resume { workspace, item }
+            | Self::Answer { workspace, item, .. } => (workspace, vec![item]),
+            Self::Verdict { .. } => return None,
         })
     }
+    /// Refuse what the command line alone can, before anything connects. A routine verb's bindings are read later.
+    fn check(&self, routine: bool) -> Result<(), Box<dyn std::error::Error>> {
+        if routine || matches!(self, Self::Rollback { .. } | Self::Pause { .. } | Self::Resume { .. } | Self::Answer { .. } | Self::Watch { .. }) {
+            return Ok(());
+        }
+        let mut cmd = self.clone();
+        if let Some((workspace, _)) = cmd.named() { *workspace = Uuid::nil().to_string(); }
+        cmd.action().map(drop)
+    }
+    /// Put the workspace's ID and the names the engine holds where the words were typed, found the way `task` and
+    /// `plan` find theirs (names.rs), so nothing past here sees a name.
+    pub(crate) async fn find<L: crate::tasks::DispatchLink>(&mut self, link: &mut L, pane: Option<Uuid>) -> Result<Uuid, Box<dyn std::error::Error>> {
+        let (workspace, items) = self.named().ok_or("this command names no workspace")?;
+        let id = crate::names::workflow_workspace(link, workspace, pane).await?;
+        *workspace = id.to_string();
+        for item in items { *item = crate::names::workflow_item(link, id, item).await?; }
+        Ok(id)
+    }
 }
-type RoutineBindings<'a> = (Uuid, &'a str, Option<(&'a mut Option<String>, &'a mut Option<String>)>, Option<&'a mut Option<String>>, &'a mut RoutineIdentity);
+type RoutineBindings<'a> = (&'a str, Option<(&'a mut Option<String>, &'a mut Option<String>)>, Option<&'a mut Option<String>>, &'a mut RoutineIdentity);
 impl WorkflowCmd {
     // None means this is a command whose bindings must remain explicitly inspected.
     fn routine(&mut self) -> Option<RoutineBindings<'_>> {
         match self {
-            Self::Queue {workspace,item,run,pin,identity} | Self::Leave {workspace,item,run,pin,identity}
-            | Self::Hold {workspace,item,run,pin,identity} | Self::ResumeTicket {workspace,item,run,pin,identity}
-            | Self::Retry {workspace,item,run,pin,identity} | Self::Cancel {workspace,item,run,pin,identity}
-            | Self::SendBack {workspace,item,run,pin,identity,..} | Self::Model {workspace,item,run,pin,identity,..} => Some((*workspace,item,Some((run,pin)),None,identity)),
-            Self::Start {workspace,item,run,pin,start_pin,identity,..} => Some((*workspace,item,Some((run,pin)),Some(start_pin),identity)),
-            Self::Track {workspace,item,identity,..} | Self::SetRedMainFix {workspace,item,identity,..} => Some((*workspace,item,None,None,identity)),
+            Self::Queue {item,run,pin,identity,..} | Self::Leave {item,run,pin,identity,..}
+            | Self::Hold {item,run,pin,identity,..} | Self::ResumeTicket {item,run,pin,identity,..}
+            | Self::Retry {item,run,pin,identity,..} | Self::Cancel {item,run,pin,identity,..}
+            | Self::SendBack {item,run,pin,identity,..} | Self::Model {item,run,pin,identity,..} => Some((item,Some((run,pin)),None,identity)),
+            Self::Start {item,run,pin,start_pin,identity,..} => Some((item,Some((run,pin)),Some(start_pin),identity)),
+            Self::Track {item,identity,..} | Self::SetRedMainFix {item,identity,..} => Some((item,None,None,identity)),
             _ => None,
         }
     }
     fn prepare_routine(&mut self, snapshot:&serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
-        let (_, item, bindings, start_pin, identity) = self.routine().ok_or("not a routine verb")?;
+        let (item, bindings, start_pin, identity) = self.routine().ok_or("not a routine verb")?;
         let state = &snapshot["state"];
         let revision = if state.is_null() { 0 } else { state["revision"].as_u64().ok_or("missing workflow revision")? };
         let epoch = if state.is_null() { 1 } else { state["epoch"].as_u64().ok_or("missing workflow epoch")? };
@@ -553,11 +595,10 @@ fn watch_ended(frame:&pb::TerminalFrame) -> bool {
 }
 /// Print the agent's terminal bytes as they arrive. Writes only to stdout; the link is never written to
 /// again after the one request.
-async fn watch(runner:Option<&str>, workspace:Uuid, item:String) -> Fallible {
+async fn watch(mut link:crate::Link, workspace:Uuid, item:&str) -> Fallible {
     use std::io::Write;
-    let mut link = crate::connect_to(runner).await?;
     if !link.daemon_capabilities().iter().any(|c| c == capability::WORKFLOW_COMMANDS) { return Err("runner lacks workflow commands".into()); }
-    let reply = link.call(watch_request(workspace,&item)).await?;
+    let reply = link.call(watch_request(workspace,item)).await?;
     let result::Value::TerminalAttach(attached) = expect_value(reply.value)? else { return Err("unexpected watch reply".into()) };
     let mut out = std::io::stdout().lock();
     // The agent's pane size, first, as the runner's own streams announce it (`farcooler_vt::size_marker`),
@@ -572,27 +613,6 @@ async fn watch(runner:Option<&str>, workspace:Uuid, item:String) -> Fallible {
     }
 }
 pub async fn workflow(runner:Option<&str>,cmd:WorkflowCmd,json:bool) -> Fallible {
-    if let WorkflowCmd::Pause { workspace,item } | WorkflowCmd::Resume { workspace,item } = &cmd {
-        let method = if matches!(cmd, WorkflowCmd::Pause { .. }) { "workflow.pause" } else { "workflow.resume" };
-        let mut link = crate::connect_to(runner).await?;
-        let mut request = watch_request(*workspace, item);
-        request.method = method.into();
-        let reply = expect_value(link.call(request).await?.value)?;
-        let result::Value::WorkflowReply(reply) = reply else { return Err("unexpected steering reply".into()) };
-        println!("{}", reply.json);
-        return Ok(());
-    }
-    if let WorkflowCmd::Answer { workspace,item,answer } = &cmd {
-        let mut link = crate::connect_to(runner).await?;
-        let reply = link.call(answer_request(*workspace, item, answer)).await
-            .map_err(|error| answer_refused(&error.to_string()))?;
-        let result::Value::WorkflowReply(reply) = expect_value(reply.value)? else { return Err("unexpected answer reply".into()) };
-        let value: serde_json::Value = serde_json::from_str(&reply.json)?;
-        if json { println!("{value}"); }
-        else { println!("Answered {item}: {}. The agent carries on.", value["answered"].as_str().unwrap_or_default()); }
-        return Ok(());
-    }
-    if let WorkflowCmd::Watch { workspace,item } = cmd { return watch(runner,workspace,item).await; }
     if let WorkflowCmd::Verdict { passed, summary } = cmd {
         farcooler_daemon::workflow_runtime::write_agent_verdict_with_summary(|key| std::env::var(key).ok(), passed, summary)
             .map_err(|error| match error {
@@ -602,33 +622,52 @@ pub async fn workflow(runner:Option<&str>,cmd:WorkflowCmd,json:bool) -> Fallible
         println!("{}", if passed { "Recorded: passed." } else { "Recorded: not passed." });
         return Ok(());
     }
-    if let WorkflowCmd::Bundle { workspace } = cmd {
-        let mut link = crate::connect_to(runner).await?;
-        return export_bundle(&mut link, workspace, json).await;
-    }
-    let full = matches!(&cmd, WorkflowCmd::Get { full:true, .. });
-    if let WorkflowCmd::Rollback { workspace, reason } = cmd {
-        let mut link = crate::connect_to(runner).await?;
-        return publication_change(&mut link,workspace,None,reason,json).await;
-    }
     let mut cmd = cmd;
-    if let Some((workspace, _, bindings, start_pin, identity)) = cmd.routine() {
-        let explicit = identity.explicit() || bindings.as_ref().is_some_and(|(r,p)| r.is_some() || p.is_some()) || start_pin.as_ref().is_some_and(|p| p.is_some());
-        if !explicit {
-            let mut link = crate::connect_to(runner).await?;
-            let value = run_routine(&mut link, workspace, &cmd).await?;
-            if json { println!("{value}"); } else { println!("{}",serde_json::to_string_pretty(&value)?); }
-            if value.pointer("/receipt/result/Err").is_some() { return Err("workflow command refused; receipt shown above".into()); }
+    let routine = match cmd.routine() {
+        Some((_, bindings, start_pin, identity)) => !(identity.explicit()
+            || bindings.as_ref().is_some_and(|(r,p)| r.is_some() || p.is_some())
+            || start_pin.as_ref().is_some_and(|p| p.is_some())),
+        None => false,
+    };
+    cmd.check(routine)?;
+    let mut link = crate::connect_to(runner).await?;
+    let pane = crate::workspaces::pane_workspace(std::env::var(crate::workspaces::WORKSPACE_ENV).ok());
+    let workspace = cmd.find(&mut link, pane).await?;
+    match &cmd {
+        WorkflowCmd::Pause { item, .. } | WorkflowCmd::Resume { item, .. } => {
+            let mut request = watch_request(workspace, item);
+            request.method = if matches!(cmd, WorkflowCmd::Pause { .. }) { "workflow.pause" } else { "workflow.resume" }.into();
+            let reply = expect_value(link.call(request).await?.value)?;
+            let result::Value::WorkflowReply(reply) = reply else { return Err("unexpected steering reply".into()) };
+            println!("{}", reply.json);
             return Ok(());
         }
+        WorkflowCmd::Answer { item, answer, .. } => {
+            let reply = link.call(answer_request(workspace, item, answer)).await
+                .map_err(|error| answer_refused(&error.to_string()))?;
+            let result::Value::WorkflowReply(reply) = expect_value(reply.value)? else { return Err("unexpected answer reply".into()) };
+            let value: serde_json::Value = serde_json::from_str(&reply.json)?;
+            if json { println!("{value}"); }
+            else { println!("Answered {item}: {}. The agent carries on.", value["answered"].as_str().unwrap_or_default()); }
+            return Ok(());
+        }
+        WorkflowCmd::Watch { item, .. } => return watch(link, workspace, item).await,
+        WorkflowCmd::Bundle { .. } => return export_bundle(&mut link, workspace, json).await,
+        WorkflowCmd::Rollback { reason, .. } => return publication_change(&mut link,workspace,None,reason.clone(),json).await,
+        WorkflowCmd::Get { full:true, .. } => {
+            let value = get(&mut link,workspace).await?;
+            if json { println!("{value}"); } else { println!("{}",serde_json::to_string_pretty(&value)?); }
+            return Ok(());
+        }
+        _ => {}
     }
-    let (workspace,action) = cmd.action()?;
-    let mut link = crate::connect_to(runner).await?;
-    if full {
-        let value = get(&mut link,workspace).await?;
+    if routine {
+        let value = run_routine(&mut link, workspace, &cmd).await?;
         if json { println!("{value}"); } else { println!("{}",serde_json::to_string_pretty(&value)?); }
+        if value.pointer("/receipt/result/Err").is_some() { return Err("workflow command refused; receipt shown above".into()); }
         return Ok(());
     }
+    let (workspace,action) = cmd.action()?;
     send(&mut link,workspace,action,json).await
 }
 

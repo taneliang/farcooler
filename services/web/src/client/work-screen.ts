@@ -1,5 +1,6 @@
 /// Browser navigation and rendering for the shared Rust work view.
 import { type Space } from './scope'
+import { links } from './readable-links'
 import { shell } from './shell/store'
 import { optionLabel } from './scope'
 
@@ -98,7 +99,7 @@ interface Options {
 }
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-const param = (name: string) => new URLSearchParams(location.search).get(name)
+const param = (name: string) => links.here().searchParams.get(name)
 export const linkedRunner = () => param('runner')
 
 function fromUrl(): Selection {
@@ -274,7 +275,7 @@ export function mountWork(options: Options) {
     }
     workspaceLink.hidden = !view.workspace
     workspaceLink.textContent = view.labels.link
-    workspaceLink.href = destination(options.runner, view.workspace).href
+    workspaceLink.href = links.readable(destination(options.runner, view.workspace)).href
     workspaceLink.onclick = e => follow(e, () => {
       if (options.navigation) options.navigation.workspace(view.workspace)
       else navigate({ workspace: view.workspace })
@@ -341,7 +342,7 @@ export function mountWork(options: Options) {
         name.textContent = t.sidebarTitle
         link.append(name)
       }
-      link.href = destination(options.runner, view.workspace, t.id).href
+      link.href = links.readable(destination(options.runner, view.workspace, t.id)).href
       link.dataset.terminal = t.id
       if (t.agent) link.dataset.agent = 'true'
       if (t.id === view.terminal) link.setAttribute('aria-current', 'true')
@@ -445,6 +446,7 @@ export function mountWork(options: Options) {
         return
       }
       inventory = data
+      links.inventory(data)
       const due = owed
       owed = undefined
       if (due?.open) {

@@ -8,18 +8,21 @@ import type { Granted } from './device'
 import type { RunnerChoice } from './runner-choice'
 import { say } from './say'
 import type { Session } from './session'
+import { findRunners, links } from './readable-links'
 import { moveUrl } from './url-moves'
-import { destination } from './work-screen'
+import { destination, linkedRunner } from './work-screen'
 
 /// What these screens need of the page around them.
 export interface ConnectHelpPage<S extends Session> {
-  status: (title: string, detail: string, action: { label: string; run: () => void }, cancel: () => void, cancelLabel: string) => void
+  status: (title: string, detail: string, action?: { label: string; run: () => void }, cancel?: () => void, cancelLabel?: string) => void
   choice: RunnerChoice
   listUnenrolled: (session: S) => Promise<Unenrolled[] | null>
   connectTo: (session: S, target: Granted) => Promise<void>
   addRunner: (session: S) => Promise<void>
   addAgain: (session: S) => Promise<void>
   signOut: () => void
+  /// Start again with the address as it is now.
+  work: (session: S) => Promise<void>
 }
 
 export function connectHelp<S extends Session>(page: ConnectHelpPage<S>) {
@@ -70,5 +73,48 @@ export function connectHelp<S extends Session>(page: ConnectHelpPage<S>) {
     page.status(say({ say: 'cant_connect', name: target.label }), others ? `${why} ${say({ say: 'or_another_runner' })}` : why, fix, other.run, other.label)
   }
 
-  return { offerRunners, connectFix, cantConnect }
+  /// The names the account has for this browser's runners now, so the address
+  /// can say them (ov-1885). Read once for the runners it holds, and never in
+  /// the way of connecting.
+  let named: { of: string; read: Promise<void> } | null = null
+  function nameRunners(session: S): Promise<void> {
+    if (session.local) return Promise.resolve()
+    const held = session.device.runners ?? []
+    const of = held.map(r => r.id).join()
+    if (named?.of === of) return named.read
+    const read = session.dialer.names(held).then(runners => {
+      links.named(runners)
+      // Nothing was read: ask again next time.
+      if (!runners.some(r => r.name)) named = null
+    })
+    named = { of, read }
+    return read
+  }
+
+  /// Which runner the address names, when it names one by name: the address
+  /// then holds its ID, and this is true. False when two have the name and the
+  /// page is asking which. One that names none is left for the page to say so.
+  async function linkNames(session: S): Promise<boolean> {
+    const runners = session.device.runners ?? []
+    const word = linkedRunner()
+    if (!word || session.local || runners.some(r => r.id === word)) return true
+    page.status('Finding the runner…', '')
+    await nameRunners(session)
+    const found = findRunners(links.known(), word)
+    if (found.length > 1) {
+      page.status('Which runner?', `${found.length} of your runners are called “${word}”. Choose the one this link is for.`)
+      page.choice.ask(found, grant => {
+        // Only the runner: the workspace and ticket are what the link is for.
+        const url = links.here()
+        url.searchParams.set('runner', grant.id)
+        moveUrl(history.state, url, false)
+        void page.work(session)
+      })
+      return false
+    }
+    if (found.length) moveUrl(history.state, links.here(), false)
+    return true
+  }
+
+  return { offerRunners, connectFix, cantConnect, linkNames, nameRunners }
 }

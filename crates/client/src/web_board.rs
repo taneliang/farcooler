@@ -90,6 +90,8 @@ pub fn failure(word: &str, code: &str, what: &str) -> &'static str {
     match (word, code, what) {
         (_, "scope-denied", _) => "This action needs control of the runner.",
         (_, "not-found", _) => "This ticket is no longer on this board.",
+        // A link's key that names no ticket.
+        ("not-found", _, _) => "No ticket on this runner has the key in this link.",
         ("runner_too_old", _, _) => "Update Far Cooler on the runner to open this board.",
         ("closed" | "no_answer", _, _) => "The runner didn’t answer. Refresh to check its current state.",
         _ => "The runner couldn’t complete this request. Refresh to check its current state.",

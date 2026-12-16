@@ -608,8 +608,16 @@ impl WebRunner {
     }
 
     pub async fn board_ticket(&self, workspace: &str, task: &str) -> Result<String, JsValue> {
-        let (workspace, task) = (board_id(workspace)?, board_id(task)?);
+        let workspace = board_id(workspace)?;
+        // A link's key that named no ticket (`ticketByKey`): there is none to read.
+        let task = Uuid::parse_str(task).map_err(|_| failure("not-found", "no ticket has that key"))?;
         Ok(self.0.session.web_ticket(workspace, task).await.map_err(|e| web_failure(e.into()))?.to_string())
+    }
+
+    /// The ticket a link names by key: `{id, key, workspace}` as JSON, or null.
+    #[wasm_bindgen(js_name = ticketByKey)]
+    pub async fn ticket_by_key(&self, key: &str) -> Result<String, JsValue> {
+        Ok(self.0.session.web_ticket_by_key(key).await.map_err(|e| web_failure(e.into()))?.to_string())
     }
 
     pub async fn board_intent(&self, workspace: &str, intent: &str) -> Result<(), JsValue> {

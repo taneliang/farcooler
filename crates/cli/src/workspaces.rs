@@ -7,8 +7,8 @@
 //! (`farcooler worktree assign`). Every repository has a Main, which can be
 //! renamed but not deleted.
 //!
-//! **Naming one.** A workspace is named the way a person knows it: by its
-//! name, then by its task prefix, then by the end of its id. A name is looked
+//! **Naming one** (`names.rs`). A workspace is named the way a person knows it:
+//! by its name or its task prefix, or else by its short id. A name is looked
 //! for in one repository: `--repo`, or the only repository, or the one the
 //! pane's own workspace (`FARCOOLER_WORKSPACE`) is in. Otherwise every
 //! repository is searched, and a name two of them use is refused with both
@@ -28,6 +28,7 @@ use farcooler_protocol::v1::{self as pb, request, result};
 use farcooler_transport::ClientError;
 use uuid::Uuid;
 
+use crate::names::{find_workspace, repository_name, resolve_workspace};
 use crate::tasks::{DispatchLink, Refused, refusal, said_about};
 use crate::workspace_settings::SettingsArgs;
 
@@ -962,67 +963,8 @@ async fn named(
 ) -> Result<(pb::Workspace, Vec<pb::Repository>), Box<dyn Error>> {
     let repositories = crate::list_repositories(link).await?;
     let all = workspaces_on(link, None).await?;
-    let scoped = scope(&all, &repositories, repo, env)?;
-    let ws = resolve_workspace(&scoped, &repositories, given)?.clone();
+    let ws = find_workspace(&all, &repositories, repo, env, given)?.clone();
     Ok((ws, repositories))
-}
-
-/// The workspaces a bare name is looked for among: `--repo`'s, or the only
-/// repository's, or those of the repository the pane's own workspace is in.
-/// Failing all three, every one — and `resolve_workspace` refuses a name two
-/// repositories share rather than picking.
-pub(crate) fn scope(
-    all: &[pb::Workspace],
-    repositories: &[pb::Repository],
-    repo: Option<&str>,
-    env: Option<Uuid>,
-) -> Result<Vec<pb::Workspace>, String> {
-    let in_repository = |id: &[u8]| all.iter().filter(|w| w.repository_id.as_ref() == id).cloned().collect();
-    if let Some(name) = repo {
-        return Ok(in_repository(&resolve_repository(repositories, name)?.id));
-    }
-    if let [only] = repositories {
-        return Ok(in_repository(&only.id));
-    }
-    if let Some(own) = env.and_then(|id| all.iter().find(|w| uuid_of(&w.id) == id)) {
-        return Ok(in_repository(&own.repository_id));
-    }
-    Ok(all.to_vec())
-}
-
-/// A workspace by name, ignoring case, then by task prefix, then by the end
-/// of its id. A name two workspaces share is refused with both named, and
-/// the repository each is in.
-pub(crate) fn resolve_workspace<'a>(
-    workspaces: &'a [pb::Workspace],
-    repositories: &[pb::Repository],
-    given: &str,
-) -> Result<&'a pb::Workspace, String> {
-    let needle = given.trim().to_lowercase();
-    let by_name: Vec<&pb::Workspace> = workspaces.iter().filter(|w| w.name.to_lowercase() == needle).collect();
-    match by_name.as_slice() {
-        [one] => return Ok(one),
-        [] => {}
-        several => {
-            let listed: Vec<String> = several
-                .iter()
-                .map(|w| format!("{} ({}, in {})", w.name, w.task_prefix, repository_name(repositories, &w.repository_id)))
-                .collect();
-            return Err(format!(
-                "{} workspaces are called \"{given}\": {}. name one by its prefix, or say which repository with --repo",
-                several.len(),
-                listed.join(", ")
-            ));
-        }
-    }
-    if let Some(w) = workspaces.iter().find(|w| w.task_prefix.to_lowercase() == needle) {
-        return Ok(w);
-    }
-    resolve(workspaces, given, |w| &w.id, "workspace").map_err(String::from)
-}
-
-fn repository_name(repositories: &[pb::Repository], id: &[u8]) -> String {
-    repositories.iter().find(|r| r.id.as_ref() == id).map_or_else(|| short_bytes(id), |r| r.display_name.clone())
 }
 
 /// The repository a new workspace goes in: the one named, then the one the
@@ -1238,40 +1180,6 @@ mod tests {
                 workspace(22, 2, "Billing", "wbil"),
             ],
         )
-    }
-
-    /// Name, ignoring case, then prefix, then id; a name two workspaces share
-    /// is refused, naming both and where they are.
-    #[test]
-    fn a_workspace_is_named_by_name_then_prefix_then_id() {
-        let (repositories, all) = two_repositories();
-        let api = scope(&all, &repositories, Some("api"), None).unwrap();
-        assert_eq!(resolve_workspace(&api, &repositories, "billing").unwrap().id, id(12));
-        assert_eq!(resolve_workspace(&all, &repositories, "WBIL").unwrap().id, id(22));
-        let tail = &uuid_of(&id(21)).simple().to_string()[24..];
-        assert_eq!(resolve_workspace(&all, &repositories, tail).unwrap().id, id(21));
-
-        let refused = resolve_workspace(&all, &repositories, "Billing").unwrap_err();
-        assert!(refused.contains("in api") && refused.contains("in web") && refused.contains("--repo"), "{refused}");
-        assert!(resolve_workspace(&all, &repositories, "Payments").is_err());
-    }
-
-    /// A bare name is looked for in `--repo`, then the only repository, then
-    /// the pane's own workspace's repository, and only then everywhere.
-    #[test]
-    fn a_bare_name_is_looked_for_in_the_panes_own_repository() {
-        let (repositories, all) = two_repositories();
-        let in_web = scope(&all, &repositories, None, Some(uuid_of(&id(21)))).unwrap();
-        assert_eq!(resolve_workspace(&in_web, &repositories, "Billing").unwrap().id, id(22));
-        assert_eq!(resolve_workspace(&in_web, &repositories, "main").unwrap().id, id(21));
-        // `--repo` beats the pane.
-        let in_api = scope(&all, &repositories, Some("api"), Some(uuid_of(&id(21)))).unwrap();
-        assert_eq!(resolve_workspace(&in_api, &repositories, "Main").unwrap().id, id(11));
-        // A pane whose workspace is gone is no hint at all.
-        assert_eq!(scope(&all, &repositories, None, Some(Uuid::from_u128(9))).unwrap().len(), 4);
-        // One repository needs no hint.
-        let one = scope(&all[..2], &repositories[..1], None, None).unwrap();
-        assert_eq!(resolve_workspace(&one, &repositories, "Billing").unwrap().id, id(12));
     }
 
     /// F50: `create`'s repository is optional. The pane's workspace's

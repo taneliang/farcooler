@@ -280,7 +280,10 @@ fn a_released_install_at_67_carries_its_tickets_forward() {
 
 /// Registry 72 (ov-1875) added two columns to `check_in_schedules`; a roll back to an earlier registry drops them, and
 /// the catalog text must come back exactly as `CHECK_IN_SCHEDULES_SQL`.
+///
+/// Registry 73 (ov-1885) added `workspace_former_prefixes`, which goes first.
 fn roll_back_enabler_columns(conn: &Connection) {
+    conn.execute_batch("DROP TABLE IF EXISTS workspace_former_prefixes;").unwrap();
     conn.execute_batch("ALTER TABLE check_in_schedules DROP COLUMN authorizer_handle; ALTER TABLE check_in_schedules DROP COLUMN authorizer_role;").unwrap();
     let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE name='check_in_schedules'", [], |r| r.get(0)).unwrap();
     assert_eq!(sql, crate::check_ins::CHECK_IN_SCHEDULES_SQL);
@@ -657,7 +660,12 @@ fn registry_72_pins_the_check_in_schedule_columns_exactly() {
         (dir, Connection::open(&path).unwrap())
     };
     let (_dir, conn) = fresh();
-    assert_eq!(preflight(&conn).unwrap().registry, 72);
+    assert_eq!(preflight(&conn).unwrap().registry, 73);
+    assert!(!unknown(&conn), "the registry-73 catalog is the pinned one");
+    // Without its table, 73 is not the pinned one, and 72 is.
+    conn.execute_batch("DROP TABLE workspace_former_prefixes").unwrap();
+    assert!(unknown(&conn), "73 without the former prefixes");
+    conn.execute("UPDATE meta SET value='72' WHERE key='schema_version'", []).unwrap();
     assert!(!unknown(&conn), "the registry-72 catalog is the pinned one");
     // The same file claiming 71 has columns registry 71 never had.
     conn.execute("UPDATE meta SET value='71' WHERE key='schema_version'", []).unwrap();

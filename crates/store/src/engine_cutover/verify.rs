@@ -44,19 +44,26 @@ pub(super) fn narrowed(mut raw:manifest::Manifest) -> manifest::Manifest {
 /// against the retained source fields by `check`.
 pub(super) fn catalog_matches(plan:&Preflight, after:&manifest::Manifest) -> bool {
     if plan.registry == 60 {
-        return composed_catalog_matches(after, 72)
+        return composed_catalog_matches(after, 73)
             && after.tables.iter().all(|(name, table)| plan.raw.tables.contains_key(name)
                 || name == crate::tasks::BOARD_ORDER_TABLE || table.rows.is_empty());
     }
-    if plan.registry >= 71 {
-        return plan.raw.tables.keys().eq(after.tables.keys()) && plan.raw.objects.keys().eq(after.objects.keys());
+    // Migration 71 adds the board ordering table and 73 the former prefixes (ov-1885), each retaining every source
+    // field. A source from before one gains exactly that table; the former prefixes start empty.
+    let mut added = Vec::new();
+    if plan.registry < 71 {
+        let name = crate::tasks::BOARD_ORDER_TABLE;
+        if !after.objects.get(name).is_some_and(is_board_order_table) || !after.tables.contains_key(name) { return false }
+        added.push(name);
     }
-    // Migration 71 adds the board ordering table, retaining every source field.
-    let name = crate::tasks::BOARD_ORDER_TABLE;
-    after.objects.get(name).is_some_and(is_board_order_table)
-        && after.tables.contains_key(name)
-        && plan.raw.tables.keys().eq(after.tables.keys().filter(|key| key.as_str() != name))
-        && plan.raw.objects.keys().eq(after.objects.keys().filter(|key| key.as_str() != name))
+    if plan.registry < 73 {
+        let name = crate::former_prefixes::TABLE;
+        if !after.objects.get(name).is_some_and(is_former_prefixes_table)
+            || !after.tables.get(name).is_some_and(|table| table.rows.is_empty()) { return false }
+        added.push(name);
+    }
+    plan.raw.tables.keys().eq(after.tables.keys().filter(|key| !added.contains(&key.as_str())))
+        && plan.raw.objects.keys().eq(after.objects.keys().filter(|key| !added.contains(&key.as_str())))
 }
 pub(super) fn check(plan:&Preflight, conn:&Connection) -> Result<()> {
     let mut after=preflight(conn)?.raw;

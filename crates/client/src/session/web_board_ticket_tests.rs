@@ -69,3 +69,36 @@ async fn every_boards_tickets_are_read_and_one_broken_board_costs_only_its_own()
     let runner = two_boards(&[1, 2]).await;
     assert!(runner.session().await.web_ticket_index().await.is_err(), "no board read is no answer");
 }
+
+/// A link names its ticket by key (ov-1885): asked of the whole runner, and
+/// answered only when one ticket has it.
+#[tokio::test]
+async fn a_link_finds_its_ticket_by_key_unless_two_have_it() {
+    let runner = a_scripted_runner(
+        Scope::Read,
+        every_capability(),
+        Box::new(|r| match &r.payload {
+            Some(request::Payload::TaskGetByKey(asked)) => {
+                assert!(asked.repository_id.is_empty(), "a key is looked for on the whole runner");
+                let mut found = ticket("bil-7", "Refunds");
+                found.items[0].workspace_id = Uuid::from_u128(2).as_bytes().to_vec().into();
+                match asked.key.as_str() {
+                    "bil-7" => {}
+                    "-3" => found.items.push(found.items[0].clone()),
+                    _ => found.items.clear(),
+                }
+                ok(result::Value::TaskList(found))
+            }
+            _ => panic!("unexpected {}", r.method),
+        }),
+    )
+    .await;
+    let session = runner.session().await;
+    let found = session.web_ticket_by_key("bil-7").await.unwrap();
+    assert_eq!(found, serde_json::json!({
+        "id": Uuid::from_u128(7).to_string(), "key": "bil-7", "workspace": Uuid::from_u128(2).to_string(),
+    }));
+    for none in ["bil-8", "-3"] {
+        assert!(session.web_ticket_by_key(none).await.unwrap().is_null(), "{none}");
+    }
+}

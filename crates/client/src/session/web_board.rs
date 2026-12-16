@@ -2,7 +2,7 @@
 use super::{Session, SessionError, board_reads::MarkRead, require};
 use crate::ticket_keys::Index;
 use crate::web_board::{self, Intent};
-use farcooler_protocol::{capability, v1::{self as pb, ErrorCode}};
+use farcooler_protocol::{capability, v1::{self as pb, ErrorCode, request, result}};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -34,6 +34,22 @@ impl Session {
             Some(e) if boards.is_empty() => Err(e),
             _ => Ok(Index::from_boards(boards)),
         }
+    }
+
+    /// The ticket a link names by `key`, or by one it used to have (ov-1885):
+    /// `{id, key, workspace}`, or null when no one ticket has it. Where very
+    /// old boards share a key, a link holds the ticket's UUID instead.
+    pub async fn web_ticket_by_key(&self, key: &str) -> Result<Value, SessionError> {
+        require(self.capabilities(), capability::TASKS, "task.get_by_key")?;
+        // No repository: a key is one ticket's on the whole runner.
+        let payload = request::Payload::TaskGetByKey(pb::TaskGetByKeyRequest { repository_id: Default::default(), key: key.into() });
+        let found = match self.value("task.get_by_key", None, Some(payload)).await? {
+            result::Value::TaskList(list) => list.items,
+            other => return Err(super::wrong("task_list", &other)),
+        };
+        let [task] = found.as_slice() else { return Ok(Value::Null) };
+        let id = |bytes: &[u8]| Uuid::from_slice(bytes).ok().map(|id| id.to_string());
+        Ok(serde_json::json!({"id": id(&task.id), "key": task.key, "workspace": id(&task.workspace_id)}))
     }
 
     pub async fn web_ticket(&self, workspace: Uuid, id: Uuid) -> Result<Value, SessionError> {

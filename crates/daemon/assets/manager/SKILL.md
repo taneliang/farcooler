@@ -99,7 +99,7 @@ waits on their approval; until it's published, work waits on the board. Plain
 terminals the owner opens for their own scripts are theirs and keep working as
 they always have: never route them through the engine or stop them.
 
-Set `workspace` to `<ws>`, the ID from `--json workspace show`. Read `workflow get <ws> --json` before every write.
+`<ws>` is your workspace's task prefix (the `ov` of `ov-7`), which every command takes; set `workspace` to it. Read `workflow get <ws> --json` before every write.
 Pipe the example's `printf` to the JSON parser. Keep CLI errors visible. Shell `echo` can corrupt pane escapes.
 Pass `--revision` (`state.revision`), `--epoch` (`state.epoch`), `--sequence` (one more than the largest value in
 `state.source_sequences`, or 1) and, for a ticket, `--run` and `--pin` from `state.items.<key>.run` and `.pin`.

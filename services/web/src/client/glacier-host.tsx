@@ -27,6 +27,7 @@ import { Board, mountGlacierShell, needCount, Needs, Orchestrator, PushTransport
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
+import { links } from './readable-links'
 import { age } from './needs'
 import { answerRefusal } from './needs-present'
 import { sendFailure } from './chat-copy'
@@ -189,10 +190,11 @@ function pageClock(): Clock & { tick(): void } {
 
 /// A ticket's own address, for a new tab: its board, on the runner and in the workspace it is on.
 function ticketHref(need: Entity<'need'>): string {
-  const url = new URL(location.href)
+  const url = links.here()
   url.hash = ''
   if (need.runner) url.searchParams.set('runner', need.runner)
-  return routeUrl(url, { workspace: need.workspace ?? (need.runner ? null : url.searchParams.get('workspace')), screen: 'board', ticket: need.task ?? null, tab: null }).href
+  if (need.task) links.ticket(need.task, need.ticket, !need.runner)
+  return links.readable(routeUrl(url, { workspace: need.workspace ?? (need.runner ? null : url.searchParams.get('workspace')), screen: 'board', ticket: need.task ?? null, tab: null })).href
 }
 
 /// Needs you (ov-1755): Glacier's screen. Enter opens the item's ticket on
@@ -332,7 +334,10 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     // The Agents list's orchestrator puts it back in the pane when nothing is there (a split closed).
     onOrchestrator: () => { if (!store.read().split) store.handlers.tool('orchestrator') },
     onShell: terminal => store.handlers.openTerminal(terminal),
-  })
+  }, { win: links.frame })
+  // The rows know their tickets' keys, so an address that names one can say it (ov-1885), as soon as its row arrives.
+  links.drawnBy(ticket => mounted.store.read().server.ticket.byId.get(ticket)?.key, () => mounted.nav.sync())
+  const stopLinks = mounted.store.subscribe(() => links.refresh())
   // The tab's title says how many wait, from the same count as the sidebar's (ov-1751: the count stays on the
   // sidebar item and in the tab title).
   let titled = -1
@@ -421,6 +426,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     dispose() {
       window.removeEventListener(URL_MOVED, moved)
       stopTitle()
+      stopLinks()
       stop()
       stopDay()
       mounted.dispose()

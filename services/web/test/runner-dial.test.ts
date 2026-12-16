@@ -12,7 +12,7 @@ import type { RunnerConn } from '../src/client/tunnel'
 const MINE = 'SHA256:mine'
 const GRANT = { id: 'grant-1', label: 'studio' }
 
-type Row = { id: string; name: string; users?: string[]; grantKey?: string | null }
+type Row = { id: string; name: string; users?: string[]; grantKey?: string | null; host?: string; installId?: string }
 
 function world(options: { runners?: Row[]; teams?: { id: string; role: string }[]; device?: { id: string; state: string } | null; dials?: Record<string, string>; reaches?: Record<string, string>; memory?: Record<string, string>; meStatus?: number } = {}) {
   const memory = new Map(Object.entries(options.memory ?? {}))
@@ -39,7 +39,7 @@ function world(options: { runners?: Row[]; teams?: { id: string; role: string }[
           }
         }
         const rows = options.runners ?? [{ id: 'runner-a', name: 'studio' }]
-        return { status: 200, body: { runners: rows.map(r => ({ id: r.id, name: r.name, grantKey: r.grantKey ?? null, access: (r.users ?? ['me']).map(user => ({ user })) })) } }
+        return { status: 200, body: { runners: rows.map(r => ({ id: r.id, name: r.name, grantKey: r.grantKey ?? null, host: r.host, installId: r.installId, access: (r.users ?? ['me']).map(user => ({ user })) })) } }
       },
       dial: async target => {
         dialed.push(`${target.runner}/${target.device}`)
@@ -263,5 +263,29 @@ describe('looking without connecting', () => {
     await w.dialer.look()(GRANT)
     await w.dialer.look()(GRANT)
     expect(w.calls.filter(c => c === 'directory/teams/runners')).toHaveLength(2)
+  })
+})
+
+describe('what a granted runner is called now (ov-1885)', () => {
+  it('reads each one’s name and host by its grant key, two with one name included', async () => {
+    const other = { id: 'grant-2', label: 'laptop' }
+    const w = world({ runners: [
+      { id: 'a', name: 'studio', grantKey: await grantKeyOf('grant-2'), host: 'mini.lan', installId: '77aa00bb' },
+      { id: 'b', name: 'studio', grantKey: await grantKeyOf('grant-1'), host: 'tower.lan', installId: '3f9a21c0' },
+    ] })
+    expect(await w.dialer.names([GRANT, other])).toEqual([
+      { ...GRANT, name: 'studio', host: 'tower.lan', installId: '3f9a21c0' },
+      { ...other, name: 'studio', host: 'mini.lan', installId: '77aa00bb' },
+    ])
+  })
+
+  it('never takes a name from a runner that is another grant’s', async () => {
+    const w = world({ runners: [{ id: 'a', name: 'studio', grantKey: 'someone-else' }] })
+    expect((await w.dialer.names([GRANT]))[0].name).toBeNull()
+  })
+
+  it('keeps the saved names when the directory can’t be read', async () => {
+    const w = world({ meStatus: 500 })
+    expect(await w.dialer.names([GRANT])).toEqual([{ ...GRANT, name: null, host: null, installId: null }])
   })
 })

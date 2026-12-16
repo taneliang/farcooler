@@ -145,7 +145,7 @@ try {
       check((await touches()) === 1, `${size.name}: connecting to carson cost one touch`)
     } else await says('Can’t connect to carson')
     const at = new URL(page.url()).searchParams
-    check(at.get('runner') === 'r-carson' && at.get('workspace') !== 'cosmo-only', `${size.name}: the address names carson, and nothing of Cosmo’s: ${page.url()}`)
+    check(at.get('runner') === 'carson' && at.get('workspace') !== 'cosmo-only', `${size.name}: the address names carson, and nothing of Cosmo’s: ${page.url()}`)
     if (sshd) await shot('connected-to-carson')
 
     // Cosmo back on: the same screen, Connect to Cosmo.

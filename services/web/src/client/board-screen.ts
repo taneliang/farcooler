@@ -1,3 +1,4 @@
+import { links } from './readable-links'
 import { mountReview, type ReviewLinks, type ReviewOptions, type ReviewRoute } from './review-screen'
 import type { WorkError } from './work-screen'
 
@@ -132,6 +133,8 @@ export function mountBoard(options: Options) {
       last = raw
       if (task) {
         const ticket = JSON.parse(raw) as Ticket
+        links.ticket(ticket.task.id, ticket.task.key)
+        links.refresh()
         reviewLinks = ticket.review ?? null
         renderTicket(ticket)
         if (reviewRoute && reviewLinks) review?.show(workspace, task, reviewRoute, reviewLinks)

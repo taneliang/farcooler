@@ -26,6 +26,12 @@ pub struct Workspace {
     pub repository: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orchestrator: Option<String>,
+    /// Its task prefix, and the ones it had before that are still its own:
+    /// what a link calls it (ov-1885). Empty from an older runner.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prefix: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -37,6 +43,9 @@ pub struct Choice {
 #[derive(Serialize, Deserialize)]
 pub struct Worktree {
     pub id: String,
+    /// The name it was given, which a link calls it by (ov-1885).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     pub label: String,
     pub repository: String,
     pub workspace: Option<String>,
@@ -100,6 +109,8 @@ pub fn inventory(
             is_main: w.is_main,
             repository: id(&w.repository_id)?,
             orchestrator: w.orchestrator_terminal_id.as_deref().and_then(id),
+            prefix: w.task_prefix,
+            former: w.former_prefixes,
         })).collect(),
         repositories: repositories.into_iter().filter_map(|r| Some(Choice {
             id: id(&r.id)?,
@@ -113,6 +124,7 @@ pub fn inventory(
             }
         }).filter_map(|w| Some(Worktree {
             id: id(&w.id)?,
+            name: w.task_name.clone(),
             label: if w.branch.is_empty() || w.branch == w.task_name { w.task_name } else { format!("{} · {}", w.task_name, w.branch) },
             repository: id(&w.repository_id)?,
             workspace: w.workspace_id.as_deref().and_then(id),

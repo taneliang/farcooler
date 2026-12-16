@@ -106,6 +106,28 @@ halves (ov-1532). The check's presses answer from a stand-in session; the
 runner's side of each press is tested in
 `crates/daemon/src/workflow_runtime/engine_view_tests.rs`.
 
+## Links
+
+An address names what it opens in words a person can read (ov-1885):
+`?runner=carson&workspace=ov&view=board&ticket=ov-1885`. Each also takes the
+UUID, which is tried first, and case is ignored.
+
+| Parameter | Takes |
+|---|---|
+| `runner` | The runner's name on the Account page, in lowercase with anything but letters, digits, `-` and `_` a dash, or the name this browser saved it by. When two have the name the page asks which, showing host names; `studio-3f9a21c0` (the name and the install ID) names one. |
+| `workspace` | Its task prefix, or one it had before that no workspace has taken since. |
+| `ticket` | Its key, or a former key. |
+| `worktree` | Its name in that workspace, or its short ID. |
+| `terminal` | Its short ID: the last 8 characters of the UUID. |
+
+Only the address is translated, in `src/client/readable-links.ts`. Everything
+inside the page holds UUIDs, and each history entry keeps its UUID address in
+`history.state.exact`, so Back and a reload land where they did whatever has
+been renamed. Read where the page is with `links.here()`, never from
+`location.search`; move it with `moveUrl`, and put `links.readable(url)` in an
+`href`. The page writes a name only when it leads back to the same thing, and
+the UUID otherwise. A word that names nothing says so and opens nothing else.
+
 ## Connecting to a runner
 
 `src/client/tunnel.ts` opens a WebRTC data channel to the runner and SSH runs

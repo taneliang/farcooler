@@ -162,6 +162,8 @@ declare module 'fc-web' {
     /// Every ticket on the runner's boards, by key, as JSON for `ticketHits`.
     ticketIndex(): Promise<string>
     board_ticket(workspace: string, task: string): Promise<string>
+    /// The ticket a link names by key: `{id, key, workspace}` as JSON, or null.
+    ticketByKey(key: string): Promise<string>
     board_intent(workspace: string, intent: string): Promise<void>
     runtime_health(): Promise<string>
     review_files(worktree: string): Promise<string>

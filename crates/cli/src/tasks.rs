@@ -34,7 +34,7 @@ use farcooler_transport::ClientError;
 use uuid::Uuid;
 
 use crate::workspaces::{
-    NO_WORKSPACES, WORKSPACE_ENV, has_workstreams, needs_workstreams, pane_workspace, resolve_workspace,
+    NO_WORKSPACES, WORKSPACE_ENV, has_workstreams, needs_workstreams, pane_workspace,
     workspaces_on,
 };
 use crate::{
@@ -610,7 +610,7 @@ pub async fn task(runner: Option<&str>, cmd: TaskCmd, json: bool) -> Fallible {
             let repository = uuid_of(&tasks[0].repository_id);
             let repositories = list_repositories(&mut link).await?;
             let mine = workspaces_on(&mut link, Some(repository)).await?;
-            let target = resolve_workspace(&mine, &repositories, &to)?;
+            let target = crate::names::resolve_workspace(&mine, &repositories, &to)?;
             let r = link
                 .call(move_request(&tasks, uuid_of(&target.id), actor))
                 .await
@@ -1285,7 +1285,7 @@ impl Board {
 /// Which board a command means.
 ///
 /// `--workspace` first, looked for in `--repo` if that's given (see
-/// `workspaces::scope`). Then the pane's own workspace, `from_env`
+/// `names::find_workspace`). Then the pane's own workspace, `from_env`
 /// (FARCOOLER_WORKSPACE), unless `--repo` names a different repository.
 /// Then the whole repository `repository_for` picks, with no workspace:
 /// `task list` shows every board, each row naming its own, and `task create`
@@ -1308,8 +1308,7 @@ pub(crate) async fn board_for<L: DispatchLink>(
         }
         let repositories = list_repositories(link).await?;
         let all = workspaces_on(link, None).await?;
-        let scoped = crate::workspaces::scope(&all, &repositories, repo, pane)?;
-        let ws = resolve_workspace(&scoped, &repositories, named)?.clone();
+        let ws = crate::names::find_workspace(&all, &repositories, repo, pane, named)?.clone();
         return Ok(Board { repository: uuid_of(&ws.repository_id), workspace: Some(ws), has_workspaces });
     }
     if let (true, Some(own)) = (has_workspaces, pane) {
@@ -1593,7 +1592,7 @@ async fn append_note(
 /// Any OTHER refusal is passed on. A board that cannot be read is a fact the
 /// caller needs, and swallowing it here would hide a scope denial behind a
 /// slower path that would only be denied again.
-async fn tasks_with_key<L: DispatchLink>(
+pub(crate) async fn tasks_with_key<L: DispatchLink>(
     link: &mut L,
     repository: Option<Uuid>,
     key: &str,
@@ -2066,16 +2065,13 @@ fn lane_on_board(
 ) -> Result<(Uuid, String), String> {
     let mine: Vec<pb::Worktree> =
         worktrees.iter().filter(|w| w.repository_id.as_ref() == repository).cloned().collect();
-    let by_name: Vec<&pb::Worktree> = mine.iter().filter(|w| w.task_name == needle).collect();
-    if let [w] = by_name.as_slice() {
-        return Ok((uuid_of(&w.id), w.task_name.clone()));
-    }
-    if let Ok(w) = crate::resolve(&mine, needle, |w| &w.id, "worktree") {
-        return Ok((uuid_of(&w.id), w.task_name.clone()));
+    match crate::find_worktree(&mine, needle) {
+        Ok(w) => return Ok((uuid_of(&w.id), w.task_name.clone())),
+        Err(shared @ crate::Unresolved::Ambiguous(_)) => return Err(shared.into()),
+        Err(crate::Unresolved::Missing(_)) => {}
     }
     let elsewhere = worktrees.iter().any(|w| {
-        w.repository_id.as_ref() != repository
-            && (w.task_name == needle || crate::resolve(std::slice::from_ref(w), needle, |w| &w.id, "worktree").is_ok())
+        w.repository_id.as_ref() != repository && crate::find_worktree(std::slice::from_ref(w), needle).is_ok()
     });
     Err(if elsewhere {
         format!("{needle:?} is a worktree in another repository. a task is worked on its own repository")

@@ -2,6 +2,8 @@
 /// every board is the costly part, so one read serves every pane and many
 /// questions; the Rust core does the matching (`ticketHits`).
 
+import { links } from './readable-links'
+
 export interface Hit {
   /// Which of the lines asked about, and where in it, in UTF-16 units.
   line: number
@@ -35,7 +37,9 @@ export class TicketBook {
 
   /// The tickets named in `lines`.
   async hits(lines: string[]): Promise<Hit[]> {
-    return JSON.parse(this.find(await this.index(), lines)) as Hit[]
+    const hits = JSON.parse(this.find(await this.index(), lines)) as Hit[]
+    for (const hit of hits) links.ticket(hit.task, hit.key)
+    return hits
   }
 
   private async index(): Promise<string> {

@@ -58,7 +58,8 @@ import { type Budget, MAX_LIVE_PANES } from './panes'
 import { readLocal, WorkspaceLayout, writeLocal, type Tab } from './workspace-layout'
 import { WorkspacePanes } from './workspace-panes'
 import { TicketBook, type Hit } from './ticket-book'
-import { workspaceUrl, WorkspaceHistory, type Route } from './workspace-history'
+import { links } from './readable-links'
+import { workspaceHref, WorkspaceHistory, type Route } from './workspace-history'
 import { listPins } from './pins'
 import { registerDevice } from './sealed'
 import { registerScreen } from './register-screen'
@@ -425,7 +426,7 @@ function followFrame(screen: string, ticket: string | null): void {
   // page has picked that workspace, and the one still picked would overwrite the entry (ov-1778).
   // Moving, even where no old route changes (the phone's home screen): a command started before opens nothing.
   workScreen?.moved()
-  const space = new URL(location.href).searchParams.get('workspace') ?? chosenSpace
+  const space = links.here().searchParams.get('workspace') ?? chosenSpace
   if (screen === 'landings') return void shell.handlers.tool('engine')
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
   else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined }, false, true)
@@ -537,6 +538,7 @@ function stopNeeds(): void {
 async function work(session: Session): Promise<void> {
   const runners = session.device.runners ?? []
   const added = takeAdded()
+  if (!added && !await linkNames(session)) return
   const wanted = linkedRunner()
   const target = added
     ? runners.find(r => r.id === added && r.why === '')
@@ -574,8 +576,8 @@ async function work(session: Session): Promise<void> {
   offerRunners(session, target, added ? undefined : { down: word => cantConnect(session, target, word) })
 }
 
-const { offerRunners, connectFix, cantConnect } = connectHelp<Session>({
-  status, choice, listUnenrolled, connectTo, addRunner, addAgain, signOut,
+const { offerRunners, connectFix, cantConnect, linkNames, nameRunners } = connectHelp<Session>({
+  status, choice, listUnenrolled, connectTo, addRunner, addAgain, signOut, work,
 })
 
 /// The passkey's signature over the SSH login's data: asked for straight
@@ -727,16 +729,17 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   front.path = null
   let inventory: string
   let initial: WorkView
-  const params = new URLSearchParams(location.search)
-  const linkedSpace = params.get('workspace')
-  const linkedTerminal = params.get('terminal') ?? undefined
-  const linkedWorktree = params.get('worktree') ?? undefined
+  let linkedSpace: string | null
+  let linkedTerminal: string | undefined
   try {
     const why = front.opening()
     const runner = (await session.dialer.open(target, conn => reconnector.open(conn, why))).value
     inventory = await runner.work_inventory()
+    const params = await links.open(target.id, inventory, runner)
+    linkedSpace = params.get('workspace')
+    linkedTerminal = params.get('terminal') ?? undefined
     initial = JSON.parse(workView(inventory, JSON.stringify({
-      workspace: linkedSpace, terminal: linkedTerminal, worktree: linkedWorktree, preferredWorkspace: savedSpace(target.id),
+      workspace: linkedSpace, terminal: linkedTerminal, worktree: params.get('worktree') ?? undefined, preferredWorkspace: savedSpace(target.id),
     })))
   } catch (e) {
     reconnector.stop()
@@ -773,6 +776,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     devices: () => devices.open(),
   })
   $('side-unenrolled').hidden = true
+  void nameRunners(session)
   if (!session.local) void listUnenrolled(session).then(listed => {
     if ($('work').hidden) return
     $('side-unenrolled').hidden = !listed?.length
@@ -808,7 +812,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     root: $('board'),
     current: liveRunner,
     failure: e => boardFailure(e.message, e.code ?? '', e.what ?? ''),
-    href: (id, kind) => workspaceUrl(target.id, kind
+    href: (id, kind) => workspaceHref(target.id, kind
       ? { space: chosenSpace, page: 'terminals', tab: 'terminals', [kind]: id }
       : { space: chosenSpace, page: 'board', tab: 'board', boardTask: id }),
     openTicket: id => navigation?.navigate({ space: chosenSpace, page: 'board', tab: 'board', boardTask: id }),
@@ -871,7 +875,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     (id, reason) => queueMicrotask(() => screen?.viewing(id, reason)), {
       words: JSON.parse(ticketWords()),
       hits: lines => ticketsOnBoards.hits(lines),
-      href: hit => workspaceUrl(target.id, ticketRoute(hit)).href,
+      href: hit => workspaceHref(target.id, ticketRoute(hit)).href,
       open: hit => navigation?.navigate(ticketRoute(hit)),
     })
   panes = mounted
@@ -1103,7 +1107,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     shell.set({
       page: route.page,
       hrefs: Object.fromEntries((['terminals', 'needs', 'board', 'plan'] as const).map(tab =>
-        [tab, workspaceUrl(target.id, { space: chosenSpace, page: tab, tab }).href])),
+        [tab, workspaceHref(target.id, { space: chosenSpace, page: tab, tab }).href])),
     })
     presentRepository()
     // The Board's list is Glacier's (glacier-host.tsx, ov-1756), which hears each change as it happens; the old board

@@ -22,6 +22,8 @@ export interface Win {
   }
   addEventListener(type: 'popstate', listener: () => void): void
   removeEventListener(type: 'popstate', listener: () => void): void
+  /// How the address bar says `url`, when that isn't how the app does.
+  written?(url: string): string
 }
 
 export class Navigator {
@@ -34,6 +36,9 @@ export class Navigator {
 
   /// The current URL, as the string `useSyncExternalStore` compares.
   readonly read = (): string => this.win.location.href
+
+  /// The same as the address bar says it, which can change while `read` doesn't.
+  readonly shown = (): string => this.win.written?.(this.read()) ?? this.read()
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -53,6 +58,16 @@ export class Navigator {
     if (replace) this.win.history.replaceState({ depth: this.depth }, '', url.href)
     else this.win.history.pushState({ depth: this.depth + 1 }, '', url.href)
     this.tell()
+  }
+
+  /// `route` as a link: its address for a new tab, on the runner in front.
+  href(route: Route): string {
+    const here = new URL(this.win.location.href)
+    const runner = here.searchParams.get('runner')
+    here.hash = ''
+    here.search = runner ? new URLSearchParams({ runner }).toString() : ''
+    const url = routeUrl(here, route).href
+    return new URL(this.win.written?.(url) ?? url).search
   }
 
   /// ⌘[. Returns whether it went anywhere.

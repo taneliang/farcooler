@@ -123,8 +123,7 @@ async fn narrowing<L: DispatchLink>(
         return Ok((Some(uuid_of(&repository.id)), None));
     };
     let all = crate::workspaces::workspaces_on(link, None).await?;
-    let scoped = crate::workspaces::scope(&all, &repositories, args.repo.as_deref(), None)?;
-    let workspace = crate::workspaces::resolve_workspace(&scoped, &repositories, given)?;
+    let workspace = crate::names::find_workspace(&all, &repositories, args.repo.as_deref(), None, given)?;
     Ok((None, Some(uuid_of(&workspace.id))))
 }
 

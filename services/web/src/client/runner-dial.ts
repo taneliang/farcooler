@@ -17,7 +17,10 @@
 ///   pinned host key is dropped and the next one tried, before any passkey
 ///   touch. Only the runner that signed in is remembered.
 
+import type { NamedRunner } from './readable-links'
 import type { RunnerConn, Target } from './tunnel'
+
+interface Row { id: string; name: string; host?: string | null; installId?: string | null; grantKey?: string | null }
 
 export interface Grant {
   id: string
@@ -85,7 +88,26 @@ export class RunnerDialer {
 
   /// The runners worth asking for `grant`.
   private async candidates(directory: Directory, grant: Grant, me: any): Promise<string[]> {
-    const rows: { id: string; name: string; grantKey?: string | null }[] = []
+    return pick(await this.rows(directory, me), grant, await grantKeyOf(grant.id))
+  }
+
+  /// `grants` by the names the account has for them now (ov-1885), for links.
+  /// A grant the relay has no runner for keeps only the name it was saved by,
+  /// and so do they all when the directory can't be read.
+  async names<T extends Grant>(grants: readonly T[]): Promise<(T & NamedRunner)[]> {
+    const rows = await this.directory('directory/me', {}).then(me => this.rows(this.directory, me)).catch(() => [])
+    return await Promise.all(grants.map(async grant => {
+      const key = await grantKeyOf(grant.id)
+      const keyed = rows.find(r => r.grantKey === key)
+      const [only, another] = rows.filter(r => r.name.trim().toLowerCase() === grant.label.trim().toLowerCase())
+      const row = keyed ?? (another || only?.grantKey ? undefined : only)
+      return { ...grant, name: row?.name ?? null, host: row?.host ?? null, installId: row?.installId ?? null }
+    }))
+  }
+
+  /// The account's runners this one may open, by the directory.
+  private async rows(directory: Directory, me: any): Promise<Row[]> {
+    const rows: Row[] = []
     for (const team of (me.teams ?? []) as { id: string; role: string }[]) {
       if (team.role === 'billing') continue
       const listed = await directory('directory/teams/runners', { team: team.id })
@@ -93,7 +115,7 @@ export class RunnerDialer {
         if (runner.access?.some((a: { user: string }) => a.user === this.account) && !rows.some(r => r.id === runner.id)) rows.push(runner)
       }
     }
-    return pick(rows, grant, await grantKeyOf(grant.id))
+    return rows
   }
 
   /// A connection to the runner `grant` names.

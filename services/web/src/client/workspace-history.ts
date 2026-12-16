@@ -1,4 +1,5 @@
 import type { ReviewRoute } from './review-screen'
+import { links } from './readable-links'
 import { moveUrl } from './url-moves'
 import { destination, linkedRunner } from './work-screen'
 import type { Page, Slot, Tab } from './workspace-layout'
@@ -32,6 +33,9 @@ export function workspaceUrl(runner: string, route: Route): URL {
   }
   return url
 }
+
+/// `workspaceUrl`, as a link is written.
+export const workspaceHref = (runner: string, route: Route): URL => links.readable(workspaceUrl(runner, route))
 
 export class WorkspaceHistory {
   private readonly listeners = new AbortController()
@@ -93,7 +97,7 @@ export class WorkspaceHistory {
   }
 
   private linked(): Route {
-    const params = new URLSearchParams(location.search)
+    const params = links.here().searchParams
     const space = params.get('workspace') ?? this.fallback.space
     if (params.get('view') === 'needs') return { space, page: 'needs', tab: 'needs' }
     if (params.get('view') === 'plan') return { space, page: 'plan', tab: 'plan' }

@@ -971,7 +971,7 @@ async function everyRunner(page) {
   const offered = await blocked.locator('.g-need-answers button').allInnerTexts()
   if (offered.length) failures.push(`build-box's blocked item offers ${JSON.stringify(offered)}, which this page can't open`)
   const link = new URL(await ref.evaluate(a => a.href)).searchParams
-  if (link.get('runner') !== 'r2' || link.get('view') !== 'board' || !/^[0-9a-f-]{36}$/.test(link.get('ticket') ?? '')) failures.push(`build-box's ticket links to ${link}`)
+  if (link.get('runner') !== 'build-box' || link.get('view') !== 'board' || link.get('ticket') !== 'box-1') failures.push(`build-box's ticket links to ${link}`)
   const here = page.url()
   await page.keyboard.press('1')
   await page.waitForTimeout(300)

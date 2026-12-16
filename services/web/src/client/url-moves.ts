@@ -4,10 +4,12 @@
 /// page changes only `terminal=`). Every such write goes through here and is
 /// told as `URL_MOVED`, so the frame looks at the URL again.
 
+import { links } from './readable-links'
+
 export const URL_MOVED = 'fc:url-moved'
 
+/// `url` is in UUIDs; the address says it the readable way (readable-links.ts).
 export function moveUrl(state: unknown, url: URL | string, push: boolean): void {
-  if (push) history.pushState(state, '', url)
-  else history.replaceState(state, '', url)
+  links.move(state, url, push)
   window.dispatchEvent(new Event(URL_MOVED))
 }

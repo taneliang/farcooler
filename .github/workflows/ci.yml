@@ -1153,6 +1153,9 @@ jobs:
       # The connect screen with a dead remembered runner (ov-1873): the others,
       # whether each answers, and a sign-in to one of them.
       - run: node test/browser/runner-choice-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
+      # A link in names a person can read (ov-1885): its ticket, and which of two
+      # runners with one name.
+      - run: node test/browser/readable-link-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
       - run: node test/browser/sleep-check.mjs --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --split
       # Which way a session reaches its runner, in all three engines (ov-1536):
       # direct, through TURN over UDP, TCP and TLS, and after the relay changes.

@@ -132,7 +132,9 @@ fn main_prefix(conn: &Connection, name: &str) -> rusqlite::Result<String> {
 
 /// Every column `row_to_workspace` reads, in its order.
 const WORKSPACE_COLUMNS: &str =
-    "id, repository_id, name, task_prefix, is_main, ordinal, resource_version, wake_on_answer";
+    "id, repository_id, name, task_prefix, is_main, ordinal, resource_version, wake_on_answer,
+     (SELECT json_group_array(prefix) FROM (SELECT prefix FROM workspace_former_prefixes
+       WHERE workspace_id = workspaces.id ORDER BY retired_at DESC, prefix))";
 
 /// A terminal is an unended orchestrator while its role says so and nothing
 /// on the row says it has ended: intent neither stopped nor failed, and no
@@ -232,6 +234,7 @@ impl Store {
             if prefix_holder(&tx, &prefix).map_err(map_err)?.is_some() {
                 return Err(DomainError::InvalidArgument { what: "task_prefix_taken" });
             }
+            crate::former_prefixes::take(&tx, &prefix).map_err(map_err)?;
             tx.execute(
                 "INSERT INTO workspaces (id, repository_id, name, task_prefix, is_main, ordinal, created_at)
                  VALUES (?1, ?2, ?3, ?4, 0,
@@ -274,6 +277,7 @@ impl Store {
                     )
                     .map_err(map_err)?;
                 let prefix = main_prefix(&tx, &name).map_err(map_err)?;
+                crate::former_prefixes::take(&tx, &prefix).map_err(map_err)?;
                 tx.execute(
                     "INSERT INTO workspaces (id, repository_id, name, task_prefix, is_main, ordinal, created_at)
                      VALUES (?1, ?2, 'Main', ?3, 1, 0, ?4)",
@@ -355,6 +359,10 @@ impl Store {
             {
                 return Err(DomainError::InvalidArgument { what: "task_prefix_taken" });
             }
+            let was: Option<String> = tx
+                .query_row("SELECT task_prefix FROM workspaces WHERE id = ?1", params![uuid_blob(id)], |r| r.get(0))
+                .optional()
+                .map_err(map_err)?;
             let changed = tx
                 .execute(
                     "UPDATE workspaces SET task_prefix = ?1, resource_version = resource_version + 1
@@ -371,6 +379,12 @@ impl Store {
                     Some(_) => DomainError::ResourceConflict,
                     None => DomainError::NotFound,
                 });
+            }
+            // Links say the prefix (ov-1885), so the old one keeps finding this
+            // workspace until another takes it.
+            crate::former_prefixes::take(&tx, &prefix).map_err(map_err)?;
+            if let Some(was) = was.filter(|was| !was.eq_ignore_ascii_case(&prefix)) {
+                crate::former_prefixes::retire(&tx, id, &was, now_millis()).map_err(map_err)?;
             }
             tx.commit().map_err(map_err)?;
         }

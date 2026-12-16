@@ -201,6 +201,9 @@ pub struct Workspace {
     /// Whether answering one of this board's decisions types the answer
     /// into the agent waiting on it. On unless somebody turned it off.
     pub wake_on_answer: bool,
+    /// Prefixes it had before that no workspace has taken since, newest
+    /// first (`former_prefixes.rs`).
+    pub former_prefixes: Vec<String>,
 }
 
 pub(crate) fn row_to_workspace(row: &Row) -> rusqlite::Result<Workspace> {
@@ -213,6 +216,7 @@ pub(crate) fn row_to_workspace(row: &Row) -> rusqlite::Result<Workspace> {
         ordinal: row.get::<_, i64>(5)? as u32,
         resource_version: row.get::<_, i64>(6)? as u64,
         wake_on_answer: row.get(7)?,
+        former_prefixes: serde_json::from_str(&row.get::<_, String>(8)?).unwrap_or_default(),
     })
 }
 

@@ -9,6 +9,7 @@
 import { drawUnenrolled, type Unenrolled } from './add-runner'
 import { unreachable } from './copy'
 import type { Granted } from './device'
+import type { NamedRunner } from './readable-links'
 import { say } from './say'
 
 export type Answer = 'yes' | 'no' | 'unlisted' | 'checking' | 'unchecked'
@@ -71,6 +72,32 @@ export class RunnerChoice {
   close(): void {
     this.turn++
     this.$('runner-choice').hidden = true
+  }
+
+  /// Which of `runners` a link means, when they share the name it gives: each
+  /// with the computer it is on, which is what tells them apart.
+  ask(runners: readonly NamedRunner[], pick: (runner: NamedRunner) => void): void {
+    this.turn++
+    const { $ } = this
+    $('runner-choice-title').textContent = say({ say: 'runners_title' })
+    $('runner-choice-list').replaceChildren(...runners.map(runner => {
+      const item = document.createElement('li')
+      const name = document.createElement('strong')
+      name.textContent = runner.name ?? runner.label
+      const host = document.createElement('span')
+      // Two on one computer still differ by install.
+      const twin = runners.some(r => r !== runner && r.host === runner.host)
+      host.textContent = [runner.host, !runner.host || twin ? runner.installId : null].filter(Boolean).join(' · ')
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = 'Open'
+      button.setAttribute('aria-label', `Open ${[name.textContent, host.textContent].filter(Boolean).join(', ')}`)
+      button.onclick = () => pick(runner)
+      item.append(name, host, button)
+      return item
+    }))
+    $('runner-choice-others').hidden = true
+    $('runner-choice').hidden = false
   }
 
   open(deps: ChoiceDeps): void {

@@ -4367,6 +4367,10 @@ message Workspace {
   // written either way, and the old orchestrator is stopped, so none runs
   // on the old lead's login; a restart starts it afresh. Absent otherwise.
   optional string orchestrator_not_restarted = 21;
+  // Prefixes this workspace had before, newest first, that no workspace has
+  // taken since (ov-1885): an old link's `workspace=` still opens it. Empty
+  // from a runner that kept no record of them.
+  repeated string former_prefixes = 22;
 }
 
 // How a board lands its work.

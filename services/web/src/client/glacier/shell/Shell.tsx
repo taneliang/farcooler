@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import { CommandPalette, Dialog } from '../../ui'
 import type { Entity } from '../protocol/messages'
-import { parseRoute, routeUrl, type Route, type Screen } from '../route/route'
+import { parseRoute, type Route, type Screen } from '../route/route'
 import { agentIds, orchestratorUrgent } from '../select/agents'
 import { orchestratorTerminal } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
@@ -160,9 +160,11 @@ export function Shell(props: ShellProps): ReactNode {
       actions.setSidebarOver(false)
     },
   }), [route, screen, props.workspace, nav, actions])
+  // Links are drawn again when a name for the address is learned.
+  const shown = useSyncExternalStore(nav.subscribe, nav.shown, nav.shown)
   const hrefOf = useCallback((target: Screen): string => {
-    return routeUrl(new URL('https://app.invalid/'), { ...route, screen: target, ticket: null, tab: null }).search
-  }, [route])
+    return nav.href({ ...route, screen: target, ticket: null, tab: null })
+  }, [nav, route, shown])
   const openAgent = useCallback((agent: Entity<'agent'>): void => {
     if (agent.orchestrator) {
       props.onOrchestrator?.()
@@ -322,7 +324,7 @@ export function Shell(props: ShellProps): ReactNode {
   const desktop = props.desktop ? props.desktop.platform : undefined
   const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
     <Sidebar
-      words={words} mode={over ? 'full' : side} route={route} screen={lit} terminal={terminal} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
+      words={words} mode={over ? 'full' : side} route={route} href={hrefOf} screen={lit} terminal={terminal} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
       here={props.workspace}
       runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'} lost={props.lost ?? 0}
       onGo={go} onSearch={() => openPalette('all')} onSwitch={() => openPalette('workspaces')} onSettings={props.onSettings}

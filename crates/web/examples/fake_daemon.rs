@@ -382,6 +382,7 @@ fn main() {
                             farcooler_protocol::v1::Workspace {
                                 id: id_bytes(support::WORKSPACE),
                                 name: "Main".into(),
+                                task_prefix: "stu".into(),
                                 is_main: true,
                                 repository_id: id_bytes(REPOSITORY),
                                 ..Default::default()
@@ -389,6 +390,8 @@ fn main() {
                             farcooler_protocol::v1::Workspace {
                                 id: id_bytes(BILLING),
                                 name: "Billing".into(),
+                                task_prefix: "bil".into(),
+                                former_prefixes: vec!["pay".into()],
                                 ordinal: 1,
                                 repository_id: id_bytes(REPOSITORY),
                                 orchestrator_terminal_id: Some(id_bytes(terminal(14))),
@@ -397,6 +400,7 @@ fn main() {
                             farcooler_protocol::v1::Workspace {
                                 id: id_bytes(SANDBOX),
                                 name: "Sandbox".into(),
+                                task_prefix: "box".into(),
                                 ordinal: 2,
                                 repository_id: id_bytes(REPOSITORY),
                                 ..Default::default()
@@ -504,6 +508,14 @@ fn main() {
                     } else {
                         Vec::new()
                     };
+                    vec![support::answer(&req, result::Value::TaskList(farcooler_protocol::v1::TaskList {
+                        items, ..Default::default()
+                    }))]
+                }
+                // A link names its ticket by key, or by the one it had in another workspace.
+                ("task.get_by_key", Some(request::Payload::TaskGetByKey(asked))) => {
+                    let known = ["bil-7", "pay-7"].iter().any(|key| asked.key.eq_ignore_ascii_case(key));
+                    let items = known.then(|| task_detail().task).flatten().into_iter().collect();
                     vec![support::answer(&req, result::Value::TaskList(farcooler_protocol::v1::TaskList {
                         items, ..Default::default()
                     }))]

@@ -512,14 +512,14 @@ receipt, and creates an informational In Review card for the owner. The ordinary
 board notification path announces that card; it does not ask for approval.
 The card is excluded from engine tracking, so notifying the owner does not
 advance the workflow revision or start a run.
-`workflow get <workspace-uuid>` includes the grant and a preview of publication history.
+`workflow get <workspace>` includes the grant and a preview of publication history.
 Environment values are excluded from the readable diff; bundle pins retain the
 complete adapter and notification settings for restoration.
 
 The owner in person can restore the preceding bundle with one command:
 
 ```sh
-farcooler workflow rollback <workspace-uuid> --reason 'Restore the previous workflow'
+farcooler workflow rollback <workspace> --reason 'Restore the previous workflow'
 ```
 
 Rollback checks the current pin and revision before restoring, records another
@@ -666,7 +666,7 @@ this grant.
 
 ## Reading workflow history
 
-`farcooler workflow get <workspace-uuid> --json` carries the current
+`farcooler workflow get <workspace> --json` carries the current
 `state.revision`, `state.epoch`, `state.source_sequences` and every active item's
 `run`, `pin` and `phase`. `--full` asks for pinned definitions and a
 preview of notification deliveries. Finished landing groups, including failed
@@ -685,7 +685,7 @@ Use the revision, epoch and caller sequence from that same object when binding
 a mutation.
 
 To act on a failed group outside the preview, read its record with
-`farcooler workflow history <workspace-uuid> groups --item <key> --json`.
+`farcooler workflow history <workspace> groups --item <key> --json`.
 The record is keyed by group ID and contains its `run`, `pin` and `phase`.
 Use its run and pin with the revision, epoch and caller sequence from `get`.
 If the mutation reports `Stale`, refresh both reads before binding a new
@@ -705,7 +705,7 @@ If live rows alone fill the frame, `items_omitted` counts rows outside
 that reply. `item_details_omitted: true` means briefs or current-run decision
 reasons are available in history.
 
-Read retained details with `farcooler workflow history <workspace-uuid> <section> --json`.
+Read retained details with `farcooler workflow history <workspace> <section> --json`.
 
 | Section | Retained records |
 | --- | --- |
@@ -721,9 +721,9 @@ Read retained details with `farcooler workflow history <workspace-uuid> <section
 
 Use `--item <key>` to filter `items`, `groups`, `archive`, `runs` or `logs`.
 For a quick read of one ticket's recent process tails and log paths, use
-`farcooler workflow logs <workspace-uuid> <key> --json`. Its
+`farcooler workflow logs <workspace> <key> --json`. Its
 `process_logs_omitted` count includes entries outside the preview. Read
-`history <workspace-uuid> logs --item <key> --json` for all retained entries.
+`history <workspace> logs --item <key> --json` for all retained entries.
 
 Each history page has a JSON string `chunk`. Start with the default
 `--offset 0`. Append each decoded chunk in order, with no separator, and pass

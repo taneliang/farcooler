@@ -38,11 +38,11 @@ Engine agents appear in `farcooler agent list` and the plan's agent rows with
 their tickets. `farcooler agent stop <key>` stops the current native agent and
 lets the engine settle the interrupted step. It does not cancel the ticket.
 
-To suspend work temporarily, use the workspace UUID and the ticket key:
+To suspend work temporarily, name the workspace (its name, task prefix or ID) and the ticket key:
 
 ```sh
-farcooler workflow pause <workspace-uuid> <key>
-farcooler workflow resume <workspace-uuid> <key>
+farcooler workflow pause <workspace> <key>
+farcooler workflow resume <workspace> <key>
 ```
 
 Pause suspends the current native process tree, its step timeout, and its quiet
@@ -83,7 +83,7 @@ somebody asked on one still shows.
 To move a queued, failed or running ticket to another model:
 
 ```sh
-farcooler workflow model <workspace-uuid> <key> claude:opus
+farcooler workflow model <workspace> <key> claude:opus
 ```
 
 The model must be one the step lists in the workflow's `models`. The command

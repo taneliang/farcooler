@@ -97,6 +97,8 @@ mod confirmation;
 mod tasks;
 mod workspaces;
 mod workspace_settings;
+mod names;
+pub(crate) use names::{find_worktree, resolve_worktree_id};
 mod workflow;
 mod landing_templates;
 mod workflow_cutover;
@@ -721,7 +723,7 @@ enum WorktreeCmd {
     /// alongside what it is a position among. Anything not named keeps the
     /// place it had.
     Reorder {
-        /// Worktree ids or short ids, in the order you want them.
+        /// Worktrees by name or id, in the order you want them.
         #[arg(required = true)]
         worktrees: Vec<String>,
     },
@@ -1834,7 +1836,7 @@ fn worktree_workspace(
     let mine: Vec<_> =
         workspaces.iter().filter(|w| uuid_of(&w.repository_id) == repository).cloned().collect();
     if let Some(name) = named {
-        return Ok(Some(uuid_of(&workspaces::resolve_workspace(&mine, repositories, name)?.id)));
+        return Ok(Some(uuid_of(&names::resolve_workspace(&mine, repositories, name)?.id)));
     }
     Ok(pane.filter(|id| mine.iter().any(|w| uuid_of(&w.id) == *id)))
 }
@@ -2076,7 +2078,7 @@ async fn worktree(runner: Option<&str>, cmd: WorktreeCmd, json: bool) -> Fallibl
             // wrong instead of arriving at the daemon as a bad uuid.
             let mut ordered = Vec::with_capacity(worktrees.len());
             for name in &worktrees {
-                let ws = resolve(&all, name, |w| &w.id, "worktree")?;
+                let ws = find_worktree(&all, name)?;
                 ordered.push(uuid_of(&ws.id));
             }
             farcooler_client::actions::reorder_worktrees(link.client_mut(), &ordered).await?;
@@ -2093,7 +2095,7 @@ async fn worktree(runner: Option<&str>, cmd: WorktreeCmd, json: bool) -> Fallibl
 
         WorktreeCmd::Hide { worktree } => {
             let all = list_worktrees(&mut link).await?;
-            let ws = resolve(&all, &worktree, |w| &w.id, "worktree")?;
+            let ws = find_worktree(&all, &worktree)?;
             farcooler_client::actions::hide_worktree(link.client_mut(), uuid_of(&ws.id)).await?;
             println!("hidden {}  (git data untouched)", short_bytes(&ws.id));
         }
@@ -2102,14 +2104,14 @@ async fn worktree(runner: Option<&str>, cmd: WorktreeCmd, json: bool) -> Fallibl
 
         WorktreeCmd::Unhide { worktree } => {
             let all = list_worktrees(&mut link).await?;
-            let ws = resolve(&all, &worktree, |w| &w.id, "worktree")?;
+            let ws = find_worktree(&all, &worktree)?;
             farcooler_client::actions::unhide_worktree(link.client_mut(), uuid_of(&ws.id)).await?;
             println!("unhidden {}", short_bytes(&ws.id));
         }
 
         WorktreeCmd::Remove { worktree, confirm } => {
             let all = list_worktrees(&mut link).await?;
-            let ws = resolve(&all, &worktree, |w| &w.id, "worktree")?;
+            let ws = find_worktree(&all, &worktree)?;
             farcooler_core::names::check_tree_removal(ws.worktree_path.as_deref().unwrap_or_default())?;
             use farcooler_client::actions::RemoveWorktreeOutcome;
             match farcooler_client::actions::remove_worktree(
@@ -2134,7 +2136,7 @@ async fn worktree(runner: Option<&str>, cmd: WorktreeCmd, json: bool) -> Fallibl
         // correctly and no `proxy()` is needed.
         WorktreeCmd::FileSearch { worktree, query, limit } => {
             let all = list_worktrees(&mut link).await?;
-            let ws = resolve(&all, &worktree, |w| &w.id, "worktree")?;
+            let ws = find_worktree(&all, &worktree)?;
             let id = uuid_of(&ws.id);
             let r = link
                 .call(with(
@@ -2167,7 +2169,7 @@ async fn worktree(runner: Option<&str>, cmd: WorktreeCmd, json: bool) -> Fallibl
 async fn attach(runner: Option<&str>, worktree: &str) -> Fallible {
     let mut link = connect_to(runner).await?;
     let all = list_worktrees(&mut link).await?;
-    let ws = resolve(&all, worktree, |w| &w.id, "worktree")?;
+    let ws = find_worktree(&all, worktree)?;
 
     println!("Attaching to the live tmux session for {}.", ws.task_name);
     println!();
@@ -2244,7 +2246,7 @@ async fn layout(runner: Option<&str>, cmd: LayoutCmd, json: bool) -> Fallible {
         | LayoutCmd::Viewport { worktree, .. }
         | LayoutCmd::Select { worktree, .. } => worktree.clone(),
     };
-    let ws = resolve(&worktrees, &worktree_arg, |w| &w.id, "worktree")?;
+    let ws = find_worktree(&worktrees, &worktree_arg)?;
     let worktree_id = uuid_of(&ws.id);
 
     let terminals = list_terminals(&mut link, Some(worktree_id)).await?;
@@ -2518,7 +2520,7 @@ async fn terminal(runner: Option<&str>, cmd: TerminalCmd, json: bool) -> Fallibl
         TerminalCmd::Create { worktree, preset, title, tile, prompt, task } => {
             let mut link = connect_to(runner).await?;
             let all = list_worktrees(&mut link).await?;
-            let ws = resolve(&all, &worktree, |w| &w.id, "worktree")?;
+            let ws = find_worktree(&all, &worktree)?;
             let title = title.unwrap_or_else(|| preset.clone());
             let req = terminal_create_request(uuid_of(&ws.id), title, preset, tile, prompt, task);
             let r = link.call(req).await?;
@@ -3566,28 +3568,6 @@ pub(crate) fn resolve_repository<'a>(
         _ => {}
     }
     resolve(repositories, given, |r| &r.id, "repository").map_err(String::from)
-}
-
-/// A worktree by id prefix or by task name.
-pub(crate) async fn resolve_worktree_id<L: tasks::DispatchLink>(
-    link: &mut L,
-    needle: &str,
-) -> Result<Uuid, Box<dyn std::error::Error>> {
-    let worktrees = list_worktrees(link).await?;
-    Ok(uuid_of(&find_worktree(&worktrees, needle)?.id))
-}
-
-/// A worktree by the name it was given, then by the end of its id.
-///
-/// Name first: people type the task they gave it, and an id prefix is the
-/// fallback rather than the other way round.
-pub(crate) fn find_worktree<'a>(worktrees: &'a [Worktree], needle: &str) -> Result<&'a Worktree, String> {
-    let by_name: Vec<&Worktree> =
-        worktrees.iter().filter(|w| w.task_name == needle).collect();
-    if let [one] = by_name.as_slice() {
-        return Ok(one);
-    }
-    resolve(worktrees, needle, |w| &w.id, "worktree").map_err(String::from)
 }
 
 /// Why `resolve` found no one item.

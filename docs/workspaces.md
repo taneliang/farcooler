@@ -253,6 +253,10 @@ The new orchestrator reads the handoff before anything else, so it starts with
 what the old conversation knew. From then on, that work belongs to the new
 workspace, and you talk to its orchestrator about it.
 
+A workspace's prefix can change (`workspace set-prefix`). The runner remembers
+the old one, so links and commands that use it keep finding the workspace until
+another workspace takes it.
+
 The orchestrator points the new one at its handoff with `--read`:
 
 ```

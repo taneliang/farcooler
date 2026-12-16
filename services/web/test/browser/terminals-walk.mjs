@@ -25,7 +25,11 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
     }
   }
   const state = word => page.locator('#terminal-state').filter({ hasText: new RegExp(`^${word}$`) }).waitFor(wait)
-  const selected = () => new URL(page.url()).searchParams.get('terminal')
+  /// The terminal the address names, by its short ID (ov-1885), as the runner lists it.
+  const selected = () => {
+    const word = new URL(page.url()).searchParams.get('terminal')
+    return word && (listed().flatMap(tree => tree.terminals).find(t => t.id.endsWith(word))?.id ?? word)
+  }
   const attached = '.terminal-host:not(.chat-host):not([hidden])[data-attached="true"]:visible'
   // The page, and the frame's pane, which holds the orchestrator (ov-1778): each has its own raw terminal and Writer.
   const onPage = page.getByRole('main', { name: 'Page', exact: true })

@@ -10,7 +10,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { Transport } from './protocol/transport'
 import { GlacierContext, type Glacier } from './select/hooks'
 import { desktopOf } from './shell/desktop'
-import { Navigator } from './shell/navigator'
+import { Navigator, type Win } from './shell/navigator'
 import { Shell, type ShellProps } from './shell/Shell'
 import { initialState, Store, type UiState } from './store/store'
 import { Actions } from './sync/actions'
@@ -104,13 +104,14 @@ export interface MountedShell extends Mounted {
 /// The app's frame (shell/Shell.tsx) in `host`, over `transport`: Glacier's
 /// store, sync and actions; navigation through the History API, with no
 /// reload; the pane's and sidebar's mode remembered in `storage`
-/// (`localStorage` unless told otherwise); and the desktop window's bridge
+/// (`localStorage` unless told otherwise); the window the address is read from
+/// and written to (`win`, the page's own unless told otherwise); and the desktop window's bridge
 /// when the page runs inside Electron.
 export function mountGlacierShell(
   host: HTMLElement,
   transport: Transport,
   init: ShellInit,
-  options: GlacierOptions & { storage?: Memory | null } = {},
+  options: GlacierOptions & { storage?: Memory | null; win?: Win } = {},
 ): MountedShell {
   let storage: Memory | null = null
   try {
@@ -119,7 +120,7 @@ export function mountGlacierShell(
     storage = null
   }
   const mounted = mountGlacier(host, transport, { ...options, ui: { ...recall(storage), ...options.ui } })
-  const nav = new Navigator(window)
+  const nav = new Navigator(options.win ?? window)
   const stopRemembering = remember(mounted.store, storage)
   let current = init
   const draw = (): void => {
@@ -160,7 +161,7 @@ export { parseRoute, routeUrl, type Route, type Screen } from './route/route'
 export type { Changes, Page, Topic } from './protocol/messages'
 export type { Write } from './protocol/transport'
 export type { Refusal } from './store/store'
-export { Navigator } from './shell/navigator'
+export { Navigator, type Win } from './shell/navigator'
 export { Shell, type PaneAt, type ShellProps } from './shell/Shell'
 export type { CanOpen, Clock } from './select/needs'
 export type { NeedsWords, ShellWords } from './shell/words'

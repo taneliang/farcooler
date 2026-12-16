@@ -15,7 +15,7 @@ import { Icon, StatusGlyph } from '../../ui/states'
 import { VirtualList } from '../components/list/VirtualList'
 import type { Entity } from '../protocol/messages'
 import type { State } from '../store/store'
-import { routeUrl, type Route, type Screen } from '../route/route'
+import type { Route, Screen } from '../route/route'
 import { agentIds, agentOf, agentOfTicket, glyphOf, needCount } from '../select/agents'
 import { sameItems, useGlacier, useSelector } from '../select/hooks'
 import { SCREEN_ORDER } from './commands'
@@ -32,6 +32,8 @@ export interface SidebarProps {
   words: ShellWords
   mode: Exclude<SidebarMode, 'none'>
   route: Route
+  /// A screen's own address, for a new tab.
+  href(screen: Screen): string
   /// The screen showing: `route.screen`, as the window shows it. Null on a
   /// first run, when the orchestrator has the panel and nothing is current.
   screen: Screen | null
@@ -97,10 +99,6 @@ export function Sidebar(props: SidebarProps): ReactNode {
     event.preventDefault()
     props.onGo(screen)
   }
-  const href = (screen: Screen): string => {
-    const url = routeUrl(new URL('https://app.invalid/'), { ...route, screen, ticket: null, tab: null })
-    return url.search
-  }
   const item = (screen: Screen, count?: number): ReactNode => {
     const keys = Object.keys(GO_KEYS).find(k => GO_KEYS[k] === screen)
     const label = words.screens[screen]
@@ -115,7 +113,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
             collapsed={rail}
             titled={false}
             current={props.screen === screen && !ticketAgent && !route.ticket}
-            href={href(screen)}
+            href={props.href(screen)}
             onClick={(event: MouseEvent) => link(screen, event)}
           />
         </Tooltip>

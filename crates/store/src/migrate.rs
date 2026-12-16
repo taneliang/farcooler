@@ -115,6 +115,7 @@ pub(crate) const MIGRATIONS: &[(Migration, Older)] = &[
     (crate::workflow::migration_read_indexes, Older::Refused), // ov-1429: explicit cutover recognizes the pinned index catalog
     (crate::tasks::migration_board_order, Older::Refused), // older engines would ignore the board's order
     (crate::check_ins::migration_check_in_enabler, Older::Refused), // ov-1875: two columns on check_in_schedules; an older runner would enable without them
+    (crate::former_prefixes::migration, Older::Refused), // ov-1885: one new table; the engine's stamp holds the floor at the current registry
 ];
 pub(crate) const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 pub(crate) fn read_schema_version(conn: &Connection) -> farcooler_core::Result<u32> {
