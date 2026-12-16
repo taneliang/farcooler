@@ -284,6 +284,11 @@ impl Exec {
             None => now(),
         }
     }
+    /// The sweep's stamps: `now_ms`, moved on by this copy's clock since the call.
+    fn stamps(&self, now_ms: i64) -> impl Fn() -> i64 + Send + Sync + use<> {
+        let (clock, from) = (self.clock.clone(), self.clock.now());
+        move || now_ms.saturating_add(i64::try_from(clock.now().saturating_duration_since(from).as_millis()).unwrap_or(i64::MAX))
+    }
     /// Each item holds its own resource, so items in one repository never wait on each other
     /// for it. What serializes work on the repository is its own refs, not this name (ov-952).
     pub(crate) fn item_resource(workspace: &str, item: &str) -> String {
@@ -307,13 +312,6 @@ impl Exec {
 }
 #[cfg(test)]
 impl Exec {
-    /// Time since this call on the test clock, when a test has set one: the sweep's stamps then read the test's time.
-    fn stopwatch(&self) -> Option<Box<dyn Fn() -> Duration + Send + Sync>> {
-        use crate::clock::Clock as _;
-        let (clock, _) = self.test_clock.clone()?;
-        let at = clock.now();
-        Some(Box::new(move || clock.now().saturating_duration_since(at)))
-    }
     /// Run this copy's waits on a clock that stands still until a test moves it.
     pub(crate) fn on_clock(&mut self, clock: &crate::clock::TestClock) {
         self.clock = std::sync::Arc::new(clock.clone());
@@ -323,10 +321,6 @@ impl Exec {
     pub(crate) fn drive_by(&mut self, step: Duration) {
         if let Some((_, by)) = &mut self.test_clock { *by = step; }
     }
-}
-#[cfg(not(test))]
-impl Exec {
-    fn stopwatch(&self) -> Option<Box<dyn Fn() -> Duration + Send + Sync>> { None }
 }
 impl std::ops::Deref for Runtime { type Target = Exec; fn deref(&self) -> &Exec { &self.exec } }
 impl std::ops::DerefMut for Runtime { fn deref_mut(&mut self) -> &mut Exec { &mut self.exec } }
@@ -648,14 +642,8 @@ impl Runtime {
     async fn sweep_loop(&mut self, now_ms: i64, inbox: &mut mpsc::Receiver<Inbox>,
         running: &mut Vec<Running>, futures: &mut Vec<Slot>) -> Result<usize>
     {
-        let started = std::time::Instant::now();
-        let continuous_started = tokio::time::Instant::now();
+        let clock = self.stamps(now_ms);
         let continuous = self.continuous;
-        let watch = self.stopwatch();
-        let clock = || {
-            let elapsed = if let Some(watch) = &watch { watch() } else if continuous { continuous_started.elapsed() } else { started.elapsed() };
-            now_ms.saturating_add(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
-        };
         let mut count = 0;
         let workspaces = self.store.workflow_workspaces()?;
         // Recover interrupted cleanup and retain output cleanup intents before starting effects.
@@ -961,9 +949,7 @@ impl Runtime {
                 None => {}
             }
         }
-        let started = std::time::Instant::now();
-        let watch = self.stopwatch();
-        let clock = || now_ms.saturating_add(i64::try_from(watch.as_ref().map_or_else(|| started.elapsed(), |watch| watch()).as_millis()).unwrap_or(i64::MAX));
+        let clock = self.stamps(now_ms);
         for workspace in workspaces {
             let published = if self.service_mode { self.store.workflow_configuration(workspace)? } else { None };
             let mut uncertain = BTreeSet::new();
