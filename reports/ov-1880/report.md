@@ -1,9 +1,11 @@
 # ov-1880: client and CLI on the in-process service
 
-**No source or test file changes in this ticket.** Everything it asks for
-landed with ov-1801 (`4a4d1c4c8`, `1513e75e4`, proof in `reports/ov-1801/`),
-which is an ancestor of this branch. This report checks each item against
-HEAD (`b8f2a1ce9`) and records the timings.
+**Source and test changes: tests only.** The client and CLI moves landed with
+ov-1801 (`4a4d1c4c8`, `1513e75e4`, proof in `reports/ov-1801/`), an ancestor
+of this branch. This ticket then moved more old-runner refusal assertions
+into the one table in `crates/cli/src/old_runner_tests.rs` (`905a98ace`, and
+`9a44bd642` after the review), and `plan::run_parsed` now also runs
+`landing`. Items below are checked against the branch head (`9a44bd642`).
 
 ## Acceptance
 
@@ -15,7 +17,7 @@ HEAD (`b8f2a1ce9`) and records the timings.
 | `cli/src/daemon_link.rs` | Its tests use stub servers and `daemon_binary` resolution tests; none spawns `farcoolerd` |
 | One real-`farcoolerd` smoke test per binary | client: yes (above). cli: the CLI binaries' own `tests/*.rs` (outside this ticket) keep theirs; left alone |
 | Old-runner refusals as one table | `cli/src/old_runner_tests.rs`, `client/src/ffi/old_runner_tests.rs` |
-| Test proof | The branch changes no line, so there is nothing for `scripts/test-proof.py` to compare; ov-1801's GitHub proof (mutants 125/199 vs 124/199, no covered line lost, fix replay red) covers these same files and stands: `reports/ov-1801/report.md` |
+| Test proof | GitHub run PROOF_LINK (see "Test proof" below) |
 
 ## Wall time of the moved suites
 
@@ -40,8 +42,9 @@ directory, the build failed, and nothing ran; the other runs used their own.)
 
 ## Follow-up: remaining old-runner refusals
 
-Moved into the table in `crates/cli/src/old_runner_tests.rs` (exact sentences kept, matching assertions dropped from the old tests): `agent stop` (AGENT_STOP), `member add --account`, `member own-login cursor on`, `member add --if-devices=`, and `landing list` (needs BOARD_LINE; `plan::run_parsed` now also runs `landing`).
+Moved into the table in `crates/cli/src/old_runner_tests.rs` (exact sentences kept, matching assertions dropped from the old tests): `agent stop` (AGENT_STOP), `member list` without `representatives` (people_tests.rs), `people approve` without `step_up` (people_access_tests.rs), `member add --account`, `member own-login cursor on`, `member add --if-devices=`, and `landing list` (needs BOARD_LINE; `plan::run_parsed` now also runs `landing`).
 
 Kept: `plan theme move beta --to 1` in plan_move_tests.rs. `plan.get` goes first (to resolve the theme name), so a refusal row needs a runner that answers `plan.get` with themes; the table's runner answers nothing. The test also shares fixtures with the earlier checks in the same test.
+Also kept, for the same reason (the plan is read before the capability check, and these runners answer nothing): the `--budget` refusal in plan_tests.rs (`a_budget_is_sent_and_a_runner_without_budgets_is_told`, which also checks the sends), and the `plan ticket set --stage` / `line.order` "refused before the wire" assertions in plan_tests.rs, which are argument checks, not old-runner ones.
 
 Checked: `cargo nextest run -p farcooler-cli --bin farcooler --test-threads 4`: 632 passed. The integration binaries that need a daemon failed in this sandbox and were not touched.
