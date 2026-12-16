@@ -436,6 +436,43 @@ fn ends_the_stray(mut h: Hold) {
     assert!(said.starts_with("The engine stopped processes the agent left running: ") && said.contains(&format!("(PID {})", stray.0)), "{said}");
 }
 
+/// What the engine reads of a hold that is still looking after its agent has gone: how it exited, and what of it is
+/// still running (ov-1882: only the engine's real-pane tests reached this before).
+#[test]
+fn a_hold_says_how_its_agent_exited_and_what_is_still_running() {
+    let mut h = hold(&format!("{STRAY} & echo $! > stray; while [ ! -f go ]; do sleep 0.01; done; exit 3"));
+    let stray = Stray(pid_in(h.dir.path(), "stray"));
+    for _ in 0..500 { if work(h.dir.path()) > 0 { break; } std::thread::sleep(Duration::from_millis(10)); }
+    std::fs::write(h.dir.path().join("go"), "").unwrap();
+    // The stray ignores SIGTERM, so the hold is still there to ask for its whole grace.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let (code, natural, group_empty, leftovers) = loop {
+        let Answer::Said(said) = ask_blocking(&h.socket, "status", Duration::from_secs(5)) else { panic!("the hold went first") };
+        if let super::HoldStatus::Exited { code, natural, group_empty, leftovers } = serde_json::from_str(&said).unwrap() {
+            break (code, natural, group_empty, leftovers);
+        }
+        assert!(std::time::Instant::now() < deadline, "the agent never exited");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!((code, natural, group_empty), (3, true, true));
+    assert!(leftovers.iter().any(|left| left.pid == stray.0), "{:?}", leftovers.iter().map(|l| l.pid).collect::<Vec<_>>());
+    assert_eq!(h.child.wait().unwrap().code(), Some(3));
+}
+
+/// A VM a builder left is its owner's to stop (ov-1604), so the hold leaves it, and what runs under it, going.
+#[test]
+fn a_vm_the_agent_left_is_spared_with_everything_under_it() {
+    let mut h = hold("perl -MPOSIX -e 'setsid; exec @ARGV' /bin/bash -c 'sleep 600 & echo $! > under; wait; :' \
+        /opt/homebrew/bin/limactl hostagent --pidfile /x/.lima/fcdiag/ha.pid fcdiag & echo $! > vm; \
+        while [ ! -f go ]; do sleep 0.01; done; exit 0");
+    let (vm, under) = (Stray(pid_in(h.dir.path(), "vm")), Stray(pid_in(h.dir.path(), "under")));
+    settled(vm.0);
+    std::fs::write(h.dir.path().join("go"), "").unwrap();
+    assert_eq!(h.child.wait().unwrap().code(), Some(0));
+    assert!(!job_exited(vm.0), "the VM was stopped");
+    assert!(!job_exited(under.0), "what runs under the VM was stopped");
+}
+
 /// ov-1330 review: the group being empty is not quiescence while something the agent started outside it still works.
 #[test]
 fn a_process_that_left_the_group_is_ended_before_end_succeeds() {

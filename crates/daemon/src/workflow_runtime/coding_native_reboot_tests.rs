@@ -33,6 +33,15 @@ async fn resolve(runtime: &Runtime) -> serde_json::Value {
     reply["receipt"]["result"].clone()
 }
 
+/// With neither the boot it was launched in nor an owner to date it by, a run is not taken for an earlier boot's.
+#[tokio::test]
+async fn a_run_with_nothing_to_date_it_by_is_not_from_an_earlier_boot() {
+    let (_dir, mut runtime, _fake) = three_gates("subdir").await;
+    let binding = held_review(&mut runtime).await;
+    runtime.boot = Some(boot("this boot", true));
+    assert!(!runtime.launched_in_earlier_boot(&binding).unwrap());
+}
+
 /// ov-1612's review step: Uncertain after the reboot, it runs again by itself, with no one resolving it.
 #[tokio::test]
 async fn an_uncertain_review_runs_again_after_a_reboot() {
