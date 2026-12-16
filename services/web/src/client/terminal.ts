@@ -250,7 +250,7 @@ export class PaneView implements Pane<WebRunner> {
   }
 
   /// Output onto the screen. The page's measuring harness
-  /// (test/browser/csp-check.mjs) sets `__fcMeasure` to hear when each chunk
+  /// (test/browser/terminals-part.mjs) sets `__fcMeasure` to hear when each chunk
   /// has been parsed by xterm (its write callback, not when it is painted) and
   /// whether this pane was in front; nothing else does.
   private write(bytes: Uint8Array): void {

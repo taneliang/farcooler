@@ -12,6 +12,8 @@ function directives(csp: string | null): Record<string, string> {
   const out: Record<string, string> = {}
   for (const part of (csp ?? '').split(';')) {
     const [name, ...rest] = part.trim().split(/\s+/)
+    // A browser keeps the first of two, so the second would hide here what it runs under.
+    if (name && name in out) throw new Error(`${name} is given twice`)
     if (name) out[name] = rest.join(' ')
   }
   return out

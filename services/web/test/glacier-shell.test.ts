@@ -1,7 +1,7 @@
 // Glacier's frame as pure logic (ov-1742): the widths and the pane's four
 // modes, the keyboard map, the palette reaching every screen, navigation
 // without a reload, F6's regions, and what the frame remembers. The DOM side
-// (focus, the Electron hooks, the screenshots) is test/browser/shell-check.mjs.
+// (focus, the Electron hooks, the screenshots) is test/browser/shell-part.mjs.
 
 import { describe, expect, it } from 'vitest'
 

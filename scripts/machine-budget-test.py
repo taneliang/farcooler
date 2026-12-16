@@ -69,7 +69,7 @@ class BudgetTests(unittest.TestCase):
 
     def test_a_step_is_weighed_by_what_it_runs(self):
         for run, want in (("cargo clippy --workspace", 1), (f"scripts/leak.py -- {NEXTEST} -p x", 6),
-                          ("node test/browser/work-check.mjs", 2), ("npm test", 2), ("npm ci", 1),
+                          ("node test/browser/walk-ticket.mjs page", 2), ("npm test", 2), ("npm ci", 1),
                           ("node test/browser/perf-compare.mjs --self-test", 1), ("cargo build -j 3 -p x", 3),
                           ("cargo build --jobs=40", 12)):
             with self.subTest(run=run):

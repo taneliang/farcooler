@@ -71,7 +71,7 @@ export function shellFiles(text: string): ShellFiles | null {
 ///   objects or media sources.
 /// - `connect-src` is this origin alone. The relay is reached through its
 ///   /api/relay, and the data channel to a runner (tunnel.ts) is WebRTC,
-///   which `connect-src` does not govern in any engine (rtc-walk.mjs relays
+///   which `connect-src` does not govern in any engine (paths-part.mjs relays
 ///   through a TURN server the policy doesn't name, with no violation), so a
 ///   TURN host there only let a script fetch() one more host.
 /// - Trusted Types refuse any string-to-script sink but through the one policy

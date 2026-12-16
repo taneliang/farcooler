@@ -1,7 +1,7 @@
 // The SSH stream over a WebRTC data channel (src/client/tunnel.ts, ov-1536):
 // the page's side of the signaling contract, against a scripted relay and a
 // scripted peer connection. The real thing runs in the browser walks
-// (test/browser/rtc-walk.mjs); this is what only a script can make happen on
+// (test/browser/paths-part.mjs); this is what only a script can make happen on
 // demand: the orders, the refusals, the timeouts and the end of a stream.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -620,7 +620,7 @@ describe('which path the connection is on', () => {
 
   // Firefox can reach the runner's TURN address before the runner's relay
   // candidate arrives. It then calls that remote `prflx` and keeps calling it
-  // that (seen in test/browser/rtc-walk.mjs), though the bytes are relayed.
+  // that (seen in test/browser/paths-part.mjs), though the bytes are relayed.
   const seenFirst = report(pair('p', 'l', 'r', { selected: true }), candidate('l', 'host'), ['r', { id: 'r', type: 'remote-candidate', candidateType: 'prflx', address: '203.0.113.9', port: 50123 }] as const)
   const relayLine = 'candidate:1 1 udp 41885439 203.0.113.9 50123 typ relay raddr 0.0.0.0 rport 0'
 

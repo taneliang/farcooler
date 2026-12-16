@@ -1,4 +1,4 @@
-// Connect a Runner and Add Runner, for connect-capture.mjs (ov-1612): the
+// Connect a Runner and Add Runner, for connect-part.mjs (ov-1612): the
 // page's own markup, stylesheet and screen code (src/client/connect.ts,
 // add-runner.ts) over relay answers the capture hands in. `window.stage` says
 // how far to walk the screen: `empty`, `asking` (looked, from another

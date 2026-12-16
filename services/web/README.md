@@ -20,7 +20,7 @@ one stylesheet, both served from `/a/` under the strict CSP.
   (`node scripts/page-tokens.mjs` after a token change).
 - **Components.** `src/client/ui/` and `components.css`. Icons come from one
   sprite (`node scripts/sprite.mjs` writes it from lucide-static).
-  `test/browser/gallery-check.mjs [dir]` draws every component with its states.
+  `test/browser/gallery-part.mjs` draws every component with its states.
 - **Shell.** `src/client/shell/` renders the sidebar, page header and
   orchestrator pane with React, Base UI and React Router. It shows
   `ShellStore` (`store.ts`), which `app.ts` and `work-screen.ts` write; feature
@@ -40,6 +40,10 @@ one stylesheet, both served from `/a/` under the strict CSP.
   `scripts/glacier-lint.mjs` checks its import layers and that no module
   gains module-level state or a `setInterval`.
 
+Each `test/browser/*-part.mjs` named below is one part of a journey's walk
+(`walk-*.mjs`) or of `layout-check.mjs`. `docs/browser-walks.md` maps them, and
+says how to run one.
+
 Under the frame there is only Glacier (ov-1778): no old footer, nav row or
 Terminals list. The landing, and every old `#page=terminals` link, is the
 Board; a terminal opens from the Agents list, which lists live agents and one
@@ -47,19 +51,19 @@ orchestrator. The runner at the sidebar's foot opens its sheet (health, switch
 runner, Add Runner, Devices), Settings opens the account's (Account, Saved
 Copies, Web Push, Sign Out), one line under Agents opens the lost terminals,
 and the palette runs Workflow Runs, Commands, New Terminal and the rest.
-`test/browser/shell-check.mjs` holds it at 390, 1100, 1280 and 1600 px, and
+`test/browser/shell-part.mjs` holds it at 390, 1100, 1280 and 1600 px, and
 `test/browser/owner-capture.mjs` draws it on a state like the owner's.
 
-`test/browser/frame-check.mjs` holds Glacier's frame (ov-1742: the sidebar,
+`test/browser/frame-part.mjs` holds Glacier's frame (ov-1742: the sidebar,
 the pane's four modes, the keyboard map, the palette and the Electron hooks)
-to ov-1751's layout in Chrome. `node test/browser/frame-check.mjs DIR` also
-writes its screenshots to DIR.
+to ov-1751's layout in Chrome. `node test/browser/layout-check.mjs page --part frame --shots DIR` also
+writes its screenshots under DIR.
 
-`test/browser/pane-check.mjs` holds the orchestrator pane (ov-1743) to
+`test/browser/pane-part.mjs` holds the orchestrator pane (ov-1743) to
 ov-1751's five states in Chrome: talking, an agent working, a question, a
 landing and first run; a question answered here or on Needs you; the
 composer's words sent as typed; and a 10,000-row thread paged from the newest.
-`node test/browser/pane-check.mjs DIR` writes its screenshots to DIR.
+`node test/browser/walk-chat.mjs page --part pane --shots DIR` writes its screenshots under DIR.
 
 `test/browser/budget-check.mjs` holds Glacier to its performance budget
 (`test/browser/budget.json`) over a 1,560-ticket board and a 10,000-row
@@ -77,14 +81,14 @@ takes the same steps too, and a short-burst check marked `"scaled": "own"`
 is scaled by its own twin there. `--client today --wasm DIR` runs it on today's Board and chat for
 comparison.
 
-`test/browser/shell-check.mjs` covers keyboard focus order, the pickers and
+`test/browser/shell-part.mjs` covers keyboard focus order, the pickers and
 dialogs, filled buttons and contrast at 320, 768 and 1280 px in both themes.
 
-`test/browser/split-check.mjs` covers the message box as panes come back and
+`test/browser/split-part.mjs` covers the message box as panes come back and
 change width: a split closed and reopened, another terminal and back, and a
 reply that lands while its pane is away.
 
-`test/browser/ticket-check.mjs` covers a ticket's card over a terminal
+`test/browser/ticket-key-part.mjs` covers a ticket's card over a terminal
 (ov-1613): the pointer resting on a key, and Tickets on Screen (Alt+Shift+J),
 typing and watching, at 320, 768 and 1280 px with long titles. Which words are
 keys is the core's (`crates/client/src/ticket_keys.rs`).
@@ -99,8 +103,8 @@ the row and kind, or the draft and the question read; the core makes the command
 from a fresh read, and the runner decides who may send it.
 
 `npm run test:engine` has a real runner read a 340-item board, then runs
-`test/browser/engine-check.mjs` over the page the core made from that read. Give
-the check a second argument, a folder, to write captures there. CI's "Web
+`test/browser/engine-part.mjs` over the page the core made from that read. Give
+the walk `--shots DIR` to write captures there. CI's "Web
 bundles and browser checks" job and the landing check for web changes run both
 halves (ov-1532). The check's presses answer from a stand-in session; the
 runner's side of each press is tested in
@@ -143,7 +147,7 @@ ov-1873). Each one this browser opens is asked whether it answers: an offer
 through the relay, ended as soon as the runner replies (`reach` in
 `tunnel.ts`), with no passkey touch and nothing sent to its sshd. When the
 runner the page opens on doesn't answer, the screen says so, and any other has
-its own Connect. `test/browser/runner-choice-check.mjs` walks it at a phone's
+its own Connect. `test/browser/runner-choice-part.mjs` walks it at a phone's
 and a laptop's width.
 
 The shell's `connect-src` is `'self'` alone: no browser engine holds an ICE
@@ -151,13 +155,13 @@ server to that directive, so the TURN host is not listed (ov-1590). The whole
 policy, and why each directive is what it is, is `shellCsp` in
 `src/headers.ts`.
 
-`test/browser/rtc-walk.mjs` walks the direct, relayed and changed-network paths
+`test/browser/paths-part.mjs` walks the direct, relayed and changed-network paths
 in Chromium, WebKit and Firefox against a stub relay (`rtc-stub.mjs`) and a
 local TURN server (`crates/turnsrv`):
 
 ```sh
 cargo build --manifest-path ../../Cargo.toml -p farcooler-turnsrv
-node test/browser/rtc-walk.mjs --turnsrv ../../target/debug/turnsrv --fake-daemon <fake_daemon>
+node test/browser/walk-reconnect.mjs engines --turnsrv ../../target/debug/turnsrv --fake-daemon <fake_daemon>
 ```
 
 `--cloudflare FILE` adds Chromium with its own UDP blocked, relayed through
@@ -171,7 +175,7 @@ a port nothing answers on. Playwright's WebKit gets none from any STUN server,
 so the WebKit walks always relay (ov-1558).
 
 Playwright's Linux WebKit, which CI runs, is built without WebAuthn. The walks'
-software passkey then also supplies `PublicKeyCredential`, and `rtc-walk.mjs`
+software passkey then also supplies `PublicKeyCredential`, and `paths-part.mjs`
 prints a line saying so. Without it, the page stops at "This browser can’t use
 passkeys" before any connection is tried (ov-1553).
 

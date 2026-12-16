@@ -1,4 +1,4 @@
-/// shell-check.mjs's page: Glacier's frame (ov-1742) over index.html's parked
+/// shell-part.mjs's page: Glacier's frame (ov-1742) over index.html's parked
 /// pages, as app.ts mounts it: the old Needs You, Board, Plan and Terminals
 /// in the page slot, the orchestrator pane (ov-1743) in the pane slot. What the frame
 /// asked of the old pages is in `window.asked`.

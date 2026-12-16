@@ -1,5 +1,5 @@
 //! A fake `farcoolerd --stdio` for the browser check
-//! (`services/web/test/browser/csp-check.mjs`), run by a real sshd as a Key A
+//! (`services/web/test/browser/app-host.mjs`), run by a real sshd as a Key A
 //! line's forced command.
 //!
 //! The browser's key is a passkey, and only a real sshd verifies a passkey's

@@ -1,7 +1,7 @@
 /// Glacier's frame in a page (ov-1742), over an in-memory runner, with the
 /// Far Cooler content ov-1751 drew: the Board of ov-1751's mock, Needs you
 /// (ov-1755), the agents in the sidebar, the orchestrator's pane.
-/// frame-check.mjs and needs-check.mjs drive `window.__frame`. The words and the projections of tickets, groups and
+/// frame-part.mjs and needs-part.mjs drive `window.__frame`. The words and the projections of tickets, groups and
 /// agents stand in for the core's, as the budget fixture does (ARCHITECTURE.md).
 
 

@@ -1019,12 +1019,12 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertEqual(tuple(families), policy.WEB_FAMILIES)
             self.assertEqual([s.run.strip() for s in setup], ["npm ci"])
             engine, = families["web-engine"]
-            self.assertIn("engine-check.mjs", engine.run)
-            self.assertTrue(all("sleep-check.mjs" in s.run for s in families["web-sleep"]))
-            self.assertFalse([s for s in families["web-walks"] if "sleep-check.mjs" in s.run])
-            self.assertEqual(len([s for s in families["web-walks"] if "--tunnel-delay 100" in s.run]), 1)
+            self.assertIn("walk-ticket.mjs engine", engine.run)
+            self.assertTrue(all("walk-reconnect.mjs daemon" in s.run for s in families["web-sleep"]))
+            self.assertFalse([s for s in families["web-walks"] if "walk-reconnect.mjs daemon" in s.run])
+            self.assertEqual(len([s for s in families["web-walks"] if ".mjs daemon" in s.run]), 4)
             self.assertEqual([re.search(r"browser/([\w-]+)", s.run)[1] for s in families["web-glacier"]],
-                             ["budget-check", "frame-check", "pane-check", "board-glacier-check"])
+                             ["budget-check", "layout-check", "walk-needs-you"])
             self.assertTrue(any("perf-compare.mjs --self-test" in s.run for s in families["web-tests"]))
             module, = [s for s in plan if "test-module.sh" in s.run]
             self.assertIn(module, families["web-bundles"], "what the checks load is built before they start")
@@ -1036,13 +1036,13 @@ chmod +x "$root/bin/wasm-bindgen"
             made.ci = ci
             return made
         return [step("web-tests", "install", "npm ci\n"), step("web-tests", "tests"),
-                step("web-tests", "engine", "node test/browser/engine-check.mjs engine-fixture.json\n"),
+                step("web-tests", "engine", "node test/browser/walk-ticket.mjs engine --fixture engine-fixture.json\n"),
                 step("web-walks", "daemon", "cargo build --example fake_daemon\n"),
-                step("web-walks", "sleep", "node test/browser/sleep-check.mjs\n"),
-                step("web-walks", "echo", "node test/browser/csp-check.mjs --tunnel-delay 100\n"),
-                step("web-tests", "glacier", "node test/browser/frame-check.mjs\n"),
+                step("web-walks", "sleep", "node test/browser/walk-reconnect.mjs daemon\n"),
+                step("web-walks", "echo", "node test/browser/walk-chat.mjs daemon --tunnel-delay 100\n"),
+                step("web-tests", "glacier", "node test/browser/layout-check.mjs page\n"),
                 step("web-bundles", "bundle"), step("web-browser-checks", "checks"),
-                step("web-browser-checks", "pages", "node test/browser/shell-check.mjs\n"),
+                step("web-browser-checks", "pages", "node test/browser/walk-join.mjs page\n"),
                 step("web-walks", "walks"),
                 step("web-workday", "connect", "npm ci\nnode test/e2e/connect-walk.mjs\n", "services/relay")]
 
@@ -1053,7 +1053,7 @@ chmod +x "$root/bin/wasm-bindgen"
         self.assertEqual(sorted(niced), [["../../crates/web/test-module.sh", "--bundle"]]
                          + [["cargo", "build"]] * 4 + [["cargo", "check"]])
         self.assertFalse([line for line in lines if line.startswith(("cargo build ", "cargo check "))])
-        self.assertTrue(any(line.startswith('TMPDIR="$RUNNER_TEMP" node test/browser/csp-check.mjs') for line in lines))
+        self.assertTrue(any(line.startswith('TMPDIR="$RUNNER_TEMP" node test/browser/walk-join.mjs runner') for line in lines))
         own = os.getpriority(os.PRIO_PROCESS, 0)
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()):
             t = Path(t)
@@ -2019,25 +2019,28 @@ class LandingReachTests(unittest.TestCase):
 
     def test_browser_checks_follow_what_they_load(self):
         def checks(*paths, **kw):
-            return set(re.findall(r"test/browser/([\w-]+)\.mjs", self.plans(*paths, **kw)["web"])) - {"perf-compare"}
+            return set(re.findall(r"test/browser/([\w-]+\.mjs(?: [a-z]+)?)", self.plans(*paths, **kw)["web"])) - {"perf-compare.mjs"}
         everything = checks("services/web/package.json")
-        self.assertGreaterEqual(len(everything), 14)
-        self.assertEqual(checks("services/web/test/browser/pane-harness.tsx"), {"pane-check"})
+        self.assertGreaterEqual(len(everything), 6)
+        self.assertEqual(checks("services/web/test/browser/pane-harness.tsx"), {"walk-chat.mjs page"})
         self.assertEqual(checks("services/web/src/index.ts"), set(), "the Worker is in no page")
-        self.assertIn("plan-render-check", checks("test/fixtures/plan-pipeline.json"))
+        self.assertEqual(checks("services/web/test/browser/connect-part.mjs"), {"walk-join.mjs page"})
+        self.assertEqual(checks("services/web/test/browser/join-part.mjs"), set(), "a stage CI runs after landing wakes no other")
+        self.assertEqual(checks("services/web/test/browser/walk-join.mjs"), {"walk-join.mjs page"})
+        self.assertIn("walk-ticket.mjs page", checks("test/fixtures/plan-pipeline.json"))
         for path in ("services/web/scripts/styles.mjs", "scripts/landing_policy.py", "scripts/nobody-reviewed.py",
                      ".github/workflows/ci.yml", "unknown/file"):
             with self.subTest(path=path):
-                self.assertLessEqual(everything - {"engine-check"}, checks(path))
-        self.assertEqual(checks("services/web/src/client/gone.ts", status="D"), everything - {"engine-check"})
-        self.assertIn("engine-check", checks("services/web/test/browser/engine-harness.ts"))
-        self.assertIn("engine-check", checks("crates/client/src/engine_view.rs"))
+                self.assertLessEqual(everything - {"walk-ticket.mjs engine"}, checks(path))
+        self.assertEqual(checks("services/web/src/client/gone.ts", status="D"), everything - {"walk-ticket.mjs engine"})
+        self.assertIn("walk-ticket.mjs engine", checks("services/web/test/browser/engine-harness.ts"))
+        self.assertIn("walk-ticket.mjs engine", checks("crates/client/src/engine_view.rs"))
         rust = checks("crates/client/src/lib.rs")
-        self.assertIn("ticket-check", rust, "it loads the wasm module")
-        self.assertNotIn("pane-check", rust)
+        self.assertIn("walk-ticket.mjs page", rust, "it loads the wasm module")
+        self.assertNotIn("layout-check.mjs page", rust)
 
     def test_the_module_is_built_only_for_a_check_that_loads_it(self):
-        self.assertNotIn("test-module.sh", self.plans("services/web/test/browser/pane-harness.tsx")["web"])
+        self.assertNotIn("test-module.sh", self.plans("services/web/test/browser/needs-harness.tsx")["web"])
         self.assertIn("test-module.sh", self.plans("services/web/test/browser/ticket-harness.ts")["web"])
 
     def test_a_service_runs_for_what_it_reads(self):

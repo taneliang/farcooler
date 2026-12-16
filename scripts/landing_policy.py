@@ -732,7 +732,7 @@ def select_clippy(steps, metadata, names, unplaced):
             step.run = step.run.replace(" --workspace ", "".join(f" -p {name}" for name in sorted(reached)) + " ", 1)
 
 
-# What the csp-check walks and sleep-check cover (ov-1508, ov-1530): a change under one of these
+# What the walks on a fake daemon and on real runners cover (ov-1508, ov-1530): a change under one of these
 # can break a walk, so the gate runs them. ov-1470 and ov-1485 each passed their
 # gate, landed together, and broke the workday walk only on main.
 WALK_PATHS = ("services/web/", "crates/web/", "crates/client/")
@@ -764,10 +764,10 @@ def web_walks(steps, files, landing=False):
     steps.insert(dist, module)
     for step in steps:
         if step.walk and any(name in step.run for name in
-                             ("--example web_workday_runner", "local-workday.mjs", "idle-check.mjs", "connect-walk.mjs")):
+                             ("--example web_workday_runner", "--workday-runner", "connect-walk.mjs")):
             # It builds a canary farcooler and farcoolerd. In the shared target
             # those would replace the binaries the Rust job's tests spawn,
-            # while both families run (ov-1185). The local core workday and the
+            # while both families run (ov-1185). The journeys' runner stages and the
             # connect walk run that farcooler, so they look in the same place
             # (ov-1621, ov-1642).
             step.run = WALK_TARGET + step.run
@@ -1261,11 +1261,11 @@ def beside_target(repo, name):
 # by side (ov-1726). Serial, they took 17 minutes on carson. Two of the jobs are
 # split again, because each alone ran about as long as the 7 minutes the whole
 # web part is held to: web-engine is the Engine view check out of web-tests, and
-# web-sleep is sleep-check out of web-walks. Two more for the browser checks, which mostly wait (ov-1878):
-# web-glacier is web-tests' four, and web-pages the second half of web-browser-checks.
+# web-sleep is walk-reconnect's sleep out of web-walks. Two more for the browser checks, which mostly wait (ov-1878):
+# web-glacier is web-tests' three, and web-pages the second half of web-browser-checks.
 WEB_FAMILIES = ("web-tests", "web-engine", "web-glacier", "web-bundles", "web-browser-checks", "web-pages",
                 "web-walks", "web-sleep", "web-workday")
-WEB_PAGES = ("plan-render-check.mjs", "shell-check.mjs", "gallery-check.mjs", "connect-capture.mjs", "work-check.mjs")
+WEB_PAGES = ("walk-join.mjs page", "walk-ticket.mjs page")
 # These read the dist/ or the wasm module web-bundles writes, as CI's `needs` says.
 AFTER_BUNDLES = ("web-browser-checks", "web-pages", "web-walks", "web-sleep", "web-workday")
 BUILD_CACHE_MAX_GB = 8
@@ -1299,7 +1299,7 @@ def web_families(steps):
             ci = "web-glacier"
         if ci == "web-browser-checks" and any(name in step.run for name in WEB_PAGES):
             ci = "web-pages"
-        if ci == "web-walks" and "sleep-check.mjs" in step.run:
+        if ci == "web-walks" and "walk-reconnect.mjs daemon" in step.run:
             ci = "web-sleep"
         (setup if shared or ci not in families_ else families_[ci]).append(step)
     return setup, {name: own for name, own in families_.items() if own}

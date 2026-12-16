@@ -1,7 +1,7 @@
 // Typing and scrolling, measured in the page (ov-1510): how long from a key
 // or wheel event to the frame that shows its effect, and how long frames take
-// while scrolling. csp-check.mjs --measure FILE runs these on the real app's
-// orchestrator chat and terminal; chat-check.mjs --measure FILE on its long
+// while scrolling. walk-chat.mjs daemon --measure FILE runs these on the real app's
+// orchestrator chat and terminal; chat-part.mjs --measure FILE on its long
 // transcript. Run the same code against two builds to compare them.
 //
 // "To the frame" is the event's own timestamp (when the browser received the

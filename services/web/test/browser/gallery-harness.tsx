@@ -1,6 +1,6 @@
 /// The component gallery (ov-1741): every design-system component with its
 /// states, on one page. A specimen marked `data-show` is drawn at rest here;
-/// gallery-check.mjs forces its pseudo-class (hover, focus-visible, active)
+/// gallery-part.mjs forces its pseudo-class (hover, focus-visible, active)
 /// through the browser, so no stylesheet carries a fake state. Disabled and
 /// loading are the components' own props. Open it and hover or Tab to try any
 /// of them live.

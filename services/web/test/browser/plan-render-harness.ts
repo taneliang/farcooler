@@ -1,4 +1,4 @@
-// plan-render-check.mjs's page: the plan view code over the golden every
+// plan-render-part.mjs's page: the plan view code over the golden every
 // platform decodes (test/fixtures/plan-view-apple.json), through a stub
 // presenter that answers with the golden's own answer, so the check says the
 // renderer draws the view's words and nothing else.

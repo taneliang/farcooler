@@ -1,7 +1,7 @@
 // This computer's own core through `farcooler web` (src/client/local.ts,
 // ov-1471): the page's half of the launch-token trade and its WebSocket
 // channels, against a scripted bridge. The real bridge, daemon and Chromium
-// run in test/browser/local-workday.mjs.
+// run in test/browser/local-core-part.mjs.
 
 import { describe, expect, it } from 'vitest'
 

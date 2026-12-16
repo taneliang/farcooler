@@ -1,4 +1,4 @@
-/// split-check.mjs's page (ov-1495): the page's own two-pane layout, with the
+/// split-part.mjs's page (ov-1495): the page's own two-pane layout, with the
 /// shared Rust layout policy, `WorkspacePanes` and `ChatView`, wired as app.ts
 /// wires them. Only the runner is scripted.
 
@@ -35,8 +35,8 @@ const terminal = (id: string, title: string) => ({ id, title, sidebarTitle: titl
 
 await init({ module_or_path: '/farcooler_web.wasm' })
 const shell = harnessShell({ runner: { ...runnerNamed('studio'), health: 'Connected', runtime: '' }, page: 'terminals' })
-const panes = new WorkspacePanes('split-check', 'studio', { max: 7 }, () => runner as any, () => {}, () => {})
-const layout = new WorkspaceLayout('split-check', 'studio', workspaceLayout, (view, intent) => {
+const panes = new WorkspacePanes('split-part', 'studio', { max: 7 }, () => runner as any, () => {}, () => {})
+const layout = new WorkspaceLayout('split-part', 'studio', workspaceLayout, (view, intent) => {
   panes.render(view, intent === 'open' || view.effect.kind === 'refresh_pane')
   // As app.ts does: an open split's second leaf takes the frame's pane slot (ov-1743).
   shell.set({ split: Boolean(view.side) })

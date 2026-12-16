@@ -1,6 +1,6 @@
 /// The design system's components (ov-1741, from ov-1740's list). Screens take
 /// them from here; their looks are components.css and their values tokens.css.
-/// test/browser/gallery-check.mjs draws every one with its states.
+/// test/browser/gallery-part.mjs draws every one with its states.
 
 export { Button, IconButton, type ButtonVariant } from './button'
 export { Field, Select, type SelectItem } from './field'

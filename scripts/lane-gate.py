@@ -62,12 +62,12 @@ The local gate skips the Linux-only Web downloads. A heavy job waits while the 1
 is 20 or more.
 
 Without --landing (ov-1856), a change under services/web, crates/web or crates/client also runs CI's
-csp-check walks (ov-1508): the fake daemon one, the join walk and the two-runner
-workday, its sleep-check (ov-1530) and the local core workday (ov-1642). They need wasm-opt (brew install binaryen), Go, tmux, Playwright's
+journeys' walks on a fake daemon and on real runners (docs/browser-walks.md), but for
+the one in three browsers (walk-reconnect.mjs engines). They need wasm-opt (brew install binaryen), Go, tmux, Playwright's
 Chromium and a committed tree, and their canary daemon builds in target/web-walks.
---landing runs the web job as CI's five jobs side by side, with the Engine view check and sleep-check in two more (ov-1726; scripts/landing_policy.py run_web). It keeps the third-party output of its wasm, fake daemon, workday-walk and host client/daemon builds in ~/.cache/farcooler-gate (FARCOOLER_GATE_CACHE=off, or another folder).
+--landing runs the web job as CI's five jobs side by side, with the Engine view check and the sleep walk in two more (ov-1726; scripts/landing_policy.py run_web). It keeps the third-party output of its wasm, fake daemon, workday-walk and host client/daemon builds in ~/.cache/farcooler-gate (FARCOOLER_GATE_CACHE=off, or another folder).
 Every web run also checks the Engine view (ov-1532): a daemon test writes the
-page, and engine-check.mjs drives it in Chromium.
+page, and walk-ticket.mjs engine drives it in Chromium.
 
 Only one heavy job runs on this Mac at a time (ov-831). Ten lanes each running a
 full gate pushed the load past 190 and made timing tests fail for no reason, so a
@@ -139,21 +139,20 @@ RUST_TARGET_ADD = "rustup target add "
 SETUP = re.compile(rf"apt-get|brew install|{RUST_INSTALL}|sdkmanager|ci-install-tmux\.sh|Install git-lfs|Install fish|sshd -V")
 # What the web job downloads for Linux x86 (wasm-bindgen, binaryen, Chromium),
 # through scripts/gh-download.sh since ov-1030 (curl before it), and the checks
-# that read the dist those builds write (passkey-keep-check and pins-check, dist/version.json).
+# that read the dist those builds write (walk-device's dist stage, dist/version.json).
 # Since ov-1629 the stable build and the browser install run inside
 # scripts/ci-web-bundle-and-browsers.sh, so the step's text names only the script.
 # Since ov-1654 the check jobs run the same script with --only browsers, which builds nothing.
 WEB_BUNDLE_SCRIPT = r"ci-web-bundle-and-browsers\.sh"
 WEB_STABLE_BUNDLE = WEB_BUNDLE_SCRIPT + r"(?! --only browsers)"
 WEB_LINUX_ONLY = re.compile(
-    rf"{WEB_BUNDLE_SCRIPT}|gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|passkey-keep-check\.mjs|pins-check\.mjs"
+    rf"{WEB_BUNDLE_SCRIPT}|gh-download\.sh|curl -fsSL|playwright|WASM_BINDGEN|WASM_OPT|wasm-stable|wasm-canary|size-gate\.mjs dist|fake_daemon|crates/web/build\.sh|\./build\.sh|walk-device\.mjs dist"
 )
-# The web job's csp-check walks, its sleep-check (ov-1530), the local core workday (ov-1642), the idle
-# page's measurement on the same binaries (ov-1762) and runner
-# connect walk (ov-1621) that run the farcooler they build, and what only they need (ov-1508). Those that
+# The web job's walks on a fake daemon and on real runners (ov-1890's `daemon` and `runner` stages), the runner
+# connect walk (ov-1621) on the farcooler they build, and what only they need (ov-1508). Those that
 # match WEB_LINUX_ONLY by name run here anyway; landing_policy.web_walks leaves
 # them to CI when the change touches nothing they walk.
-WEB_WALK = re.compile(r"test/browser/(csp|sleep)-check\.mjs|test/browser/local-workday\.mjs|test/browser/idle-check\.mjs|test/e2e/connect-walk\.mjs|--example fake_daemon|\./build\.sh --channel canary --build")
+WEB_WALK = re.compile(r"test/browser/walk-[\w-]+\.mjs (?:daemon|runner)\b|--example web_workday_runner|test/e2e/connect-walk\.mjs|--example fake_daemon|\./build\.sh --channel canary --build")
 
 
 class Step:
@@ -2061,8 +2060,8 @@ def _self_test():
             readers.append(step.label())
             expect(f"{step.label()} has its wasm module built first", step.env["WEB_WASM_DIR"] in written, True)
     expect("the browser checks that read the wasm module still run here",
-           [any(name in label for label in readers) for name in ("chat-check", "chat-files-check", "split-check", "ticket-check", "work_view_bin")],
-           [True, True, True, True, True])
+           [any(name in label for label in readers) for name in ("walk-chat.mjs page", "walk-join.mjs page", "work_view_bin")],
+           [True, True, True])
 
     # The browser walks run here when the change can break one, and only then (ov-1508). The plan goes through
     # workflow_checks, as the gate's and gate_evidence's do.
@@ -2076,9 +2075,11 @@ def _self_test():
     def running(steps, text):
         return [s for s in steps if not s.skip and text in s.run]
 
-    walk_commands = ("--tunnel-delay 100", "sleep-check.mjs --fake-daemon", "csp-check.mjs --join", '--workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"',
+    daemon_walks = tuple(f"walk-{name}.mjs daemon" for name in ("device", "chat", "needs-you", "join", "reconnect"))
+    runner_walks = tuple(f"walk-{name}.mjs runner" for name in ("join", "device", "ticket", "reconnect"))
+    walk_commands = (*daemon_walks, *runner_walks, '--workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"',
                      "--example fake_daemon", "./build.sh --channel canary --build", "test-module.sh --bundle",
-                     "test/e2e/connect-walk.mjs --cli", "test/browser/local-workday.mjs", "test/browser/idle-check.mjs")
+                     "--example web_workday_runner", "test/e2e/connect-walk.mjs --cli")
     for path in ("services/web/src/client/app.ts", "crates/web/src/lib.rs", "crates/client/src/lib.rs"):
         walked = web_plan("docs/a.md", path)
         expect(f"{path} runs both CI walks and what they need",
@@ -2091,7 +2092,7 @@ def _self_test():
     walked = web_plan("services/web/src/a.ts")
     order = [next((i for i, s in enumerate(walked) if not s.skip and text in s.run), -1)
              for text in ("npm ci", "test-module.sh --bundle", "./build.sh --channel canary --build",
-                          "--example fake_daemon", "--tunnel-delay 100", "sleep-check.mjs --fake-daemon", "csp-check.mjs --join")]
+                          "--example fake_daemon", *daemon_walks)]
     expect("the walks run after what they load is built", (order, -1 in order), (sorted(order), False))
     expect("one wasm build serves the walks and the other browser checks", len(running(walked, "test-module.sh")), 1)
     workday = running(walked, "--example web_workday_runner")
@@ -2102,23 +2103,18 @@ def _self_test():
     expect("the connect walk runs the farcooler the workday walk built, after it",
            [(s.run.startswith('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'),
              walked.index(s) > walked.index(workday[0])) for s in connect], [(True, True)])
-    # The local core workday loads dist/ and runs the same binaries (ov-1642).
-    local = running(walked, "test/browser/local-workday.mjs")
+    # The runner stages load dist/ and run the same binaries (ov-1642, ov-1762).
     dist_at = next(i for i, s in enumerate(walked) if not s.skip and "./build.sh --channel canary --build" in s.run)
-    expect("the local core workday runs after dist/ and the workday walk's binaries, from their target",
+    expect("the runner walks run after dist/ and the workday binaries, from their target",
            [(s.run.startswith('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'),
-             walked.index(s) > max(dist_at, walked.index(workday[0]))) for s in local], [(True, True)])
-    # The idle measurement runs the same binaries (ov-1762).
-    idle = running(walked, "test/browser/idle-check.mjs")
-    expect("the idle measurement runs after the workday walk's binaries, from their target",
-           [(s.run.startswith('export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"\n'),
-             walked.index(s) > walked.index(workday[0])) for s in idle], [(True, True)])
+             walked.index(s) > dist_at and walked.index(s) >= walked.index(workday[0])) for text in runner_walks for s in running(walked, text)],
+           [(True, True)] * len(runner_walks))
     expect("the walk finds the fake daemon wherever cargo put it",
            [s.run.count("${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon")
-            for text in ("--tunnel-delay 100", "sleep-check.mjs --fake-daemon") for s in running(walked, text)], [1, 1])
-    # Every csp-check and sleep-check CI runs is one this gate runs: a walk added to ci.yml must not be skipped in silence.
-    expect("no csp-check or sleep-check in CI is left to CI",
-           [s.label() for s in walked if s.skip and re.search(r"(csp|sleep)-check\.mjs", s.run)], [])
+            for text in daemon_walks for s in running(walked, text)], [1] * len(daemon_walks))
+    # Every walk CI runs on a daemon or a runner is one this gate runs: a walk added to ci.yml must not be skipped in silence.
+    expect("no walk on a daemon or a runner in CI is left to CI",
+           [s.label() for s in walked if s.skip and re.search(r"walk-[\w-]+\.mjs (daemon|runner)", s.run)], [])
     # Every web check the gate runs is one it can feed, with the walks and without (ov-1600, ov-1621, ov-1625).
     expect("no running web check lacks the wasm module or dist/ it reads",
            load_module("web_gate_inputs", ROOT / "scripts/web-gate-inputs.py").problems(text, ROOT, sys.modules[__name__]), [])
@@ -2129,10 +2125,10 @@ def _self_test():
             for command in ("./scripts/web-gate-inputs.py", "./scripts/web-gate-inputs.py --self-test")], [True, True])
     # The Engine view's check runs for every web change (ov-1532): its page first, then the browser, both CI's.
     for path in ("services/web/src/client/engine-view.ts", "services/relay/src/a.ts"):
-        engine = running(web_plan(path), "test/browser/engine-check.mjs")
+        engine = running(web_plan(path), "test/browser/walk-ticket.mjs engine")
         expect(f"{path} runs the Engine view's check over a freshly made page",
                [all(text in s.run for text in ('rm -f "$fixture"', "--lib ov1486_a_board",
-                                               'engine-check.mjs "$fixture"')) for s in engine], [True])
+                                               'walk-ticket.mjs engine --fixture "$fixture"')) for s in engine], [True])
 
     # --landing gives each job its own RUNNER_TEMP, below the one the plan filled
     # ${{ runner.temp }} from. What the planned wasm step writes must be what

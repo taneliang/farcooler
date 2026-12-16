@@ -1,4 +1,4 @@
-// The page's own markup, stylesheet, shell and Engine view, for engine-check.mjs. The session answers
+// The page's own markup, stylesheet, shell and Engine view, for engine-part.mjs. The session answers
 // `engine.read` with the page the shared core made from a real runner's reply on a large board
 // (`ov1486_a_board_of_340_items_loads_in_one_bounded_read`), and keeps what the page sends back.
 

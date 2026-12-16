@@ -1,4 +1,4 @@
-/// ticket-check.mjs's page (ov-1613): the page's panes, layout shortcuts,
+/// ticket-key-part.mjs's page (ov-1613): the page's panes, layout shortcuts,
 /// terminal and ticket cards, wired as app.ts wires them, over the real wasm
 /// core. Only the runner is scripted; `?viewer` is one this browser watches.
 
@@ -59,13 +59,13 @@ Terminal.prototype.open = function (this: Terminal, host: HTMLElement) {
 await init({ module_or_path: '/farcooler_web.wasm' })
 harnessShell({ runner: { ...runnerNamed('studio'), health: 'Connected', runtime: '' }, page: 'terminals' })
 const book = new TicketBook(() => runner, (held, lines) => ticketHits(held, JSON.stringify(lines), 'delivery'))
-const panes = new WorkspacePanes(`ticket-check-${viewer}`, 'studio', { max: 7 }, () => runner as any, () => {}, () => {}, {
+const panes = new WorkspacePanes(`ticket-part-${viewer}`, 'studio', { max: 7 }, () => runner as any, () => {}, () => {}, {
   words: JSON.parse(ticketWords()),
   hits: lines => book.hits(lines),
   href: hit => `/?workspace=${hit.workspace}&view=board&ticket=${hit.task}`,
   open: hit => void state.opened.push(hit.task),
 })
-const layout = new WorkspaceLayout(`ticket-check-${viewer}`, 'studio', workspaceLayout, (view, intent) => {
+const layout = new WorkspaceLayout(`ticket-part-${viewer}`, 'studio', workspaceLayout, (view, intent) => {
   panes.render(view, intent === 'open')
 }, effect => {
   if (effect.kind === 'tickets') panes.listTickets(effect.slot)
