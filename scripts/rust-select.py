@@ -70,7 +70,6 @@ READERS = {
     "crates/daemon/Cargo.toml": EVERY,
     "crates/daemon/assets/": "daemon",
     "crates/daemon/src/watch/answer_wake/stand_in.pl": "daemon",
-    "crates/daemon/src/workflow_runtime/coding_native_delivery_test.pl": "daemon",
     "crates/daemon/src/workflow_runtime/fixtures/": "daemon",
     "crates/daemon/tests/fixtures/": "daemon",
     "crates/store/fixtures/": "store",
