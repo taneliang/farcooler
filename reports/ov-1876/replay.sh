@@ -13,7 +13,10 @@ git -C "$here" archive HEAD scripts .github > "$logs/gate.tar"
 commit() { git -C "$tree" -c user.name=replay -c user.email=replay@localhost -c commit.gpgsign=false commit -q --allow-empty -m "$1"; }
 # The gate goes under the replayed change, so the change is only what it names.
 git -C "$tree" checkout -q --detach "$(git -C "$here" rev-parse "$base")"
-git -C "$tree" rm -rq scripts .github; tar -xf "$logs/gate.tar" -C "$tree"; git -C "$tree" add -f scripts .github; commit gate; from=$(git -C "$tree" rev-parse HEAD)
+git -C "$tree" rm -rq scripts .github; tar -xf "$logs/gate.tar" -C "$tree"; 
+# The lints' baselines and lists stay the base's own: they describe its code.
+git -C "$tree" ls-tree -r --name-only "$base" scripts | grep -E '\.(txt|json)$' | xargs git -C "$tree" checkout -q "$base" --
+git -C "$tree" add -f scripts .github; commit gate; from=$(git -C "$tree" rev-parse HEAD)
 [ "$base" = "$head" ] || git -C "$here" diff --binary "$base" "$head" | git -C "$tree" apply --index
 for file in "$@"; do printf '\n# replayed edit\n' >> "$tree/$file"; git -C "$tree" add "$file"; done
 commit "$name"
