@@ -4,8 +4,9 @@
 #
 #   <binary-id>  <test-name>  <ticket>  <expiry>
 #
-#   binary-id   nextest's binary id: `farcooler-daemon::a_foo` for an integration test,
-#               `farcooler-tmux` for a unit test inside a package
+#   binary-id   nextest's binary id: `farcooler-daemon::it` for an integration test of a crate
+#               with one `tests/it/` binary (ov-1884; its test name starts `a_foo::`),
+#               `farcooler-vt::a_foo` for one of its own, `farcooler-tmux` for a unit test
 #   test-name   the full test path nextest prints, e.g. `server::tests::it_attaches`
 #   ticket      the ticket that tracks the fix, e.g. `ov-1200`
 #   expiry      YYYY-MM-DD; warned about from 5 days before. On or after this day
@@ -14,4 +15,4 @@
 #
 # Blank lines and lines starting with # are ignored. Example:
 #
-#   farcooler-daemon::a_foo  tests::it_waits  ov-9999  2026-12-01
+#   farcooler-daemon::it  a_foo::it_waits  ov-9999  2026-12-01

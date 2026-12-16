@@ -64,7 +64,8 @@ apply only under `--landing`, and `scripts/landing_area.py` holds the first two.
 module, beside it by name (`x_tests` for `x`), and in the modules that name it. It also runs the changed
 integration tests, those that use a changed top-level module, and always `rpc_over_socket`. Two limits
 keep it small. A module with more than 300 tests below it (`workflow_runtime`, `watch`) runs only its
-changed files' tests. A module named in more than 8 places doesn't pull those places in. The gate saves
+changed files' tests. The daemon's integration tests are modules of one binary, `it` (ov-1884), so the
+check links that one and filters to the modules it chose. A module named in more than 8 places doesn't pull those places in. The gate saves
 what it chose, and what it left to CI and why, in `rust-selection.json` under `narrowed`. A changed
 manifest, build script or file it can't place runs all the daemon's tests.
 

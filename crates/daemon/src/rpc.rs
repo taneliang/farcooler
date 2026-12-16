@@ -2370,7 +2370,7 @@ mod tests;
 /// `terminal.create` for a task, through the daemon's own handler, with the
 /// agent stubbed: a pane opened for a task starts on a message telling it to
 /// work the task, so these can't run a real one (`service::test_agent`). The
-/// socket harness in `tests/rpc_over_socket.rs` can't reach the stub, so the
+/// socket harness in `tests/it/rpc_over_socket.rs` can't reach the stub, so the
 /// refusals are tested there and the openings here.
 #[cfg(test)]
 #[path = "rpc_terminal_task_tests.rs"]

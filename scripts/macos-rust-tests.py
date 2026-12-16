@@ -45,8 +45,11 @@ def scope(path, aliases=None, seen=(), roots=()):
         return (kind, f'{parent}::{name}') if kind == 'modules' else (kind, parent)
     parts = path.parts
     if parts[0] == 'tests':
-        # Shared integration helpers can be included by many binaries.
-        return ('binaries', path.stem) if len(parts) == 2 else ('packages', None)
+        # A file of tests/it/ is a module of the one `it` binary (ov-1884) and is selected by its
+        # own name, as a binary of its own is. Shared integration helpers can be used by many.
+        if len(parts) == 2 or (len(parts) == 3 and parts[1] == 'it' and path.stem != 'main'):
+            return 'binaries', path.stem
+        return 'packages', None
     if parts[0] == 'src' and parts[1] not in ('lib.rs', 'main.rs', 'bin'):
         names = [*parts[1:-1], path.stem]
         if len(names) > 1 and names[-1] == 'mod':
@@ -204,6 +207,11 @@ def check(root, selection):
     return errors
 
 
+def single_binary(package):
+    """Whether the package's integration tests are modules of one `it` binary (ov-1884)."""
+    return (ROOT / 'crates' / package.removeprefix('farcooler-') / 'tests/it/main.rs').is_file()
+
+
 def expression(selection):
     terms = [f'package(={p})' for p in sorted(selection['packages'])]
     for package, modules in sorted(selection['modules'].items()):
@@ -214,7 +222,10 @@ def expression(selection):
             terms.append(f'(package(={package}) and test(={test}))')
     for package, binaries in sorted(selection['binaries'].items()):
         for binary in sorted(binaries):
-            terms.append(f'(package(={package}) and binary(={binary}))')
+            if single_binary(package):
+                terms.append(f'(package(={package}) and binary(=it) and test(/^{binary}::/))')
+            else:
+                terms.append(f'(package(={package}) and binary(={binary}))')
     return ' or '.join(terms)
 
 
@@ -230,7 +241,7 @@ def inventory_errors(selection, inventory):
     errors = [f'{p}: package matches no test' for p in selection['packages'] if p not in found]
     matches = {'modules': lambda name, binary, test: test.startswith(name + '::'),
                'tests': lambda name, binary, test: test == name,
-               'binaries': lambda name, binary, test: binary == name}
+               'binaries': lambda name, binary, test: binary == name or (binary == 'it' and test.startswith(name + '::'))}
     for kind, match in matches.items():
         for package, names in selection.get(kind, {}).items():
             errors += [f'{package}: {kind} {name} matches no test' for name in names
@@ -324,6 +335,14 @@ def self_test():
         fixed['binaries']['native'] = {'mac': 'Mac integration'}
         assert not check(root, fixed)
     assert scope(Path('tests/new_case.rs')) == ('binaries', 'new_case')
+    assert scope(Path('tests/it/new_case.rs')) == ('binaries', 'new_case')
+    assert scope(Path('tests/it/main.rs')) == ('packages', None)
+    one = {'packages': {}, 'modules': {}, 'binaries': {'farcooler-daemon': {'rpc_over_socket': 'why'}}}
+    assert expression(one) == '(package(=farcooler-daemon) and binary(=it) and test(/^rpc_over_socket::/))'
+    listed = {'rust-suites': {'d::it': {'package-name': 'farcooler-daemon', 'binary-name': 'it',
+                                        'testcases': {'rpc_over_socket::t': {}}}}}
+    assert not inventory_errors(one, listed)
+    assert inventory_errors({**one, 'binaries': {'farcooler-daemon': {'gone': 'why'}}}, listed)
     assert scope(Path('src/fs_watch/offload_tests.rs')) == ('modules', 'fs_watch::offload_tests')
     assert scope(Path('src/fs_watch/mod.rs')) == ('modules', 'fs_watch')
     assert scope(Path('src/rpc_agent_answer_tests.rs'), {Path('src/rpc_agent_answer_tests.rs'): (Path('src/rpc_agent_answer.rs'), 'tests')}) == ('modules', 'rpc_agent_answer::tests')

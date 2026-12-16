@@ -2,7 +2,7 @@
 # The runner's relayed WebRTC paths against a local TURN server (ov-1535).
 #
 # Builds crates/turnsrv (a stand-in for Cloudflare TURN) and runs the
-# #[ignore]d tests in crates/rtc/tests/relayed_paths.rs with it: the runner
+# #[ignore]d tests in crates/rtc/tests/it/relayed_paths.rs with it: the runner
 # relayed over UDP, over TCP and over TLS with no UDP listener on the server, a
 # TLS server it does not trust, both sides relayed, and a peer that stalls
 # mid-session (the runner must stop reading sshd, not buffer it).
@@ -17,4 +17,4 @@ target=${CARGO_TARGET_DIR:-$root/target}
 cd "$root"
 cargo build -p farcooler-turnsrv
 export FARCOOLER_RTC_TURNSRV=$target/debug/turnsrv
-exec cargo test -p farcooler-rtc --test relayed_paths -- --ignored --nocapture "$@"
+exec cargo test -p farcooler-rtc --test it -- --ignored --nocapture "${@:-relayed_paths::}"

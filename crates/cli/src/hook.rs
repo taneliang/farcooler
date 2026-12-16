@@ -396,7 +396,7 @@ mod tests {
     /// Under `HOOK_DEADLINE` these tests assert, without saying so, that a
     /// fake daemon in the same runtime answers inside 400 ms, and a loaded
     /// machine is entitled to make that false. Their binary-level twin in
-    /// `tests/a_hook_is_never_in_the_way.rs` went red exactly that way in a
+    /// `tests/it/a_hook_is_never_in_the_way.rs` went red exactly that way in a
     /// full workspace run on 2026-09-25: the hook deferred as designed, and the
     /// test called the empty answer a lost verdict. The tests here that are
     /// about the bound keep the real one.

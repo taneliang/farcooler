@@ -1708,8 +1708,9 @@ class DaemonLandingTests(unittest.TestCase):
                 "src/odd_name.rs": "#[test]\nfn ticks() {}\n",
                 "src/engine.rs": "fn f() { crate::clock::now() }\n#[tokio::test]\nasync fn t() {}\n",
                 "src/main.rs": "fn main() {}\n",
-                "tests/rpc_over_socket.rs": "", "tests/uses_clock.rs": "use farcooler_daemon::clock::now;\n",
-                "tests/other.rs": "mod common;\n", "tests/common/mod.rs": "", "Cargo.toml": ""}
+                "tests/it/main.rs": "mod common;\nmod other;\nmod rpc_over_socket;\nmod uses_clock;\n",
+                "tests/it/rpc_over_socket.rs": "", "tests/it/uses_clock.rs": "use farcooler_daemon::clock::now;\n",
+                "tests/it/other.rs": "use crate::common;\n", "tests/it/common/mod.rs": "", "Cargo.toml": ""}
         for name, text in {**base, **files}.items():
             path = Path(tmp) / "crates/daemon" / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1724,8 +1725,9 @@ class DaemonLandingTests(unittest.TestCase):
         chosen = self.select("src/clock.rs")
         self.assertEqual(chosen["modules"], ["clock", "clock_tests", "engine"], "#[path] and x_tests included")
         self.assertEqual(chosen["tests"], ["rpc_over_socket", "uses_clock"])
-        self.assertEqual(chosen["targets"], ["--lib", "--test", "rpc_over_socket", "--test", "uses_clock"])
-        self.assertEqual(chosen["filter"], "not kind(lib) | (kind(lib) & (test(/^clock::/) | test(/^clock_tests::/)"
+        self.assertEqual(chosen["targets"], ["--lib", "--test", "it"])
+        self.assertEqual(chosen["filter"], "not (kind(lib) | kind(test)) | (kind(test) & test(/^(rpc_over_socket|uses_clock)::/))"
+                                           " | (kind(lib) & (test(/^clock::/) | test(/^clock_tests::/)"
                                            " | (test(/^engine::/))))")
 
     def test_a_large_module_runs_its_own_tests_and_says_what_it_left(self):
@@ -1741,13 +1743,15 @@ class DaemonLandingTests(unittest.TestCase):
         self.assertIn("named by 9 modules", chosen["left"][0])
 
     def test_integration_tests_helpers_binaries_and_words(self):
-        self.assertEqual(self.select("tests/other.rs")["targets"], ["--test", "other", "--test", "rpc_over_socket"])
-        self.assertIn("other", self.select("tests/common/mod.rs")["tests"])
+        self.assertEqual(self.select("tests/it/other.rs")["tests"], ["other", "rpc_over_socket"])
+        self.assertEqual(self.select("tests/it/other.rs")["targets"], ["--test", "it"])
+        self.assertIn("other", self.select("tests/it/common/mod.rs")["tests"])
+        self.assertEqual(self.select("tests/it/main.rs")["tests"], ["rpc_over_socket"])
         self.assertIn("--bins", self.select("src/main.rs")["targets"])
-        self.assertEqual(self.select("README.md", "src/lib.rs")["targets"], ["--test", "rpc_over_socket"])
+        self.assertEqual(self.select("README.md", "src/lib.rs")["tests"], ["rpc_over_socket"])
 
     def test_what_it_cannot_place_runs_every_test(self):
-        for path in ("Cargo.toml", "build.rs", "src/unreached.rs", "fixtures/unnamed.json"):
+        for path in ("Cargo.toml", "build.rs", "src/unreached.rs", "fixtures/unnamed.json", "tests/apart.rs"):
             with self.subTest(path=path):
                 self.assertIsNone(self.select(path))
         self.assertIn("engine", self.select("fixtures/named.json", files={
@@ -2036,9 +2040,10 @@ class LandingReachTests(unittest.TestCase):
         area = policy.area_selection(ROOT, [("M", "crates/daemon/src/clock.rs"), ("M", "crates/store/src/lib.rs")], lane.load_module)
         words = policy.area_together(area)
         self.assertIn("-p farcooler-cli -p farcooler-daemon -p farcooler-store --lib ", words)
-        self.assertIn("--test rpc_over_socket", words)
-        self.assertIn("--test runtime_selection", words, "it has Cargo build the farcooler the daemon's tests start")
-        self.assertNotIn("binary(=runtime_selection)", words)
+        self.assertIn("-p farcooler-cli ", words)
+        self.assertIn(" --test it ", words, "it has Cargo build the farcooler the daemon's tests start")
+        self.assertIn("test(/^(rpc_over_socket", words)
+        self.assertNotIn("package(=farcooler-cli)", words)
         self.assertIn("package(=farcooler-store) | (package(=farcooler-daemon) & (kind(lib) |", words)
         for others in (["farcooler-rtc"], ["farcooler-store"]):  # turnsrv is no binary of the area's; nothing named
             self.assertIsNone(policy.area_together({**area, "packages": ["farcooler-daemon", *others], "selected_binaries": []}))

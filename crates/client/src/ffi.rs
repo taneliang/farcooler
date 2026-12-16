@@ -1462,7 +1462,7 @@ async fn dispatch(
         // every app — the daemon served all three, the protocol gave them a
         // capability and a scope, and nothing here had an arm, so the
         // confirmation sheet's promise was false and no key was ever written.
-        // `tests/every_method_is_routed.rs` is the guard against a repeat.
+        // `tests/it/every_method_is_routed.rs` is the guard against a repeat.
         //
         // A runner too old to serve these advertises no `enrollment`
         // capability, which `farcooler_client_connect` already reports, so an

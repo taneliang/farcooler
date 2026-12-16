@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 # A local TURN server that stands in for Cloudflare TURN in tests: the runner's
-# relayed paths (crates/rtc/tests/relayed_paths.rs, scripts/rtc-paths.sh) and
+# relayed paths (crates/rtc/tests/it/relayed_paths.rs, scripts/rtc-paths.sh) and
 # the web client's browser walks (services/web/test/browser/rtc-walk.mjs).
 # Not product code; nothing depends on it.
 #

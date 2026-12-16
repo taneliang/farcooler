@@ -155,12 +155,12 @@ farcooler-client.workspace = true
 # drive a migrated board through the daemon's own handlers.
 farcooler-store = { workspace = true, features = ["testing"] }
 # A browser's passkey, made in software, logging in through a real sshd
-# (`tests/a_real_sshd_admits_a_passkey.rs`, ov-765): russh is the SSH client
+# (`tests/it/a_real_sshd_admits_a_passkey.rs`, ov-765): russh is the SSH client
 # a browser runs, and p256 signs as the authenticator would. Both already in
 # the lock at these versions, through `farcooler-client`.
 russh = "0.62"
 # A relay standing in for `/v1/rtc/runner`, whose tab keeps offering while the
-# runner stops (`tests/a_stopping_runner_lets_its_web_tabs_go.rs`, ov-1674).
+# runner stops (`tests/it/a_stopping_runner_lets_its_web_tabs_go.rs`, ov-1674).
 # Both already in the lock at these versions, through `farcooler-rtc`.
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

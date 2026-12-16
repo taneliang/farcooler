@@ -74,7 +74,9 @@ def select(repo, package, changes):
     files = module_files(source)
     texts = {module: file.read_text(errors="replace") for file, module in files.items()}
     counts = {module: len(TEST_ATTRIBUTE.findall(text)) for module, text in texts.items()}
-    integration = {file.stem: file.read_text(errors="replace") for file in sorted((root / "tests").glob("*.rs"))}
+    # One integration binary, `it` (ov-1884): each of its modules is a file beside tests/it/main.rs.
+    integration = {file.stem: file.read_text(errors="replace") for file in sorted((root / "tests/it").glob("*.rs"))
+                   if file.stem != "main"}
     changed, tests, left, binaries = set(), set(SMOKE.get(package, ())), [], False
     for status, path in changes:
         if not path.startswith(prefix):
@@ -97,9 +99,13 @@ def select(repo, package, changes):
         elif inside.startswith("tests/"):
             parts = inside.split("/")
             if len(parts) == 2:
-                tests.add(file.stem)
-            else:  # tests/common/mod.rs: every test that declares it
-                tests |= {t for t, text in integration.items() if re.search(rf"\bmod\s+{re.escape(parts[1])}\b", text)}
+                return None  # A test binary of its own, beside tests/it/: all the crate's tests.
+            if len(parts) == 3:
+                tests.add(file.stem)  # main.rs is not a module and drops out below
+            else:  # tests/it/common/mod.rs: every module that declares or uses it
+                names = {parts[2], file.stem} - {"mod"}
+                used = re.compile(rf"\b(?:mod\s+|crate::)(?:{'|'.join(map(re.escape, sorted(names)))})\b")
+                tests |= (names & set(integration)) | {t for t, text in integration.items() if used.search(text)}
         elif inside.startswith("src/bin/") or inside == "src/main.rs":
             binaries = True
         else:
@@ -142,10 +148,13 @@ def select(repo, package, changes):
         terms.append(f"(test(/^{module}::/){below})")
     targets = ["--lib"] if terms else []
     targets += ["--bins"] if binaries else []
-    targets += [word for test in sorted(tests & set(integration)) for word in ("--test", test)]
-    expression = " | ".join(["not kind(lib)"] + ([f"(kind(lib) & ({' | '.join(terms)}))"] if terms else []))
+    chosen = sorted(tests & set(integration))
+    targets += ["--test", "it"] if chosen else []
+    expression = " | ".join(["not (kind(lib) | kind(test))"]
+                            + ([f"(kind(test) & test(/^({'|'.join(chosen)})::/))"] if chosen else [])
+                            + ([f"(kind(lib) & ({' | '.join(terms)}))"] if terms else []))
     return {"targets": targets, "filter": expression, "modules": sorted(whole | own),
-            "tests": sorted(tests & set(integration)), "left": sorted(left)}
+            "tests": chosen, "left": sorted(left)}
 
 
 # ---------------------------------------------------------------- compiled third-party crates

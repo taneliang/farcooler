@@ -3,7 +3,7 @@
 //! in this process (`test/in_process_daemon.rs`, ov-1801), with no projector
 //! flag (ov-830). The daemon's own tests cover the
 //! socket, the relayed stdio and a killed `farcoolerd`
-//! (`tests/agent_rows_over_every_transport.rs`); this is the FFI's JSON on top,
+//! (`tests/it/agent_rows_over_every_transport.rs`); this is the FFI's JSON on top,
 //! which iOS, Android and the Mac decode. One test spawns the binary.
 
 use std::path::{Path, PathBuf};

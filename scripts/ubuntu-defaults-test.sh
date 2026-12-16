@@ -31,10 +31,8 @@ export FARCOOLER_TEST_BUILD_FREE_BYTES=$((14 * 1024 * 1024 * 1024))
 exec cargo nextest run "$@" --no-fail-fast --no-tests=fail -E '
   binary_id(farcooler-fence::inventory)
   | binary_id(farcooler-fence::the_fence_cannot_lose_your_access)
-  | binary_id(farcooler-client::the_ssh_config_block_over_the_ffi)
-  | binary_id(farcooler-client::against_a_real_daemon)
-  | binary_id(farcooler-daemon::a_runner_moves_to_a_new_machine)
-  | binary_id(farcooler-daemon::rpc_over_socket)
+  | (binary_id(farcooler-client::it) & test(/^(the_ssh_config_block_over_the_ffi|against_a_real_daemon)::/))
+  | (binary_id(farcooler-daemon::it) & test(/^(a_runner_moves_to_a_new_machine|rpc_over_socket)::/))
   | (binary_id(farcooler-daemon) & (
       test(only_a_line_of_ours_admits_and_a_revoke_reaches_the_next_check)
       | test(a_line_written_with_a_node_key_loses_it_and_nothing_else)

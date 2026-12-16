@@ -218,7 +218,7 @@ pub struct Session {
     ///
     /// Only `subscribe` reads it, and only so the push path can be proven
     /// against a real daemon without an ssh server in the test — the same
-    /// argument `tests/against_a_real_daemon.rs` already makes for everything
+    /// argument `tests/it/against_a_real_daemon.rs` already makes for everything
     /// else it covers: ssh is a byte pipe, and what can go wrong here is above
     /// it. A desktop client on a local runner gets the same channel for free.
     #[cfg(feature = "native")]

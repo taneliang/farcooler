@@ -76,7 +76,7 @@ anything:
   before the packet's chunks are handled, since its SACK may acknowledge DATA
   sent since the path came back and so reset the count.
 
-Measured in `crates/rtc/tests/a_network_change_restarts_ice.rs`, a session
+Measured in `crates/rtc/tests/it/a_network_change_restarts_ice.rs`, a session
 writing every 200 ms, held with no path, then moved: after 8 s held, a
 keystroke's echo took 5.1 s upstream and 0 ms patched; after 68 s, 25 s
 upstream (53 s with only the first fix) and 1.0 s patched.

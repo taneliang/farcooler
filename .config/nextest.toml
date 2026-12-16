@@ -89,7 +89,7 @@ test-group = 'one-slow-tmux'
 max-threads = 4
 
 [[profile.default.overrides]]
-filter = 'package(farcooler-daemon) and binary(rpc_over_socket)'
+filter = 'package(farcooler-daemon) and binary(it) and test(/^rpc_over_socket::/)'
 test-group = 'four-tmux-servers'
 
 # File-event tests. They wait on FSEvents/inotify, which is a machine-wide
@@ -102,7 +102,7 @@ test-group = 'four-tmux-servers'
 max-threads = 2
 
 [[profile.default.overrides]]
-filter = 'package(farcooler-daemon) and (test(/^fs_watch::(tests|exclusion_tests|nested_tests)::/) or test(/^claude_registry::tests::/) or test(/^session_projectors::follow_tests::/) or binary(a_forgotten_projector_lets_its_watch_go))'
+filter = 'package(farcooler-daemon) and (test(/^fs_watch::(tests|exclusion_tests|nested_tests)::/) or test(/^claude_registry::tests::/) or test(/^session_projectors::follow_tests::/) or (binary(it) and test(/^a_forgotten_projector_lets_its_watch_go::/)))'
 test-group = 'file-events'
 
 # `a_resized_pane_says_so`'s respawn tests assert on which tty number a
@@ -113,7 +113,7 @@ test-group = 'file-events'
 # Native vanished-server recovery also asserts that a dead tty stays empty between its wait and
 # reconciliation. Another test opening a pane on that tty makes recovery correctly refuse it.
 [[profile.default.overrides]]
-filter = 'package(farcooler-daemon) and (binary(a_resized_pane_says_so) or test(workflow_native_review_vanished_server_keeps_output_and_recorded_verdict))'
+filter = 'package(farcooler-daemon) and ((binary(it) and test(/^a_resized_pane_says_so::/)) or test(workflow_native_review_vanished_server_keeps_output_and_recorded_verdict))'
 threads-required = 'num-test-threads'
 
 # Runtime binaries used by daemon/CLI integration tests on archive consumers.

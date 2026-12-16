@@ -103,7 +103,7 @@ fn tiling_is_control_not_admin() {
 }
 
 // `every_method_is_dispatched_and_every_dispatched_route_is_a_method` is
-// `tests/every_method_is_dispatched.rs` (ov-171): it parses this file, so
+// `tests/it/every_method_is_dispatched.rs` (ov-171): it parses this file, so
 // it reads the arms rather than the text.
 
 /// The board and workspace routes are split the way the scope table's

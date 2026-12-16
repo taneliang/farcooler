@@ -1038,7 +1038,7 @@ def area_selection(repo, changes, load_module):
     proposal = with_binaries(shadow, metadata, {"full": False, "area": True, "packages": names, "reasons": reasons,
                                                 "narrowed": narrowed})
     for name, chosen in narrowed.items():
-        runs = {f"{name}::{test}" for test in chosen["tests"]} | ({name} if "--lib" in chosen["targets"] else set())
+        runs = ({f"{name}::it"} if chosen["tests"] else set()) | ({name} if "--lib" in chosen["targets"] else set())
         dropped = {b for b in proposal["selected_binaries"]
                    if b.split("::")[0] == name and b not in runs
                    and not ("::bin/" in b and "--bins" in chosen["targets"])}
@@ -1093,14 +1093,14 @@ AREA_ARCHIVE = "test archive: a landing check builds only the changed area's tes
 AREA_BUILD = "cargo build --workspace --bins\n"
 # With the daemon in the area, one command builds its tests and the binaries they start (ov-1878). Built first and
 # apart, the binaries had other features (no dev-dependencies), so store, client, rtc and the daemon compiled twice:
-# 109 s against 78 s. A test of the CLI's is what makes Cargo build `farcooler` here; the filter leaves it out.
-AREA_CLI = ("farcooler-cli", "runtime_selection")
+# 109 s against 78 s. The CLI's integration binary is what makes Cargo build `farcooler` here; the filter leaves its
+# tests out. `it` is each crate's one integration binary (ov-1884), so the same flag builds the daemon's.
+AREA_CLI = ("farcooler-cli", "it")
 AREA_NONE = "no crate in the changed area; the build and Clippy still run, and CI runs the full suite after landing (ov-1856)"
 
 
 def area_together(proposal):
     """nextest's arguments for the area as one build, or None when it takes the workspace's binaries apart."""
-    import landing_area
     daemon = "farcooler-daemon"
     chosen = proposal.get("narrowed", {}).get(daemon)
     plain = [p for p in proposal["packages"] if p != daemon]
@@ -1111,13 +1111,13 @@ def area_together(proposal):
         return None
     if plain and not ids:
         return None  # the workspace was not read
-    own = sorted({*chosen["tests"], *landing_area.SMOKE[daemon]})
     tests = {i.split("::")[1] for i in ids if "::" in i and "::bin/" not in i}
     bins = "--bins" in chosen["targets"]
     targets = (["--lib"] if "--lib" in chosen["targets"] else []) \
         + (["--bins"] if bins or any("::bin/" in i for i in ids) else []) \
-        + [word for test in sorted({*tests, *own, AREA_CLI[1]}) for word in ("--test", test)]
-    kinds = ["kind(lib)", *(["kind(bin)"] if bins else []), *(f"binary(={test})" for test in own)]
+        + [word for test in sorted({*tests, AREA_CLI[1]}) for word in ("--test", test)]
+    # The narrowed filter names which of the daemon's integration modules run.
+    kinds = ["kind(lib)", *(["kind(bin)"] if bins else []), "kind(test)"]
     terms = [f"package(={p})" for p in plain] + [f"(package(={daemon}) & ({' | '.join(kinds)}) & ({chosen['filter']}))"]
     packages = [word for p in sorted({*plain, daemon, AREA_CLI[0]}) for word in ("-p", p)]
     return shlex.join([*packages, *targets, "-E", " | ".join(terms)])
@@ -1125,7 +1125,7 @@ def area_together(proposal):
 
 def builds_the_area(step):
     """Whether the step leaves the area's units in target/ for the web job's builds (ov-1744)."""
-    return not step.skip and (AREA_BUILD in step.run or f" --test {AREA_CLI[1]} " in step.run)
+    return not step.skip and (AREA_BUILD in step.run or f" -p {AREA_CLI[0]} " in step.run)
 
 
 def apply_rust(job, step, proposal):

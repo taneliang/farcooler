@@ -39,7 +39,7 @@ tracing.workspace = true
 webpki-roots = "1"
 
 [dev-dependencies]
-# For the signed-runner check (tests/a_signed_runner_binary.rs): it enrolls a
+# For the signed-runner check (tests/it/a_signed_runner_binary.rs): it enrolls a
 # throwaway key in a scratch `authorized_keys` exactly as the daemon writes one.
 farcooler-core.workspace = true
 farcooler-fence.workspace = true

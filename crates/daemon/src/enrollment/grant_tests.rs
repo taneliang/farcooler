@@ -19,7 +19,7 @@ const KEY_BOBS_PHONE: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBERERERERERER
 /// the scope a phone grants at doesn't depend on the algorithm.
 const KEY_BROWSER: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJhEUXBcOjzsos5aFyw6hfDrERWHei9akIudYJGG2gR browser";
 
-/// The log of each enrollment is `tests/an_enrollment_is_logged.rs`: a log
+/// The log of each enrollment is `tests/it/an_enrollment_is_logged.rs`: a log
 /// capture races every other test reaching the same call site on another
 /// thread, so it runs alone in its own binary.
 async fn runner() -> (tempfile::TempDir, Arc<Service>) {

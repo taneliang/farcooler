@@ -5,7 +5,7 @@
 //! `webauthn-sk` signature, and only sshd's verdict counts anyway: it rebuilds
 //! the signed data and the RP ID hash on its own and logs the key type it
 //! accepted. So this stands up `/usr/sbin/sshd` on a loopback port, as
-//! `crates/daemon/tests/real_sshd` does, with an `authorized_keys` holding the
+//! `crates/daemon/tests/it/real_sshd` does, with an `authorized_keys` holding the
 //! line `passkey::public_line` makes, and signs in with `ssh::connect` and
 //! `passkey::PasskeySigner` over a software passkey (`soft_passkey`).
 //!

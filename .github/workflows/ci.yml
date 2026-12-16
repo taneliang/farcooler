@@ -393,7 +393,7 @@ jobs:
         run: ./scripts/ci-install-tmux.sh
 
       # git-lfs, for the two daemon tests that use it
-      # (`crates/daemon/tests/lfs_content_under_the_git_sandbox.rs`): one makes
+      # (`crates/daemon/tests/it/lfs_content_under_the_git_sandbox.rs`): one makes
       # the repository the daemon's own LFS filter reads, and one shows that a
       # planted `lfs.extension` does run under git-lfs, which is the control
       # for the test that it runs nothing under the daemon. The daemon itself
@@ -441,7 +441,7 @@ jobs:
           fi
           fish --version
 
-      # `crates/daemon/tests/a_real_sshd_forces_the_scope.rs` stands up a real
+      # `crates/daemon/tests/it/a_real_sshd_forces_the_scope.rs` stands up a real
       # loopback sshd, and `cargo nextest run --workspace` below runs it. It is the
       # closest thing this repository has to a security guard: sshd, not the
       # daemon, is what makes a `read` device unable to ask for `host_admin`,

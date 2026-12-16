@@ -1,6 +1,6 @@
 //! `agent.rows`' own pieces: where a terminal's transcript is, and a follow
 //! put on the wire. The routes themselves are tested over every transport
-//! (`tests/agent_rows_over_every_transport.rs`).
+//! (`tests/it/agent_rows_over_every_transport.rs`).
 
 use farcooler_core::session_log::projector::{Gap, GapReason, Row, RowKind};
 use farcooler_protocol::v1::AgentRowChangeKind;
