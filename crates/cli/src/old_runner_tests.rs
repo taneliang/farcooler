@@ -132,6 +132,9 @@ fn rows() -> Vec<Row> {
     let no_read = "this runner's Far Cooler can't check what you read before changing someone's devices. update it, or leave out --if-devices";
     add(&people, "member add bob --name Bob --device phone-b --if-devices=", Refused(no_read, false));
     add(&no_line, "landing list", Refused(LINE, false));
+    add(&[], "member list", Refused("this runner's Far Cooler doesn't know its people yet. update it and try again", false));
+    let no_access = "this runner hasn't recorded its people's access yet. update it, or ask its owner";
+    add(&["person_access"], "people approve phone-b 418207", Refused(no_access, false));
     add(&board_without(&[cap::AGENT_STOP]), "agent stop a002", Refused("This runner needs an update to stop an agent.", false));
 
     // The owner's own words: a manager is refused these for who they are.
@@ -184,6 +187,9 @@ async fn run(link: &mut Old, command: &'static str, actor: &str) -> Result<(), B
                 Command::Report(args) => {
                     let period = crate::report::Period { since: 0, until: 1, label: None };
                     crate::report::report_read(link, &args, period, false).await.map(|_| ())
+                }
+                Command::People { command: Some(cmd) } => {
+                    crate::people_access::change_on(link, cmd, false).await.map(|_| ())
                 }
                 Command::Member(cmd) => crate::people::member_on(link, cmd, false).await.map(|_| ()),
                 _ => panic!("{command}: no runner for it"),

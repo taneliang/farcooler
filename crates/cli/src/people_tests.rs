@@ -241,14 +241,10 @@ async fn a_rep_is_started_on_the_named_board() {
     );
 }
 
-/// A runner from before people is told to update, sending nothing; each
-/// refusal the runner names has its own line.
+/// Each refusal the runner names has its own line. (A runner from before
+/// people is told to update, sending nothing: old_runner_tests.rs.)
 #[tokio::test]
 async fn refusals_are_said_in_words() {
-    let mut old = Runner { people: false, ..runner() };
-    let refused = member_on(&mut old, member_cmd("farcooler member list"), false).await.unwrap_err();
-    assert_eq!(refused.to_string(), NO_PEOPLE);
-    assert!(old.sent.is_empty());
     let cases = [
         (pb::ErrorCode::ScopeDenied, "", "only a runner admin or the owner can do that, or the member themself for their own rep"),
         (pb::ErrorCode::InvalidArgument, "device", "that isn't a device enrolled on this runner. `farcooler client list` names them"),

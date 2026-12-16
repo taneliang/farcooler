@@ -89,7 +89,7 @@ async fn each_change_sends_the_request_the_socket_takes() {
 }
 
 /// An approval carries the six digits and needs `step_up`; a runner without
-/// the capability is told so without a round trip.
+/// the capability is told so without a round trip (old_runner_tests.rs).
 #[tokio::test]
 async fn an_approval_names_the_key_by_its_digits() {
     let state = result::Value::StepUpKeyState(pb::StepUpKeyState { client_id: "phone-b".into(), state: "trusted".into(), code: String::new() });
@@ -97,7 +97,4 @@ async fn an_approval_names_the_key_by_its_digits() {
     let said = change_on(&mut l, PeopleCmd::Approve { client_id: "phone-b".into(), code: " 418207 ".into() }, false).await.expect("approve");
     assert_eq!(said, "phone-b's key is trusted");
     assert!(matches!(&l.sent[0].payload, Some(pb::request::Payload::ClientApproveStepUp(p)) if p.code == "418207"));
-    let mut old = link("person_access", result::Value::MemberList(rows()));
-    let refused = change_on(&mut old, PeopleCmd::Approve { client_id: "x".into(), code: "1".into() }, false).await;
-    assert!(refused.is_err() && old.sent.is_empty(), "nothing was sent to a runner without step_up");
 }
