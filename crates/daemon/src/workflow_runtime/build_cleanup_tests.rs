@@ -797,6 +797,17 @@ async fn build_cleanup_a_retry_is_due_when_its_delay_has_passed_on_the_clock() {
 }
 
 #[tokio::test]
+async fn build_cleanup_a_write_makes_cleanup_due_at_once_and_a_read_does_not() {
+    let (_dir, mut runtime, _tree) = building().await;
+    runtime.next_cleanup = None;
+    let (reply, _state) = oneshot::channel();
+    assert!(!runtime.wake_cleanup_for(&Inbox::State("w".into(), reply)));
+    assert_eq!(runtime.next_cleanup, None);
+    assert!(runtime.wake_cleanup_for(&Inbox::Reconcile));
+    assert_eq!(runtime.next_cleanup, Some(runtime.clock.now()));
+}
+
+#[tokio::test]
 async fn build_cleanup_holds_effects_on_the_same_tree_until_it_finishes() {
     let (_dir, mut runtime, tree) = building().await;
     let cleanup = runtime.tree_lock(&tree).try_write_owned().unwrap();

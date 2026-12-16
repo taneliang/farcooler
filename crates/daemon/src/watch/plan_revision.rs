@@ -354,6 +354,21 @@ mod tests {
         assert_eq!(r.since(b, held), Since::Reread);
     }
 
+    #[tokio::test]
+    async fn moved_tasks_past_the_history_make_a_client_read_again() {
+        let (_dir, svc, _repo) = crate::test_support::fixture().await;
+        let watcher = Watcher::new(svc);
+        let b = Uuid::now_v7();
+        watcher.note_task_moved(b);
+        let held = watcher.plan_revisions.current(b);
+        for _ in 0..HISTORY {
+            watcher.note_task_moved(b);
+        }
+        assert_eq!(watcher.plan_revisions.since(b, held), Since::Parts(Parts::THEMES.or(Parts::LINE)));
+        watcher.note_task_moved(b);
+        assert_eq!(watcher.plan_revisions.since(b, held), Since::Reread);
+    }
+
     #[test]
     fn a_lapse_is_due_once_and_only_when_its_time_comes() {
         let r = Revisions::new();

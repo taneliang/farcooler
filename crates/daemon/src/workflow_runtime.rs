@@ -685,6 +685,12 @@ impl Runtime {
         }
         Ok(count)
     }
+    /// A message that may write makes cleanup due at once, and says so; a read doesn't.
+    fn wake_cleanup_for(&mut self, message: &Inbox) -> bool {
+        if message.is_read_only() { return false; }
+        self.next_cleanup = Some(self.clock.now());
+        true
+    }
     pub async fn run(&mut self, mut shutdown: tokio::sync::watch::Receiver<bool>) -> Result<()> {
         self.shutdown = Some(shutdown.clone());
         self.continuous = true;
@@ -699,9 +705,7 @@ impl Runtime {
             // Bounded drain prevents a busy sender from starving effects/shutdown.
             for _ in 0..32 {
                 let Ok(message) = self.inbox.try_recv() else { break; };
-                if !message.is_read_only() {
-                    self.next_cleanup = Some(self.clock.now());
-                }
+                self.wake_cleanup_for(&message);
                 self.receive(message).await;
             }
             if self.pump(now()).await? > 0 { continue; }
@@ -713,12 +717,9 @@ impl Runtime {
                     }
                     message = self.inbox.recv() => {
                         let Some(message) = message else { return Ok(()); };
-                        let read_only = message.is_read_only();
+                        let wakes = self.wake_cleanup_for(&message);
                         self.receive(message).await;
-                        if !read_only {
-                            self.next_cleanup = Some(self.clock.now());
-                            break;
-                        }
+                        if wakes { break; }
                     }
                     _ = async {
                         match deadline {
