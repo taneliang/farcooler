@@ -52,7 +52,7 @@ ov-1900 blamed Carson's 20 s login limit. That limit explains its sshd lines, no
 
 ## What changed
 
-- **The error is kept** (its own commit, so it can land alone). Name, message, time taken, what was asked, and whether the tap
+- **The error is kept** in the page's store until a passkey answers. Name, message, time taken, what was asked, and whether the tap
   counted, under Details on each failure.
 - **The runner logs the error's name** as the reason the connection ended, for example `passkey-NotAllowedError`. Not the
   message: the runner's log takes none of a page's own text (ov-1623). Carson logs `other` until it runs this build.
@@ -72,6 +72,6 @@ A new case in the `slow-passkey` walk uses a fake passkey that fails every promp
 
 It shows the page gets past a manager that fails on PRF. It doesn't show that 1Password is one.
 
-Also passing: all web unit tests (738 and 73), the runner's log-word test, type checks, the size, copy and token lints, and the
+Also passing: all web unit tests (739 and 73), the runner's log-word test, type checks, the size, copy and token lints, and the
 walks for enrolling, sleep, tabs and the built page. Not run here: the TURN paths walk and the walks against real Rust runners, which CI
 runs. `cargo fmt` isn't installed on Carson.

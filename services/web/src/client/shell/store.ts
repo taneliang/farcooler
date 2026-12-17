@@ -7,6 +7,7 @@
 /// a new immutable snapshot and tells each subscriber once.
 
 import { countLabel } from '../needs'
+import type { Refusal } from '../passkey-errors'
 import { RUNS_TITLE } from '../workflow-view'
 
 export type ShellScreen = 'status' | 'runner-add' | 'connect' | 'enroll' | 'compare' | 'join' | 'work'
@@ -106,6 +107,10 @@ export interface ShellState {
   places: Record<string, string | null>
   /// Where each view lives, for links that open in a new tab.
   hrefs: Partial<Record<ShellTab, string>>
+  /// The passkey prompts the browser refused since one was answered (passkey-errors.ts), and which of passkey-ask.ts's
+  /// ASKS the next sign-in starts from, null until one was tried (ov-1903). The browser's, so `reset` keeps both.
+  passkeyRefusals: readonly Refusal[]
+  passkeyStep: number | null
 }
 
 export interface ShellHandlers {
@@ -162,6 +167,8 @@ export const INITIAL: ShellState = {
   lost: 0,
   places: {},
   hrefs: {},
+  passkeyRefusals: [],
+  passkeyStep: null,
 }
 
 const NOTHING: ShellHandlers = {
@@ -223,7 +230,8 @@ export class ShellStore {
   /// nothing but the screen and the runner's connection kept.
   reset(): void {
     this.handlers = NOTHING
-    this.set({ ...INITIAL, screen: this.state.screen, runner: this.state.runner, linkLost: this.state.linkLost, local: this.state.local })
+    const { screen, runner, linkLost, local, passkeyRefusals, passkeyStep } = this.state
+    this.set({ ...INITIAL, screen, runner, linkLost, local, passkeyRefusals, passkeyStep })
   }
 }
 

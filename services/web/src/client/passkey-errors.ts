@@ -6,6 +6,8 @@
 /// failure (`.passkey-details` in index.html), the console, and, as one word,
 /// the runner's log (`endWord`).
 
+import { shell } from './shell/store'
+
 export interface Refusal {
   name: string
   message: string
@@ -18,14 +20,18 @@ export interface Refusal {
   visible: boolean
 }
 
-/// The last few since a passkey last answered, oldest first.
+/// The last few since a passkey last answered, oldest first, are in the page's
+/// store (`ShellState.passkeyRefusals`).
 const KEPT = 4
-let refusals: Refusal[] = []
-let changed: (details: string) => void = () => {}
+const refusals = (): readonly Refusal[] => shell.read().passkeyRefusals
 
 /// Call `listener` with the details whenever they change; empty for none.
 export function onPasskeyDetails(listener: (details: string) => void): void {
-  changed = listener
+  let last = passkeyDetails()
+  shell.subscribe(() => {
+    const now = passkeyDetails()
+    if (now !== last) listener(last = now)
+  })
 }
 
 function line(r: Refusal): string {
@@ -33,28 +39,28 @@ function line(r: Refusal): string {
   return `${r.name}: ${r.message || '(no message)'} [${(r.ms / 1000).toFixed(1)} s, ${r.asked}${tap}${r.visible ? '' : ', page hidden'}]`
 }
 
-export const lastRefusal = (): Refusal | undefined => refusals.at(-1)
+export const lastRefusal = (): Refusal | undefined => refusals().at(-1)
 
 /// Every refusal kept, one to a line, or empty.
-export const passkeyDetails = (): string => refusals.map(line).join('\n')
+export const passkeyDetails = (): string => refusals().map(line).join('\n')
 
 /// The words of a failure that a refused prompt can have caused.
-const OURS = ['declined', 'failed', 'proof', 'passkey_declined', 'bad_key']
+const OURS = Object.freeze(['declined', 'failed', 'proof', 'passkey_declined', 'bad_key'])
 
 /// `sentence`, with the last refusal after it when `word` can be its doing: for
 /// a failure shown where there is no Details.
 export function withPasskeyDetail(word: string, sentence: string): string {
-  const last = refusals.at(-1)
+  const last = lastRefusal()
   return last && OURS.includes(word) ? `${sentence} ${line(last)}` : sentence
 }
 
 /// The exceptions a runner knows by name (crates/rtc `reason::from_peer`).
-const NAMES = ['NotAllowedError', 'AbortError', 'SecurityError', 'InvalidStateError', 'NotSupportedError', 'UnknownError', 'OperationError', 'TypeError']
+const NAMES = Object.freeze(['NotAllowedError', 'AbortError', 'SecurityError', 'InvalidStateError', 'NotSupportedError', 'UnknownError', 'OperationError', 'TypeError'])
 
 /// The word the runner is given for a sign-in the last refusal ended, or
 /// undefined. Only a name: the runner's log takes none of a page's own text.
 export function endWord(): string | undefined {
-  const last = refusals.at(-1)
+  const last = lastRefusal()
   return last && `passkey-${NAMES.includes(last.name) ? last.name : 'other'}` // platform copy: a word for the runner's log, never on the page
 }
 
@@ -66,15 +72,13 @@ export async function noting<T>(asked: string, prompt: () => Promise<T>): Promis
   const visible = globalThis.document?.visibilityState !== 'hidden'
   try {
     const answer = await prompt()
-    refusals = []
-    changed('')
+    shell.set({ passkeyRefusals: [] })
     return answer
   } catch (e) {
     const { name = 'Error', message = String(e) } = (e ?? {}) as Partial<Error>
     const refusal = { name, message, ms: Math.max(0, performance.now() - at), asked, tapped, visible }
-    refusals = [...refusals, refusal].slice(-KEPT)
     console.info(`passkey: ${line(refusal)}`) // platform copy: a browser console line, never on the page
-    changed(passkeyDetails())
+    shell.set({ passkeyRefusals: [...refusals(), refusal].slice(-KEPT) })
     throw e
   }
 }

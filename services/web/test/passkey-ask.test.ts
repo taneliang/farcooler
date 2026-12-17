@@ -82,6 +82,14 @@ describe('a sign-in prompt', () => {
     expect(asked).toEqual(['discouraged prf', 'discouraged', 'discouraged', 'discouraged prf'])
   })
 
+  it('still drops PRF when the page moved to another runner in between', async () => {
+    trips = o => !!o.extensions?.prf
+    await sign()
+    ;(await import('../src/client/shell/store')).shell.reset()
+    expect(await sign()).toBe('signed')
+    expect(asked).toEqual(['discouraged prf', 'discouraged'])
+  })
+
   it('learns nothing from a browser that only wanted a tap', async () => {
     trips = () => !isActive
     isActive = false
