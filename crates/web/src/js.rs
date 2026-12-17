@@ -478,6 +478,36 @@ pub async fn connect_local(conn: JsValue, open: Function, on_lost: Function, wri
     Ok(WebRunner(std::rc::Rc::new(runner)))
 }
 
+/// An SSH login every tab shares (`share`, ov-1898): the SharedWorker's.
+#[wasm_bindgen]
+pub struct WebLink(std::rc::Rc<crate::ssh::Connection>);
+
+/// Log in to a runner as `connect` does, with the same pin and the same one
+/// touch through `assert`, and start no session on it.
+#[wasm_bindgen(js_name = openLink)]
+pub async fn open_link(conn: JsValue, host_key: String, user: String, key_a: String, assert: Function) -> Result<WebLink, JsValue> {
+    let signer = PasskeySigner(JsAuthenticator(assert));
+    let connection = handshake::log_in(std::sync::Arc::new(PageClock), handshake::HANDSHAKE, bridge(conn)?, &host_key, &user, &key_a, signer)
+        .await
+        .map_err(web_failure)?;
+    Ok(WebLink(std::rc::Rc::new(connection)))
+}
+
+#[wasm_bindgen]
+impl WebLink {
+    /// Carry `conn`, a tab's stream, on a channel of its own. Resolves once
+    /// the runner has taken the channel; `conn.close()` is called when it ends.
+    pub fn channel(&self, conn: JsValue) -> Promise {
+        let connection = self.0.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let channel = crate::share::channel(&connection).await.map_err(web_failure)?;
+            let stream = bridge(conn)?;
+            spawn(crate::share::carry(channel, stream));
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+}
+
 #[wasm_bindgen]
 impl WebRunner {
     /// The devices that may log in here, as `[{clientId, label, here}]`.

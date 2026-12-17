@@ -24,6 +24,7 @@ pub mod liveness;
 pub mod local;
 pub mod passkey;
 pub mod register;
+pub mod share;
 pub mod ssh;
 pub mod wire;
 pub mod workflow;

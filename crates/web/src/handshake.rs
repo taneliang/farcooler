@@ -179,3 +179,24 @@ where
     };
     budget.run(work).await.unwrap_or(Err(WebError::NoAnswer))
 }
+
+/// Log in to a runner for every tab to share (`share`), with no session of its
+/// own: [`sign_in`]'s allowance, and its word when that runs out.
+pub async fn log_in<S, G>(
+    clock: Arc<dyn Clock>,
+    allowance: Duration,
+    stream: S,
+    host_key: &str,
+    user: &str,
+    public_key: &str,
+    signer: G,
+) -> Result<Connection, WebError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    G: russh::Signer<Error = SignError>,
+{
+    let budget = Budget::new(clock, allowance);
+    let mut metered = Metered { signer, budget: budget.clone() };
+    let work = ssh::connect(stream, host_key, user, public_key, &mut metered);
+    budget.run(work).await.unwrap_or(Err(WebError::NoAnswer))
+}
