@@ -1454,7 +1454,7 @@ async function start(watch: StartWatch): Promise<void> {
   watch.done()
   if (!device.passkey && (vaults.length || pins.length)) restoreScreen(session, migrated)
   else if (!device.passkey) passkeyScreen(session, migrated)
-  else if (device.runners?.length && !loadDoor()) void work(session)
+  else if (device.runners?.length && loadDoor()?.at !== 'let-in') void work(session)
   else void firstScreen(session)
 }
 
