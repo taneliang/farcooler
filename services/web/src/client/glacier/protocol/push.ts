@@ -78,13 +78,13 @@ export function touches(topic: Topic, event: RunnerEvent): boolean {
     case 'board':
       return !topic.tab && event.kind === 'task_changed'
         && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace)
-    // An agent's row moves with its terminal, the fleet, or its ticket, and
-    // its ask glyph and urgent flag come from Needs You: that event moves it too
-    // (the runner debounces it, so this costs one re-read).
     // The palette's tickets ask only what changed, so any change on the board is worth it.
     case 'search':
       return event.kind === 'task_changed'
         && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace)
+    // An agent's row moves with its terminal, the fleet, or its ticket, and
+    // its ask glyph and urgent flag come from Needs You: that event moves it too
+    // (the runner debounces it, so this costs one re-read).
     case 'agents':
       return event.kind === 'terminal_changed' || event.kind === 'fleet_changed' || event.kind === 'needs_you_changed'
         || (event.kind === 'task_changed'

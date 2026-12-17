@@ -174,23 +174,33 @@ export async function findTicket(page, shoot) {
   async function open(query) {
     await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
     await page.keyboard.press(`${mod}+k`)
-    await palette.waitFor()
+    // Typed once the box has the focus, so no key is lost to the page behind it.
+    await palette.locator('.ui-palette-input:focus').waitFor(wait)
     await page.keyboard.type(query)
-    await option.first().waitFor(wait)
+    await option.first().waitFor(wait).catch(async error => {
+      const input = palette.locator('.ui-palette-input')
+      const list = palette.getByRole('listbox')
+      const state = `typed “${await input.inputValue()}”, loading ${await list.getAttribute('aria-busy') ?? 'false'}, listed: ${await list.innerText()}`
+      throw new Error(`⌘K listed no ticket for “${query}” (${state})`, { cause: error })
+    })
   }
-  async function opens() {
+  // The ticket opens on its page, under the address that names it.
+  async function opens(key) {
     await page.keyboard.press('Enter')
     await page.locator('.ui-palette-input').waitFor({ state: 'detached' })
-    await page.locator('#detail[open] #detail-title').filter({ hasText: 'Deployment decision' }).waitFor(wait)
-    await page.click('#detail-close')
-    await page.locator('#detail[open]').waitFor({ state: 'detached', ...wait })
+    const ticket = page.locator('#g-page .board-ticket')
+    await ticket.getByRole('heading', { name: 'Deployment decision', exact: true }).waitFor(wait)
+    assert(new URL(page.url()).searchParams.get('ticket') === key, `the address names ${key}: ${page.url()}`)
+    await ticket.getByText('Back to Board', { exact: true }).click()
+    await ticket.waitFor({ state: 'hidden', ...wait })
+    assert(!new URL(page.url()).searchParams.has('ticket'), `Back to Board left the ticket: ${page.url()}`)
   }
   await open('decision deploy')
   const key = (await option.first().locator('.ui-row-id').innerText()).trim()
   await shoot(page, 'workday-search-ticket')
-  await opens()
+  await opens(key)
   await open(key.toUpperCase())
-  await opens()
+  await opens(key)
   console.log(`⌘K found ${key} by its title and by its key, and opened it`)
 }
 
