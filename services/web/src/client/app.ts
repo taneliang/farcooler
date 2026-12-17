@@ -414,10 +414,9 @@ function showTab(tab: Tab): void {
 
 /// The frame moved to `screen` (glacier/shell): put the old page that stands
 /// for it in the page slot. The frame's navigator already wrote the history
-/// entry, so this replaces it (`WorkspaceHistory.navigate`, `replace`) rather
-/// than pushing another. Landings is Glacier's own page
-/// (ov-1759): its route is here so that Back and a reload return to it. Terminals has no screen in the frame, so a URL that names
-/// none (`frame.ts`) is left to the page the history restored.
+/// entry, so this replaces it (`WorkspaceHistory.navigate`, `replace`). Landings
+/// is Glacier's own page (ov-1759), routed so that Back and a reload return to it.
+/// A terminal has no screen: the page the history restored keeps it.
 function followFrame(screen: string, ticket: string | null, tab: string | null, agent: string | null): void {
   if (!navigation) return
   // The workspace the frame's URL names: on Back or Forward across a workspace switch the frame moves before the
