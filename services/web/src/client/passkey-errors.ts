@@ -55,7 +55,7 @@ const NAMES = ['NotAllowedError', 'AbortError', 'SecurityError', 'InvalidStateEr
 /// undefined. Only a name: the runner's log takes none of a page's own text.
 export function endWord(): string | undefined {
   const last = refusals.at(-1)
-  return last && `passkey-${NAMES.includes(last.name) ? last.name : 'other'}`
+  return last && `passkey-${NAMES.includes(last.name) ? last.name : 'other'}` // platform copy: a word for the runner's log, never on the page
 }
 
 /// Run one passkey prompt, keeping what the browser said if it fails. An
@@ -73,7 +73,7 @@ export async function noting<T>(asked: string, prompt: () => Promise<T>): Promis
     const { name = 'Error', message = String(e) } = (e ?? {}) as Partial<Error>
     const refusal = { name, message, ms: Math.max(0, performance.now() - at), asked, tapped, visible }
     refusals = [...refusals, refusal].slice(-KEPT)
-    console.info(`passkey: ${line(refusal)}`)
+    console.info(`passkey: ${line(refusal)}`) // platform copy: a browser console line, never on the page
     changed(passkeyDetails())
     throw e
   }

@@ -54,7 +54,7 @@ export async function asking<T>(prompt: (ask: Ask) => Promise<T>): Promise<T> {
   const step = at ?? kept()
   const ask = ASKS[step]!
   try {
-    const answer = await noting(`uv ${ask.userVerification}${ask.prf ? ', PRF' : ''}`, () => prompt(ask))
+    const answer = await noting(`uv ${ask.userVerification}${ask.prf ? ', PRF' : ''}`, () => prompt(ask)) // platform copy: how this browser's passkey prompt was asked, for Details (ov-1903)
     at = step
     keep(step)
     return answer

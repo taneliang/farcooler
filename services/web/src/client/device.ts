@@ -253,7 +253,7 @@ export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean, s
   })
   let credential: PublicKeyCredential
   try {
-    credential = (await (signature && !uv ? asking(get) : noting(`uv ${uv ? 'required' : 'discouraged'}, PRF`, () => get({ prf: true, userVerification: 'discouraged' })))) as PublicKeyCredential
+    credential = (await (signature && !uv ? asking(get) : noting(`uv ${uv ? 'required' : 'discouraged'}, PRF`, () => get({ prf: true, userVerification: 'discouraged' })))) as PublicKeyCredential // platform copy: how this browser's passkey prompt was asked, for Details (ov-1903)
   } catch (e) {
     throw new Error(declined(e) ? 'declined' : 'failed')
   }
@@ -286,7 +286,7 @@ export interface Asked {
 /// one this browser's keys came from. Throws `declined` or `failed`.
 export async function verifyWith(passkey: Passkey, rpId: string, challenge: Uint8Array): Promise<Signed> {
   try {
-    const credential = (await noting('uv required', () => navigator.credentials.get({
+    const credential = (await noting('uv required', () => navigator.credentials.get({ // platform copy: how this browser's passkey prompt was asked, for Details (ov-1903)
       publicKey: {
         challenge: challenge as Uint8Array<ArrayBuffer>,
         rpId,
