@@ -82,6 +82,8 @@ class Link {
   tunnel: Tunnel | null = null
   /// A tab found it doesn't answer: nobody new joins.
   doubted = false
+  /// It had gone silent when its last tab let go.
+  leftSilent = false
   moving: Promise<void> | null = null
   linger: ReturnType<typeof setTimeout> | undefined
   readonly stream: KeptStream
@@ -149,9 +151,16 @@ export class Hub {
     const link = [...this.links.values()].reverse().find(l =>
       l.login && l.key && sameKey(l.key, key) && !l.doubted && !l.stream.over && (l.tabs.has(tab) || l.tabs.size < MAX_TABS))
     if (!link) return null
+    const silent = link.stream.quietMs() > QUIET_MS && (link.tabs.size > 0 || link.leftSilent)
     // Held from here, so it doesn't end while its tunnel is made.
     this.admit(tab, link)
     try {
+      // Silent while in use, over a tunnel that has a path: the far end is
+      // gone, and no tunnel brings it back.
+      if (silent && link.tunnel && await link.tunnel.tab.calls.call('up', link.tunnel.id, [], 2_000).catch(() => false)) {
+        link.doubted = true
+        throw new Error('silence')
+      }
       if (!link.stream.carried || link.stream.quietMs() > QUIET_MS) await this.move(link, tab)
     } catch {
       this.drop(tab, link)
@@ -313,6 +322,7 @@ export class Hub {
     setTimeout(() => { for (const channel of [...channels]) channel.finish() }, GOODBYE_MS)
     if (link.tabs.size) return this.tell(link, 'tabs', link.tabs.size)
     if (!link.login) return link.stream.close()
+    link.leftSilent = link.stream.quietMs() > QUIET_MS
     link.linger = setTimeout(() => this.close(link), LINGER_MS)
   }
 

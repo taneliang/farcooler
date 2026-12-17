@@ -78,6 +78,7 @@ export class SharedTab {
       },
       restart: id => this.held(id).restart(),
       path: id => this.held(id).path(),
+      up: id => this.held(id).connected(),
       trouble: each(conn => conn.lostPath()),
       tabs: each((conn, tabs) => conn.sharedWith(tabs)),
     })

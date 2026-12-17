@@ -117,6 +117,35 @@ describe('one login for every tab', () => {
     expect(await (await w.tab()).join(KEY)).toBeNull()
   })
 
+  it('is not joined once it went silent in use over a path that works', async () => {
+    const w = world()
+    const [a, b] = [await w.tab(), await w.tab()]
+    await w.signIn(a)
+    const later = Date.now() + 7_000
+    vi.useFakeTimers({ toFake: ['Date'], now: later })
+    try {
+      expect(await b.join(KEY)).toBeNull()
+      await w.signIn(b)
+      expect(w.counts().logins).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('is joined however long it was quiet when nobody was using it', async () => {
+    const w = world()
+    const [a, b] = [await w.tab(), await w.tab()]
+    ;(await w.signIn(a)).close()
+    await soon()
+    const later = Date.now() + 7_000
+    vi.useFakeTimers({ toFake: ['Date'], now: later })
+    try {
+      expect(await b.join(KEY)).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('is only for the same account, key, grant, host key and login name', async () => {
     const w = world()
     const t = await w.tab()

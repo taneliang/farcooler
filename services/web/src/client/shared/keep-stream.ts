@@ -79,7 +79,7 @@ export class KeptStream implements TunnelConn {
 
   /// `lost` is told when the carrier goes with nothing to replace it; `ended`
   /// once, when the stream is over.
-  constructor(private readonly lost: () => void, private readonly ended: () => void, private readonly now: () => number = Date.now) {
+  constructor(private readonly lost: () => void, private readonly ended: () => void, private readonly now: () => number = () => Date.now()) {
     this.heardAt = now()
   }
 
