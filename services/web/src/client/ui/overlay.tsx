@@ -48,7 +48,7 @@ export function Menu({ trigger, entries, onSelect, open, defaultOpen, onOpenChan
 
 /// One primary action at the bottom right. Ctrl or Command with Enter submits,
 /// Escape and the scrim close, and focus goes back to the opener.
-export function Dialog({ title, open, onClose, children, primary, onSubmit, busy = false, disabled = false, dismiss = 'Cancel' }: {
+export function Dialog({ title, open, onClose, children, primary, onSubmit, busy = false, disabled = false, dismiss = 'Cancel', destructive = false }: {
   title: string
   open: boolean
   onClose: () => void
@@ -59,6 +59,8 @@ export function Dialog({ title, open, onClose, children, primary, onSubmit, busy
   disabled?: boolean
   /// The way out, where "Cancel" would read as the action (Cancel landing).
   dismiss?: string
+  /// It ends or undoes something, so it is not the filled button a hand goes to.
+  destructive?: boolean
 }) {
   const submit = (event?: FormEvent) => {
     event?.preventDefault()
@@ -79,7 +81,7 @@ export function Dialog({ title, open, onClose, children, primary, onSubmit, busy
           <div className="ui-dialog-body">{children}</div>
           <footer className="ui-dialog-foot">
             <Button variant="ghost" onClick={onClose}>{dismiss}</Button>
-            <Button variant="primary" type="submit" loading={busy} disabled={disabled}>{primary}</Button>
+            <Button variant={destructive ? 'secondary' : 'primary'} type="submit" loading={busy} disabled={disabled}>{primary}</Button>
           </footer>
         </form>
       </BaseDialog.Popup>

@@ -97,6 +97,8 @@
 [data-gate] .g-commits { padding-top: var(--sp-2); padding-bottom: 0; }
 .g-commit { display: grid; grid-template-columns: var(--id-w) minmax(0, 1fr); gap: var(--sp-3); align-items: center; min-height: var(--row-h); margin: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); font: inherit; text-align: start; cursor: default; }
 .g-commit:hover { color: var(--text); }
+/* The row says it is hovered; the app's own button hover would draw a second band in it. */
+:is(button.g-landing-line, button.g-commit):hover:not(:disabled) { background: none; }
 .g-commit code { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .g-commit-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-landing-acts { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; }

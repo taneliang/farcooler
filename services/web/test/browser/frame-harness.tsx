@@ -7,8 +7,9 @@
 
 import { useCallback } from 'react'
 
-import { Board, MemoryRunner, mountGlacierShell, Needs, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
-import type { Entity } from '../../src/client/glacier/protocol/messages'
+import { Board, Landings, MemoryRunner, mountGlacierShell, Needs, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
+import type { Entity, Outcome, Repair } from '../../src/client/glacier/protocol/messages'
+import { gate, history, landings, LANDINGS_WORDS, REPAIRS, RETRIED } from './landings-fixture'
 import { THREAD_WORDS } from './thread-words'
 import type { TicketHarness } from './ticket-frame'
 
@@ -182,6 +183,21 @@ runner.push({ kind: 'search', workspace: 'w' }, { found: { put: [...tickets, ...
 // What taking a write answers, as the push transport does: an answered item is gone.
 runner.onWrite = async write => write.action === 'answer' ? { type: 'delta', topic: 'needs', from: '', cursor: '', changes: { need: { drop: [write.need] } } } : null
 runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: agents } })
+/// Landings (ov-1759): ov-1751's page, with 400 older ones behind it. `?landings=none` has none.
+const LANDED = query.get('landings') === 'none' ? [] : landings(now)
+runner.push({ kind: 'landings', workspace: 'w' }, { landingRow: { put: LANDED } })
+if (LANDED.length) runner.keepHistory({ kind: 'landings', workspace: 'w' }, 'landingRow', history(now, 400))
+/// Each repair sent, and what the next one answers (null: the runner never does).
+const repaired: { landing: string; kind: string | null; reason?: string }[] = []
+let answer: Outcome | null = RETRIED
+Object.assign(runner, {
+  repairs: async ({ landing }: { landing: string }) => REPAIRS[landing],
+  repair: async ({ landing }: { landing: string }, repair: Repair | null, reason?: string) => {
+    repaired.push({ landing, kind: repair?.kind ?? null, ...(reason === undefined ? {} : { reason }) })
+    if (!answer) throw new Error('lost')
+    return answer
+  },
+})
 runner.push({ kind: 'thread', terminal: 't-orch' }, { row: { put: thread } })
 ticketPage?.push(runner, now)
 
@@ -204,6 +220,9 @@ let time = now
 const ticks = new Set<() => void>()
 const clock = { read: () => time, subscribe: (tell: () => void) => { ticks.add(tell); return () => ticks.delete(tell) } }
 
+/// A commit's changes were asked for.
+const record = (commit: { key: string }): void => { (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(`changes ${commit.key}`) }
+
 function Page({ route, phone }: { route: Route; phone: boolean }) {
   const { screen } = route
   const holdPane = useCallback((hold: boolean) => mounted.actions.holdPane(hold), [])
@@ -218,6 +237,9 @@ function Page({ route, phone }: { route: Route; phone: boolean }) {
     const record = (what: string) => (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(what)
     return <Needs words={words.needs} clock={clock} onTicket={need => record(`ticket ${need.task}`)} onChanges={need => record(`changes ${need.task}`)} ticketHref={need => `?view=board&ticket=${need.task}`}
       onTerminal={terminal => record(`terminal ${terminal}`)} canOpen={need => !need.runner} />
+  }
+  if (screen === 'landings') {
+    return <Landings workspace={route.workspace ?? 'w'} title="Landings" words={LANDINGS_WORDS} age={age} phone={phone} onChanges={record} />
   }
   return (
     <section className="g-screen" data-page={screen}>
@@ -266,6 +288,10 @@ Object.assign(window, {
         agent: { put: Array.from({ length: n }, (_, i) => agent(`extra${i}`, `Agent ${i}`, 'run', 20 + i, { ticket: `ov-9${i}` })) },
       })
     },
+    repaired,
+    answerRepair(next: Outcome | null) { answer = next },
+    /// The gate moves to its `at`th step, as one event.
+    stepGate(at: number) { runner.push({ kind: 'landings', workspace: 'w' }, { landingRow: { put: [gate(now, at)] } }) },
     /// A new title for one ticket of the Board's first tab, as one delta.
     renameTicket(key: string, title: string) {
       const at = tickets.findIndex(t => t.key === key)

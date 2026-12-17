@@ -1,7 +1,8 @@
 // The Engine view and a person's actions on it (ov-1486). The page it draws, the
 // actions on each row and every sentence about what came of a press are the Rust
 // core's (`engine_page`); this draws them and sends back what was pressed. The
-// runner decides who may act.
+// runner decides who may act. The landings it also sends are the Landings page's
+// (ov-1759).
 
 /** The core's `engine_page::Page` and its parts, as `engine.read` sends them. */
 export interface EngineOffer {
@@ -12,17 +13,11 @@ export interface EngineTicket {
   id: string; title: string; step: string; status: string; tone: 'normal' | 'waiting' | 'failed'
   summary: string | null; reason: string | null; failure: string | null; agent: string | null; review: string
 }
-export interface EngineLanding {
-  id: string; label: string; status: string; tone: 'normal' | 'waiting' | 'failed'; historical: boolean
-  members: { id: string; title: string }[]; tickets: EngineTicket[]; failure: string | null
-  ci: { status: string; sha: string } | null
-}
 export interface EnginePage {
   view: {
     workspace: string
     capacity: { id: string; label: string; used: number | null; limit: number | null; queued: number | null }[]
     stations: { id: string; label: string; tickets: EngineTicket[] }[]
-    landings: EngineLanding[]
   }
   actions: Record<string, EngineOffer[]>
   drafts: EngineDraft[]
@@ -228,28 +223,6 @@ export function openEngine(
     return node
   }
 
-  function landing(group: EngineLanding): HTMLElement {
-    const node = el('li', '', 'engine-landing')
-    node.dataset.item = group.id
-    node.append(el('h4', group.label), toned(group.status, group.tone))
-    if (group.ci) node.append(el('p', `${words.githubCI}: ${group.ci.status}`))
-    if (group.failure) node.append(el('p', group.failure, 'engine-detail'))
-    const shown = new Set(group.tickets.map(t => t.id))
-    if (group.tickets.length) {
-      const list = el('ul', '', 'engine-list')
-      list.append(...group.tickets.map(t => ticket(t)))
-      node.append(list)
-    }
-    const rest = group.members.filter(m => !shown.has(m.id))
-    if (rest.length) {
-      const list = el('ul', '', 'engine-members')
-      list.append(...rest.map(m => el('li', m.title === m.id ? m.id : `${m.id} ${m.title}`)))
-      node.append(list)
-    }
-    node.append(...offers(group.id))
-    return node
-  }
-
   function drafts(): HTMLElement {
     const section = el('section', '', 'engine-drafts')
     section.append(el('h3', words.drafts))
@@ -291,26 +264,6 @@ export function openEngine(
     if (capacity.childElementCount) out.push(capacity)
     out.push(drafts())
 
-    const running = view.landings.filter(g => !g.historical)
-    const landings = el('section')
-    landings.append(el('h3', words.landingGroups))
-    if (!running.length) landings.append(el('p', words.noLandings, 'engine-empty'))
-    else {
-      const list = el('ul', '', 'engine-list')
-      list.append(...running.map(landing))
-      landings.append(list)
-    }
-    const past = view.landings.filter(g => g.historical)
-    if (past.length) {
-      const details = el('details', '', 'engine-past')
-      details.append(el('summary', `${words.earlierLandings} · ${past.length}`))
-      const list = el('ul', '', 'engine-list')
-      list.append(...past.map(landing))
-      details.append(list)
-      landings.append(details)
-    }
-    out.push(landings)
-
     const stations = el('section')
     stations.append(el('h3', words.stations))
     const used = view.stations.filter(s => s.tickets.length)
@@ -333,7 +286,7 @@ export function openEngine(
     const active = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null
     const key = active?.dataset.engineControl
     const caret = active instanceof HTMLTextAreaElement ? [active.selectionStart, active.selectionEnd] : null
-    const open = new Set([...root.querySelectorAll('details[open]')].map(d => d.closest('[data-item]')?.getAttribute('data-item') ?? 'past'))
+    const open = new Set([...root.querySelectorAll('details[open]')].map(d => d.closest('[data-item]')?.getAttribute('data-item')))
     const scroll = root.scrollTop
 
     const head = el('div', '', 'engine-head')
@@ -361,7 +314,7 @@ export function openEngine(
     else if (!problem) out.push(el('p', words.reading, 'engine-empty'))
     root.replaceChildren(...out)
     for (const details of root.querySelectorAll('details')) {
-      if (open.has(details.closest('[data-item]')?.getAttribute('data-item') ?? 'past')) details.open = true
+      if (open.has(details.closest('[data-item]')?.getAttribute('data-item'))) details.open = true
     }
     root.scrollTop = scroll
     if (key) {

@@ -26,9 +26,10 @@ const failures = []
 // it against its baseline in perf-baseline.json. That one read draws all of
 // them is judged here, since load can't move it.
 
-const rows = [...fixture.page.view.stations, ...fixture.page.view.landings].flatMap(s => s.tickets)
+// The landings, and the tickets joined to one, are the Landings page's (ov-1759).
+const rows = fixture.page.view.stations.flatMap(s => s.tickets)
 const rowIds = new Set(rows.map(t => t.id))
-const offered = kind => Object.entries(fixture.page.actions).find(([, offers]) => offers.some(o => o.kind === kind))
+const offered = kind => Object.entries(fixture.page.actions).find(([id, offers]) => rowIds.has(id) && offers.some(o => o.kind === kind))
 
 async function test(name, run, { width = 1280, colorScheme = 'light' } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 850 }, isMobile: width < 500, colorScheme })
@@ -98,9 +99,7 @@ for (const width of [320, 1280]) {
         node.querySelector('.engine-status').textContent !== `${t.step} · ${t.status}`
     }).map(t => t.id), rows)
     assert.deepEqual(missing, [])
-    for (const landing of fixture.page.view.landings) {
-      assert.match(await row(page, landing.id).innerText(), new RegExp(landing.label))
-    }
+    for (const landing of fixture.page.view.landings) assert.equal(await row(page, landing.id).count(), 0, 'landings have their own page')
     // The whole question: the approval's code is only in it.
     assert.equal(await page.locator('#engine .engine-question').textContent(), fixture.page.drafts[0].question)
     await fits(page)
@@ -130,7 +129,7 @@ for (const width of [320, 1280]) {
   }, { width })
 }
 
-for (const kind of ['cancel', 'resolve', 'settle_landed', 'settle_not_landed']) {
+for (const kind of ['cancel', 'resolve']) {
   await test(`${kind} sends the row and kind the person chose`, async page => {
     const [item, offers] = offered(kind)
     const offer = offers.find(o => o.kind === kind)
@@ -160,8 +159,8 @@ for (const approve of [true, false]) {
 }
 
 await test('a refusal and a lost answer are said, with the runner’s words apart', async page => {
-  const [item, offers] = offered('settle_landed')
-  const offer = offers.find(o => o.kind === 'settle_landed')
+  const [item, offers] = offered('resolve')
+  const offer = offers.find(o => o.kind === 'resolve')
   const press = async () => {
     await row(page, item).getByRole('button', { name: offer.label, exact: true }).click()
     await row(page, item).locator('.engine-confirm').getByRole('button', { name: offer.label, exact: true }).click()
@@ -216,8 +215,6 @@ if (out) {
         await row(page, item).locator('textarea').fill('I checked its processes and the worktree.')
         await row(page, item).evaluate(node => node.scrollIntoView({ block: 'center' }))
         await shot('confirm')
-        await page.locator('#engine [data-item^="group-"]').evaluate(node => node.scrollIntoView({ block: 'start' }))
-        await shot('landing')
         await page.locator('#engine .engine-draft .engine-buttons').evaluate(node => node.scrollIntoView({ block: 'center' }))
         await shot('draft-buttons')
         await fits(page)

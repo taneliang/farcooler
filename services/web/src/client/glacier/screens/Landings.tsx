@@ -252,7 +252,7 @@ function Question({ workspace, landing, repair, words, onClose }: {
   const [reason, setReason] = useState('')
   const asks = repair.reasonLabel !== null
   return (
-    <Dialog title={repair.label} open onClose={onClose} primary={repair.label} dismiss={words.keep} disabled={asks && !reason.trim()}
+    <Dialog title={repair.label} open onClose={onClose} primary={repair.label} dismiss={words.keep} destructive={repair.destructive} disabled={asks && !reason.trim()}
       onSubmit={() => {
         // What came of it is said on the landing's row.
         void actions.repair({ workspace, landing: landing.id }, repair, words.unconfirmed, asks ? reason.trim() : undefined)

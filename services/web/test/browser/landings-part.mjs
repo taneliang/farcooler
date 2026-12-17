@@ -1,0 +1,305 @@
+#!/usr/bin/env node
+// Landings (ov-1759) in Chromium, in the frame (frame-harness.tsx), over the
+// real stylesheets and the icon sprite, under the strict style policy:
+//
+// - the gate's card with its five steps, Waiting to land, Failed with its
+//   reason and Retry, then what landed by day, newest first;
+// - a row opens in place to its commits, each of which opens its ticket's
+//   changes; the keyboard walks, opens and closes them;
+// - the rare repairs are in the row's ⋯ menu alone, read when it opens, and
+//   each asks before it is sent; what came of it is said on the row;
+// - older days are read a page at a time as the list scrolls, with about a
+//   screen of rows in the DOM;
+// - a step moving in the gate redraws the card alone, and nothing is read on
+//   a clock;
+// - a phone draws 48 px rows without the id; no sideways scroll at 1280 or
+//   390, light or dark; no console error or CSP violation.
+//
+//   node test/browser/walk-ticket.mjs page --part landings [--shots DIR]
+//
+// With a directory it also draws the page at 1280 and at phone width, light
+// and dark, each beside ov-1751's drawing of it
+// (.claude/agent/reports/ov-1751/landings.html).
+
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import { build } from 'esbuild'
+import { finish, openChromium, shots } from './journey.mjs'
+
+import { SPRITE } from '../../scripts/sprite.mjs'
+import { styles } from '../../scripts/styles.mjs'
+
+const out = shots()
+const design = resolve('../../.claude/agent/reports/ov-1751/landings.html')
+
+const bundle = await build({
+  entryPoints: ['test/browser/frame-harness.tsx'], bundle: true, write: false, format: 'esm', target: 'es2022', jsx: 'automatic',
+  minify: true, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'error',
+})
+const script = bundle.outputFiles[0].text
+const origin = 'https://landings.test'
+const css = `${styles()}\nhtml, body { margin: 0; height: 100%; }\n.g-composer { flex: none; padding: var(--sp-3); } .g-composer textarea { width: 100%; box-sizing: border-box; }`
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body>${readFileSync(SPRITE, 'utf8')}<div id="root"></div><script type="module" src="/frame.js"></script></body></html>`
+const csp = `default-src 'none'; script-src ${origin}/frame.js; style-src 'self'; img-src data:`
+const browser = await openChromium()
+const failures = []
+const LANDINGS = '?view=landings&workspace=w'
+
+async function open({ width, height = 800, colorScheme = 'light', query = LANDINGS, clock = false, platform = 'MacIntel' }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
+  await context.route(origin + '/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/frame.js') return route.fulfill({ contentType: 'text/javascript', body: script })
+    if (path === '/app.css') return route.fulfill({ contentType: 'text/css', body: css })
+    return route.fulfill({ contentType: 'text/html', body: html, headers: { 'content-security-policy': csp } })
+  })
+  const page = await context.newPage()
+  const problems = []
+  page.on('pageerror', error => problems.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
+  await page.addInitScript(name => {
+    Object.defineProperty(navigator, 'platform', { get: () => name })
+    document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
+    window.__loads = (window.__loads ?? 0) + 1
+  }, platform)
+  if (clock) await page.clock.install()
+  // The cold boot alone gets a long wait: on a loaded gate host it has taken
+  // over 30 s (load 66 on 12 cores). What the cases check keeps the default.
+  const boot = { timeout: 120_000 }
+  await page.goto(`${origin}/${query}`, boot)
+  await page.waitForFunction(() => window.__frame?.ready, undefined, boot)
+  await page.waitForSelector(query.includes('landings=none') ? '.g-landings .ui-empty' : '.g-landings .g-landing-row', boot)
+  await settled(page)
+  return { context, page, problems }
+}
+
+const settled = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))))
+const route = page => page.evaluate(() => Object.fromEntries(new URL(location.href).searchParams))
+
+async function test(name, run) {
+  try {
+    await run()
+    console.log(`ok   ${name}`)
+  } catch (error) {
+    failures.push(name)
+    console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 6).join('\n     ')}`)
+  }
+}
+
+async function withPage(options, run) {
+  const { context, page, problems } = await open(options)
+  try {
+    await run(page)
+    assert.deepEqual(problems, [], 'no console error or CSP violation')
+  } finally {
+    await context.close()
+  }
+}
+
+const row = (page, key) => page.locator(`.g-landing-row[data-landing="${key}"]`)
+const line = (page, key) => row(page, key).locator('.g-landing-line')
+const heads = page => page.locator('.g-landings-head').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' ').trim()))
+const repaired = page => page.evaluate(() => window.__frame.repaired)
+const menu = async (page, key) => {
+  await row(page, key).getByRole('button', { name: 'More actions' }).click()
+  await page.getByRole('menu').waitFor()
+}
+
+await test('the gate card with its five steps, then Waiting to land, Failed and each day', () => withPage({ width: 1280, height: 1000 }, async page => {
+  const card = row(page, 'ov-1744')
+  assert.deepEqual(await card.locator('.g-gate-steps li').allInnerTexts(), ['Base', 'Rebase', 'Tests', 'Merge', 'CI'])
+  assert.deepEqual(await card.locator('.g-gate-steps .ui-status').evaluateAll(nodes => nodes.map(n => n.dataset.status)), ['done', 'done', 'run', 'todo', 'todo'])
+  assert.equal(await card.locator('[aria-current="step"]').innerText(), 'Tests')
+  assert.equal(await card.locator('.g-landing-time').innerText(), '14m')
+  assert.deepEqual((await heads(page)).slice(0, 5), ['Waiting to land 1', 'Failed 1', 'Today 4', 'Yesterday 3', 'Sunday 8'])
+  assert.match(await line(page, 'ov-1741').innerText(), /after your review/)
+  const failed = row(page, 'ov-1736')
+  assert.match(await failed.innerText(), /rust-tests timed out/)
+  assert.ok(await failed.getByRole('button', { name: 'Retry' }).isVisible())
+  assert.equal(await page.getByRole('button', { name: 'Retry', exact: true }).count(), 1)
+  const landed = line(page, 'ov-1748')
+  assert.equal(await landed.locator('.ui-status').getAttribute('data-status'), 'done')
+  assert.equal(await landed.locator('.g-landing-time').innerText(), '05:08')
+  assert.equal((await row(page, 'ov-1748').boundingBox()).height, 36)
+  await landed.hover()
+  assert.equal(await landed.evaluate(n => getComputedStyle(n).backgroundColor), 'rgba(0, 0, 0, 0)', 'the row alone shows the hover')
+  assert.equal(await row(page, 'ov-1748').getByRole('button', { name: 'More actions' }).count(), 0, 'nothing to repair once landed')
+  // The cards are the gate's alone.
+  assert.equal(await page.locator('.g-landing-row[data-gate]').count(), 1)
+}))
+
+await test('an opened landing shows its commits, and each opens its ticket’s changes', () => withPage({ width: 1280, height: 1000 }, async page => {
+  await line(page, 'ov-1705').click()
+  const open = row(page, 'ov-1705')
+  assert.equal(await line(page, 'ov-1705').getAttribute('aria-expanded'), 'true')
+  assert.deepEqual(await open.locator('.g-commit').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' '))), [
+    '770b446 ov-1705 Tests: keep the Chrome prompt fixture where selection maps it',
+    '5f2601a ov-1706 Send the trust remedy to a folder that covers the build',
+    '7871670 ov-1707 Name Claude Code’s new first-run prompts',
+  ])
+  await open.locator('.g-commit').nth(1).click()
+  await line(page, 'ov-1748').click()
+  await row(page, 'ov-1748').getByRole('button', { name: 'Open changes' }).last().click()
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['changes ov-1706', 'changes ov-1748'])
+  await line(page, 'ov-1705').click()
+  assert.equal(await open.locator('.g-commit').count(), 0)
+}))
+
+await test('the keyboard: J to a row past the heads, Enter opens and closes it, Tab reaches its buttons', () => withPage({ width: 1280 }, async page => {
+  await page.locator('.g-landings .v-list').focus()
+  for (let i = 0; i < 4; i++) await page.keyboard.press('j')
+  await settled(page)
+  assert.equal(await page.locator('.g-landing-row[data-active]').getAttribute('data-landing'), 'ov-1736')
+  await page.keyboard.press('Enter')
+  await row(page, 'ov-1736').locator('.g-commit').first().waitFor()
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Retry')
+  await page.keyboard.press('Enter')
+  await row(page, 'ov-1736').getByRole('status').waitFor()
+  assert.deepEqual(await repaired(page), [{ landing: 'l-ov-1736', kind: null }])
+  await page.locator('.g-landings .v-list').focus()
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal(await row(page, 'ov-1736').locator('.g-commit').count(), 0)
+}))
+
+await test('Retry says what came of it on its row, and so does a runner that never answered', () => withPage({ width: 1280 }, async page => {
+  const failed = row(page, 'ov-1736')
+  await failed.getByRole('button', { name: 'Retry' }).click()
+  await failed.getByRole('status').getByText('Retried ov-1736.').waitFor()
+  await page.evaluate(() => window.__frame.answerRepair(null))
+  await failed.getByRole('button', { name: 'Retry' }).click()
+  await failed.getByRole('status').getByText('The action wasn’t confirmed.').waitFor()
+}))
+
+await test('the rare repairs are in the ⋯ menu alone, and each asks before it is sent', () => withPage({ width: 1280 }, async page => {
+  const words = await page.locator('.g-landings').innerText()
+  for (const rare of ['Cancel', 'Close', 'Settle', 'Resolve']) assert.ok(!words.includes(rare), `${rare} is on the page`)
+  await menu(page, 'ov-1736')
+  await page.getByRole('menuitem', { name: 'Resolve Step · ov-1736' }).waitFor()
+  await page.getByRole('menuitem', { name: 'Close Landing' }).click()
+  const dialog = page.getByRole('dialog')
+  assert.match(await dialog.innerText(), /The landing is over\. Its record stays\./)
+  const send = dialog.getByRole('button', { name: 'Close Landing' })
+  assert.ok(await send.isDisabled(), 'it needs the reason')
+  assert.deepEqual(await repaired(page), [])
+  await dialog.getByLabel('Why It Is Over').fill('Landed by hand')
+  await page.evaluate(() => window.__frame.answerRepair({ ok: true, message: 'The landing was closed.', detail: null }))
+  await send.click()
+  await row(page, 'ov-1736').getByRole('status').getByText('The landing was closed.').waitFor()
+  assert.deepEqual(await repaired(page), [{ landing: 'l-ov-1736', kind: 'close', reason: 'Landed by hand' }])
+  // The way out sends nothing.
+  await menu(page, 'ov-1744')
+  await page.getByRole('menuitem', { name: 'Cancel Landing' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Don’t do it' }).click()
+  await page.getByRole('dialog').waitFor({ state: 'detached' })
+  assert.equal((await repaired(page)).length, 1)
+  await menu(page, 'ov-1741')
+  await page.getByRole('menuitem', { name: 'Nothing to repair' }).waitFor()
+}))
+
+await test('older days are read in pages as the list scrolls, with about a screen of rows in the DOM', () => withPage({ width: 1280 }, async page => {
+  const held = () => page.evaluate(() => window.__frame.store.read().server.landingRow.byId.size)
+  assert.ok(await held() <= 210, `${await held()} landings before any scroll`)
+  for (let i = 0; i < 12 && await held() < 410; i++) {
+    await page.locator('.g-landings .v-list').evaluate(n => { n.scrollTop = n.scrollHeight })
+    await settled(page)
+  }
+  assert.equal(await held(), 410)
+  for (let i = 0; i < 4; i++) {
+    await page.locator('.g-landings .v-list').evaluate(n => { n.scrollTop = n.scrollHeight })
+    await settled(page)
+  }
+  assert.ok(await page.locator('.g-landings .v-row').count() < 70)
+  await page.locator('.g-landing-row[data-landing="ov-1301"]').waitFor()
+  assert.equal(await page.evaluate(() => window.__loads), 1)
+}))
+
+await test('a step moving in the gate redraws the card alone, and nothing is read on a clock', () => withPage({ width: 1280 }, async page => {
+  await page.evaluate(() => {
+    window.__seen = new Set()
+    new MutationObserver(records => {
+      for (const r of records) {
+        const at = (r.target.nodeType === 3 ? r.target.parentElement : r.target).closest('[data-landing]')
+        window.__seen.add(at?.dataset.landing ?? 'the list')
+      }
+    }).observe(document.querySelector('.g-landings'), { subtree: true, childList: true, characterData: true, attributes: true })
+    window.__frame.stepGate(3)
+  })
+  await page.waitForFunction(() => document.querySelector('.g-gate-steps [data-now]')?.textContent === 'Merge')
+  await settled(page)
+  assert.deepEqual(await page.evaluate(() => [...window.__seen]), ['ov-1744'])
+  const before = await page.evaluate(() => window.__frame.runner.bytesIn)
+  await page.waitForTimeout(3000)
+  assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before)
+}))
+
+await test('with none, it says so', () => withPage({ width: 1280, query: `${LANDINGS}&landings=none` }, async page => {
+  assert.equal(await page.locator('.g-landings .ui-empty').innerText(), 'Nothing is landing, and nothing has landed yet.')
+}))
+
+await test('a phone: 48 px rows without the id, its buttons a finger wide, no sideways scroll', () => withPage({ width: 390, height: 844 }, async page => {
+  assert.equal((await row(page, 'ov-1748').boundingBox()).height, 48)
+  assert.equal(await row(page, 'ov-1748').locator('.g-key').isVisible(), false)
+  await line(page, 'ov-1705').click()
+  await settled(page)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('.g-landings .v-row')].every(n => n.scrollWidth <= n.clientWidth)))
+}))
+
+for (const colorScheme of ['light', 'dark']) {
+  await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }))
+}
+
+// Screenshots: Landings beside ov-1751's drawing of it, at each width and theme.
+if (out) {
+  const shots = []
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [name, width, height] of [['1280', 1280, 800], ['phone', 390, 844]]) {
+      const { context, page } = await open({ width, height, colorScheme })
+      const ours = `${out}/landings-${name}-${colorScheme}.png`
+      // As drawn: the landing of three commits is open.
+      await line(page, 'ov-1705').click()
+      await page.locator('.g-landings .v-list').evaluate(n => { n.scrollTop = 0 })
+      await page.mouse.move(0, 0)
+      // The drawing shows no focus; the frame puts it on the list at start.
+      await page.evaluate(() => document.activeElement?.blur())
+      await settled(page)
+      await page.screenshot({ path: ours })
+      if (name === '1280' && colorScheme === 'light') {
+        await row(page, 'ov-1736').getByRole('button', { name: 'More actions' }).click()
+        await page.getByRole('menuitem', { name: 'Close Landing' }).waitFor()
+        await page.screenshot({ path: `${out}/landings-1280-menu-light.png` })
+        await page.getByRole('menuitem', { name: 'Close Landing' }).click()
+        await page.getByRole('dialog').waitFor()
+        await page.waitForTimeout(300)
+        await page.screenshot({ path: `${out}/landings-1280-close-light.png` })
+      }
+      await context.close()
+      shots.push({ name, colorScheme, ours, width, height })
+    }
+  }
+  if (existsSync(design)) {
+    for (const shot of shots) {
+      const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, colorScheme: shot.colorScheme })
+      const page = await context.newPage()
+      await page.goto(`file://${design}`)
+      await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), shot.colorScheme)
+      const theirs = `${out}/ov-1751-${shot.name}-${shot.colorScheme}.png`
+      await page.locator(shot.name === 'phone' ? '.win.ph' : '.win:not(.ph)').first().screenshot({ path: theirs })
+      // Side by side: ov-1751's drawing on the left, the built page on the right.
+      const pair = (file, label) => `<figure><figcaption>${label}</figcaption><img src="data:image/png;base64,${readFileSync(file).toString('base64')}"></figure>`
+      await page.setViewportSize({ width: shot.name === 'phone' ? 900 : 2640, height: 1000 })
+      await page.setContent(`<!doctype html><style>body{margin:0;padding:16px;display:flex;gap:24px;align-items:flex-start;background:${shot.colorScheme === 'dark' ? '#0E1012' : '#EDEFF2'};color:${shot.colorScheme === 'dark' ? '#E5E7EA' : '#15181C'};font:13px system-ui}figure{margin:0}figcaption{margin-bottom:8px}img{display:block;border-radius:12px}</style>${pair(theirs, 'ov-1751 (design)')}${pair(shot.ours, 'ov-1759 (built)')}`)
+      await page.screenshot({ path: `${out}/compare-${shot.name}-${shot.colorScheme}.png`, fullPage: true })
+      await context.close()
+    }
+  }
+}
+
+await browser.close()
+finish(failures)

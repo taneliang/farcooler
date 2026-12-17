@@ -39,6 +39,7 @@ async fn landings_page_newest_first_with_steps_commits_and_version() {
     assert_eq!(entry.steps.len(), 5, "its steps");
     assert_eq!(entry.commits.len(), 1, "its commit");
     assert_eq!(entry.commits[0].key, tasks[4].key);
+    assert_eq!(entry.commits[0].title, tasks[4].title);
     assert!(prost::Message::encoded_len(&first) < 64 * 1024);
 
     let second = page(&mut link, repo.workspace, first.next_before.clone(), 2).await;

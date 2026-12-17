@@ -241,9 +241,6 @@ button.danger { color: var(--danger-text); }
 .account-sheet .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
 .saved-copies code { display: block; margin-bottom: var(--sp-3); overflow-wrap: anywhere; font-size: var(--fs-sm); }
 
-/* Engine group rows wrap whole ticket titles and bounded failure context on phones. */
-.plan-landing-group { padding: var(--sp-3) var(--sp-4); margin: var(--sp-2) 0; overflow-wrap: anywhere; }
-
 .workflow-runs .workflow-action-secondary, .workflow-runs .workflow-action-destructive { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 var(--hairline) currentColor; }
 .workflow-runs .workflow-action-destructive { color: var(--danger-text); }
 
@@ -258,10 +255,8 @@ button.danger { color: var(--danger-text); }
 .engine-observed { font-size: var(--fs-body); }
 .engine-capacity { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0 0; padding: 0; list-style: none; font-size: var(--fs-body); color: var(--text-muted); }
 .engine-list { margin: 0; padding: 0; list-style: none; }
-.engine-ticket, .engine-landing, .engine-draft { min-width: 0; padding: var(--sp-3) var(--sp-3); border: var(--hairline) solid var(--border); border-radius: var(--r-lg); background: var(--bg-card); }
-.engine-ticket + .engine-ticket, .engine-landing + .engine-landing, .engine-draft + .engine-draft { margin-top: var(--sp-2); }
-.engine-landing .engine-list { margin-top: var(--sp-2); }
-.engine-members { margin: var(--sp-2) 0 0; padding-left: var(--sp-5); font-size: var(--fs-body); color: var(--text-muted); }
+.engine-ticket, .engine-draft { min-width: 0; padding: var(--sp-3) var(--sp-3); border: var(--hairline) solid var(--border); border-radius: var(--r-lg); background: var(--bg-card); }
+.engine-ticket + .engine-ticket, .engine-draft + .engine-draft { margin-top: var(--sp-2); }
 .engine-status { font-size: var(--fs-body); color: var(--text-muted); }
 .engine-status.engine-failed { color: var(--danger-text); }
 .engine-summary, .engine-detail { font-size: var(--fs-body); white-space: pre-wrap; }

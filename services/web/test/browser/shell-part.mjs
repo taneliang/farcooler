@@ -12,7 +12,7 @@
 //   only the page: no sidebar, no pane, no tab bar;
 // - only Glacier (ov-1778): at 390, 1100, 1280 and 1600 px no old footer, nav
 //   row, Terminals list or workspace link is drawn on any page; the sidebar
-//   lights the page shown (a terminal lights its row, the Engine Landings);
+//   lights the page shown (a terminal lights its row, the Engine none);
 //   the runner's sheet, Settings and the palette hold what the footer did;
 //   lost terminals are one line under Agents that opens their sheet;
 // - at 390, 1100 and 1280 px: no sideways scroll, no page error.
@@ -171,7 +171,7 @@ await test('the sidebar lights the page shown, for every route', async page => {
   assert.deepEqual(await lit(page), ['Needs you'])
 }, { query: '?page=board&view=board' })
 
-for (const [query, expected] of [['?page=terminals&terminal=t1', ['Shell · main']], ['?page=engine', ['Landings']], ['?page=terminals', []], ['?page=plan&view=plan', ['Plan']]]) {
+for (const [query, expected] of [['?page=terminals&terminal=t1', ['Shell · main']], ['?page=engine', []], ['?page=terminals', []], ['?page=plan&view=plan', ['Plan']]]) {
   await test(`an old link, ${query}, lights ${JSON.stringify(expected)}`, async page => {
     if (expected.length) await page.waitForFunction(() => document.querySelector('.g-shell [aria-current="page"]'))
     assert.deepEqual((await lit(page)).map(text => text.trim()), expected)

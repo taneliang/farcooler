@@ -9,7 +9,7 @@ import { once } from 'node:events'
 import { unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { mod, runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
+import { mod, runCommand, showNeeds, terminalRows } from './frame-steps.mjs'
 
 export const wait = { timeout: 30_000 }
 export const assert = (ok, message) => { if (!ok) throw new Error(message) }
@@ -204,13 +204,15 @@ export async function findTicket(page, shoot) {
   console.log(`⌘K found ${key} by its title and by its key, and opened it`)
 }
 
-/// Follow the landing in Plan, as the runner in `dir` moves it.
+/// Follow the landing on Landings (ov-1759), as the runner in `dir` moves it.
 export async function followLanding(page, dir) {
-  await showPlan(page)
+  await page.getByRole('link', { name: 'Landings', exact: true }).click()
+  await page.locator('.g-landings .ui-empty').waitFor(wait)
   writeFileSync(join(dir, 'open-landing'), '')
-  const landing = page.locator('#plan section').filter({ has: page.getByRole('heading', { name: /^Landing(?: 0)?$/ }) })
-  await landing.getByText('Checking Here', { exact: true }).waitFor(wait)
+  const gate = page.locator('.g-landing-row[data-gate]')
+  const now = word => gate.locator('[aria-current="step"]').filter({ hasText: word }).waitFor(wait)
+  await now('Tests')
   writeFileSync(join(dir, 'advance-landing'), '')
-  await landing.getByText(/^checking on ci$/i).waitFor(wait)
-  console.log('followed the runner’s landing in Plan')
+  await now('CI')
+  console.log('followed the runner’s landing through its gate on Landings')
 }

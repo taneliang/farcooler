@@ -31,8 +31,8 @@ renderPlan(
 for (const id of ['work', 'plan']) document.getElementById(id)!.hidden = false
 for (const id of ['status', 'needs', 'pane', 'terminal-list']) document.getElementById(id)!.hidden = true
 ;(window as any).golden = golden.answer.view
-// A queue without themes, line tickets or pipeline agents must still reach the
-// current Plan screen. Its complete words come from the Rust queue golden.
+// A plan of landings alone, from the Rust queue golden: the Plan draws none of
+// them (ov-1759).
 const queueRoot = document.createElement('div')
 queueRoot.id = 'landing-queue'
 queueRoot.className = 'plan'
