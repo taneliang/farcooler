@@ -91,7 +91,8 @@ const needIn = (need: Entity<'need'>, workspace?: string): boolean => !workspace
 /// An item's answers that send something from here: what the pane's card has buttons for. An Open answer is
 /// Needs you's alone, as a review's changes are.
 export function sent(need: Entity<'need'>): (NeedAnswer & { press: Sends })[] {
-  return need.answers.filter(a => a.press.how === 'ask' || a.press.how === 'decide') as ReturnType<typeof sent>
+  // Told by their fields: an ask carries `ask`, a ticket's answer `body`; an Open and a review's changes neither.
+  return need.answers.filter(a => 'ask' in a.press || 'body' in a.press) as ReturnType<typeof sent>
 }
 
 /// `workspace`'s open questions this browser can answer, oldest first.
