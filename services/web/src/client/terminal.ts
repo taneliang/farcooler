@@ -147,8 +147,10 @@ export class PaneView implements Pane<WebRunner> {
     this.tickets?.dispose()
     this.watching.disconnect()
     window.removeEventListener('pagehide', this.onPageHide)
-    this.term.dispose()
     this.host.remove()
+    // xterm measures itself in a timer it sets as it opens and never clears, which throws once it is disposed: a pane
+    // closed as soon as it opened (another agent picked) lets that run first.
+    window.setTimeout(() => this.term.dispose(), 0)
   }
 
   /// Show `terminal` from `runner`, replacing whatever was shown.

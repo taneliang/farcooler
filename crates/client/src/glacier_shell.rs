@@ -154,7 +154,7 @@ pub fn agents(request: &Value) -> Value {
         }
         // The ticket it works, by the id that opens it (ov-1757): the terminal's own, or on a runner that doesn't
         // say, its ask's.
-        if let Some(task) = terminal["task"].as_str().or_else(|| asked_on(id, "id")).filter(|_| !orchestrator) {
+        if let Some(task) = terminal["task"].as_str().or_else(|| asked_on(id, "id")).filter(|_| agent && !orchestrator) {
             row["ticket"] = json!(task);
         }
         if let Some(key) = ticket_of(id) { row["detail"] = json!(key) }

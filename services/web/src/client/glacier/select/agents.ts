@@ -64,17 +64,21 @@ export const orchestratorUrgent = (workspace?: string) => (state: State): Entity
   return null
 }
 
-/// The agent a ticket page highlights in the sidebar (ov-1751 §4): the one
-/// working the open ticket. Null with no ticket, or no agent on it.
-export const agentOfTicket = (ticket: string | null) => (state: State): string | null => {
+/// The agent a ticket's page shows and acts on, and the one the sidebar
+/// highlights with it (ov-1751 §4). A ticket can have several (a second
+/// `task dispatch`, or ones that stopped): `asked`, a terminal, is the one
+/// chosen while it is on the ticket; otherwise the newest live one, else the
+/// newest that stopped. Ids are UUIDv7, so the highest is the newest. Null
+/// with no ticket, or no agent on it.
+export const agentOfTicket = (ticket: string | null, asked: string | null = null) => (state: State): string | null => {
   if (!ticket) return null
-  let stopped: string | null = null
+  let best: Entity<'agent'> | null = null
   for (const agent of state.server.agent.byId.values()) {
     if (agent.ticket !== ticket) continue
-    if (!agent.stopped) return agent.id
-    stopped ??= agent.id
+    if (agent.terminal === asked) return agent.id
+    if (!best || (!agent.stopped === !best.stopped ? agent.id > best.id : !agent.stopped)) best = agent
   }
-  return stopped
+  return best?.id ?? null
 }
 
 /// `workspace`'s orchestrator seat, while nothing runs in it.

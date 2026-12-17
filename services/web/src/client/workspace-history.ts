@@ -12,6 +12,8 @@ export interface Route {
   boardTask?: string
   /// The Board's tab, or its open ticket's: the `tab` the frame reads.
   boardTab?: string
+  /// The agent its open ticket shows, by its terminal, when one was asked for: the `agent` the frame reads.
+  boardAgent?: string
   slot?: Slot
   ticket?: { runner: string; id: string; key: string; title: string; record?: boolean }
 }
@@ -23,6 +25,7 @@ export function workspaceUrl(runner: string, route: Route): URL {
     url.searchParams.set('view', 'board')
     if (boardTask) url.searchParams.set('ticket', boardTask)
     if (route.boardTab) url.searchParams.set('tab', route.boardTab)
+    if (boardTask && route.boardAgent) url.searchParams.set('agent', route.boardAgent)
   } else {
     // The frame (glacier/shell) reads where you are from `view`, so Needs You
     // and the Plan say it too; the hash stays for the pages it doesn't know.
@@ -99,7 +102,8 @@ export class WorkspaceHistory {
       const boardTask = params.get('ticket') ?? undefined
       // A link from before ov-1757 names a ticket's changes or files by `review`.
       const boardTab = params.get('tab') ?? (boardTask ? params.get('review') : null) ?? undefined
-      return { space, page: 'board', tab: 'board', boardTask, boardTab }
+      const boardAgent = (boardTask && params.get('agent')) || undefined
+      return { space, page: 'board', tab: 'board', boardTask, boardTab, boardAgent }
     }
     return { ...this.fallback, space, terminal: params.get('terminal') ?? undefined, worktree: params.get('worktree') ?? undefined }
   }

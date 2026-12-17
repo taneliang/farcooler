@@ -23,15 +23,17 @@ await init({ module_or_path: '/farcooler_web.wasm' })
 const words = JSON.parse(glacierTicketWords()) as TicketDeps['words']
 
 const TABS = [{ id: 'activity', label: 'Activity' }, { id: 'terminal', label: 'Terminal' }, { id: 'brief', label: 'Brief' }, { id: 'changes', label: 'Changes' }]
+/// In the words of the core's `glacier_ticket::brief`, which projects it in the app.
 const BRIEF: Entity<'page'>['brief'] = [
   { id: 'intent', title: 'Intent', lines: ['One place to talk to the orchestrator, beside every page: its answers as plain text, its questions as cards you can answer in place, and each landing as one line.'] },
-  { id: 'acceptance', title: 'Acceptance', criteria: [
+  { id: 'acceptance', title: 'Done when', criteria: [
     { text: 'A question shows its whole text, the recommended answer first', met: true },
     { text: 'A landing is one line, with its changes a press away', met: true },
     { text: 'The answers stay on one row at 456 px', met: false },
   ] },
   { id: 'constraints', title: 'Constraints', lines: ['Words come from the Rust core', 'Tokens and components from ov-1741 only'] },
-  { id: 'labels', title: 'Labels', lines: ['web, glacier'], quiet: true },
+  { id: 'labels', title: 'Labels', lines: ['web, glacier'] },
+  { id: 'waiting', title: 'Waiting on', lines: ['Nothing.'], quiet: true },
 ]
 const REVIEW = { files: 'Files', changes: 'Changes', loading: 'Loading…' }
 
@@ -61,6 +63,23 @@ function push(runner: MemoryRunner, now: number): void {
   })
   runner.push({ kind: 'ticket', id: 'ov-none' }, { page: { put: [{ id: 'ov-none', v: 1, key: '', title: '', glyph: 'todo', state: '', tabs: [], brief: [], missing: 'No ticket on this runner has the key in this link.' }] } })
 
+  // Two agents on one ticket, the older listed first: both running on ov-1750, both stopped on ov-1752. Only for the
+  // checks that open them, so the sidebar the others read (and the screenshots) is ov-1751's.
+  const several = ['ov-1750', 'ov-1752'].find(id => location.search.includes(id))
+  if (several) {
+    const n = several.slice(3)
+    runner.push({ kind: 'ticket', id: several }, { page: { put: [page(several, 'Web: built twice')] } })
+    const stopped = several === 'ov-1752' ? { stopped: { state: 'Failed', restart: { label: 'Restart', name: 'Restart this agent' } } } : {}
+    const on = (id: string, label: string, rank: number): Entity<'agent'> => ({ id, v: 1, terminal: `t-${id}`, label, glyph: 'run', rank, ticket: several, doing: 'Building', ...stopped })
+    runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: [on(`a${n}`, 'First builder', 6), on(`b${n}`, 'Second builder', 7)] } })
+    for (const [id, says] of [[`a${n}`, 'The first builder’s words.'], [`b${n}`, 'The second builder’s words.']]) {
+      runner.push({ kind: 'thread', terminal: `t-${id}` }, { row: { put: [
+        { id: `${id}-turn`, v: 1, thread: `t-${id}`, ord: 0, kind: 'turn', text: 'Build it.', turn: true, working: !stopped.stopped, at: now - 5 * min },
+        { id: `${id}-says`, v: 1, thread: `t-${id}`, ord: 1, kind: 'prose', text: says, at: now - 4 * min },
+      ] } })
+    }
+  }
+
   const t = 't-a1743'
   const row = (id: string, ord: number, ago: number, kind: Entity<'row'>['kind'], text: string, extra: Partial<Entity<'row'>> = {}): Entity<'row'> =>
     ({ id, v: 1, thread: t, ord, kind, text, at: now - ago * min, ...extra })
@@ -78,8 +97,8 @@ function push(runner: MemoryRunner, now: number): void {
   ] } })
 }
 
-/// What the checks read: how many terminals are attached now, and have been; what was typed; what the menu asked for.
-const told = { attached: 0, attaches: 0, typed: '', asked: [] as string[] }
+/// What the checks read: how many terminals are attached now, and have been, and the last one; what was typed; what the menu asked for.
+const told = { attached: 0, attaches: 0, terminal: '', typed: '', asked: [] as string[] }
 
 const SCREEN = '\x1b[32m✓\x1b[0m chat › question card › renders the recommended answer as primary\r\n\x1b[32m✓\x1b[0m chat › question card › answers by number on a focused card\r\n' +
   '\x1b[32m✓\x1b[0m chat › landing line › opens the landing\'s changes\r\n\x1b[32m✓\x1b[0m chat › landing line › never raises a toast\r\n' +
@@ -95,10 +114,11 @@ const DIFF = {
   mark: { label: 'Mark reviewed', edit: { action: 'review', reviewed: true } },
 }
 const wasm = {
-  terminals: async () => JSON.stringify([{ id: 't-a1743', columns: 80, rows: 24 }]),
-  attach: async (_: string, write: (bytes: Uint8Array) => void) => {
+  terminals: async () => JSON.stringify(['t-a1743', 't-a1750', 't-b1750'].map(id => ({ id, columns: 80, rows: 24 }))),
+  attach: async (terminal: string, write: (bytes: Uint8Array) => void) => {
     told.attached++
     told.attaches++
+    told.terminal = terminal
     setTimeout(() => write(new TextEncoder().encode(SCREEN)), 0)
     let open = true
     return {
@@ -141,9 +161,9 @@ ticketStore.handle({
 
 function Frame(props: { route: Route; nav: Navigator; phone: boolean; thread: ThreadWords; age(ms: number): string; holdPane(hold: boolean): void }): ReactNode {
   const { route, nav } = props
-  const board: Route = { ...route, ticket: null, tab: null }
+  const board: Route = { ...route, ticket: null, tab: null, agent: null }
   return <TicketPage key={route.ticket} deps={{ words, age: props.age }} store={ticketStore} thread={props.thread} ticket={route.ticket!} tab={route.tab}
-    onTab={tab => nav.go({ ...route, tab })} crumb={{ label: 'Board', href: nav.href(board), go: () => nav.go(board) }} back={{ label: 'Back', go: () => { nav.back(route) } }}
+    onTab={tab => nav.go({ ...route, tab })} agent={route.agent} onTerminal={terminal => nav.go({ ...route, tab: 'terminal', agent: terminal })} crumb={{ label: 'Board', href: nav.href(board), go: () => nav.go(board) }} back={{ label: 'Back', go: () => { nav.back(route) } }}
     phone={props.phone} href={key => `${location.origin}/?ticket=${key}`} holdPane={props.holdPane} onReply={need => told.asked.push(`reply ${need.id}`)}
     notTaken={() => 'That answer didn’t reach the runner.'} notStopped={() => 'The agent didn’t stop.'} />
 }

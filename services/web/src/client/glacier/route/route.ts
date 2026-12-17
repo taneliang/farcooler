@@ -14,6 +14,9 @@ export interface Route {
   ticket: string | null
   /// The Board's tab, or with a ticket open its tab, by the core's id; null for the first.
   tab: string | null
+  /// The agent the open ticket shows, by its terminal, when one was asked for (a ticket can have several); null for
+  /// the page's own choice (`agentOfTicket`). Only with a ticket.
+  agent: string | null
 }
 
 export const SCREENS: readonly Screen[] = Object.freeze(['home', 'needs', 'board', 'plan', 'landings'] as const)
@@ -28,6 +31,7 @@ export function parseRoute(url: URL, fallback: Screen = 'board'): Route {
     screen: screen && SCREENS.includes(screen) ? screen : fallback,
     ticket: params.get('ticket'),
     tab: params.get('tab'),
+    agent: params.get('ticket') ? params.get('agent') : null,
   }
 }
 
@@ -43,5 +47,6 @@ export function routeUrl(base: URL, route: Route): URL {
   set('view', route.screen)
   set('ticket', route.ticket)
   set('tab', route.tab)
+  set('agent', route.ticket === null ? null : route.agent)
   return url
 }

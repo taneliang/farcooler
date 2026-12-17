@@ -113,7 +113,7 @@ export interface ShellHandlers {
   /// The frame went to `screen` (and opened `ticket` on the Board): show the
   /// old page that stands for it, without a history entry of its own, since
   /// the frame's navigator wrote one. `tab` is the Board's, or the ticket's.
-  follow(screen: string, ticket: string | null, tab: string | null): void
+  follow(screen: string, ticket: string | null, tab: string | null, agent: string | null): void
   pickSpace(id: string): void
   /// A ticket opened from Needs you: on its workspace's Board, or its card when it isn't on a board this page shows.
   openTicket(at: TicketAt): void

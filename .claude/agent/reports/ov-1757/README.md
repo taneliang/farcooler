@@ -27,7 +27,8 @@ To redraw them, in `services/web`: `WEB_WASM_DIR=<built wasm> node test/browser/
 ## Choices the ticket left open
 
 - **The tab is in the URL** (`tab`), so Back, a reload and a copied link return to it. An old `review=changes` link still opens the changes.
-- **An agent's terminal opens on its ticket.** Agents with no ticket, and shells, keep the Terminals page until ov-1760.
+- **A ticket with several agents shows one at a time.** `task dispatch --again` starts a second, and failed ones stay listed. The page shows the newest running agent, else the newest stopped one. A row in Agents, a `terminal=` link and a question's Open Terminal each open the agent they name. The choice is in the URL (`agent`), the sidebar marks it, and the thread, Terminal, composer, Stop, Rename, Close and Restart all act on it. Opening the Terminal tab fixes the choice, so a new agent can't take the keyboard.
+- **An agent's terminal opens on its ticket.** Agents with no ticket, lost agents, and shells keep the Terminals page until ov-1760.
 - **A ticket on a runner behind the one in front** opens the same page with Activity and Brief only. Its agent's thread isn't read from here, so its Activity is its notes and questions.
 - **A question on the open ticket is answered on the page**, and is one line in the orchestrator's pane, so it is drawn as a card once.
 
@@ -38,7 +39,7 @@ The topics, and what re-reads each, are in `services/web/src/client/ARCHITECTURE
 ## Checks run
 
 - **ov-1754's gate check**, `budget-check.mjs --counts`: within budget. It measures the Board and the thread, not this page. This page's own counts are in the next line's walk.
-- **`walk-ticket.mjs page`**, with the new `ticket-glacier` part: 15 cases, among them fewer than 80 Activity rows in the DOM over a 900-row history, one changed line redrawing only itself, no bytes in 6 idle seconds, and no terminal attached before its tab opens or after it closes.
+- **`walk-ticket.mjs page`**, with the new `ticket-glacier` part: 19 cases, among them two running and two stopped agents on one ticket, fewer than 80 Activity rows in the DOM over a 900-row history, one changed line redrawing only itself, no bytes in 6 idle seconds, and no terminal attached before its tab opens or after it closes.
 - **`review-check.mjs`** against a real session: files, diff limits, comments, reviewed marks, reload and approval.
 - **Daemon walks**: needs-you, chat, join, device. **Runner walks**: ticket and reconnect, on a real runner. An idle page received 760 bytes a minute (budget 2,048).
 - `layout-check`, the needs-you and chat page walks, `npm test`, the workflow tests, the core's and the web crate's Rust tests, and the Glacier, token and shared-core lints.

@@ -98,7 +98,7 @@ export function findTerminal(panes: readonly Pane[], word: string): Pane | undef
 /// so a link to one keeps the UUID.
 const KEY = /^[a-z0-9]+-[0-9]+$/i
 
-type Params = 'runner' | 'workspace' | 'worktree' | 'terminal' | 'ticket'
+type Params = 'runner' | 'workspace' | 'worktree' | 'terminal' | 'agent' | 'ticket'
 
 /// The parts of a window this uses, so a test can hand in a fake.
 export type LinkWindow = Win
@@ -173,7 +173,8 @@ export class ReadableLinks {
     if (runner && runner !== this.front) return url
     turn('workspace', word => findSpace(this.places.workspaces, word)?.id)
     turn('worktree', word => findWorktree(this.places.worktrees, word, url.searchParams.get('workspace'))?.id)
-    turn('terminal', word => findTerminal(this.places.terminals, word)?.id)
+    // A ticket's agent is named by its terminal.
+    for (const name of ['terminal', 'agent'] as const) turn(name, word => findTerminal(this.places.terminals, word)?.id)
     turn('ticket', word => (isUuid(word) ? undefined : this.tickets.get(word.toLowerCase())))
     return url
   }
@@ -198,7 +199,7 @@ export class ReadableLinks {
       const tree = worktrees.find(t => t.id === id)
       return tree ? [tree.name, shortId(id)] : []
     }, word => findWorktree(worktrees, word, workspace)?.id)
-    turn('terminal', id => (terminals.some(t => t.id === id) ? [shortId(id)] : []), word => findTerminal(terminals, word)?.id)
+    for (const name of ['terminal', 'agent'] as const) turn(name, id => (terminals.some(t => t.id === id) ? [shortId(id)] : []), word => findTerminal(terminals, word)?.id)
     const ticket = url.searchParams.get('ticket')
     const key = ticket ? this.keyFor(ticket) : undefined
     if (key) url.searchParams.set('ticket', key)

@@ -45,8 +45,10 @@ export function Activity(props: {
   /// The page's tabs: a question's answer that only opens one is drawn when it is there.
   places: Entity<'page'>['tabs']
   onTab(tab: string | null): void
+  /// A question's Open Terminal: the terminal that asked, which needn't be the one on show.
+  onTerminal(terminal: string): void
 }): ReactNode {
-  const { ticket, topic, terminal, view, words, onAsks, onTab, places } = props
+  const { ticket, topic, terminal, view, words, onAsks, onTab, onTerminal, places } = props
   const { actions, store, sync } = useGlacier()
   const { lines, older } = view
   const list = `ticket:${ticket}`
@@ -81,10 +83,10 @@ export function Activity(props: {
     onOpenNeeds: none, onOpenLanding: none, onOpenAgent: none,
     onReply: props.onReply ?? none,
     hasPlace: press => places.some(place => place.id === (press.how === 'changes' ? 'changes' : 'terminal')),
-    onPlace: press => onTab(press.how === 'changes' ? 'changes' : 'terminal'),
+    onPlace: press => { if (press.how === 'open') onTerminal(press.terminal); else onTab('changes') },
     notTaken: props.notTaken ?? (() => ''),
     age: props.age,
-  }), [props.thread, ticket, props.onPrimary, props.onReply, onTab, props.notTaken, props.age, places])
+  }), [props.thread, ticket, props.onPrimary, props.onReply, onTab, onTerminal, props.notTaken, props.age, places])
 
   const keyOf = useCallback((i: number) => lines[i], [lines])
   const row = useCallback((i: number, active: boolean) => {

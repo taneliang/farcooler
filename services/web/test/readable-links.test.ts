@@ -110,6 +110,10 @@ describe('what is on a runner', () => {
     expect(findTerminal([{ id: PANE }, { id: twin }], '3f9a21c0')).toBeUndefined()
     const { links } = page('https://app.test/')
     links.connected(STUDIO)
+    // A ticket's agent is a terminal too (ov-1757).
+    links.inventory(inventory({ terminals: [{ id: PANE }] }))
+    expect(links.readable(new URL(`https://app.test/?agent=${PANE}`)).search).toBe('?agent=3f9a21c0')
+    expect(links.exact(new URL('https://app.test/?agent=3f9a21c0')).searchParams.get('agent')).toBe(PANE)
     links.inventory(inventory({ terminals: [{ id: PANE }, { id: twin }] }))
     expect(links.readable(new URL(`https://app.test/?terminal=${PANE}`)).search).toBe(`?terminal=${PANE}`)
   })

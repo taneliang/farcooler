@@ -418,7 +418,7 @@ function showTab(tab: Tab): void {
 /// than pushing another. Landings has no page of its own yet: it is the
 /// Engine sheet. Terminals has no screen in the frame, so a URL that names
 /// none (`frame.ts`) is left to the page the history restored.
-function followFrame(screen: string, ticket: string | null, tab: string | null): void {
+function followFrame(screen: string, ticket: string | null, tab: string | null, agent: string | null): void {
   if (!navigation) return
   // The workspace the frame's URL names: on Back or Forward across a workspace switch the frame moves before the
   // page has picked that workspace, and the one still picked would overwrite the entry (ov-1778).
@@ -427,7 +427,7 @@ function followFrame(screen: string, ticket: string | null, tab: string | null):
   const space = links.here().searchParams.get('workspace') ?? chosenSpace
   if (screen === 'landings') return void shell.handlers.tool('engine')
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
-  else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined, boardTab: tab ?? undefined }, false, true)
+  else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined, boardTab: tab ?? undefined, boardAgent: agent ?? undefined }, false, true)
 }
 
 
@@ -1037,9 +1037,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const resolve = (route: Route): Route => {
     const workspace = spaces.some(space => space.id === route.space)
     const ticket = !!(route.ticket && fleet?.cardsOf(route.ticket.runner)?.deps)
-    // An agent's terminal shows on its ticket's page (ov-1757); a split's second pane still holds any.
+    // An agent's terminal shows on its ticket's page (ov-1757), which may have other agents; a split's second pane still holds any.
     const task = route.page === 'terminals' && route.terminal && route.slot !== 'side' ? currentWork.tickets?.[route.terminal] : undefined
-    if (task && workspace) return { space: route.space, page: 'board', tab: 'board', boardTask: task, boardTab: 'terminal' }
+    if (task && workspace) return { space: route.space, page: 'board', tab: 'board', boardTask: task, boardTab: 'terminal', boardAgent: route.terminal }
     if (route.tab === 'terminals') route = { ...route, tab: landing(workspace) }
     if (route.page === 'terminals' && !route.terminal && !route.worktree) return { space: route.space, tab: route.tab, page: route.tab }
     if (workspacePageAvailable(route.page, workspace, ticket)) return route

@@ -68,7 +68,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const { actions, store } = useGlacier()
   const needs = useSelector(needCount)
   const ids = useSelector(useCallback((state: State) => agentIds(state, props.here), [props.here]), sameItems)
-  const ticketAgent = useSelector(useCallback(agentOfTicket(route.ticket), [route.ticket]))
+  const ticketAgent = useSelector(useCallback(agentOfTicket(route.ticket, route.agent), [route.ticket, route.agent]))
   // The last restart the runner refused, said under the list: a row has no room for the sentence.
   const refused = useSelector(state => ids.map(id => state.ui.launches[id]?.failed).find(Boolean) ?? null)
   const list = 'sidebar:agents'

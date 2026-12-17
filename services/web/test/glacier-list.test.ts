@@ -85,8 +85,13 @@ describe('route', () => {
   it('reads and writes what the URL holds, keeping other parameters', () => {
     const url = new URL('https://app.test/?runner=r&workspace=w&view=board&tab=done&ticket=t')
     const route = parseRoute(url)
-    expect(route).toEqual({ workspace: 'w', screen: 'board', ticket: 't', tab: 'done' })
+    expect(route).toEqual({ workspace: 'w', screen: 'board', ticket: 't', tab: 'done', agent: null })
     expect(routeUrl(url, { ...route, tab: null, ticket: null }).search).toBe('?runner=r&workspace=w&view=board')
+    const agent = parseRoute(new URL('https://app.test/?view=board&ticket=t&agent=a'))
+    expect(agent.agent).toBe('a')
+    // The choice goes with its ticket.
+    expect(routeUrl(new URL('https://app.test/?view=board&ticket=t&agent=a'), { ...agent, ticket: null }).search).not.toContain('agent')
+    expect(parseRoute(new URL('https://app.test/?view=board&agent=a')).agent).toBeNull()
     expect(parseRoute(new URL('https://app.test/?view=nope'))).toMatchObject({ screen: 'board', tab: null })
   })
 })

@@ -271,6 +271,15 @@ fn an_agents_terminal_names_its_ticket_its_steps_and_its_agent() {
     assert!(listed("zsh", 0).harness.is_none());
 }
 
+/// Only an agent the Agents list has opens on its ticket (ov-1757): a lost one is recovered where it is.
+#[test]
+fn only_a_listed_agents_terminal_opens_on_its_ticket() {
+    let mut data = inventory("control");
+    let on = |id: &str, state: &str, agent| Terminal { agent, task: Some("t".into()), ..pane(id, state, false) };
+    data.terminals = vec![on("run", "running", true), on("failed", "error", true), on("lost", "lost", true), on("sh", "running", false), pane("none", "running", false)];
+    assert_eq!(view(&data, &Selection::default())["tickets"], json!({ "run": "t", "failed": "t" }));
+}
+
 /// An old orchestrator restarted after another took its place.
 #[test]
 fn a_taken_seat_is_said_in_words_about_the_orchestrator() {

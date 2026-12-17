@@ -429,9 +429,11 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
     let places: serde_json::Map<String, Value> =
         terminals.iter().map(|t| (t.id.clone(), json!(owner(t).map(|w| &w.id)))).collect();
 
-    // The ticket each agent works, whose page is where its terminal shows (ov-1757).
+    // The ticket each agent works, whose page is where its terminal shows (ov-1757). Only those the Agents list
+    // (`glacier_shell::agents`) has, for the page shows no other: a lost one keeps the page that recovers it.
     let tickets: serde_json::Map<String, Value> =
-        terminals.iter().filter_map(|t| Some((t.id.clone(), json!(t.task.as_ref()?)))).collect();
+        terminals.iter().filter(|t| t.agent && !t.orchestrator && matches!(t.state.as_str(), "running" | "starting" | "exited" | "error"))
+            .filter_map(|t| Some((t.id.clone(), json!(t.task.as_ref()?)))).collect();
 
     let notice = if missing_workspace {
         "This workspace is no longer on the runner."

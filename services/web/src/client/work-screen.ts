@@ -116,7 +116,8 @@ export function destination(runner: string, workspace: string | null, terminal?:
   updateParam(url, 'terminal', terminal)
   updateParam(url, 'worktree', worktree)
   url.searchParams.delete('view')
-  url.searchParams.delete('ticket')
+  // An open ticket's tab and agent are its own: they don't go with the page to the next place.
+  for (const name of ['ticket', 'tab', 'agent']) url.searchParams.delete(name)
   return url
 }
 

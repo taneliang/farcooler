@@ -6,6 +6,9 @@
 /// - The page reads `ticket:<id>` (its record and newest notes) and, while an
 ///   agent is on it, that agent's thread. Both stay open whatever the tab, so
 ///   switching tabs reads nothing; a change arrives as the runner's event.
+/// - A ticket can have several agents. Everything here (the thread, the
+///   Terminal tab, the composer, Stop, Rename, Close, Restart) is about one:
+///   the one asked for (`agent`), else the newest (`agentOfTicket`).
 /// - Terminal and Changes are the caller's to draw (`terminal`, `changes`):
 ///   a terminal is made when its tab opens and gone when it closes, and this
 ///   layer never touches one.
@@ -39,6 +42,9 @@ export interface TicketProps {
   /// The tab showing, by the core's id; null for Activity. `files` is Changes at its file browser.
   tab: string | null
   onTab(tab: string | null): void
+  /// The agent asked for, by its terminal, and a question's Open Terminal: that terminal's tab.
+  agent: string | null
+  onTerminal(terminal: string): void
   words: TicketWords
   /// The pane's words, for a question's card.
   thread?: ThreadWords
@@ -55,7 +61,8 @@ export interface TicketProps {
   /// A question here starts or stops holding the window's one primary, and the questions start or stop being drawn.
   onPrimary?(held: boolean): void
   onAsks?(shown: boolean): void
-  onMenu(action: MenuAction, page: Entity<'page'>): void
+  /// Resolves whether it was done: Copy link says so only then.
+  onMenu(action: MenuAction, page: Entity<'page'>): Promise<boolean>
   /// The agent's terminal, drawn while its tab is open.
   terminal(agent: Entity<'agent'>, page: Entity<'page'>): ReactNode
   /// The review, at the changes or at the files.
@@ -69,12 +76,12 @@ const onResize = (notify: () => void): (() => void) => {
 const beside = (): boolean => window.innerWidth >= BRIEF_BESIDE_MIN
 
 export function Ticket(props: TicketProps): ReactNode {
-  const { ticket, runner = '', words, phone, onTab } = props
+  const { ticket, runner = '', words, phone, onTab, agent: chosen } = props
   const { actions } = useGlacier()
   const topic = useMemo(() => ({ kind: 'ticket', id: ticket, ...(runner ? { runner } : {}) }) as const, [ticket, runner])
   useTopic(topic)
   const page = useSelector(useMemo(() => pageOf(ticket), [ticket]))
-  const agentId = useSelector(useMemo(() => agentOfTicket(runner ? null : ticket), [ticket, runner]))
+  const agentId = useSelector(useMemo(() => agentOfTicket(runner ? null : ticket, chosen), [ticket, runner, chosen]))
   const agent = useSelector(useMemo(() => agentOf(agentId ?? ''), [agentId]))
   const terminal = agent?.terminal ?? null
   useTopic(terminal ? { kind: 'thread', terminal } : null)
@@ -102,14 +109,16 @@ export function Ticket(props: TicketProps): ReactNode {
     () => activityView(ticket, terminal, { ticket: `ticket:${ticket}${runner ? `@${runner}` : ''}`, thread: terminal && `thread:${terminal}` }, runner),
     [ticket, terminal, runner]), sameActivity)
   const running = !!agent && !agent.stopped
-  const [notStopped, setNotStopped] = useState<string | null>(null)
+  // Each is about the agent it was asked of, whichever the page shows by then.
+  const [notStopped, setNotStopped] = useState<{ terminal: string; words: string } | null>(null)
   const stop = async (): Promise<void> => {
     if (!terminal) return
     setNotStopped(null)
     const word = await actions.stop(terminal)
-    if (word !== null) setNotStopped(props.notStopped?.(word) ?? null)
+    const words = word === null ? undefined : props.notStopped?.(word)
+    if (words) setNotStopped({ terminal, words })
   }
-  const [dialog, setDialog] = useState<'rename' | 'close' | null>(null)
+  const [dialog, setDialog] = useState<{ what: 'rename' | 'close'; agent: Entity<'agent'> } | null>(null)
   const [copied, setCopied] = useState(0)
 
   if (page?.missing) {
@@ -132,10 +141,15 @@ export function Ticket(props: TicketProps): ReactNode {
       entries.push({ separator: true, id: 'line' }, { id: 'rename', label: menu.rename, icon: 'pencil' }, { id: 'close', label: menu.close, icon: 'x', danger: true })
     }
   }
+  // The terminal takes the keyboard, so its tab names the agent it opened on: another one starting or stopping can't
+  // put a different terminal under what is being typed.
+  const openTab = (id: string): void => {
+    if (id === 'terminal' && terminal) props.onTerminal(terminal)
+    else onTab(id === 'activity' ? null : id)
+  }
   const choose = (id: string): void => {
-    if (id === 'rename' || id === 'close') return setDialog(id)
-    if (id === 'copy') setCopied(n => n + 1)
-    if (page) props.onMenu(id as MenuAction, page)
+    if (id === 'rename' || id === 'close') return agent && setDialog({ what: id, agent })
+    if (page) void props.onMenu(id as MenuAction, page).then(done => { if (id === 'copy') setCopied(n => (done ? n + 1 : 0)) })
   }
   return (
     <section className="g-screen g-ticket-page" data-phone={phone || undefined} data-tab={tab} aria-labelledby="g-ticket-key" aria-busy={!page || undefined}>
@@ -147,15 +161,15 @@ export function Ticket(props: TicketProps): ReactNode {
       {!page ? <Skeleton rows={6} label={words.loading} /> : <>
         <h2 className="g-ticket-title">{page.title}</h2>
         <Minutes><StateLine page={page} agent={agent} age={props.age} /></Minutes>
-        {notStopped && view.working && <p className="g-not-sent" role="alert">{notStopped}</p>}
-        <div className="g-ticket-tabs"><Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={id => onTab(id === 'activity' ? null : id)} /></div>
+        {notStopped && notStopped.terminal === terminal && view.working && <p className="g-not-sent" role="alert">{notStopped.words}</p>}
+        <div className="g-ticket-tabs"><Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></div>
         <div className="g-ticket-body" role="tabpanel" aria-label={tabs.find(each => each.id === lit)?.label ?? tabs[0]?.label}>
           {tab === 'activity' && (
             <div className="g-ticket-split" data-wide={wide || undefined}>
               {wide && <Brief page={page} words={words} />}
               <div className="g-ticket-activity">
-                <Activity ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age}
-                  notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} onReply={props.onReply} places={page.tabs} onTab={onTab} />
+                <Activity key={terminal ?? ''} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age}
+                  notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} onReply={props.onReply} places={page.tabs} onTab={onTab} onTerminal={props.onTerminal} />
                 {agent?.stopped && <Stopped agent={agent} />}
                 {page.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} />}
               </div>
@@ -166,7 +180,7 @@ export function Ticket(props: TicketProps): ReactNode {
             : agent ? <Stopped agent={agent} /> : <EmptyState title={words.terminal.none} />)}
           {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
         </div>
-        {dialog && agent && <TerminalDialog key={dialog} what={dialog} agent={agent} words={words} onClose={() => setDialog(null)} />}
+        {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} words={words} onClose={() => setDialog(null)} />}
       </>}
     </section>
   )

@@ -288,8 +288,8 @@ function Page({ screen }: { screen: string }): ReactNode {
 function Pane({ at: where }: { at: PaneAt }): ReactNode {
   const { route, open } = where
   const openOnNeeds = useCallback((need: Entity<'need'>) => route.screen === 'needs' && (!route.ticket || route.ticket === need.ticket), [route])
-  const onOpenNeeds = useCallback((need: Entity<'need'>) => open({ ...route, screen: 'needs', ticket: null, tab: null }), [route, open])
-  const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null }), [route, open])
+  const onOpenNeeds = useCallback((need: Entity<'need'>) => open({ ...route, screen: 'needs', ticket: null, tab: null, agent: null }), [route, open])
+  const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null, agent: null }), [route, open])
   const onOpenAgent = useCallback((a: Entity<'agent'>) => { if (a.ticket) open({ ...route, ticket: a.ticket }) }, [route, open])
   return useMemo(() => <Orchestrator workspace={where.workspace} words={thread} label={words.orchestrator} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
     onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={age} notTaken={notTaken} notStopped={notStopped} />, [where.workspace, openOnNeeds, onOpenNeeds, onOpenLanding, onOpenAgent])

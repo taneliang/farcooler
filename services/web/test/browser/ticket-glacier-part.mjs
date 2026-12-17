@@ -13,6 +13,8 @@
 // - the terminal is made when its tab opens and gone when it closes, and the
 //   pane is a rail meanwhile;
 // - the changes are today's review, and Back steps through it;
+// - with several agents on a ticket the newest shows, and the one chosen (its
+//   sidebar row, a link, a question's Open Terminal) is the one every control acts on;
 // - a question on the ticket is answered here, and is one line in the pane;
 // - nothing is read on a clock; no sideways scroll at 1280 or 390, light or
 //   dark; no console error or CSP violation.
@@ -262,6 +264,97 @@ await test('a question on the ticket is answered here and is one line in the pan
   assert.equal((await writes(page)).at(-1).press.body, 'Wrap')
 }))
 
+const current = page => page.locator('.g-agent[aria-current="page"]').allInnerTexts()
+const words = (page, which) => page.locator('.g-activity', { hasText: `The ${which} builder’s words.` }).waitFor()
+
+await test('two running agents on a ticket: the newest shows, and everything acts on the one chosen', () => withPage({ width: 1280, query: at('ov-1750') }, async page => {
+  const acts = async terminal => {
+    const box = page.getByRole('textbox', { name: 'Message ov-1750’s agent' })
+    await box.fill(`To ${terminal}`)
+    await box.press('Enter')
+    await page.waitForFunction(() => !document.querySelector('.g-ticket-composer textarea').value)
+    await page.locator('.g-ticket-head').getByRole('button', { name: 'Stop', exact: true }).click()
+    await page.waitForFunction(() => window.__frame.runner.writes.at(-1).action === 'stop')
+    const [said, stopped] = (await writes(page)).slice(-2)
+    assert.deepEqual([said.action, said.terminal, stopped.terminal], ['say', terminal, terminal])
+    await page.locator('.g-ticket-head').getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'Close terminal…' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Close Terminal' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    const closed = (await writes(page)).at(-1)
+    assert.deepEqual([closed.action, closed.terminal], ['close', terminal])
+    await tab(page, 'Terminal').click()
+    await page.waitForFunction(() => window.__frame.told.attached === 1)
+    assert.equal((await told(page)).terminal, terminal)
+    await page.getByText('Typing goes to the agent').waitFor()
+    await page.locator('.xterm-helper-textarea').focus()
+  }
+  await words(page, 'second')
+  assert.deepEqual(await current(page), ['Second builder'])
+  await acts('t-b1750')
+  await page.locator('.g-agent', { hasText: 'First builder' }).click()
+  await words(page, 'first')
+  assert.deepEqual(await current(page), ['First builder'])
+  assert.equal((await route(page)).agent, 't-a1750')
+  await acts('t-a1750')
+  // The choice is the address's: a reload keeps it, and Back returns to the other one.
+  await page.reload()
+  await page.waitForFunction(() => window.__frame?.told.terminal === 't-a1750')
+  await page.goBack()
+  await words(page, 'first')
+  await page.goBack()
+  await page.waitForFunction(() => window.__frame.told.terminal === 't-b1750')
+  assert.deepEqual(await current(page), ['Second builder'])
+  // Leaving the ticket leaves the choice behind.
+  await page.locator('.g-crumb').click()
+  await page.locator('.g-board').waitFor()
+  assert.equal((await route(page)).agent, undefined)
+}))
+
+await test('the Terminal tab keeps the agent it opened on as others start and stop', () => withPage({ width: 1280, query: at('ov-1750') }, async page => {
+  await words(page, 'second')
+  await tab(page, 'Terminal').click()
+  await page.waitForFunction(() => window.__frame.told.attached === 1)
+  assert.equal((await route(page)).agent, 't-b1750')
+  const put = extra => page.evaluate(extra => {
+    const held = window.__frame.store.read().server.agent.byId.get('b1750')
+    window.__frame.runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: [{ ...held, v: held.v + 1, ...extra }] } })
+  }, extra)
+  await put({ id: 'c1750', terminal: 't-c1750', label: 'Third builder' })
+  await page.locator('.g-agent', { hasText: 'Third builder' }).waitFor()
+  assert.deepEqual([(await told(page)).terminal, (await told(page)).attaches], ['t-b1750', 1])
+  await put({ stopped: { state: 'Exited' } })
+  await page.locator('.g-ticket-stopped', { hasText: 'Second builder · Exited' }).waitFor()
+  assert.equal((await told(page)).attached, 0, 'no other agent\'s terminal takes its place')
+}))
+
+await test('a question\'s Open Terminal opens the one that asked, not the one on show', () => withPage({ width: 1280, query: at('ov-1750') }, async page => {
+  await words(page, 'second')
+  await page.evaluate(() => window.__frame.addNeed('q2', 0, {
+    task: 'ov-1750', ticket: 'ov-1750', terminal: 't-a1750', who: 'ov-1750’s agent asks', text: 'Which way?', body: 'Which way?', since: 1,
+    answers: [{ id: 'open', title: 'Open Terminal', press: { how: 'open', terminal: 't-a1750' } }],
+  }))
+  await page.locator('.g-activity .g-question').getByRole('button', { name: 'Open Terminal' }).click()
+  await page.waitForFunction(() => window.__frame.told.attached === 1)
+  assert.equal((await told(page)).terminal, 't-a1750')
+  assert.deepEqual(await current(page), ['First builder'])
+}))
+
+await test('two stopped agents: the newest\'s words and Restart, or the chosen one\'s', () => withPage({ width: 1280, query: at('ov-1752') }, async page => {
+  const restart = async () => {
+    await page.locator('.g-ticket-stopped').getByRole('button').click()
+    await page.waitForFunction(() => window.__frame.runner.writes.at(-1)?.action === 'restart')
+    return (await writes(page)).at(-1).terminal
+  }
+  await words(page, 'second')
+  assert.match(await page.locator('.g-ticket-stopped').innerText(), /Second builder · Failed/)
+  assert.equal(await restart(), 't-b1752')
+  await page.locator('.g-agent', { hasText: 'First builder' }).click({ position: { x: 40, y: 10 } })
+  await words(page, 'first')
+  assert.match(await page.locator('.g-ticket-stopped').innerText(), /First builder · Failed/)
+  assert.equal(await restart(), 't-a1752')
+}))
+
 await test('⋯: the worktree, the files, the runs, the link, and the terminal renamed and closed', () => withPage({ width: 1280 }, async page => {
   const menu = async name => {
     await page.locator('.g-ticket-head').getByRole('button', { name: 'More' }).click()
@@ -273,6 +366,9 @@ await test('⋯: the worktree, the files, the runs, the link, and the terminal r
   await menu('Copy link')
   await page.getByText('Link copied').waitFor()
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /ticket=ov-1743/)
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('denied') } })
+  await menu('Copy link')
+  await page.getByText('Link copied').waitFor({ state: 'detached' })
   await menu('Rename terminal…')
   await page.getByRole('dialog').getByLabel('Name').fill('Pane builder')
   await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click()
@@ -296,7 +392,7 @@ await test('above 1440 px the Brief stands beside the Activity; at 1440 it is a 
   await withPage({ width: 1440 }, async page => {
     assert.equal(await page.locator('.g-brief').count(), 0)
     await tab(page, 'Brief').click()
-    assert.deepEqual(await page.locator('.g-brief h3').allInnerTexts(), ['Intent', 'Acceptance', 'Constraints', 'Labels'])
+    assert.deepEqual(await page.locator('.g-brief h3').allInnerTexts(), ['Intent', 'Done when', 'Constraints', 'Labels', 'Waiting on'])
   })
 })
 

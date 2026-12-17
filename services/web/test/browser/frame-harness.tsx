@@ -212,7 +212,7 @@ function Page({ route, phone }: { route: Route; phone: boolean }) {
   }
   if (screen === 'board') {
     return <Board workspace={route.workspace ?? 'w'} title="Board" words={BOARD_WORDS} tab={route.tab} phone={phone} age={age}
-      onTab={tab => mounted.nav.go({ ...route, tab })} onOpen={ticket => mounted.nav.go({ ...route, ticket, tab: null })} />
+      onTab={tab => mounted.nav.go({ ...route, tab })} onOpen={ticket => mounted.nav.go({ ...route, ticket, tab: null, agent: null })} />
   }
   if (screen === 'needs') {
     const record = (what: string) => (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(what)

@@ -77,7 +77,7 @@ export class Navigator {
       return true
     }
     if (route.ticket !== null) {
-      this.go({ ...route, ticket: null, tab: null }, true)
+      this.go({ ...route, ticket: null, tab: null, agent: null }, true)
       return true
     }
     return false
@@ -85,7 +85,7 @@ export class Navigator {
 
   /// Go to `screen`, dropping the open ticket.
   screen(route: Route, screen: Screen): void {
-    this.go({ ...route, screen, ticket: null, tab: null })
+    this.go({ ...route, screen, ticket: null, tab: null, agent: null })
   }
 
   /// The URL changed under us (the old pages move it with `replaceState` and

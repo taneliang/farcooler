@@ -159,7 +159,7 @@ export function Shell(props: ShellProps): ReactNode {
   // Links are drawn again when a name for the address is learned.
   const shown = useSyncExternalStore(nav.subscribe, nav.shown, nav.shown)
   const hrefOf = useCallback((target: Screen): string => {
-    return nav.href({ ...route, screen: target, ticket: null, tab: null })
+    return nav.href({ ...route, screen: target, ticket: null, tab: null, agent: null })
   }, [nav, route, shown])
   const openAgent = useCallback((agent: Entity<'agent'>): void => {
     // A plain shell's row isn't drawn as asking, so it opens its terminal whatever it has on Needs you.
@@ -174,7 +174,7 @@ export function Shell(props: ShellProps): ReactNode {
       actions.activate('needs', ask)
       go('needs')
     } else if (agent.ticket) {
-      nav.go({ ...parseRoute(new URL(nav.read()), 'board'), screen: 'board', ticket: agent.ticket, tab: null })
+      nav.go({ ...parseRoute(new URL(nav.read()), 'board'), screen: 'board', ticket: agent.ticket, tab: null, agent: agent.terminal })
     } else props.onShell?.(agent.terminal)
   }, [phone, mode, go, nav, actions, store, props.onShell, props.onOrchestrator])
 

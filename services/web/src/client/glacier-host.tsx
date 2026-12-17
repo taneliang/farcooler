@@ -203,7 +203,7 @@ function addressOf(at: { runner?: string; workspace?: string | null; task?: stri
   url.hash = ''
   if (at.runner) url.searchParams.set('runner', at.runner)
   if (at.task) links.ticket(at.task, at.key, !at.runner)
-  return links.readable(routeUrl(url, { workspace: at.workspace ?? (at.runner ? null : url.searchParams.get('workspace')), screen: 'board', ticket: at.task ?? null, tab: null })).href
+  return links.readable(routeUrl(url, { workspace: at.workspace ?? (at.runner ? null : url.searchParams.get('workspace')), screen: 'board', ticket: at.task ?? null, tab: null, agent: null })).href
 }
 const ticketHref = (need: Entity<'need'>): string => addressOf({ runner: need.runner, workspace: need.workspace, task: need.task, key: need.ticket })
 
@@ -235,7 +235,7 @@ function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, 
   words(): ShellWords; holdPane(hold: boolean): void; choose(need: string): void
 }): ReactNode {
   const first = useRef(true)
-  const { screen, ticket, tab } = route
+  const { screen, ticket, tab, agent } = route
   // A URL that names no view is a page the frame has no screen for (a terminal): the old pages are already showing it.
   // Its route still reads as the landing's screen, so leaving it for that screen (Board, from a terminal) changes
   // only whether a view is named, and that must move the old pages too (ov-1778).
@@ -247,18 +247,20 @@ function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, 
       return
     }
     if (!named) return
-    store.handlers.follow(screen, ticket, tab)
-  }, [screen, ticket, tab, named, store])
+    store.handlers.follow(screen, ticket, tab, agent)
+  }, [screen, ticket, tab, agent, named, store])
   const notTaken = useNotTaken(store)
   const notStopped = useNotStopped(store)
-  // A ticket on a runner behind the one in front has no address of its own here: its tab is this page's.
+  // A ticket on a runner behind the one in front has no address of its own here: its tab and agent are this page's.
   const [cardTab, setCardTab] = useState<string | null>(null)
+  const [cardAgent, setCardAgent] = useState<string | null>(null)
   const card = useSyncExternalStore(store.subscribe, () => store.read().card)
-  useEffect(() => setCardTab(null), [card])
+  useEffect(() => { setCardTab(null); setCardAgent(null) }, [card])
   const onTab = useCallback((to: string | null) => nav().go({ ...route, tab: to }), [nav, route])
+  const onTerminal = useCallback((terminal: string) => nav().go({ ...route, tab: 'terminal', agent: terminal }), [nav, route])
   const onReply = useCallback((need: Entity<'need'>) => {
     choose(need.id)
-    nav().go({ ...route, screen: 'needs', ticket: null, tab: null })
+    nav().go({ ...route, screen: 'needs', ticket: null, tab: null, agent: null })
   }, [choose, nav, route])
   const glacierTicket = (state: ShellState): ReactNode => {
     const open = state.page === 'ticket' ? state.card : state.page === 'board' && ticket ? { runner: '', id: ticket, from: 'board' as const } : null
@@ -267,9 +269,10 @@ function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, 
     const said = words()
     const isCard = state.page === 'ticket'
     const leave = (): void => store.handlers.leave()
-    const toBoard: Route = { ...route, ticket: null, tab: null }
+    const toBoard: Route = { ...route, ticket: null, tab: null, agent: null }
     return <TicketPage key={`${open.runner}:${open.id}`} deps={deps} store={store} thread={said.thread} ticket={open.id} runner={open.runner || undefined}
-      tab={isCard ? cardTab : tab} onTab={isCard ? setCardTab : onTab} phone={phone}
+      tab={isCard ? cardTab : tab} onTab={isCard ? setCardTab : onTab} agent={isCard ? cardAgent : route.agent}
+      onTerminal={isCard ? terminal => { setCardAgent(terminal); setCardTab('terminal') } : onTerminal} phone={phone}
       crumb={isCard ? { label: open.from === 'terminals' ? said.screens.board : said.screens[open.from], go: leave }
         : { label: said.screens.board, href: nav().href(toBoard), go: () => nav().go(toBoard) }}
       back={{ label: said.back, go: isCard ? leave : () => { nav().back(route) } }}
@@ -280,7 +283,7 @@ function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, 
     const deps = state.page === 'board' && !ticket && state.space ? board() : null
     if (!deps || !state.space) return null
     return <Board workspace={state.space} title={deps.title} words={deps.words} tab={route.tab} phone={phone} age={deps.age}
-      onTab={tab => nav().go({ ...route, tab })} onOpen={id => nav().go({ ...route, ticket: id, tab: null })} />
+      onTab={tab => nav().go({ ...route, tab })} onOpen={id => nav().go({ ...route, ticket: id, tab: null, agent: null })} />
   }
   // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.
   const body = document.getElementById('runner-sheet-body')
@@ -319,9 +322,9 @@ function FramePane({ at, store, words, choose }: { at: PaneAt; store: ShellStore
   const onOpenNeeds = useCallback((need: Entity<'need'>) => {
     if (onPage(need)) return
     choose(need.id)
-    open({ ...route, screen: 'needs', ticket: null, tab: null })
+    open({ ...route, screen: 'needs', ticket: null, tab: null, agent: null })
   }, [route, open, choose, onPage])
-  const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null }), [route, open])
+  const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null, agent: null }), [route, open])
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   const notTaken = useNotTaken(store)
   const notStopped = useNotStopped(store)

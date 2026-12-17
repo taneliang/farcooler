@@ -250,7 +250,7 @@ function fakeWindow(href: string): Win & { log: string[]; pop(): void; stateStac
 }
 
 describe('navigation without a reload', () => {
-  const route = (extra: Partial<Route> = {}): Route => ({ workspace: 'w', screen: 'board', ticket: null, tab: null, ...extra })
+  const route = (extra: Partial<Route> = {}): Route => ({ workspace: 'w', screen: 'board', ticket: null, tab: null, agent: null, ...extra })
 
   it('moves with pushState and tells its readers, and never assigns the location', () => {
     const win = fakeWindow('https://app.test/?workspace=w&view=board')
@@ -301,6 +301,22 @@ describe('the sidebar and pane data', () => {
     expect(agentOfTicket(null)(state)).toBeNull()
     expect(agentOfTicket('ov-0')(state)).toBeNull()
     expect(orchestratorUrgent()(state)?.id).toBe('o')
+  })
+
+  it('a ticket with several agents shows the newest running one, else the newest stopped, unless one is asked for', () => {
+    const stopped = { stopped: { state: 'Failed' } }
+    const of = (agents: Entity<'agent'>[]) => {
+      const store = new Store()
+      store.apply({ agent: { put: agents } })
+      return (asked?: string) => agentOfTicket('t', asked)(store.read())
+    }
+    const terminal = (id: string) => agent(id).terminal
+    const live = of([agent('a1', { ticket: 't' }), agent('a3', { ticket: 't', ...stopped }), agent('a2', { ticket: 't' }), agent('b', { ticket: 'u' })])
+    expect([live(), live(terminal('a1')), live(terminal('a3'))]).toEqual(['a2', 'a1', 'a3'])
+    // One that isn't on this ticket, or is gone, is no choice.
+    expect([live(terminal('b')), live('gone')]).toEqual(['a2', 'a2'])
+    const ended = of([agent('a1', { ticket: 't', ...stopped }), agent('a2', { ticket: 't', ...stopped })])
+    expect([ended(), ended(terminal('a1'))]).toEqual(['a2', 'a1'])
   })
 
   it('a workspace lists its own agents and the shells of none, not a workspace left a moment ago (ov-1778)', () => {

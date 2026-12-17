@@ -49,13 +49,13 @@ export interface LinkedRunner extends BoardRunner {
   needsYou(): Promise<string>
   agentRows?(terminal: string, before: number | undefined, limit: number): Promise<string>
   agentRowsFollow?(terminal: string, epoch: number, afterRev: number, waitMs: number): Promise<string>
-  /// `pasted` is what of `text` the person pasted; a runner before ov-1739 takes the two arguments.
   /// An open ticket (ov-1757): its page with the newest notes, the notes before one, and how many files it changes.
   glacierTicket?(task: string, front: boolean): Promise<string>
   glacierNotes?(task: string, before: string): Promise<string>
   glacierChanged?(task: string, worktree: string): Promise<string>
   addNote?(task: string, body: string): Promise<void>
   board_intent?(workspace: string, intent: string): Promise<void>
+  /// `pasted` is what of `text` the person pasted; a runner before ov-1739 takes the two arguments.
   compose?(terminal: string, text: string, pasted: string[]): Promise<boolean>
   /// `compose` with images and files beside the words, and what it takes of them (ov-1895).
   composeImages?(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[]): Promise<boolean>

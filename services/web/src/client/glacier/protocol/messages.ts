@@ -186,10 +186,6 @@ export interface Entities {
     /// The workspace whose Agents list it is in; none for a shell the runner places in none.
     workspace?: string
   }
-  /// A thing waiting on a person: one row of Needs you (ov-1755), from each
-  /// runner's `needs_you.list` as the core projects it (`glacier_shell::needs`).
-  /// Every word is the core's, and each answer carries what pressing it sends,
-  /// so the client compares no kind.
   /// A ticket's page (ov-1757), by the ticket's id: the head, the tabs and the
   /// Brief, in the core's words (`glacier_ticket::page`).
   page: {
@@ -231,6 +227,10 @@ export interface Entities {
   }
   /// How many files a ticket's worktree changes, by the ticket's id.
   changed: { id: string; v: number; files: number }
+  /// A thing waiting on a person: one row of Needs you (ov-1755), from each
+  /// runner's `needs_you.list` as the core projects it (`glacier_shell::needs`).
+  /// Every word is the core's, and each answer carries what pressing it sends,
+  /// so the client compares no kind.
   need: {
     id: string
     v: number
