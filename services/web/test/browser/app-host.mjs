@@ -482,7 +482,10 @@ export const statusSays = (page, text, timeout = 120_000) =>
 /// none, Add a New Runner.
 export const enrolling = async page => {
   await page.waitForSelector('#enroll:not([hidden]), #runners:not([hidden]), #door:not([hidden])', { timeout: 120_000 })
-  if (await page.locator('#runners:not([hidden])').count()) await page.locator('#runners li button').first().click()
+  if (await page.locator('#runners:not([hidden])').count()) {
+    await page.locator('#runners li button').first().click()
+    await page.waitForSelector('#door:not([hidden])', { timeout: 120_000 })
+  }
   if (await page.locator('#door:not([hidden])').count()) await page.locator('#door-show-code:visible, #join-from-device:visible').first().click()
   await page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: 120_000 })
 }
