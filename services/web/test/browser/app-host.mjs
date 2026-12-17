@@ -464,25 +464,27 @@ export const statusSays = (page, text, timeout = 120_000) =>
     { timeout },
   )
 
-/// The screen waiting for another device, by way of Add Runner when that is
-/// what's showing (ov-1490).
+/// The screen waiting for another device, by way of the doors when one of
+/// them is showing (ov-1490, ov-1907): a runner's own, or, on an account with
+/// none, Add a New Runner.
 export const enrolling = async page => {
-  await page.waitForSelector('#enroll:not([hidden]), #runner-add:not([hidden])', { timeout: 120_000 })
-  if (await page.locator('#runner-add:not([hidden])').count()) await page.click('#join-from-device')
+  await page.waitForSelector('#enroll:not([hidden]), #runners:not([hidden]), #door:not([hidden])', { timeout: 120_000 })
+  if (await page.locator('#runners:not([hidden])').count()) await page.locator('#runners li button').first().click()
+  if (await page.locator('#door:not([hidden])').count()) await page.locator('#door-show-code:visible, #join-from-device:visible').first().click()
   await page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: 120_000 })
 }
 
 /// Make Passkey, from the screen that asks for it, then on to the screen that
-/// waits for another device (ov-1490): by way of Add Runner, except in a tab
+/// waits for another device (ov-1490): by way of the doors, except in a tab
 /// that was already waiting there. With `toDevice` false the browser is new,
-/// and Add Runner must be what it opens on.
+/// and a door must be what it opens on.
 export async function makePasskey(page, toDevice = true) {
   await statusSays(page, 'Make a passkey')
   await page.click('#status-action')
   // Register This Browser: the passkey is asked only from its button (ov-1616).
   await statusSays(page, 'Select Register This Browser')
   await page.click('#status-action')
-  if (!toDevice) return void (await page.waitForSelector('#runner-add:not([hidden])', { timeout: 120_000 }))
+  if (!toDevice) return void (await page.waitForSelector('#runners:not([hidden]), #door:not([hidden])', { timeout: 120_000 }))
   await enrolling(page)
 }
 

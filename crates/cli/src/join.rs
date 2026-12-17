@@ -48,8 +48,10 @@ pub struct Args {
 
 /// How often, and how many times, the relay is asked whether the person has
 /// approved this runner in the browser: two minutes in all.
-const POLL: Duration = Duration::from_secs(3);
-const POLLS: u32 = 40;
+// Every second, for two minutes: the browser's key is written only once this
+// hears of the approval, and the page's Connect comes right after it.
+const POLL: Duration = Duration::from_secs(1);
+const POLLS: u32 = 120;
 
 const EXPIRED: &str = "This command has expired or was already used. Copy the new one from your browser and run it.";
 
