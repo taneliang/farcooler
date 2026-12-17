@@ -1,0 +1,53 @@
+FIRST CONNECT (exit 0)
+To connect this runner (carson) to your Far Cooler account, open
+
+    https://app.canary.farcooler.com/connect
+
+in a browser where you're signed in, and type this code:
+
+    RGGV-KKWJ
+
+The code works once, for the next 10 minutes. Waiting…
+
+The account e2e-alice confirmed it.
+Connect carson to that account? [y/N] y
+Connected. carson is in the account e2e-alice now, and can send it notifications.
+
+To open carson from a browser, add that browser here:
+  1. In the browser, go to https://app.canary.farcooler.com and choose Add Runner. It shows a command.
+  2. Run that command in a terminal on carson.
+
+Why a second step: connecting lists carson in your account, but lets nobody in. Only a command run on carson can let a browser in, so someone who gets into your account still can't reach this computer.
+
+On Account, this runner shows On Carson · Install 523595ef.
+
+
+SECOND CONNECT, SAME RUNNER, SAME ACCOUNT (exit 0)
+To connect this runner (carson) to your Far Cooler account, open
+
+    https://app.canary.farcooler.com/connect
+
+in a browser where you're signed in, and type this code:
+
+    HPGQ-NSVQ
+
+The code works once, for the next 10 minutes. Waiting…
+
+The account e2e-alice confirmed it.
+Connect carson to that account? [y/N] y
+Connected. carson is in the account e2e-alice now, and can send it notifications.
+
+To open carson from a browser, add that browser here:
+  1. In the browser, go to https://app.canary.farcooler.com and choose Add Runner. It shows a command.
+  2. Run that command in a terminal on carson.
+
+Why a second step: connecting lists carson in your account, but lets nobody in. Only a command run on carson can let a browser in, so someone who gets into your account still can't reach this computer.
+
+On Account, this runner shows On Carson · Install 523595ef.
+
+
+WHAT THE PAGE WAS TOLD: first look name, place, country, createdAt, expiresAt; second look name, place, country, createdAt, expiresAt
+
+THE ACCOUNT'S LIST: after the first ["carson"]; renamed (200) ["Carson (desk)"]; after the second ["carson"]; same entry: true
+
+THE TWO TRANSCRIPTS DIFFER ONLY IN THE CODE: true

@@ -1,0 +1,1295 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ov-1901: onboarding options</title><style>/* The design tokens (ov-1741, from ov-1740's direction A, Glacier): the one
+   source of color, type, spacing, radius, elevation, motion and size for the
+   web app. No other stylesheet writes a value of its own: scripts/token-lint.mjs
+   fails on a new one, so add or reuse a token here.
+
+   Light is the default; dark follows the system, and `data-theme` on <html>
+   overrides either way (the captures use it). The two dark blocks are the same
+   (token-lint checks). The terminal is dark in both themes. Contrast pairs are
+   measured by test/browser/shell-audit.mjs (4.5:1 text, 3:1 controls and
+   focus). The Worker's own pages take these through src/page-tokens.ts
+   (scripts/page-tokens.mjs writes it).
+
+   Media queries can't read a variable, so the shell's widths (680, 1079) are
+   written where they are used. */
+
+/* Type, spacing, radius, motion and size: the same in both themes. */
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* Three sizes for chrome and text; xl for a full-page heading. */
+  --fs-sm: 12px;
+  --fs-body: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 20px;
+  --fs-mono: 12px;
+  --fs-code: 20px;
+  --fs-code-display: clamp(28px, 11vw, 44px);
+  /* What is typed into: iOS zooms the page for anything under 16px. */
+  --fs-input: var(--fs-body);
+  /* In running prose, beside the text they sit in. */
+  --fs-prose-h1: 1.3em;
+  --fs-prose-h2: 1.15em;
+  --fs-inline-code: 0.9em;
+
+  --lh-tight: 1.35;
+  --lh-body: 20px;
+  --lh-prose: 1.45;
+
+  --w-regular: 400;
+  --w-strong: 600;
+
+  --head-tracking: -0.01em;
+  --code-tracking: 0.08em;
+  --compare-tracking: 0.25em;
+
+  /* Spacing, on a 4px grid; sp-0 is the hairline gap between stacked rows. */
+  --sp-0: 2px;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+
+  /* Corners. A nested corner is its container's less the inset. */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 12px;
+  --r-pill: 999px;
+
+  /* Lines and focus. */
+  --hairline: 1px;
+  --stroke: 1.5px;
+  --focus-w: 2px;
+  --focus-offset: 2px;
+  --quote-w: 3px;
+  --underline-offset: 3px;
+
+  /* Motion. Nothing moves on its own but a spinner and live work. */
+  --dur-1: 90ms;
+  --dur-2: 150ms;
+  --dur-3: 220ms;
+  --dur-spin: 800ms;
+  --copied-for: 2400ms;
+  --dur-pulse: 1.2s;
+  --dur-pulse-slow: 2.6s;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+
+  --opacity-disabled: .45;
+  --opacity-dim: .6;
+
+  /* Heights. */
+  --control-h: 28px;
+  --row-h: 28px;
+  --row-h-list: 36px;
+  --touch-h: 44px;
+  --page-head-h: 48px;
+
+  /* Marks. */
+  --icon: 16px;
+  --icon-lg: 18px;
+  --glyph: 16px;
+  --dot: 8px;
+  --box: 14px;
+  --spinner: 12px;
+  --send: 32px;
+  /* Centers one line of the composer beside its buttons. */
+  --composer-pad-y: max(var(--sp-1), calc((var(--send) - var(--lh-prose) * 1em) / 2));
+  --thumb: 56px;
+  --thumb-remove: 20px;
+  --mark: 28px;
+  --clear-mark: 48px;
+  --skeleton-h: 8px;
+
+  /* Layout widths. */
+  --sidebar-w: 232px;
+  --sidebar-w-narrow: 200px;
+  --sidebar-rail-w: 72px;
+  --pane-rail-w: 48px;
+  --orch-w: 456px;
+  --frame-gap: 8px;
+  --page-pad: 24px;
+  --list-inset: 8px;
+  --thread-pad: 24px;
+  --thread-gap: 20px;
+  --composer-inset: 12px;
+  --win-radius: 16px;
+  --side-pane-w: clamp(360px, 38vw, 560px);
+  --id-w: 56px;
+  --age-w: 40px;
+  --menu-w: 240px;
+  --dialog-w: 480px;
+  --palette-w: 560px;
+  --palette-top: 12vh;
+  --toast-w: 400px;
+  --tip-w: 320px;
+  --select-w: 420px;
+
+  /* Measures and the widest a view's column gets. */
+  --measure: 68ch;
+  --measure-narrow: 36ch;
+  --measure-field: 15ch;
+  --measure-row: 32ch;
+  --measure-title: 10ch;
+  --measure-recovery: 24ch;
+  --measure-key: 7ch;
+  --column-chat: 760px;
+  --column-bubble: 560px;
+  --column-page: 720px;
+  --column-page-card: 440px;
+  --column-text: 520px;
+  --column-wide: 880px;
+  --column-review: 1450px;
+  --column-files: 180px;
+  --column-gutter: 56px;
+  --column-file: 480px;
+  --column-image: 360px;
+  --column-image-sm: 160px;
+  --column-label: 12rem;
+  --column-name: 11rem;
+  --column-chat-child: 860px;
+  --column-changes: 60rem;
+  --column-enroll-steps: 240px;
+  --panel-card: 22rem;
+  --panel-list: 30rem;
+  --panel-sheet: 480px;
+  --qr: 280px;
+  --empty-top: 18vh;
+  --page-top: 6vh;
+  --column-choice: min(78vw, 340px);
+  --column-cell: 8rem;
+  --column-sign: 1ch;
+  --max-changes-w: 94vw;
+  --max-image-vh: 70vh;
+  --max-strip-h: 38dvh;
+  --stacked-pane-h: 45dvh;
+  --phone-view-h: 88dvh;
+  --phone-screen-h: 80dvh;
+  --latest-bottom: 118px;
+  --latest-bottom-narrow: 100px;
+
+  /* Heights that cap a box that scrolls. */
+  --max-code-h: 320px;
+  --max-composer-h: 200px;
+  --max-chat-child-h: 820px;
+  --max-image-h: 520px;
+  --max-bubble-image-h: 200px;
+  --min-image-h: 180px;
+  --min-image-h-sm: 120px;
+  --max-detail-h: 9em;
+  --max-command-h: 6.5em;
+  --max-changes-h: 65vh;
+  --max-files-h: 220px;
+  --max-sheet-h: 85dvh;
+  --min-text-h: 80px;
+  --min-text-h-sm: 70px;
+}
+
+/* Under a finger, a plain control stays as tall as it was before these
+   tokens; the ui components go to --touch-h (components.css). */
+@media (pointer: coarse) {
+  :root { --fs-input: 16px; --control-h: 36px; }
+}
+
+/* Color and elevation, light. */
+:root {
+  color-scheme: light;
+  --bg-app: #EDEFF2;
+  --bg-panel: #FFFFFF;
+  --bg-raised: #FFFFFF;
+  --bg-card: #F4F5F7;
+  --bg-hover: rgb(16 24 36 / .045);
+  --bg-selected: rgb(16 24 36 / .07);
+  --bg-pressed: rgb(16 24 36 / .1);
+  --border: #E5E7EB;
+  --border-strong: #D3D7DC;
+  --control-edge: #818893;
+  --text: #15181C;
+  --text-muted: #545B65;
+  --text-faint: #5A616B;
+  --accent: #0E7480;
+  --accent-hover: #0A5F69;
+  --accent-pressed: #084E56;
+  --accent-text: #0B6A75;
+  --accent-soft: rgb(14 116 128 / .16);
+  --on-accent: #FFFFFF;
+  --ok: #23895A;
+  --ok-text: #18703F;
+  --ok-soft: rgb(35 137 90 / .12);
+  --warn: #C47D12;
+  --warn-text: #7F4A00;
+  --warn-soft: rgb(196 125 18 / .14);
+  --danger: #C93A2F;
+  --danger-text: #B02F25;
+  --danger-soft: rgb(201 58 47 / .1);
+  --on-status: #FFFFFF;
+  --focus: #0E7480;
+  --scrim: rgb(15 20 30 / .24);
+  --scrim-strong: rgb(0 0 0 / .8);
+  --terminal: #151b1c;
+  --terminal-text: #e1e9e3;
+  --terminal-positive: #98dfb0;
+  --qr-light: #FFFFFF;
+  --media-bg: #000000;
+  --panel-edge: 0 0 0 1px rgb(16 24 40 / .05), 0 1px 2px rgb(16 24 40 / .05);
+  --shadow-1: 0 1px 2px rgb(16 24 40 / .05);
+  --shadow-2: 0 4px 12px rgb(16 24 40 / .08), 0 0 0 1px rgb(16 24 40 / .06);
+  --shadow-3: 0 16px 48px rgb(16 24 40 / .16), 0 0 0 1px rgb(16 24 40 / .06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg-app: #0E1012;
+    --bg-panel: #16181B;
+    --bg-raised: #1F2226;
+    --bg-card: #1D2024;
+    --bg-hover: rgb(230 236 245 / .05);
+    --bg-selected: rgb(230 236 245 / .08);
+    --bg-pressed: rgb(230 236 245 / .11);
+    --border: #24272B;
+    --border-strong: #30343A;
+    --control-edge: #646C78;
+    --text: #E5E7EA;
+    --text-muted: #A2A8B0;
+    --text-faint: #8F959E;
+    --accent: #3DB0B9;
+    --accent-hover: #5AC2CA;
+    --accent-pressed: #78D0D7;
+    --accent-text: #5AC2CA;
+    --accent-soft: rgb(61 176 185 / .24);
+    --on-accent: #04282B;
+    --ok: #3DBE7C;
+    --ok-text: #62D497;
+    --ok-soft: rgb(61 190 124 / .14);
+    --warn: #E0A23F;
+    --warn-text: #EDB55A;
+    --warn-soft: rgb(224 162 63 / .14);
+    --danger: #EE7A6D;
+    --danger-text: #F49286;
+    --danger-soft: rgb(238 122 109 / .14);
+    --on-status: #0E1012;
+    --focus: #5AC2CA;
+    --scrim: rgb(0 0 0 / .5);
+    --panel-edge: 0 0 0 1px rgb(255 255 255 / .04);
+    --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+    --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .05);
+    --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .06);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0E1012;
+  --bg-panel: #16181B;
+  --bg-raised: #1F2226;
+  --bg-card: #1D2024;
+  --bg-hover: rgb(230 236 245 / .05);
+  --bg-selected: rgb(230 236 245 / .08);
+  --bg-pressed: rgb(230 236 245 / .11);
+  --border: #24272B;
+  --border-strong: #30343A;
+  --control-edge: #646C78;
+  --text: #E5E7EA;
+  --text-muted: #A2A8B0;
+  --text-faint: #8F959E;
+  --accent: #3DB0B9;
+  --accent-hover: #5AC2CA;
+  --accent-pressed: #78D0D7;
+  --accent-text: #5AC2CA;
+  --accent-soft: rgb(61 176 185 / .24);
+  --on-accent: #04282B;
+  --ok: #3DBE7C;
+  --ok-text: #62D497;
+  --ok-soft: rgb(61 190 124 / .14);
+  --warn: #E0A23F;
+  --warn-text: #EDB55A;
+  --warn-soft: rgb(224 162 63 / .14);
+  --danger: #EE7A6D;
+  --danger-text: #F49286;
+  --danger-soft: rgb(238 122 109 / .14);
+  --on-status: #0E1012;
+  --focus: #5AC2CA;
+  --scrim: rgb(0 0 0 / .5);
+  --panel-edge: 0 0 0 1px rgb(255 255 255 / .04);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3);
+  --shadow-2: 0 6px 16px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .05);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .06);
+}
+
+
+/* The design system's components (ov-1741, src/client/ui). Every value is a
+   token. Each interactive part has hover, focus, active, disabled and loading:
+   hover changes a fill only, focus is the 2px ring, pressed is a darker fill,
+   disabled is 45%, and loading keeps the part's size and draws a spinner. */
+
+.ui-button, .ui-icon-button, .ui-tab, .ui-row, .ui-sidebar-item, .ui-select, .ui-input, .ui-palette-input {
+  margin: 0; font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+}
+.ui-button:focus-visible, .ui-icon-button:focus-visible, .ui-tab:focus-visible, .ui-row:focus-visible,
+.ui-sidebar-item:focus-visible, .ui-select:focus-visible, .ui-input:focus-visible {
+  outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset);
+}
+
+.ui-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+/* Lucide draws on a 24 unit grid with a 2 unit round stroke. */
+.ui-icon { flex: none; width: var(--icon); height: var(--icon); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ui-spinner { flex: none; display: inline-block; width: var(--spinner); height: var(--spinner); border: var(--stroke) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ui-spin var(--dur-spin) linear infinite; }
+@keyframes ui-spin { to { transform: rotate(1turn); } }
+.ui-keys { flex: none; color: var(--text-faint); font-size: var(--fs-sm); }
+
+/* Buttons. */
+.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); height: var(--control-h); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--bg-selected); color: var(--text); white-space: nowrap; cursor: default; }
+.ui-button:hover { background: var(--bg-pressed); }
+.ui-button:active { background: var(--border-strong); }
+.ui-button[data-variant="primary"] { background: var(--accent); color: var(--on-accent); }
+.ui-button[data-variant="primary"]:hover { background: var(--accent-hover); }
+.ui-button[data-variant="primary"]:active { background: var(--accent-pressed); }
+.ui-button[data-variant="ghost"] { padding: 0 var(--sp-2); background: transparent; color: var(--text-muted); }
+.ui-button[data-variant="ghost"]:hover { background: var(--bg-hover); color: var(--text); }
+.ui-button[data-variant="ghost"]:active { background: var(--bg-pressed); }
+.ui-icon-button { display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); padding: 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-faint); cursor: default; }
+.ui-icon-button:hover { background: var(--bg-hover); color: var(--text); }
+.ui-icon-button:active { background: var(--bg-pressed); color: var(--text); }
+:is(.ui-button, .ui-icon-button):disabled:not([data-loading]), :is(.ui-button, .ui-icon-button)[data-disabled]:not([data-loading]) { opacity: var(--opacity-disabled); }
+:is(.ui-button, .ui-icon-button)[data-loading] { cursor: progress; }
+
+/* The views not rewritten yet build their own buttons and fields. They are the
+   same components: a plain `button` is secondary, `.primary` the one accent
+   fill, `.link` a ghost, and `aria-busy` is loading. `:where` keeps these as
+   weak as an element selector, so a view's own class still places and sizes
+   its button. One filled button per view (ov-1510). */
+button:where(:not([data-ui])) { box-sizing: border-box; min-height: var(--control-h); padding: var(--sp-1) var(--sp-3); border: var(--hairline) solid transparent; border-radius: var(--r-md); background: var(--bg-selected); color: var(--text); font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui); cursor: pointer; transition: background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
+button:where(:not([data-ui])):hover:not(:disabled) { background: var(--bg-pressed); }
+button:where(:not([data-ui])):active:not(:disabled) { background: var(--border-strong); }
+button.primary:where(:not([data-ui])) { background: var(--accent); color: var(--on-accent); }
+button.primary:where(:not([data-ui])):hover:not(:disabled) { background: var(--accent-hover); }
+button.primary:where(:not([data-ui])):active:not(:disabled) { background: var(--accent-pressed); }
+button.prominent:where(:not([data-ui])) { color: var(--accent-text); border-color: var(--accent); }
+button.link:where(:not([data-ui])) { background: transparent; color: var(--accent-text); }
+button.link:where(:not([data-ui])):hover:not(:disabled) { background: var(--bg-hover); }
+button:where(:not([data-ui])):disabled { opacity: var(--opacity-disabled); cursor: default; }
+button:where(:not([data-ui]))[aria-busy="true"] { cursor: progress; }
+button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: inline-block; width: var(--spinner); height: var(--spinner); margin-right: var(--sp-2); vertical-align: middle; box-sizing: border-box; border: var(--stroke) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ui-spin var(--dur-spin) linear infinite; }
+:is(button, a, select, summary):where(:not([data-ui])):focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
+/* Weak, so a box that draws its own focus (the chat's composer) can say so. */
+:where(input:not([data-ui]), textarea):focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
+:where(input:not([data-ui], [type="checkbox"], [type="radio"], [type="file"]), select, textarea) { box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: var(--fs-input) / var(--lh-body) var(--font-ui); }
+:where(input:not([data-ui]), select, textarea):disabled { opacity: var(--opacity-disabled); }
+@media (prefers-reduced-motion: reduce) { button:where(:not([data-ui])) { transition: none; } }
+
+/* Fields. */
+.ui-field { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; }
+.ui-field-label { color: var(--text-muted); font-size: var(--fs-sm); }
+.ui-field-hint { margin: 0; color: var(--text-faint); font-size: var(--fs-sm); }
+.ui-field-error { color: var(--danger-text); font-size: var(--fs-sm); }
+.ui-field-box { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--text-muted); }
+.ui-input, .ui-select { box-sizing: border-box; width: 100%; min-width: 0; height: var(--control-h); padding: 0 var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); }
+.ui-input { flex: 1; font-size: var(--fs-input); }
+.ui-input::placeholder { color: var(--text-faint); }
+.ui-select { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); text-align: start; cursor: default; }
+.ui-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select-icon { display: flex; color: var(--text-faint); }
+.ui-input:hover, .ui-select:hover { border-color: var(--text-faint); }
+.ui-input:active, .ui-select:active { background: var(--bg-card); }
+.ui-input:disabled, .ui-select:disabled, .ui-select[data-disabled] { opacity: var(--opacity-disabled); }
+.ui-input[data-loading], .ui-select[data-loading] { cursor: progress; color: var(--text-muted); }
+.ui-field[data-invalid] :is(.ui-input, .ui-select) { border-color: var(--danger); }
+
+/* Menus, and the popup a Select opens. Items sit 4px inside an 8px corner. */
+.ui-position { z-index: 30; outline: 0; }
+.ui-menu { box-sizing: border-box; min-width: max(var(--menu-w), var(--anchor-width, 0px)); max-width: min(var(--select-w), calc(100vw - var(--sp-8))); max-height: var(--available-height); overflow: auto; padding: var(--sp-1); border-radius: var(--r-lg); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
+.ui-menu-item { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row-h); padding: 0 var(--sp-2); border-radius: var(--r-sm); cursor: default; outline: 0; }
+.ui-menu-item > .ui-icon { color: var(--text-faint); }
+.ui-menu-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ui-menu-item:hover, .ui-menu-item[data-highlighted] { background: var(--bg-selected); }
+.ui-menu-item:focus-visible { background: var(--bg-selected); outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.ui-menu-item:active { background: var(--bg-pressed); }
+.ui-menu-item[data-disabled]:not([data-loading]) { opacity: var(--opacity-disabled); }
+.ui-menu-item[data-loading] { color: var(--text-muted); cursor: progress; }
+.ui-menu-item[data-danger], .ui-menu-item[data-danger] > .ui-icon { color: var(--danger-text); }
+.ui-menu-separator { height: var(--hairline); margin: var(--sp-1) var(--sp-2); background: var(--border); }
+
+/* Dialog and the scrim under it and the palette. */
+.ui-scrim { position: fixed; inset: 0; z-index: 20; background: var(--scrim); }
+.ui-dialog { position: fixed; z-index: 21; top: 50%; left: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: min(var(--dialog-w), calc(100vw - var(--sp-8))); max-height: calc(100dvh - var(--sp-8)); overflow: auto; border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
+.ui-dialog form { margin: 0; }
+.ui-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-3) var(--sp-2) var(--sp-1) var(--sp-4); }
+.ui-dialog-title { margin: 0; min-width: 0; font-size: var(--fs-lg); font-weight: var(--w-strong); letter-spacing: var(--head-tracking); overflow-wrap: anywhere; }
+.ui-dialog-body { display: grid; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+/* Footer controls sit 4px in from the 12px corner: radius 8. */
+.ui-dialog-foot { display: flex; justify-content: flex-end; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-1); }
+.ui-dialog-foot .ui-button { border-radius: var(--r-lg); }
+
+/* The picture viewer: the window's size, the picture fitted to it or at its own size. */
+.ui-viewer { position: fixed; z-index: 21; inset: var(--sp-2); box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
+.ui-viewer-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); }
+.ui-viewer-name { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; font-weight: var(--w-strong); }
+.ui-viewer-stage { flex: 1; min-height: 0; display: flex; padding: 0 var(--sp-2) var(--sp-2); overflow: auto; }
+.ui-viewer-stage:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.ui-viewer-stage img { max-width: 100%; max-height: 100%; margin: auto; cursor: zoom-in; }
+.ui-viewer[data-full] .ui-viewer-stage img { max-width: none; max-height: none; cursor: zoom-out; }
+
+/* Command palette. Items sit 8px inside a 12px corner: radius 4. */
+.ui-palette { position: fixed; z-index: 21; top: var(--palette-top); left: 50%; transform: translateX(-50%); box-sizing: border-box; display: flex; flex-direction: column; width: min(var(--palette-w), calc(100vw - var(--sp-4))); max-height: calc(100dvh - 2 * var(--palette-top)); overflow: hidden; border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
+.ui-palette-search { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--page-head-h); padding: 0 var(--sp-4); border-bottom: var(--hairline) solid var(--border); color: var(--text-faint); }
+/* The palette is the focus, so its field draws no ring of its own. */
+.ui-palette-input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: var(--fs-lg); }
+.ui-palette-input:focus-visible { outline: 0; }
+.ui-palette-list { min-height: 0; overflow: auto; padding: var(--sp-2); }
+.ui-palette-group { display: flex; align-items: center; height: var(--row-h); margin: 0; padding: 0 var(--sp-2); color: var(--text-faint); font-size: var(--fs-sm); }
+.ui-palette-item { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--row-h-list); padding: 0 var(--sp-2); border-radius: var(--r-sm); color: var(--text-muted); cursor: default; }
+.ui-palette-item > .ui-icon { color: var(--text-faint); }
+.ui-palette-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ui-palette-item:hover { background: var(--bg-hover); }
+.ui-palette-item[aria-selected="true"] { background: var(--bg-selected); color: var(--text); }
+.ui-palette-item:active { background: var(--bg-pressed); }
+.ui-palette-item[aria-disabled="true"] { background: transparent; opacity: var(--opacity-disabled); }
+.ui-palette-none { margin: 0; padding: var(--sp-3) var(--sp-2); color: var(--text-faint); }
+
+/* Tabs. */
+.ui-tabs { display: flex; gap: var(--sp-1); }
+.ui-tab { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--control-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); cursor: default; }
+.ui-tab:hover { background: var(--bg-hover); color: var(--text); }
+.ui-tab[aria-selected="true"] { background: var(--bg-selected); color: var(--text); }
+.ui-tab:active { background: var(--bg-pressed); }
+.ui-tab[data-disabled]:not([data-loading]) { background: transparent; opacity: var(--opacity-disabled); }
+.ui-tab[data-loading] { cursor: progress; }
+.ui-tab-count { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* List rows. */
+.ui-row { display: grid; grid-template-columns: var(--glyph) var(--id-w) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); width: 100%; height: var(--row-h-list); padding: 0 var(--sp-4); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); text-align: start; cursor: default; }
+.ui-row:hover { background: var(--bg-hover); }
+.ui-row[aria-current="true"] { background: var(--bg-selected); }
+.ui-row:active { background: var(--bg-pressed); }
+.ui-row:disabled:not([data-loading]) { background: transparent; opacity: var(--opacity-disabled); }
+.ui-row[data-loading] { color: var(--text-muted); cursor: progress; }
+.ui-row > .ui-spinner { justify-self: center; }
+.ui-row-id { overflow: hidden; color: var(--text-faint); font-family: var(--font-mono); font-size: var(--fs-mono); white-space: nowrap; }
+.ui-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-row-age { min-width: var(--age-w); color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: end; }
+
+/* Sidebar items. */
+.ui-sidebar-item { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-2); text-decoration: none; width: 100%; min-width: 0; height: var(--row-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); text-align: start; cursor: default; }
+.ui-sidebar-item > .ui-icon { color: var(--text-faint); }
+.ui-sidebar-item:hover { background: var(--bg-hover); color: var(--text); }
+.ui-sidebar-item[aria-current="page"] { background: var(--bg-selected); color: var(--text); }
+.ui-sidebar-item[aria-current="page"] > .ui-icon { color: var(--text); }
+.ui-sidebar-item:active { background: var(--bg-pressed); color: var(--text); }
+.ui-sidebar-item:disabled:not([data-loading]), .ui-sidebar-item[aria-disabled="true"] { background: transparent; opacity: var(--opacity-disabled); }
+.ui-sidebar-item[data-loading] { cursor: progress; }
+.ui-sidebar-item[data-collapsed] { justify-content: center; width: var(--control-h); padding: 0; }
+.ui-sidebar-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-sidebar-count { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* Status glyph: by shape first, color second. Each shape is `currentColor`. */
+.ui-status { flex: none; width: var(--glyph); height: var(--glyph); stroke-width: var(--stroke); stroke-linecap: round; stroke-linejoin: round; }
+.ui-status-ring { color: var(--text-faint); }
+.ui-status[data-status="run"] .ui-status-ring, .ui-status-fill { color: var(--text-muted); }
+.ui-status-fill { stroke-width: 4.5; stroke-linecap: butt; }
+.ui-status[data-status="ask"] .ui-status-ring, .ui-status-centre { color: var(--warn); }
+.ui-status[data-status="done"] .ui-status-disc { color: var(--ok); }
+.ui-status[data-status="fail"] .ui-status-disc { color: var(--danger); }
+.ui-status-mark { color: var(--on-status); }
+
+.ui-tooltip { display: flex; align-items: center; gap: var(--sp-2); max-width: var(--tip-w); min-height: var(--control-h); padding: 0 var(--sp-2); border-radius: var(--r-md); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-sm) / var(--lh-body) var(--font-ui); }
+
+/* Toast: bottom right, one at a time. */
+.ui-toasts { position: fixed; z-index: 40; right: var(--sp-4); bottom: var(--sp-4); display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); max-width: min(var(--toast-w), calc(100vw - var(--sp-8))); }
+.ui-toast { border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
+.ui-toast[data-limited] { display: none; }
+.ui-toast-content { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); }
+.ui-toast-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--w-regular); overflow-wrap: anywhere; }
+.ui-toast :is(.ui-button, .ui-icon-button) { border-radius: var(--r-lg); }
+
+/* Empty and loading. */
+.ui-empty { display: grid; justify-items: center; align-content: center; gap: var(--sp-1); padding: var(--sp-8) var(--sp-4); border-radius: var(--r-lg); background: var(--bg-card); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); text-align: center; }
+.ui-empty-title { margin: 0; font-weight: var(--w-strong); }
+.ui-empty-body { margin: 0 0 var(--sp-3); max-width: var(--measure-narrow); color: var(--text-muted); }
+.ui-skeleton { display: grid; }
+.ui-skeleton-row { display: flex; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-4); }
+.ui-skeleton-row i { display: block; height: var(--skeleton-h); border-radius: var(--r-sm); background: var(--bg-selected); }
+.ui-skeleton-row .ui-skeleton-glyph { width: var(--glyph); height: var(--glyph); border-radius: 50%; }
+.ui-skeleton-id { width: var(--id-w); }
+.ui-skeleton-title { width: 55%; }
+.ui-skeleton-row:nth-child(2n) .ui-skeleton-title { width: 40%; }
+.ui-skeleton-row:nth-child(3n) .ui-skeleton-title { width: 65%; }
+
+/* Under a finger, controls are tall enough to hit. */
+@media (pointer: coarse) {
+  .ui-button, .ui-tab, .ui-input, .ui-select, .ui-row, .ui-sidebar-item, .ui-menu-item, .ui-palette-item { min-height: var(--touch-h); }
+  .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-button, .ui-icon-button, .ui-tab, .ui-row, .ui-sidebar-item, .ui-select, .ui-input { transition: none; }
+  .ui-spinner { animation-duration: var(--dur-pulse-slow); }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+/* The palette, type and spacing are tokens.css's; these rules are the views
+   not rewritten yet. */
+body { display: flex; flex-direction: column; background: var(--bg-panel); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
+[hidden] { display: none !important; }
+form { margin: 0; }
+/* Buttons and fields look as the design system draws them (components.css). */
+.update { display: flex; align-items: center; justify-content: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--bg-card); border-bottom: var(--hairline) solid var(--border); }
+#copy-note span { flex: 0 1 var(--measure); overflow-wrap: anywhere; }
+/* The Home Screen app's notification step (ov-1614): the words on their own
+   line where the buttons don't fit beside them. */
+.update.notify { flex-wrap: wrap; row-gap: var(--sp-2); text-align: center; }
+.update.notify span { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
+.update.notify button { min-height: var(--touch-h); }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.empty { max-width: var(--column-text); margin: var(--empty-top) auto 0; padding: 0 var(--sp-4); text-align: center; }
+.empty h1 { font-size: var(--fs-xl); font-weight: var(--w-strong); margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.empty p { margin: 0 0 var(--sp-4); color: var(--text-muted); overflow-wrap: anywhere; }
+.empty p.compare-code { margin: var(--sp-2) 0 var(--sp-6); padding-left: var(--compare-tracking); color: var(--text); font: var(--w-strong) var(--fs-code-display)/ var(--lh-tight) var(--font-mono); letter-spacing: var(--compare-tracking); }
+
+.enroll { max-width: var(--column-chat); width: 100%; margin: var(--page-top) auto 0; padding: 0 var(--sp-4) var(--sp-8); }
+.enroll h1 { font-size: var(--fs-xl); font-weight: var(--w-strong); margin: 0 0 var(--sp-2); }
+.lead { margin: 0 0 var(--sp-6); color: var(--text-muted); max-width: var(--measure); }
+.enroll-body { display: flex; gap: var(--sp-8); align-items: flex-start; flex-wrap: wrap; }
+.code { margin: 0; flex: none; }
+.code canvas { display: block; width: var(--qr); height: var(--qr); max-width: 100%; image-rendering: pixelated; border-radius: var(--r-xl); background: var(--qr-light); }
+.code figcaption { margin-top: var(--sp-2); max-width: var(--qr); font: var(--fs-sm)/ var(--lh-prose) var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.steps { flex: 1; min-width: var(--column-enroll-steps); margin: 0; padding-left: var(--sp-5); }
+.steps li { margin-bottom: var(--sp-3); }
+.note { margin: var(--sp-4) 0 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); overflow-wrap: anywhere; }
+.actions { display: flex; gap: var(--sp-3); margin-top: var(--sp-6); flex-wrap: wrap; }
+.actions.centered { justify-content: center; }
+.join-runners { list-style: none; margin: 0 0 var(--sp-2); padding: 0; }
+.join-runners li { padding: var(--sp-0) 0; overflow-wrap: anywhere; }
+.camera { margin-top: var(--sp-6); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.camera video { width: 100%; max-width: var(--column-file); border-radius: var(--r-xl); background: var(--media-bg); }
+.camera p { margin: 0; color: var(--text-muted); }
+
+.work { flex: 1; min-height: 0; display: flex; }
+.terminal-sidebar { min-height: 0; overflow: auto; }
+.terminal-list { display: flex; flex-direction: column; gap: var(--sp-0); }
+.terminal-choice { display: block; width: 100%; text-align: left; border-radius: var(--r-md); padding: var(--sp-1) var(--sp-3); background: none; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-choice:hover:not([aria-current="true"]) { background: color-mix(in srgb, var(--bg-selected) 55%, transparent); filter: none; }
+.terminal-choice[aria-current="true"] { background: var(--bg-selected); font-weight: var(--w-strong); }
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--terminal); }
+.pane .note { margin: var(--sp-2); }
+.pane-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-1) var(--sp-3); border-bottom: var(--hairline) solid var(--border); background: var(--bg-card); }
+.view-switch { flex: none; display: flex; gap: var(--sp-0); padding: var(--sp-0); border-radius: var(--r-pill); background: var(--bg-panel); box-shadow: inset 0 0 0 var(--hairline) var(--border); }
+.view-switch button { border: 0; border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-3); background: none; color: var(--text-muted); font: var(--w-regular) var(--fs-sm) / var(--lh-body) var(--font-ui); }
+.view-switch button[aria-pressed="true"] { background: var(--bg-selected); color: var(--text); font-weight: var(--w-strong); }
+.view-switch button:hover:not([aria-pressed="true"]) { color: var(--text); filter: none; }
+.link-note p { margin: 0 0 var(--sp-1); }
+.link-note .link-title { font-weight: var(--w-strong); }
+.link-note .link-detail { color: var(--text-muted); margin-bottom: var(--sp-2); }
+.terminal { flex: 1; min-height: 0; padding: var(--sp-1) 0 0 var(--sp-2); }
+.terminal-host { height: 100%; }
+.terminal-host[hidden] { display: none; }
+
+
+.needs { flex: 1; min-width: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-6) var(--sp-10); }
+.needs > * { max-width: var(--column-page); margin-left: auto; margin-right: auto; }
+.need-banner { margin: 0 auto var(--sp-4); }
+.need-empty { color: var(--text-muted); }
+.need-clear { margin: var(--empty-top) auto 0; text-align: center; font-size: var(--fs-lg); font-weight: var(--w-strong); }
+.need-clear::before { content: "\2713"; display: grid; place-items: center; width: var(--clear-mark); height: var(--clear-mark); margin: 0 auto var(--sp-4); border-radius: 50%; background: var(--bg-card); color: var(--ok-text); font-size: var(--fs-xl); font-weight: var(--w-regular); }
+.need-group { margin-bottom: var(--sp-8); }
+.need-group-title { margin: 0 0 var(--sp-2); padding: 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--w-strong); letter-spacing: var(--code-tracking); text-transform: uppercase; color: var(--text-muted); }
+.need-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.need { padding: var(--sp-3) var(--sp-4) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); min-width: 0; }
+.need[aria-busy="true"] { opacity: var(--opacity-dim); }
+.need p, .need pre { margin: 0; overflow-wrap: anywhere; }
+.need-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); margin-bottom: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
+.need-kind { font-weight: var(--w-strong); letter-spacing: var(--code-tracking); text-transform: uppercase; min-width: 0; overflow-wrap: anywhere; }
+.need-age { font-size: var(--fs-body); font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .85; }
+.need-question { font-size: var(--fs-lg); font-weight: var(--w-strong); line-height: var(--lh-prose); }
+.need-detail { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--bg-panel); font: var(--fs-sm)/ var(--lh-prose) var(--font-mono); white-space: pre-wrap; max-height: var(--max-detail-h); overflow: auto; }
+.need-where { margin-top: var(--sp-1) !important; font-size: var(--fs-body); color: var(--text-muted); }
+.need-branch { font-family: var(--font-mono); font-size: var(--fs-sm); margin-right: var(--sp-2); }
+.need-plus, .need-minus { font-variant-numeric: tabular-nums; margin-right: var(--sp-2); }
+.need-plus { color: var(--ok-text); }
+.need-minus { color: var(--danger-text); }
+.need-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-3); }
+.need-actions button { padding: var(--sp-1) var(--sp-4); font-size: var(--fs-body); }
+.need-actions button:disabled { opacity: var(--opacity-disabled); cursor: default; }
+button.danger { color: var(--danger-text); }
+.need-link { margin-right: auto; color: var(--accent-text); font-size: var(--fs-body); text-decoration: none; border-radius: var(--r-sm); }
+.need-link:hover { text-decoration: underline; }
+.need-notice, .plan-notice { margin: var(--sp-3) 0 0 !important; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--danger) 12%, transparent); font-size: var(--fs-body); color: var(--danger-text); }
+@media (max-width: 640px) {
+  .needs { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
+  .need-actions button { flex: 1 1 auto; padding: var(--sp-2) var(--sp-4); }
+  .need-link { flex: 1 0 100%; margin-right: 0; padding: var(--sp-0) 0 var(--sp-1); }
+}
+
+.sr-only { position: absolute; width: var(--hairline); height: var(--hairline); margin: calc(-1 * var(--hairline)); padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.need[data-task] { cursor: pointer; }
+
+/* Today's sheets: the Plan's Reorder (ov-875) and the workflow runs. */
+.plan-ticket { display: grid; grid-template-columns: var(--measure-key) 1fr auto; align-items: baseline; column-gap: var(--sp-3); width: calc(100% - var(--sp-4)); margin: 0 var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-8); text-align: left; background: none; color: var(--text); border-radius: var(--r-md); }
+.plan-ticket:hover { background: var(--bg-selected); filter: none; }
+.plan-ticket[draggable="true"] { cursor: grab; }
+.plan-key { font: var(--fs-body) var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+.plan-ticket-title { min-width: 0; overflow-wrap: anywhere; }
+.plan-sheet { width: min(var(--panel-sheet), 100vw); max-width: 100vw; height: 100%; max-height: 100%; margin: 0 0 0 auto; padding: 0; border: 0; background: var(--bg-panel); color: var(--text); flex-direction: column; }
+.plan-sheet[open] { display: flex; }
+.plan-sheet::backdrop { background: var(--scrim); }
+.plan-sheet-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-4) var(--sp-2); background: var(--bg-card); }
+.plan-sheet-bar h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--w-strong); }
+.plan-sheet-note { margin: 0; padding: var(--sp-2) var(--sp-4) 0; font-size: var(--fs-body); color: var(--text-muted); }
+.plan-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2) var(--sp-2) var(--sp-6); }
+.plan-sheet-body .plan-ticket { margin: 0; width: 100%; padding-left: var(--sp-2); }
+@media (max-width: 600px) {
+  .plan-ticket { grid-template-columns: var(--measure-key) 1fr; padding-left: var(--sp-6); column-gap: var(--sp-2); }
+  .plan-sheet-body .plan-ticket { padding-left: var(--sp-2); }
+}
+
+/* Shared workflow values remain readable at narrow widths and large type. */
+.workflow-runs { display: grid; gap: var(--sp-4); min-width: 0; }
+.workflow-runs article { min-width: 0; }
+.workflow-runs dd { margin-inline-start: 0; }
+.workflow-runs dd, .workflow-runs p, .workflow-runs h2, .workflow-runs h3,
+.workflow-runs button, .workflow-runs pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+.workflow-runs .actions { flex-wrap: wrap; }
+.workflow-runs details p button { margin-inline-start: var(--sp-2); }
+
+/* Account-owned passkey recovery copies. */
+.saved-copies, .sign-out { width: min(var(--column-text), calc(100vw - var(--sp-8))); max-height: calc(100vh - var(--sp-8)); overflow-y: auto; padding: var(--sp-6); border: var(--hairline) solid var(--border); border-radius: var(--r-xl); background: var(--bg-panel); color: var(--text); }
+.saved-copies::backdrop, .sign-out::backdrop { background: var(--scrim); }
+.saved-copies h2, .sign-out h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-xl); }
+.saved-copies p, .sign-out p { color: var(--text-muted); }
+.saved-copies ul { padding: 0; list-style: none; }
+.saved-copies li { padding: var(--sp-3) 0; border-top: var(--hairline) solid var(--border); }
+.saved-copies li p { margin: 0 0 var(--sp-1); color: var(--text); }
+/* The Account sheet (ov-1549): long names wrap, never push the button off. */
+.account-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.account-bar h2 { min-width: 0; overflow-wrap: anywhere; }
+.account-sheet .account-email { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; }
+.account-sheet .account-status:empty { display: none; }
+.account-sheet .account-status { color: var(--text); }
+.account-section h3 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }
+.account-section > p { margin: 0 0 var(--sp-2); }
+.account-sheet li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.account-row-words { flex: 1 1 var(--column-label); min-width: 0; display: flex; flex-direction: column; gap: var(--sp-0); }
+.account-row-words strong { font-weight: var(--w-strong); overflow-wrap: anywhere; }
+.account-row-words span { color: var(--text-muted); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.account-sheet .account-badge { color: var(--text); }
+.account-row-actions { flex: none; }
+.account-confirm { flex: 1 1 100%; }
+.account-confirm p { margin: 0 0 var(--sp-2); color: var(--text); overflow-wrap: anywhere; }
+.account-sheet .account-note { margin: 0 0 var(--sp-2); color: var(--text); }
+.account-sheet .account-note:empty { display: none; }
+.account-sheet .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+.saved-copies code { display: block; margin-bottom: var(--sp-3); overflow-wrap: anywhere; font-size: var(--fs-sm); }
+
+.workflow-runs .workflow-action-secondary, .workflow-runs .workflow-action-destructive { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 var(--hairline) currentColor; }
+.workflow-runs .workflow-action-destructive { color: var(--danger-text); }
+
+/* The Engine view (ov-1486): rows that wrap whole titles at any width. */
+.engine { padding-inline: var(--sp-4); overflow-wrap: anywhere; }
+.engine h3 { margin: var(--sp-5) 0 var(--sp-2); font: var(--w-strong) var(--fs-lg) / var(--lh-body) var(--font-ui); }
+.engine h4 { margin: 0 0 var(--sp-0); font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui); }
+.engine h5 { margin: var(--sp-2) 0 var(--sp-0); font: var(--w-strong) var(--fs-sm) / var(--lh-body) var(--font-ui); }
+.engine p { margin: var(--sp-0) 0; }
+.engine-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.engine-observed, .engine-empty, .engine-key { color: var(--text-muted); }
+.engine-observed { font-size: var(--fs-body); }
+.engine-capacity { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0 0; padding: 0; list-style: none; font-size: var(--fs-body); color: var(--text-muted); }
+.engine-list { margin: 0; padding: 0; list-style: none; }
+.engine-ticket, .engine-draft { min-width: 0; padding: var(--sp-3) var(--sp-3); border: var(--hairline) solid var(--border); border-radius: var(--r-lg); background: var(--bg-card); }
+.engine-ticket + .engine-ticket, .engine-draft + .engine-draft { margin-top: var(--sp-2); }
+.engine-status { font-size: var(--fs-body); color: var(--text-muted); }
+.engine-status.engine-failed { color: var(--danger-text); }
+.engine-summary, .engine-detail { font-size: var(--fs-body); white-space: pre-wrap; }
+.engine details summary { cursor: pointer; padding: var(--sp-1) 0; font-size: var(--fs-body); color: var(--text-muted); }
+.engine-question { max-width: var(--measure); margin: var(--sp-2) 0; font: var(--fs-sm) / var(--lh-body) var(--font-ui); white-space: pre-wrap; }
+.engine-buttons { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.engine-buttons button { max-width: 100%; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-body); }
+.engine button.engine-danger { color: var(--danger-text); }
+.engine button:disabled { opacity: var(--opacity-disabled); cursor: default; }
+.engine-confirm { margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-3); border-left: var(--quote-w) solid var(--accent); background: var(--bg-card); }
+.engine-confirm label { display: grid; gap: var(--sp-1); margin-top: var(--sp-2); font-size: var(--fs-body); }
+.engine-confirm textarea { box-sizing: border-box; width: 100%; min-height: var(--min-text-h); padding: var(--sp-2); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-card); color: var(--text); font: inherit; }
+.engine-notice, .engine-outcome { margin-top: var(--sp-3); padding: var(--sp-3) var(--sp-3); border: var(--hairline) solid var(--border); border-radius: var(--r-lg); background: var(--bg-card); }
+.engine-outcome.engine-failed { border-color: var(--danger); }
+.engine-outcome pre { margin: var(--sp-2) 0 0; white-space: pre-wrap; font: var(--fs-sm) var(--font-mono); }
+@media (min-width: 900px) {
+  .engine > section, .engine > .engine-capacity, .engine > .engine-head, .engine > .engine-notice, .engine > .engine-outcome { width: 100%; max-width: var(--column-wide); }
+}
+
+/* Starting work and the selected terminal's lifecycle controls. */
+.terminal-choice { box-sizing: border-box; font-size: var(--fs-body); text-decoration: none; }
+.terminal-choice:focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: calc(-1 * var(--focus-w)); }
+.terminal-sidebar .terminal-choice { display: flex; align-items: center; gap: var(--sp-2); }
+.terminal-choice span { overflow: hidden; text-overflow: ellipsis; }
+.terminal-choice .terminal-badge { flex: none; font-size: var(--fs-sm); padding: var(--hairline) var(--sp-2); border: var(--hairline) solid var(--border); border-radius: var(--r-md); color: var(--text-muted); }
+.lost-terminals { margin-top: var(--sp-1); }
+.lost-terminal { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.lost-terminal .terminal-choice { flex: 1 1 var(--column-name); min-width: 0; max-width: none; padding-inline-end: 0; white-space: normal; overflow-wrap: anywhere; }
+.lost-terminal button { flex: none; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-body); }
+.unavailable-terminals { margin-top: var(--sp-1); font-size: var(--fs-body); color: var(--text-muted); }
+.unavailable-terminals summary { cursor: pointer; padding: var(--sp-1) var(--sp-3); }
+.terminal-manage { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-2) var(--sp-3); border-bottom: var(--hairline) solid var(--border); background: var(--bg-card); }
+.terminal-identity { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-body); color: var(--text-muted); }
+.terminal-identity strong { color: var(--text); overflow-wrap: anywhere; }
+.terminal-access { padding: var(--hairline) var(--sp-2); border: var(--hairline) solid var(--border); border-radius: var(--r-lg); }
+.terminal-actions, .work-commands { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.terminal-actions button { padding: var(--sp-1) var(--sp-3); font-size: var(--fs-body); }
+.terminal-reason { flex: 1 0 100%; margin: 0; font-size: var(--fs-body); color: var(--text-muted); overflow-wrap: anywhere; }
+:is(.terminal-actions, .lost-terminal, .start-work, .recovery) button:disabled { opacity: var(--opacity-disabled); cursor: default; }
+.start-work select:disabled { opacity: var(--opacity-dim); }
+.start-work { width: min(var(--dialog-w), calc(100% - var(--sp-8))); max-width: none; box-sizing: border-box; border: var(--hairline) solid var(--border); border-radius: var(--r-xl); padding: var(--sp-4); background: var(--bg-panel); color: var(--text); }
+.start-work::backdrop { background: var(--scrim); }
+.start-work header { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.start-work h2 { margin: 0; font-size: var(--fs-lg); }
+.start-work label { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: var(--sp-3) 0; font-size: var(--fs-body); }
+.start-work select, .start-work input { min-width: 0; width: 100%; border: var(--hairline) solid var(--border); border-radius: var(--r-md); padding: var(--sp-1) var(--sp-2); background: var(--bg-card); color: var(--text); font: inherit; text-overflow: ellipsis; }
+.start-work form, #work-start-fields { border-top: var(--hairline) solid var(--border); margin-top: var(--sp-4); padding-top: var(--sp-1); }
+#work-note { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .lost-terminals { flex-direction: column; }
+  .terminal-choice { flex: 0 0 auto; max-width: var(--column-choice); }
+  .terminal-manage { padding: var(--sp-1) var(--sp-3); }
+}
+
+.workspace-main-area, .workspace-leaf { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.workspace-main-area > .link-note { margin: var(--sp-2); }
+.workspace-panes { display: flex; flex: 1; min-height: 0; }
+.workspace-leaf { position: relative; overflow: hidden; }
+.workspace-leaf[data-focused="true"] { outline: var(--hairline) solid var(--accent); outline-offset: calc(-1 * var(--hairline)); }
+.workspace-leaf:focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: calc(-1 * var(--focus-w)); }
+#workspace-side { border-left: var(--hairline) solid var(--border); }
+.workspace-leaf > .plan-sheet { position: static; width: 100%; height: auto; flex: 1; min-height: 0; border: 0; }
+#close-split { margin-left: auto; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-body); white-space: nowrap; }
+.workspace-commands { width: min(var(--select-w), calc(100vw - var(--sp-8))); max-height: var(--max-sheet-h); padding: var(--sp-4); border: var(--hairline) solid var(--border); border-radius: var(--r-xl); background: var(--bg-panel); color: var(--text); }
+.workspace-commands::backdrop { background: var(--scrim); }
+.workspace-commands h2 { font-size: var(--fs-lg); margin: 0 0 var(--sp-3); }
+.workspace-commands button { display: flex; justify-content: space-between; gap: var(--sp-2); width: 100%; margin-top: var(--sp-1); text-align: left; color: var(--text); background: var(--bg-card); }
+.workspace-commands kbd { color: var(--text-muted); }
+.workspace-commands label { display: grid; grid-template-columns: 1fr auto auto; gap: var(--sp-2); align-items: center; margin: var(--sp-2) 0; }
+@media (max-width: var(--column-chat)) {
+  .workspace-panes { flex-direction: column; }
+  #workspace-side { border-left: 0; border-top: var(--hairline) solid var(--border); }
+}
+.workspace-screen { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.workspace-screen[hidden], .terminal-writer[hidden] { display: none; }
+.workspace-screen-content { flex: 1; min-height: 0; position: relative; }
+.terminal-writer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-1) var(--sp-2) var(--sp-1); background: var(--bg-card); font-size: var(--fs-body); }
+.terminal-writer-status { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); color: var(--text-muted); }
+.terminal-writer button { padding: var(--sp-1) var(--sp-2); font-size: inherit; }
+.terminal, .needs, .plan-sheet-body { min-height: 0; }
+.terminal-list { overflow: auto; }
+.terminal-choice { flex: none; }
+@media (max-width: 640px) {
+  .terminal-list { min-height: var(--sp-8); }
+  .terminal-sidebar { max-height: var(--max-strip-h); }
+}
+
+.board-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); }
+.board-meta { color: var(--text-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+.worktree-review { max-width: var(--column-review); margin: 0 auto; }
+.worktree-review nav { margin-bottom: var(--sp-5); }
+.worktree-review h2 { font-size: var(--fs-lg); }
+.review-branch { margin-bottom: 0; }
+.review-columns { display: grid; grid-template-columns: minmax(var(--column-files), 1fr) minmax(0, 3fr); gap: var(--sp-4); margin-top: var(--sp-4); align-items: start; }
+.review-files { list-style: none; padding: 0; margin: var(--sp-3) 0; border: var(--hairline) solid var(--border); border-radius: var(--r-md); }
+.review-files li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); }
+.review-files li + li { border-top: var(--hairline) solid var(--border); }
+.review-files button { text-align: start; overflow-wrap: anywhere; }
+.review-files [aria-current="true"], .worktree-review [aria-pressed="true"] { outline: var(--hairline) solid var(--accent); }
+.review-preview, .review-diff { background: var(--bg-card); border: var(--hairline) solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.review-preview { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--sp-3); tab-size: 4; }
+.review-diff > header, .review-diff > p { padding-inline: var(--sp-3); }
+.review-diff > button { margin: var(--sp-2); }
+.review-hunk { background: var(--bg-card); color: var(--text-muted); padding: var(--sp-1) var(--sp-3); font-family: var(--font-mono); }
+.review-line { display: grid; grid-template-columns: minmax(var(--column-gutter), auto) var(--column-sign) minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; padding: var(--hairline) var(--sp-2) var(--hairline) var(--sp-0); }
+.review-line code { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.review-line.added { background: color-mix(in srgb, var(--ok-text) 15%, var(--bg-card)); }
+.review-line.removed { background: color-mix(in srgb, var(--danger) 14%, var(--bg-card)); }
+.review-number { background: transparent; color: var(--text); padding: var(--sp-1) var(--sp-0); font: var(--fs-sm) var(--font-mono); white-space: pre; }
+.review-note { margin: var(--sp-2) var(--sp-3); padding: var(--sp-3); border: var(--hairline) solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
+.review-note p { white-space: pre-wrap; margin: var(--sp-1) 0 0; }
+.review-note label { display: grid; gap: var(--sp-1); }
+.review-note textarea { width: 100%; min-height: var(--min-text-h-sm); resize: vertical; background: var(--bg-panel); color: var(--text); margin-bottom: var(--sp-2); }
+@media (max-width: 680px) {
+  .review-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .review-columns .review-files { max-height: var(--max-files-h); overflow: auto; }
+}
+
+#work-changes {
+  max-width: min(var(--column-changes), var(--max-changes-w));
+}
+#work-changes pre {
+  overflow: auto;
+  max-height: var(--max-changes-h);
+  white-space: pre;
+}
+
+/* Start Work offers one submit at a time: Create Worktree while its form is
+   open, else Start Terminal. */
+#start-work:has(#work-create:not([hidden])) #work-start { background: var(--bg-selected); color: var(--text); }
+
+/* A lost connection comes first: nothing recovers until it's back, so
+   Reconnect is the filled one (ov-1490: a removed browser showed both). */
+#work:has(#link-action:not([hidden])) #terminal-recover { background: var(--bg-selected); color: var(--text); }
+
+/* Add Runner and Devices (ov-1490). */
+.runner-add h2, .devices h3 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }
+.command { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); max-height: var(--max-command-h); overflow-y: auto; }
+.command code { font: var(--fs-sm)/ var(--lh-prose) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.join-steps { max-width: var(--measure); }
+.join-steps p { margin: 0 0 var(--sp-2); }
+.fingerprint { font: var(--fs-sm)/ var(--lh-prose) var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; }
+.hint { color: var(--text-muted); max-width: var(--measure); font-size: var(--fs-body); }
+.unenrolled { margin-bottom: var(--sp-6); }
+.unenrolled p { color: var(--text-muted); margin: 0 0 var(--sp-2); max-width: var(--measure); }
+.unenrolled ul, .unenrolled-list { margin: 0; padding: 0; list-style: none; }
+.unenrolled li { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3) 0; border-top: var(--hairline) solid var(--border); }
+.unenrolled li strong { overflow-wrap: anywhere; }
+.unenrolled li span { color: var(--text-muted); font-size: var(--fs-body); }
+/* The connect screen's runners (ov-1873): name, whether it answers, Connect. */
+.empty:has(> .runner-choice:not([hidden])) { box-sizing: border-box; width: 100%; }
+.runner-choice { margin-top: var(--sp-8); text-align: left; }
+.runner-choice h2 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: 0 0 var(--sp-1); }
+.runner-choice li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-0) var(--sp-3); }
+.runner-choice li :is(strong, span) { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+.runner-choice li [data-answer="yes"] { color: var(--ok-text); }
+.runner-choice li [data-answer="no"] { color: var(--danger-text); }
+.runner-choice li button { grid-column: 2; grid-row: 1 / span 3; }
+/* Connect a Runner (ov-1612), and the commands named in Add Runner's steps. */
+.runner-add > p, .connect p { max-width: var(--measure); overflow-wrap: anywhere; }
+code.inline { font: var(--fs-body)/ var(--lh-prose) var(--font-mono); padding: var(--hairline) var(--sp-2); border-radius: var(--r-md); background: var(--bg-card); overflow-wrap: anywhere; }
+.connect h2 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); overflow-wrap: anywhere; }
+.connect-form label { display: block; margin: 0 0 var(--sp-2); font-size: var(--fs-body); color: var(--text-muted); }
+.connect-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.connect-row input { flex: 0 1 var(--measure-field); min-width: 0; width: var(--measure-field); padding: var(--sp-2) var(--sp-3); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-md); background: var(--bg-card); color: var(--text); font: var(--w-strong) var(--fs-code)/ var(--lh-tight) var(--font-mono); letter-spacing: var(--code-tracking); text-transform: uppercase; }
+.connect-row input::placeholder { color: var(--text-muted); opacity: var(--opacity-dim); }
+.connect-row input:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
+.connect-row input:disabled { opacity: .7; }
+.connect-origin { color: var(--text-muted); }
+.connect-origin.warn { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger-text); }
+.invitations li span { flex: 1 1 var(--measure-row); max-width: var(--measure); overflow-wrap: anywhere; }
+.invitations li button { flex: none; align-self: flex-start; }
+.runner-tools { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); }
+.side-unenrolled { margin-top: var(--sp-3); max-height: var(--max-detail-h); overflow-y: auto; }
+/* Shown at phone width too, where the shell hides the other groups' headings:
+   without it, nothing says these aren't set up here. */
+.rail-group .side-unenrolled .meta { position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin: 0 0 var(--sp-1); }
+.side-unenrolled li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0; font-size: var(--fs-body); }
+.side-unenrolled li strong { flex: 1; min-width: 0; font-weight: var(--w-regular); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-unenrolled li span { display: none; }
+.side-unenrolled li button { flex: none; padding: var(--sp-0) var(--sp-2); font-size: var(--fs-sm); }
+.devices-bar { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.devices-bar h2 { overflow-wrap: anywhere; min-width: 0; }
+.devices li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.devices li span { min-width: 0; overflow-wrap: anywhere; }
+.devices li button { flex: none; }
+/* Confirm Remove: red words on the quiet fill, not on the blue one. */
+.devices li button.danger { background: var(--bg-selected); }
+.devices .actions { margin-top: var(--sp-2); }
+.devices video { width: 100%; margin-top: var(--sp-2); border-radius: var(--r-xl); background: var(--media-bg); }
+.devices label { display: block; margin-top: var(--sp-3); color: var(--text-muted); font-size: var(--fs-body); }
+.devices textarea { width: 100%; padding: var(--sp-2) var(--sp-3); font: var(--fs-sm)/ var(--lh-prose) var(--font-mono); color: var(--text); background: var(--bg-panel); border: var(--hairline) solid var(--border); border-radius: var(--r-md); resize: vertical; }
+.devices fieldset { border: 0; margin: 0; padding: 0; }
+.devices fieldset label { color: var(--text); font-size: var(--fs-lg); margin-top: var(--sp-1); overflow-wrap: anywhere; }
+.devices .compare-code { text-align: center; padding-left: var(--compare-tracking); font: var(--w-strong) var(--fs-code-display)/ var(--lh-tight) var(--font-mono); letter-spacing: var(--compare-tracking); color: var(--text); }
+/* A runner's invitations on its Account row (ov-1588): below the row, full
+   width, the teammate and level stacking on a phone. */
+.account-invitations { flex: 1 1 100%; border-left: var(--focus-w) solid var(--border); padding-left: var(--sp-3); }
+.account-invitations h4 { font-size: var(--fs-body); font-weight: var(--w-strong); margin: var(--sp-2) 0 var(--sp-1); overflow-wrap: anywhere; }
+.account-invitations p { margin: 0 0 var(--sp-2); color: var(--text-muted); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.account-invitations .account-note { color: var(--text); }
+.account-invitations ul { margin: 0 0 var(--sp-2); }
+.account-invite { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.account-invite label { display: grid; gap: var(--sp-1); flex: 1 1 var(--column-label); min-width: 0; font-size: var(--fs-body); color: var(--text-muted); }
+.account-invite select { min-width: 0; width: 100%; border: var(--hairline) solid var(--border); border-radius: var(--r-md); padding: var(--sp-1) var(--sp-2); background: var(--bg-card); color: var(--text); font: inherit; text-overflow: ellipsis; }
+.account-invite button { flex: none; }
+/* Renaming a runner in place (ov-1719): the field below the row, full width,
+   the machine line in mono so an install id reads as one. */
+.account-row-words .account-machine { font-family: var(--font-mono); font-size: var(--fs-sm); }
+.account-rename { flex: 1 1 100%; }
+.account-rename label { display: grid; gap: var(--sp-1); margin-bottom: var(--sp-2); font-size: var(--fs-body); color: var(--text-muted); }
+.account-rename input { min-width: 0; width: 100%; border: var(--hairline) solid var(--border); border-radius: var(--r-md); padding: var(--sp-1) var(--sp-2); background: var(--bg-card); color: var(--text); font: inherit; }
+
+/* A ticket's card over a terminal, and Tickets on Screen (ov-1613). Placed by
+   ticket-cards.ts; on the page's surface, not the terminal's. */
+.ticket-panel { position: fixed; z-index: 40; box-sizing: border-box; overflow: auto; max-height: calc(100vh - var(--sp-4)); max-height: calc(100dvh - var(--sp-4)); background: var(--bg-panel); color: var(--text); border: var(--hairline) solid var(--control-edge); border-radius: var(--r-lg); box-shadow: var(--shadow-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); text-align: left; }
+.ticket-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); width: min(var(--panel-card), calc(100vw - var(--sp-4))); padding: var(--sp-3) var(--sp-4); }
+.ticket-meta { font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); overflow-wrap: anywhere; }
+.ticket-title { max-width: 100%; font-weight: var(--w-strong); overflow-wrap: anywhere; }
+.ticket-open { margin-top: var(--sp-1); color: var(--accent-text); font-weight: var(--w-regular); }
+.ticket-list { width: min(var(--panel-list), calc(100vw - var(--sp-4))); padding: 0 var(--sp-2) var(--sp-2); scroll-padding-top: var(--sp-12); }
+.ticket-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0 var(--sp-1) var(--sp-2); background: var(--bg-panel); }
+.ticket-head h2 { margin: 0; font: var(--w-strong) var(--fs-body) / var(--lh-body) var(--font-ui); }
+.ticket-head button { flex: none; padding: var(--sp-1) var(--sp-3); font-size: var(--fs-body); }
+.ticket-note { margin: 0; padding: var(--sp-2); color: var(--text-muted); }
+.ticket-items { list-style: none; margin: var(--sp-1) 0 0; padding: 0; }
+.ticket-item { display: flex; flex-direction: column; gap: var(--sp-0); padding: var(--sp-2); border-radius: var(--r-md); color: var(--text); text-decoration: none; }
+.ticket-item:hover { background: var(--bg-selected); }
+.ticket-item:hover .ticket-meta { color: var(--text); }
+.ticket-panel a:focus-visible, .ticket-panel button:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+
+/* The React shell (shell/shell.tsx) on the tokens (tokens.css): sidebar,
+   page header, page, and the orchestrator pane beside the page.
+
+   Wide (1080 and up): sidebar | page | orchestrator pane.
+   Middle (681 to 1079): sidebar | page, with the pane under the page.
+   Phone (680 and under): one column; the sidebar is a compact header. */
+
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
+#shell { flex: 1; min-height: 0; display: flex; }
+.sr-only { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.app { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; }
+.app > .sidebar { grid-column: 1; grid-row: 1; }
+.app > .page { grid-column: 2; grid-row: 1 / span 2; }
+.app > .side-pane { grid-column: 3; grid-row: 1 / span 2; }
+.app > .rail-footer { grid-column: 1; grid-row: 2; }
+.page { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.page-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.app[data-screen="work"] .page-body { overflow: hidden; }
+.banners:empty { display: none; }
+.page-link > .link-note { margin: var(--sp-2); }
+.banners .update { border-bottom: var(--hairline) solid var(--border); background: var(--warn-soft); color: var(--warn-text); }
+
+.meta { margin: 0 0 var(--sp-2); font: var(--w-strong) var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); }
+
+/* The sidebar. */
+.sidebar { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-app); border-right: var(--hairline) solid var(--border); }
+.brand { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); font: var(--w-strong) var(--fs-body) / var(--lh-body) var(--font-ui); letter-spacing: var(--head-tracking); }
+.brand-mark { flex: none; width: var(--mark); height: var(--mark); border-radius: var(--r-md); background: var(--bg-panel); box-shadow: 0 0 0 var(--hairline) var(--border); }
+.rail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 var(--sp-4) var(--sp-4); overflow-y: auto; }
+.rail-group { flex: none; min-width: 0; }
+.runner-name { margin: 0; font: var(--w-strong) var(--fs-body) / var(--lh-body) var(--font-ui); overflow-wrap: anywhere; }
+.runner-health { margin: var(--sp-1) 0 0; display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); overflow-wrap: anywhere; }
+.runner-health span:empty { display: none; }
+.runner-tools .ui-button { margin-top: var(--sp-1); }
+.picker-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-more { display: none; }
+.views { flex: none; display: grid; gap: var(--sp-0); }
+.view-link[aria-disabled="true"] { display: none; }
+.tools { flex: none; display: grid; gap: var(--sp-0); padding-top: var(--sp-3); border-top: var(--hairline) solid var(--border); }
+.rail-terminals { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); border-top: var(--hairline) solid var(--border); }
+.workspace-link { color: var(--text-muted); font: var(--fs-sm) / var(--lh-body) var(--font-ui); }
+.rail-terminals .terminal-choice { min-height: var(--row-h); padding: var(--sp-1) var(--sp-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); color: var(--text); }
+.rail-terminals .terminal-choice[aria-current="true"] { background: var(--bg-selected); color: var(--text); font-weight: var(--w-strong); }
+.rail-footer { min-width: 0; padding: var(--sp-3) var(--sp-4); border-top: var(--hairline) solid var(--border); border-right: var(--hairline) solid var(--border); background: var(--bg-app); }
+.account { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.account .who { flex: 1 0 100%; min-width: 0; font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account .who:empty { display: none; }
+.account button { padding: var(--sp-1) var(--sp-3); font: var(--w-regular) var(--fs-sm) / var(--lh-body) var(--font-ui); }
+.account .note-line { flex: 1 0 100%; font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); }
+.account form { margin: 0; }
+
+/* The page header: where you are, what this is, and its one filled action. */
+.page-head { flex: none; display: grid; gap: var(--sp-1); padding: var(--sp-6) var(--sp-8) var(--sp-4); border-bottom: var(--hairline) solid var(--border); }
+.crumb { margin: 0; min-width: 0; font: var(--w-regular) var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); overflow-wrap: anywhere; }
+.crumb:empty { display: none; }
+.title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+.title-row h1 { margin: 0; min-width: 0; font: var(--w-strong) var(--fs-xl) / var(--lh-body) var(--font-ui); letter-spacing: var(--head-tracking); overflow-wrap: anywhere; }
+.page-head[data-page="terminals"] { padding-block: var(--sp-3); }
+.page-head[data-page="terminals"] h1 { font: var(--w-strong) var(--fs-lg) / var(--lh-body) var(--font-ui); letter-spacing: var(--head-tracking); }
+
+/* The orchestrator pane beside the page, while the layout has one. */
+.side-pane { min-width: 0; min-height: 0; display: flex; width: var(--side-pane-w); border-left: var(--hairline) solid var(--border); background: var(--bg-panel); }
+.side-pane:not(:has(> #workspace-side:not([hidden]))) { display: none; }
+.side-pane > #workspace-side { flex: 1; border: 0; }
+
+/* A lost terminal says so and offers recovery in one place. */
+.recovery { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--warn-soft); color: var(--warn-text); }
+.recovery:not(:has(> :not([hidden]))) { display: none; }
+.recovery-text { flex: 1 1 var(--measure-recovery); margin: 0; font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui); overflow-wrap: anywhere; }
+.recovery .terminal-reason { color: inherit; }
+/* A running orchestrator's restart: nothing is wrong, so nothing says so. */
+.recovery.calm { background: var(--bg-card); color: var(--text); padding: var(--sp-2) var(--sp-3); border-bottom: var(--hairline) solid var(--border); }
+.recovery.calm .terminal-reason { color: var(--text-muted); }
+.link-note { background: var(--warn-soft); color: var(--warn-text); }
+.link-note .link-detail { color: var(--warn-text); }
+
+@media (max-width: 1079px) {
+  .app { grid-template-columns: var(--sidebar-w-narrow) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; }
+  .app > .sidebar { grid-row: 1 / span 2; }
+  .app > .page { grid-row: 1; }
+  .app > .side-pane { grid-column: 2; grid-row: 2; width: auto; height: var(--stacked-pane-h); border-left: 0; border-top: var(--hairline) solid var(--border); }
+  .app > .rail-footer { grid-column: 1 / span 2; grid-row: 3; border-right: 0; }
+  .account .who, .account .note-line { flex: 0 1 auto; }
+  .page-head { padding-inline: var(--sp-6); }
+}
+
+@media (max-width: 680px) {
+  /* The page scrolls as a whole; each view keeps its own scroller, at most
+     a screen tall, so the page and the pane below it each fit. */
+  .app { display: flex; flex-direction: column; overflow: auto; }
+  .sidebar { flex: none; border-right: 0; border-bottom: var(--hairline) solid var(--border); }
+  .page { flex: none; height: var(--phone-view-h); }
+  .app:not([data-screen="work"]) .page { height: auto; min-height: var(--phone-screen-h); }
+  .side-pane { flex: none; height: var(--phone-view-h); }
+  .brand { padding: var(--sp-3) var(--sp-4); }
+  /* The runner and the tools fold behind the button in the brand row, which
+     names the runner; the terminal strip shows only on Terminals. So the
+     header is the brand, the workspace and the views, as in ov-1483. */
+  .rail-more { display: inline-flex; margin-left: auto; min-width: 0; max-width: 60%; font-weight: var(--w-regular); }
+  .rail-more .ui-button-label { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+  .rail-more[aria-expanded="true"] .ui-icon { transform: rotate(180deg); }
+  .rail-body:not([data-more]) > #rail-runner, .rail-body:not([data-more]) > .tools { display: none; }
+  .app:not([data-page="terminals"]) .rail-terminals { display: none; }
+  .rail-body { flex: none; overflow: visible; gap: var(--sp-3); padding-bottom: var(--sp-3); }
+  .rail-group .meta { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); }
+  .views { grid-template-columns: 1fr 1fr; }
+  .view-link { justify-content: center; text-align: center; }
+  .view-link .ui-sidebar-label { flex: 0 1 auto; }
+  .view-link, .control { min-height: var(--touch-h); }
+  .tools { display: flex; flex-wrap: wrap; }
+  .tools .tool { width: auto; }
+  .rail-terminals .terminal-list { flex-direction: row; overflow-x: auto; }
+  .rail-terminals .terminal-choice { flex: 0 0 auto; max-width: var(--column-choice); }
+  .rail-footer { border-right: 0; }
+  .page-head { padding: var(--sp-4); }
+  .title-row h1 { font-size: var(--fs-xl); line-height: var(--lh-body); }
+  .title-row .control { flex: 1 1 auto; }
+}
+
+/* The shell's page header names the view, so a view's own title for itself
+   (the board's) stays out of sight and out of the outline. */
+
+/* The terminal surface stays dark in both themes; a pane showing an agent's
+   conversation instead takes the page's surface, so no dark frame shows
+   around it in light. */
+.pane:has(.chat-host:not([hidden])) { background: var(--bg-panel); }
+
+/* The old pages in Glacier's frame (glacier-host.tsx, ov-1742): the page and
+   the old orchestrator pane fill the slots the frame gives them. */
+#shell > .g-shell { flex: 1; min-width: 0; min-height: 0; }
+.g-page > .page { flex: 1; }
+.g-page > .page > .g-screen { flex: 1; min-height: 0; }
+.page[data-screen="work"] .page-body { overflow: hidden; }
+.g-pane-body > .side-pane { flex: 1; width: auto; border-left: 0; }
+
+/* The sheets that hold what the old footer did (ov-1778): the runner's, Settings and the lost terminals. */
+.sheet .devices-bar h2 { margin: 0; }
+.runner-sheet { display: flex; flex-direction: column; gap: var(--sp-3); }
+.runner-sheet .runner-name { margin: 0; color: var(--text); font-weight: var(--w-strong); overflow-wrap: anywhere; }
+.runner-sheet .runner-health { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
+.runner-sheet .runner-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.sheet-account { margin-top: var(--sp-3); }
+.g-page > .page > .bare-foot { flex: none; display: flex; justify-content: flex-end; padding: var(--sp-2) var(--sp-4); }
+
+/* Needs you is Glacier's screen (ov-1755): the old page stays mounted after it, holding the terminals' DOM, unshown. */
+.g-page > .g-needs { flex: 1; height: auto; }
+.g-page > .g-needs ~ .page { display: none; }
+/* Only what the options add to the client's own stylesheets. Tokens only. */
+body.mock { display: flow-root; height: auto; min-height: 100%; background: var(--bg-panel); }
+.mock a { color: var(--accent-text); }
+.mock .enroll h2 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }
+.mock .enroll > p { max-width: var(--measure); }
+.mock .runner-choice.flat { margin-top: 0; }
+.mock .join-steps .ui-button { margin-bottom: var(--sp-1); }
+.mock-guard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin: 0; }
+.mock-guard p { margin: 0; flex: 1 1 var(--column-enroll-steps); }
+.mock-ways { display: flex; flex-wrap: wrap; gap: 0 var(--sp-8); }
+.mock-way { flex: 1 1 var(--column-enroll-steps); min-width: 0; }
+.mock-way p { max-width: var(--measure); }
+/* On a phone the way with no command leads, so it has the filled button. */
+@media (max-width: 600px) {
+  .mock-nocmd { order: -1; }
+  .mock-nocmd .ui-button:first-child { background: var(--accent); color: var(--on-accent); }
+  .mock-way:not(.mock-nocmd) .ui-button { background: var(--bg-selected); color: var(--text); }
+}
+.mock-term { box-sizing: border-box; min-height: 100dvh; padding: var(--sp-4); background: var(--terminal); color: var(--terminal-text); }
+.mock-term p { margin: 0 0 var(--sp-3); font: var(--fs-sm) / var(--lh-body) var(--font-ui); opacity: .7; }
+.mock-term pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-mono) / var(--lh-prose) var(--font-mono); }
+.mock-term b { color: var(--terminal-positive); font-weight: var(--w-regular); }
+.mock-dialog { position: fixed; inset: 0; background: var(--scrim); }
+.mock-dialog p { margin: 0; }
+/* The viewer around the screens. */
+.viewer { display: block; background: var(--bg-app); height: auto; }
+.viewer main { display: block; max-width: 1760px; margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
+.viewer h1 { font-size: var(--fs-xl); } .viewer h2 { margin: var(--sp-8) 0 var(--sp-1); font-size: var(--fs-xl); } .viewer h3 { margin: var(--sp-6) 0 var(--sp-1); font-size: var(--fs-lg); }
+.viewer .pair { display: flex; gap: var(--sp-4); overflow-x: auto; padding: var(--sp-2) 0; }
+.viewer iframe { flex: none; border: 0; border-radius: var(--r-xl); background: var(--bg-panel); box-shadow: var(--panel-edge); }
+.viewer nav { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: center; }
+</style></head>
+<body>
+<template id="viewer"><main><h1>Adding a browser and adding a runner: three options</h1>
+<nav><a href="#option-1">1. Two doors</a><a href="#option-2">2. One code</a><a href="#option-3">3. Ask and approve</a><button type="button" id="theme">Light or Dark</button></nav><h2 id="option-1">Option 1: Two doors (recommended)</h2><p>The page starts from the runners you have. Opening one here and adding a new one are separate screens, with one command each.</p><h3>New browser, runner you have</h3><p>First screen in a new browser when the account has runners. Today this is “Add a Runner”.</p><div class="pair"><iframe title="1-a-runners at 1280" width="1280" height="800" loading="lazy" data-screen="1-a-runners"></iframe><iframe title="1-a-runners on a phone" width="390" height="844" loading="lazy" data-screen="1-a-runners"></iframe></div><h3>New browser, runner you have</h3><p>carson chosen. It says there is nothing to add, then gives the two ways in. On a phone the way with no command comes first.</p><div class="pair"><iframe title="1-a-carson at 1280" width="1280" height="800" loading="lazy" data-screen="1-a-carson"></iframe><iframe title="1-a-carson on a phone" width="390" height="844" loading="lazy" data-screen="1-a-carson"></iframe></div><h3>New browser, runner you have</h3><p>The same check as today, now naming the runner.</p><div class="pair"><iframe title="1-a-match at 1280" width="1280" height="800" loading="lazy" data-screen="1-a-match"></iframe><iframe title="1-a-match on a phone" width="390" height="844" loading="lazy" data-screen="1-a-match"></iframe></div><h3>New browser, runner you have</h3><p>Let in.</p><div class="pair"><iframe title="1-a-done at 1280" width="1280" height="800" loading="lazy" data-screen="1-a-done"></iframe><iframe title="1-a-done on a phone" width="390" height="844" loading="lazy" data-screen="1-a-done"></iframe></div><h3>New runner</h3><p>A brand-new runner. One command: <code class="inline">join</code> already adds the runner to the account, so <code class="inline">runner connect</code> leaves the path.</p><div class="pair"><iframe title="1-b-new at 1280" width="1280" height="800" loading="lazy" data-screen="1-b-new"></iframe><iframe title="1-b-new on a phone" width="390" height="844" loading="lazy" data-screen="1-b-new"></iframe></div><h3>New runner</h3><p>Added and let in by the same command.</p><div class="pair"><iframe title="1-b-done at 1280" width="1280" height="800" loading="lazy" data-screen="1-b-done"></iframe><iframe title="1-b-done on a phone" width="390" height="844" loading="lazy" data-screen="1-b-done"></iframe></div><h3>Wrong path</h3><p>Wrong path: <code class="inline">runner connect</code> on carson, and its code typed at /connect.</p><div class="pair"><iframe title="1-w-connect at 1280" width="1280" height="800" loading="lazy" data-screen="1-w-connect"></iframe><iframe title="1-w-connect on a phone" width="390" height="844" loading="lazy" data-screen="1-w-connect"></iframe></div><h3>Wrong path</h3><p>Wrong path: carson chosen, but the command ran on another computer.</p><div class="pair"><iframe title="1-w-other at 1280" width="1280" height="800" loading="lazy" data-screen="1-w-other"></iframe><iframe title="1-w-other on a phone" width="390" height="844" loading="lazy" data-screen="1-w-other"></iframe></div><h3>Wrong path</h3><p>Wrong path, in carson’s terminal: it stops before it makes a code.</p><div class="pair"><iframe title="1-t-connect at 1280" width="1280" height="420" loading="lazy" data-screen="1-t-connect"></iframe><iframe title="1-t-connect on a phone" width="390" height="420" loading="lazy" data-screen="1-t-connect"></iframe></div><h3>Wrong path</h3><p>Wrong path, in carson’s terminal: “Add a New Runner” used for carson. The command still does the right thing, and says so.</p><div class="pair"><iframe title="1-t-join at 1280" width="1280" height="420" loading="lazy" data-screen="1-t-join"></iframe><iframe title="1-t-join on a phone" width="390" height="420" loading="lazy" data-screen="1-t-join"></iframe></div><h2 id="option-2">Option 2: One code</h2><p>One command everywhere: run <code class="inline">farcooler runner connect</code> on the computer and type its 8 letters here. Far Cooler works out whether the runner is new.</p><h3>Both paths</h3><p>The only first screen, for a new runner and for one you have.</p><div class="pair"><iframe title="2-start at 1280" width="1280" height="800" loading="lazy" data-screen="2-start"></iframe><iframe title="2-start on a phone" width="390" height="844" loading="lazy" data-screen="2-start"></iframe></div><h3>New browser, runner you have</h3><p>carson’s code. The wrong path is gone: connecting again is how a browser is let in.</p><div class="pair"><iframe title="2-a-confirm at 1280" width="1280" height="800" loading="lazy" data-screen="2-a-confirm"></iframe><iframe title="2-a-confirm on a phone" width="390" height="844" loading="lazy" data-screen="2-a-confirm"></iframe></div><h3>New runner</h3><p>studio’s code: the same screen says it is new.</p><div class="pair"><iframe title="2-b-confirm at 1280" width="1280" height="800" loading="lazy" data-screen="2-b-confirm"></iframe><iframe title="2-b-confirm on a phone" width="390" height="844" loading="lazy" data-screen="2-b-confirm"></iframe></div><h3>Both paths</h3><p>The code check, as today.</p><div class="pair"><iframe title="2-match at 1280" width="1280" height="800" loading="lazy" data-screen="2-match"></iframe><iframe title="2-match on a phone" width="390" height="844" loading="lazy" data-screen="2-match"></iframe></div><h3>New browser, runner you have</h3><p>carson’s terminal.</p><div class="pair"><iframe title="2-t-a at 1280" width="1280" height="420" loading="lazy" data-screen="2-t-a"></iframe><iframe title="2-t-a on a phone" width="390" height="420" loading="lazy" data-screen="2-t-a"></iframe></div><h2 id="option-3">Option 3: Ask and approve</h2><p>The new browser asks. You say yes from a browser that already opens the runner, or at the runner. A new runner is added as in option 1.</p><h3>New browser, runner you have</h3><p>First screen in a new browser.</p><div class="pair"><iframe title="3-a-runners at 1280" width="1280" height="800" loading="lazy" data-screen="3-a-runners"></iframe><iframe title="3-a-runners on a phone" width="390" height="844" loading="lazy" data-screen="3-a-runners"></iframe></div><h3>New browser, runner you have</h3><p>Waiting for a yes.</p><div class="pair"><iframe title="3-a-waiting at 1280" width="1280" height="800" loading="lazy" data-screen="3-a-waiting"></iframe><iframe title="3-a-waiting on a phone" width="390" height="844" loading="lazy" data-screen="3-a-waiting"></iframe></div><h3>New browser, runner you have</h3><p>In the browser that already opens carson.</p><div class="pair"><iframe title="3-a-approve at 1280" width="1280" height="800" loading="lazy" data-screen="3-a-approve"></iframe><iframe title="3-a-approve on a phone" width="390" height="844" loading="lazy" data-screen="3-a-approve"></iframe></div><h3>New browser, runner you have</h3><p>Back in the new browser.</p><div class="pair"><iframe title="3-a-match at 1280" width="1280" height="800" loading="lazy" data-screen="3-a-match"></iframe><iframe title="3-a-match on a phone" width="390" height="844" loading="lazy" data-screen="3-a-match"></iframe></div><h3>New runner</h3><p>A brand-new runner: the same screen as option 1. A runner that isn’t in the account has nobody to ask.</p><div class="pair"><iframe title="3-b-new at 1280" width="1280" height="800" loading="lazy" data-screen="3-b-new"></iframe><iframe title="3-b-new on a phone" width="390" height="844" loading="lazy" data-screen="3-b-new"></iframe></div><h3>Wrong path</h3><p>Wrong path, in carson’s terminal: it offers the browser that is waiting.</p><div class="pair"><iframe title="3-t-connect at 1280" width="1280" height="420" loading="lazy" data-screen="3-t-connect"></iframe><iframe title="3-t-connect on a phone" width="390" height="420" loading="lazy" data-screen="3-t-connect"></iframe></div></main></template>
+<template id="1-a-runners"><section class="enroll">
+        <h1>Open Your Runners in This Browser</h1>
+        <p class="lead">Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here.</p>
+        <div class="runner-choice flat"><div class="unenrolled"><h2>Your Runners</h2><ul><li><strong>carson</strong><span data-answer="yes">Online now</span><button type="button" class="ui-button" data-ui data-variant="primary">Open in This Browser</button></li><li><strong>attic-mini</strong><span >Last heard from 3 days ago</span><button type="button" class="ui-button" data-ui >Open in This Browser</button></li></ul></div></div>
+        <h2>A Computer That Isn’t Listed?</h2>
+        <p>If Far Cooler has never been on it, add it as a new runner.</p>
+        <div class="actions"><button type="button" class="ui-button" data-ui >Add a New Runner</button></div></section></template>
+<template id="1-a-carson"><section class="enroll">
+        <h1>Let This Browser Into carson</h1>
+        <p class="lead">carson is already in your account, so there’s nothing to add or connect again. It only has to let this browser in, once.</p>
+        <div class="mock-ways">
+          <div class="mock-way"><h2>From carson’s Terminal</h2>
+  <ol class="steps join-steps">
+    <li><p>In a terminal on carson, run this command. It lets this browser in and changes nothing else.</p><pre class="command"><code>farcooler join eyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiL</code></pre><button type="button" class="ui-button" data-ui data-variant="primary">Copy Command</button></li>
+    <li><p>The terminal shows this browser’s passkey. Check that it matches, then type yes.</p><p class="fingerprint">SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4</p></li>
+    <li><p role="status">Waiting for carson. A code appears here to check.</p></li>
+  </ol></div>
+          <div class="mock-way mock-nocmd"><h2>From a Browser That Opens carson</h2><p>No command needed. In that browser, select the runner’s name, then Devices, then paste this browser’s code.</p><div class="actions"><button type="button" class="ui-button" data-ui >Copy Code</button><button type="button" class="ui-button" data-ui >Show QR Code</button></div></div>
+        </div>
+        <div class="actions"><button type="button" class="ui-button" data-ui data-variant="ghost">Back to Your Runners</button></div></section></template>
+<template id="1-a-match"><section class="empty">
+  <h1>Does carson’s terminal show this code?</h1>
+  <p>carson is ready to let this browser in. Check that its terminal shows the same code.</p>
+  <p class="compare-code">7KQ4XM</p>
+  <p>Selecting They Match also asks for your passkey.</p>
+  <div class="actions centered"><button type="button" class="ui-button" data-ui data-variant="primary">They Match</button><button type="button" class="ui-button" data-ui >They Don’t Match</button></div></section></template>
+<template id="1-a-done"><section class="empty">
+  <h1>carson opens in this browser now</h1>
+  <p>Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser.</p>
+  <div class="actions centered"><button type="button" class="ui-button" data-ui data-variant="primary">Connect to carson</button><button type="button" class="ui-button" data-ui data-variant="ghost">All Runners</button></div></section></template>
+<template id="1-b-new"><section class="enroll">
+  <h1>Add a New Runner</h1>
+  <p class="lead">For a computer that isn’t in your account yet. You do this once for each computer.</p>
+  <div class="note mock-guard"><p><strong>Already in your account:</strong> carson, attic-mini. Don’t add them again. To use one here, open it in this browser.</p><button type="button" class="ui-button" data-ui >Open a Runner I Have</button></div>
+  <h2>1. Install Far Cooler on It</h2>
+  <p>Follow the steps for <a href="#">Mac</a> or <a href="#">Linux</a>, and turn on SSH. Already installed? Go on to step 2.</p>
+  <h2>2. Add It and Open It Here</h2>
+  
+  <ol class="steps join-steps">
+    <li><p>In a terminal on that computer, run this command. It adds the computer to your account and lets this browser in, both at once.</p><pre class="command"><code>farcooler join eyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiL</code></pre><button type="button" class="ui-button" data-ui data-variant="primary">Copy Command</button></li>
+    <li><p>The terminal shows this browser’s passkey. Check that it matches, then type yes.</p><p class="fingerprint">SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4</p></li>
+    <li><p role="status">Waiting for the computer. A code appears here to check.</p></li>
+  </ol>
+  <p class="hint">A command works for two minutes, and a new one appears here when it expires.</p>
+  <div class="actions"><button type="button" class="ui-button" data-ui data-variant="ghost">Back to Your Runners</button></div></section></template>
+<template id="1-b-done"><section class="empty">
+  <h1>studio is in your account and opens here</h1>
+  <p>Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser.</p>
+  <div class="actions centered"><button type="button" class="ui-button" data-ui data-variant="primary">Connect to studio</button><button type="button" class="ui-button" data-ui data-variant="ghost">All Runners</button></div></section></template>
+<template id="1-w-connect"><section class="enroll">
+        <h1>carson Is Already in Your Account</h1>
+        <p class="lead">You don’t need to connect it again. Connecting doesn’t let a browser in, so it wouldn’t help this one open carson.</p>
+        <div class="actions"><button type="button" class="ui-button" data-ui data-variant="primary">Open carson in This Browser</button><button type="button" class="ui-button" data-ui >Connect It Again Anyway</button></div>
+        <p class="hint">Connect again only if carson stopped sending notifications. In carson’s terminal, press Control-C to stop the command you ran.</p></section></template>
+<template id="1-w-other"><section class="empty">
+        <h1>This is studio, not carson</h1>
+        <p>You chose carson, but the command ran on studio, which isn’t in your account yet. To open carson, run the command on carson.</p>
+        <div class="actions centered"><button type="button" class="ui-button" data-ui data-variant="primary">Go Back to carson</button><button type="button" class="ui-button" data-ui >Add studio Instead</button></div></section></template>
+<template id="1-t-connect"><div class="mock-term"><p>carson</p><pre>$ <b>farcooler runner connect</b>
+carson is already in alice@example.com's account, so there's nothing to connect.
+
+To open it in another browser, go to https://app.farcooler.com in that browser
+and choose carson. It shows one command to run here.
+
+To connect it again anyway, run farcooler runner connect --again.</pre></div></template>
+<template id="1-t-join"><div class="mock-term"><p>carson</p><pre>$ <b>farcooler join eyJ2IjoxLCJv…</b>
+This lets Safari on Mac open carson with Control: its terminals, and the work in them.
+The browser's passkey: SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4
+Check that it matches the browser. Type yes to continue: <b>yes</b>
+
+Your browser now shows a code. Check that it's 7KQ4XM, then select They Match there.
+Done. Safari on Mac can open carson now.
+carson was already in your account, so nothing was added twice.</pre></div></template>
+<template id="2-start"><section class="enroll">
+        <h1>Open a Computer in This Browser</h1>
+        <p class="lead">It’s the same for a computer you’ve used before and a new one. Far Cooler tells you which it is before anything changes.</p>
+        <ol class="steps join-steps">
+          <li><p>In a terminal on the computer, run <code class="inline">farcooler runner connect</code>.</p></li>
+          <li><p>Type the code it shows.</p><div class="connect-row"><input value="WDJB-MJHT" aria-label="Code"><button type="button" class="ui-button" data-ui data-variant="primary">Continue</button></div></li>
+        </ol>
+        <p class="hint">New computer? Install Far Cooler on it first, for <a href="#">Mac</a> or <a href="#">Linux</a>, and turn on SSH.</p></section></template>
+<template id="2-a-confirm"><section class="enroll">
+        <h1>Let This Browser Into carson?</h1>
+        <p class="lead">carson is already in your account. This only lets this browser open it.</p>
+        <p class="connect-origin">Requested just now from Singapore, SG.</p>
+        <p>carson’s terminal will show this passkey. Check that it matches before you type y.</p>
+        <p class="fingerprint">SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4</p>
+        <div class="actions"><button type="button" class="ui-button" data-ui data-variant="primary">Let This Browser In</button><button type="button" class="ui-button" data-ui >Cancel</button></div></section></template>
+<template id="2-b-confirm"><section class="enroll">
+        <h1>Add studio and Open It Here?</h1>
+        <p class="lead">studio is new. This adds it to your account, lets it send you notifications and lets this browser open it.</p>
+        <p class="connect-origin">Requested just now from Singapore, SG. Only add a computer you started connecting yourself, in the last few minutes.</p>
+        <p>studio’s terminal will show this passkey. Check that it matches before you type y.</p>
+        <p class="fingerprint">SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4</p>
+        <div class="actions"><button type="button" class="ui-button" data-ui data-variant="primary">Add studio</button><button type="button" class="ui-button" data-ui >Cancel</button></div></section></template>
+<template id="2-match"><section class="empty">
+  <h1>Does carson’s terminal show this code?</h1>
+  <p>carson is ready to let this browser in. Check that its terminal shows the same code.</p>
+  <p class="compare-code">7KQ4XM</p>
+  <p>Selecting They Match also asks for your passkey.</p>
+  <div class="actions centered"><button type="button" class="ui-button" data-ui data-variant="primary">They Match</button><button type="button" class="ui-button" data-ui >They Don’t Match</button></div></section></template>
+<template id="2-t-a"><div class="mock-term"><p>carson</p><pre>$ <b>farcooler runner connect</b>
+carson is already in your account. To let another browser open it, go to
+
+    https://app.farcooler.com/connect
+
+in that browser and type this code:
+
+    WDJB-MJHT
+
+alice@example.com wants to open carson from Safari on Mac.
+Its passkey: SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4
+Check that it matches the browser. Let it in? [y/N] <b>y</b>
+Your browser now shows a code. Check that it's 7KQ4XM.
+Done. Safari on Mac can open carson now.</pre></div></template>
+<template id="3-a-runners"><section class="enroll">
+        <h1>Open Your Runners in This Browser</h1>
+        <p class="lead">Ask to open a runner, then say yes from a browser that already opens it, or in the runner’s terminal.</p>
+        <div class="runner-choice flat"><div class="unenrolled"><h2>Your Runners</h2><ul><li><strong>carson</strong><span data-answer="yes">Online now</span><button type="button" class="ui-button" data-ui data-variant="primary">Ask to Open</button></li><li><strong>attic-mini</strong><span >Last heard from 3 days ago</span><button type="button" class="ui-button" data-ui >Ask to Open</button></li></ul></div></div>
+        <h2>A Computer That Isn’t Listed?</h2>
+        <p>If Far Cooler has never been on it, add it as a new runner.</p>
+        <div class="actions"><button type="button" class="ui-button" data-ui >Add a New Runner</button></div></section></template>
+<template id="3-a-waiting"><section class="empty">
+        <h1>Waiting for a yes from carson</h1>
+        <p>Say yes in a browser that already opens carson. Or run <code class="inline">farcooler browsers</code> in carson’s terminal. Check that the passkey there is this one.</p>
+        <p class="fingerprint">SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4</p>
+        <div class="actions centered"><button type="button" class="ui-button" data-ui >Cancel the Request</button></div></section></template>
+<template id="3-a-approve"><div class="mock-dialog"><div class="ui-dialog">
+        <div class="ui-dialog-head"><h2 class="ui-dialog-title">Let Chrome on Android open carson?</h2></div>
+        <div class="ui-dialog-body"><p>It asked just now from Singapore, SG, signed in as you. Say yes only if you’re holding it and it shows this passkey:</p><p class="fingerprint">SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4</p></div>
+        <div class="ui-dialog-foot"><button type="button" class="ui-button" data-ui >Not Me</button><button type="button" class="ui-button" data-ui data-variant="primary">Let It In</button></div></div></div></template>
+<template id="3-a-match"><section class="empty">
+  <h1>Does your other browser show this code?</h1>
+  <p>carson is ready to let this browser in. Check that your other browser shows the same code.</p>
+  <p class="compare-code">7KQ4XM</p>
+  <p>Selecting They Match also asks for your passkey.</p>
+  <div class="actions centered"><button type="button" class="ui-button" data-ui data-variant="primary">They Match</button><button type="button" class="ui-button" data-ui >They Don’t Match</button></div></section></template>
+<template id="3-b-new"><section class="enroll">
+  <h1>Add a New Runner</h1>
+  <p class="lead">For a computer that isn’t in your account yet. You do this once for each computer.</p>
+  <div class="note mock-guard"><p><strong>Already in your account:</strong> carson, attic-mini. Don’t add them again. To use one here, open it in this browser.</p><button type="button" class="ui-button" data-ui >Open a Runner I Have</button></div>
+  <h2>1. Install Far Cooler on It</h2>
+  <p>Follow the steps for <a href="#">Mac</a> or <a href="#">Linux</a>, and turn on SSH. Already installed? Go on to step 2.</p>
+  <h2>2. Add It and Open It Here</h2>
+  
+  <ol class="steps join-steps">
+    <li><p>In a terminal on that computer, run this command. It adds the computer to your account and lets this browser in, both at once.</p><pre class="command"><code>farcooler join eyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiLFwiYWNjb3VudFwiOlwidXNlcl8wMUoeyJ2IjoxLCJvZmZlciI6IntcInZcIjoyLFwia2luZFwiOlwib2ZmZXJcIixcIm5hbWVcIjpcIlNhZmFyaSBvbiBNYWNcIixcImNoYW5uZWxcIjpcInN0YWJsZVwiL</code></pre><button type="button" class="ui-button" data-ui data-variant="primary">Copy Command</button></li>
+    <li><p>The terminal shows this browser’s passkey. Check that it matches, then type yes.</p><p class="fingerprint">SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4</p></li>
+    <li><p role="status">Waiting for the computer. A code appears here to check.</p></li>
+  </ol>
+  <p class="hint">A command works for two minutes, and a new one appears here when it expires.</p>
+  <div class="actions"><button type="button" class="ui-button" data-ui data-variant="ghost">Back to Your Runners</button></div></section></template>
+<template id="3-t-connect"><div class="mock-term"><p>carson</p><pre>$ <b>farcooler runner connect</b>
+carson is already in alice@example.com's account, so there's nothing to connect.
+
+One browser is waiting to open it:
+  Chrome on Android, asked 1 minute ago from Singapore, SG
+  Its passkey: SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4
+Check that it matches the browser. Let it in? [y/N]</pre></div></template>
+<script>
+const asked = new URLSearchParams(location.search)
+const screen = asked.get('screen')
+document.body.className = screen ? 'mock' : 'viewer'
+document.body.append(document.getElementById(screen || 'viewer').content.cloneNode(true))
+const paint = theme => {
+  document.documentElement.dataset.theme = theme
+  for (const frame of document.querySelectorAll('iframe')) frame.src = '?screen=' + frame.dataset.screen + '&theme=' + theme
+}
+paint(asked.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))
+document.getElementById('theme')?.addEventListener('click', () => paint(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'))
+</script></body></html>

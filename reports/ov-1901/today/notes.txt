@@ -1,0 +1,28 @@
+b-add-runner at 1280: 898 px tall in a 800 px window
+b-add-runner at phone: 1040 px tall in a 844 px window
+after Add This Browser the page is headed “Add a Runner”, its first button is “Enter a Code”
+b: the join command is 790 characters
+b: farcooler join, exit 0:
+This lets Chrome on Linux open this runner (studio) with Control: its terminals, and the work in them.
+The browser's passkey: SHA256:FQBjXhVs24Zyg+h/pPZD4KsKmCD52Kl3aYmwMRfxFPs
+Check that it matches the browser. Type yes to continue: 
+Your browser now shows a code. Check that it's RLGRF7, then select They Match there.
+Waiting for you to approve this runner in the browser…
+Added. studio is in your account, and your browser can open it now.
+
+(c) new account, new browser, first runner: 4 passkey prompts (1 to make one, 3 to sign)
+(a) new browser, synced passkey: 2 passkey prompts (0 to make one, 2 to sign)
+(a) lands on a page headed “Add a Runner”: “A runner is a computer your agents work on. Adding one takes two steps: connect it to your account, then let this browser open it.”
+a-add-runner at 1280: 1059 px tall in a 800 px window
+a-add-runner at phone: 1221 px tall in a 844 px window
+a: the join command is 790 characters
+a: farcooler join, exit 0:
+This lets Chrome on Linux open this runner (studio) with Control: its terminals, and the work in them.
+The browser's passkey: SHA256:QE8ODXath02rbS+D8y2eudIfDhI5TVsA2sf3I9qoxVQ
+Check that it matches the browser. Type yes to continue: 
+Your browser now shows a code. Check that it's VJP5LC, then select They Match there.
+Waiting for you to approve this runner in the browser…
+Added. studio is in your account, and your browser can open it now.
+
+(a) new browser, its own passkey, by the join command: 4 passkey prompts (1 to make one, 3 to sign)
+(a) new browser, its own passkey, approved from another browser (both browsers): 5 passkey prompts (1 to make one, 4 to sign)

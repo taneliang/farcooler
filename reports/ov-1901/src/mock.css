@@ -1,0 +1,31 @@
+/* Only what the options add to the client's own stylesheets. Tokens only. */
+body.mock { display: flow-root; height: auto; min-height: 100%; background: var(--bg-panel); }
+.mock a { color: var(--accent-text); }
+.mock .enroll h2 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }
+.mock .enroll > p { max-width: var(--measure); }
+.mock .runner-choice.flat { margin-top: 0; }
+.mock .join-steps .ui-button { margin-bottom: var(--sp-1); }
+.mock-guard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin: 0; }
+.mock-guard p { margin: 0; flex: 1 1 var(--column-enroll-steps); }
+.mock-ways { display: flex; flex-wrap: wrap; gap: 0 var(--sp-8); }
+.mock-way { flex: 1 1 var(--column-enroll-steps); min-width: 0; }
+.mock-way p { max-width: var(--measure); }
+/* On a phone the way with no command leads, so it has the filled button. */
+@media (max-width: 600px) {
+  .mock-nocmd { order: -1; }
+  .mock-nocmd .ui-button:first-child { background: var(--accent); color: var(--on-accent); }
+  .mock-way:not(.mock-nocmd) .ui-button { background: var(--bg-selected); color: var(--text); }
+}
+.mock-term { box-sizing: border-box; min-height: 100dvh; padding: var(--sp-4); background: var(--terminal); color: var(--terminal-text); }
+.mock-term p { margin: 0 0 var(--sp-3); font: var(--fs-sm) / var(--lh-body) var(--font-ui); opacity: .7; }
+.mock-term pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-mono) / var(--lh-prose) var(--font-mono); }
+.mock-term b { color: var(--terminal-positive); font-weight: var(--w-regular); }
+.mock-dialog { position: fixed; inset: 0; background: var(--scrim); }
+.mock-dialog p { margin: 0; }
+/* The viewer around the screens. */
+.viewer { display: block; background: var(--bg-app); height: auto; }
+.viewer main { display: block; max-width: 1760px; margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
+.viewer h1 { font-size: var(--fs-xl); } .viewer h2 { margin: var(--sp-8) 0 var(--sp-1); font-size: var(--fs-xl); } .viewer h3 { margin: var(--sp-6) 0 var(--sp-1); font-size: var(--fs-lg); }
+.viewer .pair { display: flex; gap: var(--sp-4); overflow-x: auto; padding: var(--sp-2) 0; }
+.viewer iframe { flex: none; border: 0; border-radius: var(--r-xl); background: var(--bg-panel); box-shadow: var(--panel-edge); }
+.viewer nav { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: center; }
