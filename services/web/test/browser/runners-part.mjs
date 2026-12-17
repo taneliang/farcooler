@@ -5,10 +5,10 @@
 //   an answer reaches only the runner its row is on; with one runner offline
 //   the other's ask stays (ov-861);
 // - the picker scopes the terminals and the plan to one workspace at a time and
-//   remembers the pick, while Needs you lists every workspace's items; the plan
-//   column shows its initiative, builder and ticket (ov-871, ov-875, ov-1445);
-// - Needs you has the keyboard as it shows; Enter opens an item's ticket, a plan
-//   card opens its ticket, where a note is added, and a decision is answered
+//   remembers the pick, while Needs you lists every workspace's items; the
+//   Plan shows its initiative, builder and tickets (ov-871, ov-1758, ov-1445);
+// - Needs you has the keyboard as it shows; Enter opens an item's ticket, a ticket
+//   on the Plan opens its page, where a note is added, and a decision is answered
 //   on Needs you (ov-1755);
 // - rows open what they name: an asking agent its ask, a review its changes,
 //   and a phone's Landings lights its own tab (ov-1894);

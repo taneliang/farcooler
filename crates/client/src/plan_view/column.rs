@@ -1,5 +1,5 @@
 //! The plan column (ov-867, C10f), as AgentKit's `PlanColumn.swift` and the
-//! web's `plan-column.ts` each had it (ov-1016): what the plan side beside the
+//! web's old Plan each had it (ov-1016): what the plan side beside the
 //! conversation says. The mental model is `.claude/agent/reports/ov-867/intent.md`:
 //!
 //! 1. the facts line: what needs you, what's stuck, the next landing, and how

@@ -1648,8 +1648,8 @@ class LandingNarrowingTests(unittest.TestCase):
         return policy.web_test_selection(ROOT, [(status, p) for p in paths], lane.load_module)[0]
 
     def test_a_web_source_change_hands_vitest_only_that_path(self):
-        self.assertEqual(self.web("services/web/src/client/plan.ts"),
-                         {"related": ["services/web/src/client/plan.ts"], "needs": False})
+        self.assertEqual(self.web("services/web/src/client/plan-list.ts"),
+                         {"related": ["services/web/src/client/plan-list.ts"], "needs": False})
         self.assertEqual(self.web("docs/a.md", "README.md", "services/relay/src/index.ts",
                                   "scripts/copy-lint.py"), {"related": [], "needs": False})
 
@@ -1657,7 +1657,7 @@ class LandingNarrowingTests(unittest.TestCase):
         for path in policy.WEB_TESTS_ALL:
             with self.subTest(path=path):
                 self.assertIsNone(self.web(path + "x.mjs" if path.endswith("/") else path))
-        self.assertIsNone(self.web("services/web/src/client/plan.ts", status="D"))
+        self.assertIsNone(self.web("services/web/src/client/plan-list.ts", status="D"))
         self.assertIsNone(self.web("test/fixtures/plan.json", status="D"))
         for path in ("Makefile", "services/web/new.config.js", "scripts/lane-gate.py"):
             with self.subTest(path=path):
@@ -1681,7 +1681,7 @@ class LandingNarrowingTests(unittest.TestCase):
         workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
         steps = lane.steps_for("web", workflows, ctx)
         self.assertFalse(any(policy.WEB_TESTS_ENV in s.env for s in steps), "CI's steps set nothing")
-        policy.select_web_tests(steps, ROOT, [("M", "services/web/src/client/plan.ts")], lane.load_module)
+        policy.select_web_tests(steps, ROOT, [("M", "services/web/src/client/plan-list.ts")], lane.load_module)
         carried = [s for s in steps if policy.WEB_TESTS_ENV in s.env]
         self.assertEqual([s.cwd for s in carried], ["services/web"])
         self.assertIn("--suite web -- npm test", carried[0].run)
@@ -1707,7 +1707,7 @@ class LandingNarrowingTests(unittest.TestCase):
                 return policy.apple_facing(repo, [(status, path)], "HEAD")
             self.assertIsNone(facing("a/src/plain.rs"))
             self.assertIsNone(facing("a/src/unix.rs"), "Linux and macOS both take cfg(unix)")
-            self.assertIsNone(facing("services/web/src/client/plan.ts"))
+            self.assertIsNone(facing("services/web/src/client/plan-list.ts"))
             for path in ("a/src/gated.rs", "a/src/events.rs", "a/Cargo.toml", "Cargo.lock", "rust-toolchain",
                          "a/build.rs", "scripts/apple-check.sh", ".github/workflows/ci.yml",
                          "a/src/macos/new.rs"):
@@ -2077,7 +2077,7 @@ class LandingReachTests(unittest.TestCase):
 
     def test_compiles_run_for_anything_they_read_and_nothing_else(self):
         compiles = ("cargo clippy", "cargo check --workspace --bins", "cargo test --workspace --doc")
-        for path in ("services/web/src/client/plan.ts", "scripts/landing_policy.py", "docs/a.md", "services/relay/src/index.ts"):
+        for path in ("services/web/src/client/plan-list.ts", "scripts/landing_policy.py", "docs/a.md", "services/relay/src/index.ts"):
             with self.subTest(path=path):
                 runs = self.plans(path)
                 self.assertFalse([c for c in compiles if c in runs["rust"]])

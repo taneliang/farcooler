@@ -9,7 +9,7 @@ const fixture = (window as any).__fixture as { workspace: string; page: { words:
 const shell = harnessShell({ page: 'engine' })
 shell.set({ runner: runnerNamed('Studio Mac') })
 shell.command('tools', 'engine', { label: 'Engine' })
-for (const id of ['pane', 'needs', 'plan']) document.getElementById(id)!.hidden = true
+for (const id of ['pane', 'needs']) document.getElementById(id)!.hidden = true
 
 const sent: { method: string; args: any }[] = []
 let answer: EngineOutcome | 'lost' = { ok: true, message: 'Cancellation accepted.', detail: null }

@@ -230,9 +230,9 @@ describe('runnerLink', () => {
   })
 })
 
-describe('runnerLink beside the plan tab', () => {
-  // `WebRunner.subscribe` holds one listener. The plan tab listens through the runner's event feed; the frame must
-  // too, or opening Plan takes the frame's events and closing it drops them, and the Agents list stops moving (ov-1778).
+describe('runnerLink beside another listener', () => {
+  // `WebRunner.subscribe` holds one listener. The frame listens through the runner's event feed, or whoever else
+  // listens takes its events, and drops them on leaving, and the Agents list stops moving (ov-1778).
   it('keeps hearing terminal events after another listener on the same runner comes and goes', async () => {
     const { runner, project, calls, say } = fake()
     const transport = new PushTransport(delay)
@@ -241,12 +241,12 @@ describe('runnerLink beside the plan tab', () => {
     await settle()
     expect(calls.terminals).toBe(1)
 
-    const plan = eventFeed(runner).listen(() => {})
+    const other = eventFeed(runner).listen(() => {})
     say({ kind: 'terminal_changed', terminal: 'a' })
     await settle()
     expect(calls.terminals).toBe(2)
 
-    plan()
+    other()
     say({ kind: 'terminal_changed', terminal: 'b' })
     await settle()
     expect(calls.terminals).toBe(3)

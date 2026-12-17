@@ -1,0 +1,312 @@
+#!/usr/bin/env node
+// The Plan (ov-1758) in Chromium, in the frame (frame-harness.tsx), over the
+// real stylesheets and the icon sprite, under the strict style policy:
+//
+// - the four sections in order and nothing else: Running now with the agent
+//   slots and each ticket's step, Next with why each waits, Initiatives, and
+//   Decided for you;
+// - a ticket opens its page, an initiative its Next line to change in place,
+//   a ruling what would reverse it and Keep; a refusal is said at its line;
+// - Reorder asks for the drag dialog, on a desktop and where the runner lets
+//   this browser; a phone and a reader have no button;
+// - the keyboard walks every line, opens it and reaches its buttons;
+// - one changed row redraws alone, one that starts moves to Running now, and
+//   nothing is read on a clock;
+// - 400 tickets in Next keep about a screen of rows in the DOM;
+// - a phone draws rows of 48 px or more; no sideways scroll at 1280 or 390,
+//   light or dark; no console error or CSP violation.
+//
+//   node test/browser/walk-ticket.mjs page --part plan [--shots DIR]
+//
+// With a directory it also draws the page at 1280 and at phone width, light
+// and dark, each beside ov-1751's drawing of it
+// (.claude/agent/reports/ov-1751/plan.html).
+
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import { build } from 'esbuild'
+import { finish, openChromium, shots } from './journey.mjs'
+
+import { SPRITE } from '../../scripts/sprite.mjs'
+import { styles } from '../../scripts/styles.mjs'
+
+const out = shots()
+const design = resolve('../../.claude/agent/reports/ov-1751/plan.html')
+
+const bundle = await build({
+  entryPoints: ['test/browser/frame-harness.tsx'], bundle: true, write: false, format: 'esm', target: 'es2022', jsx: 'automatic',
+  minify: true, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'error',
+})
+const script = bundle.outputFiles[0].text
+const origin = 'https://plan.test'
+const css = `${styles()}\nhtml, body { margin: 0; height: 100%; }\n.g-composer { flex: none; padding: var(--sp-3); } .g-composer textarea { width: 100%; box-sizing: border-box; }`
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body>${readFileSync(SPRITE, 'utf8')}<div id="root"></div><script type="module" src="/frame.js"></script></body></html>`
+const csp = `default-src 'none'; script-src ${origin}/frame.js; style-src 'self'; img-src data:`
+const browser = await openChromium()
+const failures = []
+const PLAN = '?view=plan&workspace=w'
+
+async function open({ width, height = 800, colorScheme = 'light', query = PLAN, clock = false, platform = 'MacIntel' }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
+  await context.route(origin + '/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/frame.js') return route.fulfill({ contentType: 'text/javascript', body: script })
+    if (path === '/app.css') return route.fulfill({ contentType: 'text/css', body: css })
+    return route.fulfill({ contentType: 'text/html', body: html, headers: { 'content-security-policy': csp } })
+  })
+  const page = await context.newPage()
+  const problems = []
+  page.on('pageerror', error => problems.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
+  await page.addInitScript(name => {
+    Object.defineProperty(navigator, 'platform', { get: () => name })
+    document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
+    window.__loads = (window.__loads ?? 0) + 1
+  }, platform)
+  if (clock) await page.clock.install()
+  // The cold boot alone gets a long wait: on a loaded gate host it has taken
+  // over 30 s (load 66 on 12 cores). What the cases check keeps the default.
+  const boot = { timeout: 120_000 }
+  await page.goto(`${origin}/${query}`, boot)
+  await page.waitForFunction(() => window.__frame?.ready, undefined, boot)
+  await page.waitForSelector('.g-plan .g-body[aria-busy="false"]', boot)
+  await settled(page)
+  return { context, page, problems }
+}
+
+const settled = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))))
+const route = page => page.evaluate(() => Object.fromEntries(new URL(location.href).searchParams))
+
+async function test(name, run) {
+  try {
+    await run()
+    console.log(`ok   ${name}`)
+  } catch (error) {
+    failures.push(name)
+    console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 6).join('\n     ')}`)
+  }
+}
+
+async function withPage(options, run) {
+  const { context, page, problems } = await open(options)
+  try {
+    await run(page)
+    assert.deepEqual(problems, [], 'no console error or CSP violation')
+  } finally {
+    await context.close()
+  }
+}
+
+const row = (page, name) => page.locator(`.g-plan-row[data-row="${name}"]`)
+const line = (page, name) => row(page, name).locator('.g-plan-line')
+const list = page => page.locator('.g-plan .v-list')
+const said = async at => (await at.innerText()).replace(/\s+/g, ' ').trim()
+const heads = page => page.locator('.g-plan-head').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' ').trim()))
+const writes = page => page.evaluate(() => window.__frame.runner.writes)
+
+await test('the four sections in order, each ticket with its step or why it waits', () => withPage({ width: 1280, height: 1000 }, async page => {
+  assert.deepEqual(await heads(page), ['Running now 3 of 4 agent slots', 'Next, in order 5', 'Initiatives 2', 'Decided for you 2 Keep all'])
+  assert.deepEqual(await page.locator('.g-plan-row').evaluateAll(nodes => nodes.map(n => n.dataset.row)), [
+    'ov-1744', 'ov-1743', 'ov-1751', 'ov-1747', 'ov-1741', 'ov-1742', 'ov-1738', 'ov-1739', 'Calm UI', 'The gate under load', 'ov-1748', 'ov-1746'])
+  assert.equal(await said(line(page, 'ov-1744')), 'ov-1744 Gate: one compile serves the binaries and the tests Lander · in the gate, CI · 14m in this step 22m')
+  assert.equal(await said(row(page, 'ov-1742').locator('.g-plan-sub')), 'Starts when ov-1741 lands')
+  assert.equal(await said(line(page, 'Calm UI')), 'Calm UI Next: ov-1742, the shell 4 of 9')
+  assert.deepEqual(await page.locator('.g-plan-row .ui-status').evaluateAll(nodes => nodes.map(n => n.dataset.status)), ['run', 'run', 'run', 'ask', 'ask', 'todo', 'todo', 'todo'])
+}))
+
+await test('a ticket opens its page, and Reorder asks for the drag dialog', () => withPage({ width: 1280, height: 1000 }, async page => {
+  await line(page, 'ov-1743').click()
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket ov-1743'])
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click()
+  assert.deepEqual(await page.evaluate(() => window.__frame.reordered), ['asked'])
+}))
+
+await test('an initiative’s Next is changed in place; a refusal is said there with what was typed', () => withPage({ width: 1280, height: 1000 }, async page => {
+  await line(page, 'Calm UI').click()
+  const field = row(page, 'Calm UI').getByLabel('Next', { exact: true })
+  assert.equal(await field.inputValue(), 'ov-1742, the shell')
+  // The list's keys are letters here.
+  await field.fill('')
+  await page.keyboard.type('jk: the Plan')
+  assert.equal(await field.inputValue(), 'jk: the Plan')
+  await page.evaluate(() => window.__frame.refusePlan({ message: 'refused', code: 'not-yours' }))
+  await page.keyboard.press('Enter')
+  await row(page, 'Calm UI').getByRole('alert').getByText('The Next line: not-yours').waitFor()
+  assert.equal(await field.inputValue(), 'jk: the Plan')
+  await page.evaluate(() => window.__frame.refusePlan(null))
+  await field.press('Enter')
+  await field.waitFor({ state: 'detached' })
+  assert.equal(await said(row(page, 'Calm UI').locator('.g-plan-sub')), 'Next: jk: the Plan')
+  assert.equal(await row(page, 'Calm UI').getByRole('alert').count(), 0)
+  assert.deepEqual((await writes(page)).at(-1), { action: 'next', workspace: 'w', initiative: 'i-calm', text: 'jk: the Plan' })
+  // Escape leaves it as it was, and the list has the keys again.
+  await line(page, 'Calm UI').click()
+  await field.fill('never mind')
+  await field.press('Escape')
+  await field.waitFor({ state: 'detached' })
+  assert.equal((await writes(page)).length, 2)
+  assert.ok(await list(page).evaluate(n => n === document.activeElement))
+}))
+
+await test('a ruling opens to what would reverse it; Keep takes it off, and a refusal brings it back', () => withPage({ width: 1280, height: 1000 }, async page => {
+  await line(page, 'ov-1748').click()
+  const keep = row(page, 'ov-1748').getByRole('button', { name: 'Keep', exact: true })
+  assert.match(await row(page, 'ov-1748').innerText(), /To reverse it: Revert ov-1745 by hand\./)
+  await page.evaluate(() => window.__frame.refusePlan({ message: 'refused', code: 'scope-denied' }))
+  await keep.click()
+  await row(page, 'ov-1748').getByRole('alert').getByText('The decision: scope-denied').waitFor()
+  await page.getByRole('button', { name: 'Keep all' }).click()
+  await page.getByRole('alert').getByText('The decisions: scope-denied').waitFor()
+  assert.equal(await page.locator('.g-plan-row').count(), 12)
+  await page.evaluate(() => window.__frame.refusePlan(null))
+  await row(page, 'ov-1748').getByRole('button', { name: 'Keep', exact: true }).click()
+  await row(page, 'ov-1748').waitFor({ state: 'detached' })
+  assert.equal(await row(page, 'ov-1746').count(), 1)
+  await page.getByRole('button', { name: 'Keep all' }).click()
+  await row(page, 'ov-1746').waitFor({ state: 'detached' })
+  assert.deepEqual((await writes(page)).slice(-2), [{ action: 'keep', workspace: 'w', ruling: 'p-ov-1748' }, { action: 'keepAll', workspace: 'w' }])
+}))
+
+await test('the keyboard: J and K through the lines, Enter opens, Tab reaches a line’s button', () => withPage({ width: 1280, height: 1000 }, async page => {
+  const active = () => page.locator('.g-plan-row[data-active]').getAttribute('data-row')
+  const until = async name => {
+    for (let i = 0; i < 20 && !await page.locator(`.g-plan-row[data-row="${name}"][data-active]`).count(); i++) await page.keyboard.press('j')
+    await settled(page)
+    assert.equal(await active(), name)
+  }
+  await list(page).focus()
+  await until('ov-1743')
+  await page.keyboard.press('k')
+  await settled(page)
+  assert.equal(await active(), 'ov-1744')
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await page.evaluate(() => window.__frame.opened), ['ticket ov-1744'])
+  await until('ov-1746')
+  await page.keyboard.press('Enter')
+  await row(page, 'ov-1746').locator('.g-plan-open').waitFor()
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Keep')
+  await page.keyboard.press('Enter')
+  await row(page, 'ov-1746').waitFor({ state: 'detached' })
+  assert.ok(await list(page).evaluate(n => n === document.activeElement), 'the list has the keys when the row goes')
+}))
+
+await test('one changed row redraws alone, one that starts moves, and nothing is read on a clock', () => withPage({ width: 1280, height: 1000 }, async page => {
+  await page.evaluate(() => {
+    window.__seen = new Set()
+    new MutationObserver(records => {
+      for (const r of records) {
+        const at = (r.target.nodeType === 3 ? r.target.parentElement : r.target).closest('[data-row]')
+        window.__seen.add(at?.dataset.row ?? 'the list')
+      }
+    }).observe(document.querySelector('.g-plan'), { subtree: true, childList: true, characterData: true, attributes: true })
+    window.__frame.changePlan('p-ov-1743', { sub: 'Builder · step 4 of 8, review', progress: 0.5 })
+  })
+  await row(page, 'ov-1743').getByText('step 4 of 8').waitFor()
+  await settled(page)
+  assert.deepEqual(await page.evaluate(() => [...window.__seen]), ['ov-1743'])
+  await page.evaluate(() => window.__frame.startNext())
+  await page.waitForFunction(() => document.querySelectorAll('.g-plan-row')[3]?.textContent.includes('step 1 of 8'))
+  assert.equal(await row(page, 'ov-1747').count(), 1, 'the ticket is drawn once')
+  const before = await page.evaluate(() => window.__frame.runner.bytesIn)
+  await page.waitForTimeout(3000)
+  assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before)
+}))
+
+await test('a long line: Show more brings the rest, with about a screen of rows in the DOM', () => withPage({ width: 1280, query: `${PLAN}&plan=long` }, async page => {
+  const held = () => page.evaluate(() => window.__frame.store.read().server.planRow.byId.size)
+  const more = page.getByRole('button', { name: 'Show more' })
+  const sizes = [await held()]
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 400 && !await more.count(); j++) {
+      await list(page).evaluate(n => { n.scrollTop += 500 })
+      await settled(page)
+    }
+    const was = await held()
+    await more.click()
+    await page.waitForFunction(n => window.__frame.store.read().server.planRow.byId.size > n, was)
+    sizes.push(await held())
+  }
+  assert.deepEqual(sizes, [57, 257, 407])
+  await settled(page)
+  assert.equal(await more.count(), 0)
+  assert.ok(await page.locator('.g-plan .v-row').count() < 70)
+  assert.equal(await page.evaluate(() => window.__loads), 1)
+}))
+
+await test('an empty board says so and offers no Reorder; an old runner says what to do', async () => {
+  await withPage({ width: 1280, query: `${PLAN}&plan=none` }, async page => {
+    assert.deepEqual(await page.locator('.g-plan-empty').allInnerTexts(), ['Nothing is running.', 'Nothing is queued. Move a ticket to To Do to put it in line.'])
+    assert.equal(await page.getByRole('button', { name: 'Reorder', exact: true }).count(), 0)
+  })
+  await withPage({ width: 1280, query: `${PLAN}&plan=old` }, async page => {
+    assert.equal(await page.locator('.g-plan .ui-empty').innerText(), 'This runner is too old to show the plan here. Update Far Cooler on it.')
+  })
+})
+
+await test('a phone: rows of 48 px or more without the id, no Reorder, buttons a finger tall, no sideways scroll', () => withPage({ width: 390, height: 844 }, async page => {
+  const heights = await page.locator('.g-plan-line').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().height))
+  assert.ok(heights.length > 5 && heights.every(h => h >= 48), JSON.stringify(heights))
+  assert.equal(await row(page, 'ov-1743').locator('.g-key').isVisible(), false)
+  assert.equal(await page.getByRole('button', { name: 'Reorder', exact: true }).count(), 0)
+  await line(page, 'Calm UI').click()
+  assert.ok((await row(page, 'Calm UI').getByRole('button', { name: 'Save' }).boundingBox()).height >= 44)
+  const keepAll = page.getByRole('button', { name: 'Keep all' })
+  await keepAll.scrollIntoViewIfNeeded()
+  assert.ok((await keepAll.boundingBox()).height >= 44, `Keep all is ${(await keepAll.boundingBox()).height} px tall`)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('.g-plan .v-row')].every(n => n.scrollWidth <= n.clientWidth)))
+}))
+
+for (const colorScheme of ['light', 'dark']) {
+  await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }))
+}
+
+// Screenshots: the Plan beside ov-1751's drawing of it, at each width and theme.
+if (out) {
+  const shots = []
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [name, width, height] of [['1280', 1280, 800], ['phone', 390, 844]]) {
+      const { context, page } = await open({ width, height, colorScheme })
+      const ours = `${out}/plan-${name}-${colorScheme}.png`
+      await page.mouse.move(0, 0)
+      // The drawing shows no focus; the frame puts it on the list at start.
+      await page.evaluate(() => document.activeElement?.blur())
+      await settled(page)
+      await page.screenshot({ path: ours })
+      if (name === '1280' && colorScheme === 'light') {
+        await line(page, 'ov-1748').click()
+        await settled(page)
+        await page.screenshot({ path: `${out}/plan-1280-ruling-light.png` })
+        await line(page, 'Calm UI').click()
+        await settled(page)
+        await page.screenshot({ path: `${out}/plan-1280-next-light.png` })
+      }
+      await context.close()
+      shots.push({ name, colorScheme, ours, width, height })
+    }
+  }
+  if (existsSync(design)) {
+    for (const shot of shots) {
+      const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, colorScheme: shot.colorScheme })
+      const page = await context.newPage()
+      await page.goto(`file://${design}`)
+      await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), shot.colorScheme)
+      const theirs = `${out}/ov-1751-${shot.name}-${shot.colorScheme}.png`
+      await page.locator(shot.name === 'phone' ? '.win.ph' : '.win:not(.ph)').first().screenshot({ path: theirs })
+      // Side by side: ov-1751's drawing on the left, the built page on the right.
+      const pair = (file, label) => `<figure><figcaption>${label}</figcaption><img src="data:image/png;base64,${readFileSync(file).toString('base64')}"></figure>`
+      await page.setViewportSize({ width: shot.name === 'phone' ? 900 : 2640, height: 1000 })
+      await page.setContent(`<!doctype html><style>body{margin:0;padding:16px;display:flex;gap:24px;align-items:flex-start;background:${shot.colorScheme === 'dark' ? '#0E1012' : '#EDEFF2'};color:${shot.colorScheme === 'dark' ? '#E5E7EA' : '#15181C'};font:13px system-ui}figure{margin:0}figcaption{margin-bottom:8px}img{display:block;border-radius:12px}</style>${pair(theirs, 'ov-1751 (design)')}${pair(shot.ours, 'ov-1758 (built)')}`)
+      await page.screenshot({ path: `${out}/compare-${shot.name}-${shot.colorScheme}.png`, fullPage: true })
+      await context.close()
+    }
+  }
+}
+
+await browser.close()
+finish(failures)

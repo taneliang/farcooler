@@ -145,7 +145,7 @@ const NOWHERE = stay()
 /// and Sign Out in reach there, as the old footer did (ov-1778).
 ///
 /// `screen` is a Glacier screen that stands in for the old page showing (the
-/// Board, ov-1756, and Landings, ov-1759): it takes the head's and the body's place, and the old
+/// Board, ov-1756, Landings, ov-1759, and the Plan, ov-1758): it takes the head's and the body's place, and the old
 /// nodes stay mounted, hidden, for the code that finds them by id.
 export function LegacyPage({ store = defaultStore, onSettings, screen }: { store?: ShellStore; onSettings?: () => void; screen?: (state: ShellState) => ReactNode }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)

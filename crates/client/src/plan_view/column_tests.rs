@@ -1,5 +1,5 @@
 //! The plan column, case by case, as AgentKit's `PlanSectionsColumnTests` and
-//! the web's `plan-column.test.ts` held it before it moved here (ov-1016).
+//! the web's own test held it before it moved here (ov-1016).
 
 use serde_json::{Value, json};
 

@@ -55,7 +55,7 @@ shell.handle({
 
 function show(name: string): void {
   const tab = name === 'needs' || name === 'plan' ? name : name === 'board' ? name : null
-  for (const id of ['needs', 'plan'] as const) get(id).hidden = id !== tab
+  get('needs').hidden = tab !== 'needs'
   get('pane').hidden = name !== 'terminals'
   if (tab) shell.set({ page: tab })
 }

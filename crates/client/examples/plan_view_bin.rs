@@ -1,5 +1,5 @@
-//! Reads a plan-view request on stdin and prints `plan_view::json`'s answer: the program the web capture scripts
-//! name in `PLAN_VIEW_BIN` (`services/web/test/browser/plan-capture.mjs`), since a page there can't load the wasm core.
+//! Reads a plan-view request on stdin and prints `plan_view::json`'s answer: the program the web
+//! service's needs tests exec (`services/web/test/needs-core-setup.ts`), since vitest can't load the wasm core.
 
 use std::io::Read;
 

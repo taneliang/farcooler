@@ -192,7 +192,7 @@ declare module 'fc-web' {
     answer(terminal: string, ask: string, option: string): Promise<void>
     /// Answer a decision with the option's text, on its task.
     answerDecision(task: string, body: string): Promise<void>
-    /// The plan (plan.ts): `plan_json`, the shape `farcooler plan --json` prints.
+    /// The whole plan: `plan_json`, the shape `farcooler plan --json` prints.
     /// With `since` (a revision the page holds), what moved after it
     /// (`since` in the answer names the parts, or says to read again).
     plan(workspace: string, since?: number): Promise<string>

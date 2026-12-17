@@ -68,6 +68,6 @@ get('side-unenrolled').hidden = false
 get('side-unenrolled-list').replaceChildren(Object.assign(document.createElement('li'), { textContent: 'laptop · Set Up' }))
 for (const id of ['status', 'enroll', 'compare', 'join']) get(id).hidden = true
 get('work').hidden = false
-for (const id of ['needs', 'plan'] as const) get(id).hidden = id !== owner.page
+get('needs').hidden = owner.page !== 'needs'
 get('pane').hidden = owner.page !== 'terminals'
 Object.assign(window, { ready: true })

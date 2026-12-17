@@ -1,9 +1,8 @@
 /// One feed of a connection's events for everyone in the page (ov-1764).
 ///
 /// `WebRunner.subscribe` holds a single listener: a second caller replaces the
-/// first, and `subscribe(undefined)` drops whoever is there. The plan tab and
-/// the push transport both want the events, so each takes them from here, and
-/// this is the only caller of `WebRunner.subscribe` for a connection.
+/// first, and `subscribe(undefined)` drops whoever is there. So everyone who
+/// wants the events takes them from here, and this is the only caller of `WebRunner.subscribe` for a connection.
 
 export interface EventSource {
   subscribe(listener?: ((json: string) => void) | null): void

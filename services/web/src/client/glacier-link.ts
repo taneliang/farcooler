@@ -228,8 +228,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   }
   return {
     // Through each runner's one event feed (runner-events.ts): `WebRunner.subscribe` holds a single listener, so
-    // calling it here would be replaced by the plan tab's, and the Agents list would stop hearing terminals come and
-    // go once Plan had been open (ov-1778).
+    // calling it here would be replaced by the next caller's, and the Agents list would stop hearing terminals come and
+    // go (ov-1778).
     subscribe: listener => {
       stops.splice(0).forEach(stop => stop())
       heard = listener

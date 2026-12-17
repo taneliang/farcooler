@@ -39,12 +39,12 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | Join a runner | `walk-join.mjs` | page: `connect` | connect-capture |
 | | | daemon: `runner-choice`, `readable-link` | runner-choice-check, readable-link-check |
 | | | runner: `join` | csp-check `--join`, steps 1 and 2 |
-| Start a ticket and land it | `walk-ticket.mjs` | page: `work`, `ticket-key`, `board-glacier`, `ticket-glacier`, `landings`, `plan-render` | work-check, ticket-check, board-glacier-check, plan-render-check; `ticket-glacier` is the ticket's page (ov-1757), in the place of board-check, and `landings` is the Landings page (ov-1759) |
+| Start a ticket and land it | `walk-ticket.mjs` | page: `work`, `ticket-key`, `board-glacier`, `ticket-glacier`, `landings`, `plan` | work-check, ticket-check, board-glacier-check; `ticket-glacier` is the ticket's page (ov-1757), in the place of board-check, `landings` is the Landings page (ov-1759), and `plan` is the Plan (ov-1758), in the place of plan-render-check |
 | | | engine: `engine` | engine-check |
 | | | runner: `workday` | csp-check `--workday-runner` |
 | | | runner: `local-core` | local-workday, all but its daemon restart |
 | Answer a needs-you, from a phone and from the keyboard | `walk-needs-you.mjs` | page: `needs` | needs-check |
-| | | daemon: `runners` | csp-check: every runner, workspaces, the plan column, ticket detail and the PDF decision. Also the rows that open what they name (ov-1894), and stopped agents and the orchestrator's Restart and Start (ov-1896) |
+| | | daemon: `runners` | csp-check: every runner, workspaces, the Plan, ticket detail and the PDF decision. Also the rows that open what they name (ov-1894), and stopped agents and the orchestrator's Restart and Start (ov-1896) |
 | Chat in a terminal pane | `walk-chat.mjs` | page: `chat`, `split`, `pane`, `chat-files` | chat-check, split-check, pane-check, chat-files-check |
 | | | daemon: `terminals` | csp-check: twelve panes, echo under load, split and drafts, images, switching, the orchestrator pane's draft, reply and files (ov-1895), the low session limit |
 | Enrol and revoke a device | `walk-device.mjs` | dist: `passkey-keep`, `pins` | passkey-keep-check, pins-check |
@@ -82,5 +82,5 @@ vitest here runs in a Workers pool with no layout, so nothing that measures a bo
 | --- | --- |
 | `budget-check.mjs`, `perf-compare.mjs`, `board-profile.mjs` | Performance. The first two run in CI and perf.yml |
 | `review-check.mjs` | Started by a Rust test, `crates/client/src/session/workflow/tests/socket/web_review.rs` |
-| `account-capture`, `owner-capture`, `phone-capture`, `plan-capture`, `screens-capture`, `workflow-cancelled-capture` | Screenshots for a person, run by hand |
+| `account-capture`, `owner-capture`, `phone-capture`, `screens-capture`, `workflow-cancelled-capture` | Screenshots for a person, run by hand |
 | `real-refusals-hold`, `real-refusals-fingerprint-check`, `real-refusals/`, `stun-probe` | Probes of real services, run by hand |

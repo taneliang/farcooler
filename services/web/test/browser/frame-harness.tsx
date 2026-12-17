@@ -1,15 +1,16 @@
 /// Glacier's frame in a page (ov-1742), over an in-memory runner, with the
 /// Far Cooler content ov-1751 drew: the Board of ov-1751's mock, Needs you
 /// (ov-1755), the agents in the sidebar, the orchestrator's pane.
-/// frame-part.mjs and needs-part.mjs drive `window.__frame`. The words and the projections of tickets, groups and
+/// frame-part.mjs, needs-part.mjs, landings-part.mjs and plan-part.mjs drive `window.__frame`. The words and the projections of tickets, groups and
 /// agents stand in for the core's, as the budget fixture does (ARCHITECTURE.md).
 
 
 import { useCallback } from 'react'
 
-import { Board, Landings, MemoryRunner, mountGlacierShell, Needs, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
+import { Board, Landings, MemoryRunner, mountGlacierShell, Needs, Plan, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
 import type { Entity, Outcome, Repair } from '../../src/client/glacier/protocol/messages'
 import { gate, history, landings, LANDINGS_WORDS, REPAIRS, RETRIED } from './landings-fixture'
+import { emptySections, longNext, nextSection, oldSections, PLAN_WORDS, planRows, planSections } from './plan-fixture'
 import { THREAD_WORDS } from './thread-words'
 import type { TicketHarness } from './ticket-frame'
 
@@ -198,6 +199,38 @@ Object.assign(runner, {
     return answer
   },
 })
+/// The Plan (ov-1758): ov-1751's page. `?plan=long` has 400 tickets in Next, `none` nothing, and `old` a runner
+/// without the read.
+const PLAN = { kind: 'plan', workspace: 'w' } as const
+const planKind = query.get('plan')
+const planned = planKind === 'none' || planKind === 'old' ? [] : planRows(now)
+runner.push(PLAN, { planSection: { put: planKind === 'none' ? emptySections() : planKind === 'old' ? oldSections() : planSections() }, planRow: { put: planned } })
+if (planKind === 'long') {
+  runner.push(PLAN, { planSection: { put: [nextSection(400, true)] }, planRow: { put: longNext(5, 50) } })
+  runner.keepHistory(PLAN, 'planRow', longNext(50, 400).reverse())
+  const { older } = runner
+  runner.older = async (topic, before) => {
+    const page = await older.call(runner, topic, before)
+    // The core says whether there is more, on the section.
+    if (topic.kind === 'plan') page.changes.planSection = { put: [nextSection(400, page.more !== null, 3 + runner.opens + Number(before))] }
+    return page
+  }
+}
+/// What the next change on the Plan is refused with, or null to take it.
+let refusePlan: { message: string; code?: string } | null = null
+const reordered: string[] = []
+const takeRest = runner.onWrite
+runner.onWrite = async write => {
+  if (write.action !== 'keep' && write.action !== 'keepAll' && write.action !== 'next') return takeRest(write)
+  if (refusePlan) throw Object.assign(new Error(refusePlan.message), { code: refusePlan.code })
+  if (write.action === 'next') changePlan(write.initiative, { sub: `Next: ${write.text}`, edit: write.text })
+  return null
+}
+function changePlan(id: string, change: Partial<Entity<'planRow'>>): void {
+  const at = planned.findIndex(row => row.id === id)
+  planned[at] = { ...planned[at], v: planned[at].v + 1, ...change }
+  runner.push(PLAN, { planRow: { put: [planned[at]] } })
+}
 runner.push({ kind: 'thread', terminal: 't-orch' }, { row: { put: thread } })
 ticketPage?.push(runner, now)
 
@@ -223,6 +256,10 @@ const clock = { read: () => time, subscribe: (tell: () => void) => { ticks.add(t
 /// A commit's changes were asked for.
 const record = (commit: { key: string }): void => { (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(`changes ${commit.key}`) }
 
+const openPlanned = (ticket: { key: string }): void => { (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(`ticket ${ticket.key}`) }
+const reorderPlan = (): void => { reordered.push('asked') }
+const planNotTaken = (refusal: { code?: string }, what: string): string => `${what}: ${refusal.code ?? 'lost'}`
+
 function Page({ route, phone }: { route: Route; phone: boolean }) {
   const { screen } = route
   const holdPane = useCallback((hold: boolean) => mounted.actions.holdPane(hold), [])
@@ -240,6 +277,10 @@ function Page({ route, phone }: { route: Route; phone: boolean }) {
   }
   if (screen === 'landings') {
     return <Landings workspace={route.workspace ?? 'w'} title="Landings" words={LANDINGS_WORDS} age={age} phone={phone} onChanges={record} />
+  }
+  if (screen === 'plan') {
+    return <Plan workspace={route.workspace ?? 'w'} title="Plan" words={PLAN_WORDS} age={age} phone={phone} onTicket={openPlanned}
+      onReorder={reorderPlan} notTaken={planNotTaken} />
   }
   return (
     <section className="g-screen" data-page={screen}>
@@ -288,7 +329,10 @@ Object.assign(window, {
         agent: { put: Array.from({ length: n }, (_, i) => agent(`extra${i}`, `Agent ${i}`, 'run', 20 + i, { ticket: `ov-9${i}` })) },
       })
     },
-    repaired,
+    repaired, reordered, changePlan,
+    refusePlan(next: { message: string; code?: string } | null) { refusePlan = next },
+    /// The first ticket of Next starts: the one row moves to Running now.
+    startNext() { changePlan('p-ov-1747', { section: 'w:running', rank: 3, glyph: 'run', progress: 0.1, sub: 'Builder · step 1 of 8, build' }) },
     answerRepair(next: Outcome | null) { answer = next },
     /// The gate moves to its `at`th step, as one event.
     stepGate(at: number) { runner.push({ kind: 'landings', workspace: 'w' }, { landingRow: { put: [gate(now, at)] } }) },

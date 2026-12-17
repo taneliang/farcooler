@@ -108,3 +108,16 @@ fn an_empty_board_and_an_old_runner_say_so_and_a_reader_is_offered_nothing() {
     let rows = out["changes"]["planRow"]["put"].as_array().unwrap();
     assert!(rows[3]["edit"].is_null() && rows[5]["keep"] == false);
 }
+
+#[test]
+fn next_offers_more_while_the_runner_holds_more_than_it_sent() {
+    let more = |total: u64, sent: usize| {
+        let mut request = whole();
+        request["next"] = json!({ "total": total, "tickets": (0..sent).map(|n| ticket(&format!("ov-{n}"), json!({}))).collect::<Vec<_>>() });
+        plan(&request)["changes"]["planSection"]["put"][1]["more"] == true
+    };
+    assert!(more(70, 50));
+    assert!(!more(50, 50));
+    // A runner never answers more than this, so a button there would do nothing.
+    assert!(!more(5_000, NEXT_MAX));
+}
