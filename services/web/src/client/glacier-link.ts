@@ -36,6 +36,9 @@
 ///
 /// - `landings:<workspace>` is glacier-landings-link.ts's (ov-1759): one page
 ///   of `landing.list` (ov-1765), then each change as its event carries it.
+/// - `plan:<workspace>` is glacier-plan-link.ts's (ov-1758): the Plan's four
+///   sections (`plan.sections`), and after that only the ones that moved. Its
+///   writes are a ruling's Keep, Keep all and an initiative's Next line.
 ///
 /// Nothing here polls.
 
@@ -43,6 +46,7 @@ import type { LandingAt, Limits, Outcome, PushLink, Repair, Topic, TopicRead, Wr
 import { eventFeed } from './runner-events'
 import { BoardLink, type BoardCore, type BoardRunner } from './glacier-board-link'
 import { LandingsLink, type LandingsRunner } from './glacier-landings-link'
+import { PlanLink } from './glacier-plan-link'
 
 /// The parts of a `WebRunner` the link uses. The thread's and the writes'
 /// are absent from a runner that only lists (the tests of the frame).
@@ -69,6 +73,9 @@ export interface LinkedRunner extends BoardRunner, LandingsRunner {
   interrupt?(terminal: string): Promise<void>
   answer?(terminal: string, ask: string, option: string): Promise<void>
   answerDecision?(task: string, body: string): Promise<void>
+  keepRuling?(ruling: string): Promise<void>
+  keepAllRulings?(workspace: string): Promise<number>
+  setThemeNext?(theme: string, next: string): Promise<void>
   /// Whether this browser may restart and start (ov-1896), and the call that does it (work_view's `Intent`).
   may_operate?(): boolean
   work_intent?(intent: string): Promise<string | undefined>
@@ -92,6 +99,7 @@ export interface Projections extends BoardCore {
   rows?(page: string, thread: string): string
   rowsFollow?(answer: string, thread: string, epoch: number): string
   landings?(request: string): string
+  plan?(request: string): string
   /// A refused restart or start, as a sentence (`workFailure`).
   failure?(word: string, code: string, what: string): string
   /// A ticket the runner won't show, as a sentence (`boardFailure`).
@@ -146,6 +154,21 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       await runner.board_intent(write.workspace, JSON.stringify({ action: 'mark', task: write.ticket, through: write.through }))
       return true
     },
+    keep: async write => {
+      if (!runner.keepRuling) return undefined
+      await runner.keepRuling(write.ruling)
+      return true
+    },
+    keepAll: async write => {
+      if (!runner.keepAllRulings) return undefined
+      await runner.keepAllRulings(write.workspace)
+      return true
+    },
+    next: async write => {
+      if (!runner.setThemeNext) return undefined
+      await runner.setThemeNext(write.initiative, write.text)
+      return true
+    },
     start: write => launch({ action: 'start_orchestrator', workspace: write.workspace, harness: write.agent }),
     say: async write => {
       const { files = [] } = write
@@ -197,6 +220,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   }
   const board = new BoardLink(runner, project)
   const landings = new LandingsLink(runner, project.landings)
+  const plan = new PlanLink(runner, project.plan)
   /// The page's `landing.*` calls (crates/client session/landings.rs).
   const landingCall = async <T>(method: string, { workspace, landing }: LandingAt, args: object): Promise<T> => {
     if (!runner.workflow_call) throw new Error('unsupported')
@@ -243,6 +267,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       if (topic.kind === 'board') return topic.tab ? board.tab(topic.workspace, topic.tab) : board.first(topic.workspace)
       if (topic.kind === 'search') return board.search(topic.workspace)
       if (topic.kind === 'landings') return landings.read(topic.workspace)
+      if (topic.kind === 'plan') return plan.read(topic.workspace)
       return nothing()
     },
     async follow(topic, after) {
@@ -261,6 +286,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         return JSON.parse(await target.glacierNotes(topic.id, before)) as { changes: TopicRead['changes']; more: string | null }
       }
       if (topic.kind === 'landings') return landings.older(topic.workspace, before)
+      if (topic.kind === 'plan') return plan.older(topic.workspace)
       if (topic.kind !== 'thread') return { changes: {}, more: null }
       const page = await rows(topic.terminal, Number(before), OLDER_ROWS)
       return { changes: page.changes, more: page.more ?? null }

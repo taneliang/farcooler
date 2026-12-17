@@ -10,8 +10,8 @@
 /// retried), never a guess at what else the runner will do.
 
 import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
-import type { Attachment, LandingAt, Transport, Write } from '../protocol/transport'
-import { NO_DRAFT, type Draft, type Repairing, type Store } from '../store/store'
+import type { Attachment, LandingAt, PlanWrite, Transport, Write } from '../protocol/transport'
+import { NO_DRAFT, type Draft, type Refusal, type Repairing, type Store } from '../store/store'
 import { admit, readFiles } from './attach'
 
 export class Actions {
@@ -141,6 +141,25 @@ export class Actions {
     } catch {
       set({ sending: false, ok: false, said: unconfirmed, detail: null })
       return false
+    }
+  }
+
+  /// A change made on the Plan (ov-1758). A kept ruling leaves at once, and is back if the runner refuses. Null once
+  /// taken, else the refusal, for the Plan to say where it was made.
+  async plan(write: PlanWrite): Promise<Refusal | null> {
+    const rows = this.store.read().server.planRow.byId
+    const drop = write.action === 'keep' ? [write.ruling]
+      : write.action === 'keepAll' ? [...rows.values()].filter(row => row.keep && row.workspace === write.workspace).map(row => row.id) : []
+    const shown: Changes = drop.length ? { planRow: { drop } } : {}
+    const token = this.store.optimistic(shown)
+    try {
+      await this.transport.write(write)
+      this.store.settle(token, shown)
+      return null
+    } catch (error) {
+      this.store.rollback(token)
+      const { code, what } = error as { code?: string; what?: string }
+      return { action: write.action, error: error instanceof Error ? error.message : String(error), code, what }
     }
   }
 

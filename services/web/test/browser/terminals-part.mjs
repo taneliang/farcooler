@@ -270,8 +270,9 @@ async function workstationWalk(page) {
   await page.keyboard.press('Alt+Shift+Q')
   await focus('main')
 
+  const planned = page.locator('.g-plan-row[data-row="bil-7"]')
   await showPlan(page)
-  await page.locator('#plan .plan-ticket').waitFor()
+  await planned.waitFor()
   // The orchestrator into its pane, as the old footer's Orchestrator did: the palette's now (ov-1778). Billing's agent
   // holds the seat; opening its row would put it in the page as a terminal, a history entry of its own.
   await runCommand(page, 'Orchestrator')
@@ -296,7 +297,7 @@ async function workstationWalk(page) {
   await page.goBack()
   await row.waitFor()
   await page.goBack()
-  await page.locator('#plan .plan-ticket').waitFor()
+  await planned.waitFor()
   await page.setViewportSize({ width: 390, height: 560 })
   // On a phone the frame has a tab bar and no beside pane: the page fits, and Home is the orchestrator, with its draft.
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the phone page scrolls sideways')
@@ -309,20 +310,9 @@ async function workstationWalk(page) {
   // While a card or a sheet is up on a phone the orchestrator's pane is not drawn; its draft is still the one it was.
   const kept = side.locator('.chat-input')
 
-  const plan = page.locator('#plan')
-  const position = await plan.evaluate(el => {
-    el.scrollTop = 85
-    return el.scrollTop
-  })
-  assert(position > 0, 'the narrow Plan fixture has no scroll position to restore')
-  await page.waitForFunction(position => {
-    const prefix = 'fc-workspace:'
-    return Object.keys(localStorage).some(key => key.startsWith(prefix) && key.includes(':scroll:') &&
-      key.includes('"plan"') && localStorage.getItem(key) === String(position))
-  }, position)
-  // The click scrolls the ticket into view itself. Use its keyboard action
-  // with preventScroll to preserve the position being tested.
-  await page.locator('#plan .plan-ticket').first().evaluate(button => button.focus({ preventScroll: true }))
+  // The ticket is the keyboard's row, so Back returns to it in view (ov-1758).
+  await page.locator('.g-plan .v-list').focus()
+  for (let i = 0; i < 5 && !await page.locator('.g-plan-row[data-row="bil-7"][data-active]').count(); i++) await page.keyboard.press('j')
   await page.keyboard.press('Enter')
   await page.locator('.g-ticket-page .g-activity').waitFor()
   assert(await kept.inputValue() === 'Keep the invoice export draft here.', 'ticket lost the orchestrator draft')
@@ -333,8 +323,12 @@ async function workstationWalk(page) {
   await page.goBack()
   await page.locator('.g-ticket-page').waitFor()
   await page.goBack()
-  await page.locator('#plan .plan-ticket').waitFor()
-  await page.waitForFunction(position => document.getElementById('plan').scrollTop === position, position)
+  await planned.waitFor()
+  assert(await planned.evaluate(row => {
+    const { top, bottom } = row.getBoundingClientRect()
+    const list = row.closest('.v-list').getBoundingClientRect()
+    return row.dataset.active === 'true' && top >= list.top && bottom <= list.bottom
+  }), 'Back from a ticket did not return to its line of the Plan')
   await page.goForward()
   await page.locator('.g-ticket-page').waitFor()
   await page.goForward()

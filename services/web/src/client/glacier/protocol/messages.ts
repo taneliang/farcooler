@@ -160,6 +160,56 @@ export interface Entities {
     retry?: boolean
     repairs?: boolean
   }
+  /// A section of the Plan (ov-1758): its head, as the core orders and words
+  /// it (crates/client glacier_plan.rs).
+  planSection: {
+    id: string
+    v: number
+    workspace: string
+    order: number
+    /// Empty when the Plan has only something to say: `empty` is the page's then.
+    title: string
+    /// What the head adds: the agent places in use, or a count.
+    note: string
+    /// Said under the head while it has no rows.
+    empty?: string
+    /// What this browser may do from it: open today's drag dialog, keep every ruling.
+    reorder?: boolean
+    keepAll?: boolean
+    /// There are more rows than it shows.
+    more?: boolean
+  }
+  /// A line of the Plan: a ticket by its id, whichever section it is in, an
+  /// initiative, or a ruling.
+  planRow: {
+    id: string
+    v: number
+    workspace: string
+    section: string
+    rank: number
+    title: string
+    /// What it is doing, why it waits, or what comes next.
+    sub: string
+    /// A ticket's status, with how far its run is (0 to 1); an icon on the rest.
+    glyph?: 'todo' | 'run' | 'ask' | 'done' | 'fail'
+    progress?: number
+    icon?: 'route' | 'check'
+    key?: string
+    /// The ticket it opens.
+    task?: string
+    /// Its age is from here, or its right column says this.
+    since?: number
+    meta?: string
+    /// When its step began, where the sub says how long that is.
+    stepSince?: number
+    /// The title's tooltip.
+    detail?: string
+    /// An initiative's Next line, where this browser may change it.
+    edit?: string
+    /// What opening a ruling adds, and whether this browser may keep it.
+    more?: string
+    keep?: boolean
+  }
   /// The orchestrator's place while nothing runs in it (ov-1896), by
   /// workspace id: why, and what the core offers about it.
   seat: {
@@ -377,7 +427,7 @@ export type Kind = keyof Entities
 /// A Restart button in the core's words; `refused` is why it is off.
 export interface Restart { label: string; name: string; refused?: string }
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'landingRow', 'seat', 'page', 'note', 'changed'] as const)
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'landingRow', 'planSection', 'planRow', 'seat', 'page', 'note', 'changed'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
@@ -417,6 +467,8 @@ export type Topic =
   | { kind: 'agents'; workspace: string }
   | { kind: 'thread'; terminal: string }
   | { kind: 'landings'; workspace: string }
+  /// The Plan's sections (ov-1758). More of Next is `older`.
+  | { kind: 'plan'; workspace: string }
   /// An open ticket: its page and its newest notes, older ones a page at a
   /// time. `runner` is a runner behind the one in front, when it is on one.
   | { kind: 'ticket'; id: string; runner?: string }
@@ -431,6 +483,7 @@ export const topicKey = (topic: Topic): string => {
     case 'agents': return `agents:${topic.workspace}`
     case 'thread': return `thread:${topic.terminal}`
     case 'landings': return `landings:${topic.workspace}`
+    case 'plan': return `plan:${topic.workspace}`
     case 'ticket': return `ticket:${topic.id}${topic.runner ? `@${topic.runner}` : ''}`
     case 'changed': return `changed:${topic.ticket}:${topic.worktree}`
   }

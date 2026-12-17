@@ -1,20 +1,11 @@
-/// A footer count's list (ov-875): the tickets behind "10 tickets waiting for
-/// a builder", "22 not started" or "796 done", in a native dialog beside the
-/// plan. A ticket in it opens its card as one on the plan does.
-///
-/// The plan names the cards it knows. The waiting ones are all of them; the
-/// board holds more cards than a plan carries, so the other two say how many
-/// of the count they list. Every value is the runner's, set through
+/// The Plan's Reorder (ov-1758; the dialog is ov-875's): the board's Backlog
+/// and To Do in a native dialog, where a ticket is dragged to its place. A
+/// ticket in it opens its page. Every value is the runner's, set through
 /// `textContent`.
 
-import { type CardRef, type Plan } from './plan'
-import { type CountKind, listOf } from './plan-column'
-import type { PlanViewModel } from './plan-present'
 import { planFailure } from './copy'
 
-const TITLES: Record<CountKind, string> = { waiting: 'Waiting for a Builder', not_started: 'Not Started', done: 'Done' }
-
-type OrderRow = CardRef & { title: string }
+interface OrderRow { task: string; key: string; title: string }
 interface BoardOrder {
   sections: { title: string; rows: OrderRow[]; draggable: boolean }[]
   dragTitle: string
@@ -27,7 +18,7 @@ export class PlanList {
   constructor(
     private readonly dialog: HTMLDialogElement,
     private readonly $: (id: string) => HTMLElement,
-    private readonly openCard: (card: CardRef) => void,
+    private readonly openCard: (card: OrderRow) => void,
   ) {
     $('plan-list-close').addEventListener('click', () => dialog.close())
     dialog.addEventListener('close', () => {
@@ -38,35 +29,7 @@ export class PlanList {
     })
   }
 
-  /// Show `kind`'s tickets from `plan`; `count` is what the footer said.
-  open(plan: Plan, view: PlanViewModel, kind: CountKind, count: number): void {
-    this.stopOrder?.()
-    const rows = listOf(plan, view, kind)
-    this.$('plan-list-title').textContent = TITLES[kind]
-    const note = this.$('plan-list-note')
-    note.textContent =
-      rows.length === 0
-        ? 'The plan doesn’t name any of these tickets.'
-        : rows.length < count
-          ? `The plan names ${rows.length} of the ${count}.`
-          : ''
-    note.hidden = note.textContent === ''
-    const list = this.$('plan-list-body')
-    list.replaceChildren(
-      ...rows.map(row => {
-        const b = this.ticket(row)
-        if (row.theme) {
-          const theme = document.createElement('span')
-          theme.className = 'plan-ticket-for'
-          theme.textContent = row.theme
-          b.append(theme)
-        }
-        return b
-      }),
-    )
-    if (!this.dialog.open) this.dialog.showModal()
-  }
-
+  /// The board's order, to drag: `read` again every 15 s while it is open, and after each `move`.
   openOrder(label: string, runner: string, read: () => Promise<string | undefined>, move: (task: string, anchor: string, after: boolean) => Promise<void>): void {
     this.stopOrder?.()
     this.$('plan-list-title').textContent = label
@@ -170,7 +133,7 @@ export class PlanList {
     button.append(key, title)
     button.onclick = () => {
       this.close()
-      this.openCard({ task: row.task, key: row.key })
+      this.openCard(row)
     }
     return button
   }

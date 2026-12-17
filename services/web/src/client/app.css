@@ -63,9 +63,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .need-banner { margin: 0 auto var(--sp-4); }
 .need-empty { color: var(--text-muted); }
 .need-clear { margin: var(--empty-top) auto 0; text-align: center; font-size: var(--fs-lg); font-weight: var(--w-strong); }
-.need-clear::before, .plan-clear::before { content: "\2713"; display: grid; place-items: center; width: var(--clear-mark); height: var(--clear-mark); margin: 0 auto var(--sp-4); border-radius: 50%; background: var(--bg-card); color: var(--ok-text); font-size: var(--fs-xl); font-weight: var(--w-regular); }
+.need-clear::before { content: "\2713"; display: grid; place-items: center; width: var(--clear-mark); height: var(--clear-mark); margin: 0 auto var(--sp-4); border-radius: 50%; background: var(--bg-card); color: var(--ok-text); font-size: var(--fs-xl); font-weight: var(--w-regular); }
 .need-group { margin-bottom: var(--sp-8); }
-.need-group-title, .plan-title { margin: 0 0 var(--sp-2); padding: 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--w-strong); letter-spacing: var(--code-tracking); text-transform: uppercase; color: var(--text-muted); }
+.need-group-title { margin: 0 0 var(--sp-2); padding: 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--w-strong); letter-spacing: var(--code-tracking); text-transform: uppercase; color: var(--text-muted); }
 .need-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
 .need { padding: var(--sp-3) var(--sp-4) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); min-width: 0; }
 .need[aria-busy="true"] { opacity: var(--opacity-dim); }
@@ -93,101 +93,15 @@ button.danger { color: var(--danger-text); }
   .need-link { flex: 1 0 100%; margin-right: 0; padding: var(--sp-0) 0 var(--sp-1); }
 }
 
-/* The plan: Now, Themes and Decided For You (ov-775). */
-.plan { flex: 1; min-width: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-6) var(--sp-10); }
-.plan > * { max-width: var(--column-page); margin-left: auto; margin-right: auto; }
-.plan-banner { margin: 0 auto var(--sp-4); }
-.plan-empty { color: var(--text-muted); margin: 0; }
-.plan-none { margin-top: var(--empty-top); text-align: center; }
-.plan-clear { margin: 0 0 var(--sp-2); font-size: var(--fs-lg); font-weight: var(--w-strong); text-align: center; }
-.plan-section { margin-bottom: var(--sp-8); }
-.plan-title { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
-.plan-count { font-variant-numeric: tabular-nums; font-weight: var(--w-strong); letter-spacing: 0; }
-.plan-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
-.plan-card { padding: var(--sp-3) var(--sp-4) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); min-width: 0; }
-.plan-card[aria-busy="true"] { opacity: var(--opacity-dim); }
-.plan-card p { margin: 0; overflow-wrap: anywhere; }
-.plan-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
-.plan-name { font-size: var(--fs-lg); font-weight: var(--w-strong); line-height: var(--lh-prose); min-width: 0; overflow-wrap: anywhere; }
-.plan-phase { flex: none; max-width: 50%; font-size: var(--fs-body); color: var(--text-muted); text-align: right; font-variant-numeric: tabular-nums; }
-.plan-line { margin-top: var(--sp-1) !important; }
-.plan-sub { margin-top: var(--sp-1) !important; font-size: var(--fs-body); color: var(--text-muted); }
-.plan-dim { color: var(--text-muted); }
-.plan-label { font-size: var(--fs-sm); font-weight: var(--w-strong); letter-spacing: var(--code-tracking); text-transform: uppercase; color: var(--text-muted); margin-right: var(--sp-0); }
-.plan-next-edit { margin-top: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); }
-.plan-next-input { width: 100%; padding: var(--sp-2) var(--sp-3); font: inherit; color: var(--text); background: var(--bg-panel); border: var(--hairline) solid var(--border); border-radius: var(--r-md); }
-.plan-next-input:focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: var(--hairline); }
-.plan-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-3); }
-.plan-actions button, .plan-actions button:disabled, .plan-keep-all:disabled { opacity: var(--opacity-disabled); cursor: default; }
-.plan-keep-all { margin: calc(-1 * var(--sp-1)) 0 var(--sp-3); }
-.plan-fold { margin-top: var(--sp-4); }
-.plan-fold summary { cursor: pointer; margin-bottom: var(--sp-2); padding: 0 var(--sp-1); border-radius: var(--r-sm); font-size: var(--fs-sm); font-weight: var(--w-strong); letter-spacing: var(--code-tracking); text-transform: uppercase; color: var(--text-muted); }
-@media (max-width: 640px) {
-  .plan { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
-  .plan-actions button { flex: 1 1 auto; padding: var(--sp-2) var(--sp-4); }
-      .plan-phase { max-width: 45%; }
-}
-
 .sr-only { position: absolute; width: var(--hairline); height: var(--hairline); margin: calc(-1 * var(--hairline)); padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .need[data-task] { cursor: pointer; }
 
-/* The plan column (ov-875): facts, Needs You, Initiatives, the pipeline and the footer, as the Mac draws them. Type, space and the soft fill of a card do the grouping: no rules. */
-.plan-facts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5); margin: 0 auto var(--sp-1); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.plan-fact { white-space: nowrap; }
-.plan-fact strong { font-weight: var(--w-strong); }
-.plan-fact-amber, .plan-amber { color: var(--warn-text); }
-.plan-title-ink { color: var(--text); }
-.plan-section { margin-top: var(--sp-8); margin-bottom: 0; }
-.plan-stage { margin-top: var(--sp-5); }
-.plan-stage:first-of-type { margin-top: 0; }
-.plan-stage .plan-title { color: var(--text-muted); }
-.plan-title .plan-count { font-size: var(--fs-body); letter-spacing: 0; text-transform: none; font-weight: var(--w-regular); }
-.plan-title { justify-content: flex-start; gap: var(--sp-3); }
-.plan-needs-list { display: flex; flex-direction: column; }
-.plan-need { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; padding: var(--sp-1) var(--sp-2); margin: 0 calc(-1 * var(--sp-2)); width: calc(100% + var(--sp-4)); text-align: left; background: none; color: var(--text); border-radius: var(--r-md); }
-.plan-need:hover { background: var(--bg-selected); filter: none; }
-.plan-need-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.plan-dot { flex: none; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--warn-text); align-self: center; }
-.plan-time { flex: none; font-size: var(--fs-body); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.plan-soft { padding: var(--sp-1) 0 var(--sp-2); border-radius: var(--r-xl); background: var(--bg-card); min-width: 0; }
-.plan-initiative { padding: 0; }
-.plan-init { display: flex; flex-direction: column; gap: var(--sp-0); width: 100%; padding: var(--sp-3) var(--sp-4); text-align: left; background: none; color: var(--text); border-radius: var(--r-xl); }
-.plan-init:hover:not(:disabled) { background: var(--bg-selected); filter: none; }
-.plan-init:disabled { opacity: var(--opacity-dim); cursor: default; }
-.plan-init-top { display: flex; align-items: baseline; gap: var(--sp-3); }
-.plan-init-name { flex: 1; min-width: 0; font-weight: var(--w-strong); overflow-wrap: anywhere; }
-.plan-initiative .plan-next-edit { padding: var(--sp-3) var(--sp-4) var(--sp-3); margin: 0; }
-.plan-meter { flex: none; align-self: center; width: var(--meter-w); height: var(--meter-h); border-radius: var(--r-sm); background: var(--bg-selected); overflow: hidden; }
-.plan-meter span { display: block; height: 100%; border-radius: var(--r-sm); background: var(--text-muted); }
-.plan-figures { flex: none; min-width: var(--sp-12); text-align: right; font-size: var(--fs-body); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.plan-init-next { color: var(--text-muted); overflow-wrap: anywhere; }
-.plan-init-next.plan-amber { color: var(--warn-text); }
-.plan-quiet { margin: var(--sp-2) 0 0; padding: 0 var(--sp-4); font-size: var(--fs-body); color: var(--text-muted); list-style: none; }
-.plan-agent-head { display: flex; align-items: baseline; gap: var(--sp-3); width: calc(100% - var(--sp-4)); margin: var(--sp-0) var(--sp-2) 0; padding: var(--sp-1) var(--sp-2); text-align: left; background: none; color: var(--text); border-radius: var(--r-md); }
-.plan-agent-head:hover { background: var(--bg-selected); filter: none; }
-.plan-agent-words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.plan-agent-words strong { font-weight: var(--w-strong); }
-.plan-glyph { flex: none; align-self: center; stroke: var(--text-muted); }
-.plan-glyph[data-trouble] { stroke: var(--warn-text); }
-.plan-glyph[data-working] { animation: plan-pulse var(--dur-pulse-slow) ease-in-out infinite; }
-@keyframes plan-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .plan-glyph[data-working] { animation: none; } }
+/* Today's sheets: the Plan's Reorder (ov-875) and the workflow runs. */
 .plan-ticket { display: grid; grid-template-columns: var(--measure-key) 1fr auto; align-items: baseline; column-gap: var(--sp-3); width: calc(100% - var(--sp-4)); margin: 0 var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-8); text-align: left; background: none; color: var(--text); border-radius: var(--r-md); }
 .plan-ticket:hover { background: var(--bg-selected); filter: none; }
 .plan-ticket[draggable="true"] { cursor: grab; }
 .plan-key { font: var(--fs-body) var(--font-mono); color: var(--text-muted); white-space: nowrap; }
 .plan-ticket-title { min-width: 0; overflow-wrap: anywhere; }
-.plan-ticket-for { font-size: var(--fs-body); color: var(--text-muted); text-align: right; }
-.plan-agent-roster + .plan-title { margin-top: var(--sp-8); }
-.plan-ticket-context { grid-column: 2 / -1; font-size: var(--fs-body); color: var(--text-muted); overflow-wrap: anywhere; }
-.plan-ticket-run { grid-column: 2 / -1; font-size: var(--fs-body); color: var(--text-muted); }
-.plan-ticket-run.plan-amber { color: var(--warn-text); }
-.plan-more { margin: 0; padding: var(--sp-1) var(--sp-4) 0 var(--sp-12); font-size: var(--fs-body); color: var(--text-muted); }
-.plan-agent > .plan-more:first-child { padding-left: var(--sp-4); padding-top: var(--sp-2); }
-.plan-footer { margin: var(--sp-6) auto 0; font-size: var(--fs-body); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.plan-count-link { padding: 0; background: none; color: inherit; border-radius: var(--r-sm); }
-.plan-count-link:hover { text-decoration: underline; filter: none; }
-.plan-rulings { margin-top: var(--sp-10); }
 .plan-sheet { width: min(var(--panel-sheet), 100vw); max-width: 100vw; height: 100%; max-height: 100%; margin: 0 0 0 auto; padding: 0; border: 0; background: var(--bg-panel); color: var(--text); flex-direction: column; }
 .plan-sheet[open] { display: flex; }
 .plan-sheet::backdrop { background: var(--scrim); }
@@ -198,8 +112,6 @@ button.danger { color: var(--danger-text); }
 .plan-sheet-body .plan-ticket { margin: 0; width: 100%; padding-left: var(--sp-2); }
 @media (max-width: 600px) {
   .plan-ticket { grid-template-columns: var(--measure-key) 1fr; padding-left: var(--sp-6); column-gap: var(--sp-2); }
-  .plan-ticket-for { grid-column: 2; text-align: left; }
-  .plan-more { padding-left: var(--sp-10); }
   .plan-sheet-body .plan-ticket { padding-left: var(--sp-2); }
 }
 
@@ -336,7 +248,7 @@ button.danger { color: var(--danger-text); }
 .terminal-writer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-1) var(--sp-2) var(--sp-1); background: var(--bg-card); font-size: var(--fs-body); }
 .terminal-writer-status { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); color: var(--text-muted); }
 .terminal-writer button { padding: var(--sp-1) var(--sp-2); font-size: inherit; }
-.terminal, .needs, .plan, .plan-sheet-body { min-height: 0; }
+.terminal, .needs, .plan-sheet-body { min-height: 0; }
 .terminal-list { overflow: auto; }
 .terminal-choice { flex: none; }
 @media (max-width: 640px) {

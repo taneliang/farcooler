@@ -111,6 +111,10 @@ export function touches(topic: Topic, event: RunnerEvent): boolean {
     // ov-1765's event, which carries the landing: the link has taken it by now, and the read asks the runner nothing.
     case 'landings':
       return event.kind === 'landing_changed' && (!event.workspace || event.workspace === topic.workspace)
+    // The runner says `plan_changed` for an agent, the engine, an initiative and a ruling; a ticket says its own.
+    case 'plan':
+      return (event.kind === 'plan_changed' || event.kind === 'task_changed')
+        && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace)
   }
 }
 
@@ -178,8 +182,13 @@ export class PushTransport implements Transport {
     }
   }
 
-  older(topic: Topic, before: string): Promise<Page> {
-    return this.link ? this.link.older(topic, before) : Promise.reject(new Error('closed'))
+  async older(topic: Topic, before: string): Promise<Page> {
+    if (!this.link) throw new Error('closed')
+    const page = await this.link.older(topic, before)
+    // More of the Plan's Next may move what is drawn already (a ticket that started), so it comes as a read of the topic.
+    const plan = topic.kind === 'plan' && this.topics.get(topicKey(topic))
+    if (plan) await this.read(plan)
+    return page
   }
 
   async write(action: Write): Promise<Message | null> {
@@ -187,7 +196,13 @@ export class PushTransport implements Transport {
     // The writes that name an item on Needs you take it off.
     const need = 'need' in action ? action.need : null
     if (need === null) {
-      await this.link.write(action)
+      const plan = action.action === 'keep' || action.action === 'keepAll' || action.action === 'next'
+      try {
+        await this.link.write(action)
+      } finally {
+        // Taken or not, the Plan's own read says how it stands now, without waiting for the event.
+        if (plan) this.readPlan(action.workspace)
+      }
       return null
     }
     try {
@@ -227,6 +242,11 @@ export class PushTransport implements Transport {
   private readNeeds(): void {
     const needs = this.topics.get('needs')
     if (needs) void this.read(needs)
+  }
+
+  private readPlan(workspace: string): void {
+    const plan = this.topics.get(topicKey({ kind: 'plan', workspace }))
+    if (plan) void this.read(plan)
   }
 
   private hear(link: PushLink, event: RunnerEvent): void {

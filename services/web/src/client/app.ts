@@ -24,13 +24,12 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
 import { type BoardView, pageTitle } from './needs'
-import { type PlanTab, startPlanTab } from './plan-tab'
 import { PlanList } from './plan-list'
 import { optionLabel, type Space } from './scope'
 import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
@@ -400,8 +399,7 @@ let workScreen: ReturnType<typeof mountWork> | null = null
 let workflowSheet: ReturnType<typeof openWorkflow> | null = null
 /// The workspace's Engine view, the same way.
 let engineSheet: ReturnType<typeof openEngine> | null = null
-/// The plan tab, while a runner is connected.
-let planTab: PlanTab | null = null
+/// The Plan's drag dialog, once it has been opened.
 let planList: PlanList | null = null
 
 /// What the plan does to the panes of the runner in front: open a terminal,
@@ -477,8 +475,6 @@ function stopNeeds(): void {
   workflowSheet = null
   installWorkflowPort(() => null)
   planList?.close()
-  planTab?.stop()
-  planTab = null
   paneControls = null
   clearInterval(boardTimer)
   fleet?.stop()
@@ -775,37 +771,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     const current = reconnector.current
     return current && !reconnector.hasLost(current) ? current : null
   }
-  /// A ticket the Plan names, on the workspace it shows.
-  const openPlanned = (card: { task: string; key: string }) =>
-    shell.handlers.openTicket({ runner: '', workspace: chosenSpace, task: card.task, key: card.key, title: '' })
-  const ticketList = () => planList ??= new PlanList($('plan-list') as HTMLDialogElement, $, openPlanned)
-  planTab = startPlanTab($('plan'), target.label, liveRunner, chosenSpace, {
-    openCard: openPlanned,
-    quote: async text => {
-      if (!orchestrator()) return false
-      layout?.run('orchestrator')
-      layout?.run('conversation', 'side')
-      return !!await panes?.quote(text)
-    },
-    openAgent: agent => !!agent.terminal && !!paneControls?.open(agent.terminal),
-    openList: kind => {
-      const found = planTab?.listing(kind)
-      if (!found) return
-      ticketList().open(found.plan, found.view, kind, found.count)
-    },
-    openOrder: (workspace, label) => {
-      const runner = () => {
-        const link = liveRunner()
-        if (!link) throw new Error('closed')
-        return link
-      }
-      ticketList().openOrder(label, target.label, () => runner().boardOrder(workspace),
-        (task, anchor, after) => runner().reorderTask(task, anchor, after))
-    },
-  }, planView, raw => {
-    if (navigation?.route.page === 'plan' && raw) restoreScroll('plan')
-  })
-
   panes?.dispose()
   const budget = paneBudgets.get(target.id) ?? { max: MAX_LIVE_PANES }
   paneBudgets.set(target.id, budget)
@@ -822,6 +787,19 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     (id, reason) => queueMicrotask(() => screen?.viewing(id, reason)), ticketPort)
   panes = mounted
   shell.handle({
+    reorder: () => {
+      const workspace = chosenSpace
+      const label = liveRunner()?.boardOrderLabel()
+      if (!workspace || !label) return
+      const runner = () => {
+        const link = liveRunner()
+        if (!link) throw new Error('closed')
+        return link
+      }
+      planList ??= new PlanList($('plan-list') as HTMLDialogElement, $,
+        ticket => shell.handlers.openTicket({ runner: '', workspace: chosenSpace, ...ticket }))
+      planList.openOrder(label, target.label, () => runner().boardOrder(workspace), (task, anchor, after) => runner().reorderTask(task, anchor, after))
+    },
     mountTerminal: (host, at) => {
       const view = mountTicketTerminal(host, at.terminal, {
         current: liveRunner,
@@ -862,7 +840,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   let pendingScroll: { page: keyof typeof scrollIds; position: number } | null = null
   let previous: Route | null = null
   let opener: { element: Element | null; task: string | null } | null = null
-  const scrollIds = { plan: 'plan', needs: 'needs' } as const
+  const scrollIds = { needs: 'needs' } as const
   const scrollKey = (page: keyof typeof scrollIds) => `${scope}:scroll:${JSON.stringify([chosenSpace, page])}`
   const restoreScroll = (page: keyof typeof scrollIds) => {
     if (pendingScroll?.page !== page || navigation?.route.page !== page) return
@@ -1066,7 +1044,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     pendingScroll = scrollPage && position ? { page: scrollPage, position } : null
     if (changedSpace) {
       if (chosenSpace && spaces.some(space => space.id === chosenSpace)) saveSpace(target.id, chosenSpace)
-      planTab?.choose(chosenSpace)
     }
     const changedTerminal = route.terminal !== cameFrom?.terminal || route.slot !== cameFrom?.slot
     const changedWorktree = route.worktree !== cameFrom?.worktree
@@ -1074,7 +1051,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     pendingTerminal = opensPane && route.terminal && (changedSpace || changedTerminal) && !(cameFrom === null && returning)
       ? { id: route.terminal, slot: route.slot ?? 'main' } : undefined
     $('needs').hidden = route.page !== 'needs'
-    $('plan').hidden = route.page !== 'plan'
     $('pane').hidden = route.page !== 'terminals'
     if (scrollPage) $(scrollIds[scrollPage]).scrollTop = 0
     shell.set({
@@ -1087,7 +1063,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     presentRepository()
     if (changedSpace || pendingTerminal || changedWorktree) void screen?.show(route.space, pendingTerminal?.id, route.worktree)
     else if (inventoryWorkspace === route.space) presentLayout(route.page)
-    planTab?.show(route.page === 'plan')
     drawSpaces(new Map())
     if (route.page === 'engine' && chosenSpace) {
       engineSheet = openEngine($<HTMLDialogElement>('engine'), () => reconnector.current, chosenSpace,
@@ -1301,11 +1276,12 @@ function installShellHandlers(): void {
 
 async function boot(): Promise<void> {
   frame.mount($('shell'), {
-    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads, landings: glacierLandings, failure: workFailure, ticketFailure: boardFailure },
+    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads, landings: glacierLandings, plan: glacierPlan, failure: workFailure, ticketFailure: boardFailure },
     words: glacierWords,
     board: { words: glacierBoardWords, age: glacierAge },
     ticket: { words: glacierTicketWords },
     landings: { words: glacierLandingsWords },
+    plan: { words: glacierPlanWords },
   })
   installShellHandlers()
   $('reload').addEventListener('click', () => location.reload())

@@ -112,6 +112,49 @@
 .g-repair-reason { display: grid; gap: var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); }
 .g-repair-reason textarea { min-height: calc(3 * var(--row-h)); padding: var(--sp-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); resize: vertical; }
 
+/* The Plan (ov-1758; ov-1751 plan.html): the Board's list in sections, each row
+   a title with a line under it, and what a row opens under its title. */
+.g-plan { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3) + var(--id-w) + var(--sp-3)); }
+.g-plan-reorder { margin-inline: auto calc(-1 * var(--sp-2)); }
+.g-plan .g-body { position: relative; display: flex; flex-direction: column; }
+.g-plan .g-body > * { flex: 1; min-height: 0; }
+.g-plan .g-body > .ui-empty, .g-plan .g-body > .ui-skeleton { position: absolute; z-index: 1; top: 0; left: 0; right: 0; margin: var(--sp-2) var(--list-inset); }
+.g-plan .v-row { left: var(--list-inset); right: var(--list-inset); }
+.g-plan-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); margin-top: var(--sp-4); padding: 0 var(--sp-4); border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+.v-row[data-index="0"] .g-plan-head { margin-top: var(--sp-1); }
+.g-plan-head[data-active]:has(button) { background: var(--bg-selected); }
+.g-plan-note { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
+.g-plan-empty { margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--text-muted); }
+.g-plan-more { padding: 0 var(--sp-4) 0 calc(var(--g-under) - var(--sp-2)); border-radius: var(--r-md); }
+.g-plan-more[data-active] { background: var(--bg-selected); }
+.g-plan-row { border-radius: var(--r-md); }
+.g-plan-line { box-sizing: border-box; display: grid; grid-template-columns: var(--glyph) var(--id-w) minmax(0, 1fr) auto; gap: var(--sp-3); align-items: start; width: 100%; min-height: calc(var(--touch-h) + var(--sp-1)); margin: 0; padding: var(--sp-2) var(--sp-4); border: 0; border-radius: inherit; background: none; color: var(--text); font: inherit; text-align: start; cursor: default; }
+button.g-plan-line:hover:not(:disabled) { background: none; }
+.g-plan-line:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.g-plan-line > .ui-status, .g-plan-icon { margin-top: var(--sp-0); }
+.g-plan-icon { display: grid; place-items: center; width: var(--glyph); height: var(--glyph); color: var(--text-faint); }
+.g-plan-line .g-key { overflow: hidden; color: var(--text-faint); line-height: var(--lh-body); white-space: nowrap; }
+.g-plan-words { min-width: 0; }
+.g-plan-title, .g-plan-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-plan-sub, .g-plan-time { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.g-plan-time { line-height: var(--lh-body); }
+.g-plan-row:hover { background: var(--bg-hover); }
+.g-plan-row[data-active], .g-plan-row[data-opened], .g-plan-row[data-active]:hover, .g-plan-row[data-opened]:hover { background: var(--bg-selected); }
+/* Faint text on the selected fill is under 4.5:1 in dark (ov-1751). */
+:is(.g-plan-row[data-active], .g-plan-row[data-opened]) :is(.g-key, .g-plan-sub, .g-plan-time, .g-plan-icon) { color: var(--text-muted); }
+/* An opened row says its line whole. */
+.g-plan-row[data-opened] :is(.g-plan-title, .g-plan-sub) { overflow-wrap: anywhere; white-space: normal; }
+.g-plan-open, .g-plan-next { display: grid; gap: var(--sp-2); justify-items: start; padding: 0 var(--sp-4) var(--sp-3) var(--g-under); }
+.g-plan-open p { margin: 0; max-width: var(--measure); color: var(--text-muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.g-plan-next .ui-field { width: 100%; max-width: var(--measure); }
+.g-plan-acts { display: flex; gap: var(--sp-2); }
+.g-plan-said { margin: 0; padding: 0 var(--sp-4) var(--sp-2) var(--g-under); color: var(--danger-text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.g-plan[data-phone] { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
+.g-plan[data-phone] .g-board-head { padding-inline: var(--sp-4); }
+.g-plan[data-phone] .g-plan-line { grid-template-columns: var(--glyph) minmax(0, 1fr) auto; }
+.g-plan[data-phone] .g-plan-line .g-key { display: none; }
+.g-plan[data-phone] :is(.g-plan-open, .g-plan-acts, .g-plan-more) .ui-button { height: var(--touch-h); }
+
 /* Needs you (ov-1751 §3, ov-1755): 36 px rows, one open item as the page's
    one filled card; 48 px rows without the id on a phone. */
 .g-needs-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--danger-text); font-size: var(--fs-sm); }

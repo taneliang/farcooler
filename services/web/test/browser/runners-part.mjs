@@ -210,18 +210,17 @@ async function workspaceWalk(page) {
   if ((await needsCount(page)) !== 3) failures.push(`Main's Needs you counts ${await needsCount(page)}, not the fleet's 3`)
   if (await page.$('#bar-count')) failures.push('the footer still counts what needs you')
   await showPlan(page)
-  // Main's one initiative has nothing moving, so the column folds it into its quiet line.
-  await page.waitForFunction(() => document.getElementById('plan')?.textContent?.includes('Nothing moving: Visual language'), null, { timeout: 30_000 })
-  if ((await page.textContent('#plan')).includes('Invoices')) failures.push("Main's plan shows Billing's theme")
+  await planRow(page, 'Visual language').waitFor({ timeout: 30_000 })
+  if ((await page.textContent('.g-plan')).includes('Invoices')) failures.push("Main's plan shows Billing's initiative")
   console.log('Main showed its twelve terminals and its plan, and Needs you every workspace\'s three items. Sandbox was on its first run, the pane over its Board and no Terminals page.')
   await shoot(page, 'workspace-main')
 
   // Billing: its own terminals, Needs You and plan.
   await pickSpace(page, 'Billing · Studio')
-  await page.waitForFunction(() => document.querySelector('#plan')?.textContent?.includes('PDF export'), null, { timeout: 30_000 })
-  const plan = await page.textContent('#plan')
-  if (plan.includes('Visual language') || !plan.includes('Invoice export') || (await page.$('.plan-board'))) failures.push(`Billing's plan reads ${JSON.stringify(plan.slice(0, 200))}`)
-  await planColumnWalk(page)
+  await planRow(page, 'Invoices').waitFor({ timeout: 30_000 })
+  const plan = await page.textContent('.g-plan')
+  if (plan.includes('Visual language')) failures.push(`Billing's plan reads ${JSON.stringify(plan.slice(0, 200))}`)
+  await planWalk(page)
   // The plan's Needs You quote opened a split; with that section gone (ov-1755) there is one only if something else opened it.
   if (await page.locator('#close-split').isVisible()) await page.click('#close-split')
   await showNeeds(page)
@@ -244,47 +243,30 @@ async function workspaceWalk(page) {
   else console.log('the pick survived a reload')
 }
 
-/// The plan column (ov-875), on Billing's plan: its initiative with progress
-/// and Next, its builder (with its ticket count) and the ticket once, in its pipeline stage, the key in monospace,
-/// no Needs You section (ov-1755), a ticket opening its card, and an agent opening its terminal.
-async function planColumnWalk(page) {
-  const text = async sel => (await page.locator(sel).allTextContents()).map(t => t.replace(/\s+/g, ' ').trim())
-  const init = await text('#plan .plan-initiative')
-  if (init.length !== 1 || !init[0].includes('Invoices') || !init[0].includes('1 of 2') || !init[0].includes('Next: PDF export')) failures.push(`the initiative reads ${JSON.stringify(init)}`)
-  if ((await page.getAttribute('#plan .plan-init', 'title')) !== null && (await page.getAttribute('#plan .plan-init', 'title')) === '') failures.push('the initiative has an empty title')
-  const agent = (await text('#plan .plan-agent'))[0] ?? ''
-  if (!agent.includes('Builder') || !agent.includes('Writing the PDF') || !agent.includes('5 min') || !agent.includes('1 pipeline ticket assigned') || agent.includes('bil-7')) failures.push(`the builder reads ${JSON.stringify(agent)}`)
-  const tickets = await page.locator('#plan .plan-ticket').count()
-  if (tickets !== 1) failures.push(`bil-7 is listed ${tickets} times`)
-  // ov-895: the roster names the agent and counts its tickets; the ticket
-  // itself is listed once, in its own pipeline stage.
-  const staged = await text('#plan .plan-stage[data-stage="building"] .plan-ticket')
-  if (staged.length !== 1 || !staged[0].includes('bil-7')) failures.push(`the Building stage lists ${JSON.stringify(staged)}`)
-  const font = await page.locator('#plan .plan-key').first().evaluate(el => getComputedStyle(el).fontFamily)
-  if (!/mono|Menlo/i.test(font)) failures.push(`the ticket's key is set in ${font}`)
-  if (await page.locator('#plan hr, #plan [class*="stop" i], #plan [class*="assign" i]').count()) failures.push('the plan has a rule, Stop or Assign')
-  const flat = await page.evaluate(() => [...document.querySelectorAll('#plan *')].some(el => getComputedStyle(el).borderBottomWidth !== '0px' && getComputedStyle(el).borderBottomStyle !== 'none' && el.tagName !== 'INPUT' && !el.closest('button')))
-  if (flat) failures.push('something in the plan draws a rule')
-  console.log('the plan column showed the initiative with its progress and Next, the builder with its one ticket, the key in monospace, and no rules')
+/// A row of the Plan, by its ticket's key or its title.
+const planRow = (page, name) => page.locator(`.g-plan-row[data-row="${name}"]`)
 
-  // The plan's Needs You section is gone (ov-1755): what waits is on Needs you alone.
-  if (await page.locator('#plan .plan-need').count()) failures.push('the plan still lists what needs you')
+/// The Plan (ov-1758), on Billing's: the agent slots, the builder's ticket and what it does, why the next one waits,
+/// the initiative, nothing of what Needs you lists, and a ticket opening its page, from which Back returns.
+async function planWalk(page) {
+  const said = async (what, words) => {
+    const text = (await page.locator(what).first().innerText()).replace(/\s+/g, ' ').trim()
+    if (text !== words) failures.push(`the Plan says ${JSON.stringify(text)}, not ${JSON.stringify(words)}`)
+  }
+  await said('.g-plan-head[data-section="running"]', 'Running now 1 of 2 agent slots')
+  await said('.g-plan-row[data-row="bil-7"]', 'bil-7 Invoice export Builder · Writing the PDF')
+  await said('.g-plan-head[data-section="next"]', 'Next, in order 1')
+  await said('.g-plan-row[data-row="bil-8"]', 'bil-8 Send it by mail Starts when bil-7 lands')
+  await said('.g-plan-row[data-row="Invoices"]', 'Invoices Next: PDF export 1 of 2')
+  if ((await page.textContent('.g-plan')).includes('first?')) failures.push('the Plan lists what needs you')
+  await shoot(page, 'workspace-plan')
 
-  // A ticket opens its page; Back returns to the plan.
-  await showPlan(page)
-  await page.locator('#plan .plan-ticket').first().click()
+  await planRow(page, 'bil-7').click()
   await page.waitForSelector('.g-ticket-page:not([aria-busy])', { timeout: 30_000 })
   if (!(await page.locator('.g-ticket-head').innerText()).includes('bil-7')) failures.push("the ticket's page is not bil-7's")
   await page.goBack()
-  await page.locator('#plan .plan-ticket').first().waitFor()
-
-  // An agent opens its terminal.
-  await showPlan(page)
-  await page.locator('#plan .plan-agent-head').first().click()
-  await page.waitForFunction(() => document.querySelector('.g-sidebar .g-agent[aria-current="page"]')?.textContent.trim() === 'billing shell', null, { timeout: 30_000 })
-  console.log('a ticket opened its page and the builder opened its terminal')
-  await showPlan(page)
-  await shoot(page, 'workspace-plan')
+  await planRow(page, 'bil-7').waitFor()
+  console.log("the Plan showed the slots, the builder's step, why the next ticket waits and the initiative; its ticket opened its page")
 }
 
 /// Needs you has the keyboard as it shows, with no click or Tab: J moves the open item and K moves it back.
@@ -353,7 +335,7 @@ async function detailWalk(page) {
 
   // From a ticket on the plan: its page, its words, its answer, a note.
   await showPlan(page)
-  const ticket = page.locator('#plan .plan-ticket', { hasText: 'bil-7' })
+  const ticket = planRow(page, 'bil-7')
   await ticket.waitFor({ timeout: 30_000 })
   await ticket.click()
   await page.waitForSelector('.g-ticket-page:not([aria-busy]) .g-act-line', { timeout: 30_000 })

@@ -8,8 +8,8 @@
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 
 import type { Repair, RowFile, Sends, Topic } from '../protocol/messages'
-import type { Attachment, LandingAt } from '../protocol/transport'
-import type { Draft, State, Store } from '../store/store'
+import type { Attachment, LandingAt, PlanWrite } from '../protocol/transport'
+import type { Draft, Refusal, State, Store } from '../store/store'
 
 /// A picture a thread draws: its bytes, and its own size once it has been drawn.
 export interface Picture {
@@ -48,6 +48,7 @@ export interface Glacier {
     startOrchestrator(workspace: string, agent: string): Promise<void>
     repairs(at: LandingAt, failed: boolean): Promise<readonly Repair[] | null>
     repair(at: LandingAt, repair: Repair | null, unconfirmed: string, reason?: string): Promise<boolean>
+    plan(write: PlanWrite): Promise<Refusal | null>
     draft(workspace: string, change: Partial<Draft>): void
     reply(need: string, text: string | null): void
     activate(list: string, key: string): void

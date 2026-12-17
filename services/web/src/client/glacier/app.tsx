@@ -200,6 +200,7 @@ export function mountGlacierShell(
 
 export { Board, type BoardWords } from './screens/Board'
 export { Landings, type LandingsWords } from './screens/Landings'
+export { Plan, type PlanWords } from './screens/Plan'
 export { Needs, type NeedsNote, type NeedsProps } from './screens/Needs'
 export { needCount } from './select/agents'
 export { Thread } from './screens/Thread'

@@ -438,6 +438,7 @@ fn main() {
                         capability::WORKSTREAMS.to_string(),
                         capability::WORKFLOW_COMMANDS.to_string(),
                         capability::BOARD_PLAN.to_string(),
+                        capability::PLAN_SECTIONS.to_string(),
                         capability::NEEDS_YOU.to_string(),
                         capability::TASKS.to_string(),
                         capability::AGENT_ROWS.to_string(),
@@ -576,81 +577,65 @@ fn main() {
                         ],
                     }),
                 )],
-                // Main's board has one theme, and Billing's a theme and a ticket on one card.
-                ("plan.get", Some(request::Payload::PlanGet(get))) => {
+                // Main's board has one initiative; Billing's has one in motion, a builder at its ticket, a ticket to
+                // start after it, and two agent slots of which the builder has one.
+                ("plan.sections", Some(request::Payload::PlanSections(ask))) => {
                     use farcooler_protocol::v1 as pb;
-                    let billing = get.workspace_id == id_bytes(BILLING);
-                    let theme = |id: u128, name: &str, next: &str, tasks: Vec<bytes::Bytes>, counts: pb::PlanStatusCounts| pb::BoardThemeView {
-                        theme: Some(pb::BoardTheme {
-                            id: id_bytes(Uuid::from_u128(id)),
-                            name: name.into(),
-                            next: next.into(),
-                            state: pb::BoardThemeState::Active as i32,
-                            ..Default::default()
-                        }),
-                        task_ids: tasks,
+                    let billing = ask.workspace_id == id_bytes(BILLING);
+                    let initiative = |id: u128, name: &str, next: &str, counts: pb::PlanStatusCounts| pb::PlanInitiative {
+                        theme_id: id_bytes(Uuid::from_u128(id)),
+                        name: name.into(),
+                        next: next.into(),
                         counts: Some(counts),
                         ..Default::default()
                     };
-                    let plan = if billing {
-                        // Billing's plan has the column's parts (ov-875): an
-                        // initiative in motion, one builder with its ticket,
-                        // and the workspace's orchestrator in its pane.
-                        let now = 1_800_000_000_000_i64;
-                        pb::Plan {
-                            now_ms: now,
-                            themes: vec![theme(
-                                0xb02,
-                                "Invoices",
-                                "PDF export",
-                                vec![id_bytes(TASK)],
-                                pb::PlanStatusCounts { done: 1, in_progress: 1, ..Default::default() },
-                            )],
-                            lines: vec![pb::TicketLine {
+                    let mut sections = pb::PlanSections {
+                        running: Some(pb::PlanRunning { digest: 1, slots_used: Some(0), slots: Some(2), tickets: Vec::new() }),
+                        next: Some(pb::PlanNext { digest: 2, tickets: Vec::new(), total: 0 }),
+                        initiatives: Some(pb::PlanInitiatives {
+                            digest: 3,
+                            initiatives: vec![initiative(0xb01, "Visual language", "Frosted window plane", pb::PlanStatusCounts { backlog: 2, ..Default::default() })],
+                        }),
+                        rulings: Some(pb::PlanRulings { digest: 4, ..Default::default() }),
+                    };
+                    if billing {
+                        sections.running = Some(pb::PlanRunning {
+                            digest: 5,
+                            slots_used: Some(1),
+                            slots: Some(2),
+                            tickets: vec![pb::PlanTicket {
                                 task_id: id_bytes(TASK),
-                                stage: pb::TicketStage::Building as i32,
-                                reason: "Writing the PDF".into(),
-                                stage_since: now - 5 * 60_000,
+                                key: "bil-7".into(),
+                                title: "Invoice export".into(),
+                                status: pb::TaskStatus::InProgress as i32,
+                                agent_role: pb::AgentRole::Builder as i32,
+                                doing: "Writing the PDF".into(),
                                 ..Default::default()
                             }],
-                            cards: vec![pb::PlanCard { task_id: id_bytes(TASK), key: "bil-7".into(), title: "Invoice export".into(), ..Default::default() }],
-                            agents: vec![
-                                pb::Agent {
-                                    id: id_bytes(Uuid::from_u128(0xa01)),
-                                    role: pb::AgentRole::Orchestrator as i32,
-                                    harness: "claude".into(),
-                                    terminal_id: Some(id_bytes(terminal(14))),
-                                    working: true,
-                                    started_at: now - 60 * 60_000,
-                                    last_at: now,
-                                    ..Default::default()
-                                },
-                                pb::Agent {
-                                    id: id_bytes(Uuid::from_u128(0xa02)),
-                                    role: pb::AgentRole::Builder as i32,
-                                    harness: "claude".into(),
-                                    doing_now: "Writing the PDF".into(),
-                                    terminal_id: Some(id_bytes(terminal(BILLING_FROM))),
-                                    tickets: vec![pb::AgentTicket {
-                                        task_id: id_bytes(TASK),
-                                        role: pb::WorkRole::Build as i32,
-                                        started_at: now - 5 * 60_000,
-                                    }],
-                                    working: true,
-                                    started_at: now - 5 * 60_000,
-                                    last_at: now,
-                                    ..Default::default()
-                                },
-                            ],
-                            ..Default::default()
-                        }
-                    } else {
-                        pb::Plan {
-                            themes: vec![theme(0xb01, "Visual language", "Frosted window plane", vec![], pb::PlanStatusCounts { backlog: 2, ..Default::default() })],
-                            ..Default::default()
-                        }
-                    };
-                    vec![support::answer(&req, result::Value::Plan(plan))]
+                        });
+                        sections.next = Some(pb::PlanNext {
+                            digest: 6,
+                            tickets: vec![pb::PlanTicket {
+                                task_id: id_bytes(Uuid::from_u128(0xd08)),
+                                key: "bil-8".into(),
+                                title: "Send it by mail".into(),
+                                status: pb::TaskStatus::Todo as i32,
+                                after: vec!["bil-7".into()],
+                                ..Default::default()
+                            }],
+                            total: 1,
+                        });
+                        sections.initiatives = Some(pb::PlanInitiatives {
+                            digest: 7,
+                            initiatives: vec![initiative(0xb02, "Invoices", "PDF export", pb::PlanStatusCounts { done: 1, in_progress: 1, ..Default::default() })],
+                        });
+                    }
+                    // As the runner does: a section the caller holds isn't sent again.
+                    sections.running = sections.running.filter(|s| s.digest != ask.running);
+                    sections.next = sections.next.filter(|s| s.digest != ask.next);
+                    sections.initiatives = sections.initiatives.filter(|s| s.digest != ask.initiatives);
+                    sections.rulings = sections.rulings.filter(|s| s.digest != ask.rulings);
+                    vec![support::answer(&req, result::Value::PlanSections(sections))]
                 }
                 ("workflow.get", Some(request::Payload::WorkflowCommand(_))) => {
                     let workspace = Uuid::from_slice(req.target_resource_id.as_deref().unwrap()).unwrap();

@@ -153,14 +153,6 @@ export class WorkspacePanes {
     if (this.view) this.focus(this.view.focus, enter)
   }
 
-  async quote(text: string): Promise<boolean> {
-    const id = this.view?.side?.terminal
-    await this.work
-    if (!id || this.view?.side?.terminal !== id) return false
-    const pane = this.mounts.get(id)?.pane
-    return pane instanceof AgentPane && pane.prefill(text)
-  }
-
   forget(id: string): void {
     this.set.forget(id)
     this.mounts.get(id)?.writer.show(null)

@@ -68,12 +68,20 @@ export type Write =
   | { action: 'rename'; terminal: string; name: string }
   /// Stop the terminal and take it away.
   | { action: 'close'; terminal: string }
+  /// Keep one ruling, or every standing one, of a board (ov-1758).
+  | { action: 'keep'; workspace: string; ruling: string }
+  | { action: 'keepAll'; workspace: string }
+  /// Set an initiative's Next line.
+  | { action: 'next'; workspace: string; initiative: string; text: string }
   /// Stop the turn the agent is on.
   | { action: 'stop'; terminal: string }
   /// Bring back a terminal that failed, exited or was lost.
   | { action: 'restart'; terminal: string }
   /// Open an orchestrator for a workspace that has none running.
   | { action: 'start'; workspace: string; agent: string }
+
+/// The writes the Plan makes.
+export type PlanWrite = Extract<Write, { action: 'keep' | 'keepAll' | 'next' }>
 
 /// Bytes a transport has carried, for the budget's bytes-per-minute.
 export interface Metered {

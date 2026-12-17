@@ -2,7 +2,7 @@
 /// Agents list, the keyboard map, the palette and navigation without a
 /// reload, in the Electron window and the browser alike. The old pages that
 /// Glacier does not draw yet (status and enrollment, Terminals, Needs You,
-/// the Board, the Plan, the old orchestrator pane) are hosted in the frame's
+/// the Board, the old orchestrator pane) are hosted in the frame's
 /// page and pane slots (shell/shell.tsx) until each moves over (ov-1760).
 ///
 /// The old `ShellStore` is still what app.ts writes. This reads it to tell the
@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, Plan, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type PlanWords, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
@@ -32,6 +32,7 @@ import { links } from './readable-links'
 import { age } from './needs'
 import { answerRefusal } from './needs-present'
 import { sendFailure } from './chat-copy'
+import { planRefusal } from './copy'
 import { URL_MOVED } from './url-moves'
 
 export interface Frame {
@@ -59,6 +60,8 @@ export interface FrameDeps {
   ticket?: { words(): string }
   /// The Landings page's words as JSON text (ov-1759).
   landings?: { words(): string }
+  /// The Plan's (ov-1758).
+  plan?: { words(): string }
   store?: ShellStore
 }
 
@@ -153,10 +156,10 @@ interface BoardDeps {
   age(ms: number): string
 }
 
-/// What Landings draws with, read the same way.
-interface LandingsDeps {
+/// What Landings and the Plan draw with, read the same way.
+interface PageDeps<Words> {
   title: string
-  words: LandingsWords
+  words: Words
   age(ms: number): string
 }
 
@@ -238,9 +241,9 @@ function NeedsPage({ beside, clock, store }: { beside: ReturnType<typeof besideS
 /// The Board's list is Glacier's own (ov-1756), and so is a ticket opened on
 /// it, from a runner behind the one in front too (ov-1757). Needs you is Glacier's own; the old pages
 /// stay mounted behind it, hidden, so what they hold (the terminals' DOM) is
-/// there when you go back. Landings (ov-1759) takes the old page's place the way the Board does.
-function FramePage({ route, store, phone, board, landings, ticketDeps, nav, needs, words, holdPane, choose }: {
-  route: Route; store: ShellStore; phone: boolean; board(): BoardDeps | null; landings(): LandingsDeps | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
+/// there when you go back. Landings (ov-1759) and the Plan (ov-1758) take the old page's place the way the Board does.
+function FramePage({ route, store, phone, board, landings, plan, ticketDeps, nav, needs, words, holdPane, choose }: {
+  route: Route; store: ShellStore; phone: boolean; board(): BoardDeps | null; landings(): PageDeps<LandingsWords> | null; plan(): PageDeps<PlanWords> | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
   words(): ShellWords; holdPane(hold: boolean): void; choose(need: string): void
 }): ReactNode {
   const first = useRef(true)
@@ -291,7 +294,16 @@ function FramePage({ route, store, phone, board, landings, ticketDeps, nav, need
   const onChanges = useCallback((commit: Entity<'landingRow'>['commits'][number]) => {
     store.handlers.openTicket({ runner: '', workspace: store.read().space, task: commit.task, key: commit.key, title: commit.title, tab: 'changes' })
   }, [store])
+  const onPlanned = useCallback(({ task, key, title }: { task: string; key: string; title: string }) => {
+    store.handlers.openTicket({ runner: '', workspace: store.read().space, task, key, title })
+  }, [store])
+  const onReorder = useCallback(() => store.handlers.reorder(), [store])
+  const planNotTaken = useCallback((r: Refusal, what: string) => planRefusal({ word: r.error, code: r.code, what: r.what }, store.read().runner.label, what), [store])
   const glacierScreen = (state: ShellState): ReactNode => {
+    if (state.page === 'plan') {
+      const said = plan()
+      return said && state.space ? <Plan key={state.space} workspace={state.space} {...said} phone={phone} onTicket={onPlanned} onReorder={onReorder} notTaken={planNotTaken} /> : null
+    }
     if (state.page === 'landings') {
       const said = landings()
       return said && state.space ? <Landings workspace={state.space} {...said} phone={phone} onChanges={onChanges} /> : null
@@ -388,19 +400,19 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     } catch { /* not loaded yet */ }
     return ticketHeld
   }
-  let landingsDeps: LandingsDeps | null = null
-  const landings = (): LandingsDeps | null => {
-    if (!deps.landings || !deps.board) return null
-    const { age } = deps.board
-    try {
-      landingsDeps ??= {
-        title: wordsFrom(deps.words()).screens.landings,
-        words: JSON.parse(deps.landings.words()) as LandingsWords,
-        age: ms => age(ms, Date.now()),
-      }
-    } catch { /* not loaded yet */ }
-    return landingsDeps
+  const pageDeps = <Words,>(screen: 'landings' | 'plan', from?: { words(): string }): (() => PageDeps<Words> | null) => {
+    let held: PageDeps<Words> | null = null
+    return () => {
+      if (!from || !deps.board) return null
+      const { age } = deps.board
+      try {
+        held ??= { title: wordsFrom(deps.words()).screens[screen], words: JSON.parse(from.words()) as Words, age: ms => age(ms, Date.now()) }
+      } catch { /* not loaded yet */ }
+      return held
+    }
   }
+  const landings = pageDeps<LandingsWords>('landings', deps.landings)
+  const plan = pageDeps<PlanWords>('plan', deps.plan)
   const beside = besideStore({ words: silent().needs, notes: [] })
   const clock = pageClock()
   const needsPage = <NeedsPage beside={beside} clock={clock} store={store} />
@@ -423,7 +435,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     ...initFor(store.read()),
     words: silent(),
     mac: undefined,
-    page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} landings={landings} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
+    page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} landings={landings} plan={plan} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
     pane: (_mode, at) => <FramePane at={at} store={store} words={current} choose={chooseNeed} chooseLanding={chooseLanding} />,
     onWorkspace: id => store.handlers.pickSpace(id),
     onSettings: () => openSheet('settings'),

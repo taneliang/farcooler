@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 use crate::glacier_landings::{named, step_title};
 use crate::glacier_shell::entity;
 
+/// The most tickets a runner answers as next (`rpc_plan/sections.rs`): past it there is no more to show.
+const NEXT_MAX: usize = 1000;
+
 /// The page's words, besides the rows' and the heads' own.
 pub fn words() -> Value {
     json!({
@@ -22,12 +25,11 @@ pub fn words() -> Value {
         "loading": "Loading the plan",
         "reorder": "Reorder",
         "reorderHint": "Reorder the line",
-        // Today's drag dialog, as it names itself.
-        "reorderTitle": "Backlog and To Do",
         "inStep": "{age} in this step",
         "keep": "Keep",
         "keepHint": "Keep this decision",
         "keepAll": "Keep all",
+        "more": "Show more",
         "next": "Next",
         "nextHint": "What happens next",
         "save": "Save",
@@ -207,7 +209,8 @@ pub fn plan(request: &Value) -> Value {
         out.row("next", rank, json!({ "id": t["task"], "task": t["task"], "key": t["key"], "title": t["title"], "glyph": glyph, "sub": sub }));
     }
     let total = request["next"]["total"].as_u64().unwrap_or(0);
-    out.section("next", 1, "Next, in order", count(total), tickets.is_empty().then_some("Nothing is queued. Move a ticket to To Do to put it in line."), json!({}));
+    out.section("next", 1, "Next, in order", count(total), tickets.is_empty().then_some("Nothing is queued. Move a ticket to To Do to put it in line."),
+        json!({ "more": (tickets.len() as u64) < total && tickets.len() < NEXT_MAX }));
 
     let mut initiatives = 0;
     for theme in list("initiatives", "initiatives") {

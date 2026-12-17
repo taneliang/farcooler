@@ -3,16 +3,18 @@
 /// run, a turn's ending or an ask the way the Mac does. Pure strings, no DOM.
 
 import { bodyOf, type Row } from './chat-rows'
-import type { PlanPresenter } from './plan-present'
 
 // The words the apps share come from crates/client's `conversation_words`
 // through wasm's `planView` (ov-1049, ruling R-112): one table per agent, asked
 // once. app.ts hands the asker in; a test hands in the golden
 // (test/fixtures/conversation-words.json). Blank while nothing can answer.
-let asker: PlanPresenter | null = null
+let asker: CoreAsker | null = null
 const tables = new Map<string, any>()
 
-export function useConversationWords(ask: PlanPresenter): void {
+/// A request to the core as JSON in, its answer as JSON out: wasm's `planView`.
+export type CoreAsker = (request: string) => string
+
+export function useConversationWords(ask: CoreAsker): void {
   asker = ask
   tables.clear()
 }

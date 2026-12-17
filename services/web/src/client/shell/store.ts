@@ -119,6 +119,8 @@ export interface ShellHandlers {
   openTicket(at: TicketAt): void
   /// A plain shell opened from the frame's Agents list: the Terminals page, at it.
   openTerminal(id: string): void
+  /// The Plan's Reorder: the drag dialog, on the workspace in front (ov-1758).
+  reorder(): void
   /// Start a terminal in a worktree: the Terminals page, at it.
   openWorktree(id: string): void
   /// Close the page that was opened over another (a card).
@@ -168,6 +170,7 @@ const NOTHING: ShellHandlers = {
   pickSpace() {},
   openTicket() {},
   openTerminal() {},
+  reorder() {},
   openWorktree() {},
   leave() {},
   mountTerminal: () => () => {},
