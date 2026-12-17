@@ -340,7 +340,10 @@ impl Session {
         }
         let _ = self.session_key.set(word.to_string());
         let device = self.client_id.as_deref().unwrap_or("");
-        let entries = farcooler_fence::read(keys, farcooler_fence::AUTHORIZED_KEYS).unwrap_or_default();
+        let entries = farcooler_fence::read(keys, farcooler_fence::AUTHORIZED_KEYS).unwrap_or_else(|err| {
+            tracing::warn!(device, error = %err, "couldn't read authorized_keys to check a session key; refusing it");
+            Vec::new()
+        });
         let Some(key) = farcooler_fence::live_session_key(&entries, device, word, now_secs()) else {
             tracing::warn!(device, "refused: a login with a session key that isn't on this runner, or has expired");
             self.close_quietly();

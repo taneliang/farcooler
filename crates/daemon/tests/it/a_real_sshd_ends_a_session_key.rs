@@ -91,7 +91,9 @@ async fn a_session_key_is_served_until_it_expires_or_its_line_goes() {
 
     enroll(&runner, &key, Scope::Read, Some(now() + 3600));
     let (_ssh, mut client) = connect(&runner, &identity).await;
-    let host = client.call(request("host.get")).await.expect("host.get");
+    let host = client.call(request("host.get")).await.unwrap_or_else(|err| {
+        panic!("host.get: {err:?}; sshd's log:\n{}", std::fs::read_to_string(&runner.log).unwrap_or_default())
+    });
     let Some(result::Value::Host(_)) = host.value else { panic!("not a host: {host:?}") };
     let shutdown = client.call(request("daemon.shutdown")).await;
     assert!(shutdown.is_err(), "a `read` line's session key did more than read");
