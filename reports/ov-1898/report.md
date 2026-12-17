@@ -103,13 +103,15 @@ Three things do behave differently:
 
 ## What was run
 
-On carson, with the final client:
+On carson, with the final client (the build after the review's fix):
 
-- The reconnect walk: tabs (against both runner ends), sleep in Chromium with two panes, paths in Chromium, idle and
-  daemon restart.
-- The join, device and ticket walks against real runners, and the device, chat, needs-you and join walks against the fake
-  daemon.
-- The web unit tests, type checks, lints and size gate.
+- The reconnect walk: tabs (against both runner ends), sleep in Chromium with two panes, idle and daemon restart.
+- The device walk against a real runner (revoke), and the device, chat, needs-you and join walks against the fake
+  daemon. The chat walk's low-limit check ran with `MaxSessions` 2, 3 and 5.
+- The web unit tests, crates/web's tests, type checks, lints and size gate.
+
+Not run again since the fix: paths in Chromium, and the join and ticket walks against real runners. They passed on the
+build before it.
 
 WebKit and Firefox passed the paths walk on a build from earlier the same day; they don't use the shared connection.
 
@@ -124,3 +126,6 @@ back:
 - "Locked 40 s, then a new network": the pane was up, but a keystroke did not reach the runner. It passed in the three
   runs after that.
 - "UDP blocked, only TURN over UDP": the case ran past its 240 s limit. It passed in the eight runs after that.
+
+A third showed up while checking the fix: twice, the first Connect of a walk ended in "Can't connect to studio", once on
+the reviewed build and once on the new one. I did not find the cause. It did not come back in the runs after that.
