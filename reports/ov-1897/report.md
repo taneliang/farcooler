@@ -47,6 +47,10 @@ cd services/web && node ../../reports/ov-1897/measure.mjs /absolute/rows.json /a
 | A key's start in order, and title words | same | the old source |
 | No ticket before typing, none under ⌘O | same | a matcher that takes no words as all, with ⌘O reading tickets |
 | A keystroke over 6,500 tickets takes about a frame | same | every match listed (median 83 ms, worst 666 ms) |
-| Real runner: found by title and by key, and opened | `walk-ticket runner`, `workday` | the old build |
+| Real runner: found by title and by key, opened on its page under its address, and left again | `walk-ticket runner`, `workday` | the old build (no ticket listed); a build that opens no ticket (no ticket page) |
 | Read once, then only changes | `test/glacier-search.test.ts` | the old source |
 | Matching and order | same | the matcher broken (no case fold, no sort) and uncapped |
+
+The first version of the real-runner step waited for the old ticket dialog, which this path never opens, so it failed on every run. The page was right. With the step fixed, on 16 December, from `831d6a227`: the whole `walk-ticket runner` stage passed, and then the `workday` part passed 8 more times in a row.
+
+Review saw one other failure in 16 runs: the ticket never listed within 30 s. It did not recur in the 9 runs above, and its cause is unknown. The step now types only once the palette's box has the focus, which rules out lost keys, and on a timeout it prints what was typed, whether the tickets were still loading and what was listed.
