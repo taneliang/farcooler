@@ -50,6 +50,7 @@ export function answerOf(word: string | null): Answer {
     case 'host_key_unknown':
     case 'key_rejected':
     case 'passkey_declined':
+    case 'passkey_late':
     case 'runner_too_old':
     case 'no_sshd':
       return 'yes'

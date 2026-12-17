@@ -17,6 +17,7 @@
 ///   pinned host key is dropped and the next one tried, before any passkey
 ///   touch. Only the runner that signed in is remembered.
 
+import { isLate, LATE_RETRIES } from './passkey-prompt'
 import type { NamedRunner } from './readable-links'
 import type { RunnerConn, Target } from './tunnel'
 
@@ -200,10 +201,12 @@ export class RunnerDialer {
   }
 
   /// Dial `grant` and sign in with `use`. A runner with another host key is
-  /// passed over; with no other left, that is the answer.
-  async open<T>(grant: Grant, use: (conn: RunnerConn) => Promise<T>): Promise<{ value: T; conn: RunnerConn }> {
+  /// passed over; with no other left, that is the answer. One that stopped
+  /// waiting for the passkey is dialed again (passkey-prompt.ts `LATE`), with
+  /// `again` told first.
+  async open<T>(grant: Grant, use: (conn: RunnerConn) => Promise<T>, again: () => void = () => {}): Promise<{ value: T; conn: RunnerConn }> {
     let mismatch: Error | null = null
-    // Each round rules a runner out, so this ends.
+    // Each round rules a runner out, or is one of a few late ones, so this ends.
     this.wrong.delete(grant.id)
     const shared = await this.join(grant)
     if (shared) {
@@ -214,7 +217,7 @@ export class RunnerDialer {
         shared.close()
       }
     }
-    for (;;) {
+    for (let late = 0; ; ) {
       let conn: RunnerConn
       try {
         conn = await this.dialNew(grant)
@@ -227,6 +230,10 @@ export class RunnerDialer {
         return { value, conn }
       } catch (e) {
         conn.close()
+        if (isLate(e) && late++ < LATE_RETRIES) {
+          again()
+          continue
+        }
         const runner = this.dialed.get(conn)
         if ((e as Error).message !== 'host_key_changed' || !runner) throw e
         mismatch = e as Error

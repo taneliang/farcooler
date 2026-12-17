@@ -12,6 +12,7 @@ describe('whether a runner answers', () => {
     [null, 'yes'],
     ['busy', 'yes'],
     ['passkey_declined', 'yes'],
+    ['passkey_late', 'yes'],
     ['key_rejected', 'yes'],
     ['runner_offline', 'no'],
     ['no_answer', 'no'],

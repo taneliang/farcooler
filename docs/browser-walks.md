@@ -53,6 +53,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |
 | | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; five tabs with a split, and two on a runner that allows two channels, all work; Sign Out ends it for all |
 | | | engines: `paths` | rtc-walk |
+| | | engines: `slow-passkey` | New (ov-1900): a passkey that answers after sshd's `LoginGraceTime` ran out is asked again on a new login, and the page connects |
 | | | runner: `idle`, `restart` | idle-check; local-workday's daemon restart |
 | Move a runner | `services/relay/test/e2e/connect-walk.mjs` | the one script, unchanged | Steps 4 and 5 move a runner between accounts (`--claim`). Steps 1 to 3 are the runner's side of joining, and stay because they set that up |
 | None: layout | `layout-check.mjs` | page: `frame`, `shell`, `gallery` | frame-check, shell-check, gallery-check |

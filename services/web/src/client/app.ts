@@ -26,7 +26,7 @@ import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
 import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
-import { approvalFailure, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
+import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
 import { type BoardView, pageTitle } from './needs'
@@ -40,7 +40,7 @@ import { keepCopy } from './keep-copy'
 import { shell } from './shell/store'
 import { useNeedsYouPresenter } from './needs-present'
 import { useConversationWords } from './chat-copy'
-import { askToUsePasskey } from './passkey-prompt'
+import { askToUsePasskey, LATE } from './passkey-prompt'
 import { scan } from './qr'
 import { drawUnenrolled } from './add-runner'
 import { thisDevice } from './device-name'
@@ -132,7 +132,7 @@ function status(title: string, detail = '', action?: { label: string; run: () =>
   show('status')
 }
 
-const connecting = (label: string) => status(`Connecting to ${label}…`)
+const connecting = (label: string, detail = '') => status(`Connecting to ${label}…`, detail)
 
 /// The page's one `pagehide` listener for its links and their connections.
 let leavingPage: PageLeave | null = null
@@ -528,7 +528,10 @@ const { offerRunners, connectFix, cantConnect, linkNames, nameRunners } = connec
 /// the prompt, a Use Passkey button asks again, with the call made inside its
 /// click, until Cancel or its window closes (`askToUsePasskey`). Either way
 /// one touch signs.
-function signIn(session: Session, label: string): (challenge: Uint8Array) => Promise<Signed> {
+///
+/// `alive` says whether the runner still waits. If it doesn't, that click dials
+/// again instead of spending a touch on a login that is gone (ov-1900).
+function signIn(session: Session, label: string, alive: () => boolean): (challenge: Uint8Array) => Promise<Signed> {
   const passkey = session.device.passkey as Passkey
   const rp = rpId()
   return async challenge => {
@@ -554,7 +557,10 @@ function signIn(session: Session, label: string): (challenge: Uint8Array) => Pro
             cancel()
           },
         ),
-      () => signed(session, assertWith(passkey, rp, challenge)),
+      async () => {
+        if (!alive()) throw new Error(LATE)
+        return await signed(session, assertWith(passkey, rp, challenge))
+      },
     )
   }
 }
@@ -619,7 +625,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
       const runner = await (session.local
         ? connectLocal(conn, session.local.open, onLost, writerKey)
         : signInOver(conn, session.sharing!.key(target), {
-            assert: automatic ? quietSignIn(session) : signIn(session, target.label), onLost, writerKey, automatic,
+            assert: automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected()), onLost, writerKey, automatic,
             onPanes: max => {
               budget.share = max
               mountedPanes?.fit()
@@ -692,7 +698,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
   let linkedTerminal: string | undefined
   try {
     const why = front.opening()
-    const runner = shared ? await reconnector.open(shared, why, true) : (await session.dialer.open(target, conn => reconnector.open(conn, why))).value
+    const runner = shared ? await reconnector.open(shared, why, true) : (await session.dialer.open(target, conn => reconnector.open(conn, why), () => connecting(target.label, askedAgain(target.label)))).value
     inventory = await runner.work_inventory()
     const params = await links.open(target.id, inventory, runner)
     linkedSpace = params.get('workspace')

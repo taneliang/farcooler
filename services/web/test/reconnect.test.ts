@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   ASLEEP_MS, AUTO_FOR_MS, type Deps, HEARD_WAIT_MS, RESTART_FOR_MS, RESTART_GAPS_MS, type LinkView, type Linked, GOODBYE_MS, PREDIAL_MAX_AGE_MS, RETRY_GAPS_MS, Reconnector, Replacement, cameBack, firstOpening, paneOutput, recheckOnReturn,
 } from '../src/client/reconnect'
+import { LATE } from '../src/client/passkey-prompt'
 import { LEAVE_HOPS } from '../src/client/page-leave'
 
 class Runner implements Linked {
@@ -363,6 +364,30 @@ describe('a connection that is lost', () => {
     await t.link.reconnect()
     expect(t.log).toContain('discard tunnel 2')
     expect(t.log).toContain('touch over tunnel 3')
+  })
+
+  it('dials again at the click when the runner closed the tunnel dialed ahead (ov-1900)', async () => {
+    const t = rig({ connectFails: automatic => (automatic ? 'passkey_declined' : null) })
+    const first = await t.link.open('tunnel 0')
+    first.onLost()
+    await t.settle()
+    t.pathless.add('tunnel 2')
+    await t.link.reconnect()
+    expect(t.log).toContain('discard tunnel 2')
+    expect(t.log).toContain('touch over tunnel 3')
+  })
+
+  it('asks for the passkey again at a click the runner stopped waiting for (ov-1900)', async () => {
+    let late = 1
+    let lost = false
+    const t = rig({ connectFails: automatic => (!lost ? null : automatic ? 'passkey_declined' : late-- > 0 ? LATE : null) })
+    const first = await t.link.open('tunnel 0')
+    lost = true
+    first.onLost()
+    await t.settle()
+    await t.link.reconnect()
+    expect(t.log.filter(l => l.startsWith('touch'))).toEqual(['touch over tunnel 0', 'touch over tunnel 2', 'touch over tunnel 3'])
+    expect(t.last()).toEqual({ kind: 'up' })
   })
 
   it('keeps a tunnel that is exactly as old as the limit', async () => {

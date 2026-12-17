@@ -8,6 +8,7 @@ import { connect, connectLocal, type WebRunner } from 'fc-web'
 
 import type { Signed } from '../device'
 import { afterMicrotasks } from '../page-leave'
+import { unlessLate } from '../passkey-prompt'
 import type { Grant } from '../runner-dial'
 import { NO_SCRIPT, scriptUrl } from '../script-url'
 import type { Path, RunnerConn, Target, TunnelConn } from '../tunnel'
@@ -370,8 +371,8 @@ export class Sharing {
 /// Sign in to a runner over `conn`, whichever kind it is.
 export async function signInOver(conn: RunnerConn, key: LinkKey, on: SignIn): Promise<WebRunner> {
   if (conn instanceof SharedConn) return await conn.signIn(key, on)
-  const { assert, onLost, writerKey } = on
-  return await connect(conn, key.hostKey, key.user, key.keyLine, assert, onLost, writerKey)
+  const { onLost, writerKey } = on
+  return await unlessLate(on.assert, () => conn.connected(), assert => connect(conn, key.hostKey, key.user, key.keyLine, assert, onLost, writerKey))
 }
 
 /// How long looking for a shared login may take before the page says so.

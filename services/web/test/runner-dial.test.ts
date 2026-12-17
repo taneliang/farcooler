@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest'
 
+import { LATE, LATE_RETRIES } from '../src/client/passkey-prompt'
 import { grantKeyOf, pick, RunnerDialer } from '../src/client/runner-dial'
 import type { RunnerConn } from '../src/client/tunnel'
 
@@ -195,6 +196,23 @@ describe('remembering and correcting', () => {
     ).rejects.toThrow('passkey_declined')
     expect(closed).toBe(1)
     expect(w.dialed).toHaveLength(1)
+  })
+
+  it('dials again when the runner stopped waiting for the passkey, a few times (ov-1900)', async () => {
+    const w = world()
+    let tries = 0
+    let told = 0
+    const open = (failing: number) => w.dialer.open(GRANT, async conn => {
+      conn.close = () => {}
+      if (tries++ < failing) throw new Error(LATE)
+      return 'in'
+    }, () => void told++)
+    expect((await open(1)).value).toBe('in')
+    expect([tries, told, w.dialed.length]).toEqual([2, 1, 2])
+
+    tries = told = 0
+    await expect(open(Infinity)).rejects.toThrow(LATE)
+    expect([tries, told]).toEqual([1 + LATE_RETRIES, LATE_RETRIES])
   })
 
   it('works when the browser keeps no storage', async () => {

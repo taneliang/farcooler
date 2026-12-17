@@ -10,7 +10,7 @@ import { connectFailure, connectSteps, fixLabel } from '../src/client/copy'
 const GENERAL = connectFailure('a word nobody has met', 'Cosmo')
 
 const WEB_ERROR_WORDS = [
-  'host_key_changed', 'host_key_unknown', 'key_rejected', 'handshake_failed', 'bad_key', 'passkey_declined',
+  'host_key_changed', 'host_key_unknown', 'key_rejected', 'handshake_failed', 'bad_key', 'passkey_declined', 'passkey_late',
   'exec_failed', 'protocol', 'runner_too_old', 'refused', 'closed', 'no_answer',
 ]
 const DIAL_WORDS = [

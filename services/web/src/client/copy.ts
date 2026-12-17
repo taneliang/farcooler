@@ -43,6 +43,9 @@ export function connectSteps(word: string): [Fix, Fix] {
   }
 }
 
+/// Beside the passkey prompt that follows one the runner didn't wait for.
+export const askedAgain = (runner: string) => `${runner} stopped waiting before your passkey answered. Use it once more to sign in.` // platform copy: this browser's passkey prompt
+
 /// Why connecting to `runner` failed.
 export function connectFailure(word: string, runner: string): string {
   switch (word) {
@@ -82,6 +85,8 @@ export function connectFailure(word: string, runner: string): string {
       return "This browser’s passkey couldn’t sign in. Reload the page and try again."
     case 'passkey_declined':
       return `Far Cooler didn’t get your passkey, so it didn’t connect to ${runner}. Try again, then touch your passkey when your browser asks.`
+    case 'passkey_late':
+      return `${runner} stopped waiting before your passkey answered. Try again, and use your passkey as soon as your browser asks. If this keeps happening, raise LoginGraceTime in ${runner}’s SSH server settings.` // platform copy: this browser's passkey prompt
     case 'io':
       return `The connection to ${runner} broke while it was opening. Check that Far Cooler is running on ${runner}, then try again.`
     case 'handshake_failed':

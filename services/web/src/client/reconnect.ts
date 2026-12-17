@@ -46,6 +46,7 @@
 ///   socket-close when ICE gives up on a page that stopped answering
 ///   (ov-1623).
 
+import { LATE, LATE_RETRIES } from './passkey-prompt'
 import { afterMicrotasks } from './page-leave'
 
 /// How long a tunnel dialed ahead of the click is kept.
@@ -538,7 +539,9 @@ export class Reconnector<R extends Linked, C> {
     if (this.stopped || this.view.kind === 'up' || this.view.kind === 'connecting' || this.view.kind === 'resuming') return
     this.tries++
     this.set({ kind: 'connecting' })
-    const word = await this.attempt(false)
+    let word = await this.attempt(false)
+    // The runner stopped waiting before the passkey answered: ask once more.
+    for (let late = 0; word === LATE && late < LATE_RETRIES && !this.stopped && !this.runner; late++) word = await this.attempt(false)
     if (word !== null && !this.stopped && !this.runner) this.set({ kind: 'failed', word })
   }
 
@@ -549,7 +552,9 @@ export class Reconnector<R extends Linked, C> {
     this.ahead = null
     if (ahead && this.deps.now() - ahead.at <= PREDIAL_MAX_AGE_MS) {
       const conn = await ahead.conn
-      if (conn) return conn
+      // The runner's sshd may have stopped waiting for its login already.
+      if (conn && this.deps.connected(conn)) return conn
+      if (conn) this.deps.discard(conn)
     } else if (ahead) {
       void ahead.conn.then(conn => conn && this.deps.discard(conn))
     }

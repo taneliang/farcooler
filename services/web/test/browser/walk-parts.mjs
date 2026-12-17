@@ -49,7 +49,7 @@ export function launch(engine, scratch, options = {}) {
 
 /// A real sshd on a loopback port, whose forced command for the enrolled key
 /// is the fake daemon. Stopped by its pid.
-export async function scratchSshd(scratch, fakeDaemon) {
+export async function scratchSshd(scratch, fakeDaemon, settings = []) {
   const dir = join(scratch, 'sshd')
   mkdirSync(dir)
   execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'host', '-f', join(dir, 'host')])
@@ -66,7 +66,7 @@ export async function scratchSshd(scratch, fakeDaemon) {
   writeFileSync(keys, '')
   writeFileSync(
     join(dir, 'sshd_config'),
-    [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(dir, 'host')}`, `AuthorizedKeysFile ${keys}`, `PidFile ${pidFile}`, 'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'MaxSessions 10', 'LogLevel DEBUG1', ''].join('\n'),
+    [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(dir, 'host')}`, `AuthorizedKeysFile ${keys}`, `PidFile ${pidFile}`, 'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'MaxSessions 10', 'LogLevel DEBUG1', ...settings, ''].join('\n'),
   )
   const started = spawnSync('/usr/sbin/sshd', ['-f', join(dir, 'sshd_config'), '-E', join(dir, 'sshd.log')])
   if (started.status !== 0) throw new Error(`sshd did not start: ${started.stderr}`)
@@ -214,6 +214,9 @@ export async function enroll(page, { sshd, rtc, me }) {
 /// passkey prompt outside a user gesture, and counted in `__refused`. Any
 /// other engine's own authenticator can't be told to, so a walk that must not
 /// lean on a sign-in nobody clicked for says this.
+///
+/// `__holds`, set on the page, is how the next prompts go (ov-1900): each is
+/// answered after `ms`, or then dismissed.
 export function softPasskey({ spki, pkcs8, id, origin, rpId, needsClick = false }) {
   const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   globalThis.__touches = 0
@@ -255,6 +258,9 @@ export function softPasskey({ spki, pkcs8, id, origin, rpId, needsClick = false 
           globalThis.__refused++
           throw new DOMException('The request is not allowed without a user gesture.', 'NotAllowedError')
         }
+        const held = globalThis.__holds?.shift()
+        if (held) await new Promise(done => setTimeout(done, held.ms))
+        if (held?.dismiss) throw new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError')
         globalThis.__touches++
         const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)))
         const authenticatorData = new Uint8Array(37)

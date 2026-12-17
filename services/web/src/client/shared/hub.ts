@@ -17,6 +17,7 @@
 
 import type { Signed } from '../device'
 import { MAX_LIVE_PANES } from '../panes'
+import { unlessLate } from '../passkey-prompt'
 import type { Target, TunnelConn } from '../tunnel'
 import { BYE_MS, type Carrier, KeptStream } from './keep-stream'
 import { Calls, Handing, portCarrier, portConn, type Port } from './ports'
@@ -301,11 +302,10 @@ export class Hub {
     } while (automatic && this.logins.has(name))
     if (tab.signedOut.has(key.account)) throw new Error('signed_out')
     if (link.stream.over || tab.gone) throw new Error('closed')
-    const opening = this.deps.openLink(
-      link.stream,
-      key,
+    const opening = unlessLate(
       challenge => tab.calls.call<Signed>('sign', { link: link.id, challenge: challenge.slice() }),
-      () => tab.calls.call<ArrayBuffer>('wasm', null),
+      () => !link.stream.over,
+      assert => this.deps.openLink(link.stream, key, assert, () => tab.calls.call<ArrayBuffer>('wasm', null)),
     )
     this.logins.set(name, opening)
     try {
