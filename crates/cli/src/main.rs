@@ -315,7 +315,7 @@ enum Command {
     Web(local_web::Args),
     /// Add this runner to your browser and account, from a terminal here.
     ///
-    /// The browser's Add Runner screen shows the whole command. It's also how
+    /// The browser shows the whole command. It's also how
     /// to get back in when no device of yours opens this runner any more.
     Join(join::Args),
     /// Report one agent lifecycle hook to the daemon. Not for humans.
