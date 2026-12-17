@@ -54,3 +54,9 @@ cd services/web && node ../../reports/ov-1897/measure.mjs /absolute/rows.json /a
 The first version of the real-runner step waited for the old ticket dialog, which this path never opens, so it failed on every run. The page was right. With the step fixed, on 16 December, from `831d6a227`: the whole `walk-ticket runner` stage passed, and then the `workday` part passed 8 more times in a row.
 
 Review saw one other failure in 16 runs: the ticket never listed within 30 s. It did not recur in the 9 runs above, and its cause is unknown. The step now types only once the palette's box has the focus, which rules out lost keys, and on a timeout it prints what was typed, whether the tickets were still loading and what was listed.
+
+## Rebase onto `7602f228d`
+
+The one conflict was `KINDS` in `protocol/messages.ts`: it now lists both this ticket's `found` and ov-1896's `seat`. The commit hashes above are from before the rebase.
+
+On the rebased code these passed: both TypeScript checks, `glacier-lint`, `shared-core-lint`, the file-size budget, `npm test`, the `glacier` tests of `farcooler-client` with and without `web`, the canary bundle with its size gate, `budget-check --counts`, `layout-check page`, the `page` stage of `walk-needs-you`, `walk-ticket`, `walk-chat` and `walk-join`, and `walk-ticket runner` (with `workday`).
