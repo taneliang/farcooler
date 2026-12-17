@@ -97,5 +97,11 @@ WebKit and Firefox passed the paths walk on a build from earlier the same day; t
 Two failures are not from this change, and happen the same way on the build before it:
 
 - `walk-ticket page --part board` times out waiting for `#board-title` on this machine.
-- Firefox fails the sleep walk's two "locked, then a new network" cases, which CI skips. Chromium failed one of them once
-  while other walks were running, and passed it in every run since.
+- Firefox fails the sleep walk's two "locked, then a new network" cases, which CI skips.
+
+Two failures happened once each in Chromium, while other walks were running, and I did not find the cause. Neither came
+back:
+
+- "Locked 40 s, then a new network": the pane was up, but a keystroke did not reach the runner. It passed in the three
+  runs after that.
+- "UDP blocked, only TURN over UDP": the case ran past its 240 s limit. It passed in the eight runs after that.
