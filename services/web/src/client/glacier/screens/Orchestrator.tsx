@@ -27,7 +27,7 @@ import type { Refusal } from '../store/store'
 import { useGlacier, useSelector } from '../select/hooks'
 import { seatOf } from '../select/agents'
 import { orchestratorTerminal, sameThread, threadView } from '../select/thread'
-import { Composer, useCompose } from './Composer'
+import { Composer, NotSent, useCompose } from './Composer'
 import { Seat } from './Seat'
 import { Thread } from './Thread'
 
@@ -135,7 +135,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
       {!seat && view.doing && <p className="g-doing" role="status">{view.doing}…</p>}
       <Composer compose={compose} label={words.composer} sendLabel={words.send} disabled={!live} frame files={words}
         instead={stopping ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={() => void stop()} /> : undefined} />
-      {said && <p className="g-not-sent" role="alert">{said}</p>}
+      {said && <NotSent compose={compose} said={said} retry={words.retry} />}
       {notStopped && <p className="g-not-sent" role="alert">{notStopped}</p>}
       {dropping && <p className="g-drop" aria-hidden>{words.drop}</p>}
     </div>

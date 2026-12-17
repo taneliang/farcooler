@@ -511,7 +511,7 @@ impl Watcher {
             })?;
         } else {
             let agent = foreground_agent(tty).await.map_err(refusal)? == Some(preset);
-            if !agent || self.bracketed(to.id).await.is_err() {
+            if !agent || self.bracketed(to.id, preset).await.is_err() {
                 return Err(DomainError::Conflict { what: if agent { "paste_left" } else { "left_at_shell" } });
             }
         }
@@ -531,7 +531,7 @@ impl Watcher {
         if foreground_agent(tty).await.map_err(refusal)? != Some(preset) {
             return Err(DomainError::Conflict { what: held_word(super::Held::NotAnAgent) });
         }
-        self.bracketed(to.id).await.map_err(|held| DomainError::Conflict { what: held_word(held) })?;
+        self.bracketed(to.id, preset).await.map_err(|held| DomainError::Conflict { what: held_word(held) })?;
         self.box_still_empty(to, preset).await
     }
 

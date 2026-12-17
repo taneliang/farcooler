@@ -31,7 +31,7 @@ import { BRIEF_BESIDE_MIN } from '../select/layout'
 import { activityView, changedFiles, pageOf, sameActivity } from '../select/ticket'
 import type { Refusal } from '../store/store'
 import { Activity } from './Activity'
-import { Composer, useCompose } from './Composer'
+import { Composer, useCompose, NotSent } from './Composer'
 
 export type MenuAction = 'worktree' | 'files' | 'runs' | 'copy'
 
@@ -282,7 +282,7 @@ function TicketComposer(props: { ticket: string; runner: string; page: Entity<'p
     [actions, to, ticket, runner]))
   return <>
     <Composer compose={compose} className="g-ticket-composer" sendLabel={words.send} label={fill(to ? words.message : words.note, { key: page.key })} />
-    {compose.draft.notSent && <p className="g-not-sent" role="alert">{to ? words.notSent : words.notAdded}</p>}
+    {compose.draft.notSent && <NotSent compose={compose} said={to ? words.notSent : words.notAdded} retry={words.retry} />}
   </>
 }
 

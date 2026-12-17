@@ -21,6 +21,8 @@ export interface ThreadWords {
   openLanding: string
   /// The composer couldn't send: the words stay in the box.
   notSent: string
+  /// A refused send's button: the same words, sent again (ov-1908).
+  retry: string
   /// Attaching files (ov-1895): the button, the list of what waits, a waiting
   /// file's own button ("Remove {name}"), and the pane while files are held over it.
   attach: string

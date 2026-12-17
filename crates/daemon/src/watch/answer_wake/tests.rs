@@ -694,15 +694,9 @@ async fn a_node_running_something_else_is_never_typed_into() {
     assert_eq!(b.give_up().await, ["Not delivered: no agent was running in the pane."]);
 }
 
-/// The note an answer that was never proven takeable ends with.
-fn unproven() -> String {
-    format!("Not delivered: {}.", Held::Unproven.why())
-}
-
-/// A tmux too old to report bracketed paste, and an agent that set it
-/// before the daemon was following its output (an agent started before this
-/// daemon): nothing proves the agent takes a paste, so nothing is typed into
-/// its idle, empty box, and in the end the task says why.
+/// A tmux too old to report bracketed paste, and a claude that set it before
+/// the daemon was following its output (started before this daemon): the
+/// stream never says, and claude's box on the screen is the proof (ov-1908).
 #[tokio::test]
 async fn stand_in_set_bracketing_before_anyone_followed() {
     if tmux_tells_bracketing() {
@@ -718,12 +712,12 @@ async fn stand_in_set_bracketing_before_anyone_followed() {
     si.up().await;
     b.refollow(agent.id).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(b.svc.streamed_bracketed_paste(agent.id).await, None);
     b.doing(agent.id, AgentActivity::Idle).await;
     b.answer("Drill in");
     b.pump().await;
-    b.untouched(&si);
-    assert_eq!(b.progress(), [format!("Waiting to tell Agent 2 about the decision: {}.", Held::Unproven.now())]);
-    assert_eq!(b.give_up().await, [unproven()]);
+    si.submits(1).await;
+    assert_eq!(si.submitted(), [b.told("Drill in")], "{}", si.log());
 }
 
 /// Waiting on an unproven paste names the tmux reason from the first note,
@@ -774,9 +768,8 @@ async fn a_demoted_orchestrator_is_no_longer_followed() {
 
 /// What the stream said about one program says nothing about the next:
 /// respawned by someone else, the new agent sets bracketing on the same
-/// pipe, and the record, kept for the program before, isn't used. The
-/// answer waits, and once the daemon follows the new agent and it sets
-/// bracketing again, it's told.
+/// pipe, and the record, kept for the program before, isn't used. The new
+/// claude is told on its own box's word (ov-1908).
 #[tokio::test]
 async fn a_record_from_before_a_respawn_is_never_used() {
     if tmux_tells_bracketing() {
@@ -788,26 +781,19 @@ async fn a_record_from_before_a_respawn_is_never_used() {
     b.run_unfollowed(&agent, &si_command(&b, &agent)).await;
     b.screen_with(agent.id, "stand-in").await;
     si.up().await;
+    assert_eq!(b.svc.streamed_bracketed_paste(agent.id).await, None);
     b.doing(agent.id, AgentActivity::Idle).await;
     b.answer("Drill in");
-    b.pump().await;
-    b.untouched(&si);
-    assert!(b.sample_until_followed(agent.id).await, "the sample follows the new agent");
-    si.show("working").await;
-    si.show("idle").await;
-    b.stream_says(agent.id, Some(true)).await;
-    b.doing(agent.id, AgentActivity::Idle).await;
     b.pump().await;
     si.submits(1).await;
     assert_eq!(si.submitted(), [b.told("Drill in")], "{}", si.log());
 }
 
 /// A stream that broke: whatever came through the gap is unseen, so the
-/// record is worth nothing, even though it last read bracketing on. The
-/// answer waits rather than being given up, and is told once the stream is
-/// followed again and the agent sets bracketing.
+/// record is worth nothing, even though it last read bracketing on. claude
+/// is told on its own box's word (ov-1908).
 #[tokio::test]
-async fn a_broken_stream_proves_nothing_until_it_is_followed_again() {
+async fn a_broken_stream_proves_nothing_and_claudes_box_does() {
     if tmux_tells_bracketing() {
         return;
     }
@@ -827,15 +813,9 @@ async fn a_broken_stream_proves_nothing_until_it_is_followed_again() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(gone, "the record outlived its pipe");
+    assert_eq!(b.svc.streamed_bracketed_paste(agent.id).await, None);
     b.doing(agent.id, AgentActivity::Idle).await;
     b.answer("Drill in");
-    b.pump().await;
-    b.untouched(&si);
-    assert!(b.sample_until_followed(agent.id).await, "the sample follows the pane again");
-    si.show("working").await;
-    si.show("idle").await;
-    b.stream_says(agent.id, Some(true)).await;
-    b.doing(agent.id, AgentActivity::Idle).await;
     b.pump().await;
     si.submits(1).await;
     assert_eq!(si.submitted(), [b.told("Drill in")], "{}", si.log());
@@ -1371,6 +1351,9 @@ mod draft_hold_tests;
 
 #[path = "compose_tests.rs"]
 mod compose_tests;
+
+#[path = "compose_restart_tests.rs"]
+mod compose_restart_tests;
 
 #[path = "compose_codex_tests.rs"]
 mod compose_codex_tests;

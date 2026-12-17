@@ -86,7 +86,7 @@ pub fn words(style: Style, agent: &str) -> Words {
         ("not_an_agent", said(format!("{agent} isn’t running in this pane."))),
         ("process_unreadable", said("The runner couldn’t read the agent pane’s processes, so the message wasn’t sent. Check the terminal.")),
         ("unfamiliar", said("Far Cooler can’t read this terminal’s box, so nothing was typed.")),
-        ("unproven", said("Far Cooler can’t read this terminal’s box, so nothing was typed.")),
+        ("unproven", said(format!("Far Cooler can’t tell yet whether {agent} takes a paste, so nothing was typed. Restart {agent} in its pane, then try again."))),
         ("unconfirmable", said(format!("Far Cooler can’t find {agent}’s session to confirm a send, so nothing was typed."))),
         ("unsupported", said(format!("{agent} can’t take a message from here. Use the terminal."))),
         ("picker", said(format!("{agent} would open a picker for a last word that starts with @ or $, so the message wasn’t sent. Add a word after it, or use the terminal."))),

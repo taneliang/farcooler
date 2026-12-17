@@ -8,6 +8,7 @@ export const THREAD_WORDS: ThreadWords = {
   attach: 'Attach files',
   attached: 'Files to send',
   composer: 'Message the orchestrator',
+  retry: 'Retry',
   drop: 'Drop files to attach',
   files: {
     actual: 'Actual size',

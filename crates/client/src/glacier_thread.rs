@@ -75,6 +75,7 @@ pub fn words() -> Value {
         "openOnNeeds": "Open on Needs you", "openOnTicket": "On the ticket",
         "openLanding": "Open on Landings",
         "notSent": "Not sent. The words are still in the box.",
+        "retry": "Retry",
         "noOrchestrator": "The orchestrator starts with this workspace's first ticket.",
         "firstRun": {
             "intro": "I'm the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.",

@@ -39,6 +39,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use farcooler_core::{DomainError, Result};
+use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::ComposeHold;
 use uuid::Uuid;
 
@@ -81,10 +82,11 @@ pub(crate) const TORN_FOR: Duration = Duration::from_secs(10);
 /// The gate's refusals that keep a held message held: nothing was typed,
 /// and each passes on its own. Not `unconfirmable`: `session_of` returns it
 /// on a registry read that finds no live claude, and the held message is
-/// then given up. `TORN` is here for `TORN_FOR`, which `tell_held_once`
+/// then given up. `unfamiliar` is one screen that didn't read, a redraw
+/// say: the message is typed at the next box that does (ov-1908). `TORN` is here for `TORN_FOR`, which `tell_held_once`
 /// counts; at that cap it's given up. Not `process_unreadable`: that is a
 /// read missed after something was typed (`SLOW_READ`).
-const STILL_HELD: &[&str] = &[HOLD, TORN, SLOW_READ, "draft", "typing", "prompt"];
+const STILL_HELD: &[&str] = &[HOLD, TORN, SLOW_READ, "draft", "typing", "prompt", "unfamiliar"];
 
 /// The panes with a teller running, each pane's slot, and whether the line
 /// kept across a restart has been picked up.
@@ -145,6 +147,13 @@ impl Watcher {
                 self.hold_composed(id, raw, images, files, pasted)?;
                 Ok(Turn::During)
             }
+            // A box that doesn't read while claude is mid-turn: held for the
+            // next one that does (ov-1908). Between turns it's refused, and
+            // the words stay with the person.
+            Err(DomainError::Conflict { what: "unfamiliar" }) if self.claude_mid_turn(id).await => {
+                self.hold_composed(id, raw, images, files, pasted)?;
+                Ok(Turn::During)
+            }
             other => other,
         }
     }
@@ -156,6 +165,15 @@ impl Watcher {
             let _ = said.send(());
             let _ = go.await;
         }
+    }
+
+    /// Whether the watcher reads `id`'s claude as working. codex and cursor
+    /// are never held.
+    async fn claude_mid_turn(&self, id: Uuid) -> bool {
+        let other = self.service.store.get_terminal(id).is_ok_and(|t| {
+            matches!(t.command_preset.split(':').next(), Some("codex" | "cursor"))
+        });
+        !other && self.activity(id).await.0 == AgentActivity::Working
     }
 
     /// `id`'s slot: one send, or one teller's try, at a time.

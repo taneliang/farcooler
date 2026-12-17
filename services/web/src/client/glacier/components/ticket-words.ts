@@ -15,6 +15,7 @@ export interface TicketWords {
   note: string
   send: string
   notSent: string
+  retry: string
   notAdded: string
   /// What a call answered, when its line is open.
   output: string

@@ -248,7 +248,7 @@ impl Watcher {
         if !matches!(self.ready(&to).await, Ok(Turn::Between)) { return Ok(()) }
         let Some(destination) = self.check_in_destination(&to, false).await else { return Ok(()) };
         let Ok(Ok((composer::Composer::Empty, Turn::Between, background))) = self.box_beside_background(&to, "codex").await else { return Ok(()) };
-        if self.bracketed(to.id).await.is_err() { return Ok(()) }
+        if self.bracketed(to.id, "codex").await.is_err() { return Ok(()) }
         let proven = Proven { preset: "codex", tty: destination.tty.clone(), pid: destination.pid, turn: Turn::Between, held: true, background };
         let Some(process_started) = Kernel.started(destination.pid) else { return Ok(()) };
         let path = destination.path.clone();
@@ -285,7 +285,7 @@ impl Watcher {
             if self.check_in_destination(&to, false).await.as_ref() != Some(&destination) {
                 return Err(DomainError::Conflict { what: "unconfirmed" });
             }
-            self.bracketed(to.id).await.map_err(|_| DomainError::Conflict { what: "unconfirmed" })?;
+            self.bracketed(to.id, "codex").await.map_err(|_| DomainError::Conflict { what: "unconfirmed" })?;
             self.box_still_empty(&to, "codex").await?;
             let crate::pastes::PastePlan::Hex(hex) = crate::pastes::plan_paste("codex", &text) else {
                 return Err(DomainError::Conflict { what: "unconfirmed" });

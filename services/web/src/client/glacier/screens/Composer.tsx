@@ -7,7 +7,7 @@
 
 import { useMemo, useRef, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 
-import { IconButton } from '../../ui'
+import { Button, IconButton } from '../../ui'
 import { isPaste, Pasted, type Selection } from '../components/composer/pasted'
 import type { ThreadWords } from '../components/composer/words'
 import type { Attachment } from '../protocol/transport'
@@ -22,6 +22,8 @@ export interface Compose {
   box: RefObject<HTMLTextAreaElement | null>
   /// Send `text` now, with `files`; `pasted` is what of it was pasted.
   send(text: string, pasted: readonly string[], files?: readonly Attachment[]): Promise<void>
+  /// Send what the box holds now: the form's Send, and a refused send's Retry.
+  submit(): void
 }
 
 /// The composer's state under `draftKey`. `deliver` sends, and answers null
@@ -44,7 +46,11 @@ export function useCompose(draftKey: string, deliver: ((text: string, pasted: re
     // Words typed and files attached while it was going wait for the next message.
     actions.draft(draftKey, { sending: false, files: waiting?.filter(file => !files.includes(file)), ...(now === text ? { text: '', pasted: [] } : {}) })
   }
-  return { draftKey, draft, box, send }
+  const submit = (): void => {
+    const now = held()
+    void send(now.text, new Pasted(now.text, now.pasted).standing(), now.files)
+  }
+  return { draftKey, draft, box, send, submit }
 }
 
 export function Composer(props: {
@@ -61,14 +67,13 @@ export function Composer(props: {
   /// Files can go with the message: what the paperclip and each waiting file say.
   files?: ThreadWords
 }): ReactNode {
-  const { compose: { draftKey, draft, box, send } } = props
+  const { compose: { draftKey, draft, box, submit } } = props
   const { actions, store } = useGlacier()
   const before = useRef<Selection | undefined>(undefined)
   const held = () => draftOf(draftKey)(store.read())
-  const submit = (event?: FormEvent): void => {
-    event?.preventDefault()
-    const now = held()
-    void send(now.text, new Pasted(now.text, now.pasted).standing(), now.files)
+  const onSubmit = (event: FormEvent): void => {
+    event.preventDefault()
+    submit()
   }
   const onChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
     const input = event.nativeEvent as InputEvent
@@ -100,7 +105,7 @@ export function Composer(props: {
   }
   const waiting = draft.files ?? []
   return (
-    <form className={props.className ? `g-composer ${props.className}` : 'g-composer'} onSubmit={submit} aria-label={props.label}>
+    <form className={props.className ? `g-composer ${props.className}` : 'g-composer'} onSubmit={onSubmit} aria-label={props.label}>
       {words && waiting.length > 0 && <ul className="g-attached" aria-label={words.attached}>
         {waiting.map(file => <Waiting key={file.id} file={file} remove={words.remove.replace('{name}', file.name)} onRemove={() => actions.detach(draftKey, file.id)} />)}
       </ul>}
@@ -124,6 +129,16 @@ function Attach({ label, onFiles }: { label: string; onFiles(files: FileList | n
       event.target.value = ''
     }} />
   </>
+}
+
+/// Why the last send didn't go, with Retry while its words are still in the box (ov-1908).
+export function NotSent({ compose, said, retry }: { compose: Compose; said: string; retry: string }): ReactNode {
+  return (
+    <div className="g-not-sent" role="alert">
+      <span>{said}</span>
+      {compose.draft.notSent && <Button variant="ghost" icon="rotate-ccw" loading={compose.draft.sending} onClick={compose.submit}>{retry}</Button>}
+    </div>
+  )
 }
 
 /// A file waiting to go: its picture, or its name, and a button to take it out.

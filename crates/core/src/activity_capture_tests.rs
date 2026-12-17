@@ -51,6 +51,8 @@ fn every_capture_classifies_as_it_was_read() {
         ("claude-2.1.339-typed-scrolled-80x23-e.txt", "claude", Idle),
         ("claude-2.1.339-typed-scrolled-80x45-e.txt", "claude", Idle),
         ("claude-2.1.339-typed-whole-160x45-e.txt", "claude", Idle),
+        // ov-1908: a Bash call running, mid-turn.
+        ("claude-2.1.352-working-bash-tool-120x40-e.txt", "claude", Working),
         ("claude-after-a-keyboard-yes.txt", "claude", Working),
         ("claude-asking.txt", "claude", Blocked),
         // ov-1777: the box below the dialog reads idle; the runner answers it (engine_auto_mode).

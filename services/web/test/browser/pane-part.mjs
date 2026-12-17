@@ -345,8 +345,9 @@ await test('the composer sends the words as typed, with what was pasted, and kee
   await page.keyboard.press('Enter')
   await page.waitForSelector(`${pane} .g-not-sent`)
   assert.equal(await box.inputValue(), typed)
+  // Retry sends what the box holds (ov-1908).
   await page.evaluate(() => { window.__pane.refuse = false })
-  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Retry' }).click()
   await settled(page)
   assert.deepEqual((await writes(page)).pop(), { action: 'say', terminal: 't-orch', text: typed, pasted: [pasted] })
   assert.equal(await box.inputValue(), '')
@@ -664,7 +665,7 @@ await test('files chosen, pasted and dropped wait in the composer and go with th
 }))
 
 await test('a file past the runner\'s limits, and a message it refuses, say why and lose nothing (ov-1895)', () => withPage({ query: '?state=talking' }, async page => {
-  const said = () => text(page, `${pane} .g-not-sent`)
+  const said = () => text(page, `${pane} .g-not-sent span`)
   await page.evaluate(() => window.__pane.takes({ each: 100, total: 150 }))
   await give(page, 'paste', [['ok.png', 'image/png', 90], ['big.png', 'image/png', 101]])
   await waiting(page).first().waitFor()

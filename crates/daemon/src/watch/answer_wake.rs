@@ -776,7 +776,7 @@ impl Watcher {
             Ok((Composer::Unrecognized, ..)) => return Err(Held::Unfamiliar),
             Err(held) => return Err(held),
         };
-        self.bracketed(to.id).await?;
+        self.bracketed(to.id, preset).await?;
         // A screen that reads between turns while claude's registry says it
         // works (ov-392): mid-turn, so an Enter goes in only under the fence.
         // Not while background agents run: the registry says busy for them
@@ -796,8 +796,16 @@ impl Watcher {
         Ok(Proven { preset, tty, pid, turn, held, background })
     }
 
-    /// Check 5 of the gate: bracketed paste known to be on in `terminal`.
-    pub(super) async fn bracketed(&self, terminal: Uuid) -> std::result::Result<(), Held> {
+    /// Check 5 of the gate: bracketed paste known to be on in `terminal`,
+    /// whose agent `preset` the process table proved.
+    ///
+    /// Below tmux 3.7 only the pane's output says (`paste_mode`), and claude
+    /// writes the mode as it starts, never again in a turn (2.1.352). So a
+    /// daemon that restarted under a running claude never learns it, and
+    /// refused every send as `unproven` (ov-1908). claude draws its input
+    /// box only with the mode on, so for claude a box on the screen proves
+    /// it where the stream has said nothing. Off stays off.
+    pub(super) async fn bracketed(&self, terminal: Uuid, preset: &str) -> std::result::Result<(), Held> {
         let bracketed = match self.service.pane_bracketed_paste(terminal).await {
             Ok(Some(on)) => on,
             // tmux can't say (older than 3.7): the pane's own output can, if
@@ -806,11 +814,19 @@ impl Watcher {
             // respawn, a stream followed afresh), so the answer waits.
             Ok(None) => match self.service.streamed_bracketed_paste(terminal).await {
                 Some(on) => on,
+                None if preset == "claude" && self.draws_box(terminal, preset).await => true,
                 None => return Err(Held::Unproven),
             },
             Err(_) => false,
         };
         if bracketed { Ok(()) } else { Err(Held::Unfamiliar) }
+    }
+
+    /// Whether `terminal`'s screen shows `preset`'s input box now, empty or
+    /// holding text.
+    async fn draws_box(&self, terminal: Uuid, preset: &str) -> bool {
+        let screen = self.service.screen(terminal).await;
+        screen.is_ok_and(|(screen, ..)| composer::read(preset, &screen) != Composer::Unrecognized)
     }
 
     /// Check 3 of the gate: the agent in front of a TUI pane, proven by its

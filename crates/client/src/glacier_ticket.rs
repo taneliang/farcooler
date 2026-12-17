@@ -28,6 +28,7 @@ pub fn words() -> Value {
         "message": "Message {key}’s agent", "note": "Add a note to {key}",
         "send": "Send",
         "notSent": "Not sent. The words are still in the box.",
+        "retry": "Retry",
         "notAdded": "The note wasn’t added. The words are still in the box.",
         "output": "Output",
         "terminal": {

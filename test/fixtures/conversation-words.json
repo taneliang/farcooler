@@ -241,7 +241,7 @@
         },
         "unproven": {
           "kind": "said",
-          "text": "Far Cooler can’t read this terminal’s box, so nothing was typed."
+          "text": "Far Cooler can’t tell yet whether Claude takes a paste, so nothing was typed. Restart Claude in its pane, then try again."
         },
         "unsupported": {
           "kind": "said",
@@ -598,7 +598,7 @@
         },
         "unproven": {
           "kind": "said",
-          "text": "Far Cooler can’t read this terminal’s box, so nothing was typed."
+          "text": "Far Cooler can’t tell yet whether Codex takes a paste, so nothing was typed. Restart Codex in its pane, then try again."
         },
         "unsupported": {
           "kind": "said",
@@ -955,7 +955,7 @@
         },
         "unproven": {
           "kind": "said",
-          "text": "Far Cooler can’t read this terminal’s box, so nothing was typed."
+          "text": "Far Cooler can’t tell yet whether Claude takes a paste, so nothing was typed. Restart Claude in its pane, then try again."
         },
         "unsupported": {
           "kind": "said",
@@ -1312,7 +1312,7 @@
         },
         "unproven": {
           "kind": "said",
-          "text": "Far Cooler can’t read this terminal’s box, so nothing was typed."
+          "text": "Far Cooler can’t tell yet whether Codex takes a paste, so nothing was typed. Restart Codex in its pane, then try again."
         },
         "unsupported": {
           "kind": "said",

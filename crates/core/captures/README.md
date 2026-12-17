@@ -239,3 +239,10 @@ it is the runner's own receipt of that pane's output (the last full redraw befor
 into a scratch 120x40 tmux and captured with `tmux capture-pane -p`. The claude was the runner's at the time
 (2.1.341 or just before). Mid-session the dialog sits above claude's input box (rule, `❯`, rule, status), and its
 footer is lower case: `enter to confirm · esc to cancel`.
+
+## A tool call running mid-turn (ov-1908)
+
+`claude-2.1.352-working-bash-tool-120x40-e.txt` is claude 2.1.352 with a `Bash` call running, taken with
+`capture-pane -e` against a stand-in model: the spinner, the empty box and `esc to interrupt`. The same run's pane
+output held `ESC[?2004h` twice, both as claude started, and never again during the turn. Its working directory line
+was rewritten to `/home/u/work`.

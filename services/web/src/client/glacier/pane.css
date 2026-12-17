@@ -141,7 +141,7 @@
 /* Files held over the pane. */
 .g-orch { position: relative; }
 .g-drop { position: absolute; inset: var(--sp-2); display: grid; place-items: center; margin: 0; border: var(--stroke) dashed var(--focus); border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); pointer-events: none; }
-.g-not-sent { flex: none; margin: 0 var(--composer-inset) var(--composer-inset); color: var(--danger-text); font-size: var(--fs-sm); }
+.g-not-sent { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); flex: none; margin: 0 var(--composer-inset) var(--composer-inset); color: var(--danger-text); font-size: var(--fs-sm); }
 
 /* A phone: the composer sits above the tab bar, at a touch target's height. */
 .g-shell[data-viewport="phone"] .g-composer :is(.g-send, .g-attach) { width: var(--touch-h); height: var(--touch-h); }
