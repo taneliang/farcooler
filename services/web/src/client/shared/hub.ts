@@ -328,7 +328,8 @@ export class Hub {
     // couldn't.
     setTimeout(() => { for (const channel of [...channels]) channel.finish() }, GOODBYE_MS)
     if (link.tabs.size) return this.tell(link, 'tabs', link.tabs.size)
-    if (!link.login) return link.stream.close()
+    // Nobody may join a doubted one, so nothing waits for anybody.
+    if (!link.login || link.doubted) return link.stream.close()
     link.leftSilent = link.stream.quietMs() > QUIET_MS
     link.linger = setTimeout(() => this.close(link), LINGER_MS)
   }

@@ -61,6 +61,9 @@ Keys and signing are unchanged, and every new SSH login still costs one touch.
   channel, and hold the SSH session's keys, which stay in the worker's memory.
 - Revoking a device ends a waiting connection, as does stopping the runner. The 24-hour limit counts from the login, not
   from the last reload.
+- Once the runner ends a tab's session, as it does to a removed device, that login is never joined again: the next
+  connection is a new login that sshd checks. The first version got this wrong. The removed browser rejoined its old
+  login every 3 s, and the daemon closed each session. The `revoke` walk caught it.
 - Only tabs with the same account, key, runner, host key and login name share.
 
 Three things do behave differently:
@@ -74,7 +77,25 @@ Three things do behave differently:
 - **Five tabs share a login.** sshd allows ten channels on one connection. A sixth tab signs in for itself.
 - **Fewer terminals stay attached** with more tabs open: 7 with one tab, 3 each with two, 2 with three, then 1. The rest
   reattach when opened.
+- **With no way to the runner**, a reload says "Connecting" for up to 20 s before it offers Connect.
 - **A deploy that changes the worker or its wasm bindings costs one touch**, since new pages start a new worker.
 - **Against an older runner nothing changes**: it can't hold a connection for the next page, so each tab signs in for
   itself.
 
+## What was run
+
+On carson, with the final client:
+
+- The reconnect walk: tabs (against both runner ends), sleep in Chromium with two panes, paths in Chromium, idle and
+  daemon restart.
+- The join, device and ticket walks against real runners, and the device, chat, needs-you and join walks against the fake
+  daemon.
+- The web unit tests, type checks, lints and size gate.
+
+WebKit and Firefox passed the paths walk on a build from earlier the same day; they don't use the shared connection.
+
+Two failures are not from this change, and happen the same way on the build before it:
+
+- `walk-ticket page --part board` times out waiting for `#board-title` on this machine.
+- Firefox fails the sleep walk's two "locked, then a new network" cases, which CI skips. Chromium failed one of them once
+  while other walks were running, and passed it in every run since.

@@ -7,7 +7,7 @@ vi.mock('fc-web', () => ({ connect: vi.fn(), connectLocal: vi.fn(async (conn: un
 
 import { Hub, type LinkKey, MAX_TABS } from '../src/client/shared/hub'
 import { panesFor, SharedTab, signInOver } from '../src/client/shared/page'
-import type { RunnerConn } from '../src/client/tunnel'
+import type { RunnerConn, TunnelConn } from '../src/client/tunnel'
 
 const KEY: LinkKey = { account: 'a', keyLine: 'k', grant: 'g', hostKey: 'h', user: 'u' }
 const TARGET = { runner: 'r', device: 'd' }
@@ -21,11 +21,13 @@ function world({ keeps = true } = {}) {
   let logins = 0
   let touches = 0
   const net = { path: true }
+  /// The runner's end of each channel.
+  const channels: { close(): void }[] = []
   const hub = new Hub({
     async openLink(_conn, _key, sign) {
       await sign(new Uint8Array([1]))
       logins++
-      return { channel: async () => {}, free() {} }
+      return { channel: async conn => void channels.push(conn), free() {} }
     },
     gone: name => new Promise(done => gone.set(name, done)),
   })
@@ -68,10 +70,10 @@ function world({ keeps = true } = {}) {
   /// Sign in as a page does: join, or dial and log in.
   async function signIn(t: SharedTab, { key = KEY, automatic = false, sign = assert, onPanes = undefined as undefined | ((n: number) => void) } = {}) {
     const conn = (await t.join(key)) ?? (await t.offer(await dial(TARGET, 'fc-keep.1'), TARGET))
-    await signInOver(conn, key, { assert: sign, onLost() {}, automatic, onPanes })
-    return conn
+    const runner = await signInOver(conn, key, { assert: sign, onLost() {}, automatic, onPanes })
+    return Object.assign(conn, { session: { conn: (runner as unknown as { conn: TunnelConn }).conn, shared: conn } })
   }
-  return { net, hub, tab, signIn, dial, dials, tunnels, counts: () => ({ logins, touches }) }
+  return { net, channels, hub, tab, signIn, dial, dials, tunnels, counts: () => ({ logins, touches }) }
 }
 
 describe('one login for every tab', () => {
@@ -106,6 +108,32 @@ describe('one login for every tab', () => {
     expect(w.dials).toEqual(['fc-keep.1', 'fc-resume.1'])
     expect(trouble).not.toHaveBeenCalled()
     expect(conn.connected()).toBe(true)
+  })
+
+  it('is never joined again once the runner ended a tab’s session, as it does to a removed device', async () => {
+    const w = world()
+    const [a, b] = [await w.tab(), await w.tab()]
+    const { session } = await w.signIn(a)
+    const read = session.conn.read()
+    w.channels[0]!.close()
+    expect(await read).toBeNull()
+    await soon()
+    expect(await b.join(KEY)).toBeNull()
+    expect(w.tunnels[0]!.closed).toBeUndefined()
+    // Its last tab lets go, and it ends then, not after the wait for a reload.
+    session.shared.close()
+    await soon(1_500)
+    expect(w.tunnels[0]!.closed).toBeDefined()
+  })
+
+  it('stays when a tab ends its own session', async () => {
+    const w = world()
+    const { session } = await w.signIn(await w.tab())
+    const read = session.conn.read()
+    session.conn.close()
+    expect(await read).toBeNull()
+    await soon()
+    expect(await (await w.tab()).join(KEY)).not.toBeNull()
   })
 
   it('says so when nothing reaches its runner, and is there once something does', async () => {

@@ -13,9 +13,10 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { appWalk, authenticator, enrolling, failures, makePasskey, me, origin, runner, second, session, shoot, startSecond, statusSays, touches, workdayCli } from './app-host.mjs'
+import { appWalk, authenticator, enrolling, failures, makePasskey, me, origin, runner, second, session, shoot, startSecond, touches, workdayCli } from './app-host.mjs'
 import { atWork, runCommand } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
+import { connectIfAsked } from './walk-parts.mjs'
 import { answerNeed, assert, chooseCheckout, CONNECTED, findTicket, followLanding, LIVE, nativeTakeover, newTerminal, recoverLost, reviewChanges, secondTab, startAgent, tmuxOutage, wait, writerStatus } from './workday-steps.mjs'
 
 await appWalk(async () => {
@@ -43,8 +44,8 @@ await appWalk(async () => {
     await page.click('#compare-yes')
   }
   async function connectRunner(tab, label) {
-    await statusSays(tab, `Connect to ${label}`)
-    await tab.click('#status-action')
+    // Straight in when this browser still has the login (ov-1898).
+    await connectIfAsked(tab, wait.timeout)
     // Attached, not visible: a runner just added lands on Needs you, whose screen holds the old page unshown (ov-1755).
     await atWork(tab, { ...wait, state: 'attached' })
     await tab.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
@@ -67,8 +68,10 @@ await appWalk(async () => {
   async function switchRunner(label) {
     await runCommand(page, 'Runner')
     await page.getByRole('combobox', { name: 'Switch Runner' }).click()
+    // Switching loads the page again, and it may go straight to work there.
+    await page.evaluate(() => void (window.__before = true))
     await page.getByRole('option', { name: label, exact: true }).click()
-    await page.getByRole('listbox').waitFor({ state: 'detached' })
+    await page.waitForFunction(() => !window.__before, null, wait)
     await connectRunner(page, label)
   }
   await switchRunner('studio')

@@ -25,6 +25,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { device, freshBrowser, makePasskey, me, origin, runner, session, shoot, statusSays, workdayCli } from './app-host.mjs'
+import { connectIfAsked } from './walk-parts.mjs'
 import { runCommand, spaceOptions } from './frame-steps.mjs'
 
 const assert = (ok, message) => {
@@ -114,8 +115,8 @@ function joining(stub) {
   }
 
   async function open(page, label, capture) {
-    await statusSays(page, `Connect to ${label}`)
-    await page.click('#status-action')
+    // Straight in when this browser still has the login (ov-1898).
+    await connectIfAsked(page, wait.timeout)
     // The runner's terminals reached the sidebar: an agent's row, or the one Lost Terminals line for a runner whose
     // only terminal is lost (studio's), as lost terminals are not agents (ov-1778).
     await page.waitForSelector('.g-sidebar .g-agent, .g-sidebar [data-stop="lost"]', wait)

@@ -12,7 +12,7 @@
 2852 crates/client/src/ffi.rs
 2437 crates/daemon/src/rpc.rs
 1962 crates/client/src/session.rs
-1888 crates/core/src/feed.rs
+1885 crates/core/src/feed.rs
 1800 crates/store/src/migrate.rs
 1752 crates/core/src/activity.rs
 1634 crates/daemon/src/hook_install.rs

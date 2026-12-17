@@ -150,6 +150,25 @@ export class SharedTab {
   }
 }
 
+/// `conn`, the channel a tab's session is on, with `ended` told when the runner
+/// ends it. It does that to a removed device, so what comes next must be a new
+/// login that sshd checks, as when each tab had its own, and never another
+/// channel on this one.
+function endedBy(conn: TunnelConn, ended: () => void): TunnelConn {
+  const { read, close } = conn
+  let mine = false
+  conn.read = async () => {
+    const bytes = await read()
+    if (!bytes && !mine) ended()
+    return bytes
+  }
+  conn.close = () => {
+    mine = true
+    close()
+  }
+  return conn
+}
+
 /// This tab's place on a shared login, as the reconnector holds a connection.
 /// Its bytes are its channels', so SSH never reads the connection itself.
 export class SharedConn implements RunnerConn {
@@ -190,7 +209,7 @@ export class SharedConn implements RunnerConn {
       if ((e as Error).message === 'no_answer') this.calls.tell('doubt', { link: this.link })
       throw e
     }
-    const first = await this.channel().catch(doubt)
+    const first = endedBy(await this.channel().catch(doubt), () => this.calls.tell('doubt', { link: this.link }))
     return await connectLocal(first, () => this.channel(), onLost, writerKey).catch(doubt)
   }
 

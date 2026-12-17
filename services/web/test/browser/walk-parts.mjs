@@ -164,7 +164,7 @@ export async function connectIfAsked(page, timeout = SCREEN_WITHIN_MS) {
   const at = await page.waitForFunction(() => {
     if (document.querySelector('.page[data-screen="work"]')) return 'work'
     const status = document.getElementById('status')
-    return status && !status.hidden && status.textContent.includes('Connect to') && 'asks'
+    return status && !status.hidden && !document.getElementById('status-action').hidden && status.textContent.includes('Connect to') && 'asks'
   }, null, { timeout })
   const asked = (await at.jsonValue()) === 'asks'
   if (asked) await page.click('#status-action')
