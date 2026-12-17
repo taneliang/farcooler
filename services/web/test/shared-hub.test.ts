@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('fc-web', () => ({ connect: vi.fn(), connectLocal: vi.fn(async (conn: unknown) => ({ conn })) }))
 
 import { CHANNELS, Hub, type LinkKey, panesFor, TAB_CHANNELS } from '../src/client/shared/hub'
+import { LATE } from '../src/client/passkey-prompt'
 import { SharedTab, signInOver } from '../src/client/shared/page'
 import type { SessionSigner } from '../src/client/session-key'
 import type { RunnerConn, TunnelConn } from '../src/client/tunnel'
@@ -27,9 +28,11 @@ function world({ keeps = true, sessions = CHANNELS } = {}) {
   /// The runner's end of each channel.
   const channels: { close(): void }[] = []
   const hub = new Hub({
-    async openLink(_conn, _key, sign, _wasm, sessionKey) {
+    async openLink(conn, _key, sign, _wasm, sessionKey) {
       const signed = sessionKey && new Uint8Array(await sessionKey.sign(new Uint8Array([7])))
       if (signed?.[0] !== 7 || !net.takes.has(sessionKey!.line)) await sign(new Uint8Array([1]))
+      // SSH gets nothing from a runner that hung up.
+      if ((conn as unknown as { over: boolean }).over) throw new Error('closed')
       logins++
       let open = 0
       const take = async (conn: TunnelConn) => {
@@ -114,6 +117,18 @@ describe('one login for every tab', () => {
     w.net.takes.clear()
     await w.signIn(await w.tab(), { key: { ...KEY, grant: 'other' }, sessionKey })
     expect(w.counts()).toEqual({ logins: 2, touches: 1 })
+  })
+
+  it('is late when the runner refused its session key and hung up before the passkey answered', async () => {
+    const w = world()
+    const sessionKey = { line: 'key-1', sign: vi.fn(async (data: Uint8Array) => data.slice().buffer as ArrayBuffer) }
+    const slow = async (c: Uint8Array) => {
+      w.tunnels.at(-1)!.end()
+      await soon()
+      return await w.assert(c)
+    }
+    await expect(w.signIn(await w.tab(), { sessionKey, sign: slow })).rejects.toThrow(LATE)
+    expect(sessionKey.sign).toHaveBeenCalledTimes(1)
   })
 
   it('is taken up by the next page after a reload', async () => {

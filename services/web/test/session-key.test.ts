@@ -2,6 +2,7 @@
 /// offered, and when a touch makes a new key. The crypto is the runtime's own.
 import { describe, expect, it, vi } from 'vitest'
 import type { Signed } from '../src/client/device'
+import { LATE } from '../src/client/passkey-prompt'
 import { type Holder, type KeyStore, type SessionKey, SessionKeys, type SessionSigner } from '../src/client/session-key'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -123,6 +124,23 @@ describe('a session key', () => {
     await expect(signIn(s, s.keys, ends('closed'))).rejects.toThrow('closed')
     expect(await s.keys.live(s.holder, 'r1')).toBeNull()
     // The passkey gets in, and its new key is used again.
+    await signIn(s)
+    expect(s.asks[1].replaces).toBe('key-1')
+    expect((await signIn(s)).byPasskey).toBe(false)
+  })
+
+  it('is still offered after a touch that came too late, and the touch that gets in replaces it', async () => {
+    const s = setup()
+    await signIn(s)
+    s.on.clear()
+    const late = async (assert: (c: Uint8Array) => Promise<Signed>, sessionKey?: SessionSigner) => {
+      await sessionKey!.sign(new Uint8Array(1))
+      await assert(new Uint8Array(1))
+      throw new Error(LATE)
+    }
+    for (let i = 0; i < 3; i++) await expect(signIn(s, s.keys, late)).rejects.toThrow(LATE)
+    expect(s.asks.length).toBe(1)
+    expect(await s.keys.live(s.holder, 'r1')).not.toBeNull()
     await signIn(s)
     expect(s.asks[1].replaces).toBe('key-1')
     expect((await signIn(s)).byPasskey).toBe(false)
