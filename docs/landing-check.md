@@ -178,6 +178,10 @@ reuse a unit built from its old content.
 shortest. A test over 10 s runs only when its own file changed. A test with no known time always runs. What is left
 out is named in `rust-selection.json` under `spared`, and the gate prints how many.
 
+Those names go into nextest's filter, and the filter into one `bash -c` argument, which Linux caps at 128 KiB. The
+filter is kept to 96 KiB (`FILTER_BYTES`). Past that, the modules with the longest lists of names run none of their own
+tests here, and `left` names them. No single change so far comes near it; an edit to every daemon file does.
+
 **The tests are built in a step of their own**, before the step that runs them. A test run holds half the CPU budget
 from its start, and its compilers could use none of that half.
 

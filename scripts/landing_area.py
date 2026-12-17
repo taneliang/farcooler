@@ -32,9 +32,13 @@ SUBTREE_TESTS = 300
 # More than that means a name everything uses, and is CI's.
 DEPENDENTS = 8
 # How long the chosen tests may take in all, one after another, by their last times (ov-1892): about 10 s beside each
-# other, 30 s at four at once. The changed files' own tests come first, and the shortest first, so this drops the fewest. A test over
-# LONG_SECONDS runs only for its own file: one of 45 s ran for every change that named its module. The rest is CI's.
+# other, 30 s at four at once. The changed files' own tests come first, and the shortest first, so this drops the
+# fewest. A test over LONG_SECONDS runs only for its own file: one of 45 s ran for every change that named its module.
+# The rest is CI's.
 TEST_SECONDS, LONG_SECONDS, RECENT_DAYS = 120, 10, 14
+# Linux takes at most 128 KiB in one argument, and the filter is in one (`bash -c <the step>`): the names over_budget()
+# leaves out came to 248 KB for a change to every file. The rest of the step is under 3 KB.
+FILTER_BYTES = 96 << 10
 PASSED = re.compile(r"^ +(?:PASS|LEAK) \[ *([\d.]+)s\] +(?:\([^)]*\) +)?(\S+) (\S+)$", re.M)
 TEST_ATTRIBUTE = re.compile(r"^\s*#\[(?:tokio::)?test\b", re.M)
 DECLARATION = re.compile(
@@ -102,6 +106,35 @@ def over_budget(times, own, reached):
         else:
             total += seconds
     return left
+
+
+def without(spared, room, keep=()):
+    """(what a filter takes away from the unit tests, from the integration tests, the modules left out whole).
+
+    `spared` holds (name, whether it is an integration test). The names of one module's tests share one term. When the
+    terms are over `room` bytes, the modules with the longest lists are left out whole, so that the fewest are. Those
+    in `keep`, integration modules, never are."""
+    groups = {}
+    for name, apart in sorted(spared):
+        module, _, test = name.rpartition("::")
+        groups.setdefault((module, apart), []).append(test)
+    def term(module, tests):
+        return f"test(/^{module + '::' if module else ''}{tests}$/)"
+    terms = {(module, apart): term(module, f"({'|'.join(tests)})") for (module, apart), tests in groups.items()}
+    whole, size = set(), sum(len(text) + 3 for text in terms.values())
+    for module, apart in sorted(terms, key=lambda group: (-len(terms[group]), group)):
+        if size <= room:
+            break
+        if not module or (apart and module.split("::")[0] in keep):
+            continue
+        shorter = term(module, "[^:]+")
+        size -= len(terms[module, apart]) - len(shorter)
+        terms[module, apart] = shorter
+        whole.add((module, apart))
+    def less(integration):
+        ours = [terms[group] for group in sorted(terms) if group[1] == integration]
+        return f" - ({' | '.join(ours)})" if ours else ""
+    return less(False), less(True), whole
 
 
 def select(repo, package, changes, times=None):
@@ -177,14 +210,14 @@ def select(repo, package, changes, times=None):
         if name in ("tests", "mod") or name.endswith("_tests"):
             continue
         names = _names(module)
-        users = {m for m, text in texts.items() if m not in subtree and counts[m] and names.search(text)}
+        users = {m for m, text in texts.items() if counts[m] and name in text and m not in subtree and names.search(text)}
         if len(users) <= DEPENDENTS:
             own |= users
         else:
             left.append(f"{module}: named by {len(users)} modules with tests, over {DEPENDENTS}")
         if not parent:
             uses = re.compile(rf"\b{package.replace('-', '_')}::(?:{re.escape(name)}\b|\{{[^}}]*\b{re.escape(name)}\b)")
-            users = {t for t, text in integration.items() if uses.search(text)}
+            users = {t for t, text in integration.items() if name in text and uses.search(text)}
             if len(users) <= DEPENDENTS:
                 tests |= users
             else:
@@ -204,9 +237,6 @@ def select(repo, package, changes, times=None):
         return test.split("::")[0] in chosen if apart else (
             home(test) in own or any(test.startswith(f"{m}::") for m in whole))
     spared = over_budget(times or {}, of_changed, of_reached)
-    def less(integration):
-        names = sorted(test for test, apart in spared if apart == integration)
-        return f" - ({' | '.join(f'test(={test})' for test in names)})" if names else ""
     terms = [f"test(/^{m}::/)" for m in sorted(whole)]
     for module in sorted(own):
         children = sorted(m[len(module) + 2:] for m in texts
@@ -216,10 +246,16 @@ def select(repo, package, changes, times=None):
     targets = ["--lib"] if terms else []
     targets += ["--bins"] if binaries else []
     targets += ["--test", "it"] if chosen else []
-    expression = " | ".join(["not (kind(lib) | kind(test))"]
-                            + ([f"(kind(test) & test(/^({'|'.join(chosen)})::/){less(True)})"] if chosen else [])
-                            + ([f"(kind(lib) & ({' | '.join(terms)}){less(False)})"] if terms else []))
-    return {"targets": targets, "filter": expression, "modules": sorted(whole | own),
+    def expression(units, apart):
+        return " | ".join(["not (kind(lib) | kind(test))"]
+                          + ([f"(kind(test) & test(/^({'|'.join(chosen)})::/){apart})"] if chosen else [])
+                          + ([f"(kind(lib) & ({' | '.join(terms)}){units})"] if terms else []))
+    units, apart, dropped = without(spared, FILTER_BYTES - len(expression("", "")), SMOKE.get(package, ()))
+    for module, integration in sorted(dropped):
+        left.append(f"{module}: none of its own tests run, because the filter was over {FILTER_BYTES} bytes")
+    spared |= {test for test in times or {} if (test[0].rpartition("::")[0], test[1]) in dropped
+               and (of_changed(*test) or of_reached(*test))}
+    return {"targets": targets, "filter": expression(units, apart), "modules": sorted(whole | own),
             "tests": chosen, "left": sorted(left), "spared": sorted(test for test, _ in spared)}
 
 

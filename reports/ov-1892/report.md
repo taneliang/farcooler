@@ -1,9 +1,10 @@
 # ov-1892: a daemon change's landing check
 
-**The target is not shown.** The ticket asks for three daemon changes under 120 s, before and after. Two were replayed,
-on an earlier version of this change: 117 s and 142 s, so one was over. A third was not run. Two cuts made since then
-should bring the 142 s down, but **neither has been timed**: the replays used 14.4 of the 15 minutes of load the ticket
-allows. The last section lists the runs that would settle it, and they need the owner's OK.
+**The target is not shown, and it waits on the owner.** The ticket asks for three daemon changes under 120 s, before and
+after. Two were replayed, on an earlier version of this change: 117 s and 142 s, so one was over. A third was not run.
+Two cuts made since then should bring the 142 s down, but **neither has been timed**: the replays used 14.4 of the 15
+minutes of load the ticket allows, and no later run was made. The owner can allow a second replay set of about 12
+minutes, or accept the times of the next 3 daemon-only landings. The last section has the commands for both.
 
 ## After: the two replays, before the latest cuts
 
@@ -91,6 +92,8 @@ Rules and limits: docs/landing-check.md, "A daemon change builds in a kept check
 - **The chosen daemon tests have a time limit**, 120 s in a row. The changed files' own tests go first. The longest are
   left to CI, by name in `rust-selection.json`.
 - **The area's tests are built in a step of their own**, before the step that runs them.
+- **The test filter has a size limit**, 96 KiB. It holds the names of the tests left out, and the whole step is one
+  argument to bash, which Linux caps at 128 KiB. A very wide change failed there before any test ran. See the table below.
 - **A path the test choice can't place no longer starts every test.** It is named under `left` in `rust-selection.json`.
 - **A removed file that isn't Rust runs the tests that still name it**, as a changed one does. An earlier version skipped
   it in silence, so removing `tests/fixtures/fake-claude.pl`, which two modules open at run time, chose neither.
@@ -98,6 +101,20 @@ Rules and limits: docs/landing-check.md, "A daemon change builds in a kept check
 
 ci.yml is untouched. CI still runs every test on the landing's candidate and on every push to main. Steps still take
 their slots from the ov-1887 budget; nothing here sets a job or thread count.
+
+### The filter's size on wide changes
+
+Computed with the last 14 days' test times, no tests run.
+
+| Daemon files changed | Filter before | Filter now | Modules left out whole |
+| --- | --- | --- | --- |
+| ov-1882's, 24 files | 16,225 bytes | 10,956 | 0 |
+| The last 40 commits', 233 files | 128,433 | 83,602 | 0 |
+| The last 80 commits', 259 files | 148,289 | 95,802 | 0 |
+| Every file, 730 | 247,811 | 97,886 | 57 |
+
+Most of the cut comes from writing a module's name once for all its tests. Only past the limit do whole modules go to
+CI, the longest lists first; `rust-selection.json` names them.
 
 ## What this can miss
 
@@ -121,7 +138,12 @@ It is over the ticket's limit, so it needs the owner's OK.
 
 1. ov-1882 again: base `dd16a62ad`, patch `git diff dd16a62ad 2d75b4ab9 -- crates/daemon .config`.
 2. ov-1886's daemon files again: base `dd16a62ad`, patch `git diff 8a910f2bb^ 2b61a98a6 -- crates/daemon`.
-3. A third change, not run so far: a one-file edit, `bash reports/ov-1892/replay.sh <folder> one-file HEAD '' crates/daemon/src/rpc.rs`.
+3. A third change, not run so far, so it has no "before" of its own. The nearest is ov-1881: 141 s with 132 daemon
+   tests, where this one chooses 131. It is a one-file edit, `bash reports/ov-1892/replay.sh <folder> one-file HEAD '' crates/daemon/src/rpc.rs`.
+
+If ov-1882 is still over, lower `TEST_SECONDS` to 60. From the recorded times its tests then take about 15 s at 4 at
+once instead of 30. It runs 258 of its 473 chosen tests instead of 333, and 49 of the 75 dropped are in files it changed.
+I left it at 120 because no run yet shows that the loss is needed.
 
 Daemon changes from before dd16a62ad can't be replayed: the daemon's integration tests were not one binary yet.
 

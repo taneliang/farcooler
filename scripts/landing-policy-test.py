@@ -1812,8 +1812,8 @@ class DaemonLandingTests(unittest.TestCase):
         times = {("engine::t", False): 45.0, ("uses_clock::waits", True): 20.0, ("inner::other", False): 30.0,
                  ("clock_tests::ticks", False): 2.0, ("engine::tests::inline", False): 11.0}
         chosen = self.select("src/clock.rs", times=times)
-        self.assertIn("| (test(/^engine::/))) - (test(=engine::t) | test(=engine::tests::inline)))", chosen["filter"])
-        self.assertIn("test(/^(rpc_over_socket|uses_clock)::/) - (test(=uses_clock::waits)))", chosen["filter"])
+        self.assertIn("| (test(/^engine::/))) - (test(/^engine::(t)$/) | test(/^engine::tests::(inline)$/)))", chosen["filter"])
+        self.assertIn("test(/^(rpc_over_socket|uses_clock)::/) - (test(/^uses_clock::(waits)$/)))", chosen["filter"])
         self.assertEqual(chosen["spared"], ["engine::t", "engine::tests::inline", "uses_clock::waits"])
         for path in ("src/engine.rs", "tests/it/uses_clock.rs"):
             self.assertEqual(self.select(path, times=times)["spared"], [], path)
@@ -1828,6 +1828,29 @@ class DaemonLandingTests(unittest.TestCase):
         self.assertEqual(len(chosen["spared"]), 40 - int((limit - 5) // 9))
         self.assertNotIn("clock_tests::ticks", chosen["spared"])
         self.assertNotIn("engine::new", chosen["filter"], "a test with no known time always runs")
+
+    def test_a_very_wide_change_keeps_its_filter_within_one_argument(self):
+        """The step is one argument of `bash -c`, which Linux caps at 128 KiB: 248 KB of names could not start."""
+        names = [f"m{n}" for n in range(30)]
+        files = {"src/lib.rs": "".join(f"mod {n};\n" for n in names), **{f"src/{n}.rs": "#[test]\nfn t() {}\n" for n in names}}
+        times = {(f"{n}::{'long_name_' * 8}{i}", False): 11.0 for n in names[1:] for i in range(60)}
+        times |= {("m0::short", False): 0.1, ("m1::short", False): 0.1, ("m1::below::apart", False): 0.1,
+                  **{(f"rpc_over_socket::{'smoke_' * 20}{i}", True): 11.0 for i in range(90)}}
+        chosen = self.select(*(f"src/{n}.rs" for n in names), files=files.items(), times=times)
+        self.assertLessEqual(len(chosen["filter"]), policy_area.FILTER_BYTES)
+        area = {"packages": ["farcooler-daemon"], "narrowed": {"farcooler-daemon": chosen}, "selected_binaries": []}
+        command = policy.area_together(area)
+        subprocess.run(["bash", "-e", "-c", f": {command}"], check=True)
+        dropped = {line.split(":")[0] for line in chosen["left"] if "none of its own tests run" in line}
+        self.assertTrue(dropped)
+        self.assertLess(len(dropped), len(names) - 1, "no more modules than it takes")
+        self.assertNotIn("rpc_over_socket", dropped, "the smoke test always runs")
+        self.assertNotIn("m0::short", chosen["spared"])
+        # A module left out whole takes its short tests too, and they are named; the modules below it still run.
+        self.assertEqual("m1::short" in chosen["spared"], "m1" in dropped)
+        self.assertNotIn("m1::below::apart", chosen["spared"])
+        for name in dropped:
+            self.assertIn(f"test(/^{name}::[^:]+$/)", chosen["filter"])
 
     def test_times_come_from_the_logs_of_recent_landing_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
