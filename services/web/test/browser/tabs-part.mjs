@@ -6,19 +6,17 @@
 //
 // Every assertion any tab's virtual authenticator makes is a touch. sshd's own
 // log counts the logins. Then Sign Out in one tab must end the login for both.
-import { appWalk, authenticator, CONNECTED, enrolled, failures, LIVE, openStudio, origin, runner, session, shoot, SIBLING, touches, watch } from './app-host.mjs'
-import { terminalRows } from './frame-steps.mjs'
+import { appWalk, authenticator, CONNECTED, edit, enrolled, failures, LIVE, me, openStudio, origin, runner, second as behind, session, shoot, SIBLING, startSecond, studio, touches, watch } from './app-host.mjs'
+import { showNeeds, terminalRows } from './frame-steps.mjs'
 import { readFileSync } from 'node:fs'
+import { connectIfAsked } from './walk-parts.mjs'
 
 const logins = () => readFileSync(runner.log, 'utf8').split('\n').filter(line => /Accepted publickey/.test(line)).length
 
 /// Wait for the page's Agents, pressing Connect if it asks. Answers whether
 /// it asked.
 async function arrive(page) {
-  await page.waitForFunction(() =>
-    document.querySelector('.g-sidebar .g-agent') || (!document.getElementById('status')?.hidden && document.getElementById('status')?.textContent?.includes('Connect to studio')), null, { timeout: 60_000 })
-  const asked = !(await page.locator('.g-sidebar .g-agent').count())
-  if (asked) await page.click('#status-action')
+  const asked = await connectIfAsked(page)
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: 60_000 })
   return asked
 }
@@ -115,9 +113,34 @@ await appWalk(async () => {
   }, { free: false })
   if (runner.sockets.size !== 1) failures.push(`two tabs hold ${runner.sockets.size} connections to sshd, not one`)
 
+  // A runner behind the one in front: signed in to once, with its own Connect,
+  // and then shared like the first.
+  await second.close()
+  await startSecond()
+  behind.enroll(runner.keyA())
+  await edit(page, { runners: [studio(), { id: 'r2', label: 'build-box', user: me, host_key: behind.hostKey, token: '', why: '' }] })
+  await page.reload()
+  await arrive(page)
+  const note = page.locator('.g-needs-runner').filter({ hasText: 'build-box' })
+  const listed = page.locator('.g-needs .g-need', { hasText: 'Run the tests on build-box?' })
+  await costs('signing in to a second runner', async () => {
+    await showNeeds(page)
+    await note.getByRole('button', { name: 'Connect', exact: true }).click()
+    await listed.waitFor({ timeout: 30_000 })
+    return true
+  }, { free: false })
+  await costs('a reload with two runners', async () => {
+    await page.reload()
+    const asked = await arrive(page)
+    await showNeeds(page)
+    await listed.waitFor({ timeout: 30_000 })
+    return asked
+  })
+  await open()
+
   // Sign Out in one tab ends the login for both.
   await page.evaluate(() => document.querySelector('form[action="/sign-out"]').requestSubmit())
   const until = Date.now() + 10_000
-  while (runner.sockets.size && Date.now() < until) await new Promise(r => setTimeout(r, 100))
-  if (runner.sockets.size) failures.push('a tab’s connection outlived Sign Out in another')
+  while (runner.sockets.size + behind.sockets.size && Date.now() < until) await new Promise(r => setTimeout(r, 100))
+  if (runner.sockets.size + behind.sockets.size) failures.push('a tab’s connection outlived Sign Out in another')
 })

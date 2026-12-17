@@ -38,6 +38,7 @@ import { chromium } from 'playwright-core'
 import { terminalRows } from './frame-steps.mjs'
 import { startJoinStub } from './join-stub.mjs'
 import { finish, flag, shots as shotsDir } from './journey.mjs'
+import { alone, connectIfAsked } from './walk-parts.mjs'
 import { startRtc } from './rtc-stub.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
@@ -361,6 +362,7 @@ export async function launch({ prf = false, dir = profile } = {}) {
     )
   })
   await context.addInitScript(refusable)
+  await context.addInitScript(alone)
   const page = context.pages()[0] ?? (await context.newPage())
   if (throttle > 1) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: throttle })
   watch(page)
@@ -477,8 +479,7 @@ export const LIVE = '#terminal .terminal-host:not([hidden])[data-attached="true"
 /// Connect from the button, open the first terminal from the Agents list (the landing is the Board, ov-1778), and
 /// wait for it to take focus, which it does as its attach starts; `live` waits for the runner to accept it too.
 export async function connect(page, live = true) {
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
+  await connectIfAsked(page, 120_000)
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
   await terminalRows(page).first().click()
   await page.waitForFunction(() => document.activeElement?.closest('#terminal .xterm'), null, { timeout: 30_000 })
@@ -504,8 +505,7 @@ export async function openStudio(page) {
   await edit(page, { runners: [studio()] })
   await page.evaluate(() => localStorage.clear())
   await page.goto(origin)
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
+  await connectIfAsked(page, 120_000)
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
 }
 

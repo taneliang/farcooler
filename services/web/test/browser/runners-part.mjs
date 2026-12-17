@@ -24,6 +24,7 @@ import { join } from 'node:path'
 
 import { LIVE, appWalk, built, edit, enrolled, failures, me, openStudio, origin, runner, second, shoot, startSecond, statusSays, studio, touches, waitForFile } from './app-host.mjs'
 import { agentTitles, atWork, needsCount, openTerminal, pickSpace, pickedSpace, runCommand, showBoard, showNeeds, showPlan, spaceOptions, waitForOptions } from './frame-steps.mjs'
+import { connectIfAsked, signsInAlone } from './walk-parts.mjs'
 
 /// The fake runner's Billing and its two terminals, the newest last (crates/web/examples/fake_daemon.rs).
 const BILLING = '01990000-0000-7000-8000-0000000000a2'
@@ -61,6 +62,9 @@ async function everyRunner(page) {
   // as the reload starts, as it does once the runner's name is read: build-box
   // then signed in with no Connect (ov-1888). Here the state is always gone.
   await page.evaluate(() => history.replaceState(null, '', location.href))
+  // Without the shared connection, as Safari loads it: each load signs in, and
+  // asks for only the runner in front.
+  await signsInAlone(page)
   const lost = touches
   await page.reload()
   await statusSays(page, 'Connect to studio')
@@ -236,8 +240,7 @@ async function workspaceWalk(page) {
 
   // The workspace pick is retained when returning to the app without a deep link.
   await page.goto(origin)
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
+  await connectIfAsked(page)
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
   if (!(await pickedSpace(page)) || !same(await titles(), billing)) failures.push('the pick was not remembered')
   else console.log('the pick survived a reload')
@@ -291,8 +294,7 @@ async function detailWalk(page) {
   await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 30_000 })
   // Loaded on it, as a person comes back to the page.
   await page.reload()
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
+  await connectIfAsked(page)
   await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 120_000 })
   await listTakesKeys(page, 'a reload')
   await showPlan(page)
@@ -438,8 +440,7 @@ async function severalAgents(page) {
 async function rowsOpen(page) {
   writeFileSync(join(runner.dir, 'rows'), '')
   await page.goto(origin)
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
+  await connectIfAsked(page)
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
   await pickSpace(page, 'Billing · Studio')
   const asking = page.locator('.g-sidebar .g-agent', { hasText: 'bil-7 builder' })
@@ -494,8 +495,7 @@ async function stoppedWork(page) {
   writeFileSync(join(runner.dir, 'stopped'), '')
   const open = async () => {
     await page.goto(origin)
-    await statusSays(page, 'Connect to studio')
-    await page.click('#status-action')
+    await connectIfAsked(page)
     await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
     await pickSpace(page, 'Main · Studio')
   }

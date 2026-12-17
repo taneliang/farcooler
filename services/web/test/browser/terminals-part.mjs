@@ -26,11 +26,12 @@ import { once } from 'node:events'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { LIVE, appWalk, delay, enrolled, failures, maxSessions, oneFilled, openStudio, runner, session, shoot, statusSays, studio, throttle, touches, waitForFile } from './app-host.mjs'
+import { LIVE, appWalk, delay, enrolled, failures, maxSessions, oneFilled, openStudio, runner, session, shoot, studio, throttle, touches, waitForFile } from './app-host.mjs'
 import { openTerminal, pickSpace, pickedSpace, runCommand, showBoard, showPlan, spaceOptions, terminalRows, waitForOptions } from './frame-steps.mjs'
 import { flag, has } from './journey.mjs'
 import { scrolling, typing } from './measure.mjs'
 import { record } from './perf.mjs'
+import { connectIfAsked } from './walk-parts.mjs'
 
 const measureFile = flag('--measure')
 const measured = {}
@@ -339,13 +340,12 @@ async function workstationWalk(page) {
   await main.focus()
   const before = touches
   await page.reload()
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
+  await connectIfAsked(page)
   await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
   await draft.waitFor()
   assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'reload lost the orchestrator draft')
   assert(await main.getAttribute('data-focused') === 'true', 'reload lost the focused pane')
-  assert(touches - before === 1, 'restoring two panes needed more than one passkey touch')
+  assert(touches === before, 'restoring two panes after a reload needed a passkey touch')
   await main.focus()
   await page.keyboard.press('Alt+Shift+Q')
   await focus('side')
@@ -429,8 +429,7 @@ async function orchestratorWalk(page) {
   // From here the runner takes files, and has some to show: it says so as the page connects again.
   writeFileSync(join(runner.dir, 'uploads'), '')
   await page.reload()
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
+  await connectIfAsked(page)
   await box.waitFor({ timeout: 60_000 })
   if (await box.inputValue() !== 'Half a message, ') failures.push(`after a reload the pane's box held ${JSON.stringify(await box.inputValue())}`)
   // Billing's two questions answered, so the thread ends with the reply and Send is the window's one filled button.

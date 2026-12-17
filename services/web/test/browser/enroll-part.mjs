@@ -32,6 +32,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { HOST, LIVE, SIBLING, appWalk, authenticator, built, clearSite, connect, credential, device, edit, enrolling, failures, holdAccount, makePasskey, me, origin, relaunchWithPrf, reports, runner, session, shoot, statusSays, touches, watch } from './app-host.mjs'
+import { signsInAlone } from './walk-parts.mjs'
 
 /// The eviction walk's passkey, as the relay keys its copy: Sign Out must
 /// delete that copy.
@@ -54,6 +55,8 @@ async function evictionWalk() {
   runner.enroll(offer.key_a)
   await edit(page, { offer: null, offerShownAt: null, runners: [{ id: 'r1', label: 'studio', user: me, host_key: runner.hostKey, token: '', why: '' }] })
   const before = (await device(page)).vaulted
+  // Each touch here is what saves a copy, so each load signs in.
+  await signsInAlone(page)
   await page.reload()
   await connect(page)
   let enrolled = await device(page)
@@ -309,7 +312,9 @@ await appWalk(async () => {
 
   await shoot(page, 'terminal')
 
-  // Each reconnect is one touch, counted on eight.
+  // Each sign-in is one touch, counted on eight loads of a browser that can't
+  // share one (Safari, Firefox). tabs-part.mjs has the browser that can.
+  await signsInAlone(page)
   const counted = []
   for (let i = 0; i < 8; i++) {
     const at = touches

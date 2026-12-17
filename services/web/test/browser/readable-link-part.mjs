@@ -24,7 +24,7 @@ import { build } from 'esbuild'
 
 import { fileFlag, finish, flag, shots as shotsDir } from './journey.mjs'
 import { startRtc } from './rtc-stub.mjs'
-import { device, edit, launch, passkeyParts, registerBrowser, removeScratch, router, scratchSshd, softPasskey, statusSays } from './walk-parts.mjs'
+import { connectIfAsked, device, edit, launch, passkeyParts, registerBrowser, removeScratch, router, scratchSshd, softPasskey, statusSays } from './walk-parts.mjs'
 
 const fakeDaemon = fileFlag('--fake-daemon')
 const shots = shotsDir()
@@ -106,8 +106,7 @@ try {
   const follow = async link => {
     await page.goto('about:blank')
     await page.goto(`${origin}/${link}`)
-    await says('Connect to')
-    await page.click('#status-action')
+    await connectIfAsked(page)
     await page.waitForSelector('#work:not([hidden])', { state: 'attached', timeout: 60_000 })
   }
   const readable = { runner: 'tower', workspace: 'bil', ticket: 'bil-7' }
@@ -125,8 +124,7 @@ try {
 
   // The place is kept by ID, so a reload needs no name looked up.
   await page.reload()
-  await says('Connect to')
-  await page.click('#status-action')
+  await connectIfAsked(page)
   check(await ticketShown().then(() => true, () => false), 'a reload opens the same ticket')
 
   // Moving writes names, and Back returns to the ticket.

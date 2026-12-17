@@ -157,6 +157,30 @@ export const SCREEN_WITHIN_MS = 30_000
 export const statusSays = (page, text, timeout = SCREEN_WITHIN_MS) =>
   page.waitForFunction(t => !document.getElementById('status')?.hidden && document.getElementById('status')?.textContent?.includes(t), text, { timeout })
 
+/// Wait for a page that loads to be at work, pressing Connect if it asks: one
+/// on a login this browser still has goes straight in (ov-1898). Answers
+/// whether it asked.
+export async function connectIfAsked(page, timeout = SCREEN_WITHIN_MS) {
+  const at = await page.waitForFunction(() => {
+    if (document.querySelector('.page[data-screen="work"]')) return 'work'
+    const status = document.getElementById('status')
+    return status && !status.hidden && status.textContent.includes('Connect to') && 'asks'
+  }, null, { timeout })
+  const asked = (await at.jsonValue()) === 'asks'
+  if (asked) await page.click('#status-action')
+  return asked
+}
+
+/// Load `page` from now on as a browser that keeps no worker across a reload,
+/// as Safari and Firefox don't: every load signs in for itself. `alone` in its
+/// init script (below) reads the name, which a reload keeps.
+export const signsInAlone = (page, on = true) => page.evaluate(name => void (window.name = name), on ? 'alone' : '')
+
+/// The init script behind `signsInAlone`.
+export function alone() {
+  if (window.name === 'alone') delete globalThis.SharedWorker
+}
+
 /// Register This Browser, from the page that says what it asks for: the
 /// passkey is asked only from its button (ov-1616).
 export async function registerBrowser(page, timeout = SCREEN_WITHIN_MS) {
