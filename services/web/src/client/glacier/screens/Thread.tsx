@@ -59,6 +59,7 @@ export interface Lines {
   /// An answer that sends nothing (open the agent's terminal, a review's changes): a ticket's page has both places
   /// beside it, so it offers them (ov-1757). Without this only the answers that send are drawn.
   onPlace?(press: Press): void
+  hasPlace?(press: Press): boolean
   openWhere?(need: Entity<'need'>): string | undefined
   openOnNeeds(need: Entity<'need'>): boolean
   workspace?: string
@@ -294,7 +295,8 @@ export function Question(props: { id: string; active: boolean; shared: Lines }):
   const refusal = useSelector(selectRefusal)
   const [answering, setAnswering] = useState<string | null>(null)
   // Told from here, so the page's own action yields only while the card is drawn.
-  const answers = !need ? [] : shared.onPlace ? need.answers : sent(need)
+  const answers = !need ? [] : shared.onPlace
+    ? need.answers.filter(({ press }) => (press.how !== 'open' && press.how !== 'changes') || shared.hasPlace?.(press)) : sent(need)
   const holds = primary && answers.length > 0 && !shared.openOnNeeds(need!)
   const { onPrimary } = shared
   useEffect(() => {
@@ -302,7 +304,9 @@ export function Question(props: { id: string; active: boolean; shared: Lines }):
     onPrimary(true)
     return () => onPrimary(false)
   }, [holds, onPrimary])
-  if (!need || !answers.length) return null
+  // On its ticket's page a question with nothing to press here is still said; in the pane it is Needs you's.
+  if (!need || (!answers.length && !shared.onPlace)) return null
+  const who = need.who ?? `${need.about} ${need.key}`
   if (shared.openOnNeeds(need)) {
     return (
       <div className="g-thread-row g-question-line" data-kind="question" data-shrunk data-active={props.active}>
@@ -327,10 +331,10 @@ export function Question(props: { id: string; active: boolean; shared: Lines }):
   const notTaken = refusal && shared.notTaken(refusal)
   return (
     <div className="g-thread-row" data-kind="question" data-active={props.active}>
-      <section className="g-question" aria-label={need.who}>
+      <section className="g-question" aria-label={who}>
         <header className="g-question-head">
           <StatusGlyph status="ask" />
-          <span className="g-question-who">{need.who}</span>
+          <span className="g-question-who">{who}</span>
           <span className="g-time">{shared.age(need.since)}</span>
         </header>
         <p className="g-question-text">{need.text}</p>

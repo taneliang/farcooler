@@ -186,7 +186,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       return { ...(JSON.parse(await target.glacierTicket(id, !on)) as TopicRead), newest: 'note' }
     } catch (error) {
       const { message, code, what } = error as Error & { code?: string; what?: string }
-      if (message !== 'refused' && message !== 'runner_too_old') throw error
+      if (message !== 'refused' && message !== 'runner_too_old' && message !== 'not-found') throw error
       const missing = project.ticketFailure?.(message, code ?? '', what ?? '') ?? message
       return { changes: { page: { put: [{ id, v: 0, key: '', title: '', glyph: 'todo', state: '', tabs: [], brief: [], missing }] } }, more: null }
     }

@@ -117,6 +117,8 @@ async function everyRunner(page) {
   await page.keyboard.press('Enter')
   await page.locator('.g-ticket-page', { hasText: 'No disk left on build-box' }).waitFor({ timeout: 30_000 })
     .catch(async () => failures.push(`Enter on build-box's item went to ${page.url()} and its card says ${JSON.stringify((await page.locator('.g-page').innerText()).slice(0, 300))}`))
+  const stray = await page.locator('.g-activity .g-question button').allInnerTexts()
+  if (stray.includes('Open')) failures.push("build-box's ticket offers Open, which this page can't open")
   await shoot(page, 'other-runner-ticket')
   await tab(page, 'Brief')
   await page.locator('.g-brief', { hasText: 'The image is built on build-box.' }).waitFor({ timeout: 10_000 })
