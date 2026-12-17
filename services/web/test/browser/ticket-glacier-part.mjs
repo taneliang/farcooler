@@ -51,7 +51,7 @@ const script = bundle.outputFiles[0].text
 const origin = 'https://ticket.test'
 const css = `${styles()}\nhtml, body { margin: 0; height: 100%; }`
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body>${readFileSync(SPRITE, 'utf8')}<div id="root"></div><script type="module" src="/frame.js"></script></body></html>`
-const csp = `default-src 'none'; script-src ${origin}/frame.js 'wasm-unsafe-eval'; style-src 'self'; img-src data:; connect-src 'self'`
+const csp = `default-src 'none'; script-src ${origin}/frame.js 'wasm-unsafe-eval'; style-src 'self'; img-src data: blob:; connect-src 'self'`
 const browser = await openChromium()
 const failures = []
 const at = (ticket, tab) => `?view=board&workspace=w&ticket=${ticket}${tab ? `&tab=${tab}` : ''}`
@@ -135,6 +135,34 @@ await test('the Activity: a line a call, notes among them, the newest at the bot
   await read.click()
   await page.locator('.g-act-out', { hasText: 'export function drawRow' }).waitFor()
   assert.equal(await read.getAttribute('aria-expanded'), 'true')
+}))
+
+await test('a reply is drawn as Markdown, and what the agent sent as its files, as the pane draws them (ov-1895)', () => withPage({ width: 1280, height: 1000 }, async page => {
+  await page.evaluate(async () => {
+    const { runner } = window.__frame
+    const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 })
+    canvas.getContext('2d').fillRect(0, 0, 320, 180)
+    const blob = await new Promise(done => canvas.toBlob(done))
+    runner.files.set('file s1#0', new Uint8Array(await blob.arrayBuffer()))
+    const at = Date.now()
+    const file = { from: 'file', row: 's1', index: 0, name: 'row.png', mime: 'image/png', size: '1 KB', image: true, auto: true, fetchable: true }
+    const log = { from: 'file', row: 's1', index: 1, name: 'test.log', mime: 'text/plain', size: '2 KB', image: false, auto: false, fetchable: true }
+    runner.push({ kind: 'thread', terminal: 't-a1743' }, { row: { put: [
+      { id: 's1', v: 1, thread: 't-a1743', ord: 10_007, kind: 'files', text: '', files: [file, log], at },
+      { id: 's2', v: 1, thread: 't-a1743', ord: 10_008, kind: 'prose', text: 'It is **one row** now:\n\n![The row](/work/row.png)', files: [{ ...file, src: '/work/row.png' }], at },
+    ] } })
+  })
+  const reply = page.locator('.g-act-line[data-kind="prose"]').last()
+  assert.equal(await reply.locator('strong').innerText(), 'one row')
+  await reply.locator('img[alt="The row"]').waitFor()
+  const sent = page.locator('.g-act-line[data-kind="files"]')
+  await sent.locator('img[alt="row.png"]').waitFor()
+  assert.match(await sent.locator('.g-file').innerText(), /test\.log\s+2 KB\s+Download/)
+  assert.equal(await page.evaluate(() => window.__frame.runner.fetched.join()), 'file s1#0', 'drawn twice, read once')
+  await reply.getByRole('button').click()
+  await page.locator('.ui-viewer img').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.ui-viewer').waitFor({ state: 'detached' })
 }))
 
 await test('the Activity pages back as it scrolls, with about a screen of lines in the DOM', () => withPage({ width: 1280 }, async page => {

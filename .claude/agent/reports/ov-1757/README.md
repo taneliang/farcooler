@@ -19,7 +19,7 @@ Each pair shows ov-1751's drawing on the left and the built page on the right. T
 To redraw them, in `services/web`: `WEB_WASM_DIR=<built wasm> node test/browser/walk-ticket.mjs page --part ticket-glacier --shots DIR`.
 
 **Differences from the drawing:**
-- **No paperclip in the composer.** It sends text. The orchestrator pane's composer has no attachments yet either.
+- **No paperclip in the composer.** It sends text. The orchestrator pane's composer takes files since ov-1895 and shares this one's code (`Composer.tsx`), so the ticket's could take them too; that is left for its own ticket, since a note can't carry files.
 - **A failed call has the red glyph**, where the drawing keeps the terminal icon, so a failure shows without reading its output.
 - **A call's files are one mono run**, cut with an ellipsis when they don't fit: each call is one line.
 - **Stop is in the phone's head too.** The drawing has only ⋯ there.
@@ -35,6 +35,12 @@ To redraw them, in `services/web`: `WEB_WASM_DIR=<built wasm> node test/browser/
 ## How it reads
 
 The topics, and what re-reads each, are in `services/web/src/client/ARCHITECTURE.md`, "A ticket's page". In short: the page and its newest 50 notes on open and on that ticket's own event, older notes 100 at a time, the agent's thread as the pane reads the orchestrator's, and the changed-file count apart. Nothing is read on a clock.
+
+## After the rebase onto ov-1895 and ov-1897
+
+- **A call's answer** is ov-1895's `detail.result`; this ticket's own `output` field, the same text, is gone. The Activity still opens a call to its answer alone, where the pane also shows its input and its diff.
+- **The Activity draws replies as Markdown and sent files as files**, with the pane's own parts (`RowBody`). `ticket-glacier` has a case for it.
+- **The pane's attachments moved into the shared `Composer`**; only the pane turns them on.
 
 ## Checks run
 
