@@ -103,29 +103,27 @@ Three things do behave differently:
 
 ## What was run
 
-On carson, with the final client (the build after the review's fix):
+On carson, after the rebase onto 359dd86a6 (the redrawn Plan), on a fresh build:
 
-- The reconnect walk: tabs (against both runner ends), sleep in Chromium with two panes, idle and daemon restart.
-- The device walk against a real runner (revoke), and the device, chat, needs-you and join walks against the fake
-  daemon. The chat walk's low-limit check ran with `MaxSessions` 2, 3 and 5.
-- The web unit tests, crates/web's tests, type checks, lints and size gate.
+- The reconnect walk: tabs (against both runner ends), sleep in Chromium with two panes (with the
+  "locked, then a new network" cases), paths in Chromium, WebKit and
+  Firefox, idle and daemon restart.
+- The device, chat, needs-you, join and ticket walks, against the fake daemon or harness pages and, where they have a
+  `runner` stage, against real runners. Also the layout check. The ticket walk's `engine` stage was not run.
+- The web unit tests, the tests of crates/web and crates/rtc, type checks, lints and size gate.
 
-Not run again since the fix: paths in Chromium, and the join and ticket walks against real runners. They passed on the
-build before it.
+The join walk failed once: `runner-choice` read the address before the account's runner names had arrived, which the page
+does not wait for. The walk now waits for them, and passed the nine runs after that.
 
-WebKit and Firefox passed the paths walk on a build from earlier the same day; they don't use the shared connection.
+One failure is not from this change, and happened the same way on the build before it: Firefox fails the sleep walk's two
+"locked, then a new network" cases, which CI skips. It was not run again after the rebase.
 
-Two failures are not from this change, and happen the same way on the build before it:
-
-- `walk-ticket page --part board` times out waiting for `#board-title` on this machine.
-- Firefox fails the sleep walk's two "locked, then a new network" cases, which CI skips.
-
-Two failures happened once each in Chromium, while other walks were running, and I did not find the cause. Neither came
+Before the rebase, two failures happened once each in Chromium, while other walks were running, and I did not find the cause. Neither came
 back:
 
 - "Locked 40 s, then a new network": the pane was up, but a keystroke did not reach the runner. It passed in the three
   runs after that.
 - "UDP blocked, only TURN over UDP": the case ran past its 240 s limit. It passed in the eight runs after that.
 
-A third showed up while checking the fix: twice, the first Connect of a walk ended in "Can't connect to studio", once on
+A third showed up then, while checking the review's fix: twice, the first Connect of a walk ended in "Can't connect to studio", once on
 the reviewed build and once on the new one. I did not find the cause. It did not come back in the runs after that.

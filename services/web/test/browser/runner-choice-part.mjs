@@ -142,6 +142,8 @@ try {
       await page.waitForSelector('#work:not([hidden])', { state: 'attached', timeout: 60_000 })
       check((await touches()) === 1, `${size.name}: connecting to carson cost one touch`)
     } else await says('Can’t connect to carson')
+    // The account's names are read beside connecting: until then the address has carson's ID.
+    await page.waitForFunction(() => new URL(location.href).searchParams.get('runner') === 'carson', null, { timeout: 15_000 }).catch(() => {})
     const at = new URL(page.url()).searchParams
     check(at.get('runner') === 'carson' && at.get('workspace') !== 'cosmo-only', `${size.name}: the address names carson, and nothing of Cosmo’s: ${page.url()}`)
     if (sshd) await shot('connected-to-carson')
