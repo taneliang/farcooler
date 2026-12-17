@@ -260,6 +260,16 @@ await test('a phone: rows of 48 px or more without the id, no Reorder, buttons a
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('.g-plan .v-row')].every(n => n.scrollWidth <= n.clientWidth)))
 }))
 
+await test('a row opened at the list’s edge is brought in view, with its buttons', () => withPage({ width: 1280 }, async page => {
+  await list(page).focus()
+  for (let i = 0; i < 30 && !await page.locator('.g-plan-row[data-row="ov-1746"][data-active]').count(); i++) await page.keyboard.press('j')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  const keep = await row(page, 'ov-1746').getByRole('button', { name: 'Keep', exact: true }).boundingBox()
+  const box = await list(page).boundingBox()
+  assert.ok(keep.y >= box.y && keep.y + keep.height <= box.y + box.height, `Keep is at ${keep.y}, the list ends at ${box.y + box.height}`)
+}))
+
 for (const colorScheme of ['light', 'dark']) {
   await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

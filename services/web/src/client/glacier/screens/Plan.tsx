@@ -204,6 +204,9 @@ const PlanRow = memo(function PlanRow({ id, active, opened, said, shared }: {
   const { words } = shared
   const row = useSelector(useMemo(() => planRowOf(id), [id]))
   const [busy, setBusy] = useState(false)
+  const at = useRef<HTMLDivElement>(null)
+  // One opened at the list's edge is brought in view whole, with its buttons.
+  useEffect(() => { if (opened) at.current?.scrollIntoView({ block: 'nearest' }) }, [opened])
   if (!row) return null
   const stop = active ? 0 : -1
   const inPlace = !row.task && opens(row)
@@ -215,7 +218,7 @@ const PlanRow = memo(function PlanRow({ id, active, opened, said, shared }: {
     return taken
   }
   return (
-    <div className="g-plan-row" data-row={row.key ?? row.title} data-opened={opened || undefined} data-active={active || undefined}>
+    <div ref={at} className="g-plan-row" data-row={row.key ?? row.title} data-opened={opened || undefined} data-active={active || undefined}>
       <button type="button" className="g-plan-line" tabIndex={-1} aria-expanded={inPlace ? opened : undefined}
         title={row.edit !== undefined ? words.edit : undefined} onClick={() => shared.onOpen(id)}>
         {row.glyph ? <StatusGlyph status={row.glyph} progress={row.progress} /> : <span className="g-plan-icon">{row.icon && <Icon of={row.icon} />}</span>}
