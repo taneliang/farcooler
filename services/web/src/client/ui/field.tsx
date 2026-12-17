@@ -44,7 +44,11 @@ export function Select({ id, label, hideLabel = false, hint, error, loading = fa
         {loading ? <Spinner /> : <BaseSelect.Icon className="ui-select-icon" aria-hidden><Icon of="chevron-down" /></BaseSelect.Icon>}
       </BaseSelect.Trigger>
       <BaseSelect.Portal container={container ?? undefined}>
-        <BaseSelect.Positioner className="ui-position" align="start" sideOffset={4} alignItemWithTrigger={false}>
+        {/* Fixed inside a dialog (ov-1919): placed `absolute` in a scrolling `<dialog>`, WebKit counted the list into
+            the dialog's overflow and scrolled the dialog sideways to show its chosen row, cutting off the dialog's
+            left side. Fixed, the list is out of the dialog's flow and scroll. */}
+        <BaseSelect.Positioner className="ui-position" align="start" sideOffset={4} alignItemWithTrigger={false}
+          positionMethod={container ? 'fixed' : 'absolute'}>
           <BaseSelect.Popup className="ui-menu">
             <BaseSelect.List>
               {items.map(item => <BaseSelect.Item key={item.id} value={item.id} disabled={item.disabled} className="ui-menu-item">

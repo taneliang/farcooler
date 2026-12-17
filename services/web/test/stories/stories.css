@@ -1,0 +1,10 @@
+/* The stories' page (test/browser/stories-check.mjs). Not part of the app: the app's stylesheets fill the window and
+   lay out a frame; a story is one component on the app's background. */
+html, body { height: auto; }
+body { display: block; margin: 0; background: var(--bg-app); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
+.story-root { box-sizing: border-box; display: flow-root; padding: var(--sp-4); }
+.story-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3); }
+.story-stack { display: grid; gap: var(--sp-3); max-width: var(--column-text); }
+.story-panel { padding: var(--sp-1); border-radius: var(--r-lg); background: var(--bg-panel); box-shadow: var(--panel-edge); }
+.story-rail { display: grid; gap: var(--sp-0); width: var(--menu-w); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--bg-panel); }
+.story-room { min-height: var(--max-detail-h); }
