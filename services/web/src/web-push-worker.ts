@@ -7,6 +7,12 @@
 /// offline), it shows the generic Needs You line, which names nothing: the
 /// browser reads runner content after sign-in.
 ///
+/// Since ov-1904 a wake for Needs You or for an orchestrator's finished turn is
+/// a notice as well, so each has its own tag: a newer one replaces the one
+/// still showing, and sounds again. Two wakes can find both notices on the
+/// first; the second then shows the newest again, quietly, since a browser
+/// must show something on every push.
+///
 /// A notice is shown once per browser: its id is kept in the worker's own
 /// Cache Storage, which no page script reads.
 export const NOTICES_SHOWN = 'fc-notices-shown'
@@ -29,6 +35,15 @@ async function accountNotices() {
     return [];
   }
 }
+function show(notice, fresh) {
+  const own = notice.kind === 'needs_you' ? 'needs-you' : notice.kind === 'orchestrator_finished' ? 'orchestrator-finished' : null;
+  return self.registration.showNotification(notice.title, {
+    body: notice.body,
+    tag: own || 'notice-' + notice.id,
+    ...(own ? { renotify: fresh } : { requireInteraction: true }),
+    data: { open: own === 'needs-you' ? '/?view=needs' : '/' },
+  });
+}
 async function wake() {
   const notices = await accountNotices();
   const shown = await caches.open(shownCache).catch(() => null);
@@ -37,6 +52,10 @@ async function wake() {
     const key = '/shown/' + encodeURIComponent(notice.id);
     if (shown && await shown.match(key)) continue;
     fresh.push([notice, key]);
+  }
+  if (!fresh.length && notices.length && notices[0].kind === 'orchestrator_finished') {
+    await show(notices[0], false);
+    return;
   }
   if (!fresh.length) {
     await self.registration.showNotification('Far Cooler', {
@@ -47,12 +66,7 @@ async function wake() {
     return;
   }
   for (const [notice, key] of fresh) {
-    await self.registration.showNotification(notice.title, {
-      body: notice.body,
-      tag: 'notice-' + notice.id,
-      requireInteraction: true,
-      data: { open: '/' },
-    });
+    await show(notice, true);
     if (shown) await shown.put(key, new Response(''));
   }
 }

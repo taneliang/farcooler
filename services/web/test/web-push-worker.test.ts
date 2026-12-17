@@ -78,6 +78,31 @@ describe('the Web Push service worker', () => {
     expect(worker.opened).toEqual(['/', '/?view=needs'])
   })
 
+  it('says which of the two a runner woke it for, each replacing its own last one out loud (ov-1904)', async () => {
+    const finished = { id: 'f-1', kind: 'orchestrator_finished', title: 'Orchestrator finished', body: 'Its turn ended.', createdAt: 1 }
+    const needs = { id: 'q-1', kind: 'needs_you', title: 'Far Cooler', body: 'Something needs your attention.', createdAt: 2 }
+    let notices = [finished]
+    const worker = load(() => Response.json({ notices }))
+    await worker.push()
+    expect(worker.shown).toEqual([
+      { title: 'Orchestrator finished', options: { body: 'Its turn ended.', tag: 'orchestrator-finished', renotify: true, data: { open: '/' } } },
+    ])
+    notices = [needs, finished]
+    await worker.push()
+    expect(worker.shown).toHaveLength(2)
+    expect(worker.shown[1].options).toMatchObject({ tag: 'needs-you', renotify: true, data: { open: '/?view=needs' } })
+
+    // Two wakes queued while it was off: the first shows both, and the second
+    // must not call a finished turn something that needs you.
+    const late = load(() => Response.json({ notices: [finished, needs] }))
+    await late.push()
+    await late.push()
+    expect(late.shown.map(n => n.options.tag)).toEqual(['orchestrator-finished', 'needs-you', 'orchestrator-finished'])
+    expect(late.shown[2].options).toMatchObject({ renotify: false })
+    await late.click(late.shown[2])
+    expect(late.opened).toEqual(['/'])
+  })
+
   it('falls back to the Needs You line when the relay cannot be asked', async () => {
     for (const answer of [() => new Response('', { status: 401 }), () => { throw new TypeError('offline') }, () => new Response('not json')]) {
       const worker = load(answer)

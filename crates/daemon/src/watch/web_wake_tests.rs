@@ -1,0 +1,264 @@
+//! What wakes the owner's browsers (ov-1904): an orchestrator's finished turn,
+//! each needs-you item once, and a push the relay missed the first time.
+
+use std::sync::Arc;
+
+use farcooler_protocol::v1::AgentActivity;
+use farcooler_store::models::{Actor, TaskStatus, TerminalRole};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc::UnboundedReceiver;
+use uuid::Uuid;
+
+use super::super::{Quoted, Tapped, now_millis};
+use super::*;
+use crate::service::Service;
+
+/// A Main workspace with its orchestrator, on a daemon that started an hour
+/// ago, so whatever a test makes is new.
+async fn a_runner() -> (crate::test_support::ScratchDir, Arc<Service>, Arc<Watcher>, Uuid, Uuid) {
+    let (dir, svc, repo) = crate::test_support::fixture().await;
+    let main = svc.store.ensure_main_workspace(repo).unwrap();
+    let rows = svc.store.list_worktrees_for_repository(repo).unwrap();
+    let checkout = rows.iter().find(|w| w.is_main_checkout).unwrap();
+    let pane = svc.store.create_terminal_for_test(checkout.id, main.id);
+    svc.store.set_terminal_role(pane, TerminalRole::Orchestrator).unwrap();
+    let watcher = Watcher::new(svc.clone());
+    watcher.web_wakes.started_at(now_millis() - 60 * 60 * 1000);
+    (dir, svc, watcher, main.id, pane)
+}
+
+fn finished() -> Quoted<'static> {
+    Quoted { worktree: "main", question: None, said: Some("Both landed.") }
+}
+
+/// A card in Needs Decision as the engine leaves one: no notice window, only
+/// the list moving.
+fn engine_asks(svc: &Service, workspace: Uuid, title: &str) -> Uuid {
+    let task = svc.store.create_task(workspace, title, Actor::Runner).unwrap();
+    svc.store.set_task_status(task.id, TaskStatus::NeedsDecision, Actor::Runner).unwrap();
+    task.id
+}
+
+async fn next(taps: &mut UnboundedReceiver<Tapped>) -> Option<Tapped> {
+    tokio::time::timeout(std::time::Duration::from_secs(30), taps.recv()).await.ok().flatten()
+}
+
+async fn news(watcher: &Watcher) -> News {
+    watcher.web_news(&watcher.needs_you_read().await.unwrap())
+}
+
+const WAKE: News = News { wake: true, later: false };
+const LATER: News = News { wake: false, later: true };
+const NONE: News = News { wake: false, later: false };
+
+#[tokio::test]
+async fn an_orchestrators_finished_turn_wakes_browsers_and_a_failed_one_does_not_say_finished() {
+    let (_dir, svc, watcher, workspace, pane) = a_runner().await;
+    let mut taps = watcher.tap_notices();
+    watcher.announce_transition(pane, AgentActivity::Done, "claude", finished(), false, None);
+    let sent = next(&mut taps).await.expect("the finish is sent");
+    assert_eq!((sent.title.as_str(), sent.web), ("Main Orchestrator finished", Some("finished")));
+
+    watcher.announce_transition(pane, AgentActivity::Done, "claude", finished(), true, None);
+    assert_eq!(next(&mut taps).await.expect("the failure is sent").web, None, "a failed turn is an item");
+
+    // Another agent finishing is not the orchestrator's news.
+    let checkout = svc.store.get_terminal(pane).unwrap().worktree_id;
+    let agent = svc.store.create_terminal_for_test(checkout, workspace);
+    watcher.announce_transition(agent, AgentActivity::Done, "claude", finished(), false, None);
+    assert_eq!(next(&mut taps).await.expect("the agent's finish is sent").web, None);
+}
+
+/// The gap itself: the engine moves a card and only the count says so. Two
+/// items are two wakes though the first was answered, and a change that adds
+/// none is no wake.
+#[tokio::test]
+async fn each_item_only_the_count_tells_of_wakes_browsers_once() {
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
+    let mut taps = watcher.tap_notices();
+    tokio::time::pause();
+    let first = engine_asks(&svc, workspace, "The landing failed");
+    watcher.announce_needs_you();
+    let sent = next(&mut taps).await.expect("a count notice");
+    assert_eq!((sent.kind, sent.needs_you, sent.web), (Some("count"), Some(1), Some("needs")));
+
+    // One goes, one comes: the same count, and still news.
+    svc.store.set_task_status(first, TaskStatus::Done, Actor::Runner).unwrap();
+    let second = engine_asks(&svc, workspace, "Another one");
+    watcher.announce_needs_you();
+    let sent = next(&mut taps).await.expect("the second item is news though the count is the same");
+    assert_eq!((sent.needs_you, sent.web), (Some(1), Some("needs")));
+
+    svc.store.set_task_status(second, TaskStatus::Done, Actor::Runner).unwrap();
+    watcher.announce_needs_you();
+    assert_eq!(next(&mut taps).await.expect("the count moved").web, None, "an item leaving wakes nobody");
+}
+
+#[tokio::test]
+async fn what_is_not_news_wakes_nobody() {
+    let (_dir, svc, watcher, workspace, pane) = a_runner().await;
+    // Older than the daemon.
+    watcher.web_wakes.started_at(now_millis() + 60_000);
+    engine_asks(&svc, workspace, "Asked before the restart");
+    assert_eq!(news(&watcher).await, NONE);
+    watcher.web_wakes.started_at(now_millis() - 60 * 60 * 1000);
+    assert_eq!(news(&watcher).await, NONE, "and stays old");
+
+    // The owner's own move.
+    let own = svc.store.create_task(workspace, "Mine", Actor::User).unwrap();
+    let own = svc.store.set_task_status(own.id, TaskStatus::InReview, Actor::User).unwrap();
+    watcher.task_event(&own, super::super::task_notice::TaskEvent::Moved { to: TaskStatus::InReview }, Actor::User);
+    assert_eq!(news(&watcher).await, NONE);
+
+    // A pane the owner is looking at, and still once they look away.
+    let blocked = crate::needs_you::Observation {
+        activity: AgentActivity::Blocked,
+        state_since: now_millis(),
+        command: "claude".into(),
+        ..Default::default()
+    };
+    watcher.observe_for_tests(pane, blocked).await;
+    watcher.report_watching("browser", None, vec![pane]);
+    assert_eq!(news(&watcher).await, NONE);
+    watcher.report_watching("browser", None, Vec::new());
+    assert_eq!(news(&watcher).await, NONE);
+
+    // A card whose own notice is about to say it.
+    let asked = engine_asks(&svc, workspace, "The manager asks");
+    watcher.task_notices.lock().unwrap().insert(asked, super::super::task_notice::Pending::new(tokio::time::Instant::now()));
+    assert_eq!(news(&watcher).await, LATER);
+    watcher.task_notices.lock().unwrap().clear();
+    assert_eq!(news(&watcher).await, WAKE, "its window closed without telling anyone");
+}
+
+/// An item that flickers in and out wakes once, not every five seconds; one
+/// that is back after the wait is news.
+#[tokio::test]
+async fn an_item_that_comes_straight_back_waits() {
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
+    let task = engine_asks(&svc, workspace, "Flickers");
+    let read = watcher.needs_you_read().await.unwrap();
+    assert_eq!(watcher.web_news(&read), WAKE);
+    let telling = watcher.web_telling(&read);
+    assert_eq!(news(&watcher).await, NONE, "not again while it is being sent");
+    watcher.web_untold(&telling);
+    assert_eq!(news(&watcher).await, WAKE, "it never landed");
+    watcher.web_telling(&read);
+    assert_eq!(news(&watcher).await, NONE);
+
+    svc.store.set_task_status(task, TaskStatus::InProgress, Actor::Runner).unwrap();
+    assert_eq!(news(&watcher).await, NONE);
+    svc.store.set_task_status(task, TaskStatus::NeedsDecision, Actor::Runner).unwrap();
+    assert_eq!(news(&watcher).await, LATER);
+    for entry in watcher.web_wakes.told.lock().unwrap().items.values_mut() {
+        entry.at_ms -= AGAIN_AFTER_MS;
+    }
+    assert_eq!(news(&watcher).await, WAKE);
+}
+
+/// A relay that answers each `/v1/notify` with the next of `answers`, the last
+/// for good; `None` closes the connection without one.
+async fn a_relay(svc: &Service, answers: Vec<Option<&'static str>>) -> UnboundedReceiver<serde_json::Value> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    Pairing { relay: format!("http://{}", listener.local_addr().unwrap()), token: "t".into() }.save_in(svc.root_dir()).unwrap();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut answers = answers.into_iter().peekable();
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let (mut seen, mut buf) = (Vec::new(), [0u8; 8192]);
+            let body = loop {
+                let Ok(n) = socket.read(&mut buf).await else { break None };
+                if n == 0 {
+                    break None;
+                }
+                seen.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&seen);
+                let Some(end) = text.find("\r\n\r\n") else { continue };
+                if let Ok(body) = serde_json::from_slice::<serde_json::Value>(&seen[end + 4..]) {
+                    break Some(body);
+                }
+            };
+            let Some(body) = body else { continue };
+            let answer = if answers.len() > 1 { answers.next().unwrap() } else { *answers.peek().unwrap() };
+            if let Some(status) = answer {
+                let reply = format!("HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}");
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+            let _ = tx.send(body);
+        }
+    });
+    rx
+}
+
+/// What happened at 16:03Z on Dec 17: one send got no answer, and nobody was
+/// told. Now it is sent again until the relay takes it.
+#[tokio::test]
+async fn a_push_the_relay_never_answered_is_sent_again() {
+    let (_dir, svc, watcher, _, pane) = a_runner().await;
+    watcher.with_timing(|t| t.push_retry = std::time::Duration::from_millis(5));
+    let mut relay = a_relay(&svc, vec![None, Some("503 Service Unavailable"), Some("200 OK")]).await;
+    watcher.announce_transition(pane, AgentActivity::Done, "claude", finished(), false, None);
+    for attempt in 1..=3 {
+        let body = tokio::time::timeout(std::time::Duration::from_secs(30), relay.recv()).await.unwrap().unwrap();
+        assert_eq!((&body["title"], &body["web"]), (&"Main Orchestrator finished".into(), &"finished".into()), "attempt {attempt}");
+    }
+}
+
+/// A refusal isn't sent again, and a push given up is owed: the next beat that
+/// lands sends the item it never told.
+#[tokio::test]
+async fn a_push_given_up_is_made_good_when_the_relay_is_back() {
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
+    watcher.with_timing(|t| {
+        t.push_retry = std::time::Duration::from_millis(1);
+        t.count_notice_every = std::time::Duration::from_millis(50);
+    });
+    let count = || Outgoing { kind: Some("count"), needs_you: Some(1), web: Some("needs"), ..Outgoing::default() };
+    let mut relay = a_relay(&svc, vec![Some("401 Unauthorized"), None, None, None, None, Some("200 OK")]).await;
+    let pairing = || Pairing::load_in(svc.root_dir());
+    assert!(!watcher.deliver_push(pairing(), count()).await);
+    relay.recv().await.unwrap();
+    assert!(relay.try_recv().is_err(), "a refusal is not asked again");
+    assert!(!watcher.web_wakes.lost.load(Ordering::SeqCst));
+
+    engine_asks(&svc, workspace, "The landing failed");
+    assert!(!watcher.deliver_push(pairing(), count()).await);
+    for _ in 0..4 {
+        relay.recv().await.unwrap();
+    }
+    assert!(watcher.beat().await, "the relay is back");
+    let heard = async {
+        loop {
+            let body = relay.recv().await.unwrap();
+            if body["kind"] == "count" {
+                return body;
+            }
+        }
+    };
+    let body = tokio::time::timeout(std::time::Duration::from_secs(30), heard).await.expect("the item is sent after all");
+    assert_eq!((&body["needsYou"], &body["web"]), (&1.into(), &"needs".into()), "{body}");
+}
+
+/// The daemon's half of `services/relay/test/e2e/push-walk.mjs`, which runs
+/// this against the real relay code on this machine and reads what a browser
+/// would show. Never a deployed relay: only a loopback one is taken.
+#[tokio::test]
+#[ignore = "needs the relay push-walk.mjs starts"]
+async fn push_walk() {
+    let (relay, token) = (std::env::var("PUSH_WALK_RELAY").unwrap(), std::env::var("PUSH_WALK_TOKEN").unwrap());
+    assert!(relay.starts_with("http://127.0.0.1:"), "a test pushes to nobody's real devices: {relay}");
+    let _ = tracing_subscriber::fmt().with_env_filter("farcooler_daemon::push=info").with_ansi(false).try_init();
+    let (_dir, svc, watcher, workspace, pane) = a_runner().await;
+    Pairing { relay, token }.save_in(svc.root_dir()).unwrap();
+    let landed = async |what: &str| {
+        // The line the walk waits for before it reads the browser.
+        println!("SENT {what}");
+        // Off this thread, which the push itself runs on.
+        tokio::task::spawn_blocking(|| std::io::stdin().read_line(&mut String::new()).unwrap()).await.unwrap();
+    };
+    watcher.announce_transition(pane, AgentActivity::Done, "claude", finished(), false, None);
+    landed("finished").await;
+    engine_asks(&svc, workspace, "The landing failed");
+    watcher.announce_needs_you();
+    landed("needs").await;
+}

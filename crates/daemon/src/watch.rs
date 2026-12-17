@@ -46,6 +46,7 @@ mod workers;
 mod subagents_wire;
 pub(crate) mod task_notice;
 mod member_push;
+mod web_wake;
 mod pr_review_notice;
 #[cfg(test)]
 pub(crate) use pr_review_notice::{NOTICE_ID as PR_REVIEW_NOTICE_ID, TITLE as PR_REVIEW_TITLE};
@@ -522,6 +523,8 @@ pub(crate) struct Tapped {
     pub notice_id: Option<String>,
     pub subtitle: String,
     pub options: Vec<String>,
+    /// What it wakes browsers for (ov-1904).
+    pub web: Option<&'static str>,
     /// The plan's glance a count notice carried (ov-310).
     pub plan: Option<Vec<crate::plan_glance::BoardGlance>>,
 }
@@ -786,6 +789,8 @@ pub struct Watcher {
     /// notice repeating it is not sent.
     last_count: std::sync::Mutex<Option<(u32, Option<u32>, u32)>>,
 
+    /// What the owner's browsers were woken for (ov-1904).
+    web_wakes: web_wake::Wakes,
     /// The plan's glance the relay last took (ov-310). See `plan_moved`.
     last_plan: std::sync::Mutex<Option<Vec<crate::plan_glance::BoardGlance>>>,
     /// What each board's runs last said on the plan (`plan_run::signature`), so a run that moved is announced once.
@@ -2820,6 +2825,7 @@ impl Watcher {
             inventory_ack: crate::push::InventoryAck::default(),
             last_count: std::sync::Mutex::new(None),
             last_plan: std::sync::Mutex::new(None),
+            web_wakes: Default::default(),
             runs_told: std::sync::Mutex::new(HashMap::new()),
             landings_told: std::sync::Mutex::new(HashMap::new()),
             landings_pending: std::sync::Mutex::new(HashMap::new()),
@@ -3080,7 +3086,7 @@ impl Watcher {
         // Owned, because the spawned task outlives this call by design. The
         // label is the one the phone needs on its own, for the half of the
         // live card that is not a sentence; the workspace names its row.
-        let Who { label, workspace, .. } = who;
+        let Who { label, workspace, orchestrator } = who;
         let me = self.me.clone();
         // Sampled HERE and not inside the spawn, which is the same rule
         // `started_at` follows: the spawn runs whenever the executor gets to it,
@@ -3097,6 +3103,7 @@ impl Watcher {
             // gathers a count nobody will be sent.
             let Some(pairing) = watcher.audience() else { return };
             let alert = route.settle(&watcher, pairing.as_ref()).await;
+            let web = (orchestrator && alert && notice.status == "done" && !notice.failed).then_some("finished");
             // The count at the moment of sending, from the list's own
             // assembly, and noted as told once it lands so no count notice
             // repeats it.
@@ -3116,6 +3123,7 @@ impl Watcher {
                 reviews,
                 ask: ask.as_ref().map(|a| a.id().to_string()),
                 quiet: !alert,
+                web,
                 ..Tapped::default()
             });
             let landed = watcher
@@ -3144,6 +3152,7 @@ impl Watcher {
                         trace_anchor: stats.trace_anchor,
                         ask: ask.as_ref(),
                         alert,
+                        web,
                         ..Default::default()
                     },
                 )
@@ -3865,13 +3874,7 @@ impl Watcher {
     /// here to the wire and to `told`, so a notice can never carry one
     /// gather's total beside another's pull-request count.
     pub(crate) async fn needs_you_counted(&self) -> Option<(u32, u32)> {
-        #[cfg(test)]
-        self.counts_gathered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let asks = self.service.store.theme_asks().ok()?.values().sum();
-        let inputs = crate::needs_you::gather(&self.service, self).await.ok()?;
-        let items = crate::needs_you::assemble(&inputs, std::time::SystemTime::now());
-        let requests = items.iter().filter(|i| i.kind() == farcooler_protocol::v1::NeedsYouKind::PrReview).count();
-        Some((crate::plan_glance::needs_you(items.len(), asks), u32::try_from(requests).unwrap_or(u32::MAX)))
+        self.needs_you_read().await.map(|read| (read.count, read.prs))
     }
 
     /// Every notice this watcher sends from now on, paired or not. For tests.
@@ -3916,24 +3919,6 @@ impl Watcher {
         (pairing.is_some() || self.tapping()).then_some(pairing)
     }
 
-    /// Send `outgoing` if paired; `true` once it has landed. A test's tap
-    /// with no pairing counts as landed.
-    ///
-    /// Every notice goes out naming this runner by its install id, here and
-    /// not at each caller, so none can forget it: the relay keys its needs-you
-    /// count by it, since the label the app pairs under is "This Mac" on every
-    /// Mac and a re-pair is a new token for the same runner.
-    async fn deliver_push(&self, pairing: Option<crate::push::Pairing>, outgoing: crate::push::Outgoing<'_>) -> bool {
-        let outgoing = crate::push::Outgoing {
-            install: Some(self.service.install_id()),
-            ..outgoing
-        };
-        match pairing {
-            Some(pairing) => crate::push::notify(&self.push, &pairing, outgoing).await,
-            None => true,
-        }
-    }
-
     /// Tell the relay this runner is alive, if it's paired. `true` once the
     /// beat has landed.
     ///
@@ -3952,7 +3937,11 @@ impl Watcher {
         .await
         .ok();
         let inventory = keys.as_ref().map(|keys| (keys, &self.inventory_ack));
-        crate::push::heartbeat(&self.push, &pairing, Some(self.service.install_id()), inventory).await
+        let landed = crate::push::heartbeat(&self.push, &pairing, Some(self.service.install_id()), inventory).await;
+        if landed {
+            self.relay_is_back();
+        }
+        landed
     }
 
     /// Send a count notice in `COUNT_NOTICE_EVERY`, unless one is already on
@@ -3975,10 +3964,15 @@ impl Watcher {
             let Some(watcher) = me.upgrade() else { return };
             watcher.count_pending.store(false, Ordering::SeqCst);
             let Some(pairing) = watcher.audience() else { return };
-            let Some((count, prs)) = watcher.needs_you_counted().await else { return };
+            let Some(read) = watcher.needs_you_read().await else { return };
+            let (count, prs, news) = (read.count, read.prs, watcher.web_news(&read));
+            if news.later {
+                watcher.schedule_count_notice();
+            }
+            let web = news.wake.then_some("needs");
             let reviews = crate::review_ops::waiting(&watcher.service).await;
             let plan = watcher.plan_glance().await;
-            if watcher.already_told(count, reviews, prs) && !watcher.plan_moved(&plan) {
+            if web.is_none() && watcher.already_told(count, reviews, prs) && !watcher.plan_moved(&plan) {
                 return;
             }
             watcher.tap(Tapped {
@@ -3989,7 +3983,7 @@ impl Watcher {
                 workspace: None,
                 needs_you: Some(count),
                 reviews,
-                ask: None,
+                web,
                 plan: plan.clone(),
                 ..Tapped::default()
             });
@@ -3999,6 +3993,7 @@ impl Watcher {
                 reviews,
                 pr_reviews: Some(prs),
                 plan: plan.as_deref(),
+                web,
                 ..Default::default()
             };
             if watcher.deliver_push(pairing, outgoing).await {

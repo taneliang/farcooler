@@ -2,7 +2,8 @@
 /// leaves for the push provider. On a wake the service worker asks
 /// `/v1/account/notices` for the relay's own notices to the account (a runner
 /// connected, ov-1612) and shows each it hasn't shown, in the relay's words;
-/// with none, it shows the generic Needs You line.
+/// with none, it shows the generic Needs You line. What each wake was for is a
+/// notice too, in this file's fixed words (`WAKES`, ov-1904).
 import { requireAccount } from './session'
 import { json, type Env } from './index'
 import { readLimited } from './heartbeat-body'
@@ -101,12 +102,17 @@ function kind(error: unknown): string {
 /// What a wake is for, as the push service's `topic`: a pending wake replaces
 /// one of its own topic, so an account notice never stands in for a Needs You
 /// wake or the other way round. The worker reads notices on every wake.
-export type WakeTopic = 'needs-you' | 'account-notice'
+export type WakeTopic = 'needs-you' | 'account-notice' | 'orchestrator-finished'
 
-export async function deliverWebPush(env: Env, account: string, send = fetch, topic: WakeTopic = 'needs-you'): Promise<void> {
-  if (!env.WEB_PUSH_PUBLIC_KEY || !env.WEB_PUSH_PRIVATE_JWK) return
+/// How many of the account's browsers a wake was sent to: `taken` by their
+/// push service, or `refused` (or unanswered; see `refused` for why).
+export interface Woken { taken: number; refused: number }
+
+export async function deliverWebPush(env: Env, account: string, send = fetch, topic: WakeTopic = 'needs-you'): Promise<Woken> {
+  const woken = { taken: 0, refused: 0 }
+  if (!env.WEB_PUSH_PUBLIC_KEY || !env.WEB_PUSH_PRIVATE_JWK) return woken
   const { results } = await env.DB.prepare('SELECT endpoint FROM web_push WHERE account_id = ?').bind(account).all<{ endpoint: string }>()
-  if (!results.length) return
+  if (!results.length) return woken
   let key: CryptoKey
   try {
     key = await crypto.subtle.importKey('jwk', JSON.parse(env.WEB_PUSH_PRIVATE_JWK), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
@@ -114,11 +120,12 @@ export async function deliverWebPush(env: Env, account: string, send = fetch, to
     // The class alone: a parser's message quotes the text it choked on, which
     // here is the private key.
     await refused(env, account, '', 0, `The relay couldn’t read its Web Push key (${kind(error)})`)
-    return
+    return { taken: 0, refused: results.length }
   }
   await Promise.allSettled(results.map(async ({ endpoint }) => {
     const url = endpointOf(endpoint)
     if (!url) return
+    woken.refused += 1
     const token = await authorize(key, url.origin)
     const sent = [url.href, token, env.WEB_PUSH_PUBLIC_KEY!, env.WEB_PUSH_PRIVATE_JWK!]
     let response: Response
@@ -143,13 +150,68 @@ export async function deliverWebPush(env: Env, account: string, send = fetch, to
       await refused(env, account, url.hostname, 0, scrub(`${kind(error)}: ${error instanceof Error ? error.message : ''}`, sent))
       return
     }
-    if (response.ok) return
+    if (response.ok) {
+      woken.taken += 1
+      woken.refused -= 1
+      return
+    }
     if (response.status === 404 || response.status === 410) {
       await env.DB.prepare('DELETE FROM web_push WHERE account_id = ? AND endpoint = ?').bind(account, endpoint).run()
     }
     const body = await response.text().catch(() => '')
     await refused(env, account, url.hostname, response.status, scrub(body || response.statusText, sent))
   }))
+  return woken
+}
+
+/// What a runner's notice may wake browsers for, and the fixed words each is
+/// shown in: a runner chooses which, never what it says.
+const WAKES = {
+  needs_you: { topic: 'needs-you', title: 'Far Cooler', body: 'Something needs your attention.' },
+  orchestrator_finished: {
+    topic: 'orchestrator-finished',
+    title: 'Orchestrator finished',
+    body: 'Its turn ended. Open Far Cooler to read it.',
+  },
+} as const
+export type Wake = keyof typeof WAKES
+
+/// Whether a `/v1/notify` wakes browsers, and for what. The runner says so
+/// itself in `web` (ov-1904): `needs` for an item no other notice told of, and
+/// `finished` for an orchestrator's turn. The rest are the notices that always
+/// did, from a runner of any age: a blocked agent, a decision, a block or a
+/// review. `quiet` is a notice that interrupts nobody.
+export function wakeFor(
+  notice: { status?: unknown; web?: unknown },
+  kind: string | undefined,
+  event: string | undefined,
+  quiet: boolean,
+): Wake | null {
+  if (quiet) return null
+  if (notice.web === 'finished') return 'orchestrator_finished'
+  const needs = notice.web === 'needs' || kind === 'decision'
+    || (kind === 'task' && (event === 'decision' || event === 'blocked' || event === 'review'))
+    || (kind === undefined && notice.status === 'blocked')
+  return needs ? 'needs_you' : null
+}
+
+/// Wake the account's browsers for `wake`. What it was for is kept as a notice
+/// first, because the wake itself carries nothing and the worker must not call
+/// a finished turn something that needs you. Only the newest of each is kept,
+/// so a phone that was off all day hears of one, not a pile, and these never
+/// crowd a connect notice out of `listNotices`. `null` from a relay with no
+/// key, which can wake nobody: not the same as nobody having asked.
+export async function wakeBrowsers(env: Env, account: string, wake: Wake, send = fetch): Promise<Woken | null> {
+  if (!env.WEB_PUSH_PUBLIC_KEY || !env.WEB_PUSH_PRIVATE_JWK) return null
+  const { topic, title, body } = WAKES[wake]
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ?').bind(account, wake),
+    env.DB.prepare(`
+      INSERT INTO account_notices (id, account_id, kind, title, body, created_at)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM web_push WHERE account_id = ?2)
+    `).bind(crypto.randomUUID(), account, wake, title, body, Date.now()),
+  ])
+  return await deliverWebPush(env, account, send, topic)
 }
 
 /// How long the relay keeps an account notice for a browser to read: as long
@@ -177,7 +239,7 @@ export async function tellBrowsers(
 
 /// `/v1/account/notices`: the session's account's notices from the last day,
 /// newest first, for the service worker to show on a wake. Its own account's
-/// only, and nothing a runner or a page wrote.
+/// only, and no words a runner or a page wrote.
 export async function listNotices(request: Request, env: Env): Promise<Response> {
   const account = await requireAccount(request, env)
   if (account instanceof Response) return account

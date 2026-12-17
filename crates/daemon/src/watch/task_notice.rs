@@ -24,7 +24,8 @@
 //! wins: decision, blocked, review, done, new (`Class`).
 //!
 //! **What never notifies** (Q6): the owner's own writes (`Actor::User`) and
-//! the runner's (`Actor::Runner`). A member's (`Actor::Member`, ov-707) do,
+//! the runner's (`Actor::Runner`), though an item the runner's makes still
+//! wakes the owner's browsers (`web_wake`). A member's (`Actor::Member`, ov-707) do,
 //! as the orchestrator's do; moves into Backlog, Todo, In Progress or
 //! Cancelled; edits; every note but a QUESTION; a cleared block, or one on a
 //! task that's done; a restart, since only an intake opens a window; and a
@@ -159,7 +160,7 @@ impl Author {
 }
 
 impl Pending {
-    fn new(now: Instant) -> Pending {
+    pub(super) fn new(now: Instant) -> Pending {
         Pending {
             opened: now,
             last: now,
@@ -268,6 +269,9 @@ impl Watcher {
     /// The board moved: mark `task` pending with `event`, unless `actor`'s
     /// own write or a move nobody is told about. See this module's docs.
     pub(crate) fn task_event(&self, task: &Task, event: TaskEvent, actor: Actor) {
+        if let (Actor::User, TaskEvent::Moved { to }) = (actor, event) {
+            self.web_wakes.owners_own(task.id, to);
+        }
         if matches!(actor, Actor::User | Actor::Runner) {
             return;
         }

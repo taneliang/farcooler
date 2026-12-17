@@ -398,6 +398,13 @@ struct Notification<'a> {
     /// relay too old to know it alerts as it always did.
     #[serde(skip_serializing_if = "Option::is_none")]
     alert: Option<bool>,
+    /// What this notice wakes the owner's browsers for, when nothing else in
+    /// it says (ov-1904): `"finished"`, an orchestrator's turn ended, or
+    /// `"needs"`, the count holds an item no other notice told of. See
+    /// `watch::web_wake`. The relay shows its own fixed words for each, and
+    /// one older than the field ignores it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    web: Option<&'a str>,
     /// Each board with a plan, as the watch, the widgets and the Live
     /// Activity say it (ov-310, `plan_glance`): lane names, state words and
     /// counts, never card text. On a count notice only; `[]` is "no plan".
@@ -516,6 +523,8 @@ pub struct Outgoing<'a> {
     /// `false` for an agent notice whose task notice carries the alert. See
     /// `Notification::alert`.
     pub alert: bool,
+    /// What browsers are woken for. See `Notification::web`.
+    pub web: Option<&'a str>,
     /// The plan's glance, on a count notice only. See `Notification::plan`.
     pub plan: Option<&'a [crate::plan_glance::BoardGlance]>,
 }
@@ -549,6 +558,7 @@ impl Default for Outgoing<'_> {
             options: &[],
             // Every notice alerts as it always did unless it says otherwise.
             alert: true,
+            web: None,
             plan: None,
         }
     }
@@ -595,6 +605,7 @@ fn wire_body<'a>(o: &Outgoing<'a>) -> Option<Notification<'a>> {
         // Only beside the count it is part of.
         pr_reviews: o.pr_reviews.filter(|_| o.needs_you.is_some()),
         install: o.install,
+        web: o.web,
         version: farcooler_protocol::BUILD,
         ..Notification::default()
     };
@@ -656,28 +667,74 @@ fn wire_body<'a>(o: &Outgoing<'a>) -> Option<Notification<'a>> {
     })
 }
 
-/// Send one, or quietly do nothing if this runner was never paired.
-///
-/// Failure is logged and swallowed on purpose. A push that does not arrive is a
-/// missed notification; a push that takes the watcher down with it is every
-/// future notification missed as well, plus the fleet.
-pub async fn notify(client: &reqwest::Client, pairing: &Pairing, notice: Outgoing<'_>) -> bool {
-    let Some(body) = wire_body(&notice) else {
-        tracing::warn!(kind = ?notice.kind, "a notice about a pane named no terminal, and was not sent");
-        return false;
-    };
-    let url = format!("{}/v1/notify", pairing.relay.trim_end_matches('/'));
-    let result = client.post(&url).bearer_auth(&pairing.token).json(&body).send().await;
+/// How one send to `/v1/notify` ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    Landed,
+    /// The relay answered, and won't take this however often it is sent.
+    Refused,
+    /// No answer, or the relay's own failure: worth trying again.
+    Unreached,
+}
 
-    match result {
-        Ok(response) if response.status().is_success() => true,
+/// What the relay says of the browsers a notice woke (ov-1904).
+#[derive(Debug, Default, serde::Deserialize)]
+struct Woken {
+    taken: u32,
+    refused: u32,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+struct Answer {
+    /// Absent for a notice that wakes no browser, and from an older relay.
+    web: Option<Woken>,
+}
+
+/// An error with everything under it: reqwest's own words say only which URL,
+/// never whether it was the name, the connection or the wait.
+fn cause(error: &dyn std::error::Error) -> String {
+    let causes = std::iter::successors(error.source(), |e| e.source()).map(|e| format!(": {e}"));
+    std::iter::once(error.to_string()).chain(causes).collect()
+}
+
+/// Send one, the `attempt`th time, and log how it went.
+///
+/// Every attempt is a line in the log, with how many browsers were woken, so
+/// "no push came" can be told apart from "none was sent" (ov-1904). A working
+/// card's, every ten seconds for as long as an agent works, is a debug line.
+/// None quotes the notice.
+///
+/// Failure is returned and never raised, on purpose. A push that does not
+/// arrive is a missed notification; a push that takes the watcher down with it
+/// is every future notification missed as well, plus the fleet.
+pub async fn notify(client: &reqwest::Client, pairing: &Pairing, notice: &Outgoing<'_>, attempt: u32) -> Sent {
+    let Some(body) = wire_body(notice) else {
+        tracing::warn!(kind = ?notice.kind, "a notice about a pane named no terminal, and was not sent");
+        return Sent::Refused;
+    };
+    let (kind, about) = (notice.kind.unwrap_or("agent"), notice.event.unwrap_or(notice.status));
+    let web = notice.web.unwrap_or_default();
+    let url = format!("{}/v1/notify", pairing.relay.trim_end_matches('/'));
+    match client.post(&url).bearer_auth(&pairing.token).json(&body).send().await {
+        Ok(response) if response.status().is_success() => {
+            let woken = response.json::<Answer>().await.unwrap_or_default().web;
+            let (browsers, refused) = (woken.as_ref().map(|w| w.taken), woken.as_ref().map(|w| w.refused));
+            if notice.status == "working" {
+                tracing::debug!(kind, about, attempt, "push sent");
+            } else {
+                tracing::info!(kind, about, web, alert = notice.alert, attempt, browsers, refused, "push sent");
+            }
+            Sent::Landed
+        }
         Ok(response) => {
-            tracing::warn!(status = %response.status(), "relay refused a notification");
-            false
+            let status = response.status();
+            tracing::warn!(kind, about, web, attempt, %status, "relay refused a notification");
+            let again = status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+            if again { Sent::Unreached } else { Sent::Refused }
         }
         Err(e) => {
-            tracing::warn!(error = %e, "could not reach the relay");
-            false
+            tracing::warn!(kind, about, web, attempt, error = %cause(&e), "could not reach the relay");
+            Sent::Unreached
         }
     }
 }
@@ -920,7 +977,7 @@ pub async fn heartbeat(
             false
         }
         Err(e) => {
-            tracing::warn!(error = %e, "could not reach the relay");
+            tracing::warn!(error = %cause(&e), "could not reach the relay");
             false
         }
     }

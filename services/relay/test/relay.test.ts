@@ -7672,6 +7672,68 @@ describe('Web Push for Needs You', () => {
   })
 })
 
+describe('what a runner wakes browsers for (ov-1904)', () => {
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/browser:APA91-wakes'
+  const done = { title: 'Billing Orchestrator finished', subtitle: 'private words', status: 'done', terminal: 'term-1' }
+
+  async function subscribed() {
+    await pair('user_1', 'mine')
+    const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    const bindings = {
+      ...env,
+      WEB_PUSH_PUBLIC_KEY: base64Url(new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey))),
+      WEB_PUSH_PRIVATE_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', key.privateKey)),
+    }
+    await env.DB.prepare('INSERT INTO web_push (endpoint, account_id) VALUES (?, ?)').bind(endpoint, 'user_1').run()
+    const send = async (path: string, body: unknown, bearer: string) => (await worker.fetch(new Request(`https://relay.test${path}`, {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: JSON.stringify(body),
+    }), bindings as never)).json<any>()
+    const session = await sessionFor('user_1')
+    return {
+      notify: (body: unknown) => send('/v1/notify', body, 'mine'),
+      kinds: async () => (await send('/v1/account/notices', {}, session)).notices.map((n: any) => n.kind),
+      notices: async () => (await send('/v1/account/notices', {}, session)).notices,
+    }
+  }
+  const wakes = (calls: Call[]) => calls.filter(call => call.url === endpoint)
+
+  it("wakes them for an orchestrator's finished turn, in the relay's words, and tells the runner", async () => {
+    const { notify, notices } = await subscribed()
+    const calls = watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
+    expect(await notify({ ...done, web: 'finished' })).toEqual({ delivered: 0, web: { taken: 1, refused: 0 } })
+    expect(wakes(calls)).toHaveLength(1)
+    expect(wakes(calls)[0].headers.topic).toBe('orchestrator-finished')
+    expect(wakes(calls)[0].body).toBeNull()
+    expect(await notices()).toEqual([{
+      id: expect.any(String), kind: 'orchestrator_finished', title: 'Orchestrator finished',
+      body: 'Its turn ended. Open Far Cooler to read it.', createdAt: expect.any(Number),
+    }])
+  })
+
+  it('wakes them for an item only the count tells of, and not for the count alone', async () => {
+    const { notify, kinds } = await subscribed()
+    const calls = watchFetch()
+    expect(await notify({ kind: 'count', needsYou: 1 })).toEqual({ delivered: 0 })
+    expect(await notify({ ...done })).toEqual({ delivered: 0 })
+    expect(await notify({ ...done, web: 'finished', alert: false })).toEqual({ delivered: 0 })
+    expect(await notify({ ...done, web: 'anything else' })).toEqual({ delivered: 0 })
+    expect(wakes(calls)).toHaveLength(0)
+    expect((await notify({ kind: 'count', needsYou: 1, web: 'needs' })).web).toEqual({ taken: 1, refused: 0 })
+    expect(wakes(calls)[0].headers.topic).toBe('needs-you')
+    expect(await kinds()).toEqual(['needs_you'])
+  })
+
+  it('keeps the newest notice of each kind, and says when a browser was not reached', async () => {
+    const { notify, kinds } = await subscribed()
+    watchFetch(call => call.url === endpoint ? new Response('no', { status: 403 }) : ok())
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    for (let i = 0; i < 6; i++) await notify({ ...done, web: 'finished' })
+    expect((await notify({ ...done, status: 'blocked' })).web).toEqual({ taken: 0, refused: 1 })
+    expect((await kinds()).sort()).toEqual(['needs_you', 'orchestrator_finished'])
+    logged.mockRestore()
+  })
+})
+
 describe('a refused Web Push (ov-1556)', () => {
   const token = 'cJ7xQ2wLm9:APA91-bHq9ZkT3vW8nR5yLd0mP4sXe6uGfA1oBhC'
   const endpoint = `https://fcm.googleapis.com/fcm/send/${token}`

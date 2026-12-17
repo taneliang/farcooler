@@ -36,7 +36,7 @@ import { pruneSessionsSeen } from './session-prune'
 import { recordDailyActiveRunners } from './usage-counts'
 import { totalOf, type Machine } from './needs-total'
 import { requireAccount } from './session'
-import { configureWebPush, deliverWebPush, listNotices } from './web-push'
+import { configureWebPush, listNotices, wakeBrowsers, wakeFor } from './web-push'
 import { type PasskeyConfig } from './sshsig'
 import { endSessionOf, signOutEverywhere } from './signout'
 import {
@@ -905,6 +905,8 @@ interface Notification {
   /// `false` on an agent notice whose task notice carries the alert: card
   /// only, no banner. Absent or anything else alerts as before.
   alert?: unknown
+  /// What to wake browsers for, when no other field says: see `wakeFor`.
+  web?: unknown
   /// On a count notice (ov-310): each board with a plan. See `plan-glance.ts`.
   plan?: unknown
 }
@@ -1130,14 +1132,10 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   // (ov-94): the card below still moves, nothing buzzes. A task notice of a
   // class this relay doesn't know buzzes nobody either.
   const quiet = body.alert === false || (taskLike && event === undefined)
-  const webAlert = !quiet && (kind === 'decision'
-    || (taskLike && (event === 'decision' || event === 'blocked' || event === 'review'))
-    || (kind === undefined && body.status === 'blocked'))
-  if (webAlert) {
-    const delivery = deliverWebPush(env, daemon.account_id).catch(() => {})
-    if (ctx) ctx.waitUntil(delivery)
-    else await delivery
-  }
+  // Sent beside the rest, and waited for at the end: the runner logs the result.
+  const wake = wakeFor(body, kind, event, quiet)
+  let woken = wake && wakeBrowsers(env, daemon.account_id, wake).catch(() => null)
+  if (woken) ctx?.waitUntil(woken)
   if (alerts && body.status !== 'working' && !quiet) {
     for (const device of devices.results ?? []) {
       // "When an agent finishes or fails", off. Per device inside the loop and
@@ -1221,9 +1219,8 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // daemon stamps a count on every notice, told again or not.
       const changed = await rememberAsk(env, daemon, install, body)
       if (changed !== null && body.ask && body.alert !== false) {
-        const delivery = deliverWebPush(env, daemon.account_id).catch(() => {})
-        if (ctx) ctx.waitUntil(delivery)
-        else await delivery
+        woken = wakeBrowsers(env, daemon.account_id, 'needs_you').catch(() => null)
+        ctx?.waitUntil(woken)
       }
       const counted = (needsYou !== null && needsYou !== told) || reviewsMoved
       if (counted || changed !== null) {
@@ -1251,7 +1248,8 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
     )
     .run()
 
-  return json({ delivered })
+  const web = await woken
+  return json(web ? { delivered, web } : { delivered })
 }
 
 // MARK: - The runner heartbeat (ov-53)

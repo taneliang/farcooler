@@ -78,6 +78,9 @@ pub(crate) struct Timing {
     pub torn_cap: Duration,
     /// The count notice's window (`COUNT_NOTICE_EVERY`).
     pub count_notice_every: Duration,
+    /// What `web_wake::RETRIES` counts in: a push that didn't reach the relay
+    /// waits this many times over before it is tried again.
+    pub push_retry: Duration,
     /// How long a message codex's queue took is watched for in its rollout
     /// (`answer_wake::queued::WATCH_FOR`).
     pub queue_watch: Duration,
@@ -105,6 +108,7 @@ impl Timing {
         held_retry: super::answer_wake::compose::held::RETRY,
         torn_cap: super::answer_wake::compose::held::TORN_FOR,
         count_notice_every: super::COUNT_NOTICE_EVERY,
+        push_retry: Duration::from_secs(2),
         queue_watch: super::answer_wake::queued::WATCH_FOR,
     };
 }
@@ -183,6 +187,7 @@ mod tests {
                 held_retry: ms(500),
                 torn_cap: s(10),
                 count_notice_every: s(5),
+                push_retry: s(2),
                 queue_watch: s(4 * 60 * 60),
             }
         );

@@ -368,6 +368,14 @@ session's account's notices, shows each it hasn't shown before, and shows the
 generic Needs You line only when there is none. The first is a runner connected
 by `farcooler runner connect`, which also goes to every phone as a push.
 
+A runner's `/v1/notify` keeps one too, in fixed words (`WAKES`, ov-1904), so the
+worker can say which it was: `needs_you`, or `orchestrator_finished` for a
+notice with `web: "finished"`. Only the newest of each kind is kept. `web:
+"needs"` on a count notice marks an item no other notice told of. The answer's
+`web: {taken, refused}` counts the browsers woken, and the runner logs it: `push
+sent … browsers=1 refused=0`. `browsers=0 refused=0` means no browser on the
+account has Web Push on; no `browsers` at all means the relay has no key.
+
 ## Live Activities
 
 A `/v1/notify` that carries a `status` also drives the lock-screen card, on top

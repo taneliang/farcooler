@@ -1,0 +1,14 @@
+ok   Web Push is on at web.push.apple.com
+ok   Web Push is on at fcm.googleapis.com
+ok   finished: one push at web.push.apple.com
+ok   finished: web.push.apple.com's browser shows "Orchestrator finished / Its turn ended. Open Far Cooler to read it."
+ok   finished: one push at fcm.googleapis.com
+ok   finished: fcm.googleapis.com's browser shows "Orchestrator finished / Its turn ended. Open Far Cooler to read it."
+ok   the daemon logs it: 2026-12-17T20:19:19.329092Z  INFO farcooler_daemon::push: push sent kind="agent" about="done" web="finished" alert=true attempt=1 browsers=2 refused=0
+ok   needs: one push at web.push.apple.com
+ok   needs: web.push.apple.com's browser shows "Far Cooler / Something needs your attention."
+ok   needs: one push at fcm.googleapis.com
+ok   needs: fcm.googleapis.com's browser shows "Far Cooler / Something needs your attention."
+ok   the daemon logs it: 2026-12-17T20:19:24.689304Z  INFO farcooler_daemon::push: push sent kind="count" about="" web="needs" alert=true attempt=1 browsers=2 refused=0
+ok   the runner ended well
+ok   no push carried anything
