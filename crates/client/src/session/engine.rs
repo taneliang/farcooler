@@ -11,11 +11,11 @@ fn protocol(message: &str) -> SessionError { SessionError::Protocol(message.into
 
 impl Session {
     /// The runner's bounded `workflow.get`: one reply, one control frame, whatever the board holds (ov-1434).
-    async fn engine_state(&self, workspace: Uuid) -> Result<serde_json::Value, SessionError> {
+    pub(super) async fn engine_state(&self, workspace: Uuid) -> Result<serde_json::Value, SessionError> {
         self.engine_command(workspace, &Action::Get).await
     }
 
-    async fn engine_command(&self, workspace: Uuid, action: &Action) -> Result<serde_json::Value, SessionError> {
+    pub(super) async fn engine_command(&self, workspace: Uuid, action: &Action) -> Result<serde_json::Value, SessionError> {
         self.workflow_wire(workspace, serde_json::to_string(action).map_err(|e| protocol(&e.to_string()))?).await
     }
 

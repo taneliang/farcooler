@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { Board, mountGlacierShell, needCount, Needs, Orchestrator, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
@@ -57,6 +57,8 @@ export interface FrameDeps {
   board?: { words(): string; age(at: number, now: number): string }
   /// The ticket page's words, as JSON text (ov-1757). Without them a ticket has no page.
   ticket?: { words(): string }
+  /// The Landings page's words as JSON text (ov-1759).
+  landings?: { words(): string }
   store?: ShellStore
 }
 
@@ -110,9 +112,9 @@ function initFor(state: ShellState): {
     // The old pages show something the URL doesn't name a screen of the frame's for (a terminal, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
-    // What the sidebar lights for that page (ov-1778): the Engine is Landings until Landings is drawn; a terminal,
-    // Workflow Runs and a card stand for no screen.
-    current: state.page === 'engine' ? 'landings' : null,
+    // What the sidebar lights for that page (ov-1778): none. A terminal, the Engine, Workflow Runs and
+    // a card stand for no screen.
+    current: null,
     // First run is a workspace with nothing in it yet: no orchestrator and no terminals. It takes over only the
     // landing, which is the Board (app.ts, ov-1778). Shell.tsx reads the rest from the URL as it moves (`terminal`,
     // `view`, `ticket`), so a terminal opened from a link or Back shows at once, and so does another screen.
@@ -148,6 +150,13 @@ function runTool(store: ShellStore, id: string): void {
 interface BoardDeps {
   title: string
   words: BoardWords
+  age(ms: number): string
+}
+
+/// What Landings draws with, read the same way.
+interface LandingsDeps {
+  title: string
+  words: LandingsWords
   age(ms: number): string
 }
 
@@ -229,9 +238,9 @@ function NeedsPage({ beside, clock, store }: { beside: ReturnType<typeof besideS
 /// The Board's list is Glacier's own (ov-1756), and so is a ticket opened on
 /// it, from a runner behind the one in front too (ov-1757). Needs you is Glacier's own; the old pages
 /// stay mounted behind it, hidden, so what they hold (the terminals' DOM) is
-/// there when you go back.
-function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, holdPane, choose }: {
-  route: Route; store: ShellStore; phone: boolean; board(): BoardDeps | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
+/// there when you go back. Landings (ov-1759) takes the old page's place the way the Board does.
+function FramePage({ route, store, phone, board, landings, ticketDeps, nav, needs, words, holdPane, choose }: {
+  route: Route; store: ShellStore; phone: boolean; board(): BoardDeps | null; landings(): LandingsDeps | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
   words(): ShellWords; holdPane(hold: boolean): void; choose(need: string): void
 }): ReactNode {
   const first = useRef(true)
@@ -279,7 +288,14 @@ function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, 
       href={key => addressOf({ runner: open.runner, workspace: isCard ? null : state.space, task: open.id, key })}
       holdPane={holdPane} onReply={onReply} notTaken={notTaken} notStopped={notStopped} />
   }
-  const glacierBoard = (state: ShellState): ReactNode => {
+  const onChanges = useCallback((commit: Entity<'landingRow'>['commits'][number]) => {
+    store.handlers.openTicket({ runner: '', workspace: store.read().space, task: commit.task, key: commit.key, title: commit.title, tab: 'changes' })
+  }, [store])
+  const glacierScreen = (state: ShellState): ReactNode => {
+    if (state.page === 'landings') {
+      const said = landings()
+      return said && state.space ? <Landings workspace={state.space} {...said} phone={phone} onChanges={onChanges} /> : null
+    }
     const deps = state.page === 'board' && !ticket && state.space ? board() : null
     if (!deps || !state.space) return null
     return <Board workspace={state.space} title={deps.title} words={deps.words} tab={route.tab} phone={phone} age={deps.age}
@@ -292,7 +308,7 @@ function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, 
   // (Connect, sign-in), which must not be hidden behind Needs you on a reload.
   const working = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work')
   const own = working && screen === 'needs' && new URL(location.href).searchParams.get('view') === 'needs'
-  const page = <LegacyPage store={store} screen={state => glacierTicket(state) ?? glacierBoard(state)} onSettings={() => openSheet('settings')} />
+  const page = <LegacyPage store={store} screen={state => glacierTicket(state) ?? glacierScreen(state)} onSettings={() => openSheet('settings')} />
   return <>
     {/* The old page keeps its place whatever the screen, so it is never remounted: Needs you hides it (shell.css),
         holding the terminals' DOM for when you go back. */}
@@ -305,7 +321,9 @@ function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, 
 /// The pane slot: the orchestrator pane (ov-1743). While the old pages hold a
 /// split (a second terminal beside the page, which ov-1751 moves to a ticket's
 /// Terminal tab with ov-1760), that split is the pane's.
-function FramePane({ at, store, words, choose }: { at: PaneAt; store: ShellStore; words: ShellWords; choose(need: string): void }): ReactNode {
+function FramePane({ at, store, words, choose, chooseLanding }: {
+  at: PaneAt; store: ShellStore; words: ShellWords; choose(need: string): void; chooseLanding(landing: string): void
+}): ReactNode {
   const split = useSyncExternalStore(store.subscribe, () => store.read().split)
   // The ticket beside the pane draws its own questions (ov-1757): each is one line here, and one of them may hold the
   // window's one primary (ov-1510).
@@ -324,7 +342,10 @@ function FramePane({ at, store, words, choose }: { at: PaneAt; store: ShellStore
     choose(need.id)
     open({ ...route, screen: 'needs', ticket: null, tab: null, agent: null })
   }, [route, open, choose, onPage])
-  const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null, agent: null }), [route, open])
+  const onOpenLanding = useCallback((landing: Entity<'landing'>) => {
+    chooseLanding(landing.id)
+    open({ ...route, screen: 'landings', ticket: null, tab: null, agent: null })
+  }, [route, open, chooseLanding])
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   const notTaken = useNotTaken(store)
   const notStopped = useNotStopped(store)
@@ -367,6 +388,19 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     } catch { /* not loaded yet */ }
     return ticketHeld
   }
+  let landingsDeps: LandingsDeps | null = null
+  const landings = (): LandingsDeps | null => {
+    if (!deps.landings || !deps.board) return null
+    const { age } = deps.board
+    try {
+      landingsDeps ??= {
+        title: wordsFrom(deps.words()).screens.landings,
+        words: JSON.parse(deps.landings.words()) as LandingsWords,
+        age: ms => age(ms, Date.now()),
+      }
+    } catch { /* not loaded yet */ }
+    return landingsDeps
+  }
   const beside = besideStore({ words: silent().needs, notes: [] })
   const clock = pageClock()
   const needsPage = <NeedsPage beside={beside} clock={clock} store={store} />
@@ -379,13 +413,18 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     terminalTab = on
     hold()
   }
+  // The thread's line for a landing opens it on Landings.
+  const chooseLanding = (landing: string): void => {
+    mounted.actions.activate('landings', `landing:${landing}`)
+    mounted.actions.open(landing, true)
+  }
   // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const mounted: MountedShell = mountGlacierShell(host, transport, {
     ...initFor(store.read()),
     words: silent(),
     mac: undefined,
-    page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
-    pane: (_mode, at) => <FramePane at={at} store={store} words={current} choose={chooseNeed} />,
+    page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} landings={landings} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
+    pane: (_mode, at) => <FramePane at={at} store={store} words={current} choose={chooseNeed} chooseLanding={chooseLanding} />,
     onWorkspace: id => store.handlers.pickSpace(id),
     onSettings: () => openSheet('settings'),
     onRunner: () => openSheet('runner-sheet'),

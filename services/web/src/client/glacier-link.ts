@@ -34,16 +34,19 @@
 ///   page at a time; on a runner behind the one in front too. `changed:…` is
 ///   how many files it changes, read apart because git can be slow.
 ///
-/// Landings wait on the runner's `landing.list` (ov-1765): their topic reads
-/// as empty, and nothing here polls.
+/// - `landings:<workspace>` is glacier-landings-link.ts's (ov-1759): one page
+///   of `landing.list` (ov-1765), then each change as its event carries it.
+///
+/// Nothing here polls.
 
-import type { Limits, PushLink, Topic, TopicRead, Write } from './glacier/app'
+import type { LandingAt, Limits, Outcome, PushLink, Repair, Topic, TopicRead, Write } from './glacier/app'
 import { eventFeed } from './runner-events'
 import { BoardLink, type BoardCore, type BoardRunner } from './glacier-board-link'
+import { LandingsLink, type LandingsRunner } from './glacier-landings-link'
 
 /// The parts of a `WebRunner` the link uses. The thread's and the writes'
 /// are absent from a runner that only lists (the tests of the frame).
-export interface LinkedRunner extends BoardRunner {
+export interface LinkedRunner extends BoardRunner, LandingsRunner {
   subscribe(listener: ((json: string) => void) | undefined): void
   terminals(): Promise<string>
   needsYou(): Promise<string>
@@ -88,6 +91,7 @@ export interface Projections extends BoardCore {
   needs(list: string): string
   rows?(page: string, thread: string): string
   rowsFollow?(answer: string, thread: string, epoch: number): string
+  landings?(request: string): string
   /// A refused restart or start, as a sentence (`workFailure`).
   failure?(word: string, code: string, what: string): string
   /// A ticket the runner won't show, as a sentence (`boardFailure`).
@@ -192,6 +196,12 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     }
   }
   const board = new BoardLink(runner, project)
+  const landings = new LandingsLink(runner, project.landings)
+  /// The page's `landing.*` calls (crates/client session/landings.rs).
+  const landingCall = async <T>(method: string, { workspace, landing }: LandingAt, args: object): Promise<T> => {
+    if (!runner.workflow_call) throw new Error('unsupported')
+    return JSON.parse(await runner.workflow_call(method, JSON.stringify({ workspace, landing, ...args }))) as T
+  }
   return {
     // Through each runner's one event feed (runner-events.ts): `WebRunner.subscribe` holds a single listener, so
     // calling it here would be replaced by the plan tab's, and the Agents list would stop hearing terminals come and
@@ -200,7 +210,12 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       stops.splice(0).forEach(stop => stop())
       heard = listener
       if (!listener) return
-      stops.push(eventFeed(runner).listen(listener))
+      // The landings' link takes a landing from its event before the topic is told to read what it holds.
+      stops.push(eventFeed(runner).listen(json => {
+        landings.hear(json)
+        if (json.includes('"events_missed"')) landings.forget()
+        listener(json)
+      }))
       // Of the runners behind it, what their asks and an open ticket of theirs hear.
       for (const { id, runner: other } of beside) {
         stops.push(eventFeed(other).listen(json => {
@@ -227,6 +242,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       if (topic.kind === 'changed') return runner.glacierChanged ? JSON.parse(await runner.glacierChanged(topic.ticket, topic.worktree)) as TopicRead : nothing()
       if (topic.kind === 'board') return topic.tab ? board.tab(topic.workspace, topic.tab) : board.first(topic.workspace)
       if (topic.kind === 'search') return board.search(topic.workspace)
+      if (topic.kind === 'landings') return landings.read(topic.workspace)
       return nothing()
     },
     async follow(topic, after) {
@@ -235,7 +251,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       const answer = await runner.agentRowsFollow(topic.terminal, epoch, rev, FOLLOW_WAIT_MS)
       return JSON.parse(project.rowsFollow(answer, topic.terminal, epoch)) as { changes: TopicRead['changes']; after: string } | null
     },
-    local: topic => (topic.kind === 'board' && !topic.tab ? board.local(topic.workspace) : null),
+    local: topic => (topic.kind === 'board' && !topic.tab ? board.local(topic.workspace)
+      : topic.kind === 'landings' ? landings.local(topic.workspace) : null),
     async older(topic, before) {
       if (topic.kind === 'board' && topic.tab) return board.older(topic.workspace, topic.tab, before)
       if (topic.kind === 'ticket') {
@@ -243,6 +260,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         if (!target?.glacierNotes) throw new Error('closed')
         return JSON.parse(await target.glacierNotes(topic.id, before)) as { changes: TopicRead['changes']; more: string | null }
       }
+      if (topic.kind === 'landings') return landings.older(topic.workspace, before)
       if (topic.kind !== 'thread') return { changes: {}, more: null }
       const page = await rows(topic.terminal, Number(before), OLDER_ROWS)
       return { changes: page.changes, more: page.more ?? null }
@@ -251,6 +269,13 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       const read = file.from === 'image' ? runner.agentImage : runner.agentFile
       if (!read) throw new Error('unsupported')
       return read.call(runner, terminal, file.row, file.index)
+    },
+    repairs: (at, failed) => landingCall<Repair[]>('landing.repairs', at, { failed }),
+    async repair(at, repair, reason) {
+      const press = repair && { item: repair.item, kind: repair.kind, guard: repair.guard, reason: reason ?? null }
+      const outcome = await (press ? landingCall<Outcome>('landing.repair', at, { press }) : landingCall<Outcome>('landing.retry', at, {}))
+      landings.again(at.workspace)
+      return outcome
     },
     limits: () => (runner.composeLimits ? JSON.parse(runner.composeLimits()) as Limits : null),
     async write(action) {

@@ -11,7 +11,7 @@ import { RUNS_TITLE } from '../workflow-view'
 
 export type ShellScreen = 'status' | 'runner-add' | 'connect' | 'enroll' | 'compare' | 'join' | 'work'
 export type ShellTab = 'terminals' | 'needs' | 'board' | 'plan'
-export type ShellPage = ShellTab | 'engine' | 'workflow' | 'ticket'
+export type ShellPage = ShellTab | 'landings' | 'engine' | 'workflow' | 'ticket'
 export type ShellTool = 'orchestrator' | 'engine' | 'workflow' | 'commands'
 
 export interface Command {

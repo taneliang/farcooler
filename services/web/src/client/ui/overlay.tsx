@@ -17,14 +17,16 @@ export type MenuEntry =
 
 /// Opens on click or Enter, never on hover. Destructive entries go last,
 /// after a separator.
-export function Menu({ trigger, entries, onSelect, open, defaultOpen }: {
+export function Menu({ trigger, entries, onSelect, open, defaultOpen, onOpenChange }: {
   trigger: ReactElement<Record<string, unknown>>
   entries: MenuEntry[]
   onSelect: (id: string) => void
   open?: boolean
   defaultOpen?: boolean
+  /// Told as it opens and closes, for entries read only when they are looked at.
+  onOpenChange?: (open: boolean) => void
 }) {
-  return <BaseMenu.Root open={open} defaultOpen={defaultOpen}>
+  return <BaseMenu.Root open={open} defaultOpen={defaultOpen} onOpenChange={onOpenChange && (next => onOpenChange(next))}>
     <BaseMenu.Trigger render={trigger} />
     <BaseMenu.Portal>
       <BaseMenu.Positioner className="ui-position" align="start" sideOffset={4}>
@@ -46,7 +48,7 @@ export function Menu({ trigger, entries, onSelect, open, defaultOpen }: {
 
 /// One primary action at the bottom right. Ctrl or Command with Enter submits,
 /// Escape and the scrim close, and focus goes back to the opener.
-export function Dialog({ title, open, onClose, children, primary, onSubmit, busy = false, disabled = false }: {
+export function Dialog({ title, open, onClose, children, primary, onSubmit, busy = false, disabled = false, dismiss = 'Cancel' }: {
   title: string
   open: boolean
   onClose: () => void
@@ -55,6 +57,8 @@ export function Dialog({ title, open, onClose, children, primary, onSubmit, busy
   onSubmit: () => void
   busy?: boolean
   disabled?: boolean
+  /// The way out, where "Cancel" would read as the action (Cancel landing).
+  dismiss?: string
 }) {
   const submit = (event?: FormEvent) => {
     event?.preventDefault()
@@ -74,7 +78,7 @@ export function Dialog({ title, open, onClose, children, primary, onSubmit, busy
         <form onSubmit={submit}>
           <div className="ui-dialog-body">{children}</div>
           <footer className="ui-dialog-foot">
-            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="ghost" onClick={onClose}>{dismiss}</Button>
             <Button variant="primary" type="submit" loading={busy} disabled={disabled}>{primary}</Button>
           </footer>
         </form>

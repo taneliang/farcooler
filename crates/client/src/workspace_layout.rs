@@ -50,6 +50,7 @@ enum Page {
     Needs,
     Board,
     Plan,
+    Landings,
     Ticket,
     Engine,
     Workflow,
@@ -465,7 +466,7 @@ pub fn json(request: &str) -> String {
 /// Restore a page when its workspace or ticket can still be read.
 pub fn page_available(page: &str, workspace: bool, ticket: bool) -> bool {
     match page {
-        "board" | "engine" | "workflow" => workspace,
+        "board" | "landings" | "engine" | "workflow" => workspace,
         "ticket" => ticket,
         _ => true,
     }
@@ -518,6 +519,7 @@ mod tests {
         assert_eq!(missing["main"]["terminal"], Value::Null);
         assert!(!page_available("workflow", false, true));
         assert!(!page_available("engine", false, true));
+        assert!(!page_available("landings", false, true) && page_available("landings", true, false));
         assert!(!page_available("board", false, false));
         assert!(page_available("board", true, false));
         assert_eq!(run(&view, &page, "board")["effect"], value!({"kind": "navigate", "page": "board"}));
@@ -601,7 +603,7 @@ mod tests {
         let open = run(&Value::Null, &page, "orchestrator");
         let raw = run(&open, &page, "raw_terminal");
         assert_eq!(raw["side"]["mode"], "terminal");
-        for page in ["ticket", "engine", "workflow", "needs", "terminals"] {
+        for page in ["ticket", "landings", "engine", "workflow", "needs", "terminals"] {
             let page = context(page);
             let mut undiscovered = page.clone();
             undiscovered["orchestrator"] = Value::Null;

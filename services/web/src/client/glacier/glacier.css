@@ -61,6 +61,55 @@
 .g-board[data-phone] .g-ticket { grid-template-columns: var(--glyph) minmax(0, 1fr) auto; }
 .g-board[data-phone] .g-ticket .ui-row-id { display: none; }
 
+/* Landings (ov-1759; ov-1751 landings.html): the Board's list, with the gate
+   as the page's one filled card and rows that open in place. Everything under
+   a row's line starts where its title does. */
+.g-landings { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3) + var(--id-w) + var(--sp-3)); }
+.g-landings .g-body { position: relative; display: flex; flex-direction: column; }
+.g-landings .g-body > * { flex: 1; min-height: 0; }
+.g-landings .g-body > .ui-empty, .g-landings .g-body > .ui-skeleton { position: absolute; z-index: 1; top: 0; left: 0; right: 0; margin: var(--sp-2) var(--list-inset); }
+.g-landings .v-row { left: var(--list-inset); right: var(--list-inset); }
+.g-landings-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--row-h); padding: var(--sp-4) var(--sp-4) 0; color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
+.v-row[data-index="0"] .g-landings-head { padding-top: 0; }
+.g-landing-row { border-radius: var(--r-md); }
+.g-landing-top { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--row-h-list); padding-right: var(--sp-4); }
+.g-landing-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); align-self: stretch; min-height: var(--row-h-list); margin: 0; padding: 0 0 0 var(--sp-4); border: 0; border-radius: inherit; background: none; color: var(--text); font: inherit; text-align: start; white-space: nowrap; cursor: default; }
+.g-landing-line:focus-visible, .g-commit:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.g-landing-line .g-key { color: var(--text-faint); }
+.g-landing-line .g-title { min-width: 0; }
+.g-landing-meta, .g-landing-time { flex: none; color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.g-landing-note { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); font-size: var(--fs-sm); }
+.g-landing-said { margin: 0; padding: 0 var(--sp-4) var(--sp-2) var(--g-under); color: var(--text-muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.g-landing-said[data-failed] { color: var(--danger-text); }
+.g-landing-row:not([data-gate]):hover { background: var(--bg-hover); }
+.g-landing-row[data-active], .g-landing-row[data-opened], .g-landing-row[data-active]:hover, .g-landing-row[data-opened]:hover { background: var(--bg-selected); }
+.g-landing-row[data-opened] { border-radius: var(--r-lg); }
+/* Faint text on the selected fill is under 4.5:1 in dark (ov-1751). */
+:is(.g-landing-row[data-active], .g-landing-row[data-opened]) :is(.g-key, .g-landing-meta, .g-landing-time, .g-landing-note, code) { color: var(--text-muted); }
+.g-landing-row[data-gate] { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-2) 0 var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); }
+.g-landing-row[data-gate][data-active] { box-shadow: inset 0 0 0 var(--hairline) var(--border-strong); }
+.g-gate-steps { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: 0; padding: 0 var(--sp-4) 0 var(--g-under); list-style: none; color: var(--text-faint); font-size: var(--fs-sm); }
+.g-gate-steps li { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.g-gate-steps li[data-now] { color: var(--text); }
+.g-gate-steps .ui-status { width: var(--dot); height: var(--dot); }
+.g-gate-steps + .g-landing-said { padding-top: var(--sp-2); padding-bottom: 0; }
+.g-commits { display: grid; padding: 0 var(--sp-4) var(--sp-2) var(--g-under); }
+[data-gate] .g-commits { padding-top: var(--sp-2); padding-bottom: 0; }
+.g-commit { display: grid; grid-template-columns: var(--id-w) minmax(0, 1fr); gap: var(--sp-3); align-items: center; min-height: var(--row-h); margin: 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); font: inherit; text-align: start; cursor: default; }
+.g-commit:hover { color: var(--text); }
+.g-commit code { font-family: var(--font-mono); font-size: var(--fs-mono); }
+.g-commit-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-landing-acts { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; }
+.g-landings[data-phone] { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
+.g-landings[data-phone] .g-board-head { padding-inline: var(--sp-4); }
+.g-landings[data-phone] .g-landing-line .g-key { display: none; }
+.g-landings[data-phone] :is(.g-landing-top, .g-landing-line) { min-height: calc(var(--touch-h) + var(--sp-1)); }
+.g-landings[data-phone] .g-commit { min-height: var(--touch-h); }
+.g-repair-what, .ui-dialog-body > p { margin: 0; }
+.g-repair-what .g-key { width: auto; }
+.g-repair-reason { display: grid; gap: var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); }
+.g-repair-reason textarea { min-height: calc(3 * var(--row-h)); padding: var(--sp-2); border: var(--hairline) solid var(--border-strong); border-radius: var(--r-md); background: var(--bg-panel); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); resize: vertical; }
+
 /* Needs you (ov-1751 §3, ov-1755): 36 px rows, one open item as the page's
    one filled card; 48 px rows without the id on a phone. */
 .g-needs-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--danger-text); font-size: var(--fs-sm); }

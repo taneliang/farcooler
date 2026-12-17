@@ -129,6 +129,8 @@ declare module 'fc-web' {
   export function glacierBoardWords(): string
   /// The ticket page's own words (ov-1757, glacier_ticket).
   export function glacierTicketWords(): string
+  export function glacierLandings(request: string): string
+  export function glacierLandingsWords(): string
   export function glacierAge(at: number, now: number): string
   export function runnerHealth(runner: string, connection: string): string
   export function needsAttention(count: number): string | undefined

@@ -27,9 +27,9 @@ export function workspaceUrl(runner: string, route: Route): URL {
     if (route.boardTab) url.searchParams.set('tab', route.boardTab)
     if (boardTask && route.boardAgent) url.searchParams.set('agent', route.boardAgent)
   } else {
-    // The frame (glacier/shell) reads where you are from `view`, so Needs You
-    // and the Plan say it too; the hash stays for the pages it doesn't know.
-    if (page === 'needs' || page === 'plan') url.searchParams.set('view', page)
+    // The frame (glacier/shell) reads where you are from `view`, so Needs You,
+    // the Plan and Landings say it too; the hash stays for the pages it doesn't know.
+    if (page === 'needs' || page === 'plan' || page === 'landings') url.searchParams.set('view', page)
     const hash = new URLSearchParams({ page })
     if (ticket) hash.set('ticket', ticket.id)
     url.hash = hash.toString()
@@ -98,6 +98,7 @@ export class WorkspaceHistory {
     const space = params.get('workspace') ?? this.fallback.space
     if (params.get('view') === 'needs') return { space, page: 'needs', tab: 'needs' }
     if (params.get('view') === 'plan') return { space, page: 'plan', tab: 'plan' }
+    if (params.get('view') === 'landings') return { space, page: 'landings', tab: 'board' }
     if (params.get('view') === 'board') {
       const boardTask = params.get('ticket') ?? undefined
       // A link from before ov-1757 names a ticket's changes or files by `review`.

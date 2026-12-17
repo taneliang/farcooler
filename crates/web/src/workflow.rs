@@ -99,6 +99,18 @@ pub fn glacier_board_reads() -> String {
     farcooler_client::glacier_board::reads().to_string()
 }
 
+/// Glacier's Landings page (ov-1759): its rows, and the thread's lines, as `Changes` from `{workspace, today,
+/// landings}`, and the page's own words as JSON. The reads and actions are `workflow_call`'s `landing.*`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierLandings))]
+pub fn glacier_landings(request: &str) -> String {
+    farcooler_client::glacier_landings::landings_json(request)
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierLandingsWords))]
+pub fn glacier_landings_words() -> String {
+    farcooler_client::glacier_landings::words().to_string()
+}
+
 /// The Needs you rows as `Changes`, from `needs_you.list`.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierNeeds))]
 pub fn glacier_needs(list: &str) -> String {

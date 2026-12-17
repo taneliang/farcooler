@@ -125,6 +125,41 @@ export interface Entities {
     time: string
     failed?: boolean
   }
+  /// A landing as a row of the Landings page (ov-1759), as the core groups,
+  /// orders and words it (crates/client glacier_landings.rs).
+  landingRow: {
+    id: string
+    v: number
+    workspace: string
+    /// The group it is drawn under, its head and its place: the gate (a card,
+    /// with no head), Waiting to land, Failed, then a group a day.
+    group: string
+    groupTitle: string
+    groupOrder: number
+    /// Its place within its group, lowest first.
+    rank: number
+    glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail'
+    /// The gate's fill, 0 to 1.
+    progress?: number
+    /// The glyph's tooltip: its state and its tickets.
+    detail: string
+    /// Its first ticket's key, and its tickets' titles.
+    key: string
+    title: string
+    /// How many tickets it carries, in words, when more than one.
+    meta?: string
+    /// Why it waits or failed, or what CI said of one that landed.
+    note?: string
+    /// When it landed, as a clock says it; `since` is when it last moved.
+    time?: string
+    since: number
+    /// The gate card's steps, in order; `now` is the one it is at.
+    steps?: readonly { title: string; glyph: 'todo' | 'run' | 'done' | 'fail'; now: boolean }[]
+    commits: readonly { task: string; key: string; title: string; sha: string }[]
+    /// Its failed tickets can be run again, and its ⋯ menu may hold repairs.
+    retry?: boolean
+    repairs?: boolean
+  }
   /// The orchestrator's place while nothing runs in it (ov-1896), by
   /// workspace id: why, and what the core offers about it.
   seat: {
@@ -342,10 +377,31 @@ export type Kind = keyof Entities
 /// A Restart button in the core's words; `refused` is why it is off.
 export interface Restart { label: string; name: string; refused?: string }
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'seat', 'page', 'note', 'changed'] as const)
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'landingRow', 'seat', 'page', 'note', 'changed'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
+
+/// One of a landing's rare repairs, as its ⋯ menu offers it (crates/client
+/// landing_repairs.rs): the words, and what goes back to the runner unread.
+export interface Repair {
+  item: string | null
+  kind: string | null
+  guard: string
+  label: string
+  /// What it does, said before the person confirms.
+  confirm: string
+  destructive: boolean
+  /// It records the person's own words, asked for by this label.
+  reasonLabel: string | null
+}
+
+/// What came of a repair or a retry, in the core's sentences; `detail` is the runner's own.
+export interface Outcome {
+  ok: boolean
+  message: string
+  detail: string | null
+}
 
 /// What a screen asks the runner to keep it told about. `key` is the
 /// topic's own name; two screens asking for the same key share one

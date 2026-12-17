@@ -6,7 +6,7 @@
 /// Nothing above the sync layer imports this file: screens never call the
 /// runner, they read the store and call actions.
 
-import type { Message, Page, RowFile, Sends, Topic } from './messages'
+import type { Message, Outcome, Page, Repair, RowFile, Sends, Topic } from './messages'
 
 export interface Transport {
   /// Start telling `deliver` about `topic`, from `cursor` when the caller
@@ -22,7 +22,13 @@ export interface Transport {
   file?(terminal: string, file: RowFile): Promise<Uint8Array>
   /// What the runner takes beside a message, or null when it can't say.
   limits?(): Limits | null
+  /// What a landing's ⋯ menu offers now, asked when it opens (ov-1759).
+  repairs?(at: LandingAt, failed: boolean): Promise<Repair[]>
+  /// Send one of them, with the person's reason where it asks for one, or (null) run its failed tickets again.
+  repair?(at: LandingAt, repair: Repair | null, reason?: string): Promise<Outcome>
 }
+
+export interface LandingAt { readonly workspace: string; readonly landing: string }
 
 /// What a runner takes beside a message (`WebRunner.composeLimits`).
 export interface Limits {

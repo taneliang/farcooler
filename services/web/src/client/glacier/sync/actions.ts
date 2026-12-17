@@ -9,9 +9,9 @@
 /// answered item leaves Needs you; the retried ticket says it is being
 /// retried), never a guess at what else the runner will do.
 
-import type { Changes, Entity, Sends } from '../protocol/messages'
-import type { Attachment, Transport, Write } from '../protocol/transport'
-import { NO_DRAFT, type Draft, type Store } from '../store/store'
+import type { Changes, Entity, Repair, Sends } from '../protocol/messages'
+import type { Attachment, LandingAt, Transport, Write } from '../protocol/transport'
+import { NO_DRAFT, type Draft, type Repairing, type Store } from '../store/store'
 import { admit, readFiles } from './attach'
 
 export class Actions {
@@ -114,6 +114,33 @@ export class Actions {
       set(false, null)
     } catch (error) {
       set(false, error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  /// What a landing's ⋯ menu offers now (ov-1759), or null when the runner couldn't say.
+  async repairs(at: LandingAt, failed: boolean): Promise<readonly Repair[] | null> {
+    try {
+      return await (this.transport.repairs?.(at, failed) ?? [])
+    } catch {
+      return null
+    }
+  }
+
+  /// Send `repair`, or with null run the landing's failed tickets again. What came of it stays on the row, and
+  /// `unconfirmed` is said when the runner never answered. One at a time per landing. True once the runner took it.
+  async repair(at: LandingAt, repair: Repair | null, unconfirmed: string, reason?: string): Promise<boolean> {
+    const held = this.store.read().ui.repairs[at.landing]
+    if (held?.sending) return false
+    const set = (next: Repairing): void => this.store.ui({ repairs: { ...this.store.read().ui.repairs, [at.landing]: next } })
+    set({ sending: true, ok: true, said: null, detail: null })
+    try {
+      if (!this.transport.repair) throw new Error('unsupported')
+      const { ok, message, detail } = await this.transport.repair(at, repair, reason)
+      set({ sending: false, ok, said: message, detail })
+      return ok
+    } catch {
+      set({ sending: false, ok: false, said: unconfirmed, detail: null })
+      return false
     }
   }
 

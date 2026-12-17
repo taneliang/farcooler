@@ -26,6 +26,7 @@ export type IconName =
   | 'paperclip'
   | 'pencil'
   | 'plus'
+  | 'rotate-ccw'
   | 'route'
   | 'search'
   | 'server'

@@ -1,8 +1,8 @@
 import type { WorkTerminal, WorkView } from './work-screen'
 
 export type Slot = 'main' | 'side'
-export type Page = 'terminals' | 'needs' | 'board' | 'plan' | 'ticket' | 'engine' | 'workflow'
-export type Tab = Exclude<Page, 'ticket' | 'engine' | 'workflow'>
+export type Page = 'terminals' | 'needs' | 'board' | 'plan' | 'landings' | 'ticket' | 'engine' | 'workflow'
+export type Tab = Exclude<Page, 'landings' | 'ticket' | 'engine' | 'workflow'>
 type WorkCommand = 'start_work' | 'rename_terminal' | 'close_terminal' | 'recover_terminal'
 type Command = WorkCommand | 'commands' | 'shortcuts' | 'terminals' | 'needs' | 'board' | 'plan' | 'engine' | 'workflow' |
   'orchestrator' | 'split' | 'close_split' | 'focus_other' | 'conversation' | 'raw_terminal' | 'close_page' | 'tickets'

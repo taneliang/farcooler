@@ -7,8 +7,8 @@
 
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 
-import type { RowFile, Sends, Topic } from '../protocol/messages'
-import type { Attachment } from '../protocol/transport'
+import type { Repair, RowFile, Sends, Topic } from '../protocol/messages'
+import type { Attachment, LandingAt } from '../protocol/transport'
 import type { Draft, State, Store } from '../store/store'
 
 /// A picture a thread draws: its bytes, and its own size once it has been drawn.
@@ -46,6 +46,8 @@ export interface Glacier {
     terminal(write: { action: 'rename'; terminal: string; name: string } | { action: 'close'; terminal: string }): Promise<string | null>
     restart(terminal: string): Promise<void>
     startOrchestrator(workspace: string, agent: string): Promise<void>
+    repairs(at: LandingAt, failed: boolean): Promise<readonly Repair[] | null>
+    repair(at: LandingAt, repair: Repair | null, unconfirmed: string, reason?: string): Promise<boolean>
     draft(workspace: string, change: Partial<Draft>): void
     reply(need: string, text: string | null): void
     activate(list: string, key: string): void

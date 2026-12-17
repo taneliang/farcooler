@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -415,8 +415,8 @@ function showTab(tab: Tab): void {
 /// The frame moved to `screen` (glacier/shell): put the old page that stands
 /// for it in the page slot. The frame's navigator already wrote the history
 /// entry, so this replaces it (`WorkspaceHistory.navigate`, `replace`) rather
-/// than pushing another. Landings has no page of its own yet: it is the
-/// Engine sheet. Terminals has no screen in the frame, so a URL that names
+/// than pushing another. Landings is Glacier's own page
+/// (ov-1759): its route is here so that Back and a reload return to it. Terminals has no screen in the frame, so a URL that names
 /// none (`frame.ts`) is left to the page the history restored.
 function followFrame(screen: string, ticket: string | null, tab: string | null, agent: string | null): void {
   if (!navigation) return
@@ -425,7 +425,7 @@ function followFrame(screen: string, ticket: string | null, tab: string | null, 
   // Moving, even where no old route changes (the phone's home screen): a command started before opens nothing.
   workScreen?.moved()
   const space = links.here().searchParams.get('workspace') ?? chosenSpace
-  if (screen === 'landings') return void shell.handlers.tool('engine')
+  if (screen === 'landings') return navigation.navigate({ space, page: 'landings', tab: 'board' }, false, true)
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
   else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined, boardTab: tab ?? undefined, boardAgent: agent ?? undefined }, false, true)
 }
@@ -1302,10 +1302,11 @@ function installShellHandlers(): void {
 
 async function boot(): Promise<void> {
   frame.mount($('shell'), {
-    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads, failure: workFailure, ticketFailure: boardFailure },
+    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads, landings: glacierLandings, failure: workFailure, ticketFailure: boardFailure },
     words: glacierWords,
     board: { words: glacierBoardWords, age: glacierAge },
     ticket: { words: glacierTicketWords },
+    landings: { words: glacierLandingsWords },
   })
   installShellHandlers()
   $('reload').addEventListener('click', () => location.reload())

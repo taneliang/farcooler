@@ -66,6 +66,9 @@ export const NO_DRAFT: Draft = Object.freeze({ text: '', pasted: Object.freeze([
 
 export interface Launch { readonly sending: boolean; readonly failed: string | null }
 
+/// A landing's last Retry or repair: on its way, or what came of it.
+export interface Repairing { readonly sending: boolean; readonly ok: boolean; readonly said: string | null; readonly detail: string | null }
+
 /// What the screens share that isn't the runner's and isn't in the URL.
 export interface UiState {
   /// The keyboard's row in each list, by list name: the row's key (a line
@@ -100,8 +103,10 @@ export interface UiState {
   /// The restarts and starts asked for (ov-1896), by terminal or workspace id:
   /// on its way, or why the runner refused it.
   readonly launches: Readonly<Record<string, Launch>>
-  /// The thread's calls opened to their detail, by row id: a row scrolled
-  /// out of the DOM and back is as it was left.
+  /// The last repair or retry of each landing, by its id (ov-1759).
+  readonly repairs: Readonly<Record<string, Repairing>>
+  /// The thread's calls and the landings opened to their detail, by row id: a
+  /// row scrolled out of the DOM and back is as it was left.
   readonly opened: Readonly<Record<string, true>>
 }
 
@@ -133,7 +138,7 @@ export function initialState(): State {
   for (const kind of KINDS) server[kind] = { byId: new Map() }
   return {
     server: server as ServerState,
-    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, launches: {}, opened: {} },
+    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, launches: {}, repairs: {}, opened: {} },
     topics: {},
   }
 }

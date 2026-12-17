@@ -18,9 +18,9 @@
 /// event comes a quarter second later (daemon watch.rs), and until a read of
 /// Needs you that began after the runner took it, the list may still hold it.
 
-import type { Changes, Kind, Message, Page, RowFile, Topic } from './messages'
+import type { Changes, Kind, Message, Outcome, Page, Repair, RowFile, Topic } from './messages'
 import { topicKey } from './messages'
-import type { Limits, Transport, Write } from './transport'
+import type { LandingAt, Limits, Transport, Write } from './transport'
 
 /// What a `PushLink`'s subscription says, as crates/client's `event_json`
 /// writes it: the runner's `Event`, named by its field, with the ids that say
@@ -73,6 +73,9 @@ export interface PushLink {
   /// `Transport.file` and `Transport.limits`, on this connection.
   file?(terminal: string, file: RowFile): Promise<Uint8Array>
   limits?(): Limits | null
+  /// `Transport.repairs` and `Transport.repair`. After a repair the runner took, the topic is read again.
+  repairs?(at: LandingAt, failed: boolean): Promise<Repair[]>
+  repair?(at: LandingAt, repair: Repair | null, reason?: string): Promise<Outcome>
 }
 
 /// The one timer this needs, from outside: a failed read is tried again.
@@ -105,7 +108,7 @@ export function touches(topic: Topic, event: RunnerEvent): boolean {
     case 'thread': return false
     case 'ticket': return event.kind === 'task_changed' && (!event.task || event.task === topic.id) && (event.runner ?? '') === (topic.runner ?? '')
     case 'changed': return event.kind === 'change_set_changed' && event.worktree === topic.worktree
-    // ov-1765's event; a runner without it never says.
+    // ov-1765's event, which carries the landing: the link has taken it by now, and the read asks the runner nothing.
     case 'landings':
       return event.kind === 'landing_changed' && (!event.workspace || event.workspace === topic.workspace)
   }
@@ -208,6 +211,17 @@ export class PushTransport implements Transport {
 
   limits(): Limits | null {
     return this.link?.limits?.() ?? null
+  }
+
+  repairs(at: LandingAt, failed: boolean): Promise<Repair[]> {
+    return this.link?.repairs?.(at, failed) ?? Promise.reject(new Error('closed'))
+  }
+
+  async repair(at: LandingAt, repair: Repair | null, reason?: string): Promise<Outcome> {
+    const outcome = await (this.link?.repair?.(at, repair, reason) ?? Promise.reject(new Error('closed')))
+    const open = this.topics.get(topicKey({ kind: 'landings', workspace: at.workspace }))
+    if (open) void this.read(open)
+    return outcome
   }
 
   private readNeeds(): void {

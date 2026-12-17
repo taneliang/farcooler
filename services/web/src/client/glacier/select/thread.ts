@@ -56,7 +56,11 @@ export function rowLines(rows: Collection<Entity<'row'>>, landings: Collection<E
   mine.sort((a, b) => a.ord - b.ord)
   const landed = [...landings.byId.values()].filter(l => !workspace || l.workspace === workspace).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
   const lines: ThreadLine[] = []
+  // One from before the oldest row held is in history not read yet (or from before this orchestrator): drawn now, the
+  // day's landings would all pile up above the conversation (ov-1759). It shows once that history is paged in.
+  const oldest = mine.find(row => row.at !== undefined)?.at ?? -Infinity
   let next = 0
+  while (next < landed.length && landed[next].at < oldest) next++
   for (const row of mine) {
     // A landing goes before the first row that happened after it.
     if (row.at !== undefined) while (next < landed.length && landed[next].at <= row.at) lines.push(`landing:${landed[next++].id}`)

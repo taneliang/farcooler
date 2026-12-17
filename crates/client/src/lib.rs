@@ -24,6 +24,7 @@ pub mod event_json;
 pub mod ffi;
 pub mod files_json;
 pub mod glacier_board;
+pub mod glacier_landings;
 pub mod glacier_shell;
 pub mod glacier_thread;
 pub mod glacier_ticket;
@@ -52,6 +53,7 @@ pub mod workspaces_json;
 pub mod workflow_presentation;
 pub mod engine_view;
 pub mod engine_page;
+pub mod landing_repairs;
 pub mod enroll_view;
 
 pub mod recovery_view;

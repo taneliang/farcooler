@@ -17,7 +17,7 @@ export const NAMES = 'src/client/ui/icon-names.ts'
 const ICONS = [
   'arrow-down-to-line', 'arrow-left', 'arrow-up', 'bell', 'check', 'chevron-down', 'chevrons-up-down', 'command',
   'ellipsis', 'eye', 'file-text', 'gauge', 'git-merge', 'hammer', 'house', 'inbox', 'kanban', 'keyboard', 'link', 'message-square', 'panel-left',
-  'panel-right', 'paperclip', 'pencil', 'plus', 'route', 'search', 'server', 'settings-2', 'sparkle', 'square',
+  'panel-right', 'paperclip', 'pencil', 'plus', 'rotate-ccw', 'route', 'search', 'server', 'settings-2', 'sparkle', 'square',
   'square-terminal', 'workflow', 'x',
 ]
 

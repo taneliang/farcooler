@@ -102,6 +102,7 @@ function Legacy({ view, state, className, hidden }: { view: LegacyView; state: S
 /// doesn't.
 function titleOf(page: ShellPage, state: ShellState): string {
   if (page === 'needs') return 'Needs You'
+  if (page === 'landings') return 'Landings'
   if (page === 'engine') return state.tools.engine.label
   if (page === 'workflow') return state.tools.workflow.label
   if (page === 'ticket') return titleOf(state.nav.board.disabled ? 'needs' : 'board', state)
@@ -123,7 +124,7 @@ function PageHead({ state, store }: { state: ShellState; store: ShellStore }) {
     </div>
   </header>
   return <Routes location={{ pathname: `/${state.page}` }}>
-    {(['terminals', 'needs', 'board', 'plan', 'engine', 'workflow', 'ticket'] as const).map(page =>
+    {(['terminals', 'needs', 'board', 'plan', 'landings', 'engine', 'workflow', 'ticket'] as const).map(page =>
       <Route key={page} path={`/${page}`} element={head(page)} />)}
   </Routes>
 }
@@ -144,7 +145,7 @@ const NOWHERE = stay()
 /// and Sign Out in reach there, as the old footer did (ov-1778).
 ///
 /// `screen` is a Glacier screen that stands in for the old page showing (the
-/// Board, ov-1756): it takes the head's and the body's place, and the old
+/// Board, ov-1756, and Landings, ov-1759): it takes the head's and the body's place, and the old
 /// nodes stay mounted, hidden, for the code that finds them by id.
 export function LegacyPage({ store = defaultStore, onSettings, screen }: { store?: ShellStore; onSettings?: () => void; screen?: (state: ShellState) => ReactNode }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)

@@ -109,7 +109,7 @@ pub(crate) const DRAFT_GONE: &str = "This draft is no longer waiting for an answ
 
 fn invalid(message: &str) -> SessionError { SessionError::Protocol(message.into()) }
 
-fn decode(workspace: Uuid, raw: &serde_json::Value) -> Result<(State, Capabilities), SessionError> {
+pub(crate) fn decode(workspace: Uuid, raw: &serde_json::Value) -> Result<(State, Capabilities), SessionError> {
     let context: WorkflowContext = serde_json::from_value(raw["context"].clone()).map_err(|_| invalid("Invalid workflow context"))?;
     let auth = context.capabilities;
     if !auth.inspect || auth.workspace != workspace.to_string() { return Err(invalid("Engine inspection is unavailable")); }
@@ -170,6 +170,21 @@ fn offer(kind: Kind, item: &Item, guard: String) -> Offer {
         reason_label: (kind == Kind::ResolveCancellation).then(|| STYLE.label("what you checked")), guard }
 }
 
+/// What `item`'s own state leaves open, as offers.
+pub(crate) fn offers(state: &State, id: &str, item: &Item, auth: &Capabilities) -> Vec<Offer> {
+    if matches!(item.phase, Phase::Done | Phase::Cancelled) { return Vec::new(); }
+    let guard = guard(state, id, item, auth);
+    offered(item, auth).into_iter().map(|kind| offer(kind, item, guard.clone())).collect()
+}
+
+/// The next command's identity, against the board as `state` has it.
+pub(crate) fn mutation(state: &State, auth: &Capabilities) -> Result<Mutation, SessionError> {
+    let principal = auth.decision_principal.as_ref().ok_or_else(|| invalid("missing workflow caller source"))?;
+    let sequence = state.source_sequences.get(&format!("wire:{principal}")).copied().unwrap_or(0)
+        .checked_add(1).ok_or_else(|| invalid("workflow source sequence exhausted"))?;
+    Ok(Mutation { id: Uuid::now_v7().to_string(), revision: state.revision, epoch: state.epoch, sequence })
+}
+
 /// The view's own words. A renderer has them before the first read and while it is offline.
 pub fn words() -> BTreeMap<&'static str, String> {
     let mut words = engine_view::interface_words(crate::plan_view::Style::Apple);
@@ -213,12 +228,10 @@ pub fn page(workspace: Uuid, raw: &serde_json::Value, plan: Option<&Plan>, draft
 {
     let view = engine_view::from_workflow_reply(workspace, raw, plan, STYLE)?;
     let (state, auth) = decode(workspace, raw)?;
-    let actions = state.items.iter().filter(|(_, item)| !matches!(item.phase, Phase::Done | Phase::Cancelled))
-        .filter_map(|(id, item)| {
-            let guard = guard(&state, id, item, &auth);
-            let offers: Vec<_> = offered(item, &auth).into_iter().map(|kind| offer(kind, item, guard.clone())).collect();
-            (!offers.is_empty()).then(|| (id.clone(), offers))
-        }).collect();
+    let actions = state.items.iter().filter_map(|(id, item)| {
+        let offers = offers(&state, id, item, &auth);
+        (!offers.is_empty()).then(|| (id.clone(), offers))
+    }).collect();
     let omitted = raw["items_omitted"].as_u64().unwrap_or_default();
     let notice = (omitted > 0).then(|| format!(
         "This board is too large for one read, so {omitted} {} shown here. Cards with no run are left out first. Every ticket is on the Board.",
@@ -233,10 +246,7 @@ pub fn command(workspace: Uuid, raw: &serde_json::Value, selection: &Selection) 
     if selection.guard != guard(&state, &selection.item, item, &auth) || !offered(item, &auth).contains(&selection.kind) {
         return Ok(None);
     }
-    let principal = auth.decision_principal.clone().ok_or_else(|| invalid("missing workflow caller source"))?;
-    let sequence = state.source_sequences.get(&format!("wire:{principal}")).copied().unwrap_or(0)
-        .checked_add(1).ok_or_else(|| invalid("workflow source sequence exhausted"))?;
-    let mutation = Mutation { id: Uuid::now_v7().to_string(), revision: state.revision, epoch: state.epoch, sequence };
+    let mutation = mutation(&state, &auth)?;
     let (item_id, run, pin) = (selection.item.clone(), item.run.clone(), item.pin.clone());
     Ok(Some(match selection.kind {
         Kind::Cancel => Action::Cancel { mutation, item: item_id, run, pin },
