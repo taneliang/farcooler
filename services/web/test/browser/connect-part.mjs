@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Captures Connect a Runner and Add Runner (ov-1612) at 320, 768 and 1280 px
 // wide, in light and dark: the code field empty, the runner asking (an
-// 80-character name with an unbroken word, from another country than this
-// browser), Connect Runner done, a wrong code, and Add Runner's two steps
+// 80-character name with an unbroken word), Connect Runner done, a wrong code, and Add Runner's two steps
 // with long-named runners not set up here. The run fails if anything is wider
 // than the page, or the page scrolls sideways.
 //
@@ -25,7 +24,7 @@ const out = shots()
 const NOW = 1_795_000_000_000
 // nameOf's most: 80 characters, one of them an unbroken run.
 const LONG = 'kims-extremely-long-named-build-machine-0123456789abcdef in the studio basement'.padEnd(80, 'x').slice(0, 80)
-const look = { status: 200, body: { name: LONG, place: 'Frankfurt am Main, DE', country: 'DE', createdAt: NOW - 3 * 60_000, expiresAt: NOW + 7 * 60_000, here: 'SG' } }
+const look = { status: 200, body: { name: LONG, place: 'Frankfurt am Main, DE', createdAt: NOW - 3 * 60_000, expiresAt: NOW + 7 * 60_000 } }
 const confirm = { status: 200, body: { ok: true, name: LONG } }
 const wrong = { status: 404, body: { error: 'not found' } }
 const unenrolled = [
@@ -49,7 +48,7 @@ const browser = await openChromium()
 const problems = []
 const wants = {
   empty: ['Connect a Runner', 'farcooler-canary runner connect'],
-  asking: [LONG, 'Requested 3 minutes ago from Frankfurt am Main, DE.', 'You’re in SG, not DE', 'will be able to send notifications', 'Connect Runner'],
+  asking: [LONG, 'Requested 3 minutes ago from Frankfurt am Main, DE.', 'will be able to send notifications', 'Connect Runner'],
   done: [`Now answer y on ${LONG}`, 'doesn’t let any browser in', 'Add This Browser'],
   refused: ['That code didn’t work.', 'farcooler-canary runner connect'],
   'add-runner': ['1. Connect It to Your Account', '2. Open It From This Browser', 'farcooler-canary runner connect', 'Connected from Frankfurt am Main, DE', LONG],
@@ -74,7 +73,6 @@ async function shoot(stage, colorScheme, width) {
   const drawn = await page.locator(section).innerText()
   for (const want of wants[stage]) if (!drawn.includes(want)) problems.push(`${name}: doesn’t show “${want}”`)
   if (stage === 'empty' && (await page.locator('#connect-code').inputValue()) !== '') problems.push(`${name}: the code field isn’t empty`)
-  if (stage === 'asking' && !(await page.locator('#connect-origin').evaluate(e => e.classList.contains('warn')))) problems.push(`${name}: another country isn’t a warning`)
   const tall = await page.evaluate(s => document.querySelector(s).scrollHeight + 120, section)
   await page.setViewportSize({ width, height: Math.max(900, tall) })
   const wide = await page.evaluate(s => {

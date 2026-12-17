@@ -1,8 +1,6 @@
 // `farcooler runner connect` in the web app (ov-1612): /connect is its own
 // page, served as the shell is, and the page's look and confirm reach the
-// relay through /api/relay with only the code in them. The look's answer
-// gains the browser's own country, so the page can warn when the runner asked
-// from somewhere else.
+// relay through /api/relay with only the code in them.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,8 +10,8 @@ import { ACCESS, envWith, get, ORIGIN, OWNER, relay, SESSION } from './helpers'
 afterEach(() => vi.unstubAllGlobals())
 
 const good = { 'x-fc': '1', origin: ORIGIN, cookie: SESSION, 'content-type': 'application/json' }
-const send = (route: string, body: unknown, cf?: Record<string, string>) =>
-  get(`/api/relay/${route}`, envWith(), { method: 'POST', headers: good, body: JSON.stringify(body), ...(cf ? { cf } : {}) } as RequestInit)
+const send = (route: string, body: unknown) =>
+  get(`/api/relay/${route}`, envWith(), { method: 'POST', headers: good, body: JSON.stringify(body) })
 
 describe('/connect', () => {
   it('is the shell for a signed-in browser, and sign-in for one signed out', async () => {
@@ -39,7 +37,7 @@ describe('connect/look and connect/confirm', () => {
 
   it('forward only the code, with the session’s bearer', async () => {
     const calls = relay(OWNER, {
-      '/v1/connect/look': () => Response.json({ name: 'studio', place: 'Berlin, DE', country: 'DE', createdAt: 1, expiresAt: 2 }),
+      '/v1/connect/look': () => Response.json({ name: 'studio', place: 'Berlin, DE', createdAt: 1, expiresAt: 2 }),
       '/v1/connect/confirm': () => Response.json({ ok: true, name: 'studio' }),
     })
     expect((await send('connect/look', { code: 'WDJB-MJHT', account: 'someone-else', secret: 'x' })).status).toBe(200)
@@ -58,14 +56,6 @@ describe('connect/look and connect/confirm', () => {
       expect((await send('connect/look', { code })).status, String(code)).toBe(400)
     }
     expect(calls.some(c => c.path.startsWith('/v1/connect/'))).toBe(false)
-  })
-
-  it('adds the browser’s own country to the look, from Cloudflare, never from the page', async () => {
-    relay(OWNER, { '/v1/connect/look': () => Response.json({ name: 'studio', place: 'Berlin, DE', country: 'DE', createdAt: 1, expiresAt: 2 }) })
-    const looked = await send('connect/look', { code: 'WDJB-MJHT', here: 'DE' }, { country: 'SG' })
-    expect(await looked.json()).toMatchObject({ name: 'studio', country: 'DE', here: 'SG' })
-    const unknown = await send('connect/look', { code: 'WDJB-MJHT' })
-    expect((await unknown.json<any>()).here).toBeNull()
   })
 
   it('passes the relay’s refusals through: a wrong code, and too many', async () => {

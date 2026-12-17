@@ -19,21 +19,10 @@ describe('Connect a Runner', () => {
   })
 
   it('asks Rust to say when and where the runner asked', async () => {
-    const answer = await lookCode(answering('connect/look', 200, { name: 'studio', place: 'Berlin, DE', country: 'DE', createdAt: 0, here: 'DE' }), 'WDJB-MJHT')
+    const answer = await lookCode(answering('connect/look', 200, { name: 'studio', place: 'Berlin, DE', createdAt: 0 }), 'WDJB-MJHT')
     expect(answer.ok).toBe(true)
     if (!answer.ok) return
-    expect(origin(answer.looked, 60_000)).toEqual({
-      say: { say: 'connect_origin', created_at: 0, now: 60_000, place: 'Berlin, DE', here: 'DE', country: 'DE', warn: false },
-      warn: false,
-    })
-  })
-
-  it('warns when the runner asked from another country, and only then', () => {
-    const abroad = origin({ name: 'studio', place: 'Berlin, DE', country: 'DE', createdAt: 0, here: 'SG' }, 120_000)
-    expect(abroad.warn).toBe(true)
-    expect(abroad.say).toMatchObject({ say: 'connect_origin', warn: true, here: 'SG', country: 'DE' })
-    // Not knowing either country is no warning.
-    expect(origin({ name: 'studio', place: null, country: null, createdAt: 0, here: 'SG' }, 0).warn).toBe(false)
+    expect(origin(answer.looked, 60_000)).toEqual({ say: 'connect_origin', created_at: 0, now: 60_000, place: 'Berlin, DE' })
   })
 
   it('tells a wrong code, too many tries and no relay apart', async () => {

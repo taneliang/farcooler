@@ -18,14 +18,11 @@ import type { Say } from './say'
 
 export type Call = (route: string, body: unknown) => Promise<{ status: number; body: any }>
 
-/// What the relay says about a live code, plus `here`, this browser's own
-/// country as the Worker read it (services/web/src/api.ts).
+/// What the relay says about a live code.
 export interface Looked {
   name: string
   place: string | null
-  country: string | null
   createdAt: number
-  here: string | null
 }
 
 export type Refused = 'wrong' | 'limited' | 'offline'
@@ -55,7 +52,7 @@ export async function lookCode(call: Call, code: string): Promise<{ ok: true; lo
   const b = answer.body ?? {}
   if (typeof b.name !== 'string' || typeof b.createdAt !== 'number') return { ok: false, why: 'offline' }
   const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
-  return { ok: true, looked: { name: b.name, place: text(b.place), country: text(b.country), createdAt: b.createdAt, here: text(b.here) } }
+  return { ok: true, looked: { name: b.name, place: text(b.place), createdAt: b.createdAt } }
 }
 
 /// Connect Runner: the code is confirmed into this account, or why not.
@@ -68,12 +65,9 @@ export async function confirmCode(call: Call, code: string): Promise<{ ok: true 
 /// The command a person runs on the runner, for this build's CLI.
 export const connectCommand = (cli: string) => `${cli} runner connect`
 
-/// When and where the runner asked. A warning when it asked from another
-/// country than this browser is in: that is what a phished code looks like.
-export function origin(looked: Looked, now: number): { say: Say; warn: boolean } {
-  const warn = !!(looked.here && looked.country && looked.here !== looked.country)
-  const { createdAt, place, here, country } = looked
-  return { say: { say: 'connect_origin', created_at: createdAt, now, place, here, country, warn }, warn }
+/// When and where the runner asked.
+export function origin({ createdAt, place }: Looked, now: number): Say {
+  return { say: 'connect_origin', created_at: createdAt, now, place }
 }
 
 export interface ConnectPage {
@@ -132,10 +126,7 @@ export function connectScreen(page: ConnectPage): void {
     input.disabled = true
     submit.hidden = true
     $('connect-name').textContent = say({ say: 'connect_title', name: looked.name })
-    const asked = origin(looked, page.now())
-    const line = $('connect-origin')
-    line.textContent = say(asked.say)
-    line.classList.toggle('warn', asked.warn)
+    $('connect-origin').textContent = say(origin(looked, page.now()))
     $('connect-does').textContent = say({ say: 'connect_does', name: looked.name })
     asking.hidden = false
     const confirm = $<HTMLButtonElement>('connect-confirm')

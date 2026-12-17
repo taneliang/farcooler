@@ -339,7 +339,6 @@ code.inline { font: var(--fs-body)/ var(--lh-prose) var(--font-mono); padding: v
 .connect-row input:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
 .connect-row input:disabled { opacity: .7; }
 .connect-origin { color: var(--text-muted); }
-.connect-origin.warn { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger-text); }
 .invitations li span { flex: 1 1 var(--measure-row); max-width: var(--measure); overflow-wrap: anywhere; }
 .invitations li button { flex: none; align-self: flex-start; }
 .runner-tools { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); }

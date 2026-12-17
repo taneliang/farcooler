@@ -27,7 +27,7 @@ export type Say =
   | { say: 'not_connected'; runners: string[] }
   | { say: 'check_code'; failed: string[] }
   | { say: 'connect_title' | 'connect_does' | 'connect_answer_title' | 'connect_answer_detail' | 'connect_add_browser'; name: string }
-  | { say: 'connect_origin'; created_at: number; now: number; place: string | null; here: string | null; country: string | null; warn: boolean }
+  | { say: 'connect_origin'; created_at: number; now: number; place: string | null }
   | { say: 'connect_refused'; word: 'wrong' | 'limited' | 'offline'; command: string }
   | { say: 'connected_from'; place: string }
   | { say: 'connect_to_runner' | 'cant_connect'; name: string }

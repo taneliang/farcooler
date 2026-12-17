@@ -83,9 +83,7 @@ import { withHeaders } from './headers'
 ///   session's account and lets it send that account notifications; it lets
 ///   no browser into the runner, which still adds a key only by a command run
 ///   on it. The relay holds wrong codes to its guessing limits per account and
-///   per visitor (services/relay/src/connect.ts). Look's answer gains `here`,
-///   this browser's country as Cloudflare reports it, so the page can warn
-///   when the runner asked from another.
+///   per visitor (services/relay/src/connect.ts).
 ///
 /// - `account/notices` (ov-1612 review): the relay's own notices to the
 ///   session's account, which the service worker shows when a Web Push wakes
@@ -156,10 +154,6 @@ export async function api(request: Request, url: URL, env: Configured & WebEnv):
       const code = (body as { code?: unknown }).code
       if (typeof code !== 'string' || code.length > 64) return json({ error: 'bad request' }, 400, cookies())
       answer = await caller.connect(sub as 'look' | 'confirm', { code })
-      if (answer.kind === 'ok' && sub === 'look') {
-        const here = (request as { cf?: { country?: unknown } }).cf?.country
-        answer = { kind: 'ok', body: { ...answer.body, here: typeof here === 'string' && /^[A-Z]{2}$/.test(here) ? here : null } }
-      }
     } else if (kind === 'rtc') {
       answer = await caller.rtc(sub as 'open' | 'send' | 'poll', body as Record<string, unknown>)
     } else if (kind === 'web') {

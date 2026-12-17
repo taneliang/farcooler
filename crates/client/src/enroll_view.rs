@@ -59,9 +59,8 @@ pub enum Say {
     // Connect a Runner (ov-1612): a runner `farcooler runner connect` named,
     // asking to join this account. Connecting lets no browser in.
     ConnectTitle { name: String },
-    /// When and where the runner asked; `warn` when it asked from another
-    /// country than this browser is in (the page decides, and marks the line).
-    ConnectOrigin { created_at: i64, now: i64, place: Option<String>, here: Option<String>, country: Option<String>, warn: bool },
+    /// When and where the runner asked.
+    ConnectOrigin { created_at: i64, now: i64, place: Option<String> },
     ConnectDoes { name: String },
     /// `wrong`, `limited` or anything else for an unreachable relay, with the
     /// command that makes a new code.
@@ -135,7 +134,7 @@ pub fn words(say: Say) -> String {
         Say::Adding { runner } => format!("Adding it to {runner}. Verify with your passkey."),
         Say::ReplyNotSent => "The runners added it, but Far Cooler couldn’t send it the answer. Make a new code on the new device and approve it again.".into(),
         Say::ConnectTitle { name } => format!("Connect {name}?"),
-        Say::ConnectOrigin { created_at, now, place, here, country, warn } => connect_origin(created_at, now, place, here, country, warn),
+        Say::ConnectOrigin { created_at, now, place } => connect_origin(created_at, now, place),
         Say::ConnectDoes { name } => format!(
             "{name} will be able to send notifications to your phone and this browser, and will show in your runners. \
              Only connect a runner you started connecting yourself, in the last few minutes."
@@ -173,7 +172,7 @@ pub fn words(say: Say) -> String {
     }
 }
 
-fn connect_origin(created_at: i64, now: i64, place: Option<String>, here: Option<String>, country: Option<String>, warn: bool) -> String {
+fn connect_origin(created_at: i64, now: i64, place: Option<String>) -> String {
     let minutes = (now - created_at).max(0) / 60_000;
     let when = match minutes {
         0 => "just now".to_string(),
@@ -181,13 +180,7 @@ fn connect_origin(created_at: i64, now: i64, place: Option<String>, here: Option
         n => format!("{n} minutes ago"),
     };
     let from = place.filter(|p| !p.is_empty()).map(|p| format!(" from {p}")).unwrap_or_default();
-    let said = format!("Requested {when}{from}.");
-    match (warn, here, country) {
-        (true, Some(here), Some(country)) => format!(
-            "{said} You’re in {here}, not {country}. If you didn’t run the command on a computer there yourself, don’t connect it."
-        ),
-        _ => said,
-    }
+    format!("Requested {when}{from}.")
 }
 
 fn remove_button(confirming: bool) -> &'static str {
@@ -337,22 +330,12 @@ mod tests {
     }
 
     #[test]
-    fn connect_says_when_and_where_the_runner_asked_and_warns_from_abroad() {
-        let origin = |ms: i64, warn: bool| {
-            words(Say::ConnectOrigin {
-                created_at: 0, now: ms, place: Some("Berlin, DE".into()), here: Some("SG".into()), country: Some("DE".into()), warn,
-            })
-        };
-        assert_eq!(origin(10_000, false), "Requested just now from Berlin, DE.");
-        assert_eq!(origin(60_000, false), "Requested 1 minute ago from Berlin, DE.");
-        assert_eq!(
-            origin(120_000, true),
-            "Requested 2 minutes ago from Berlin, DE. You’re in SG, not DE. If you didn’t run the command on a computer there yourself, don’t connect it."
-        );
-        assert_eq!(
-            said(r#"{"say":"connect_origin","created_at":0,"now":0,"place":null,"here":null,"country":null,"warn":false}"#),
-            "Requested just now."
-        );
+    fn connect_says_when_and_where_the_runner_asked() {
+        let origin = |ms: i64| words(Say::ConnectOrigin { created_at: 0, now: ms, place: Some("Berlin, DE".into()) });
+        assert_eq!(origin(10_000), "Requested just now from Berlin, DE.");
+        assert_eq!(origin(60_000), "Requested 1 minute ago from Berlin, DE.");
+        assert_eq!(origin(120_000), "Requested 2 minutes ago from Berlin, DE.");
+        assert_eq!(said(r#"{"say":"connect_origin","created_at":0,"now":0,"place":null}"#), "Requested just now.");
     }
 
     #[test]

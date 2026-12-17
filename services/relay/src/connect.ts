@@ -102,13 +102,13 @@ export function typedCode(value: unknown): string | null {
 
 /// Where a request came from, as Cloudflare reports it: `Berlin, DE`, or the
 /// country alone. Nothing that the requester wrote.
-function placeOf(request: Request): { place: string | null; country: string | null } {
+function placeOf(request: Request): string | null {
   const cf = (request as { cf?: { city?: unknown; country?: unknown } }).cf
   const clean = (value: unknown, most: number) =>
     typeof value === 'string' ? [...withoutUnshown(value).replace(/\s+/g, ' ').trim()].slice(0, most).join('') || null : null
   const country = clean(cf?.country, 2)
   const city = clean(cf?.city, 40)
-  return { place: city && country ? `${city}, ${country}` : country, country }
+  return city && country ? `${city}, ${country}` : country
 }
 
 /// The web app's /connect for this relay's channel, or null for a channel
@@ -184,7 +184,7 @@ async function start(body: Record<string, unknown>, request: Request, env: Env):
   ])
   if (((waiting.results?.[0] as { n: number } | undefined)?.n ?? 0) >= WAITING_PER_ADDRESS) return json({ error: 'slow_down' }, 429)
 
-  const { place, country } = placeOf(request)
+  const place = placeOf(request)
   const secret = hex()
   const expiresAt = now + CONNECT_TTL_MS
   // A new code that happens to be a live one's is drawn again; the odds of a
@@ -192,10 +192,10 @@ async function start(body: Record<string, unknown>, request: Request, env: Env):
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = newCode()
     const inserted = await env.DB.prepare(
-      `INSERT INTO connect_requests (secret_hash, code_hash, install_key, name, runner_key_fingerprint, place, country, address_key, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (code_hash) DO NOTHING`,
+      `INSERT INTO connect_requests (secret_hash, code_hash, install_key, name, runner_key_fingerprint, place, address_key, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (code_hash) DO NOTHING`,
     )
-      .bind(await hashed('secret', secret), await hashed('code', code), await runnerKey(install), name, key.fingerprint, place, country, address, now, expiresAt)
+      .bind(await hashed('secret', secret), await hashed('code', code), await runnerKey(install), name, key.fingerprint, place, address, now, expiresAt)
       .run()
     if ((inserted.meta?.changes ?? 0) === 1) {
       return json({ secret, code: `${code.slice(0, 4)}-${code.slice(4)}`, url: connectUrl(env), expiresAt, interval: POLL_INTERVAL_S })
@@ -208,7 +208,6 @@ interface Live {
   secret_hash: string
   name: string
   place: string | null
-  country: string | null
   created_at: number
   expires_at: number
 }
@@ -270,7 +269,7 @@ async function typed(
 
 async function liveByCode(env: Env, code: string, now: number): Promise<Live | null> {
   return await env.DB.prepare(
-    `SELECT secret_hash, name, place, country, created_at, expires_at FROM connect_requests
+    `SELECT secret_hash, name, place, created_at, expires_at FROM connect_requests
      WHERE code_hash = ? AND confirmed_at IS NULL AND expires_at > ?`,
   )
     .bind(await hashed('code', code), now)
@@ -282,7 +281,7 @@ async function liveByCode(env: Env, code: string, now: number): Promise<Live | n
 async function look(_account: string, code: string, env: Env, now: number): Promise<Response | null> {
   const row = await liveByCode(env, code, now)
   if (!row) return null
-  return json({ name: row.name, place: row.place, country: row.country, createdAt: row.created_at, expiresAt: row.expires_at })
+  return json({ name: row.name, place: row.place, createdAt: row.created_at, expiresAt: row.expires_at })
 }
 
 /// Connect Runner: one UPDATE that only an unconfirmed, live request takes, so

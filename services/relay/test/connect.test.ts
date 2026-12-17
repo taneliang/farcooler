@@ -146,7 +146,7 @@ describe('farcooler runner connect (ov-1612)', () => {
     // Typed in any case, with or without the dash.
     const looked = await call('/v1/connect/look', { code: s.code.toLowerCase().replace('-', ' ') }, { user: ALICE })
     expect(looked.status).toBe(200)
-    expect(looked.body).toMatchObject({ name: 'studio', place: 'Berlin, DE', country: 'DE' })
+    expect(looked.body).toMatchObject({ name: 'studio', place: 'Berlin, DE' })
     expect(typeof looked.body.createdAt).toBe('number')
 
     const confirmed = await call('/v1/connect/confirm', { code: s.code }, { user: ALICE })
