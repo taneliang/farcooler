@@ -95,7 +95,7 @@ pub async fn run(pairing: impl Fn() -> Option<Pairing>, door: Door, mut out: mps
             Closed::Refused(status) => {
                 tracing::warn!(status, "the relay refused this runner's token for web sessions");
                 refused.store(status, Ordering::Relaxed);
-                // Over as soon as the runner is paired again (Add Runner
+                // Over as soon as the runner is paired again (a new connect or join
                 // saves a new token), not only at the end of the wait.
                 drain_for(&mut out, REFUSED_WAIT, &door, || pairing().is_none_or(|now| now != p)).await;
                 continue;

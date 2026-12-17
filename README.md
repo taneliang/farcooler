@@ -113,7 +113,7 @@ A **runner** is one `farcoolerd` daemon, for one Unix user on one host.
    a machine that has the `farcooler` command installs it over SSH. Later,
    `farcooler runner update` brings a runner up to date.
 2. **Connect your browser.** Open the web client, sign in, and choose Add
-   Runner. It shows a `farcooler join` command with a code in it. Run that in a
+   a New Runner. It shows a `farcooler join` command with a code in it. Run that in a
    terminal on the runner, and compare the codes the two sides show. After
    that, approve each new browser from the Devices page of one that's already
    connected.
