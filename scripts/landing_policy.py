@@ -156,6 +156,7 @@ SCRIPT_USERS = {
     'scripts/install-linux-runner.sh': None,  # Full: shipped installer and updater trust root, include_str!'d by standalone_linux.rs so a Rust build input; retain conservative fallback.
     'scripts/install-mac-runner.sh': None,  # Full: shipped installer and updater trust root; retain conservative fallback.
     'scripts/landing_area.py': None,  # Full: the landing gate's test selection and dependency store.
+    'scripts/landing_tree.py': None,  # Full: the landing gate's kept build folder (ov-1892).
     'scripts/landing_reach.py': None,  # Full: it decides which steps of every family a landing check runs (ov-1878).
     'scripts/landing-benchmark-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
     'scripts/landing-benchmark.py': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -178,7 +179,7 @@ SCRIPT_USERS = {
     'scripts/mac-runner-public-keys.txt': None,  # Full: runner manifest trust anchor; retain conservative fallback.
     'scripts/macos-rust-soak-test.py': {'wire'},  # ci.yml wire invokes the controller regression tests.
     'scripts/macos-rust-soak.py': {'wire'},  # The wire regression tests import the controller; live polling runs only in Actions.
-    'scripts/macos-rust-tests.json': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/macos-rust-tests.json': {'rust'},  # Only macos-rust-tests.py reads it, to pick the Mac jobs' tests (ov-1892).
     'scripts/macos-rust-tests.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/fake-farcooler.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/fake-gh.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -187,6 +188,7 @@ SCRIPT_USERS = {
     'scripts/manager-skill-pressure/run-claude.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/scenarios.md': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/manager-skill-pressure/score.py': None,  # Full: transitive gate users not established; retain conservative fallback.
+    'scripts/landing-tree-test.py': {'wire'},  # wire lane-gate --self-test runs it (ov-1892).
     'scripts/machine-budget-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite.
     'scripts/machine_budget.py': None,  # Full: lane-gate and heavy run their steps in its slots (ov-1887).
     'scripts/machine_limits.py': None,  # Full: lane-gate and heavy_lock read build jobs and the load limit from it.
@@ -284,7 +286,8 @@ _GATE_TEST_READS = (
     "scripts/landing-gate-test.py", "scripts/landing-gate", "scripts/lane-gate.py", "scripts/landing_policy.py",
     "scripts/ci-changes.py", "scripts/canary-plan.py", "scripts/rust-select.py", "scripts/heavy",
     "scripts/heavy_lock.py", "scripts/machine_budget.py", "scripts/machine_limits.py", "scripts/process_guard.py", "scripts/gate_disk.py",
-    "scripts/seed_target.py", "scripts/landing_area.py", "scripts/landing_reach.py", "scripts/gate_self_tests.py", "scripts/dependency-seed.py",
+    "scripts/seed_target.py", "scripts/landing_area.py", "scripts/landing_tree.py", "scripts/landing_reach.py", "scripts/gate_self_tests.py",
+    "scripts/dependency-seed.py",
     "scripts/gate_evidence.py", "scripts/gate_sccache.py", "scripts/gate-flaky.py", "scripts/gate_verdict.py",
     "scripts/fixtures/gate-verdicts/", "scripts/quarantine.py",
     "scripts/doc-comment-check.py", "scripts/actionlint.sh", "scripts/actionlint/queue.patch",
@@ -299,7 +302,7 @@ _GATE_TEST_READS = (
 # lane-gate --self-test runs the landing gate's, policy's, benchmark's and process
 # guard's tests too; the fixture and lifetime tests run all of it again.
 _LANE_READS = _GATE_TEST_READS + (
-    "scripts/landing-policy-test.py", "scripts/machine-budget-test.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
+    "scripts/landing-policy-test.py", "scripts/landing-tree-test.py", "scripts/machine-budget-test.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
     "scripts/process_guard_test.py", "scripts/tmux-leak-check.py", "scripts/test-leak-check.py",
     "scripts/web-gate-inputs.py", "scripts/gate-test-fixture.py", "scripts/gate-test-fixture-test.py",
     "scripts/lane-gate-lifetime-test.py", ".github/actionlint.yaml", "services/web/test/browser/", "crates/protocol/build.rs",
@@ -1036,7 +1039,9 @@ def area_selection(repo, changes, load_module):
         reasons.append(f"in no crate, left to CI: {shown}")
     for name, chosen in narrowed.items():
         reasons.append(f"{name}: {len(chosen['modules'])} changed or dependent module(s) and "
-                       f"{len(chosen['tests'])} integration test(s) (ov-1867)")
+                       f"{len(chosen['tests'])} integration test(s) (ov-1867)"
+                       + (f", less {len(chosen['spared'])} test(s) over the time limit, left to CI (ov-1892)"
+                          if chosen.get("spared") else ""))
     proposal = with_binaries(shadow, metadata, {"full": False, "area": True, "packages": names, "reasons": reasons,
                                                 "narrowed": narrowed})
     for name, chosen in narrowed.items():
@@ -1054,8 +1059,8 @@ def narrowed_tests(repo, names, changes):
     if not (Path(repo) / "crates/daemon/src/lib.rs").is_file():
         return {}  # A fixture workspace.
     import landing_area
-    chosen = {name: landing_area.select(repo, name, changes) for name in names if name in landing_area.CRATES}
-    return {name: selection for name, selection in chosen.items() if selection is not None}
+    return {name: landing_area.select(repo, name, changes, landing_area.test_times(repo, name))
+            for name in names if name in landing_area.CRATES}
 
 
 def with_binaries(shadow, metadata, proposal):
@@ -1831,7 +1836,7 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
             for step in plans[job]:
                 step.job = job
                 if step.run.lstrip().startswith("cargo "):
-                    step.env = {**step.env, "CARGO_TARGET_DIR": beside_target(repo, job)}
+                    step.env = {**step.env, "CARGO_TARGET_DIR": beside_target(getattr(args, "build_tree", None) or repo, job)}
                 if job in ("rust-lints", "rust-apple"):
                     step.nice = LINT_NICE
             beside.append(job)

@@ -1572,13 +1572,26 @@ def run_jobs(chosen, plans, rows, repo, tmp, ctx, logdir, args, *, carry_depende
                 return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
             # The engine gives each landing a fresh checkout, and so a cold target (ov-1867).
             import landing_area
+            import landing_tree
             def say(line):  # in the table too: a store that can't work passes the gate and only costs minutes
                 print(line, flush=True)
                 rows.append(("rust", "compiled dependencies", line.removeprefix("lane-gate: compiled dependencies").lstrip(": "), "", ""))
+            def families():
+                return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
+            if not landing_tree.web_builds_rust(plans if "web" in chosen else {}):  # ov-1892
+                with landing_tree.opened(repo, say) as admitted.build_tree:
+                    if admitted.build_tree:
+                        before = tracked_state(admitted.build_tree)
+                        failed = families()
+                        if failed:
+                            landing_tree.drop_if_broken(admitted.build_tree, logdir, say)
+                        row = tracked_change_row(before, admitted.build_tree)
+                        rows.extend([row] if row else [])
+                        return failed or bool(row)
             (repo / "target").mkdir(exist_ok=True)
             landing_area.take(repo, repo / "target", say)
             try:
-                return landing_policy.run(chosen, plans, rows, repo, tmp, ctx, logdir, admitted, run_one_job)
+                return families()
             finally:
                 landing_area.keep(repo, repo / "target", say)
         for j in chosen:
@@ -1619,6 +1632,11 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
     failed = False
     if j in HEAVY and not args.no_load_wait:
         wait_for_load()
+    kept = getattr(args, "build_tree", None)  # ov-1892
+    if kept:
+        import landing_tree
+        kept = kept if j in landing_tree.JOBS else None
+        repo = kept or repo
     env = base_env(repo, tmp, ctx, args.strict_leaks)
     selected = getattr(args, "toolchain_env", None)
     if not quick and selected:
@@ -1633,6 +1651,8 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         env.update(hl.lean_cargo_env(repo))
     elif j in {"rust", "rust-lints"}:
         env.update(hl.prepare_lane_build(repo))
+    if kept:
+        env.update(landing_tree.BUILD_ENV)
     env.update(flaky_env(logdir))
     env.update(getattr(args, "import_env", {}))
     env.update(verdict_env(repo, ctx))

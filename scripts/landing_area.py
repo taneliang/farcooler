@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 
 # ---------------------------------------------------------------- tests
 
@@ -30,6 +31,11 @@ SUBTREE_TESTS = 300
 # The modules, and the integration tests, that name a changed module run when there are at most this many.
 # More than that means a name everything uses, and is CI's.
 DEPENDENTS = 8
+# How long the chosen tests may take in all, one after another, by their last times (ov-1892): about 20 s beside each
+# other. The changed files' own tests come first, and the shortest first, so this drops the fewest. A test over
+# LONG_SECONDS runs only for its own file: one of 45 s ran for every change that named its module. The rest is CI's.
+TEST_SECONDS, LONG_SECONDS, RECENT_DAYS = 240, 10, 14
+PASSED = re.compile(r"^ +(?:PASS|LEAK) \[ *([\d.]+)s\] +(?:\([^)]*\) +)?(\S+) (\S+)$", re.M)
 TEST_ATTRIBUTE = re.compile(r"^\s*#\[(?:tokio::)?test\b", re.M)
 DECLARATION = re.compile(
     r"^[ \t]*((?:#\[[^\n]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;", re.M)
@@ -61,13 +67,52 @@ def _names(module):
     return re.compile(rf"\b{name}::|^\s*(?:pub\s+)?use\s[^;]*\b{name}\b", re.M)
 
 
-def select(repo, package, changes):
-    """The nextest arguments for `package`'s share of `changes`, or None to run all its tests.
+def test_times(repo, package):
+    """{(test's name, whether it is an integration test): seconds}: `package`'s tests in recent landing checks.
 
-    {"targets": [...], "filter": str, "modules": [...], "tests": [...], "left": [...]}. Runs the tests in each
+    Read from the logs the engine keeps beside its landing trees (output-wf1-*/rust-*.log), the newest time of each.
+    Nothing is written: a test left out for RECENT_DAYS has no time, so it runs and is timed again."""
+    times, oldest = {}, time.time() - RECENT_DAYS * 86400
+    if not TREE.fullmatch(Path(repo).resolve().name):
+        return times  # not a landing tree: there are no logs to read
+    logs = []
+    for log in Path(repo).resolve().parent.glob("output-wf1-*/rust-*.log"):
+        try:
+            logs.append((log.stat().st_mtime, log))
+        except OSError:
+            continue  # the engine removed it meanwhile
+    for _, log in sorted(entry for entry in logs if entry[0] > oldest):
+        try:
+            text = log.read_text(errors="replace")
+        except OSError:
+            continue
+        for seconds, binary, name in PASSED.findall(text):
+            if binary in (package, f"{package}::it"):
+                times[name, binary != package] = float(seconds)
+    return times
+
+
+def over_budget(times, own, reached):
+    """The tests left to CI, of those `own` and `reached` say are chosen. A test with no known time always runs."""
+    left, total = set(), 0.0
+    chosen = [(not own(*test), seconds, test) for test, seconds in times.items() if own(*test) or reached(*test)]
+    for far, seconds, test in sorted(chosen):
+        if (far and seconds > LONG_SECONDS) or total + seconds > TEST_SECONDS:
+            left.add(test)
+        else:
+            total += seconds
+    return left
+
+
+def select(repo, package, changes, times=None):
+    """The nextest arguments for `package`'s share of `changes`.
+
+    {"targets": [...], "filter": str, "modules": [...], "tests": [...], "left": [...], "spared": [...]}. Runs the tests in each
     changed file; under a changed module, or beside it by name (`x_tests` for `x`); in the few modules and
-    integration tests that name it; and SMOKE. `left` says what was found and left to CI. None when a changed
-    file is not source this can place: a manifest, a build script, a fixture nothing here includes by name.
+    integration tests that name it; and SMOKE. Less what over_budget() leaves out, by `times` (test_times); `spared`
+    names those. `left` says what else was found and left to CI. A changed file this can't place (a manifest, a build script, a
+    fixture nothing here includes by name) selects nothing by itself: it ran all 4,400 tests, for 340 s (ov-1892).
+    The check still compiles and lints everything, and CI runs every test before the landing reaches main.
     """
     root = Path(repo) / CRATES[package]
     source, prefix = root / "src", CRATES[package] + "/"
@@ -78,20 +123,25 @@ def select(repo, package, changes):
     integration = {file.stem: file.read_text(errors="replace") for file in sorted((root / "tests/it").glob("*.rs"))
                    if file.stem != "main"}
     changed, tests, left, binaries = set(), set(SMOKE.get(package, ())), [], False
+    edited = set()  # the integration modules whose own files changed
+    def unplaced(path):
+        left.append(f"{path}: which tests it reaches is not known")
     for status, path in changes:
         if not path.startswith(prefix):
             continue
         file, inside = Path(repo) / path, path[len(prefix):]
         if inside in ("Cargo.toml", "build.rs"):
-            return None
-        if file in files:
+            unplaced(path)
+        elif file in files:
             changed.add(files[file])
         elif not path.endswith(".rs"):
+            if status.startswith("D"):
+                continue  # What read it changed too, or no longer compiles.
             named = re.compile(rf'"[^"\n]*\b{re.escape(file.name)}"')
             readers = {m for m, text in texts.items() if named.search(text)}
             readers_tests = {t for t, text in integration.items() if named.search(text)}
             if not (readers or readers_tests or path.endswith(".md")):
-                return None
+                unplaced(path)
             changed |= readers
             tests |= readers_tests
         elif status.startswith("D"):
@@ -99,17 +149,19 @@ def select(repo, package, changes):
         elif inside.startswith("tests/"):
             parts = inside.split("/")
             if len(parts) == 2:
-                return None  # A test binary of its own, beside tests/it/: all the crate's tests.
-            if len(parts) == 3:
+                unplaced(path)  # A test binary of its own, beside tests/it/.
+            elif len(parts) == 3:
                 tests.add(file.stem)  # main.rs is not a module and drops out below
+                edited.add(file.stem)
             else:  # tests/it/common/mod.rs: every module that declares or uses it
                 names = {parts[2], file.stem} - {"mod"}
                 used = re.compile(rf"\b(?:mod\s+|crate::)(?:{'|'.join(map(re.escape, sorted(names)))})\b")
+                edited |= names
                 tests |= (names & set(integration)) | {t for t, text in integration.items() if used.search(text)}
         elif inside.startswith("src/bin/") or inside == "src/main.rs":
             binaries = True
         else:
-            return None
+            unplaced(path)
     changed.discard("")  # lib.rs holds declarations, not tests
     whole, own = set(), set()
     for module in changed:
@@ -140,6 +192,22 @@ def select(repo, package, changes):
                 left.append(f"{module}: used by {len(users)} integration tests, over {DEPENDENTS}")
     whole = {m for m in whole if not any(m.startswith(other + "::") for other in whole)}
     own = {m for m in own if not any(m == other or m.startswith(other + "::") for other in whole)}
+    chosen = sorted(tests & set(integration))
+    ours = edited | set(SMOKE.get(package, ()))
+    def home(test):
+        """The module whose file holds a unit test: `a::b` for `a::b::tests::t`, where `tests` is written inside b.rs."""
+        while test and test not in texts:
+            test = test.rpartition("::")[0]
+        return test
+    def of_changed(test, apart):
+        return test.split("::")[0] in ours & set(chosen) if apart else home(test) in changed
+    def of_reached(test, apart):
+        return test.split("::")[0] in chosen if apart else (
+            home(test) in own or any(test.startswith(f"{m}::") for m in whole))
+    spared = over_budget(times or {}, of_changed, of_reached)
+    def less(integration):
+        names = sorted(test for test, apart in spared if apart == integration)
+        return f" - ({' | '.join(f'test(={test})' for test in names)})" if names else ""
     terms = [f"test(/^{m}::/)" for m in sorted(whole)]
     for module in sorted(own):
         children = sorted(m[len(module) + 2:] for m in texts
@@ -148,13 +216,12 @@ def select(repo, package, changes):
         terms.append(f"(test(/^{module}::/){below})")
     targets = ["--lib"] if terms else []
     targets += ["--bins"] if binaries else []
-    chosen = sorted(tests & set(integration))
     targets += ["--test", "it"] if chosen else []
     expression = " | ".join(["not (kind(lib) | kind(test))"]
-                            + ([f"(kind(test) & test(/^({'|'.join(chosen)})::/))"] if chosen else [])
-                            + ([f"(kind(lib) & ({' | '.join(terms)}))"] if terms else []))
+                            + ([f"(kind(test) & test(/^({'|'.join(chosen)})::/){less(True)})"] if chosen else [])
+                            + ([f"(kind(lib) & ({' | '.join(terms)}){less(False)})"] if terms else []))
     return {"targets": targets, "filter": expression, "modules": sorted(whole | own),
-            "tests": chosen, "left": sorted(left)}
+            "tests": chosen, "left": sorted(left), "spared": sorted(test for test, _ in spared)}
 
 
 # ---------------------------------------------------------------- compiled third-party crates

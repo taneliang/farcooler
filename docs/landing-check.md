@@ -67,7 +67,7 @@ keep it small. A module with more than 300 tests below it (`workflow_runtime`, `
 changed files' tests. The daemon's integration tests are modules of one binary, `it` (ov-1884), so the
 check links that one and filters to the modules it chose. A module named in more than 8 places doesn't pull those places in. The gate saves
 what it chose, and what it left to CI and why, in `rust-selection.json` under `narrowed`. A changed
-manifest, build script or file it can't place runs all the daemon's tests.
+manifest, build script or file it can't place selects no tests itself, and `left` names it (ov-1892, below).
 
 **Compiled dependencies carry over.** Each landing check gets a fresh checkout, so each compiled about
 400 third-party crates in every target folder it used. Now a check leaves those units in `landing-deps`,
@@ -154,6 +154,33 @@ holds slots from one machine-wide set (`scripts/machine_budget.py`), and so does
 A slot is a file lock, so a killed gate leaves none behind, and a gate the engine stopped isn't counted. The
 wait for slots is inside a step's time in the summary's timings file, not in its `Secs`. Run
 `scripts/machine_budget.py` to see who holds what. CI has no budget: its jobs have machines of their own.
+
+## A daemon change builds in a kept checkout, within a time limit (ov-1892)
+
+Two things made a daemon-only check slow: compiling the daemon from nothing (107 to 171 s), and sometimes running all
+4,432 of its tests (about 340 s). Numbers: reports/ov-1892/report.md. Both changes below are for `--landing` alone.
+
+**The kept checkout** (`scripts/landing_tree.py`). The Rust lanes build in `landing-deps/tree`, beside the engine's
+landing trees. Each check copies its source over the last one's and writes only the files whose content differs, so
+Cargo and rustc's incremental cache recompile what those reach. A changed file always gets a new time, so Cargo can't
+reuse a unit built from its old content.
+
+- It is used when no web step compiles Rust, as for a daemon-only change. Other checks build as before.
+- One check uses it at a time. A second one builds in its own checkout.
+- Its `target/` starts again from nothing after a toolchain change, over 30 GB, or when the compiler crashed. The next
+  check is then cold, about 5 minutes. Delete the folder at any time.
+- `CARGO_INCREMENTAL=1` is set there, because Cargo turns incremental builds off where `CI` is set. The build stamp is
+  constant there, because the commit's own would recompile every crate.
+- The `compiled dependencies` rows in the summary say whether it was warm, and how many files were written.
+
+**The time limit** (`over_budget()` in `scripts/landing_area.py`). The chosen daemon tests may add up to 240 s, about
+20 s side by side, by their times in the last two weeks' landing logs. Tests in the changed files come first, then the
+shortest. A test over 10 s runs only when its own file changed. A test with no known time always runs. What is left
+out is named in `rust-selection.json` under `spared`, and the gate prints how many.
+
+**All the daemon's tests never run here now**, unless you pass `--full-rust`. A removed script or a changed manifest
+used to start all of them. CI runs every test on the landing's candidate and on every push to main, so a wrong skip
+fails there.
 
 ## What moved to CI after landing
 

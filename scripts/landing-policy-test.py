@@ -1747,10 +1747,10 @@ class DaemonLandingTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
 
-    def select(self, *paths, status="M", files=()):
+    def select(self, *paths, status="M", files=(), times=None):
         with tempfile.TemporaryDirectory() as tmp:
             self.crate(tmp, dict(files))
-            return policy_area.select(Path(tmp), "farcooler-daemon", [(status, f"crates/daemon/{p}") for p in paths])
+            return policy_area.select(Path(tmp), "farcooler-daemon", [(status, f"crates/daemon/{p}") for p in paths], times)
 
     def test_a_changed_module_selects_itself_its_tests_and_who_names_it(self):
         chosen = self.select("src/clock.rs")
@@ -1781,15 +1781,58 @@ class DaemonLandingTests(unittest.TestCase):
         self.assertIn("--bins", self.select("src/main.rs")["targets"])
         self.assertEqual(self.select("README.md", "src/lib.rs")["tests"], ["rpc_over_socket"])
 
-    def test_what_it_cannot_place_runs_every_test(self):
+    def test_what_it_cannot_place_is_named_and_left_to_ci(self):
         for path in ("Cargo.toml", "build.rs", "src/unreached.rs", "fixtures/unnamed.json", "tests/apart.rs"):
             with self.subTest(path=path):
-                self.assertIsNone(self.select(path))
+                chosen = self.select(path, "src/clock.rs")
+                self.assertEqual(chosen["left"], [f"crates/daemon/{path}: which tests it reaches is not known"])
+                self.assertEqual(chosen["modules"], ["clock", "clock_tests", "engine"], "the rest of the change still selects")
+        self.assertEqual(self.select("Cargo.toml")["tests"], ["rpc_over_socket"])
+        self.assertEqual(self.select("src/gone.pl", status="D")["left"], [], "ov-1882 removed a script and ran 4,432 tests")
         self.assertIn("engine", self.select("fixtures/named.json", files={
             "src/engine.rs": 'const F: &str = include_str!("../fixtures/named.json");\n#[test]\nfn t() {}\n'}.items())["modules"])
 
+    def test_a_long_test_runs_only_for_its_own_file(self):
+        times = {("engine::t", False): 45.0, ("uses_clock::waits", True): 20.0, ("inner::other", False): 30.0,
+                 ("clock_tests::ticks", False): 2.0, ("engine::tests::inline", False): 11.0}
+        chosen = self.select("src/clock.rs", times=times)
+        self.assertIn("| (test(/^engine::/))) - (test(=engine::t) | test(=engine::tests::inline)))", chosen["filter"])
+        self.assertIn("test(/^(rpc_over_socket|uses_clock)::/) - (test(=uses_clock::waits)))", chosen["filter"])
+        self.assertEqual(chosen["spared"], ["engine::t", "engine::tests::inline", "uses_clock::waits"])
+        for path in ("src/engine.rs", "tests/it/uses_clock.rs"):
+            self.assertEqual(self.select(path, times=times)["spared"], [], path)
+
+    def test_the_time_limit_keeps_the_changed_files_tests_and_the_shortest(self):
+        limit = policy_area.TEST_SECONDS
+        times = {("engine::own_long", False): limit * 0.6, ("engine::own_longer", False): limit * 0.7, ("engine::own", False): 1.0,
+                 ("rpc_over_socket::smoke", True): 1.0, ("gone::renamed", False): 1.0}
+        self.assertEqual(self.select("src/engine.rs", times=times)["spared"], ["engine::own_longer"])
+        times = {**{(f"engine::t{n}", False): 9.0 for n in range(40)}, ("clock_tests::ticks", False): 5.0}
+        chosen = self.select("src/odd_name.rs", "src/clock.rs", times=times)
+        self.assertEqual(len(chosen["spared"]), 40 - int((limit - 5) // 9))
+        self.assertNotIn("clock_tests::ticks", chosen["spared"])
+        self.assertNotIn("engine::new", chosen["filter"], "a test with no known time always runs")
+
+    def test_times_come_from_the_logs_of_recent_landing_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / f"tree-wf1-{'a' * 64}"
+            repo.mkdir()
+            def log(name, age, *lines):
+                path = Path(tmp) / f"output-wf1-{name}/rust-1.log"
+                path.parent.mkdir()
+                path.write_text("\n".join(lines) + "\n")
+                when = time.time() - age * 86400
+                os.utime(path, (when, when))
+            log("old", 20, "        PASS [  99.000s] (1/1) farcooler-daemon a::forgotten")
+            log("last", 2, "        PASS [  45.000s] (1/3) farcooler-daemon a::faster_now",
+                "        PASS [  12.500s] (2/3) farcooler-daemon::it b::c", "        PASS [  60.000s] (3/3) farcooler-store c::other")
+            log("this", 1, "        PASS [   0.500s] ( 1/22) farcooler-daemon a::faster_now")
+            self.assertEqual(policy_area.test_times(repo, "farcooler-daemon"),
+                             {("a::faster_now", False): 0.5, ("b::c", True): 12.5})
+            self.assertEqual(policy_area.test_times(ROOT, "farcooler-daemon"), {}, "not a landing tree")
+
     def test_every_daemon_source_file_has_a_module(self):
-        """A file the walk misses runs the whole suite: only binaries may."""
+        """A file the walk misses selects no test: only binaries may."""
         source = ROOT / "crates/daemon/src"
         missed = set(source.rglob("*.rs")) - set(policy_area.module_files(source))
         self.assertEqual({p.relative_to(source).parts[0] for p in missed} - {"bin", "main.rs"}, set())
@@ -2081,7 +2124,7 @@ class LandingReachTests(unittest.TestCase):
         self.assertIn("package(=farcooler-store) | (package(=farcooler-daemon) & (kind(lib) |", words)
         for others in (["farcooler-rtc"], ["farcooler-store"]):  # turnsrv is no binary of the area's; nothing named
             self.assertIsNone(policy.area_together({**area, "packages": ["farcooler-daemon", *others], "selected_binaries": []}))
-        self.assertIsNone(policy.area_together({**area, "narrowed": {}}), "a manifest runs every daemon test, as before")
+        self.assertIsNone(policy.area_together({**area, "narrowed": {}}), "a selection that could not be made")
 
     def test_a_source_digest_moves_with_what_a_build_reads(self):
         with tempfile.TemporaryDirectory() as tmp:
