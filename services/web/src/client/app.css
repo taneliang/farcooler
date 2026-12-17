@@ -314,7 +314,12 @@ button.danger { color: var(--danger-text); }
 .join-steps { max-width: var(--measure); }
 .join-steps p { margin: 0 0 var(--sp-2); }
 .join-steps .ui-button { margin-bottom: var(--sp-1); }
-.doors .unenrolled li button { margin-left: auto; align-self: center; }
+.doors a { color: var(--accent-text); }
+/* The runner's name over what's known of it, its button at the end. */
+.doors .unenrolled li { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.doors .unenrolled li > * { grid-column: 1; }
+.doors .unenrolled li button { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.doors .invitations li button { grid-row: auto; }
 .unenrolled [data-answer="yes"] { color: var(--ok-text); }
 /* A long runner name wraps inside its button. */
 #connect-already .ui-button { white-space: normal; height: auto; max-width: 100%; overflow-wrap: anywhere; }
