@@ -55,7 +55,7 @@ impl Press {
 }
 
 /// The group that `landing` draws, in the engine's state.
-fn group_of<'a>(state: &'a State, workspace: Uuid, landing: Uuid) -> Option<(&'a String, &'a Item)> {
+fn group_of(state: &State, workspace: Uuid, landing: Uuid) -> Option<(&String, &Item)> {
     let (workspace, landing) = (workspace.to_string(), landing.to_string());
     state.items.iter().find(|(id, item)| item.group_of.is_some() && group_landing_id(&workspace, id) == landing)
 }

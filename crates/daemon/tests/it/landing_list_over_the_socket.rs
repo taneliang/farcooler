@@ -31,9 +31,9 @@ async fn landings_page_newest_first_with_steps_commits_and_version() {
     let mut link = connect(&h).await;
 
     let first = page(&mut link, repo.workspace, None, 2).await;
-    assert_eq!(first.landings.len(), 2);
     let since: Vec<_> = first.landings.iter().map(|e| e.landing.as_ref().unwrap().state_since).collect();
-    assert_eq!(since, [104, 103], "newest first");
+    // The page of two, then the older ones still open, as many again at most (ov-1759).
+    assert_eq!(since, [104, 103, 102, 101], "newest first");
     let entry = &first.landings[0];
     assert!(entry.version >= 1);
     assert_eq!(entry.steps.len(), 5, "its steps");
@@ -42,6 +42,7 @@ async fn landings_page_newest_first_with_steps_commits_and_version() {
     assert_eq!(entry.commits[0].title, tasks[4].title);
     assert!(prost::Message::encoded_len(&first) < 64 * 1024);
 
+    // The cursor is the page's own: the next page names the open ones again, in their place.
     let second = page(&mut link, repo.workspace, first.next_before.clone(), 2).await;
     let since: Vec<_> = second.landings.iter().map(|e| e.landing.as_ref().unwrap().state_since).collect();
     assert_eq!(since, [102, 101]);
