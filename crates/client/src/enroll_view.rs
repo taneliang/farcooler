@@ -11,7 +11,8 @@ pub enum Say {
     // The two doors (ov-1907): a runner is added once, a runner lets a
     // browser in, and this browser's own code.
     AddNewRunner,
-    LetBrowserIn,
+    AddNewLead,
+    CheckingRunners,
     OpenHere,
     OpenHereRunner { name: String },
     LetInTitle { name: String },
@@ -124,7 +125,8 @@ fn named(runner: Option<String>) -> String {
 pub fn words(say: Say) -> String {
     match say {
         Say::AddNewRunner => "Add a New Runner".into(),
-        Say::LetBrowserIn => "Let This Browser In".into(),
+        Say::AddNewLead => "For a computer that isn’t in your account yet. You do this once for each computer.".into(),
+        Say::CheckingRunners => "Checking your runners…".into(),
         Say::OpenHere => "Open in This Browser".into(),
         Say::OpenHereRunner { name } => format!("Open {name} in This Browser"),
         Say::LetInTitle { name } => format!("Let This Browser Into {name}"),

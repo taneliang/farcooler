@@ -23,7 +23,7 @@ for (const id of ['status', 'runners', 'door', 'connect', 'enroll', 'compare', '
 
 if (stage === 'runners') {
   $('unenrolled').hidden = false
-  drawUnenrolled($('unenrolled-list'), w.unenrolled, () => {}, w.now, 'open')
+  drawUnenrolled($('unenrolled-list'), w.unenrolled, () => {}, w.now, true)
 } else {
   connectScreen({
     $,

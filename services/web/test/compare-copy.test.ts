@@ -12,7 +12,7 @@ describe('compareWords', () => {
     const { title, detail } = compareWords(null)
     expect(title).toBe('Does your other device show this code?')
     expect(detail).toContain('Your other device sent its answer')
-    expect(compareWords(null, 'runner').title).toBe('Does your runner’s terminal show this code?')
+    expect(compareWords(null, 'runner', 'carson').title).toBe('Does carson’s terminal show this code?')
   })
 
   it('names the teammate whose phone sent a teammate’s reply, and asks to check it in person', () => {

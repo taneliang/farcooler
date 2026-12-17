@@ -73,7 +73,7 @@ export function uiButton(label: string, variant: 'primary' | 'secondary' | 'ghos
 /// Draw the not-yet-set-up list, each runner with its button: Set Up in the
 /// lists beside another screen, Open in This Browser on the runners screen,
 /// where the first is the filled one. Either opens that runner's own screen.
-export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], open: ((runner: Unenrolled) => void) | null, now: number, style: 'set_up' | 'open' = 'set_up'): void {
+export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], open: ((runner: Unenrolled) => void) | null, now: number, here = false): void {
   list.replaceChildren(
     ...runners.map((runner, index) => {
       const item = document.createElement('li')
@@ -90,9 +90,9 @@ export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], open: (
         item.append(from)
       }
       if (open) {
-        const label = style === 'open' ? say({ say: 'open_here' }) : say({ say: 'set_up' })
-        const button = uiButton(label, style === 'open' && index === 0 ? 'primary' : 'secondary', () => open(runner))
-        button.setAttribute('aria-label', style === 'open' ? say({ say: 'open_here_runner', name: runner.name }) : say({ say: 'set_up_runner', name: runner.name }))
+        const label = here ? say({ say: 'open_here' }) : say({ say: 'set_up' })
+        const button = uiButton(label, here && index === 0 ? 'primary' : 'secondary', () => open(runner))
+        button.setAttribute('aria-label', here ? say({ say: 'open_here_runner', name: runner.name }) : say({ say: 'set_up_runner', name: runner.name }))
         item.append(button)
       }
       return item

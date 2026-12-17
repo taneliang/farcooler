@@ -209,10 +209,10 @@ export function sealedRefusal(word: string): string {
 /// account that posted it, ov-778 R-113) was sent from the teammate's phone,
 /// not this person's, so the screen names them and asks for the code to be
 /// read off their screen.
-export function compareWords(grantedBy: string | null, from: ReplyFrom = 'device', runner = 'your runner'): { title: string; detail: string } {
+export function compareWords(grantedBy: string | null, from: ReplyFrom = 'device', name = ''): { title: string; detail: string } {
   if (!grantedBy) {
     if (from === 'runner') {
-      return { title: `Does ${runner}’s terminal show this code?`, detail: `${runner} is ready to let this browser in. Check that its terminal shows the same code. If it doesn’t, select They Don’t Match and nothing is added.` } // platform copy: the join check
+      return { title: `Does ${name}’s terminal show this code?`, detail: `${name} is ready to let this browser in. Check that its terminal shows the same code. If it doesn’t, select They Don’t Match and nothing is added.` } // platform copy: the join check
     }
     if (from === 'cli') return { title: 'Does the runner’s terminal show this code?', detail: 'Check that this code matches the code printed by the runner CLI.' } // platform copy: the browser enrollment check
     return {

@@ -156,14 +156,14 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     const mine = quiet()
     saveDoor({ at: 'runners' })
     if (!device.registered) return register(session)
-    status('Checking your runners…')
+    status(say({ say: 'checking_runners' }))
     const opens = (device.runners ?? []).filter(r => !r.why).map(r => r.label)
     const [listed, old, invited] = await Promise.all([listUnenrolled(session), oldPairedRunners(relayRaw), myInvitations(relayRaw, opens)])
     if (mine !== turn) return
     if (listed && !listed.length && !old.length && !invited.length) return device.runners?.length ? void work(session) : addNew(session)
     $('unenrolled-failed').hidden = listed !== null
     $('unenrolled').hidden = !listed?.length
-    drawUnenrolled($('unenrolled-list'), listed ?? [], runner => void letIn(session, targetOf(runner)), Date.now(), 'open')
+    drawUnenrolled($('unenrolled-list'), listed ?? [], runner => void letIn(session, targetOf(runner)), Date.now(), true)
     $('old-paired').hidden = !old.length
     drawOldPaired($('old-paired-list'), old, name => uiButton(say({ say: 'open_here' }), 'secondary', () => void letIn(session, { name })))
     drawInvited(session, invited)
@@ -221,7 +221,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     const name = target?.name ?? null
     $('door-title').textContent = target ? say({ say: 'let_in_title', name: target.name }) : say({ say: 'add_new_runner' })
     $('door-lead').textContent = !target
-      ? 'For a computer that isn’t in your account yet. You do this once for each computer.' // platform copy: this page's own heading
+      ? say({ say: 'add_new_lead' })
       : target.invited
         ? say({ say: 'invited_lead', name: target.name, by: target.invited.by })
         : say({ say: 'let_in_lead', name: target.name })
