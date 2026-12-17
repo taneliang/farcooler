@@ -397,7 +397,7 @@ export function Shell(props: ShellProps): ReactNode {
 
 /// The keyboard map, as rows of keys and what they do, from the same table
 /// the keys are handled from.
-function KeyMap({ words, mac }: { words: ShellWords; mac: boolean }): ReactNode {
+export function KeyMap({ words, mac }: { words: ShellWords; mac: boolean }): ReactNode {
   const rows: [string, string][] = [
     [chord(mac, 'k'), words.keys.palette],
     [chord(mac, 'j'), words.keys.composer],

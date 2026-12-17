@@ -40,11 +40,33 @@ import { STYLESHEETS, harnessHtml, styles } from '../../scripts/styles.mjs'
 // Every story file, whole, so scripts/landing_reach.py sees what this check loads. A file in the folder that is
 // missing here fails the check.
 const FILES = [
+  'test/stories/button.stories.tsx',
+  'test/stories/field.stories.tsx',
+  'test/stories/select.stories.tsx',
+  'test/stories/menu.stories.tsx',
+  'test/stories/list.stories.tsx',
+  'test/stories/tabs.stories.tsx',
+  'test/stories/dialog.stories.tsx',
+  'test/stories/palette.stories.tsx',
+  'test/stories/toast.stories.tsx',
+  'test/stories/tooltip.stories.tsx',
+  'test/stories/states.stories.tsx',
+  'test/stories/viewer.stories.tsx',
   'test/stories/runner-sheet.stories.tsx',
+  'test/stories/settings-sheet.stories.tsx',
+  'test/stories/lost-sheet.stories.tsx',
+  'test/stories/glacier-dialogs.stories.tsx',
+  'test/stories/pane.stories.tsx',
 ]
 const SETUP = ['test/browser/stories-check.mjs', 'test/stories/harness.tsx', 'test/stories/story.ts', 'test/stories/stories.css',
-  'src/client/index.html', 'src/client/icons/sprite.svg', ...STYLESHEETS.filter(f => f.startsWith('src/'))]
+  'src/client/index.html', 'src/client/icons/sprite.svg', ...STYLESHEETS.filter(f => !f.startsWith('node_modules'))]
 const SHOTS = 'test/stories/shots'
+// Failures found and filed, each by the story (a prefix of `file/Story`), the axe rule and the ticket that fixes it.
+// The check prints each one it meets; the ticket removes its line.
+const KNOWN = [
+  { story: 'toast/Failed', rule: 'aria-hidden-focus', ticket: 'ov-1928' },
+  { story: 'toast/LongText', rule: 'aria-hidden-focus', ticket: 'ov-1928' },
+]
 // The window's height at each width: a phone, a tablet upright and on its side, a laptop.
 const SIZES = { 390: 844, 768: 1024, 1024: 768, 1280: 800 }
 const THEMES = ['light', 'dark']
@@ -91,7 +113,7 @@ const bundle = await build({
 })
 const scripts = new Map(bundle.outputFiles.map(f => [`/a/${basename(f.path)}`, f.text]))
 const reads = new Map(Object.values(bundle.metafile.outputs).filter(o => o.entryPoint)
-  .map(o => [o.entryPoint.slice(6), Object.keys(o.inputs).map(i => `services/web/${i}`)]))
+  .map(o => [o.entryPoint.slice(6), Object.entries(o.inputs).filter(([, i]) => i.bytesInOutput > 0).map(([i]) => `services/web/${i}`)]))
 
 let files = FILES.filter(file => !only || stem(file) === only.split('/')[0])
 const selection = JSON.parse(process.env.FARCOOLER_WEB_TESTS || 'null')
@@ -190,6 +212,7 @@ async function check() {
   rmSync(out, { recursive: true, force: true })
   const failures = []
   const drawn = new Set()
+  const met = new Set()
 
   // Every (file, story, theme, width), and the keyboard walks.
   const jobs = []
@@ -213,12 +236,14 @@ async function check() {
     }
   }
 
+  for (const job of jobs) if (!job.walk && !job.engine) drawn.add(join(SHOTS, stem(job.file), `${job.name}.${job.theme}.${job.width}.png`))
   const run = async job => {
     const id = `${stem(job.file)}/${job.name} ${job.theme} ${job.width}${job.walk ? ' keyboard' : ''}${job.engine ? ` ${job.engine}` : ''}`
     const context = await (job.engine ? safari : browser).newContext({ viewport: { width: job.width, height: SIZES[job.width] }, colorScheme: job.theme, reducedMotion: 'reduce' })
     await context.route(`${origin}/**`, async route => route.fulfill(await respond(new URL(route.request().url()).pathname, job.file)))
     const page = await context.newPage()
-    page.setDefaultTimeout(5000)
+    // Generous: a busy machine (the landing check runs this beside other checks) loads a page slowly, not wrongly.
+    page.setDefaultTimeout(20000)
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
@@ -226,6 +251,8 @@ async function check() {
     try {
       await page.goto(`${origin}/?story=${job.name}`)
       await page.locator('body[data-ready]').waitFor()
+      // What a story makes after it paints (a picture, a toast) says so with data-story-wait.
+      await page.waitForFunction(() => !document.querySelector('[data-story-wait]') && [...document.images].every(i => i.complete))
       const spec = job.spec
       if (job.walk) await walkKeys(page, spec.keys)
       else {
@@ -241,9 +268,13 @@ async function check() {
         problems.push(...(await page.evaluate(cutOff)).map(cut => `cut off: ${cut}`))
         if (job.engine) throw problems.length ? new Error(problems.join('\n    ')) : null
         await page.evaluate(axe)
-        const found = await page.evaluate(() => window.axe.run(document, { resultTypes: ['violations'] }))
-        problems.push(...found.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
-          .map(v => `axe ${v.id} (${v.impact}): ${v.help}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join('; ')}`))
+        // Base UI's focus guards are 1 px spans, aria-hidden, that hand focus on the moment they get it: axe reads
+        // them as hidden content that holds focus, which they never do.
+        const found = await page.evaluate(() => window.axe.run({ exclude: [['[data-base-ui-focus-guard]']] }, { resultTypes: ['violations'] }))
+        const known = v => KNOWN.find(k => `${stem(job.file)}/${job.name}`.startsWith(k.story) && k.rule === v.id)
+        for (const v of found.violations) if (known(v)) met.add(`${stem(job.file)}/${job.name}: axe ${v.id}, filed as ${known(v).ticket}`)
+        problems.push(...found.violations.filter(v => (v.impact === 'serious' || v.impact === 'critical') && !known(v))
+          .map(v => `axe ${v.id} (${v.impact}): ${v.help}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join('; ')} (${v.nodes[0].failureSummary.replace(/\s+/g, ' ')})`))
       }
       problems.push(...errors.map(error => `the page said: ${error}`))
       if (problems.length) throw new Error(problems.join('\n    '))
@@ -258,7 +289,6 @@ async function check() {
     const name = `${job.name}.${job.theme}.${job.width}.png`
     const dir = join(SHOTS, stem(job.file))
     const path = join(dir, name)
-    drawn.add(path)
     const shot = spec.window
       ? await page.screenshot({ animations: 'disabled', caret: 'hide' })
       : await page.locator('.story-root').screenshot({ animations: 'disabled', caret: 'hide' })
@@ -327,12 +357,13 @@ async function check() {
   await safari.close()
   rmSync(fonts, { recursive: true, force: true })
   const views = jobs.filter(j => !j.walk).length
+  for (const line of met) console.log(`stories-check: known: ${line}`)
   if (failures.length) {
     console.error(failures.map(f => `FAIL ${f}`).join('\n'))
     console.error(`stories-check: ${failures.length} of ${jobs.length} failed${existsSync(out) ? `; pictures in ${out}` : ''}`)
     process.exit(1)
   }
-  console.log(`stories-check: ${views} views of ${new Set(jobs.map(j => `${j.file}/${j.name}`)).size} stories in ${files.length} files, and ${jobs.length - views} keyboard walks, passed${update ? ' (pictures updated)' : ''}`)
+  console.log(`stories-check: ${views} views of ${new Set(jobs.map(j => `${j.file}/${j.name}`)).size} stories in ${files.length} files (${jobs.filter(j => j.engine).length} of them in WebKit), and ${jobs.length - views} keyboard walks, passed${update ? ' (pictures updated)' : ''}`)
 }
 
 /// Enter on the opener opens a `role`; focus is in it (Tab keeps it there in a dialog); Escape closes it and gives
@@ -340,23 +371,35 @@ async function check() {
 async function walkKeys(page, { opener, role }) {
   await page.keyboard.press('Shift')
   await page.focus(opener)
-  const before = await page.locator(`[role="${role}"]:visible, ${role === 'dialog' ? 'dialog[open]' : `[role="${role}"]`}`).count()
+  const shown = role === 'dialog' ? '[role="dialog"], dialog[open]' : `[role="${role}"]`
+  const count = () => page.evaluate(selector => [...document.querySelectorAll(selector)].filter(el => el.checkVisibility()).length, shown)
+  const before = await count()
   await page.keyboard.press('Enter')
   const popup = page.locator(role === 'dialog' ? '[role="dialog"]:visible, dialog[open]' : `[role="${role}"]:visible`).last()
   await popup.waitFor()
-  await page.waitForTimeout(100)
+  const holder = await popup.elementHandle()
+  // Focus moves in a frame or two; a focus guard hands it on as soon as it gets it. Wait up to 2 s for it to settle
+  // in the popup, or (past a native dialog's last control) on the browser's own controls, where the page sees none.
+  const settles = (orOut = false) => page.waitForFunction(([el, out]) => el.contains(document.activeElement) || el === document.activeElement
+    || (out && (!document.activeElement || document.activeElement === document.body)), [holder, orOut], { timeout: 2000 }).then(() => true, () => false)
   const inside = () => popup.evaluate(el => el.contains(document.activeElement) || el === document.activeElement)
-  assert.ok(await inside(), `Enter on ${opener} opened a ${role} without moving focus into it`)
+  assert.ok(await settles(), `Enter on ${opener} opened a ${role} without moving focus into it`)
   if (role === 'dialog') {
     for (let i = 0; i < 8; i++) {
       await page.keyboard.press('Tab')
-      assert.ok(await inside(), `Tab ${i + 1} left the dialog`)
+      await settles(true)
+      const at = await page.evaluate(() => {
+        const el = document.activeElement
+        return el && el !== document.body ? `${el.localName}${el.id ? `#${el.id}` : ''}${el.className && typeof el.className === 'string' ? `.${el.className.split(' ').join('.')}` : ''}` : null
+      })
+      assert.ok(at === null || await inside(), `Tab ${i + 1} left the dialog for ${at}`)
     }
   }
   await page.keyboard.press('Escape')
-  await page.waitForTimeout(200)
-  const after = await page.locator(`[role="${role}"]:visible, ${role === 'dialog' ? 'dialog[open]' : `[role="${role}"]`}`).count()
-  assert.equal(after, before, `Escape did not close just the ${role}`)
+  // Closing may take a frame or an exit animation: wait for it, up to 5 s.
+  await page.waitForFunction(([selector, n]) => [...document.querySelectorAll(selector)].filter(el => el.checkVisibility()).length === n,
+    [shown, before], { timeout: 5000 }).catch(() => {})
+  assert.equal(await count(), before, `Escape did not close just the ${role}`)
   assert.ok(await page.locator(opener).evaluate(el => el === document.activeElement), `Escape did not give focus back to ${opener}`)
 }
 

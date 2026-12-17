@@ -21,7 +21,9 @@
 .ui-keys { flex: none; color: var(--text-faint); font-size: var(--fs-sm); }
 
 /* Buttons. */
-.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); height: var(--control-h); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--bg-selected); color: var(--text); white-space: nowrap; cursor: default; }
+.ui-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); max-width: 100%; min-width: 0; height: var(--control-h); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: var(--bg-selected); color: var(--text); white-space: nowrap; cursor: default; }
+/* Words longer than the room end in an ellipsis, never past the edge (ov-1919). */
+.ui-button-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ui-button:hover { background: var(--bg-pressed); }
 .ui-button:active { background: var(--border-strong); }
 .ui-button[data-variant="primary"] { background: var(--accent); color: var(--on-accent); }
@@ -100,7 +102,7 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 .ui-dialog-title { margin: 0; min-width: 0; font-size: var(--fs-lg); font-weight: var(--w-strong); letter-spacing: var(--head-tracking); overflow-wrap: anywhere; }
 .ui-dialog-body { display: grid; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4) var(--sp-4); }
 /* Footer controls sit 4px in from the 12px corner: radius 8. */
-.ui-dialog-foot { display: flex; justify-content: flex-end; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-1); }
+.ui-dialog-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-1); }
 .ui-dialog-foot .ui-button { border-radius: var(--r-lg); }
 
 /* The picture viewer: the window's size, the picture fitted to it or at its own size. */
@@ -130,14 +132,16 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 .ui-palette-none { margin: 0; padding: var(--sp-3) var(--sp-2); color: var(--text-faint); }
 
 /* Tabs. */
-.ui-tabs { display: flex; gap: var(--sp-1); }
-.ui-tab { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--control-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); cursor: default; }
+.ui-tabs { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+/* Long words end in an ellipsis, and tabs that still don't fit go to a second line, never past the edge (ov-1919). */
+.ui-tab { display: inline-flex; flex: none; align-items: center; gap: var(--sp-2); max-width: 100%; white-space: nowrap; height: var(--control-h); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted); cursor: default; }
 .ui-tab:hover { background: var(--bg-hover); color: var(--text); }
 .ui-tab[aria-selected="true"] { background: var(--bg-selected); color: var(--text); }
 .ui-tab:active { background: var(--bg-pressed); }
 .ui-tab[data-disabled]:not([data-loading]) { background: transparent; opacity: var(--opacity-disabled); }
 .ui-tab[data-loading] { cursor: progress; }
-.ui-tab-count { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ui-tab-label { min-width: 0; max-width: var(--column-name); overflow: hidden; text-overflow: ellipsis; }
+.ui-tab-count { flex: none; color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 /* List rows. */
 .ui-row { display: grid; grid-template-columns: var(--glyph) var(--id-w) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); width: 100%; height: var(--row-h-list); padding: 0 var(--sp-4); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); text-align: start; cursor: default; }
@@ -180,14 +184,15 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 .ui-toasts { position: fixed; z-index: 40; right: var(--sp-4); bottom: var(--sp-4); display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); max-width: min(var(--toast-w), calc(100vw - var(--sp-8))); }
 .ui-toast { border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
 .ui-toast[data-limited] { display: none; }
-.ui-toast-content { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); }
-.ui-toast-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--w-regular); overflow-wrap: anywhere; }
+/* Long words keep a line's room and send the actions below them (ov-1919). */
+.ui-toast-content { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); }
+.ui-toast-title { flex: 1 1 var(--column-name); min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--w-regular); overflow-wrap: anywhere; }
 .ui-toast :is(.ui-button, .ui-icon-button) { border-radius: var(--r-lg); }
 
 /* Empty and loading. */
 .ui-empty { display: grid; justify-items: center; align-content: center; gap: var(--sp-1); padding: var(--sp-8) var(--sp-4); border-radius: var(--r-lg); background: var(--bg-card); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); text-align: center; }
-.ui-empty-title { margin: 0; font-weight: var(--w-strong); }
-.ui-empty-body { margin: 0 0 var(--sp-3); max-width: var(--measure-narrow); color: var(--text-muted); }
+.ui-empty-title { margin: 0; font-weight: var(--w-strong); overflow-wrap: anywhere; }
+.ui-empty-body { margin: 0 0 var(--sp-3); max-width: var(--measure-narrow); color: var(--text-muted); overflow-wrap: anywhere; }
 .ui-skeleton { display: grid; }
 .ui-skeleton-row { display: flex; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-4); }
 .ui-skeleton-row i { display: block; height: var(--skeleton-h); border-radius: var(--r-sm); background: var(--bg-selected); }

@@ -9,5 +9,5 @@
     "strict": true,
     "noEmit": true
   },
-  "include": ["src/client/**/*.ts", "src/client/**/*.tsx"]
+  "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "test/stories/**/*.ts", "test/stories/**/*.tsx"]
 }

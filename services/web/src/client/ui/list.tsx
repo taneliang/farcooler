@@ -107,7 +107,7 @@ export function Tabs({ label, items, value, onChange }: {
           onFocus={() => { if (focused?.id !== item.id || focused.value !== value) setFocused({ id: item.id, value }) }}
           onClick={() => { if (!selected && !item.disabled) onChange(item.id) }}>
           {item.loading && <Spinner />}
-          {item.label}
+          <span className="ui-tab-label">{item.label}</span>
           {item.count !== undefined && <span className="ui-tab-count">{item.count}</span>}
         </button>
       })}

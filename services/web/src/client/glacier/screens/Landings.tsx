@@ -131,7 +131,7 @@ export function Landings(props: LandingsProps): ReactNode {
           />
         </Minutes>
       </Body>
-      {asked && <Question key={`${asked.landing.id} ${asked.repair.label}`} workspace={workspace} {...asked} words={words} onClose={() => setAsked(null)} />}
+      {asked && <RepairQuestion key={`${asked.landing.id} ${asked.repair.label}`} workspace={workspace} {...asked} words={words} onClose={() => setAsked(null)} />}
     </section>
   )
 }
@@ -245,7 +245,7 @@ function Repairs({ landing, stop, shared }: { landing: Landing; stop: 0 | -1; sh
 }
 
 /// What a repair does, before it is sent, and the reason it records where it asks for one.
-function Question({ workspace, landing, repair, words, onClose }: {
+export function RepairQuestion({ workspace, landing, repair, words, onClose }: {
   workspace: string; landing: Landing; repair: Repair; words: LandingsWords; onClose(): void
 }): ReactNode {
   const { actions } = useGlacier()

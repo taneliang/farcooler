@@ -286,7 +286,7 @@ function TicketComposer(props: { ticket: string; runner: string; page: Entity<'p
   </>
 }
 
-function TerminalDialog(props: { what: 'rename' | 'close'; agent: Entity<'agent'>; words: TicketWords; onClose(): void }): ReactNode {
+export function TerminalDialog(props: { what: 'rename' | 'close'; agent: Entity<'agent'>; words: TicketWords; onClose(): void }): ReactNode {
   const { what, agent, words, onClose } = props
   const { actions } = useGlacier()
   const [name, setName] = useState(agent.label)

@@ -65,7 +65,8 @@ function PaletteBody({ commands, loading, onRun, arrange }: { commands: PaletteC
         onChange={event => { setQuery(event.target.value); setAt(0) }} onKeyDown={keys} />
       {loading && <Spinner />}
     </div>
-    <div className="ui-palette-list" id={list} role="listbox" aria-label="Commands" aria-busy={loading || undefined}>
+    {/* A listbox holds options: with none to show it is a plain box, and says so (ov-1919). */}
+    <div className="ui-palette-list" id={list} role={shown.length || loading ? 'listbox' : undefined} aria-label="Commands" aria-busy={loading || undefined}>
       {shown.map((command, i) => <div key={command.id} role="presentation">
         {command.group && command.group !== shown[i - 1]?.group && <p className="ui-palette-group" role="presentation">{command.group}</p>}
         <div className="ui-palette-item" id={optionId(command)} role="option" aria-selected={command === active}
@@ -76,7 +77,7 @@ function PaletteBody({ commands, loading, onRun, arrange }: { commands: PaletteC
           {command.key && <span className="ui-keys">{command.key}</span>}
         </div>
       </div>)}
-      {!shown.length && <p className="ui-palette-none">{loading ? 'Loading…' : 'No command matches'}</p>}
+      {!shown.length && <p className="ui-palette-none" role={loading ? undefined : 'status'}>{loading ? 'Loading…' : 'No command matches'}</p>}
     </div>
   </>
 }

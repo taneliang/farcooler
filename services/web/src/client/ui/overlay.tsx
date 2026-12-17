@@ -30,7 +30,9 @@ export function Menu({ trigger, entries, onSelect, open, defaultOpen, onOpenChan
     <BaseMenu.Trigger render={trigger} />
     <BaseMenu.Portal>
       <BaseMenu.Positioner className="ui-position" align="start" sideOffset={4}>
-        <BaseMenu.Popup className="ui-menu">
+        {/* A tab stop of its own, so a long menu opened by a click scrolls from the keyboard too (ov-1919, axe's
+            scrollable-region-focusable): its entries take focus only once the arrows reach them. */}
+        <BaseMenu.Popup className="ui-menu" tabIndex={0}>
           {entries.map(entry => entry.separator
             ? <BaseMenu.Separator key={entry.id} className="ui-menu-separator" />
             : <BaseMenu.Item key={entry.id} className="ui-menu-item" label={entry.label}
