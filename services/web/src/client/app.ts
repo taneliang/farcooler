@@ -429,8 +429,7 @@ function followFrame(screen: string, ticket: string | null): void {
   const space = links.here().searchParams.get('workspace') ?? chosenSpace
   if (screen === 'landings') return void shell.handlers.tool('engine')
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
-  // Already on this ticket, perhaps at its changes (Needs you's Review Changes, ov-1894): naming it again would leave them.
-  else if (screen === 'board' && ticket && navigation.route.page === 'board' && navigation.route.space === space && navigation.route.boardTask === ticket) return
+  else if (screen === 'board' && ticket && navigation.route.page === 'board' && navigation.route.space === space && navigation.route.boardTask === ticket) return // Naming it again would leave its changes (ov-1894).
   else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined }, false, true)
 }
 
@@ -985,8 +984,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     // front, or one that names no workspace here, opens as its card, read from the runner it is on.
     openTicket: ({ runner, workspace, task, key, title, changes }) => {
       if (!runner && spaces.some(space => space.id === workspace)) {
-        const review = changes ? { view: 'changes' as const } : undefined
-        navigation?.navigate({ space: workspace, page: 'board', tab: 'board', boardTask: task, ...(review ? { review } : {}) })
+        navigation?.navigate({ space: workspace, page: 'board', tab: 'board', boardTask: task, ...(changes ? { review: { view: 'changes' as const } } : {}) })
       } else openCard(runner || target.id, { id: task, key, title })
     },
   })
