@@ -260,5 +260,5 @@ fn the_runners_refusal_travels_with_the_terminal() {
 #[test]
 fn a_taken_seat_is_said_in_words_about_the_orchestrator() {
     assert_eq!(failure("refused", "invalid-argument", "orchestrator_taken"),
-        "This workspace already has a running orchestrator, so this one can’t be restarted.");
+        "This workspace already has a running orchestrator.");
 }

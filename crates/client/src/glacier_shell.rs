@@ -6,7 +6,8 @@
 //! - `words`: every label, tooltip heading and palette group the frame draws.
 //! - `agents`: the sidebar's Agents list, from `terminal.list` and Needs You:
 //!   the orchestrator first, then agents, then plain shells, each with the
-//!   glyph the core chose.
+//!   glyph the core chose, then the agents that failed or exited (ov-1896).
+//!   With them the orchestrator's `seat`, while nothing runs in it.
 //! - `needs`: the Needs you screen's rows (ov-1755), from each runner's
 //!   `needs_you.list`: which group each is in, the row's words, the open
 //!   item's text, and its answers with what pressing each one sends. A
@@ -18,6 +19,8 @@
 //! transport can tell which rows changed and sends the store only those.
 
 use serde_json::{Value, json};
+
+use crate::work_view::{self, Preset};
 
 /// The frame's words. `count` holds `{n}` where the number goes.
 pub fn words() -> Value {
@@ -99,6 +102,18 @@ pub fn agents(request: &Value) -> Value {
     let ticket_of = |terminal: &str| {
         items.iter().find(|i| i["terminal"]["id"].as_str() == Some(terminal)).and_then(|i| i["task"]["key"].as_str())
     };
+    // Writes are Control's; a request that doesn't say is taken as able, and the runner still refuses.
+    let control = request["control"].as_bool().unwrap_or(true);
+    let here_listed = |terminal: &&Value| {
+        let here = terminal["workspace"].as_str();
+        here.is_none() || workspace.is_none() || here == workspace
+    };
+    // The seat: a live orchestrator, or with none, the last one listed that ended (or that the runner can't vouch for).
+    let seats = || terminals.iter().filter(here_listed)
+        .filter(|t| t["orchestrator"] == true && t["id"].as_str().is_some_and(|id| !id.is_empty()));
+    let live = |t: &&Value| matches!(t["state"].as_str(), Some("running" | "starting"));
+    let running = seats().any(|t| live(&t));
+    let ended = if running { None } else { seats().next_back() };
     let mut rows = Vec::new();
     let mut seated = false;
     for (place, terminal) in terminals.iter().enumerate() {
@@ -106,20 +121,25 @@ pub fn agents(request: &Value) -> Value {
         let here = terminal["workspace"].as_str();
         if id.is_empty() || (here.is_some() && workspace.is_some() && here != workspace) { continue }
         let state = terminal["state"].as_str().unwrap_or("unknown");
-        if !matches!(state, "running" | "starting") { continue }
         let orchestrator = terminal["orchestrator"].as_bool().unwrap_or(false);
-        if orchestrator && std::mem::replace(&mut seated, true) { continue }
         let agent = terminal["agent"].as_bool().unwrap_or(false);
+        // Listed: what runs, the seat's ended orchestrator, and agents that failed or exited. Lost agents and
+        // stopped shells are offered elsewhere (the lost line), and an old orchestrator not at all (ov-1778).
+        let stopped = !matches!(state, "running" | "starting");
+        if orchestrator {
+            if ended.is_some_and(|t| !std::ptr::eq(t, terminal)) || (ended.is_none() && (stopped || std::mem::replace(&mut seated, true))) { continue }
+        } else if stopped && !(agent && matches!(state, "exited" | "error")) {
+            continue
+        }
         // `calm` is the glyph once its asks are answered: Needs you drops an answered
-        // item at once, and the row shows this without waiting for the runner. Only a
-        // live terminal is listed (ov-1778), so that is always "run".
-        let calm = "run";
-        let glyph = if asking(id) { "ask" } else { calm };
+        // item at once, and the row shows this without waiting for the runner.
+        let calm = match state { "running" | "starting" => "run", "exited" => "todo", "unknown" => "todo", _ => "fail" };
+        let glyph = if asking(id) && !stopped { "ask" } else { calm };
         let title = terminal["title"].as_str().unwrap_or_default();
         let (label, rank) = if orchestrator {
             ("Orchestrator", 0)
         } else {
-            (title, (if agent { 1 } else { 1_000 }) + place as u64)
+            (title, (if stopped { 2_000 } else if agent { 1 } else { 1_000 }) + place as u64)
         };
         let mut row = json!({
             "id": id, "terminal": id, "label": label, "glyph": glyph, "rank": rank,
@@ -140,7 +160,8 @@ pub fn agents(request: &Value) -> Value {
         if let (Some(_), Some(workspace)) = (here, workspace) { row["workspace"] = json!(workspace) }
         // The orchestrator pane's live line for a started agent (ov-1751): who,
         // and what it is doing now, redrawn in place as its glyph changes.
-        if agent && !orchestrator {
+        if stopped { row["stopped"] = stopped_row(terminal, control) }
+        if agent && !orchestrator && !stopped {
             let who = ticket_of(id).unwrap_or(title);
             let says = |glyph: &str| {
                 let doing = match glyph { "ask" => "asks", "fail" => "stopped", "done" => "is done", "run" => "is working", _ => "is waiting" };
@@ -152,7 +173,62 @@ pub fn agents(request: &Value) -> Value {
         }
         rows.push(entity(row));
     }
-    json!({ "changes": { "agent": { "put": rows } } })
+    let mut changes = json!({ "agent": { "put": rows } });
+    if let Some(workspace) = workspace.filter(|w| !w.is_empty() && !running) {
+        changes["seat"] = json!({ "put": [entity(seat(workspace, ended, control))] });
+    }
+    json!({ "changes": changes })
+}
+
+/// A stopped terminal's state, as its row says it.
+fn state_word(state: &str) -> &'static str {
+    match state { "exited" => "Exited", "error" => "Failed", "lost" => "Lost", _ => "State unknown" }
+}
+
+/// Why this caller may not restart or start here: their grant, then the runner's own word on them.
+fn refusal(terminal: Option<&Value>, control: bool) -> Option<&'static str> {
+    if !control { return Some(work_view::READ_ONLY) }
+    terminal?["restartRefusal"].as_str().map(|what| work_view::failure("", "not-yours", what))
+}
+
+/// What a stopped row adds: its state, and Restart where the runner could take it.
+fn stopped_row(terminal: &Value, control: bool) -> Value {
+    let state = terminal["state"].as_str().unwrap_or("unknown");
+    let mut stopped = json!({ "state": state_word(state) });
+    if matches!(state, "exited" | "error" | "lost") {
+        let title = terminal["title"].as_str().unwrap_or_default();
+        let who = if terminal["orchestrator"] == true { "the orchestrator" } else { title };
+        stopped["restart"] = json!({ "label": "Restart", "name": format!("Restart {who}") });
+        if let Some(why) = refusal(Some(terminal), control) { stopped["restart"]["refused"] = json!(why) }
+    }
+    stopped
+}
+
+/// The orchestrator's place while nothing runs in it (ov-1896): why, and what can be done about it. An ended one
+/// is restarted, which returns to its conversation, or left for a new one; an unvouched one gets neither.
+fn seat(workspace: &str, ended: Option<&Value>, control: bool) -> Value {
+    let state = ended.map(|t| t["state"].as_str().unwrap_or("unknown"));
+    let (kind, line) = match state {
+        None => ("none", "This workspace has no orchestrator."),
+        Some("exited") => ("ended", "The orchestrator has ended."),
+        Some("error") => ("ended", "The orchestrator failed to start."),
+        Some("lost") => ("ended", "The orchestrator was lost."),
+        Some(_) => ("unknown", "The runner can’t say whether the orchestrator is running."),
+    };
+    let mut seat = json!({ "id": workspace, "state": kind, "line": line });
+    if kind == "unknown" { return seat }
+    if let Some(terminal) = ended {
+        let row = stopped_row(terminal, control);
+        let mut restart = row["restart"].clone();
+        restart["terminal"] = terminal["id"].clone();
+        seat["restart"] = restart;
+    }
+    let agents: Vec<Value> = [Preset::Claude, Preset::Codex, Preset::Cursor].iter()
+        .map(|p| json!({ "id": p.command(), "label": p.label() })).collect();
+    let label = if ended.is_some() { "Start New" } else { "Start Orchestrator" };
+    seat["start"] = json!({ "label": label, "agent": "Agent", "agents": agents });
+    if let Some(why) = refusal(None, control) { seat["start"]["refused"] = json!(why) }
+    seat
 }
 
 /// A group of the Needs you list: its id, its head and its place. `headed`
@@ -418,7 +494,8 @@ mod tests {
         let mut rows = out["changes"]["agent"]["put"].as_array().unwrap().clone();
         rows.sort_by_key(|r| r["rank"].as_u64().unwrap());
         let ids: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["o", "a", "sh"]);
+        assert_eq!(ids, ["o", "a", "sh", "x"]);
+        assert_eq!(rows[3]["stopped"]["state"], "Failed");
         assert_eq!(rows[0]["label"], "Orchestrator");
         assert_eq!(rows[1]["glyph"], "ask");
         assert_eq!(rows[1]["ticket"], "ov-1");
@@ -442,9 +519,64 @@ mod tests {
         let out = agents(&json!({ "workspace": "w", "terminals": terminals }));
         let rows = out["changes"]["agent"]["put"].as_array().unwrap();
         let ids: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["o0", "b", "s"]);
+        assert_eq!(ids, ["o0", "e1", "e2", "b", "s"]);
         assert_eq!(rows.iter().filter(|r| r["orchestrator"] == true).count(), 1);
-        assert_eq!(rows[1]["label"], "ov-1778");
+        assert_eq!(rows[3]["label"], "ov-1778");
+        assert!(out["changes"].get("seat").is_none(), "a running orchestrator fills the seat");
+    }
+
+    /// ov-1896: agents that failed or exited are listed last, with their state and a Restart, and the seat says
+    /// why nothing runs in it.
+    #[test]
+    fn lists_stopped_agents_and_an_empty_seat() {
+        let terminals = vec![
+            terminal("old", "seat", true, true, "exited"),
+            terminal("gone", "seat", true, true, "exited"),
+            terminal("f", "stu-9 builder", true, false, "error"),
+            terminal("x", "stu-7 builder", true, false, "exited"),
+            terminal("a", "stu-12 builder", true, false, "running"),
+            terminal("sh", "Shell · done", false, false, "exited"),
+            terminal("l", "lost builder", true, false, "lost"),
+        ];
+        let out = agents(&json!({ "workspace": "w", "terminals": terminals }));
+        let mut rows = out["changes"]["agent"]["put"].as_array().unwrap().clone();
+        rows.sort_by_key(|r| r["rank"].as_u64().unwrap());
+        let ids: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["gone", "a", "f", "x"]);
+        assert_eq!((&rows[2]["stopped"]["state"], &rows[2]["glyph"]), (&json!("Failed"), &json!("fail")));
+        assert_eq!((&rows[3]["stopped"]["state"], &rows[3]["glyph"]), (&json!("Exited"), &json!("todo")));
+        assert_eq!(rows[2]["stopped"]["restart"]["name"], "Restart stu-9 builder");
+        assert!(rows[2].get("line").is_none(), "a stopped agent has no live line");
+        let seat = &out["changes"]["seat"]["put"][0];
+        assert_eq!((&seat["id"], &seat["state"], &seat["line"]), (&json!("w"), &json!("ended"), &json!("The orchestrator has ended.")));
+        assert_eq!(seat["restart"]["terminal"], "gone");
+        assert_eq!(seat["start"]["label"], "Start New");
+        assert_eq!(seat["start"]["agents"].as_array().unwrap().len(), 3);
+    }
+
+    /// A workspace with no orchestrator is offered Start; one the runner can't vouch for is offered nothing.
+    #[test]
+    fn an_empty_or_unknown_seat() {
+        let out = agents(&json!({ "workspace": "w", "terminals": [] }));
+        let seat = &out["changes"]["seat"]["put"][0];
+        assert_eq!((&seat["state"], &seat["start"]["label"]), (&json!("none"), &json!("Start Orchestrator")));
+        assert!(seat.get("restart").is_none());
+        let out = agents(&json!({ "workspace": "w", "terminals": [terminal("o", "seat", true, true, "unknown")] }));
+        let seat = &out["changes"]["seat"]["put"][0];
+        assert_eq!(seat["state"], "unknown");
+        assert!(seat.get("start").is_none() && seat.get("restart").is_none());
+    }
+
+    /// Below Control, or where the runner refuses this caller, the buttons are off and say why.
+    #[test]
+    fn a_restart_says_why_it_is_off() {
+        let mut theirs = terminal("x", "stu-7 builder", true, false, "exited");
+        theirs["restartRefusal"] = json!("not_lead");
+        let rows = |control: bool| agents(&json!({ "workspace": "w", "control": control, "terminals": [theirs.clone()] }));
+        let why = |out: &Value| out["changes"]["agent"]["put"][0]["stopped"]["restart"]["refused"].clone();
+        assert_eq!(why(&rows(true)), work_view::failure("", "not-yours", "not_lead"));
+        assert_eq!(why(&rows(false)), work_view::READ_ONLY);
+        assert_eq!(rows(false)["changes"]["seat"]["put"][0]["start"]["refused"], work_view::READ_ONLY);
     }
 
     /// Each row names the workspace whose list it is in (ov-1778), so the

@@ -94,3 +94,8 @@
 .g-tab[aria-current="page"] > .ui-icon { color: var(--text); }
 .g-tab:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
 .g-tab-count { position: absolute; top: var(--sp-0); inset-inline-start: calc(50% + var(--sp-2)); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+/* A stopped agent's state and Restart (ov-1896). */
+.g-agent > .ui-sidebar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.g-agent-state { flex: none; margin-left: auto; color: var(--text-faint); font-size: var(--fs-sm); }
+.g-agent .g-agent-restart { flex: none; height: 100%; min-height: 0; padding: 0 var(--sp-1); font-size: var(--fs-sm); }
+.g-sb-refused { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--danger-text); font-size: var(--fs-sm); }

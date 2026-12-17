@@ -32,6 +32,10 @@ export type Write =
   | { action: 'say'; terminal: string; text: string; pasted: readonly string[] }
   /// Stop the turn the agent is on.
   | { action: 'stop'; terminal: string }
+  /// Bring back a terminal that failed, exited or was lost.
+  | { action: 'restart'; terminal: string }
+  /// Open an orchestrator for a workspace that has none running.
+  | { action: 'start'; workspace: string; agent: string }
 
 /// Bytes a transport has carried, for the budget's bytes-per-minute.
 export interface Metered {

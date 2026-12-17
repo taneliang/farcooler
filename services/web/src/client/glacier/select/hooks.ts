@@ -22,6 +22,8 @@ export interface Glacier {
     retry(ticket: string): Promise<boolean>
     say(terminal: string, text: string, pasted?: readonly string[]): Promise<boolean>
     stop(terminal: string): Promise<string | null>
+    restart(terminal: string): Promise<void>
+    startOrchestrator(workspace: string, agent: string): Promise<void>
     draft(workspace: string, change: Partial<Draft>): void
     reply(need: string, text: string | null): void
     activate(list: string, key: string): void

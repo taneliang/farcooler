@@ -54,6 +54,30 @@ export class Actions {
     }
   }
 
+  /// Restart the stopped terminal (ov-1896).
+  restart(terminal: string): Promise<void> {
+    return this.launch(terminal, { action: 'restart', terminal })
+  }
+
+  /// Start `workspace`'s orchestrator with `agent` (the core's id for it).
+  startOrchestrator(workspace: string, agent: string): Promise<void> {
+    return this.launch(workspace, { action: 'start', workspace, agent })
+  }
+
+  /// One at a time per `key`; the row changes when the runner's list does, and a refusal keeps its sentence.
+  private async launch(key: string, write: Write): Promise<void> {
+    if (this.store.read().ui.launches[key]?.sending) return
+    const set = (sending: boolean, failed: string | null): void =>
+      this.store.ui({ launches: { ...this.store.read().ui.launches, [key]: { sending, failed } } })
+    set(true, null)
+    try {
+      await this.transport.write(write)
+      set(false, null)
+    } catch (error) {
+      set(false, error instanceof Error ? error.message : String(error))
+    }
+  }
+
   /// Change what `workspace`'s composer holds.
   draft(workspace: string, change: Partial<Draft>): void {
     const drafts = this.store.read().ui.drafts

@@ -45,6 +45,9 @@ export interface LinkedRunner extends BoardRunner {
   interrupt?(terminal: string): Promise<void>
   answer?(terminal: string, ask: string, option: string): Promise<void>
   answerDecision?(task: string, body: string): Promise<void>
+  /// Whether this browser may restart and start (ov-1896), and the call that does it (work_view's `Intent`).
+  may_operate?(): boolean
+  work_intent?(intent: string): Promise<string | undefined>
 }
 
 /// A runner connected behind the one in front, by the id its items carry;
@@ -64,6 +67,8 @@ export interface Projections extends BoardCore {
   needs(list: string): string
   rows?(page: string, thread: string): string
   rowsFollow?(answer: string, thread: string, epoch: number): string
+  /// A refused restart or start, as a sentence (`workFailure`).
+  failure?(word: string, code: string, what: string): string
 }
 
 /// The newest rows a thread opens with, and the older pages after (ARCHITECTURE.md, data plan).
@@ -84,7 +89,22 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   let heard: ((json: string) => void) | undefined
   /// Each write the pane and Needs you make, by its action (the Write's own names, not the runner's words). Each resolves true
   /// once sent, or undefined when this runner can't make it.
+  /// A restart or a start, refused in the core's words. Its terminal's event reads the list again; asking for that
+  /// too covers a runner that sends none.
+  const launch = async (intent: object): Promise<true | undefined> => {
+    if (!runner.work_intent) return undefined
+    try {
+      await runner.work_intent(JSON.stringify(intent))
+    } catch (error) {
+      const { message, code, what } = error as Error & { code?: string; what?: string }
+      throw new Error(project.failure?.(message, code ?? '', what ?? '') ?? message)
+    }
+    heard?.(JSON.stringify({ kind: 'fleet_changed' }))
+    return true
+  }
   const writes: { [A in Write['action']]?: (write: Extract<Write, { action: A }>) => Promise<true | undefined> } = {
+    restart: write => launch({ action: 'restart', terminal: write.terminal }),
+    start: write => launch({ action: 'start_orchestrator', workspace: write.workspace, harness: write.agent }),
     say: async write => {
       if (!runner.compose) return undefined
       await runner.compose(write.terminal, write.text, [...write.pasted])
@@ -134,7 +154,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       }
       if (topic.kind === 'agents') {
         const [terminals, needs] = await Promise.all([runner.terminals(), runner.needsYou()])
-        const request = JSON.stringify({ workspace: topic.workspace, terminals: JSON.parse(terminals), needs: JSON.parse(needs) })
+        const control = runner.may_operate?.() ?? true
+        const request = JSON.stringify({ workspace: topic.workspace, control, terminals: JSON.parse(terminals), needs: JSON.parse(needs) })
         return JSON.parse(project.agents(request)) as TopicRead
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)

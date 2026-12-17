@@ -3,7 +3,7 @@
 /// selects its own agent, so one agent changing renders one row.
 
 import type { Entity } from '../protocol/messages'
-import type { State } from '../store/store'
+import type { Launch, State } from '../store/store'
 
 /// Whether an agent's row is `workspace`'s: it names it, or names none. A workspace left a moment ago keeps its topic
 /// open a while (sync's `linger`), and its rows with it, so every read of the rows asks this (ov-1778).
@@ -68,6 +68,17 @@ export const orchestratorUrgent = (workspace?: string) => (state: State): Entity
 /// working the open ticket. Null with no ticket, or no agent on it.
 export const agentOfTicket = (ticket: string | null) => (state: State): string | null => {
   if (!ticket) return null
-  for (const agent of state.server.agent.byId.values()) if (agent.ticket === ticket) return agent.id
-  return null
+  let stopped: string | null = null
+  for (const agent of state.server.agent.byId.values()) {
+    if (agent.ticket !== ticket) continue
+    if (!agent.stopped) return agent.id
+    stopped ??= agent.id
+  }
+  return stopped
 }
+
+/// `workspace`'s orchestrator seat, while nothing runs in it.
+export const seatOf = (workspace: string) => (state: State): Entity<'seat'> | undefined => state.server.seat.byId.get(workspace)
+
+/// The restart or start asked for under `key` (a terminal's id, or a workspace's).
+export const launchOf = (key: string) => (state: State): Launch | undefined => state.ui.launches[key]

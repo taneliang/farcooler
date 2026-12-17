@@ -1332,7 +1332,7 @@ function installShellHandlers(): void {
 
 async function boot(): Promise<void> {
   frame.mount($('shell'), {
-    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads },
+    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads, failure: workFailure },
     words: glacierWords,
     board: { words: glacierBoardWords, age: glacierAge },
   })

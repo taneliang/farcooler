@@ -37,6 +37,11 @@
 //! appends its text to `composed` and each image's type and size to `images`.
 //! An agent's conversation is one turn and a reply.
 //!
+//! **Stopped work** (ov-1896): a file called `stopped` beside the typed log adds, in Main, a failed `stu-9 builder`, an
+//! exited `stu-7 builder` and an exited orchestrator. `terminal.restart` appends the terminal's title to `restarted`,
+//! and it runs from then on; `stu-9`'s is refused. With `seat-gone` there is no orchestrator until
+//! `workspace.start_orchestrator`, which writes the harness to `started`.
+//!
 //! **A busy runner** (ov-1513): a file called `slow` beside the typed log holds
 //! a number of milliseconds each `daemon.version` waits before it is answered,
 //! with everything behind it, as on a runner that queues its probe.
@@ -98,6 +103,45 @@ const LOAD: &[u8] = b"seq 1 2000000";
 
 fn terminal(n: u8) -> Uuid {
     Uuid::from_u128(support::TERMINAL.as_u128() - 1 + u128::from(n))
+}
+
+/// The stopped terminals of ov-1896, by the number that names each.
+const STOPPED: [(u8, &str, TerminalRole, TerminalState); 3] = [
+    (15, "stu-9 builder", TerminalRole::Agent, TerminalState::Error),
+    (16, "stu-7 builder", TerminalRole::Agent, TerminalState::Exited),
+    (17, "seat", TerminalRole::Orchestrator, TerminalState::Exited),
+];
+
+fn one(n: u8, title: &str, role: TerminalRole, state: TerminalState) -> Terminal {
+    Terminal {
+        id: id_bytes(terminal(n)),
+        title: title.into(),
+        state: state as i32,
+        columns: 80,
+        rows: 24,
+        workspace_id: Some(id_bytes(support::WORKSPACE)),
+        role: role as i32,
+        ..Default::default()
+    }
+}
+
+/// Main's stopped work, once `stopped` exists, as the restarts and the start since have left it.
+fn stopped(typed_log: &Path) -> Vec<Terminal> {
+    let read = |name: &str| std::fs::read_to_string(typed_log.with_file_name(name)).unwrap_or_default();
+    if !typed_log.with_file_name("stopped").exists() {
+        return Vec::new();
+    }
+    let restarted = read("restarted");
+    let gone = typed_log.with_file_name("seat-gone").exists();
+    let mut items: Vec<Terminal> = STOPPED
+        .into_iter()
+        .filter(|(_, _, role, _)| !(gone && *role == TerminalRole::Orchestrator))
+        .map(|(n, title, role, state)| one(n, title, role, if restarted.lines().any(|l| l == title) { TerminalState::Running } else { state }))
+        .collect();
+    if gone && !read("started").is_empty() {
+        items.push(one(18, "seat", TerminalRole::Orchestrator, TerminalState::Running));
+    }
+    items
 }
 
 /// The socket pane `n`'s process listens on for what is typed into it. A
@@ -394,10 +438,28 @@ fn main() {
                                 role: if n == 14 || (n == BILLING_FROM && typed_log.with_file_name("rows").exists()) { TerminalRole::Agent as i32 } else { TerminalRole::Shell as i32 },
                                 ..Default::default()
                             })
+                            .chain(stopped(&typed_log))
                             .collect(),
                         ..Default::default()
                     }),
                 )],
+                ("terminal.restart", _) => {
+                    let id = req.target_resource_id.clone().unwrap_or_default();
+                    let found = STOPPED.into_iter().find(|(n, ..)| id == id_bytes(terminal(*n)));
+                    match found {
+                        Some((15, ..)) => vec![support::refusal(&req, ErrorCode::OperationFailed, "terminal_state_changed")],
+                        Some((n, title, role, _)) => {
+                            let mut log = std::fs::OpenOptions::new().create(true).append(true).open(typed_log.with_file_name("restarted")).unwrap();
+                            writeln!(log, "{title}").unwrap();
+                            vec![support::answer(&req, result::Value::Terminal(one(n, title, role, TerminalState::Running)))]
+                        }
+                        None => vec![support::refusal(&req, ErrorCode::NotFound, "")],
+                    }
+                }
+                ("workspace.start_orchestrator", Some(request::Payload::WorkspaceStartOrchestrator(start))) => {
+                    std::fs::write(typed_log.with_file_name("started"), format!("{}\n", start.harness)).unwrap();
+                    vec![support::answer(&req, result::Value::Terminal(one(18, "seat", TerminalRole::Orchestrator, TerminalState::Running)))]
+                }
                 ("terminal.attach", _) => {
                     let n = target(&req).expect("an attach names a terminal");
                     pane(&typed_log, n, stdout.clone());

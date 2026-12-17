@@ -10,13 +10,13 @@
 
 import { memo, useCallback, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
-import { IconButton, SidebarItem, Tooltip } from '../../ui'
+import { Button, IconButton, SidebarItem, Tooltip } from '../../ui'
 import { Icon, StatusGlyph } from '../../ui/states'
 import { VirtualList } from '../components/list/VirtualList'
 import type { Entity } from '../protocol/messages'
 import type { State } from '../store/store'
 import type { Route, Screen } from '../route/route'
-import { agentIds, agentOf, agentOfTicket, glyphOf, needCount } from '../select/agents'
+import { agentIds, agentOf, agentOfTicket, glyphOf, launchOf, needCount } from '../select/agents'
 import { sameItems, useGlacier, useSelector } from '../select/hooks'
 import { SCREEN_ORDER } from './commands'
 import { chord, GO_KEYS } from './keys'
@@ -69,6 +69,8 @@ export function Sidebar(props: SidebarProps): ReactNode {
   const needs = useSelector(needCount)
   const ids = useSelector(useCallback((state: State) => agentIds(state, props.here), [props.here]), sameItems)
   const ticketAgent = useSelector(useCallback(agentOfTicket(route.ticket), [route.ticket]))
+  // The last restart the runner refused, said under the list: a row has no room for the sentence.
+  const refused = useSelector(state => ids.map(id => state.ui.launches[id]?.failed).find(Boolean) ?? null)
   const list = 'sidebar:agents'
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   const root = useRef<HTMLElement>(null)
@@ -169,6 +171,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
             onEdge={step => move(listbox.current!, step)}
           />
         </div>
+        {refused && <p className="g-sb-refused" role="alert">{refused}</p>}
         {lost > 0 && props.onLost && (
           <Tooltip name={words.lost(lost)}>
             <SidebarItem {...stopProps('lost')} icon="square-terminal" label={words.lost(lost)} collapsed={rail} titled={false} onClick={props.onLost} />
@@ -196,14 +199,27 @@ const AgentRow = memo(function AgentRow(props: {
   const select = useCallback(agentOf(props.id), [props.id])
   const agent = useSelector(select)
   const glyph = useSelector(useCallback(glyphOf(props.id), [props.id]))
+  const launch = useSelector(useCallback(launchOf(props.id), [props.id]))
+  const { actions } = useGlacier()
   if (!agent || !glyph) return null
+  const stopped = agent.stopped
+  const restart = stopped?.restart
   return (
     <div className="ui-sidebar-item g-agent" data-ui="sidebar-item" data-terminal={agent.terminal}
       data-kind={agent.orchestrator ? 'orchestrator' : agent.shell ? 'shell' : 'agent'} data-active={props.active || undefined} data-collapsed={props.rail || undefined}
-      aria-current={props.current ? 'page' : undefined} title={agent.detail ?? agent.label} onClick={() => props.onOpen(agent)}>
+      aria-current={props.current ? 'page' : undefined} data-stopped={stopped ? true : undefined}
+      title={stopped ? `${agent.label} · ${stopped.state}` : agent.detail ?? agent.label} onClick={() => props.onOpen(agent)}>
       {agent.shell ? <Icon of="square-terminal" /> : agent.orchestrator ? <Icon of="message-square" />
         : <StatusGlyph status={glyph} progress={agent.progress} />}
       {!props.rail && <span className="ui-sidebar-label">{agent.label}</span>}
+      {!props.rail && stopped && <span className="g-agent-state">{stopped.state}</span>}
+      {!props.rail && restart && !agent.orchestrator && (
+        <Button variant="ghost" className="g-agent-restart" tabIndex={-1} aria-label={restart.name} title={restart.refused ?? restart.name}
+          disabled={!!restart.refused} loading={launch?.sending} onClick={(event: MouseEvent) => {
+            event.stopPropagation()
+            void actions.restart(agent.terminal)
+          }}>{restart.label}</Button>
+      )}
     </div>
   )
 })

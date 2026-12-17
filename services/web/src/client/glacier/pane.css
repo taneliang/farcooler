@@ -73,3 +73,10 @@
 
 /* A phone: the composer sits above the tab bar, at a touch target's height. */
 .g-shell[data-viewport="phone"] .g-composer .g-send { width: var(--touch-h); height: var(--touch-h); }
+/* The orchestrator's empty place (ov-1896). */
+.g-seat { flex: none; margin: 0 var(--composer-inset) var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--bg-card); box-shadow: inset 0 0 0 var(--hairline) var(--border-strong); }
+.g-seat p { margin: 0; }
+.g-seat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
+.g-seat-actions select { font: var(--fs-sm)/var(--lh-prose) var(--font-ui); color: var(--text); background: var(--bg-panel); border: var(--hairline) solid var(--border-strong); border-radius: var(--r-md); min-height: var(--control-h); }
+.g-seat .g-seat-why { margin-top: var(--sp-1); color: var(--text-faint); font-size: var(--fs-sm); }
+.g-seat .g-seat-why[role="alert"] { color: var(--danger-text); }

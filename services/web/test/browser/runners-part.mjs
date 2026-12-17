@@ -11,7 +11,10 @@
 //   card opens its detail, where a note is added, and a decision is answered
 //   on Needs you (ov-1755);
 // - rows open what they name: an asking agent its ask, a review its changes,
-//   and a phone's Landings lights its own tab (ov-1894).
+//   and a phone's Landings lights its own tab (ov-1894);
+// - stopped work says so and comes back (ov-1896): failed and exited agents are
+//   listed with their state and restart, and an ended or missing orchestrator
+//   is restarted or started in the pane.
 //
 //   node test/browser/walk-needs-you.mjs daemon --fake-daemon BINARY
 
@@ -447,10 +450,67 @@ async function rowsOpen(page) {
   await page.setViewportSize({ width: 1280, height: 800 })
 }
 
+/// Stopped work (ov-1896): the failed stu-9 and exited stu-7 builders are listed with their state, stu-7 restarts
+/// and stu-9's refusal is said; the pane says the orchestrator ended and restarts it, and where there is none,
+/// starts one with the agent picked. Each step records its failure and goes on.
+async function stoppedWork(page) {
+  writeFileSync(join(runner.dir, 'stopped'), '')
+  const open = async () => {
+    await page.goto(origin)
+    await statusSays(page, 'Connect to studio')
+    await page.click('#status-action')
+    await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
+    await pickSpace(page, 'Main · Studio')
+  }
+  const row = title => page.locator('.g-sidebar .g-agent', { hasText: title })
+  const pane = page.locator('.g-pane')
+  const send = pane.getByRole('button', { name: 'Send' })
+  const seat = pane.locator('.g-seat')
+  const seen = (locator, why) => locator.waitFor({ timeout: 10_000 }).then(() => true, () => (failures.push(why), false))
+  const gone = (locator, why) => locator.waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => (failures.push(why), false))
+  const press = (button, why) => button.click({ timeout: 10_000 }).then(() => true, () => (failures.push(why), false))
+  await open()
+
+  for (const [title, state] of [['stu-9 builder', 'Failed'], ['stu-7 builder', 'Exited']]) {
+    await seen(row(title).filter({ hasText: state }), `the sidebar has no ${title} row saying ${state}: ${JSON.stringify(await agentTitles(page))}`)
+  }
+  await seen(seat.getByText('The orchestrator has ended.'), `with the orchestrator ended the pane says ${JSON.stringify((await pane.innerText()).slice(0, 300))}`)
+  await pane.locator('textarea').fill('Are you there?')
+  if (!(await send.isDisabled())) failures.push('Send is on with the orchestrator ended')
+  await shoot(page, 'stopped')
+
+  if (await press(page.getByRole('button', { name: 'Restart stu-7 builder' }), 'the exited stu-7 row has no Restart')) {
+    await waitForFile(join(runner.dir, 'restarted'), 'stu-7 builder')
+    await gone(row('stu-7 builder').filter({ hasText: 'Exited' }), 'stu-7 still says Exited after its restart')
+  }
+  if (await press(page.getByRole('button', { name: 'Restart stu-9 builder' }), 'the failed stu-9 row has no Restart')) {
+    await seen(page.locator('.g-sb-refused', { hasText: 'The terminal’s state changed.' }), 'a refused restart of stu-9 said nothing')
+    await shoot(page, 'stopped-refused')
+  }
+  if (await press(seat.getByRole('button', { name: 'Restart the orchestrator' }), 'the pane offers no Restart')) {
+    await waitForFile(join(runner.dir, 'restarted'), 'seat')
+    await gone(seat, 'the pane still says the orchestrator has ended after its restart')
+    if (await send.isDisabled()) failures.push('Send stayed off after the orchestrator was restarted')
+  }
+
+  writeFileSync(join(runner.dir, 'seat-gone'), '')
+  await open()
+  await seen(seat.getByText('This workspace has no orchestrator.'), `with no orchestrator the pane says ${JSON.stringify((await pane.innerText()).slice(0, 300))}`)
+  await shoot(page, 'no-orchestrator')
+  if (await seat.count()) {
+    await seat.getByRole('combobox', { name: 'Agent' }).selectOption({ label: 'Codex' })
+    await press(seat.getByRole('button', { name: 'Start Orchestrator' }), 'the pane offers no Start')
+    await waitForFile(join(runner.dir, 'started'), 'codex')
+    await gone(seat, 'the pane still says there is no orchestrator after starting one')
+    console.log('stopped agents were listed and restarted, and the pane restarted and started the orchestrator')
+  }
+}
+
 await appWalk(async () => {
   const page = await enrolled()
   await everyRunner(page)
   await workspaceWalk(page)
   await detailWalk(page)
   await rowsOpen(page)
+  await stoppedWork(page)
 })

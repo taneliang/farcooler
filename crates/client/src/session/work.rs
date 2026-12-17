@@ -1,7 +1,7 @@
 //! Work commands use the same scoped Session as every other runner call.
 use super::{Session, SessionError, request, result, wrong};
 use crate::work_view::{self, Intent, Inventory};
-use farcooler_protocol::v1::{ErrorCode, Terminal, TerminalRename, TerminalRole, TerminalState};
+use farcooler_protocol::v1::{ErrorCode, Terminal, TerminalRename, TerminalRole, TerminalState, WorkspaceStartOrchestrator};
 use uuid::Uuid;
 
 impl Session {
@@ -71,6 +71,13 @@ impl Session {
                     return Err(work_state_error(ErrorCode::OperationFailed, "terminal_state_changed"));
                 }
                 Some(self.relaunch(terminal).await?)
+            }
+            Intent::StartOrchestrator { workspace, harness } => {
+                if matches!(harness, work_view::Preset::Shell) {
+                    return Err(work_state_error(ErrorCode::InvalidArgument, "command_preset"));
+                }
+                let start = WorkspaceStartOrchestrator { harness: harness.command().into(), replace: false, handoff_task: String::new() };
+                Some(work_id(&self.start_orchestrator(workspace, start).await?.id)?)
             }
         };
         Ok(id)

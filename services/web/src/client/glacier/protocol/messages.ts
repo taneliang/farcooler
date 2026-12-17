@@ -109,6 +109,16 @@ export interface Entities {
     time: string
     failed?: boolean
   }
+  /// The orchestrator's place while nothing runs in it (ov-1896), by
+  /// workspace id: why, and what the core offers about it.
+  seat: {
+    id: string
+    v: number
+    state: 'none' | 'ended' | 'unknown'
+    line: string
+    restart?: Restart & { terminal: string }
+    start?: { label: string; agent: string; agents: readonly { id: string; label: string }[]; refused?: string }
+  }
   /// One row of the sidebar's Agents list (ov-1751 §2): the orchestrator,
   /// each agent with its status glyph, and plain shells, as the core orders
   /// and words them. The glyph is the core's: the client never maps a status
@@ -146,7 +156,11 @@ export interface Entities {
     line?: string
     /// That line once its asks are answered, when it says it asks.
     calmLine?: string
-    /// Its place in the list, lowest first: the orchestrator, agents, shells.
+    /// Set while nothing runs in it (ov-1896): the core's word for its state,
+    /// and its Restart where the runner could take one.
+    stopped?: { state: string; restart?: Restart }
+    /// Its place in the list, lowest first: the orchestrator, agents, shells,
+    /// stopped agents.
     rank: number
     /// The workspace whose Agents list it is in; none for a shell the runner places in none.
     workspace?: string
@@ -233,8 +247,11 @@ export type Press =
   | { how: 'changes'; task: string }
 
 export type Kind = keyof Entities
+
+/// A Restart button in the core's words; `refused` is why it is off.
+export interface Restart { label: string; name: string; refused?: string }
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'group', 'row', 'need', 'agent', 'landing'] as const)
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'group', 'row', 'need', 'agent', 'landing', 'seat'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }

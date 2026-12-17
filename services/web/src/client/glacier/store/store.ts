@@ -57,6 +57,8 @@ export interface Draft {
 
 export const NO_DRAFT: Draft = Object.freeze({ text: '', pasted: Object.freeze([]), sending: false, notSent: false })
 
+export interface Launch { readonly sending: boolean; readonly failed: string | null }
+
 /// What the screens share that isn't the runner's and isn't in the URL.
 export interface UiState {
   /// The keyboard's row in each list, by list name: the row's key (a line
@@ -88,6 +90,9 @@ export interface UiState {
   /// runner takes it: an item leaving the list, a refusal or another screen
   /// loses none of it.
   readonly replies: Readonly<Record<string, string>>
+  /// The restarts and starts asked for (ov-1896), by terminal or workspace id:
+  /// on its way, or why the runner refused it.
+  readonly launches: Readonly<Record<string, Launch>>
 }
 
 export interface Refusal {
@@ -118,7 +123,7 @@ export function initialState(): State {
   for (const kind of KINDS) server[kind] = { byId: new Map() }
   return {
     server: server as ServerState,
-    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {} },
+    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, launches: {} },
     topics: {},
   }
 }
