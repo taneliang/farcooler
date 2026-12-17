@@ -59,12 +59,12 @@ describe('connectFailure', () => {
 // ov-1719: every can't-connect screen offers the step that fixes it, beside
 // a second way on, never Connect alone.
 describe('connectSteps', () => {
-  it('offers two different steps for every word, and Add Runner or Add Again among them', () => {
+  it('offers two different steps for every word, and Let This Browser In or Add Again among them', () => {
     for (const word of [...WEB_ERROR_WORDS, ...DIAL_WORDS, 'a word nobody has met']) {
       const [fix, other] = connectSteps(word)
       expect(fix, word).not.toBe(other)
       if (word !== 'signed_out' && word !== 'device_unlisted') {
-        expect([fix, other].some(s => s === 'add_runner' || s === 'add_again'), word).toBe(true)
+        expect([fix, other].some(s => s === 'let_in' || s === 'add_again'), word).toBe(true)
       }
     }
   })
@@ -73,18 +73,18 @@ describe('connectSteps', () => {
     for (const word of [...WEB_ERROR_WORDS, ...DIAL_WORDS]) {
       const [fix] = connectSteps(word)
       const said = connectFailure(word, 'Cosmo')
-      if (fix === 'add_runner') expect(said, word).toContain('Add Runner')
+      if (fix === 'let_in') expect(said, word).toContain('Let This Browser In')
       if (fix === 'add_again') expect(said.toLowerCase(), word).toContain('add this browser again')
       if (fix === 'sign_out') expect(said, word).toContain('Sign out')
       if (fix === 'reload') expect(said, word).toContain('Reload')
     }
   })
 
-  it('adds this browser again when the runner’s host key moved, and adds the runner when it doesn’t list this browser', () => {
+  it('adds this browser again when the runner’s host key moved, and lets it in when it doesn’t list this browser', () => {
     expect(connectSteps('host_key_changed')).toEqual(['add_again', 'retry'])
-    expect(connectSteps('not_enrolled')).toEqual(['add_runner', 'retry'])
-    expect(connectSteps('runner_offline')).toEqual(['retry', 'add_runner'])
+    expect(connectSteps('not_enrolled')).toEqual(['let_in', 'retry'])
+    expect(connectSteps('runner_offline')).toEqual(['retry', 'let_in'])
     expect(fixLabel('retry')).toBe('Try Again')
-    expect(fixLabel('add_runner')).toBe('Add Runner')
+    expect(fixLabel('let_in')).toBe('Let This Browser In')
   })
 })
