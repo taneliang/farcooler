@@ -32,7 +32,7 @@ const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets'
 /// What the runner's reads were, and what its events said, for the check.
 const log = { reads: [] as string[], events: [] as string[] }
 
-function linkOf(runner: WebRunner, repository: string): PushLink {
+function linkOf(runner: WebRunner): PushLink {
   return {
     subscribe: listener => runner.subscribe((json: string) => {
       log.events.push(JSON.parse(json).kind)
@@ -46,10 +46,12 @@ function linkOf(runner: WebRunner, repository: string): PushLink {
           runner: '', group: 'yours', groupTitle: '', groupOrder: 0, rank: 0, key: '', title: '', about: '', body: '', counted: true, glyph: 'ask' as const, answers: [] })) } } }
       }
       if (topic.kind === 'board') {
-        const view = JSON.parse(await runner.board(topic.workspace, repository))
-        const group = view.columns.map((column: any, order: number) => ({ id: String(order), v: 1, title: column.title, tab: 'all', tabTitle: view.title, order }))
-        const ticket = view.columns.flatMap((column: any, order: number) => column.rows.map((row: any, rank: number) =>
-          ({ id: row.id, v: version(row), key: row.key, title: row.title, group: String(order), since: 0, rank })))
+        // The Board's own read (glacier-board-link.ts, ov-1756).
+        const { summaries } = JSON.parse(await runner.boardSummary(topic.workspace, '{}'))
+        const states: string[] = [...new Set<string>(summaries.map((each: any) => String(each.status)))]
+        const group = states.map((state, order) => ({ id: state, v: 1, title: state, tab: 'all', tabTitle: 'Board', order }))
+        const ticket = summaries.map((each: any, rank: number) =>
+          ({ id: each.id, v: version(each), key: each.key, title: each.title, group: String(each.status), since: 0, rank }))
         return { changes: { group: { put: group }, ticket: { put: ticket } } }
       }
       const page = JSON.parse(await runner.agentRows(topic.terminal, undefined, 100))
@@ -92,7 +94,7 @@ async function start() {
   const transport = new PushTransport({ after: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) } })
   const root = document.getElementById('root')!
   const glacier = mountGlacier(root, transport)
-  transport.connect(linkOf(runner, workspace.repository))
+  transport.connect(linkOf(runner))
   glacier.sync.want({ kind: 'needs' })
   glacier.render(<>
     {createPortal(<Board workspace={workspace.id} title="Board" words={BOARD_WORDS} tab={null} onTab={() => {}} onOpen={() => {}} age={() => ''} />, document.getElementById('board')!)}
