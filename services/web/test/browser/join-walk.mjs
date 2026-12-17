@@ -228,6 +228,22 @@ async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
   await until(() => log() > logins, 'the page made no new connection')
   await opened(page)
   assert(touches === start && byKey(), `a new connection cost ${touches - start} touches`)
+  // Asleep, and awake on another network: the tab hides and goes offline, the connection dies under it, and it comes
+  // back. Headless Chromium hides no page by itself, so the page is told, as sleep-part.mjs does.
+  const visibility = state => page.evaluate(state => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, state)
+  await visibility('hidden')
+  await page.context().setOffline(true)
+  logins = log()
+  for (const socket of runner.sockets) socket.destroy()
+  await page.waitForTimeout(2_000)
+  await page.context().setOffline(false)
+  await visibility('visible')
+  await until(() => log() > logins, 'the page made no new connection after sleeping')
+  await opened(page)
+  assert(touches === start && byKey(), `waking on another network cost ${touches - start} touches`)
   await page.reload()
   await opened(page)
   assert(touches === start, `a reload cost ${touches - start} touches`)
@@ -238,7 +254,7 @@ async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
   await opened(page)
   assert(touches === start && log() > logins && byKey(), `a reload in a browser that keeps no login cost ${touches - start} touches`)
   assert(sessionLines().join() === line, 'a session key enrolled or renewed a key')
-  console.log('join: a reload and a new connection cost no touch')
+  console.log('join: a new connection, waking from sleep and a reload cost no touch')
 
   // Expired, as the runner sees it: sshd refuses the key, and the passkey is asked on the same connection.
   rewrite(l => l.replace(/expiry-time="\d{14}Z"/, 'expiry-time="20200101000000Z"'))
