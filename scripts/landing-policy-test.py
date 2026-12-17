@@ -2132,6 +2132,7 @@ class LandingReachTests(unittest.TestCase):
         for path, want in (("services/relay/src/index.ts", ["relay"]), ("services/site/src/index.ts", ["site"]),
                            ("services/common/session.ts", ["relay", "site"]), ("test/fixtures/a.json", ["relay", "site"]),
                            ("services/relay/wrangler.toml", ["relay", "site"]),
+                           ("services/web/src/web-push-worker.ts", ["relay"]),
                            ("crates/daemon/src/rpc.rs", []), ("services/web/src/index.ts", []), ("docs/a.md", []),
                            ("scripts/lane-gate.py", ["relay", "site"]), (".github/workflows/ci.yml", ["relay", "site"]),
                            ("scripts/copy-lint.py", []), ("unknown", ["relay", "site"])):
