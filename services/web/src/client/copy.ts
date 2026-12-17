@@ -54,7 +54,7 @@ export function connectFailure(word: string, runner: string): string {
     case 'host_key_unknown':
       return `This browser has no host key for ${runner}, so Far Cooler won’t connect to it. Add this browser again.`
     case 'key_rejected':
-      return `${runner} doesn’t recognize this browser’s key. To get back in, let this browser in again: run the command it shows on ${runner}.`
+      return `${runner} doesn’t recognize this browser’s key. To get back in, select Let This Browser In and run its command on ${runner}.`
     case 'no_answer':
       return `${runner} didn’t answer. Check that it’s on and online, then try again.`
     case 'core_offline':
@@ -74,7 +74,7 @@ export function connectFailure(word: string, runner: string): string {
     case 'no_sshd':
       return `${runner} couldn’t reach its own SSH server. On ${runner}, turn on SSH (Remote Login on a Mac), then try again.`
     case 'not_enrolled':
-      return `${runner} doesn’t list this browser yet. If you just added it, wait a minute, then try again. Otherwise let this browser in: run the command it shows on ${runner}.`
+      return `${runner} doesn’t list this browser yet. If you just added it, wait a minute, then try again. Otherwise select Let This Browser In and run its command on ${runner}.`
     case 'device_unlisted':
       return `This browser isn’t one of your account’s devices, so it can’t reach ${runner}. Sign out, then add this browser again.` // platform copy: this browser's enrollment
     case 'runner_too_old':

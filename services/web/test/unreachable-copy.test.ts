@@ -30,7 +30,7 @@ describe('unreachable', () => {
   it('sends a member or a view-only phone to who can add the browser, not to an update', () => {
     for (const cause of ['not_owner', 'read_only']) expect(unreachable('pending', 'Cosmo', cause), cause).not.toContain('Update')
     expect(unreachable('pending', 'Cosmo', 'not_owner')).toContain('owner')
-    expect(unreachable('pending', 'Cosmo', 'read_only')).toContain('Add Runner')
+    expect(unreachable('pending', 'Cosmo', 'read_only')).toContain('Let this browser in with a command run on Cosmo')
   })
 
   // ov-1490: there are no native apps to send anyone to.

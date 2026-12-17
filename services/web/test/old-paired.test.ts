@@ -1,5 +1,5 @@
 // A runner paired the old way, which the relay refuses for web sessions with
-// 403 'not a runner', is named on Add Runner as needing its command (ov-1582).
+// 403 'not a runner', is named on the runners screen as needing its command (ov-1582).
 
 import { describe, expect, it } from 'vitest'
 
@@ -10,17 +10,17 @@ const answering = (status: number, body: unknown) => async (route: string) => {
   return { status, body }
 }
 
-describe('old-paired runners on Add Runner', () => {
+describe('old-paired runners on the runners screen', () => {
   it('lists the runners the relay names', async () => {
     const listed = await oldPairedRunners(answering(200, { runners: [{ name: 'This Mac', lastSeenAt: 5 }] }))
     expect(listed).toEqual([{ name: 'This Mac', lastSeenAt: 5 }])
   })
 
-  it('says plainly that the runner needs the Add Runner command', () => {
+  it('says plainly that the runner needs a command, and where to get it', () => {
     const words = oldPairedWords('This Mac')
     expect(words).toContain('This Mac')
     expect(words).toContain("can’t open it")
-    expect(words).toContain('Run the command below')
+    expect(words).toContain('Open it here to get the command that This Mac runs')
   })
 
   it('shows nothing when the relay cannot say, or sends junk', async () => {
