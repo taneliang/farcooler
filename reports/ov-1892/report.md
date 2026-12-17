@@ -1,39 +1,42 @@
 # ov-1892: a daemon change's landing check
 
-**The target is not shown, and it waits on the owner.** The ticket asks for three daemon changes under 120 s, before and
-after. Two were replayed, on an earlier version of this change: 117 s and 142 s, so one was over. A third was not run.
-Two cuts made since then should bring the 142 s down, but **neither has been timed**: the replays used 14.4 of the 15
-minutes of load the ticket allows, and no later run was made. The owner can allow a second replay set of about 12
-minutes, or accept the times of the next 3 daemon-only landings. The last section has the commands for both.
+**Two of the three replayed daemon changes pass, and the third is not shown.** On the final code, ov-1886's daemon files
+took 93 s and a one-file edit 68 s. ov-1882 took 278 s: its Rust lane ended at 103 s, but the macOS compile check started
+from nothing and took 265 s. The manager allowed a second replay set of at most 15 minutes; it used 14.4.
 
-## After: the two replays, before the latest cuts
+## After: the second replay set, on the final code (e129f3768)
 
-| Change | Real check | Replay | Build, before and after | Tests run, before and after | Test time in the replay |
-| --- | --- | --- | --- | --- | --- |
-| ov-1886, its daemon files | 205 (rust lane) | **117** | 123 → 49 | 271 → 240 | 46 |
-| ov-1882, a removed script | 542 | **142** | 171 → 69 | 4,432 → 381 | 51 |
+| Change | Before | **Whole check** | Rust lane | Build, before and after | Daemon tests run, before and after | Test time, before and after |
+| --- | --- | --- | --- | --- | --- | --- |
+| ov-1882, a removed script | 542 | **278** | 103 | 171 → 59 | 4,432 → 329 | 347 → 27 |
+| ov-1886, its daemon files | 205 (rust lane) | **93** | 91 | 123 → 52 | 271 → 201 | 53 → 23 |
+| One-file edit, `rpc.rs` | 141 (rust lane of ov-1881, the nearest) | **68** | 64 | 107 → 34 | 132 → 131 | 16 → 14 |
 
-Seconds, on carson. Both passed. Highest 1-minute load: 6.4 and 11.7.
+Seconds, on carson, in the order run. All three passed. Highest 1-minute load: 8.6, 4.8 and 4.7.
 
-How the replays differ from the real checks:
+**Why ov-1882 took 278 s.** `apple-check.sh` runs only for a change that can break the macOS build alone, and it has a
+build folder of its own. My cold-start run edited one file that doesn't trigger it, so ov-1882 was the first to fill that
+folder: 265 s. In the next run, ov-1886, the same step took 29 s. With it warm, ov-1882 should end with its Rust lane,
+at about 105 s. That is an estimate. In real use, the first such check after the kept checkout is made or reset pays this
+once.
 
-- They ran 4 tests at a time, the cap on an agent's session. The real checks in the table below ran about 10 to 15.
+How the replays differ from real checks:
+
+- They ran 4 tests at a time, the cap on an agent's session. The real checks below ran about 10 to 15.
 - The real ov-1886 check also had client and web changes, so 205 s is its rust lane, which was also its last to end.
-- The ov-1886 replay sits on an older base (dd16a62ad), and ov-1882's leaves out its `rust-select.py` line.
-- Each replay rebuilt more than its own change, because the kept checkout held another change's source. Between real
-  checks that also happens, when a check that doesn't use the kept checkout lands in between.
+- The one-file edit is a comment added to `rpc.rs`, not a change that landed. ov-1881, daemon only and 132 tests, is its
+  nearest "before".
+- All sit on one older base (dd16a62ad), and ov-1882's leaves out its `rust-select.py` line. I had planned the one-file
+  edit on the branch's tip. On the shared base it rebuilt less (9 files written), and it fitted the time left.
 - Test times came from one recorded full run, as the gate would read it from the engine's logs.
 
-## Cut since the replays, not timed
+### The first set, on an earlier version
 
-- **The time limit on the chosen tests is 120 s in a row, not 240 s.** From the recorded test times, ov-1882's tests
-  would take about 30 s at 4 at once, where 240 s would take about 60 s. The replay took 51 s. About 40 more of its
-  tests are left to CI, the longest ones.
+117 s for ov-1886 and 142 s for ov-1882, with 49 and 69 s of build, 46 and 51 s of tests. Two cuts came after it:
+
+- **The time limit on the chosen tests is 120 s in a row, not 240 s.** ov-1882's tests went from 51 to 27 s.
 - **The area's tests are built in a step of their own.** The test step holds half the CPU budget (7 of 15 slots) from
-  its start, and its compilers could use none of it. I don't know how many seconds this saves.
-
-Taking only the first, ov-1882 comes to about 120 s at 4 tests at once, too close to call. At a real check's 10 to 15 at
-once it would be lower. Both are estimates, not evidence.
+  its start, and its compilers could use none of it. ov-1882's build went from 69 to 59 s.
 
 ## Before: where the rust lane's time went
 
@@ -127,26 +130,23 @@ CI, the longest lists first; `rust-selection.json` names them.
 
 ## Load used
 
-The replay set took 14.4 minutes: 330 s for the cold start, 264 s for an ov-1882 run I threw out, then the two above.
-The thrown-out run had incremental compilation off, because Cargo disables it where `CI` is set. Warming the kept
-checkout and timing single builds took about 6 minutes more, outside the replays.
+- First set, 14.4 minutes: 330 s for the cold start, 264 s for an ov-1882 run I threw out, then the two above. The
+  thrown-out run had incremental compilation off, because Cargo disables it where `CI` is set. Warming the kept checkout
+  and timing single builds took about 6 minutes more, outside the replays.
+- Second set, 14.4 minutes: 425 s for the cold start, then 278, 93 and 68 s.
 
-## What would settle it
+The second cold start failed one self-test, `rust-select-test.py`. The old base still has the Perl script that ov-1882
+removed, and this branch's list no longer names it. The three timed runs had no such mismatch, and passed it.
 
-One more replay set, about 12 minutes of load: a cold start (330 s last time), then three warm runs of about 2 minutes.
-It is over the ticket's limit, so it needs the owner's OK.
+## To repeat it
 
-1. ov-1882 again: base `dd16a62ad`, patch `git diff dd16a62ad 2d75b4ab9 -- crates/daemon .config`.
-2. ov-1886's daemon files again: base `dd16a62ad`, patch `git diff 8a910f2bb^ 2b61a98a6 -- crates/daemon`.
-3. A third change, not run so far, so it has no "before" of its own. The nearest is ov-1881: 141 s with 132 daemon
-   tests, where this one chooses 131. It is a one-file edit, `bash reports/ov-1892/replay.sh <folder> one-file HEAD '' crates/daemon/src/rpc.rs`.
+`bash reports/ov-1892/replay.sh <folder> <name> dd16a62ad <patch> [file]`, after a cold start with an empty patch and
+`crates/daemon/src/clock.rs`. Give every run but ov-1882's `BEFORE=`, the patch that puts the script back on the list:
+`git show -R --format= 5cd308e89 -- scripts/rust-select.py`.
 
-If ov-1882 is still over, lower `TEST_SECONDS` to 60. From the recorded times its tests then take about 15 s at 4 at
-once instead of 30. It runs 258 of its 473 chosen tests instead of 333, and 49 of the 75 dropped are in files it changed.
-I left it at 120 because no run yet shows that the loss is needed.
+1. ov-1882: `git diff --binary dd16a62ad 2d75b4ab9 -- . ':!scripts/rust-select.py' ':!reports'`.
+2. ov-1886's daemon files: `git diff --binary 8a910f2bb^ 2b61a98a6 -- crates/daemon`.
+3. The one-file edit: an empty patch and `crates/daemon/src/rpc.rs`.
 
-Daemon changes from before dd16a62ad can't be replayed: the daemon's integration tests were not one binary yet.
-
-Without that, the next 3 daemon-only landings will show it, after this one lands: run
-`python3 reports/ov-1892/breakdown.py <output-wf1-... folder>...` on their log folders. "All lanes" should be under 120,
-and the first one will be cold. Its "build" column counts the new step.
+For a real landing, run `python3 reports/ov-1892/breakdown.py <output-wf1-... folder>...` on its log folder. "All lanes"
+should be under 120 once the kept checkout is warm. Its "build" column counts the new step.
