@@ -162,7 +162,7 @@ sessions are working and check remaining references before removing it.
 A fresh runner still needs connecting and a browser added. Run
 `~/.local/bin/farcooler-canary runner connect` in a terminal on this Mac and
 type its code in your browser, then turn on Remote Login in System Settings,
-choose Add Runner in your browser, and run the `join` command it shows here
+choose this runner in your browser, and run the `join` command it shows here
 (see [Connecting a runner](#connecting-a-runner)).
 
 ## Standalone Linux runner (canary)
@@ -274,8 +274,8 @@ root.
 
 7. **Connect it to your account.** Run `farcooler-canary runner connect` and
    type its code in your browser. A browser reaches a runner over SSH, so to
-   add one install sshd (`sudo apt install -y openssh-server`), then choose Add
-   Runner in your browser and run the `join` command it shows here (see
+   add one install sshd (`sudo apt install -y openssh-server`), then choose this
+   runner in your browser and run the `join` command it shows here (see
    [Connecting a runner](#connecting-a-runner)).
 
 To update, run:
@@ -399,7 +399,8 @@ file is, is in `reports/ov-1661.md`.
    Review and landing.
 
 7. **Set up what belongs to the machine.** Devices pin the old machine's SSH
-   host key, so add the runner again on each one: Add Runner in the browser,
+   host key, so add the runner again on each one: Let This Browser In from the
+   browser,
    then `farcooler-canary join` here. For the relay, either keep the copied
    `runner-key` and `push.json` (the relay sees the same runner; the old one
    must never start again) or leave them out and run
@@ -556,7 +557,7 @@ approve it. The code works once, and only until a device of yours is allowed
 admin actions there.
 
 No browser can enter the code. To connect the first browser to a runner, choose
-Add Runner in the web client and run the `farcooler join` command it shows, in
+Add a New Runner in the web client and run the `farcooler join` command it shows, in
 a terminal on the runner, as the runner's Unix user. After that, approve each
 new browser from the Devices page of one that's already connected.
 
@@ -571,10 +572,15 @@ its Unix user could make one of its own (ov-988 review B2).
 
 ## Connecting a runner
 
-A runner joins your Far Cooler account in two steps, each run on the runner:
-`runner connect` puts it in your account, and `join` lets a browser open it.
-They are separate on purpose. Connecting lets nobody in, so someone who gets
-into your account can see your runners in its list but can't reach them.
+You add a runner once. A runner lets in a browser. Connect only opens a
+session.
+
+A runner gets into your Far Cooler account either way: `runner connect` lists
+it, and `join` lists it and lets one browser in. Connecting lets nobody in, so
+someone who gets into your account can see your runners in its list but can't
+reach them. Another browser needs `join` again, or approval from a browser
+that already opens the runner, never a second `runner connect`: that stops
+before making a code and says so.
 
 ### Connect it to your account
 
@@ -595,8 +601,7 @@ Connect studio to that account? [y/N] y
 Connected. studio is in alice@example.com's account now, and can send it notifications.
 ```
 
-In the browser, type the code at `/connect` (or choose Add Runner, then Enter
-a Code). The page shows which runner is asking, where it asked from and when,
+In the browser, type the code at `/connect`. The page shows which runner is asking, where it asked from and when,
 and what connecting lets it do. Press Connect Runner. Then answer `y` at the
 runner, which names the account that confirmed: if it isn't yours, answer `n`,
 because someone else typed the code first. Nothing is listed until you answer
@@ -609,6 +614,8 @@ you can't connect their runner to your account in one click.
   is the computer's name. To change it later, use Rename on Account in the
   web app. It also shows the computer's host name and the install id that
   `farcooler status` prints, so you can tell two runners apart.
+- **`--again`** connects a runner your account already lists, for one that
+  stopped sending notifications.
 - **`--yes`** connects without the question, for scripts. It still prints the
   account that confirmed.
 - **`--claim`** takes the runner back from another account into the one that
@@ -624,7 +631,7 @@ that wasn't you, open Far Cooler and remove it.* The words are the relay's,
 with the name the runner gave when it asked, never anything else the runner
 sends. A browser's push carries nothing; it wakes the browser, which reads the
 notice from the relay and shows it as it is. Remove it from Account in the web
-app. Add Runner also shows where each
+app. The runners screen also shows where each
 connected runner asked from.
 
 Wrong codes are limited to 10 per account in 10 minutes, and 30 per account
@@ -637,17 +644,21 @@ reach the account at once.
 
 ### Add a browser
 
-Connecting lets no browser in. To open a runner from a browser, choose Add
-Runner in that browser and run the `join` command it shows in a terminal on the
-runner:
+Connecting lets no browser in. To open a runner from a browser, choose the
+runner in that browser (Open in This Browser, or Set Up) and run the `join`
+command it shows in a terminal on the runner. Add a New Runner shows the same
+command for a computer that isn't in your account yet:
 
 ```bash
 farcooler join <the code in the command>
 ```
 
 The terminal shows the browser's passkey. Check it matches the browser, type
-`yes`, then check that the code the browser shows matches the one printed here.
-Only then is the browser's key added to the runner. A browser is only ever let
+`yes`, then check that the code the browser shows matches the one printed here,
+and select They Match. Only then is the browser's key added to the runner, so a
+code that doesn't match, or a command run on another computer than the one you
+chose, adds nothing. A runner new to your account sends the same security
+notice as `runner connect`. A browser is only ever let
 in by a command run on the runner, never by the relay, so the relay can't let
 anyone into your runners, even if someone gets into your account. A command
 works for two minutes. The runner needs SSH turned on (OpenSSH 8.4 or later).
@@ -762,8 +773,8 @@ another runner in its team already has. A browser doesn't open a runner by its n
 the one its grant names, by an id derived from the runner's install.
 
 **A browser can't connect.** Every Can't connect screen shows the step that
-fixes the problem. Add Again is for a runner whose host key changed. Add Runner
-is for a runner that doesn't list this browser. Try Again is for a runner
+fixes the problem. Add Again is for a runner whose host key changed. Let This
+Browser In is for a runner that doesn't list this browser. Try Again is for a runner
 that's offline. The screen offers the other step too, so you can always go on.
 
 ## Security posture

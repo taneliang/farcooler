@@ -170,7 +170,7 @@ export function runnersPage(team: TeamRef, runners: RunnerRow[], viewer: Viewer)
 ${crumb(teamPath(team), team.name)}
 <h1>Runners</h1>
 <p class="lede">The machines ${text(team.name)}’s agents run on, and who can reach each one.</p>
-${runners.length ? `<ul class="list">\n${rows}\n</ul>` : '<p class="note">This team has no runners yet. To add one, open Add Runner in Far Cooler in your browser.</p>'}
+${runners.length ? `<ul class="list">\n${rows}\n</ul>` : '<p class="note">This team has no runners yet. To add one, open Add a New Runner in Far Cooler in your browser.</p>'}
 ${team.role === 'admin' ? `<h2>History</h2>\n<ul class="list"><li><a class="row" href="${text(teamPath(team))}/audit"><span class="main"><span class="name">Audit Log</span><span class="meta">Who changed what, newest first.</span></span>${CHEVRON}</a></li></ul>` : ''}
 </main>`,
     viewer,

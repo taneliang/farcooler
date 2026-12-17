@@ -332,7 +332,7 @@ pub fn account_change_proof(
     register::change_proof(account, challenge, key_line, action, subject, &assertion).map_err(|e| failure(e.word(), &e.to_string()))
 }
 
-/// The command Add Runner shows for the offer on screen, the relay's ticket
+/// The command a door shows for the offer on screen, the relay's ticket
 /// and its team: one line a person copies to the runner's terminal.
 #[wasm_bindgen(js_name = joinCommand)]
 pub fn join_command(offer: &str, ticket: &str, team: &str) -> Result<String, JsValue> {
@@ -361,7 +361,7 @@ pub fn seal_approval(code: &str, account: &str, own_key_line: &str, runners: &st
     Ok(serde_json::json!({ "sealed": sealed, "compare": compare, "ceremony": offer.ceremony }).to_string())
 }
 
-/// What Add Runner, approval and Devices say (`enroll_view::Say` as JSON).
+/// What the doors, approval and Devices say (`enroll_view::Say` as JSON).
 #[wasm_bindgen(js_name = enrollWords)]
 pub fn enroll_words(say: &str) -> Result<String, JsValue> {
     let say = serde_json::from_str(say).map_err(|e| failure("protocol", &e.to_string()))?;
@@ -392,7 +392,7 @@ pub fn offer_is_stale(shown_at_ms: f64) -> bool {
 
 /// This build's CLI, as a person types it on a runner (`farcooler`, or the
 /// channel's own, `farcooler-canary`), for the commands the page shows:
-/// `runner connect` on Add Runner and /connect (ov-1612).
+/// `runner connect` on /connect (ov-1612).
 #[wasm_bindgen(js_name = cliName)]
 pub fn cli_name() -> String {
     farcooler_protocol::CHANNEL.cli_binary_name().to_string()

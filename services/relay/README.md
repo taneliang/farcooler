@@ -366,7 +366,8 @@ account's browsers under the topic `account-notice`, and the service worker
 (`services/web/src/web-push-worker.ts`) asks `/v1/account/notices` for the
 session's account's notices, shows each it hasn't shown before, and shows the
 generic Needs You line only when there is none. The first is a runner connected
-by `farcooler runner connect`, which also goes to every phone as a push.
+by `farcooler runner connect` or added by `farcooler join`, which also goes to
+every phone as a push.
 
 A runner's `/v1/notify` keeps one too, in fixed words (`WAKES`, ov-1904), so the
 worker can say which it was: `needs_you`, or `orchestrator_finished` for a
