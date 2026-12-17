@@ -1,16 +1,17 @@
-/// The screens that wait for a runner or another device to add this browser:
-/// Add Runner, Approve This Browser From Another Device, the code both sides
-/// compare, and a teammate's join (ov-771, ov-1490). What they own is the
-/// offer on screen: its reply key, its expiry and the wait for its answer.
+/// The screens that wait for a runner or another device to let this browser
+/// in: Open Your Runners in This Browser, Let This Browser Into a runner, Add a
+/// New Runner, Approve This Browser From Another Device, the code both sides
+/// compare, and a teammate's join (ov-771, ov-1490, ov-1907). What they own is
+/// the offer on screen: its reply key, its expiry and the wait for its answer.
 
 import { cliName, fingerprint, freshnessMs, joinCommand, makeOffer, mergeRunnerGrants, newReplySecret, offerIsStale, openCliReply, openReply, unenrolledRunners as unenrolledIn } from 'fc-web'
 
-import { drawInvitations, drawUnenrolled, joinCommandFor, unenrolledRunners } from './add-runner'
-import { declineInvitation, myInvitations } from './invitations'
+import { drawInvitations, drawUnenrolled, joinCommandFor, type Unenrolled, uiButton, unenrolledRunners } from './add-runner'
+import { declineInvitation, type Invitation, myInvitations } from './invitations'
 import { drawOldPaired, oldPairedRunners } from './old-paired'
-import { connectCommand, connectScreen } from './connect'
 import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type ReplyFrom, sealedRefusal } from './copy'
 import { type Device, type Granted, saveDevice } from './device'
+import { clearDoor, type Door, isTarget, loadDoor, saveDoor, type Target } from './doors'
 import { pinKey } from './pins'
 import { drawCode } from './qr'
 import { say } from './say'
@@ -26,6 +27,8 @@ export interface EnrollingSession {
 export interface EnrollingPage<S extends EnrollingSession> {
   $: <T extends HTMLElement = HTMLElement>(id: string) => T
   show: (screen: ShellScreen) => void
+  /// A full-page message with its buttons (app.ts `status`).
+  status: (title: string, detail?: string, action?: { label: string; run: () => void }, cancel?: () => void, cancelLabel?: string) => void
   relayRaw: (route: string, body?: unknown) => Promise<{ status: number; body: any }>
   deviceName: () => string
   register: (session: S) => Promise<void>
@@ -48,7 +51,7 @@ interface Vouched {
 }
 
 export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage<S>) {
-  const { $, show, relayRaw, deviceName, register, work, keepCopy, vouch } = page
+  const { $, show, status, relayRaw, deviceName, register, work, keepCopy, vouch } = page
 
   /// The timer that retires the code on screen when it expires.
   let retiring = 0
@@ -83,23 +86,6 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
   const stopPolling = () => void ++polling
 
 
-  /// Which of the two waiting screens this tab is on, so a reload stays there.
-  const WAITING = 'fc-waiting-on'
-  function waitingOn(screen?: 'device' | 'runner'): 'device' | 'runner' {
-    try {
-      if (screen) sessionStorage.setItem(WAITING, screen)
-      return sessionStorage.getItem(WAITING) === 'device' ? 'device' : 'runner'
-    } catch {
-      return screen ?? 'runner'
-    }
-  }
-
-  /// A browser with no runner starts at Add Runner (ov-1490), unless this tab
-  /// was waiting for another device's approval.
-  function firstScreen(session: S): Promise<void> {
-    return waitingOn() === 'device' ? enroll(session) : addRunner(session)
-  }
-
   /// This browser's offer, still answerable: a stored one past the window, or
   /// one whose secret is gone, is replaced.
   async function freshOffer(session: S): Promise<string> {
@@ -130,78 +116,171 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     return unenrolledRunners({ call: relayRaw, unenrolled: unenrolledIn }, session.device.account, session.device.runners ?? [])
   }
 
-  /// Which render of Add Runner is current, so a slow answer for an old one
+  /// Which showing of a door is current, so a slow answer for an old one
   /// draws nothing.
-  let adding = 0
+  let turn = 0
+  /// The runner the door on screen is about, or null for a new one.
+  let chosen: Target | null = null
+  /// The account's runners this browser didn't open when the door was drawn:
+  /// what says whether a reply is from a new runner.
+  let known: Unenrolled[] = []
+  /// Whether this browser's own code was taken to another browser from the
+  /// screen up, so an answer may be that browser's.
+  let copied = false
 
-  /// Add Runner: the command to run on a computer, then wait for that runner's
-  /// answer, which the person compares before it is kept.
-  async function addRunner(session: S, notice = ''): Promise<void> {
-    const { device } = session
+  /// Leave whatever was waiting.
+  function quiet(): number {
     clearTimeout(retiring)
     stopPolling()
-    waitingOn('runner')
-    if (!device.registered) {
-      await register(session)
-      return
+    return ++turn
+  }
+
+  /// A browser with no runner to open starts at a door (ov-1490, ov-1907):
+  /// the one this tab was at, or else the runners the account has.
+  async function firstScreen(session: S): Promise<void> {
+    const door = loadDoor()
+    if (door?.at === 'device') return enroll(session)
+    if (door?.at === 'new') return addNew(session)
+    if (door?.at !== 'let-in') return runners(session)
+    for (const grant of session.device.runners ?? []) {
+      if (!grant.why && (await isTarget(grant, door.target))) return void work(session)
     }
-    const mine = ++adding
+    return letIn(session, door.target)
+  }
+
+  /// Open Your Runners in This Browser: each of the account's runners this
+  /// browser can't open, with its own way in. With none, and nothing invited
+  /// to, the only door left is a new runner's, or the runners it does open.
+  async function runners(session: S): Promise<void> {
+    const { device } = session
+    const mine = quiet()
+    saveDoor({ at: 'runners' })
+    if (!device.registered) return register(session)
+    status('Checking your runners…')
+    const opens = (device.runners ?? []).filter(r => !r.why).map(r => r.label)
+    const [listed, old, invited] = await Promise.all([listUnenrolled(session), oldPairedRunners(relayRaw), myInvitations(relayRaw, opens)])
+    if (mine !== turn) return
+    if (listed && !listed.length && !old.length && !invited.length) return device.runners?.length ? void work(session) : addNew(session)
+    $('unenrolled-failed').hidden = listed !== null
+    $('unenrolled').hidden = !listed?.length
+    drawUnenrolled($('unenrolled-list'), listed ?? [], runner => void letIn(session, targetOf(runner)), Date.now(), 'open')
+    $('old-paired').hidden = !old.length
+    drawOldPaired($('old-paired-list'), old, name => uiButton(say({ say: 'open_here' }), 'secondary', () => void letIn(session, { name })))
+    drawInvited(session, invited)
+    $<HTMLButtonElement>('runners-add-new').onclick = () => void addNew(session)
+    const back = $<HTMLButtonElement>('runners-back')
+    back.hidden = !device.runners?.length
+    back.onclick = () => void work(session)
+    show('runners')
+  }
+
+  function drawInvited(session: S, invited: Invitation[]): void {
+    $('invitations').hidden = !invited.length
+    drawInvitations(
+      $('invitations-list'),
+      invited,
+      invitation => void letIn(session, { name: invitation.name, invited: { by: invitation.invitedBy } }),
+      invitation => void declineInvitation(relayRaw, session.device.account, invitation).then(() => runners(session)),
+    )
+  }
+
+  const targetOf = ({ name, grantKey, grantId }: Unenrolled): Target => ({ name, grantKey, grantId })
+
+  /// Let This Browser Into a runner the account has.
+  function letIn(session: S, target: Target, notice = ''): Promise<void> {
+    if (chosen?.name !== target.name) copied = false
+    saveDoor({ at: 'let-in', target })
+    return door(session, target, notice)
+  }
+
+  /// Add a New Runner: the only way a computer gets into the account.
+  function addNew(session: S, notice = ''): Promise<void> {
+    saveDoor({ at: 'new' })
+    copied = false
+    return door(session, null, notice)
+  }
+
+  /// The door on screen again, for a new command.
+  const again = (session: S, notice: string) => (chosen ? letIn(session, chosen, notice) : addNew(session, notice))
+
+  /// The one command to run on a computer, then wait for the answer, which the
+  /// person compares before it is kept.
+  async function door(session: S, target: Target | null, notice: string): Promise<void> {
+    const { device } = session
+    const mine = quiet()
+    chosen = target
+    if (!device.registered) return register(session)
     const offer = await freshOffer(session)
+    if (mine !== turn) return
     const note = $('join-note')
     const tell = (words: string) => {
       note.textContent = words
       note.hidden = words === ''
     }
     tell(notice)
+    const name = target?.name ?? null
+    $('door-title').textContent = target ? say({ say: 'let_in_title', name: target.name }) : say({ say: 'add_new_runner' })
+    $('door-lead').textContent = !target
+      ? 'For a computer that isn’t in your account yet. You do this once for each computer.' // platform copy: this page's own heading
+      : target.invited
+        ? say({ say: 'invited_lead', name: target.name, by: target.invited.by })
+        : say({ say: 'let_in_lead', name: target.name })
+    $('door-guard').hidden = true
+    $('door-install').hidden = !!target
+    $('door-from-terminal').hidden = !target
+    $('door-from-terminal').textContent = target ? say({ say: 'from_terminal', name: target.name }) : ''
+    // Another browser can let this one in only to a runner of this account.
+    $('door-nocommand').hidden = !target || !!target.invited
+    $('door-from-browser').textContent = target ? say({ say: 'from_browser', name: target.name }) : ''
+    $('door-hint').hidden = !!target
+    $('join-where').textContent = say({ say: 'run_command', name })
+    $('join-waiting').textContent = say({ say: 'waiting_for', name })
     const command = $('join-command')
     const copy = $<HTMLButtonElement>('join-copy')
     command.textContent = say({ say: 'getting_command' })
     copy.disabled = true
     $('join-fingerprint').textContent = fingerprint(session.keyLine) ?? ''
+    $<HTMLButtonElement>('door-copy-code').onclick = event => {
+      copied = true
+      void copyText(offer, event.currentTarget as HTMLButtonElement)
+    }
+    $<HTMLButtonElement>('door-show-code').onclick = () => {
+      copied = true
+      void enroll(session)
+    }
     const back = $<HTMLButtonElement>('join-back')
-    back.hidden = !device.runners?.length
-    back.onclick = () => {
-      stopPolling()
-      clearTimeout(retiring)
-      void work(session)
-    }
-    $<HTMLButtonElement>('join-from-device').onclick = () => void enroll(session)
-    // Step 1 (ov-1612): the runner's own code, typed here. Back, and Add This
-    // Browser once it's confirmed, both return to this page for step 2.
-    $('add-connect-command').textContent = connectCommand(cliName())
-    $<HTMLButtonElement>('add-connect').onclick = () => {
-      stopPolling()
-      clearTimeout(retiring)
-      connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), addBrowser: () => void addRunner(session), back: () => void addRunner(session), say })
-    }
-    show('runner-add')
-    retireWith(session, 'runner-add', () => void addRunner(session, say({ say: 'command_expired' })))
+    back.hidden = !target
+    back.onclick = () => void runners(session)
+    const fromDevice = $<HTMLButtonElement>('join-from-device')
+    fromDevice.hidden = true
+    fromDevice.onclick = () => void enroll(session)
+    show('door')
+    retireWith(session, 'door', () => void again(session, say({ say: 'command_expired' })))
     void waitForSealedReply(session, note, 'runner')
 
-    void listUnenrolled(session).then(listed => {
-      if (mine !== adding) return
-      $('unenrolled-failed').hidden = listed !== null
-      $('unenrolled').hidden = !listed?.length
-      drawUnenrolled($('unenrolled-list'), listed ?? [], null, Date.now())
-    })
-    void oldPairedRunners(relayRaw).then(old => {
-      if (mine !== adding) return
-      $('old-paired').hidden = !old.length
-      drawOldPaired($('old-paired-list'), old)
-    })
-    const showInvitations = () => {
+    void listUnenrolled(session).then(async listed => {
+      if (mine !== turn) return
+      known = listed ?? []
+      if (target) return
+      // Add a New Runner says what the account already has, above step 1.
       const opens = (device.runners ?? []).filter(r => !r.why).map(r => r.label)
-      void myInvitations(relayRaw, opens).then(invited => {
-        if (mine !== adding) return
-        $('invitations').hidden = !invited.length
-        drawInvitations($('invitations-list'), invited, invitation => {
-          void declineInvitation(relayRaw, device.account, invitation).then(showInvitations)
-        })
-      })
-    }
-    showInvitations()
+      const invited = await myInvitations(relayRaw, opens)
+      if (mine !== turn) return
+      const have = [...new Set([...known.map(r => r.name), ...opens])]
+      const elsewhere = known.length > 0 || invited.length > 0
+      $('door-guard').hidden = !have.length && !invited.length
+      $('door-have-line').hidden = !have.length
+      $('door-have').textContent = have.join(', ')
+      $('door-invited-line').hidden = !!have.length
+      const open = () => void (elsewhere ? runners(session) : work(session))
+      $<HTMLButtonElement>('door-have-open').onclick = open
+      back.hidden = !have.length && !invited.length
+      back.onclick = open
+      // Nothing of the account's to open: another device may still hold some.
+      fromDevice.hidden = have.length > 0
+    })
     const made = await joinCommandFor({ call: relayRaw, command: joinCommand }, offer).catch(() => null)
-    if (mine !== adding) return
+    if (mine !== turn) return
     if (!made) {
       command.textContent = ''
       tell(say({ say: 'command_unavailable' }))
@@ -220,6 +299,9 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     window.setTimeout(() => (button.textContent = was), 2000)
   }
 
+  /// The door Approve From Another Device was opened from.
+  let cameFrom: Door | null = null
+
   /// Show this browser's code, and read another device's reply to it.
   ///
   /// A code is answerable for the ceremony's window (two minutes) from when it
@@ -230,15 +312,14 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
   /// wasm (`openReply`).
   async function enroll(session: S, notice = ''): Promise<void> {
     const { device } = session
-    clearTimeout(retiring)
-    stopPolling()
-    waitingOn('device')
-    adding++
-    if (!device.registered) {
-      await register(session)
-      return
-    }
+    const mine = quiet()
+    // Where this was opened from, for Back.
+    const from = loadDoor()
+    if (from && from.at !== 'device') cameFrom = from
+    saveDoor({ at: 'device' })
+    if (!device.registered) return register(session)
     const offer = await freshOffer(session)
+    if (mine !== turn) return
 
     drawCode($<HTMLCanvasElement>('offer-code'), offer)
     $('offer-fingerprint').textContent = say({ say: 'own_passkey', fingerprint: fingerprint(session.keyLine) ?? '' })
@@ -274,7 +355,11 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       clearTimeout(retiring)
       void work(session)
     }
-    $<HTMLButtonElement>('enroll-add-runner').onclick = () => void addRunner(session)
+    $<HTMLButtonElement>('enroll-door').onclick = () => {
+      if (cameFrom?.at === 'let-in') void letIn(session, cameFrom.target)
+      else if (cameFrom?.at === 'new') void addNew(session)
+      else void runners(session)
+    }
 
     $<HTMLButtonElement>('start-over').onclick = async () => {
       dropSecret()
@@ -307,24 +392,57 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       },
       ceremony,
     ).then(async waited => {
-      if (waited.kind === 'opened') compare(session, waited.opened, waited.others, from)
+      if (waited.kind === 'opened') await arrived(session, waited.opened, waited.others, from)
       else if (waited.kind === 'ended' && mine === polling) {
         // Too late for this code, and so for any reply to it: a new one.
         dropSecret()
         delete device.offer
         delete device.offerShownAt
         await saveDevice(device)
-        void (from === 'runner' ? addRunner : enroll)(session, sealedRefusal(waited.word))
+        void (from === 'runner' ? again : enroll)(session, sealedRefusal(waited.word))
       }
     })
+  }
+
+  /// Forget the code on screen, so the next command starts a new ceremony and
+  /// nothing can approve an answer to this one.
+  async function retire(session: S): Promise<void> {
+    dropSecret()
+    delete session.device.offer
+    delete session.device.offerShownAt
+    await saveDevice(session.device)
+  }
+
+  /// A reply opened. If the command ran on another runner than the one chosen,
+  /// say so before any code: nothing is written there until They Match.
+  async function arrived(session: S, opened: Opened, others: Opened[], from: ReplyFrom): Promise<void> {
+    const ran = opened.runners[0]
+    const target = chosen
+    if (from !== 'runner' || copied || opened.granted_by || !target || !ran || (await isTarget(ran, target))) return compare(session, opened, others, from)
+    const mine = quiet()
+    let listed = (session.device.runners ?? []).some(r => r.id === ran.id)
+    for (const runner of known) listed ||= await isTarget(ran, targetOf(runner))
+    if (mine !== turn) return
+    status(
+      say({ say: 'other_title', ran: ran.label, chosen: target.name }),
+      say({ say: 'other_detail', ran: ran.label, chosen: target.name, listed }),
+      { label: say({ say: 'go_back_to', name: target.name }), run: () => void retire(session).then(() => letIn(session, target)) },
+      () => {
+        chosen = listed ? { name: ran.label, grantId: ran.id } : null
+        compare(session, opened, others, from)
+      },
+      say({ say: 'take_instead', name: ran.label, listed }),
+    )
   }
 
   /// The reply's own code, to match against the phone's before it is kept.
   function compare(session: S, opened: Opened, others: Opened[] = [], from: ReplyFrom = 'device'): void {
     stopPolling()
     clearTimeout(retiring)
-    adding++
-    const words = compareWords(opened.granted_by, from)
+    turn++
+    // An answer to a door may be another browser's, once its code was taken there.
+    const answered = from === 'runner' && copied ? 'device' : from
+    const words = compareWords(opened.granted_by, answered, opened.runners[0]?.label)
     $('compare-title').textContent = words.title
     $('compare-detail').textContent = words.detail
     $('compare-code').textContent = opened.code
@@ -336,8 +454,11 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     // reply and a later sealed one still work.
     // Another reply from the same read may be the real one (ov-778 R-113): show
     // it before starting over.
-    const next = () =>
-      others.length ? compare(session, others[0], others.slice(1), from) : void (from === 'runner' ? addRunner(session, JOIN_MISMATCH) : enroll(session, MISMATCH))
+    const next = () => {
+      if (others.length) compare(session, others[0], others.slice(1), from)
+      else if (answered === 'runner') void retire(session).then(() => again(session, JOIN_MISMATCH))
+      else void (from === 'runner' ? again : enroll)(session, MISMATCH)
+    }
     // Made while the code is on screen, so They Match can ask for the touch
     // with nothing awaited first (Safari).
     const vouched = vouchFor(session, opened.runners)
@@ -359,8 +480,9 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     }
   }
 
-  /// The runner to connect to next, once, after it was just added.
-  let justAdded: string | null = null
+  /// The runner to connect to next, once, after it let this browser in, and
+  /// whether that same command put it in the account.
+  let justAdded: { id: string; isNew: boolean } | null = null
 
   /// Keep what a confirmed reply grants. For a runner that ran the join command,
   /// the match is also the person's approval of it: the relay adds it to the
@@ -371,15 +493,23 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
   /// teammate's, at Join instead, since the person may still say no.
   async function keep(session: S, opened: Opened, from: ReplyFrom = 'device', vouched: Vouched = vouchFor(session, opened.runners)): Promise<void> {
     const signing = opened.granted_by ? null : vouched.sign()
-    if (from === 'runner' && !opened.granted_by && session.device.offer) {
+    // Every reply but a pasted one may be a command's, which has a ticket.
+    if (from !== 'cli' && !opened.granted_by && session.device.offer) {
       const ceremony = (JSON.parse(session.device.offer) as { ceremony: string }).ceremony
       const answer = await relayRaw('join/approve', { ceremony }).catch(() => null)
-      if (!answer || (answer.status !== 200 && answer.status !== 404)) {
-        $('copy-note-text').textContent = say({ say: 'not_in_account' })
-        $('copy-note').hidden = false
+      // The runner lets the browser in only once the relay has this approval.
+      // A reply from another browser has no ticket to approve: a 404.
+      if (answer?.status !== 200 && from === 'runner' && !(copied && answer?.status === 404)) {
+        await retire(session)
+        return again(session, say({ say: 'not_in_account' }))
       }
     }
-    justAdded = opened.runners.find(r => r.why === '')?.id ?? null
+    const added = opened.runners.find(r => r.why === '')
+    if (added) {
+      let isNew = from === 'runner' && !chosen && !(session.device.runners ?? []).some(r => r.id === added.id)
+      for (const runner of known) if (isNew && (await isTarget(added, targetOf(runner)))) isNew = false
+      justAdded = { id: added.id, isNew }
+    }
     await finishTaken(session, { granted_by: opened.granted_by, runners: opened.runners }, signing, vouched)
   }
 
@@ -459,12 +589,15 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     $<HTMLButtonElement>('join-no').onclick = () => void firstScreen(session)
   }
 
-  /// The runner just added, once: the one to offer to connect to next.
-  function takeAdded(): string | null {
+  /// The runner just let into, once: the one to offer to connect to next.
+  /// Asked on the way to work, which leaves the doors and their waits.
+  function takeAdded(): { id: string; isNew: boolean } | null {
     const added = justAdded
     justAdded = null
+    quiet()
+    clearDoor()
     return added
   }
 
-  return { firstScreen, addRunner, enroll, listUnenrolled, dropSecret, takeAdded }
+  return { firstScreen, runners, letIn, addNew, enroll, listUnenrolled, dropSecret, takeAdded }
 }

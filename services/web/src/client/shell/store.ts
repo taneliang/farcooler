@@ -10,7 +10,7 @@ import { countLabel } from '../needs'
 import type { Refusal } from '../passkey-errors'
 import { RUNS_TITLE } from '../workflow-view'
 
-export type ShellScreen = 'status' | 'runner-add' | 'connect' | 'enroll' | 'compare' | 'join' | 'work'
+export type ShellScreen = 'status' | 'runners' | 'door' | 'connect' | 'enroll' | 'compare' | 'join' | 'work'
 export type ShellTab = 'terminals' | 'needs' | 'board' | 'plan'
 export type ShellPage = ShellTab | 'landings' | 'engine' | 'workflow' | 'ticket'
 export type ShellTool = 'orchestrator' | 'engine' | 'workflow' | 'commands'

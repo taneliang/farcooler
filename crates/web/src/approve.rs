@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use farcooler_ceremony::{self as ceremony, CeremonyError, Offer, RunnerEntry};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::enroll::Granted;
 
@@ -66,6 +67,9 @@ struct Listed {
     /// Where `farcooler runner connect` was run from (ov-1612), or none.
     #[serde(default)]
     connected_from: Option<String>,
+    /// The relay's key for the grant that names it (ov-1719), or none.
+    #[serde(default)]
+    grant_key: Option<String>,
     #[serde(default)]
     access: Vec<Access>,
 }
@@ -90,14 +94,27 @@ pub struct Unenrolled {
     /// Where the runner was connected from, so the page can say so: a
     /// connect the person doesn't recognize is theirs to remove.
     pub connected_from: Option<String>,
+    /// The relay's grant key, so the page can tell whether the command ran on
+    /// this runner or another (ov-1907).
+    pub grant_key: Option<String>,
+    /// The id of a grant this browser holds for it and can't dial.
+    pub grant_id: Option<String>,
+}
+
+/// The relay's `grantKey` of a grant id (services/relay
+/// `directory/runners.ts`, `grantKeyOf` in the web app).
+fn grant_key(id: &str) -> String {
+    Sha256::digest(format!("runner-grant:{id}").as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The runners `account` may reach, from each team's list, that this browser
 /// holds no usable grant for.
 ///
-/// The directory doesn't keep what a grant names, so the two are matched by
-/// name, and each grant accounts for one directory runner at most: two runners
-/// called "studio" and one grant leave one "studio" listed. A runner is listed
+/// A grant and a directory runner are matched by the grant key the runner
+/// has, and else by name, since an old row has no key. Each grant accounts for
+/// one directory runner at most: two unkeyed runners called "studio" and one
+/// grant leave one "studio" listed. A renamed runner is still matched by its
+/// key. A runner is listed
 /// when in doubt, never hidden. A grant the browser can't dial (`why`) still
 /// takes its runner's place here, and is listed from the grant itself.
 pub fn unenrolled(teams: &str, account: &str, grants: &[Granted]) -> Result<Vec<Unenrolled>, serde_json::Error> {
@@ -110,13 +127,27 @@ pub fn unenrolled(teams: &str, account: &str, grants: &[Granted]) -> Result<Vec<
         .collect();
     let mut out: Vec<Unenrolled> = Vec::new();
     for grant in grants {
-        let found = listed.iter().position(|r| r.name.trim() == grant.label.trim()).map(|at| listed.remove(at));
+        let key = grant_key(&grant.id);
+        let found = listed
+            .iter()
+            .position(|r| r.grant_key.as_deref() == Some(key.as_str()))
+            .or_else(|| listed.iter().position(|r| r.grant_key.is_none() && r.name.trim() == grant.label.trim()))
+            .map(|at| listed.remove(at));
         if !grant.why.is_empty() {
-            let (last_seen_at, connected_from) = found.map_or((None, None), |r| (r.last_seen_at.map(|at| at as i64), r.connected_from));
-            out.push(Unenrolled { name: grant.label.clone(), last_seen_at, connected_from });
+            let (name, last_seen_at, connected_from, grant_key) = found.map_or_else(
+                || (grant.label.clone(), None, None, None),
+                |r| (r.name, r.last_seen_at.map(|at| at as i64), r.connected_from, r.grant_key),
+            );
+            out.push(Unenrolled { name, last_seen_at, connected_from, grant_key, grant_id: Some(grant.id.clone()) });
         }
     }
-    out.extend(listed.into_iter().map(|r| Unenrolled { name: r.name, last_seen_at: r.last_seen_at.map(|at| at as i64), connected_from: r.connected_from }));
+    out.extend(listed.into_iter().map(|r| Unenrolled {
+        name: r.name,
+        last_seen_at: r.last_seen_at.map(|at| at as i64),
+        connected_from: r.connected_from,
+        grant_key: r.grant_key,
+        grant_id: None,
+    }));
     out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
 }

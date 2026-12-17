@@ -3,6 +3,7 @@
 /// beside app.ts so that file stays inside the line budget.
 
 import type { Unenrolled } from './add-runner'
+import type { Target } from './doors'
 import { connectFailure, connectSteps, type Fix, fixLabel } from './copy'
 import type { Granted } from './device'
 import type { RunnerChoice } from './runner-choice'
@@ -18,7 +19,7 @@ export interface ConnectHelpPage<S extends Session> {
   choice: RunnerChoice
   listUnenrolled: (session: S) => Promise<Unenrolled[] | null>
   connectTo: (session: S, target: Granted) => Promise<void>
-  addRunner: (session: S) => Promise<void>
+  letIn: (session: S, target: Target) => Promise<void>
   addAgain: (session: S) => Promise<void>
   signOut: () => void
   /// Start again with the address as it is now.
@@ -45,7 +46,7 @@ export function connectHelp<S extends Session>(page: ConnectHelpPage<S>) {
         moveUrl(null, destination(grant.id, null), false)
         void page.connectTo(session, grant)
       },
-      addRunner: () => void page.addRunner(session),
+      setUp: runner => void page.letIn(session, { name: runner.name, grantKey: runner.grantKey, grantId: runner.grantId }),
       leadDown: down,
       now: () => Date.now(),
     })
@@ -56,7 +57,7 @@ export function connectHelp<S extends Session>(page: ConnectHelpPage<S>) {
   function connectFix(session: S, target: Granted, fix: Fix, leave = () => {}) {
     const run = {
       add_again: () => void page.addAgain(session),
-      add_runner: () => { leave(); void page.addRunner(session) },
+      let_in: () => { leave(); void page.letIn(session, { name: target.label, grantId: target.id }) },
       sign_out: page.signOut,
       reload: () => location.reload(),
       retry: () => void page.connectTo(session, target),
@@ -64,8 +65,8 @@ export function connectHelp<S extends Session>(page: ConnectHelpPage<S>) {
     return { label: fixLabel(fix), run }
   }
 
-  /// `target` can't be connected to: why, the step that fixes it, and Add
-  /// Runner or Try Again beside it.
+  /// `target` can't be connected to: why, the step that fixes it, and Let
+  /// This Browser In or Try Again beside it.
   function cantConnect(session: S, target: Granted, word: string, leave?: () => void): void {
     const [fix, other] = connectSteps(word).map(step => connectFix(session, target, step, leave))
     const others = !session.local && session.device.runners?.some(r => r.id !== target.id && r.why === '')

@@ -94,7 +94,7 @@ fn invitations() -> Value {
         "invitedAs": { "member": "Invited as a Member", "viewer": "Invited as a Viewer" },
         "unnamed": "A teammate",
         "send": "Send Invitation",
-        "sent": "Invited. They’ll see how to get on this runner when they next open Add Runner.",
+        "sent": "Invited. They’ll see how to get on this runner when they next open Far Cooler and choose Add a New Runner.",
         "takeBack": "Take Back",
         "takenBack": "Invitation taken back.",
         "failed": "Far Cooler couldn’t change the invitations. Check your connection, then try again.",

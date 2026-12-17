@@ -4,15 +4,15 @@
 /// Rust or browser string reaches the screen: an unknown word gets the general sentence.
 
 /// A step a can't-connect screen offers (ov-1719).
-export type Fix = 'add_again' | 'add_runner' | 'sign_out' | 'reload' | 'retry'
+export type Fix = 'add_again' | 'let_in' | 'sign_out' | 'reload' | 'retry'
 
 /// Each step's button, as the failure sentences below name it.
 export function fixLabel(fix: Fix): string {
   switch (fix) {
     case 'add_again':
       return 'Add Again'
-    case 'add_runner':
-      return 'Add Runner'
+    case 'let_in':
+      return 'Let This Browser In'
     case 'sign_out':
       return 'Sign Out'
     case 'reload':
@@ -24,8 +24,8 @@ export function fixLabel(fix: Fix): string {
 
 /// The step that fixes a failed connect, then the one worth offering beside
 /// it (ov-1719): every can't-connect screen offers the fix its sentence names,
-/// never only Connect. When trying again is the fix, Add Runner is beside it,
-/// for a runner that was installed again or never had this browser added.
+/// never only Connect. When trying again is the fix, Let This Browser In is
+/// beside it, for a runner that was installed again or never let it in.
 export function connectSteps(word: string): [Fix, Fix] {
   switch (word) {
     case 'host_key_changed':
@@ -33,13 +33,13 @@ export function connectSteps(word: string): [Fix, Fix] {
       return ['add_again', 'retry']
     case 'key_rejected':
     case 'not_enrolled':
-      return ['add_runner', 'retry']
+      return ['let_in', 'retry']
     case 'device_unlisted':
-      return ['sign_out', 'add_runner']
+      return ['sign_out', 'let_in']
     case 'signed_out':
-      return ['reload', 'add_runner']
+      return ['reload', 'let_in']
     default:
-      return ['retry', 'add_runner']
+      return ['retry', 'let_in']
   }
 }
 
@@ -54,7 +54,7 @@ export function connectFailure(word: string, runner: string): string {
     case 'host_key_unknown':
       return `This browser has no host key for ${runner}, so Far Cooler won’t connect to it. Add this browser again.`
     case 'key_rejected':
-      return `${runner} doesn’t recognize this browser’s key. To get back in, use Add Runner and run its command on ${runner}.`
+      return `${runner} doesn’t recognize this browser’s key. To get back in, let this browser in again: run the command it shows on ${runner}.`
     case 'no_answer':
       return `${runner} didn’t answer. Check that it’s on and online, then try again.`
     case 'core_offline':
@@ -74,7 +74,7 @@ export function connectFailure(word: string, runner: string): string {
     case 'no_sshd':
       return `${runner} couldn’t reach its own SSH server. On ${runner}, turn on SSH (Remote Login on a Mac), then try again.`
     case 'not_enrolled':
-      return `${runner} doesn’t list this browser yet. If you just added it, wait a minute, then try again. Otherwise use Add Runner and run its command on ${runner}.`
+      return `${runner} doesn’t list this browser yet. If you just added it, wait a minute, then try again. Otherwise let this browser in: run the command it shows on ${runner}.`
     case 'device_unlisted':
       return `This browser isn’t one of your account’s devices, so it can’t reach ${runner}. Sign out, then add this browser again.` // platform copy: this browser's enrollment
     case 'runner_too_old':
@@ -142,11 +142,11 @@ export function unreachable(why: string, runner: string, cause = ''): string {
     case 'too_old':
       return `Far Cooler on ${runner} is too old to add devices. Update it, then add this browser again.`
     case 'not_allowed':
-      return `${runner} didn’t let the other device add this browser. Update Far Cooler on ${runner}, or use Add Runner and run its command there.`
+      return `${runner} didn’t let the other device add this browser. Update Far Cooler on ${runner}, or let this browser in with a command run on ${runner}.`
     case 'not_owner':
       return `Only ${runner}’s owner can add devices to it. Ask them to add this browser.`
     case 'read_only':
-      return `The other device can only view ${runner}, so it can’t add this browser there. Use Add Runner and run its command on ${runner}.`
+      return `The other device can only view ${runner}, so it can’t add this browser there. Let this browser in with a command run on ${runner}.`
     case 'not_connected':
       return `The other device wasn’t connected to ${runner}. Connect it to ${runner} there, then add this browser again.`
     case 'failed':
@@ -209,10 +209,10 @@ export function sealedRefusal(word: string): string {
 /// account that posted it, ov-778 R-113) was sent from the teammate's phone,
 /// not this person's, so the screen names them and asks for the code to be
 /// read off their screen.
-export function compareWords(grantedBy: string | null, from: ReplyFrom = 'device'): { title: string; detail: string } {
+export function compareWords(grantedBy: string | null, from: ReplyFrom = 'device', runner = 'your runner'): { title: string; detail: string } {
   if (!grantedBy) {
     if (from === 'runner') {
-      return { title: 'Does your runner’s terminal show this code?', detail: 'Your runner is waiting to be added. Check that its terminal shows the code below. If it doesn’t, select They Don’t Match and nothing is added.' } // platform copy: the join check
+      return { title: `Does ${runner}’s terminal show this code?`, detail: `${runner} is ready to let this browser in. Check that its terminal shows the same code. If it doesn’t, select They Don’t Match and nothing is added.` } // platform copy: the join check
     }
     if (from === 'cli') return { title: 'Does the runner’s terminal show this code?', detail: 'Check that this code matches the code printed by the runner CLI.' } // platform copy: the browser enrollment check
     return {
@@ -231,7 +231,7 @@ export type ReplyFrom = 'device' | 'runner' | 'cli'
 
 /// What the page says when a joining runner’s code doesn’t match.
 export const JOIN_MISMATCH =
-  'The codes didn’t match, so Far Cooler added nothing here. If you ran the command on that computer, remove this browser there as its terminal says. Here’s a new command.'
+  'The codes didn’t match, so nothing was added, here or on the computer that ran the command. Here’s a new command.'
 
 /// Why approving or removing a device didn’t work on a runner.
 export function approvalFailure(word: string, what: string, runner: string): string {

@@ -307,12 +307,25 @@ button.danger { color: var(--danger-text); }
    Reconnect is the filled one (ov-1490: a removed browser showed both). */
 #work:has(#link-action:not([hidden])) #terminal-recover { background: var(--bg-selected); color: var(--text); }
 
-/* Add Runner and Devices (ov-1490). */
-.runner-add h2, .devices h3 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }
+/* The two doors (ov-1907) and Devices (ov-1490). */
+.doors h2, .devices h3 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }
 .command { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); max-height: var(--max-command-h); overflow-y: auto; }
 .command code { font: var(--fs-sm)/ var(--lh-prose) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .join-steps { max-width: var(--measure); }
 .join-steps p { margin: 0 0 var(--sp-2); }
+.join-steps .ui-button { margin-bottom: var(--sp-1); }
+.doors .unenrolled li button { margin-left: auto; align-self: center; }
+.unenrolled [data-answer="yes"] { color: var(--ok-text); }
+.door-ways { display: flex; flex-wrap: wrap; gap: 0 var(--sp-8); }
+.door-way { flex: 1 1 var(--column-enroll-steps); min-width: 0; }
+.door-guard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); }
+.door-guard p { margin: 0; flex: 1 1 var(--column-enroll-steps); overflow-wrap: anywhere; }
+/* On a phone the way with no command leads, so it has the filled button. */
+@media (max-width: 600px) {
+  .door-nocommand { order: -1; }
+  .door-nocommand .ui-button:first-child { background: var(--accent); color: var(--on-accent); }
+  .door-ways:has(> .door-nocommand:not([hidden])) .join-steps .ui-button { background: var(--bg-selected); color: var(--text); }
+}
 .fingerprint { font: var(--fs-sm)/ var(--lh-prose) var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; }
 .hint { color: var(--text-muted); max-width: var(--measure); font-size: var(--fs-body); }
 .unenrolled { margin-bottom: var(--sp-6); }
@@ -331,7 +344,7 @@ button.danger { color: var(--danger-text); }
 .runner-choice li [data-answer="no"] { color: var(--danger-text); }
 .runner-choice li button { grid-column: 2; grid-row: 1 / span 3; }
 /* Connect a Runner (ov-1612), and the commands named in Add Runner's steps. */
-.runner-add > p, .connect p { max-width: var(--measure); overflow-wrap: anywhere; }
+.doors > p, .connect p { max-width: var(--measure); overflow-wrap: anywhere; }
 code.inline { font: var(--fs-body)/ var(--lh-prose) var(--font-mono); padding: var(--hairline) var(--sp-2); border-radius: var(--r-md); background: var(--bg-card); overflow-wrap: anywhere; }
 .connect h2 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); overflow-wrap: anywhere; }
 .connect-form label { display: block; margin: 0 0 var(--sp-2); font-size: var(--fs-body); color: var(--text-muted); }

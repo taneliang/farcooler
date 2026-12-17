@@ -1,7 +1,7 @@
 /// The connect screen's runners (ov-1873): every runner of the account, each
 /// with whether it answers, so a dead one is never the only way in. Those this
 /// browser opens have a Connect button, whatever the check says, since the
-/// check may be out of date; the rest lead to Add Runner.
+/// check may be out of date; the rest lead to their own Set Up (ov-1907).
 ///
 /// It stands under the page's status screen (app.ts `status`), which closes it
 /// whenever it says something else.
@@ -30,7 +30,8 @@ export interface ChoiceDeps {
   /// The account's runners this browser can't open, or null when unreadable.
   unenrolled: () => Promise<Unenrolled[] | null>
   connect: (grant: Granted) => void
-  addRunner: () => void
+  /// Set Up: open that runner's own screen.
+  setUp: (runner: Unenrolled) => void
   /// The lead can't be connected to, by its word: say so on the screen.
   leadDown?: (word: string) => void
   now: () => number
@@ -163,7 +164,7 @@ export class RunnerChoice {
     void deps.unenrolled().catch(() => null).then(listed => {
       if (!current() || !listed?.length) return
       $('runner-choice-others-title').textContent = say({ say: 'not_here_title' })
-      drawUnenrolled($('runner-choice-others-list'), listed, deps.addRunner, deps.now())
+      drawUnenrolled($('runner-choice-others-list'), listed, deps.setUp, deps.now())
       $('runner-choice-others').hidden = false
     })
   }
