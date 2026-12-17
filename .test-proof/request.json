@@ -1,0 +1,25 @@
+{
+  "label": "ov-1907-two-doors",
+  "head": "eda5320bbc4df2fab8e343c27e277a27ed691727",
+  "base": "51f3083fb0470fcf811e2c97166982096cfda95d",
+  "files": [
+    "crates/cli/src/runner_connect.rs",
+    "crates/cli/src/join.rs",
+    "crates/client/src/enroll_view.rs",
+    "crates/client/src/account_view.rs"
+  ],
+  "test_args": [
+    "--",
+    "runner_connect",
+    "join::",
+    "enroll_view",
+    "account_view"
+  ],
+  "shards": 2,
+  "replay": [],
+  "replay_patches": [],
+  "packages": [
+    "farcooler-cli",
+    "farcooler-client"
+  ]
+}
