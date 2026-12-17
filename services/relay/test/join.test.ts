@@ -51,7 +51,9 @@ beforeEach(() => {
 })
 
 const RELAY = 'https://relay.test'
-const ctx = { waitUntil() {}, passThroughOnException() {} } as never
+/// What the relay hands `waitUntil` (a new runner's notice); each call awaits it.
+const waiting: Promise<unknown>[] = []
+const ctx = { waitUntil: (p: Promise<unknown>) => void waiting.push(p), passThroughOnException() {} } as never
 
 async function call(path: string, body: unknown, user?: string, method = 'POST'): Promise<{ status: number; body: any }> {
   const response = await worker.fetch(
@@ -63,6 +65,7 @@ async function call(path: string, body: unknown, user?: string, method = 'POST')
     env as never,
     ctx,
   )
+  await Promise.allSettled(waiting.splice(0))
   return { status: response.status, body: await response.json() }
 }
 
@@ -91,10 +94,11 @@ async function proof(box: TestKey, claim: string, team: string, user = ALICE, na
 }
 
 const runners = async () => (await env.DB.prepare(`SELECT name FROM runners ORDER BY name`).all<{ name: string }>()).results
+const notices = async () => (await env.DB.prepare(`SELECT account_id, kind, title FROM account_notices`).all()).results
 const audited = async () => (await env.DB.prepare(`SELECT action FROM audit ORDER BY id`).all<{ action: string }>()).results.map(r => r.action)
 
 beforeEach(async () => {
-  for (const table of ['join_tickets', 'ceremony_replies', 'runner_invitations', 'runner_roles', 'runners', 'daemons', 'audit']) {
+  for (const table of ['join_tickets', 'ceremony_replies', 'runner_invitations', 'runner_roles', 'runners', 'daemons', 'audit', 'account_notices']) {
     await env.DB.prepare(`DELETE FROM ${table}`).run()
   }
 })
@@ -171,12 +175,22 @@ describe('farcooler join (ov-1490)', () => {
       expect((await call('/v1/join/approve', { ceremony: CEREMONY }, user)).status).toBe(200)
       return await call('/v1/join/register', await proof(box, claim, t.team, user))
     }
+    const connected = { account_id: ALICE, kind: 'runner_connected', title: 'A runner was connected to your account' }
     const first = await joinAs(ALICE)
+    // A new runner is told to every device, as `runner connect`'s is (ov-1907).
+    expect(first.body.already).toBeUndefined()
+    expect(await notices()).toEqual([connected])
+    // Renamed on Account, it keeps that name when it joins again.
+    await env.DB.prepare(`UPDATE runners SET name = 'Studio Mini'`).run()
+    await env.DB.prepare(`INSERT INTO audit (team_id, actor, action, subject, at) SELECT team_id, ?, 'runner.renamed', id, 1 FROM runners`).bind(ALICE).run()
     const again = await joinAs(ALICE)
     expect(again.status).toBe(200)
+    expect(again.body).toMatchObject({ already: true, name: 'Studio Mini' })
+    // Nothing new was added, so nothing more is told.
+    expect(await notices()).toEqual([connected])
     expect(again.body.runner).toBe(first.body.runner)
     expect(again.body.token).not.toBe(first.body.token)
-    expect(await runners()).toEqual([{ name: 'studio' }])
+    expect(await runners()).toEqual([{ name: 'Studio Mini' }])
 
     // Each of these tickets shares the fixture's ceremony, so clear the first
     // account's reply and tickets before another account answers it.
@@ -184,7 +198,7 @@ describe('farcooler join (ov-1490)', () => {
     await env.DB.prepare(`DELETE FROM join_tickets`).run()
     const taken = await joinAs('join-mallory')
     expect([taken.status, taken.body.error]).toEqual([409, 'registered'])
-    expect(await runners()).toEqual([{ name: 'studio' }])
+    expect(await runners()).toEqual([{ name: 'Studio Mini' }])
   })
 
   /// An invitation's second way on (ov-1588): someone who can sign in to a

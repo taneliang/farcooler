@@ -26,7 +26,7 @@ import { rtc, RTC_PREFIX } from './signal'
 import { directory, DIRECTORY_PREFIX } from './directory'
 import { forgetInstall } from './directory/notices'
 import { takeInventory } from './directory/inventory'
-import { grantKey, retireOldTokens, runnerKey as directoryInstallKey, stampGrantKey } from './directory/runners'
+import { grantKey, retireOldTokens, runnerAccount, runnerKey as directoryInstallKey, stampGrantKey } from './directory/runners'
 import { HEARTBEAT_BEAT_MAX, HEARTBEAT_INVENTORY_MAX, HEARTBEAT_READ_MAX, readLimited } from './heartbeat-body'
 import { keepsEvent } from './event-classes'
 import { notifyMember } from './member-notice'
@@ -149,7 +149,7 @@ export default {
 
       // A runner joining its owner's account (ov-1490): `join.ts` says which
       // of these need a session, and throttles the rest.
-      if (url.pathname.startsWith(JOIN_PREFIX)) return await join(request, env, url.pathname)
+      if (url.pathname.startsWith(JOIN_PREFIX)) return await join(request, env, url.pathname, ctx)
       // A runner connecting to an account by a typed code (ov-1612):
       // `connect.ts` says which routes need a session, and throttles the rest.
       if (url.pathname.startsWith(CONNECT_PREFIX)) return await connect(request, env, url.pathname, ctx)
@@ -179,6 +179,8 @@ export default {
           return await signOutEverywhere(request, env)
         case '/v1/devices/revoke':
           return await revokeOwned(request, env, 'devices')
+        case '/v1/runner/account':
+          return await runnerAccount(request, env)
         case '/v1/daemons':
           return await pairDaemon(request, env)
         case '/v1/daemons/revoke':

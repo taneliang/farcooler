@@ -13,7 +13,7 @@
 /// `/v1/heartbeat` take it unchanged. Nothing here grants access: the only
 /// role written is the owner, who is already the runner's admin.
 
-import { installKey, json, sha256, TOKEN_LIFETIME_MS, type Env } from '../index'
+import { installKey, json, requireDaemon, sha256, TOKEN_LIFETIME_MS, type Env } from '../index'
 import { ROW_RETENTION_MS } from '../bounds'
 import { recheckSignaling } from '../signal'
 import { parsePublicKey, verifySignature, type PublicKey } from '../sshsig'
@@ -155,6 +155,13 @@ export async function proveRunner(
   return { account, team: found.team.id, install, key, name, host: hostOf(body.host) }
 }
 
+/// SQL that is true for a runner a person renamed on Account
+/// (`runners/rename`), by its team and id: that name is kept when the runner
+/// is registered or connected again, which would otherwise put the computer's
+/// own name back (ov-1907).
+const renamedSql = (team: string, runner: string) =>
+  `EXISTS (SELECT 1 FROM audit WHERE team_id = ${team} AND action = 'runner.renamed' AND subject = ${runner})`
+
 /// A token row for a runner, under `owner`'s account, so the runner's pushes
 /// go to its owner whoever asked for the token.
 async function daemonRow(env: Env, id: string, owner: string, token: string, p: Proven): Promise<D1PreparedStatement> {
@@ -282,12 +289,12 @@ export async function register(env: Env, p: Proven): Promise<Response> {
   const daemonId = crypto.randomUUID()
 
   const existing = await env.DB.prepare(
-    `SELECT n.id, n.team_id, n.install_key, r.role
+    `SELECT n.id, n.team_id, n.install_key, n.name, ${renamedSql('n.team_id', 'n.id')} AS renamed, r.role
      FROM runners n LEFT JOIN runner_roles r ON r.runner_id = n.id AND r.account_id = ?
      WHERE n.runner_key_fingerprint = ?`,
   )
     .bind(p.account, p.key.fingerprint)
-    .first<{ id: string; team_id: string; install_key: string; role: RunnerRole | null }>()
+    .first<{ id: string; team_id: string; install_key: string; name: string; renamed: number; role: RunnerRole | null }>()
 
   if (existing) {
     if (existing.role !== 'owner' && existing.role !== 'admin') return json({ error: 'registered' }, 409)
@@ -328,7 +335,7 @@ export async function register(env: Env, p: Proven): Promise<Response> {
       // The runner's other tokens, paired the old way, are noted here for the
       // new token's first heartbeat to retire (ov-529).
       env.DB.prepare(
-        `UPDATE runners SET daemon_id = ?1, name = ?2, old_token_accounts = ${MERGE_PENDING.replace('?)', '?4)')},
+        `UPDATE runners SET daemon_id = ?1, name = CASE WHEN ${renamedSql('runners.team_id', '?3')} THEN name ELSE ?2 END, old_token_accounts = ${MERGE_PENDING.replace('?)', '?4)')},
            grant_key = CASE WHEN install_key = ?6 THEN ?5 ELSE grant_key END, host = COALESCE(?7, host)
          WHERE id = ?3 AND EXISTS (SELECT 1 FROM daemons WHERE id = ?1)`,
       ).bind(
@@ -349,7 +356,9 @@ export async function register(env: Env, p: Proven): Promise<Response> {
     if ((inserted.meta?.changes ?? 0) === 0) return json({ error: 'registered' }, 409)
     // The old token's socket closes; the runner comes back with the new one.
     await recheckSignaling(env, [existing.id])
-    return json({ runner: existing.id, team: p.team, token })
+    // `already` and the listed name, for `farcooler join` to say that nothing
+    // was added twice, and for its notice to be left to a new runner.
+    return json({ runner: existing.id, team: p.team, token, already: true, name: existing.renamed ? existing.name : p.name })
   }
 
   const runner = crypto.randomUUID()
@@ -403,10 +412,18 @@ export async function claimRunner(request: Request, env: Env): Promise<Response>
 /// [`claimRunner`] once the proof is checked: also `farcooler runner connect
 /// --claim` (`connect.ts`), whose proof is a claim signed by the same key.
 export async function claim(env: Env, p: Proven): Promise<Response> {
-  const existing = await env.DB.prepare(`SELECT id, team_id, install_key FROM runners WHERE runner_key_fingerprint = ?`)
+  const existing = await env.DB.prepare(
+    `SELECT n.id, n.team_id, n.install_key, n.name, ${renamedSql('n.team_id', 'n.id')} AS renamed,
+       (SELECT account_id FROM runner_roles WHERE runner_id = n.id AND role = 'owner') AS owner
+     FROM runners n WHERE n.runner_key_fingerprint = ?`,
+  )
     .bind(p.key.fingerprint)
-    .first<{ id: string; team_id: string; install_key: string }>()
+    .first<{ id: string; team_id: string; install_key: string; name: string; renamed: number; owner: string | null }>()
   if (!existing) return json({ error: 'not found' }, 404)
+  // The owner's own claim keeps the name they gave it; someone else's takes
+  // the runner's.
+  const keep = existing.renamed === 1 && existing.owner === p.account
+  const name = keep ? existing.name : p.name
 
   // Old-way tokens of this runner, under the new owner and under the old one,
   // go with it (ov-529). Only when the install named is the one the runner
@@ -430,7 +447,7 @@ export async function claim(env: Env, p: Proven): Promise<Response> {
     env.DB.prepare(`DELETE FROM runner_roles WHERE runner_id = ?`).bind(existing.id),
     env.DB.prepare(`UPDATE runners SET team_id = ?, name = ?, daemon_id = ?, install_key = ?, grant_key = ?, host = COALESCE(?, host), old_token_accounts = ${sameInstall ? MERGE_PENDING : 'NULL'} WHERE id = ?`).bind(
       p.team,
-      p.name,
+      name,
       daemonId,
       await runnerKey(p.install),
       await grantKey(p.install),
@@ -444,7 +461,11 @@ export async function claim(env: Env, p: Proven): Promise<Response> {
       `INSERT INTO runner_roles (runner_id, account_id, role, granted_by, granted_at) VALUES (?, ?, 'owner', ?, ?)`,
     ).bind(existing.id, p.account, p.account, now),
     audit(env, { team: existing.team_id, actor: p.account, action: 'runner.claimed_away', subject: existing.id, detail: { to: p.team } }),
-    audit(env, { team: p.team, actor: p.account, action: 'runner.claimed', subject: existing.id, detail: { from: existing.team_id, name: p.name } }),
+    audit(env, { team: p.team, actor: p.account, action: 'runner.claimed', subject: existing.id, detail: { from: existing.team_id, name } }),
+    // The note that it was renamed goes with it to the new team's log.
+    ...(keep && existing.team_id !== p.team
+      ? [audit(env, { team: p.team, actor: p.account, action: 'runner.renamed', subject: existing.id, detail: { to: name } })]
+      : []),
   ])
   // Its old token's socket closes, and the old team's sessions with it end.
   await recheckSignaling(env, [existing.id])
@@ -512,6 +533,27 @@ export async function listOldPaired(request: Request, env: Env): Promise<Respons
     runners.push({ name: row.name, lastSeenAt: row.last_seen_at })
   }
   return json({ runners })
+}
+
+/// `/v1/runner/account` (ov-1907), with a runner's own pairing token and
+/// `{runnerKey}`: the account the token is for, and the name that account
+/// lists this runner under, or null when it doesn't. `farcooler runner connect`
+/// asks before it makes a code, so a runner already in the account isn't
+/// connected again. A token holder hears only about that token's account.
+export async function runnerAccount(request: Request, env: Env): Promise<Response> {
+  const daemon = await requireDaemon(request, env)
+  if (daemon instanceof Response) return daemon
+  const body = await bodyOf(request)
+  const key = await parsePublicKey(body?.runnerKey)
+  if (!key) return json({ error: 'runnerKey' }, 400)
+  const row = await env.DB.prepare(
+    `SELECT a.email, (SELECT n.name FROM runners n JOIN runner_roles r ON r.runner_id = n.id AND r.account_id = a.id
+                      WHERE n.runner_key_fingerprint = ?2) AS name
+     FROM accounts a WHERE a.id = ?1`,
+  )
+    .bind(daemon.account_id, key.fingerprint)
+    .first<{ email: string | null; name: string | null }>()
+  return json({ account: daemon.account_id, email: row?.email ?? null, runner: row?.name ?? null })
 }
 
 /// A team's runners: each one's owner, who may reach it and as what, and when
