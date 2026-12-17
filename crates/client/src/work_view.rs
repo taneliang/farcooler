@@ -66,6 +66,30 @@ pub struct Terminal {
     /// `Terminal.restart_refusal`: the runner's word against this caller.
     #[serde(default, rename = "restartRefusal", skip_serializing_if = "Option::is_none")]
     pub restart_refusal: Option<String>,
+    /// The ticket this agent was opened for, by id (ov-1757): what opens its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Its own task list, where the runner can read one: how many are done, of how many.
+    #[serde(default, rename = "planDone", skip_serializing_if = "Option::is_none")]
+    pub plan_done: Option<u32>,
+    #[serde(default, rename = "planTotal", skip_serializing_if = "Option::is_none")]
+    pub plan_total: Option<u32>,
+    /// The agent and the model it was launched with, as a tooltip names them ("Claude Code · opus").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+}
+
+/// The agent a launch command runs and the model it names, or None for a shell.
+fn harness(command: &str) -> Option<String> {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let program = words.first()?.rsplit('/').next()?;
+    let agent = Preset::ALL.into_iter().filter(|p| !matches!(p, Preset::Shell))
+        .find(|p| program == p.command() || program.strip_suffix("-agent") == Some(p.command()))?;
+    let model = words.iter().enumerate().find_map(|(i, word)| match *word {
+        "--model" | "-m" => words.get(i + 1).copied(),
+        other => other.strip_prefix("--model="),
+    });
+    Some(match model { Some(model) => format!("{} · {model}", agent.label()), None => agent.label().into() })
 }
 
 #[derive(Default, Deserialize)]
@@ -153,6 +177,10 @@ pub fn terminal(t: wire::Terminal) -> Option<Terminal> {
         agent,
         orchestrator,
         restart_refusal: t.restart_refusal,
+        task: t.task_id.as_deref().and_then(id).filter(|_| !orchestrator),
+        plan_done: t.plan_done,
+        plan_total: t.plan_total,
+        harness: harness(&t.command_preset),
     })
 }
 

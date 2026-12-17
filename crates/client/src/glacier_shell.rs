@@ -99,9 +99,10 @@ pub fn agents(request: &Value) -> Value {
     let terminals = request["terminals"].as_array().unwrap_or(&empty);
     let items = request["needs"]["items"].as_array().unwrap_or(&empty);
     let asking = |terminal: &str| items.iter().any(|i| i["terminal"]["id"].as_str() == Some(terminal));
-    let ticket_of = |terminal: &str| {
-        items.iter().find(|i| i["terminal"]["id"].as_str() == Some(terminal)).and_then(|i| i["task"]["key"].as_str())
+    let asked_on = |terminal: &str, what: &str| {
+        items.iter().find(|i| i["terminal"]["id"].as_str() == Some(terminal)).and_then(|i| i["task"][what].as_str())
     };
+    let ticket_of = |terminal: &str| asked_on(terminal, "key");
     // Writes are Control's; a request that doesn't say is taken as able, and the runner still refuses.
     let control = request["control"].as_bool().unwrap_or(true);
     let here_listed = |terminal: &&Value| {
@@ -151,9 +152,26 @@ pub fn agents(request: &Value) -> Value {
         } else if !agent {
             row["shell"] = json!(true);
         }
-        if let Some(key) = ticket_of(id) {
-            row["ticket"] = json!(key);
-            row["detail"] = json!(key);
+        // The ticket it works, by the id that opens it (ov-1757): the terminal's own, or on a runner that doesn't
+        // say, its ask's.
+        if let Some(task) = terminal["task"].as_str().or_else(|| asked_on(id, "id")).filter(|_| !orchestrator) {
+            row["ticket"] = json!(task);
+        }
+        if let Some(key) = ticket_of(id) { row["detail"] = json!(key) }
+        if agent && !orchestrator {
+            // Its ticket page's state line: what it is doing, and how far through its own list.
+            let steps = match (terminal["planDone"].as_u64(), terminal["planTotal"].as_u64()) {
+                (Some(done), Some(total)) if total > 0 => Some((done.min(total), total)),
+                _ => None,
+            };
+            let building = match steps {
+                Some((done, total)) if done < total => format!("Building · step {} of {total}", done + 1),
+                _ => "Building".to_string(),
+            };
+            if let Some((done, total)) = steps.filter(|_| !stopped) { row["progress"] = json!(done as f64 / total as f64) }
+            row["doing"] = json!(if stopped { state_label(state) } else if glyph == "ask" { "Needs you" } else { building.as_str() });
+            if glyph != calm { row["calmDoing"] = json!(building) }
+            if let Some(harness) = terminal["harness"].as_str() { row["harness"] = json!(harness) }
         }
         // Whose list it is in, so a workspace's list leaves out another's
         // rows its topic still holds; a shell placed in none is every one's.
@@ -489,7 +507,7 @@ mod tests {
                 terminal("x", "Lander", true, false, "error"),
                 { "id": "far", "title": "elsewhere", "agent": true, "state": "running", "workspace": "other" },
             ],
-            "needs": { "items": [{ "id": "n1", "kind": "ask", "terminal": { "id": "a" }, "task": { "key": "ov-1" } }] },
+            "needs": { "items": [{ "id": "n1", "kind": "ask", "terminal": { "id": "a" }, "task": { "id": "t1", "key": "ov-1" } }] },
         }));
         let mut rows = out["changes"]["agent"]["put"].as_array().unwrap().clone();
         rows.sort_by_key(|r| r["rank"].as_u64().unwrap());
@@ -498,11 +516,32 @@ mod tests {
         assert_eq!(rows[3]["stopped"]["state"], "Failed");
         assert_eq!(rows[0]["label"], "Orchestrator");
         assert_eq!(rows[1]["glyph"], "ask");
-        assert_eq!(rows[1]["ticket"], "ov-1");
+        assert_eq!((&rows[1]["ticket"], &rows[1]["detail"]), (&json!("t1"), &json!("ov-1")));
+        assert_eq!((&rows[1]["doing"], &rows[1]["calmDoing"]), (&json!("Needs you"), &json!("Building")));
         assert_eq!(rows[2]["shell"], true);
         assert_eq!(rows[1]["line"], "ov-1 asks");
         assert_eq!(rows[1]["calmLine"], "ov-1 is working");
         assert!(rows[0].get("line").is_none() && rows[2].get("line").is_none());
+    }
+
+    /// ov-1757: an agent's row opens its ticket by id, whether or not it asks, and says how far it is.
+    #[test]
+    fn an_agents_row_names_its_ticket_and_its_step() {
+        let mut at = terminal("a", "ov-7", true, false, "running");
+        at["task"] = json!("t7");
+        at["planDone"] = json!(2);
+        at["planTotal"] = json!(8);
+        at["harness"] = json!("Claude Code");
+        let mut seat = terminal("o", "seat", true, true, "running");
+        seat["task"] = json!("t7");
+        let mut gone = terminal("x", "ov-8", true, false, "error");
+        gone["task"] = json!("t8");
+        let out = agents(&json!({ "workspace": "w", "terminals": [at, seat, gone] }));
+        let row = |id: &str| out["changes"]["agent"]["put"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap().clone();
+        assert_eq!((&row("a")["ticket"], &row("a")["doing"]), (&json!("t7"), &json!("Building · step 3 of 8")));
+        assert_eq!((&row("a")["progress"], &row("a")["harness"]), (&json!(0.25), &json!("Claude Code")));
+        assert!(row("o").get("ticket").is_none() && row("o").get("doing").is_none());
+        assert_eq!((&row("x")["ticket"], &row("x")["doing"]), (&json!("t8"), &json!("Failed")));
     }
 
     /// ov-1778: the owner's runner listed ten "Orchestrator" rows and two old

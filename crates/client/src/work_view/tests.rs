@@ -39,7 +39,7 @@ fn terminal_sidebar_uses_the_runner_seat_and_the_checkouts_workspace() {
     let mut data = inventory("control");
     let terminal = |id: &str, tree: &str, state: &str, orchestrator| Terminal {
         id: id.into(), title: id.into(), worktree: tree.into(), workspace: None,
-        state: state.into(), orchestrator, agent: orchestrator, columns: 80, rows: 24, restart_refusal: None,
+        state: state.into(), orchestrator, agent: orchestrator, columns: 80, rows: 24, restart_refusal: None, task: None, plan_done: None, plan_total: None, harness: None,
     };
     data.workspaces[0].orchestrator = Some("seat".into());
     data.terminals.extend([
@@ -132,7 +132,7 @@ fn pane(id: &str, state: &str, orchestrator: bool) -> Terminal {
     Terminal {
         id: id.into(), title: id.into(), worktree: "a".into(), workspace: Some("main".into()),
         agent: orchestrator, orchestrator, state: state.into(), columns: 80, rows: 24,
-        restart_refusal: None,
+        restart_refusal: None, task: None, plan_done: None, plan_total: None, harness: None,
     }
 }
 
@@ -254,6 +254,21 @@ fn the_runners_refusal_travels_with_the_terminal() {
         id: Uuid::nil().as_bytes().to_vec().into(), restart_refusal: Some("not_lead".into()), ..Default::default()
     };
     assert_eq!(terminal(listed).unwrap().restart_refusal.as_deref(), Some("not_lead"));
+}
+
+/// An agent's terminal names the ticket it works, its steps and what it was launched as (ov-1757).
+#[test]
+fn an_agents_terminal_names_its_ticket_its_steps_and_its_agent() {
+    let listed = |command: &str, role| terminal(wire::Terminal {
+        id: Uuid::nil().as_bytes().to_vec().into(), task_id: Some(Uuid::from_u128(7).as_bytes().to_vec().into()), role,
+        plan_done: Some(2), plan_total: Some(8), command_preset: command.into(), ..Default::default()
+    }).unwrap();
+    let agent = listed("claude --model opus", TerminalRole::Agent as i32);
+    assert_eq!(agent.task, Some(Uuid::from_u128(7).to_string()));
+    assert_eq!((agent.plan_done, agent.plan_total, agent.harness.as_deref()), (Some(2), Some(8), Some("Claude Code · opus")));
+    assert_eq!(listed("cursor-agent", TerminalRole::Agent as i32).harness.as_deref(), Some("Cursor"));
+    assert!(listed("zsh", TerminalRole::Orchestrator as i32).task.is_none(), "the orchestrator works no one ticket");
+    assert!(listed("zsh", 0).harness.is_none());
 }
 
 /// An old orchestrator restarted after another took its place.

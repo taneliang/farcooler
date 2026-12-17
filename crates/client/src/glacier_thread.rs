@@ -11,7 +11,8 @@
 //! - `tool`: one line for a call or a subagent, `state` run, done or fail:
 //!   the newest one in a working turn is the pane's faint last line. A call
 //!   with something to show carries `detail`: what it was called with, an
-//!   edit's lines, and what it answered (ov-1895).
+//!   edit's lines, and what it answered (ov-1895). It carries its `icon`, and
+//!   the `verb` before a path, for a ticket's Activity (ov-1757).
 //! - `files`: what the orchestrator sent (`SendUserFile`), with its caption.
 //! - `files` on a row: the files it draws, each named by the row and the place
 //!   that `agent.file` or `agent.image` takes: a send's, a message's own
@@ -153,13 +154,16 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
         }
         "Tool" => {
             let summary = text("summary");
-            let line = if summary.is_empty() { text("name") } else { summary };
-            ("tool", line, json!({ "state": state(body["status"].as_str()), "detail": detail(body) }))
+            let name = text("name");
+            let (icon, verb) = tool_look(&name);
+            let verb = verb.filter(|_| !summary.is_empty());
+            let line = if summary.is_empty() { name } else { summary };
+            ("tool", line, json!({ "state": state(body["status"].as_str()), "detail": detail(body), "icon": icon, "verb": verb }))
         }
         "Subagent" => {
             let line = [text("type_words"), text("description")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             let status = match body["status"].as_str() { Some("Running") => "Running", Some("Completed") => "Done", _ => "Failed" };
-            ("tool", line, json!({ "state": state(Some(status)) }))
+            ("tool", line, json!({ "state": state(Some(status)), "icon": "sparkle" }))
         }
         "Ask" => {
             let asked = text("text");
@@ -256,6 +260,17 @@ fn pictures(images: &Value, row: &str) -> Value {
     json!(files)
 }
 
+/// A call's icon (the client's sprite names it), and the word before what it was called with where that is a path or
+/// a pattern. A command's own summary already reads as a sentence.
+fn tool_look(name: &str) -> (&'static str, Option<&'static str>) {
+    match name {
+        "Read" | "NotebookRead" => ("file-text", Some("Read")),
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" | "apply_patch" => ("pencil", Some("Edited")),
+        "Grep" | "Glob" | "WebSearch" | "ToolSearch" => ("search", Some("Searched")),
+        _ => ("square-terminal", None),
+    }
+}
+
 fn state(status: Option<&str>) -> &'static str {
     match status {
         Some("Running") => "run",
@@ -301,6 +316,22 @@ mod tests {
         assert_eq!(put[0]["thread"], "seat");
         assert_eq!(out["more"], "5");
         assert_eq!(out["after"], "3:40");
+    }
+
+    /// A ticket's Activity (ov-1757) draws a call with its icon and verb, and opens it to what it answered.
+    #[test]
+    fn a_call_carries_its_icon_its_verb_and_its_output() {
+        let tool = |name: &str, summary: &str, status: &str, result: Value| json!({ "Tool": { "name": name, "summary": summary, "status": status, "result": result } });
+        let out = page(&json!({ "epoch": 1, "rev": 1, "rows": [
+            row(0, "a", tool("Read", "chat-draw.ts", "Done", json!("1  import"))),
+            row(1, "b", tool("Bash", "Run the chat tests", "Failed", json!("1 failed"))),
+            row(2, "c", tool("Edit", "chat.css", "Running", Value::Null)),
+        ] }), "s");
+        let put = &out["changes"]["row"]["put"];
+        assert_eq!((&put[0]["icon"], &put[0]["verb"], &put[0]["text"]), (&json!("file-text"), &json!("Read"), &json!("chat-draw.ts")));
+        assert_eq!((&put[1]["icon"], &put[1]["state"], &put[1]["detail"]["result"]), (&json!("square-terminal"), &json!("fail"), &json!("1 failed")));
+        assert!(put[1].get("verb").is_none() && put[2].get("detail").is_none());
+        assert_eq!(put[2]["verb"], "Edited");
     }
 
     /// A new projection counts `rev` from the start, so a row's `v` follows

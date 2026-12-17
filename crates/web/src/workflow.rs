@@ -87,6 +87,12 @@ pub fn glacier_board_words() -> String {
     farcooler_client::glacier_board::words().to_string()
 }
 
+/// The ticket page's own words, as JSON (ov-1757).
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierTicketWords))]
+pub fn glacier_ticket_words() -> String {
+    farcooler_client::glacier_ticket::words().to_string()
+}
+
 /// Which reads make up each of the Board's tabs (`glacier_board::reads`).
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierBoardReads))]
 pub fn glacier_board_reads() -> String {

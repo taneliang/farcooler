@@ -619,6 +619,29 @@ impl WebRunner {
         Ok(self.0.session.web_ticket(workspace, task).await.map_err(|e| web_failure(e.into()))?.to_string())
     }
 
+    /// Glacier's ticket page (ov-1757): `{changes: {page, note}, more}` with the newest notes, as JSON. `front`: this
+    /// runner is the one in front, whose terminals and source the page can open.
+    #[wasm_bindgen(js_name = glacierTicket)]
+    pub async fn glacier_ticket(&self, task: String, front: bool) -> Result<String, JsValue> {
+        // A link's key that named no ticket (`ticketByKey`): there is none to read.
+        let task = Uuid::parse_str(&task).map_err(|_| failure("not-found", "no ticket has that key"))?;
+        Ok(self.0.session.glacier_ticket(task, front).await.map_err(|e| web_failure(e.into()))?.to_string())
+    }
+
+    /// The notes older than note `before`: `{changes: {note}, more}` as JSON.
+    #[wasm_bindgen(js_name = glacierNotes)]
+    pub async fn glacier_notes(&self, task: String, before: String) -> Result<String, JsValue> {
+        let (task, before) = (board_id(&task)?, board_id(&before)?);
+        Ok(self.0.session.glacier_notes(task, before).await.map_err(|e| web_failure(e.into()))?.to_string())
+    }
+
+    /// How many files `worktree` changes for `task`: `{changes: {changed}}` as JSON.
+    #[wasm_bindgen(js_name = glacierChanged)]
+    pub async fn glacier_changed(&self, task: String, worktree: String) -> Result<String, JsValue> {
+        let (task, worktree) = (board_id(&task)?, board_id(&worktree)?);
+        Ok(self.0.session.glacier_changed(task, worktree).await.map_err(|e| web_failure(e.into()))?.to_string())
+    }
+
     /// The ticket a link names by key: `{id, key, workspace}` as JSON, or null.
     #[wasm_bindgen(js_name = ticketByKey)]
     pub async fn ticket_by_key(&self, key: &str) -> Result<String, JsValue> {

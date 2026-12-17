@@ -1,0 +1,296 @@
+//! What Glacier's ticket page (ov-1757, ov-1751 §3) shows and says, from the
+//! core (R-112): the head's state line, the tabs it offers, the Brief, and
+//! each note as a line of the Activity.
+//!
+//! `page` answers in the browser's `Changes` shape: one `page` entity, named
+//! by the ticket's id, and the newest `note` entities, with `more` saying
+//! where older ones start. `notes` is a page of those. Each entity's `v` is a
+//! hash of what it says, so the store hears only what changed.
+//!
+//! What the agent is doing now is not here: the Agents list carries it
+//! (`glacier_shell::agents`, `doing`), so a working agent costs the open
+//! ticket no read of its own.
+
+use serde_json::{Value, json};
+
+use crate::glacier_shell::entity;
+
+/// The page's words. `{key}` and `{n}` mark where values go.
+pub fn words() -> Value {
+    json!({
+        "tabs": "Ticket",
+        "activity": "What happened on this ticket",
+        "stop": "Stop", "stopTip": "Stop the agent",
+        "more": "More",
+        "loading": "Loading the ticket",
+        "gone": "This ticket can’t be read right now. It shows here as soon as it can.",
+        "empty": "Nothing has happened on this ticket yet.",
+        "message": "Message {key}’s agent", "note": "Add a note to {key}",
+        "send": "Send",
+        "notSent": "Not sent. The words are still in the box.",
+        "notAdded": "The note wasn’t added. The words are still in the box.",
+        "output": "Output",
+        "terminal": { "none": "No agent is working on this ticket, so it has no terminal.", "typing": "Typing goes to the agent" },
+        "menu": {
+            "worktree": "Open worktree", "files": "Browse files", "runs": "Workflow runs",
+            "rename": "Rename terminal…", "close": "Close terminal…", "copy": "Copy link",
+        },
+        "rename": { "title": "Rename Terminal", "field": "Name", "save": "Rename" },
+        "close": {
+            "title": "Close Terminal", "save": "Close Terminal",
+            "body": "The agent stops and its terminal goes away. The ticket, its notes and its worktree stay.",
+        },
+        "done": "Done", "open": "Not done",
+    })
+}
+
+/// How the state line reads, from the board's status: the glyph, its words,
+/// and the sentence its age goes in (with the one for under a minute).
+/// `live` is a ticket an agent may be building now: the line is then the
+/// agent's own while it runs.
+struct State { glyph: &'static str, words: &'static str, ago: &'static str, now: &'static str, live: bool }
+
+fn state(status: &str) -> State {
+    let of = |glyph, words, ago, now, live| State { glyph, words, ago, now, live };
+    match status {
+        "needs_decision" => of("ask", "Needs you", "asked {age} ago", "asked just now", false),
+        "in_progress" => of("run", "In progress", "started {age} ago", "started just now", true),
+        "in_review" => of("run", "In review", "in review for {age}", "in review just now", false),
+        "done" => of("done", "Landed", "landed {age} ago", "landed just now", false),
+        "cancelled" => of("fail", "Canceled", "canceled {age} ago", "canceled just now", false),
+        "backlog" => of("todo", "Backlog", "added {age} ago", "added just now", true),
+        "todo" => of("todo", "Up next", "added {age} ago", "added just now", true),
+        _ => of("todo", "State unknown", "", "", false),
+    }
+}
+
+fn lines(value: &Value) -> Vec<&str> {
+    value.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.trim().is_empty()).collect()
+}
+
+/// What the ticket waits on before it starts, a line each.
+fn waits(task: &Value) -> Vec<String> {
+    let mut out: Vec<String> = lines(&task["waiting_on"]).into_iter().map(|key| format!("{key}, until it lands")).collect();
+    let wait = &task["wait"];
+    out.extend(match wait["kind"].as_str() {
+        Some("in_line") => {
+            let line = if wait["line"] == "build" { "build" } else { "agent" };
+            let ahead = lines(&wait["ahead"]);
+            Some(if ahead.is_empty() { format!("A free {line} slot. It is next in line.") }
+                else { format!("A free {line} slot, after {}", ahead.join(", ")) })
+        }
+        Some("until") => Some("The time it is held until".into()),
+        Some("after") => Some(match wait["event"].as_str() {
+            Some("release") => "The next release",
+            Some("recurrence") => "It happening again",
+            Some("clear_board") => "The rest of the board",
+            _ => "Something the runner didn’t name",
+        }.into()),
+        Some("parked") => Some("Nothing yet: it is parked".into()),
+        _ => None,
+    });
+    out
+}
+
+/// The Brief's sections, in ov-1751's order; an empty one is left out.
+fn brief(task: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Some(intent) = task["intent"].as_str().filter(|s| !s.trim().is_empty()) {
+        out.push(json!({ "id": "intent", "title": "Intent", "lines": [intent] }));
+    }
+    let criteria: Vec<Value> = task["acceptance"].as_array().into_iter().flatten()
+        .filter(|a| a["text"].is_string()).map(|a| json!({ "text": a["text"], "met": a["met"] == true })).collect();
+    if !criteria.is_empty() { out.push(json!({ "id": "acceptance", "title": "Done when", "criteria": criteria })) }
+    for (id, title, said) in [("constraints", "Constraints", lines(&task["constraints"])), ("labels", "Labels", lines(&task["labels"]))] {
+        if said.is_empty() { continue }
+        // Labels are one line; each constraint is its own.
+        let said = if id == "labels" { vec![said.join(", ")] } else { said.into_iter().map(str::to_string).collect() };
+        out.push(json!({ "id": id, "title": title, "lines": said }));
+    }
+    if matches!(task["status"].as_str(), Some("backlog" | "todo" | "in_progress")) {
+        let waits = waits(task);
+        let quiet = waits.is_empty();
+        out.push(json!({ "id": "waiting", "title": "Waiting on", "quiet": quiet, "lines": if quiet { vec!["Nothing.".to_string()] } else { waits } }));
+    }
+    out
+}
+
+/// One note as a line of the Activity. A note the runner wrote about itself
+/// (a move, a start) is `quiet`: one faint line.
+fn note(note: &Value, ticket: &str) -> Option<Value> {
+    let id = note["id"].as_str().filter(|id| !id.is_empty())?;
+    let body = note["body"].as_str().unwrap_or_default().trim();
+    let (kind, quiet) = match note["kind"].as_str().unwrap_or_default() {
+        "decision" => ("Decision", false),
+        "finding" => ("Note · finding", false),
+        "question" => ("Question", false),
+        "answer" => ("Answer", false),
+        "progress" => ("Note · progress", false),
+        "status_change" => ("Moved", true),
+        "created" => ("Created", true),
+        "wait" => ("Start", true),
+        "worker" => ("Agent", true),
+        _ => ("Note", false),
+    };
+    if body.is_empty() && !quiet { return None }
+    let actor = match note["actor"].as_str().unwrap_or_default() { "user" => "you", other => other };
+    let by = if actor.is_empty() { kind.to_string() } else { format!("{kind} · {actor}") };
+    let mut out = json!({ "id": id, "ticket": ticket, "at": note["at"].as_i64().unwrap_or(0) });
+    if quiet {
+        out["quiet"] = json!(true);
+        out["text"] = json!(if body.is_empty() { by } else { format!("{by}: {body}") });
+    } else {
+        out["text"] = json!(body);
+        out["by"] = json!(by);
+        if note["kind"] == "progress" { out["done"] = json!(true) }
+    }
+    Some(entity(out))
+}
+
+fn put_notes(notes: &Value, ticket: &str) -> Vec<Value> {
+    notes.as_array().into_iter().flatten().filter_map(|n| note(n, ticket)).collect()
+}
+
+/// `{task, notes, older, worktree: {id, branch}?, scope, front, files,
+/// changes, reads}` as `{changes: {page, note}, more}`. `front`: the ticket is
+/// on the runner in front, the only one whose terminals and source this page
+/// opens. `files` and `changes`: what the runner can read of a worktree.
+pub fn page(request: &Value) -> Value {
+    let task = &request["task"];
+    let Some(id) = task["id"].as_str() else { return json!({ "changes": {}, "more": null }) };
+    let status = task["status"].as_str().unwrap_or("unknown");
+    let State { glyph, words, ago, now, live } = state(status);
+    let control = crate::web_board::can_write(request["scope"].as_str().unwrap_or_default());
+    let front = request["front"] != false;
+    let worktree = &request["worktree"];
+    // A worktree's source is read at Control, as `web_review` has it.
+    let source = control && front && worktree["id"].is_string();
+    let changes = source && request["changes"] == true;
+    let mut tabs = vec![json!({ "id": "activity", "label": "Activity" })];
+    // Below Control a terminal can't be attached.
+    if control && front { tabs.push(json!({ "id": "terminal", "label": "Terminal" })) }
+    tabs.push(json!({ "id": "brief", "label": "Brief" }));
+    if changes { tabs.push(json!({ "id": "changes", "label": "Changes" })) }
+    // Its age: how long it has been in its status, or since it was added where it has not started.
+    let queued = matches!(status, "backlog" | "todo");
+    let since = task[if queued { "created_at" } else { "status_since" }].as_i64().unwrap_or(0);
+    let mut page = json!({
+        "id": id, "key": task["key"], "title": task["title"], "glyph": glyph, "state": words, "tabs": tabs, "brief": brief(task),
+    });
+    if live { page["live"] = json!(true) }
+    if control { page["control"] = json!(true) }
+    if since > 0 && !ago.is_empty() { page["since"] = json!({ "at": since, "ago": ago, "now": now }) }
+    if let Some(workspace) = task["workspace"].as_str() { page["workspace"] = json!(workspace) }
+    if let Some(branch) = worktree["branch"].as_str().filter(|b| !b.is_empty()) { page["branch"] = json!(branch) }
+    if source { page["worktree"] = worktree["id"].clone() }
+    if source && request["files"] == true { page["files"] = json!(true) }
+    // Opening it marks it read on every device (ov-113): how far, by the runner's clock.
+    if control && front && request["reads"] == true {
+        page["seen"] = json!(["created_at", "updated_at", "status_since"].iter().filter_map(|k| task[*k].as_i64()).max().unwrap_or(0));
+    }
+    json!({
+        "changes": { "page": { "put": [entity(page)] }, "note": { "put": put_notes(&request["notes"], id) } },
+        "more": request["older"],
+    })
+}
+
+/// A page of older notes: `{notes, next}` as `{changes: {note}, more}`.
+pub fn notes(page: &Value, ticket: &str) -> Value {
+    json!({ "changes": { "note": { "put": put_notes(&page["notes"], ticket) } }, "more": page["next"] })
+}
+
+/// How many files a ticket's worktree changes, for its Changes tab.
+pub fn changed(ticket: &str, files: usize) -> Value {
+    json!({ "changes": { "changed": { "put": [entity(json!({ "id": ticket, "files": files }))] } } })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request() -> Value {
+        json!({
+            "task": {
+                "id": "t", "key": "ov-1743", "title": "The pane", "status": "in_progress", "status_since": 90, "created_at": 10, "updated_at": 120,
+                "workspace": "w", "intent": "Say what the agents do.", "acceptance": [{ "text": "A card", "met": true }, { "text": "A line", "met": false }],
+                "constraints": ["Tokens only", "No toasts"], "labels": ["web", "calm"], "waiting_on": [], "wait": null,
+            },
+            "notes": [
+                { "id": "n1", "kind": "progress", "actor": "builder", "at": 100, "body": "Step 2 done" },
+                { "id": "n2", "kind": "status_change", "actor": "orchestrator", "at": 90, "body": "todo → in_progress" },
+                { "id": "n3", "kind": "comment", "actor": "user", "at": 80, "body": "  " },
+            ],
+            "older": "n2", "worktree": { "id": "wt", "branch": "ov-1743-pane" }, "scope": "control", "files": true, "changes": true, "reads": true,
+        })
+    }
+
+    fn of(request: &Value) -> Value { page(request)["changes"]["page"]["put"][0].clone() }
+    fn tabs(page: &Value) -> Vec<&str> { page["tabs"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect() }
+
+    #[test]
+    fn a_ticket_in_progress_has_four_tabs_its_branch_and_its_brief() {
+        let out = page(&request());
+        let page = of(&request());
+        assert_eq!(tabs(&page), ["activity", "terminal", "brief", "changes"]);
+        assert_eq!((&page["glyph"], &page["state"], &page["live"]), (&json!("run"), &json!("In progress"), &json!(true)));
+        assert_eq!(page["since"], json!({ "at": 90, "ago": "started {age} ago", "now": "started just now" }));
+        assert_eq!((&page["branch"], &page["worktree"], &page["seen"]), (&json!("ov-1743-pane"), &json!("wt"), &json!(120)));
+        let titles: Vec<_> = page["brief"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["Intent", "Done when", "Constraints", "Labels", "Waiting on"]);
+        assert_eq!(page["brief"][1]["criteria"][0], json!({ "text": "A card", "met": true }));
+        assert_eq!(page["brief"][3]["lines"], json!(["web, calm"]));
+        assert_eq!(page["brief"][4]["lines"], json!(["Nothing."]));
+        assert_eq!(out["more"], "n2");
+    }
+
+    #[test]
+    fn notes_are_lines_and_the_runners_own_are_quiet() {
+        let out = page(&request());
+        let notes = out["changes"]["note"]["put"].as_array().unwrap();
+        assert_eq!(notes.len(), 2, "an empty note is not drawn");
+        assert_eq!((&notes[0]["text"], &notes[0]["by"], &notes[0]["done"]), (&json!("Step 2 done"), &json!("Note · progress · builder"), &json!(true)));
+        assert_eq!((&notes[1]["quiet"], &notes[1]["text"]), (&json!(true), &json!("Moved · orchestrator: todo → in_progress")));
+        assert_eq!(notes[0]["ticket"], "t");
+        let older = super::notes(&json!({ "notes": [{ "id": "a", "kind": "comment", "actor": "user", "at": 1, "body": "Hi" }], "next": null }), "t");
+        assert_eq!(older["changes"]["note"]["put"][0]["by"], "Note · you");
+        assert!(older["more"].is_null());
+    }
+
+    /// Below Control, and for a runner behind the one in front, nothing that opens a terminal or source is offered.
+    #[test]
+    fn a_reader_and_another_runner_get_the_activity_and_the_brief() {
+        for (key, value) in [("scope", json!("read")), ("front", json!(false))] {
+            let mut asked = request();
+            asked[key] = value;
+            let page = of(&asked);
+            assert_eq!(tabs(&page), ["activity", "brief"]);
+            for gone in ["worktree", "files", "seen"] { assert!(page.get(gone).is_none(), "{gone}") }
+            assert_eq!(page["branch"], "ov-1743-pane");
+        }
+    }
+
+    #[test]
+    fn a_queued_ticket_says_what_it_waits_on_and_a_landed_one_does_not() {
+        let mut asked = request();
+        asked["task"]["status"] = json!("todo");
+        asked["task"]["waiting_on"] = json!(["ov-1741"]);
+        asked["task"]["wait"] = json!({ "kind": "in_line", "line": "build", "position": 2, "ahead": ["ov-9"] });
+        let page = of(&asked);
+        assert_eq!(page["since"]["at"], 10);
+        assert_eq!(page["brief"][4]["lines"], json!(["ov-1741, until it lands", "A free build slot, after ov-9"]));
+        asked["task"]["status"] = json!("done");
+        let page = of(&asked);
+        assert_eq!(page["state"], "Landed");
+        assert!(page["brief"].as_array().unwrap().iter().all(|s| s["id"] != "waiting"));
+    }
+
+    #[test]
+    fn an_unchanged_ticket_keeps_its_version() {
+        let mut asked = request();
+        let v = of(&asked)["v"].clone();
+        assert_eq!(of(&asked)["v"], v);
+        asked["task"]["title"] = json!("Another");
+        assert_ne!(of(&asked)["v"], v);
+        assert_eq!(page(&json!({})), json!({ "changes": {}, "more": null }));
+    }
+}
