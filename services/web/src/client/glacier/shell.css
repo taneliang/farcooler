@@ -24,10 +24,18 @@
 [data-desktop] :is([data-drag], .g-head) :is(button, a, input, select, textarea, [role="tab"], [data-nodrag]) { -webkit-app-region: no-drag; }
 
 /* The sidebar. */
-.g-sidebar { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 var(--sp-2) var(--sp-2); }
+/* One grid (ov-1909): every row one height, icons in one column (the rail's centre line), and one right edge,
+   --sp-2 inside a row, for counts and controls. AGENT_ROW_HEIGHT_TOUCH (Sidebar.tsx) is --touch-h. */
+.g-sidebar { --g-row: var(--row-h); --g-button: var(--control-h); display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 var(--sp-2) var(--sp-2); }
+@media (pointer: coarse) {
+  .g-sidebar { --g-row: var(--touch-h); --g-button: var(--touch-h); }
+}
+.g-sidebar .ui-sidebar-item { height: var(--g-row); }
+.g-sidebar[data-mode="rail"] .ui-sidebar-item[data-collapsed], .g-sidebar[data-mode="rail"] .g-agent[data-collapsed] { width: var(--g-row); margin-inline: auto; }
+.g-sidebar[data-mode="full"] :is(.g-sb-top, .g-sb-foot) > .ui-icon-button { margin-inline-end: calc(var(--sp-2) - (var(--g-button) - var(--icon)) / 2); }
 .g-sb-top { flex: none; display: flex; align-items: center; justify-content: flex-end; height: var(--page-head-h); }
 .g-sidebar[data-mode="rail"] .g-sb-top { justify-content: center; }
-.g-switch { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); width: 100%; height: var(--control-h); margin: 0 0 var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: var(--w-strong) var(--fs-body)/var(--lh-body) var(--font-ui); text-align: start; cursor: default; }
+.g-switch { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); width: 100%; height: var(--g-row, var(--control-h)); margin: 0 0 var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: var(--w-strong) var(--fs-body)/var(--lh-body) var(--font-ui); text-align: start; cursor: default; }
 .g-switch:hover { background: var(--bg-hover); }
 .g-switch:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
 .g-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -44,9 +52,11 @@
 .g-agent > .ui-icon { color: var(--text-faint); }
 .g-agent:hover { background: var(--bg-hover); color: var(--text); }
 .g-agent[data-active="true"], .g-agent[aria-current="page"] { background: var(--bg-selected); color: var(--text); }
-.g-agent[data-collapsed] { justify-content: center; width: var(--control-h); margin-inline: auto; padding: 0; }
+.g-agent[data-collapsed] { justify-content: center; padding: 0; }
 .g-sb-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); padding-top: var(--sp-2); }
 .g-sidebar[data-mode="rail"] .g-sb-foot { flex-direction: column; justify-content: flex-start; }
+.g-sidebar[data-mode="full"] .g-sb-foot > .ui-sidebar-item { flex: 1; width: auto; }
+.g-sb-foot > .ui-icon-button { flex: none; }
 .g-sidebar-over { position: fixed; z-index: 5; top: 0; bottom: 0; left: 0; width: var(--sidebar-w); display: flex; background: var(--bg-app); box-shadow: var(--shadow-3); }
 .g-sidebar-over > .g-sidebar { flex: 1; }
 .g-scrim { position: fixed; inset: 0; z-index: 4; background: var(--scrim); }

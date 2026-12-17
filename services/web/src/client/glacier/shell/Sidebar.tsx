@@ -8,7 +8,7 @@
 /// list is virtualized and reads the shared store through selectors, so a
 /// board of any size, or an agent changing, costs the sidebar one row.
 
-import { memo, useCallback, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { memo, useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { Button, IconButton, SidebarItem, Tooltip } from '../../ui'
 import { Icon, StatusGlyph } from '../../ui/states'
@@ -23,8 +23,17 @@ import { chord, GO_KEYS } from './keys'
 import type { SidebarMode } from '../select/layout'
 import type { ShellWords } from './words'
 
-/// An agent's row is a sidebar item's height (--row-h).
+/// An agent's row is a sidebar item's height: --row-h, or --touch-h under a finger (shell.css).
 export const AGENT_ROW_HEIGHT = 28
+export const AGENT_ROW_HEIGHT_TOUCH = 44
+
+const COARSE = '(pointer: coarse)'
+const watchPointer = (changed: () => void): (() => void) => {
+  const query = matchMedia(COARSE)
+  query.addEventListener('change', changed)
+  return () => query.removeEventListener('change', changed)
+}
+const coarsePointer = (): boolean => matchMedia(COARSE).matches
 
 const ICONS = Object.freeze({ needs: 'inbox', board: 'kanban', plan: 'route', landings: 'git-merge', home: 'house' } as const)
 
@@ -65,6 +74,7 @@ export interface SidebarProps {
 export function Sidebar(props: SidebarProps): ReactNode {
   const { words, mode, route, mac } = props
   const rail = mode === 'rail'
+  const rowHeight = useSyncExternalStore(watchPointer, coarsePointer) ? AGENT_ROW_HEIGHT_TOUCH : AGENT_ROW_HEIGHT
   const { actions, store } = useGlacier()
   const needs = useSelector(needCount)
   const ids = useSelector(useCallback((state: State) => agentIds(state, props.here), [props.here]), sameItems)
@@ -158,7 +168,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
             count={ids.length}
             keyOf={keyOf}
             row={row}
-            rowHeight={AGENT_ROW_HEIGHT}
+            rowHeight={rowHeight}
             activeKey={activeKey}
             onActive={key => actions.activate(list, key)}
             onOpen={index => {

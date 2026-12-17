@@ -44,8 +44,8 @@ const csp = `default-src 'none'; script-src ${origin}/frame.js; style-src 'self'
 const browser = await openChromium()
 const failures = []
 
-async function open({ width, height = 800, colorScheme = 'light', query = '', desktop = false, platform = 'MacIntel', storage = null }) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
+async function open({ width, height = 800, colorScheme = 'light', query = '', desktop = false, platform = 'MacIntel', storage = null, touch = false }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce', ...(touch ? { hasTouch: true, isMobile: true } : {}) })
   await context.route(origin + '/**', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/frame.js') return route.fulfill({ contentType: 'text/javascript', body: script })
@@ -431,6 +431,54 @@ await test('idle: nothing is read on a clock', () => withPage({ width: 1280 }, a
   assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before)
 }))
 
+// The sidebar on one grid (ov-1909): with a mouse and with a finger, whole and as a rail, open over a tablet's page.
+const grid = page => page.evaluate(() => {
+  const bar = [...document.querySelectorAll('.g-sidebar')].at(-1)
+  const all = selector => [...bar.querySelectorAll(selector)].filter(node => node.getClientRects().length)
+  const box = node => node.getBoundingClientRect()
+  const round = value => Math.round(value * 2) / 2
+  const inner = box(bar)
+  const marks = all('.ui-sidebar-item > .ui-icon, .ui-sidebar-item > .ui-status')
+  const words = all('.ui-sidebar-item > .ui-sidebar-label')
+  const text = node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect() }
+  return {
+    mode: bar.dataset.mode,
+    centres: [...new Set(marks.map(node => round(box(node).x + box(node).width / 2 - inner.x)))],
+    labels: [...new Set(words.map(node => round(box(node).x - inner.x)))],
+    heading: round(text(bar.querySelector('.g-sb-heading span')).x - inner.x),
+    switcher: bar.querySelector('.g-switch-name') && round(box(bar.querySelector('.g-switch-name')).x - inner.x),
+    ends: [...new Set(all('.ui-sidebar-count, .g-switch > .ui-icon, .g-sb-top .ui-icon, .g-sb-foot > .ui-icon-button > .ui-icon').map(node => round(inner.right - box(node).right)))],
+    heights: [...new Set(all('.ui-sidebar-item, .g-switch').map(node => round(box(node).height)))],
+    middle: round(inner.width / 2),
+    icon: all('.ui-sidebar-item > .ui-icon')[0] && round(box(all('.ui-sidebar-item > .ui-icon')[0]).x - inner.x),
+  }
+})
+
+for (const [name, width, height, touch] of [['1280', 1280, 800, false], ['1100 rail', 1100, 760, false], ['tablet 834', 834, 1194, true], ['tablet 1194', 1194, 834, true], ['tablet 1366', 1366, 1024, true]]) {
+  await test(`the sidebar is on one grid: ${name}`, () => withPage({ width, height, touch }, async page => {
+    const check = async () => {
+      const at = await grid(page)
+      assert.equal(at.heights.length, 1, `one row height, got ${at.heights}`)
+      assert.ok(at.heights[0] >= (touch ? 44 : 28), `rows are ${at.heights[0]} px`)
+      if (at.mode === 'rail') {
+        assert.deepEqual(at.centres, [at.middle], 'every glyph on the rail\'s centre line')
+        return
+      }
+      assert.equal(at.centres.length, 1, `one icon column, got ${at.centres}`)
+      assert.equal(at.labels.length, 1, `one label column, got ${at.labels}`)
+      assert.equal(at.heading, at.icon, 'the section label starts where the icons do')
+      assert.equal(at.switcher, at.icon, 'the workspace starts where the icons do')
+      assert.equal(at.ends.length, 1, `one right edge for counts and controls, got ${at.ends}`)
+    }
+    await check()
+    if ((await page.locator('.g-shell').getAttribute('data-viewport')) !== 'full') {
+      await key(page, `${mod}+\\`)
+      assert.equal((await grid(page)).mode, 'full', 'the sidebar opened over the page')
+      await check()
+    }
+  }))
+}
+
 // Screenshots: each width, light and dark.
 if (out) {
   for (const colorScheme of ['light', 'dark']) {
@@ -448,6 +496,16 @@ if (out) {
         await key(page, `${mod}+j`)
         await page.screenshot({ path: `${out}/frame-1280-sheet-light.png` })
       }
+      await context.close()
+    }
+  }
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [name, width, height] of [['tablet-834', 834, 1194], ['tablet-1194', 1194, 834]]) {
+      const { context, page } = await open({ width, height, colorScheme, touch: true })
+      await page.waitForTimeout(100)
+      await page.screenshot({ path: `${out}/frame-${name}-${colorScheme}.png` })
+      await key(page, `${mod}+\\`)
+      await page.screenshot({ path: `${out}/frame-${name}-sidebar-${colorScheme}.png` })
       await context.close()
     }
   }
