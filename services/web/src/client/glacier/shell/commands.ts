@@ -1,7 +1,7 @@
 /// The palette's commands (ov-1741's CommandPalette, ov-1751 §4: "Cmd+K
 /// reaches every screen"). Pure: the shell hands in what is on screen and
 /// gets back the list in the order shown, each with the key that does it.
-/// Ids are `g:` + a screen, `a:` + an agent, `w:` + a workspace, `h:` + one
+/// Ids are `t:` + a ticket (search.ts), `g:` + a screen, `a:` + an agent, `w:` + a workspace, `h:` + one
 /// of the app's own commands (`tools`), or the bare name of a window command. `commandRoute` is the other half: what running an id means.
 
 import type { PaletteCommand } from '../../ui/palette'
@@ -77,6 +77,7 @@ export function paletteCommands(input: PaletteInput): PaletteCommand[] {
 
 export type Run =
   | { run: 'go'; screen: Screen }
+  | { run: 'ticket'; id: string }
   | { run: 'agent'; id: string }
   | { run: 'workspace'; id: string }
   | { run: 'tool'; id: string }
@@ -88,6 +89,7 @@ export function commandRoute(id: string): Run {
   if (at < 0) return { run: 'window', id }
   const head = id.slice(0, at)
   const rest = id.slice(at + 1)
+  if (head === 't') return { run: 'ticket', id: rest }
   if (head === 'g') return { run: 'go', screen: rest as Screen }
   if (head === 'a') return { run: 'agent', id: rest }
   if (head === 'w') return { run: 'workspace', id: rest }

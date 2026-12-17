@@ -52,6 +52,10 @@ export interface Entities {
     /// layer): which action, so the row can say so in the core's words.
     pending?: string
   }
+  /// A ticket the palette can find (ov-1897): every one on the workspace's
+  /// Board, whichever tab it shows on. A kind of its own, so searching puts
+  /// nothing on the Board's lists.
+  found: Entities['ticket']
   /// One of the Board's groups (ov-1751: Needs you, In progress, Up next,
   /// Landed today; Backlog and Done as tabs), as the core names and orders
   /// them.
@@ -251,7 +255,7 @@ export type Kind = keyof Entities
 /// A Restart button in the core's words; `refused` is why it is off.
 export interface Restart { label: string; name: string; refused?: string }
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'group', 'row', 'need', 'agent', 'landing', 'seat'] as const)
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'seat'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
@@ -264,6 +268,8 @@ export type Topic =
   /// change on the board; with `tab`, a tab read a page at a time (Backlog,
   /// Done), whose changes arrive through the first.
   | { kind: 'board'; workspace: string; tab?: string }
+  /// Every ticket of a board, read while the palette is open (ov-1897).
+  | { kind: 'search'; workspace: string }
   | { kind: 'needs' }
   | { kind: 'agents'; workspace: string }
   | { kind: 'thread'; terminal: string }
@@ -272,6 +278,7 @@ export type Topic =
 export const topicKey = (topic: Topic): string => {
   switch (topic.kind) {
     case 'board': return topic.tab ? `board:${topic.workspace}:${topic.tab}` : `board:${topic.workspace}`
+    case 'search': return `search:${topic.workspace}`
     case 'needs': return 'needs'
     case 'agents': return `agents:${topic.workspace}`
     case 'thread': return `thread:${topic.terminal}`

@@ -9,7 +9,7 @@ import { once } from 'node:events'
 import { unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
+import { mod, runCommand, showNeeds, showPlan, terminalRows } from './frame-steps.mjs'
 
 export const wait = { timeout: 30_000 }
 export const assert = (ok, message) => { if (!ok) throw new Error(message) }
@@ -165,6 +165,33 @@ export async function reviewChanges(page) {
   await changes.getByRole('button', { name: 'Done' }).click()
   await work.getByRole('button', { name: 'Done' }).click()
   console.log('read the committed diff')
+}
+
+/// ⌘K finds the runner's ticket by words of its title, then by its key, and opens it (ov-1897).
+export async function findTicket(page, shoot) {
+  const palette = page.getByRole('dialog').filter({ has: page.locator('.ui-palette-input') })
+  const option = palette.getByRole('option').filter({ hasText: 'Deployment decision' }).and(palette.locator(':has(.ui-row-id)'))
+  async function open(query) {
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+    await page.keyboard.press(`${mod}+k`)
+    await palette.waitFor()
+    await page.keyboard.type(query)
+    await option.first().waitFor(wait)
+  }
+  async function opens() {
+    await page.keyboard.press('Enter')
+    await page.locator('.ui-palette-input').waitFor({ state: 'detached' })
+    await page.locator('#detail[open] #detail-title').filter({ hasText: 'Deployment decision' }).waitFor(wait)
+    await page.click('#detail-close')
+    await page.locator('#detail[open]').waitFor({ state: 'detached', ...wait })
+  }
+  await open('decision deploy')
+  const key = (await option.first().locator('.ui-row-id').innerText()).trim()
+  await shoot(page, 'workday-search-ticket')
+  await opens()
+  await open(key.toUpperCase())
+  await opens()
+  console.log(`⌘K found ${key} by its title and by its key, and opened it`)
 }
 
 /// Follow the landing in Plan, as the runner in `dir` moves it.

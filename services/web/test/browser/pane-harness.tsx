@@ -46,7 +46,7 @@ const words: ShellWords = {
   orchestrator: 'Orchestrator', foldPane: 'Fold the orchestrator', openPane: 'Open the orchestrator', dockPane: 'Dock the orchestrator',
   closePane: 'Close', hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace',
   back: 'Back', tabBar: 'Sections',
-  palette: { go: 'Go to', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator' },
+  palette: { go: 'Go to', tickets: 'Tickets', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator' },
   help: { title: 'Keyboard map', close: 'Done' },
   keys: {
     palette: 'Search and run a command', composer: 'The orchestrator\'s composer, and back', pane: 'Fold or dock the orchestrator',

@@ -33,7 +33,7 @@ pub fn words() -> Value {
         "hideSidebar": "Hide the sidebar", "showSidebar": "Show the sidebar", "switchWorkspace": "Switch workspace",
         "back": "Back", "tabBar": "Sections",
         "palette": {
-            "go": "Go to", "agents": "Agents", "workspaces": "Workspaces", "window": "Window",
+            "go": "Go to", "tickets": "Tickets", "agents": "Agents", "workspaces": "Workspaces", "window": "Window",
             "openWorkspace": "Open", "focusComposer": "Message the orchestrator", "tools": "Workspace",
         },
         "runner": "Runner",

@@ -34,7 +34,7 @@ export interface ShellWords {
   back: string
   tabBar: string
   /// The palette's headings and its commands.
-  palette: { go: string; agents: string; workspaces: string; window: string; openWorkspace: string; focusComposer: string; tools: string }
+  palette: { go: string; tickets: string; agents: string; workspaces: string; window: string; openWorkspace: string; focusComposer: string; tools: string }
   help: { title: string; close: string }
   /// What the keyboard map's rows say, in the order they are listed.
   keys: Readonly<Record<'palette' | 'composer' | 'pane' | 'sidebar' | 'workspace' | 'back' | 'settings' | 'help' | 'region' | 'go', string>>

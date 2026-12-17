@@ -17,6 +17,8 @@
 ///
 /// - `board:<workspace>` and its tabs are glacier-board-link.ts's (ov-1756):
 ///   read once, then only what changed since the board's revision.
+/// - `search:<workspace>` is every ticket of the board, for the palette
+///   (ov-1897): read when the palette opens, then only what changed.
 /// - `thread:<terminal>` is the orchestrator's rows (ov-1743): the newest
 ///   page of `agent.rows` when it opens, then `agent.rows_follow`, which the
 ///   runner holds open while nothing changes; older pages of 200 as the pane
@@ -160,6 +162,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)
       if (topic.kind === 'board') return topic.tab ? board.tab(topic.workspace, topic.tab) : board.first(topic.workspace)
+      if (topic.kind === 'search') return board.search(topic.workspace)
       return nothing()
     },
     async follow(topic, after) {

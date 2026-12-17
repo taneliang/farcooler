@@ -20,6 +20,8 @@
 ///   has since left its column, or moved within it, is no place to start: the
 ///   next page is asked from the last one before it that hasn't, or from the
 ///   column's start.
+/// - The palette's search (`search`, ov-1897) is every ticket, in the same
+///   summary form, read when the palette first opens.
 /// - Rows are projected by the core (`glacierBoard`), each with a `v` that is
 ///   a hash of what it says, so the push transport hands the store only the
 ///   rows whose `v` moved, and only those rows draw again.
@@ -69,6 +71,11 @@ interface Held {
   gone: Set<string>
 }
 
+interface Index {
+  revision: number | null
+  tickets: Map<string, Ticket>
+}
+
 /// How many tickets of the last page are tried as a cursor before the column
 /// is read from its start.
 const CURSORS = 3
@@ -79,6 +86,7 @@ const DAY_PAGES = 200
 
 export class BoardLink {
   private readonly held = new Map<string, Held>()
+  private readonly indexes = new Map<string, Index>()
   private plan: Reads | null = null
   /// The last page of each tab's reads, as it came: where the next may start.
   private readonly trails = new Map<string, Summary[]>()
@@ -115,6 +123,25 @@ export class BoardLink {
     const gone = held ? [...held.tickets.keys()].filter(id => !fresh.tickets.has(id)) : []
     this.held.set(workspace, fresh)
     return { changes: whole(fresh, gone), more: null, again }
+  }
+
+  /// Every ticket on the board, for the palette (ov-1897): read whole once,
+  /// in summary form, then only what changed since that revision. Held after
+  /// the palette closes, so opening it again asks for little.
+  async search(workspace: string): Promise<TopicRead> {
+    let index = this.indexes.get(workspace)
+    let reply = index && index.revision !== null ? await this.ask(workspace, { since: index.revision }) : null
+    if (!reply || reply.readAgain) {
+      reply = await this.ask(workspace, {})
+      index = { revision: null, tickets: new Map() }
+    }
+    const held = index!
+    held.revision = reply.revision ?? held.revision
+    const changes = this.project(workspace, reply.summaries, reply.removed)
+    for (const ticket of changes.ticket?.put ?? []) held.tickets.set(ticket.id, ticket)
+    for (const id of changes.ticket?.drop ?? []) held.tickets.delete(id)
+    this.indexes.set(workspace, held)
+    return { changes: { found: { put: [...held.tickets.values()] } }, more: null }
   }
 
   /// The first tab from the rows held, projected again if the day has turned.

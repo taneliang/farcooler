@@ -12,11 +12,12 @@
 /// - The pane's mode is the store's (`ui.paneHome`, `ui.sheet`, `ui.paneHold`)
 ///   with the width and the first run, through `paneMode`.
 /// - The frame renders on the route, the viewport, the pane's mode and the
-///   palette: a list scrolling or a ticket changing renders none of it.
+///   palette: a list scrolling or a ticket changing renders none of it (the
+///   palette reads the tickets it searches, in Palette.tsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
-import { CommandPalette, Dialog } from '../../ui'
+import { Dialog } from '../../ui'
 import type { Entity } from '../protocol/messages'
 import { parseRoute, type Route, type Screen } from '../route/route'
 import { agentIds, askOf, orchestratorUrgent } from '../select/agents'
@@ -29,6 +30,7 @@ import { trafficPosition, type DesktopBridge } from './desktop'
 import { focusRegion, isPlace, nextRegion, pageEntry, regionOf, regionsIn } from './focus'
 import { chord, contextOf, Keymap, type Do } from './keys'
 import type { Navigator } from './navigator'
+import { Palette } from './Palette'
 import { Pane } from './Pane'
 import { Sidebar } from './Sidebar'
 import { TabBar } from './TabBar'
@@ -323,7 +325,10 @@ export function Shell(props: ShellProps): ReactNode {
     // The screen already showing was asked for all the same.
     if (what.run === 'go') openedOn.current.from = null
     if (what.run === 'go') go(what.screen)
-    else if (what.run === 'workspace') props.onWorkspace(what.id)
+    else if (what.run === 'ticket') {
+      nav.go({ ...parseRoute(new URL(nav.read()), 'board'), screen: 'board', ticket: what.id, tab: null })
+      actions.setSidebarOver(false)
+    } else if (what.run === 'workspace') props.onWorkspace(what.id)
     else if (what.run === 'tool') props.onTool?.(what.id)
     else if (what.run === 'agent') {
       const agent = store.read().server.agent.byId.get(what.id)
@@ -377,7 +382,8 @@ export function Shell(props: ShellProps): ReactNode {
         )}
       </div>
       {phone && !props.bare && <TabBar words={words} screen={legacy && props.current ? props.current : screen} href={hrefOf} onGo={go} />}
-      <CommandPalette open={palette !== null} onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
+      <Palette open={palette !== null} tickets={palette === 'all' && !props.bare} workspace={props.workspace} heading={words.palette.tickets}
+        onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
       <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
         <KeyMap words={words} mac={mac} />
       </Dialog>

@@ -12,6 +12,9 @@
 // - one ticket changing redraws that row alone, and nothing is read on a
 //   clock;
 // - J / K and Enter open a ticket, by the URL, with no reload;
+// - ⌘K finds any ticket of the board, one on a tab never opened too, by its
+//   key (whole or its start) and by words of its title, and opens it
+//   (ov-1897); a keystroke over a board of 6,500 is drawn in about a frame;
 // - a phone draws 48 px rows without the id; no sideways scroll at 1280 or
 //   390, light or dark; no console error or CSP violation.
 //
@@ -47,7 +50,7 @@ const browser = await openChromium()
 const failures = []
 const BOARD = '?view=board&workspace=w'
 
-async function open({ width, height = 800, colorScheme = 'light', query = BOARD, clock = false }) {
+async function open({ width, height = 800, colorScheme = 'light', query = BOARD, clock = false, platform = 'MacIntel' }) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
   await context.route(origin + '/**', route => {
     const path = new URL(route.request().url()).pathname
@@ -59,10 +62,11 @@ async function open({ width, height = 800, colorScheme = 'light', query = BOARD,
   const problems = []
   page.on('pageerror', error => problems.push(error.message))
   page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
-  await page.addInitScript(() => {
+  await page.addInitScript(name => {
+    Object.defineProperty(navigator, 'platform', { get: () => name })
     document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
     window.__loads = (window.__loads ?? 0) + 1
-  })
+  }, platform)
   if (clock) await page.clock.install()
   // The cold boot alone gets a long wait: on a loaded gate host it has taken
   // over 30 s (load 66 on 12 cores). What the cases check keeps the default.
@@ -221,6 +225,80 @@ await test('the keyboard: J moves through the rows, Enter opens a ticket by the 
   await settled(page)
   assert.equal((await route(page)).ticket, 'ov-1747')
   assert.equal(await page.evaluate(() => window.__loads), 1)
+}))
+
+const searchFor = async (page, query) => {
+  await page.locator('.g-board .v-list').focus()
+  await page.keyboard.press('Control+k')
+  await page.locator('.ui-palette-input').fill(query)
+  await settled(page)
+}
+/// The tickets the palette lists, in order, by the id each row shows.
+const listed = page => page.locator('.ui-palette-item:has(.ui-row-id) .ui-row-id').allInnerTexts()
+const chosen = page => page.locator('.ui-palette-item[aria-selected="true"]').innerText().then(text => text.replace(/\s+/g, ' '))
+// Not a Mac, so Ctrl+K is the palette's key.
+const PALETTE = { width: 1280, platform: 'Linux x86_64' }
+
+await test('⌘K finds a ticket on a tab never opened by its whole key, and Enter opens it', () => withPage(PALETTE, async page => {
+  await searchFor(page, 'OV-900')
+  assert.equal((await listed(page))[0], 'ov-900')
+  assert.match(await chosen(page), /^ov-900 /)
+  assert.equal(await page.locator('.ui-palette-group').first().innerText(), 'Tickets')
+  await page.keyboard.press('Enter')
+  await page.locator('.ui-palette').waitFor({ state: 'detached' })
+  await settled(page)
+  assert.equal((await route(page)).ticket, 'ov-900')
+  assert.equal(await page.evaluate(() => window.__loads), 1, 'no reload')
+  assert.equal(await page.evaluate(() => [...window.__frame.store.read().server.ticket.byId.values()].filter(t => t.group === 'done').length), 0, 'the Board got no Done ticket')
+}))
+
+await test('⌘K lists a key\'s start in number order, and title words in any order', () => withPage(PALETTE, async page => {
+  await searchFor(page, 'ov-174')
+  assert.deepEqual(await listed(page), ['ov-1741', 'ov-1742', 'ov-1743', 'ov-1744', 'ov-1745', 'ov-1747', 'ov-1748'])
+  await page.locator('.ui-palette-input').fill('loaded DEAD-HOLD')
+  await settled(page)
+  assert.deepEqual(await listed(page), ['ov-1747'])
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal((await route(page)).ticket, 'ov-1747')
+}))
+
+await test('⌘K lists no ticket until something is typed, and ⌘O none at all', () => withPage(PALETTE, async page => {
+  await searchFor(page, '')
+  assert.deepEqual(await listed(page), [])
+  await page.locator('.ui-palette-input').fill('board')
+  await settled(page)
+  assert.match(await chosen(page), /^Board/, 'a command that says the word stays first')
+  await page.keyboard.press('Escape')
+  await page.locator('.ui-palette').waitFor({ state: 'detached' })
+  await page.keyboard.press('Control+o')
+  await page.locator('.ui-palette-input').fill('ov-1747')
+  await settled(page)
+  assert.deepEqual(await listed(page), [])
+}))
+
+await test('a keystroke over a board of 6,500 tickets answers at once', () => withPage({ ...PALETTE, query: `${BOARD}&large=5000` }, async page => {
+  await searchFor(page, '')
+  const times = await page.evaluate(async () => {
+    const input = document.querySelector('.ui-palette-input')
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    const out = []
+    for (const query of ['o', 'ov', 'ov-1', 'ov-12', 'ov-120', 'ov-1204', 'l', 'lo', 'long board', 'round 4999', 'zzzz']) {
+      const from = performance.now()
+      set.call(input, query)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      // Drawn: the frame after the one the change is in.
+      await new Promise(done => requestAnimationFrame(() => setTimeout(done, 0)))
+      out.push({ query, ms: performance.now() - from, rows: document.querySelectorAll('.ui-palette-item').length })
+    }
+    return out
+  })
+  const sorted = times.map(t => t.ms).sort((a, b) => a - b)
+  console.log(`     search over 6,500 tickets: median ${sorted[5].toFixed(1)} ms, worst ${sorted.at(-1).toFixed(1)} ms a keystroke`)
+  // A keystroke takes a frame here (17 ms). Loose enough for a loaded host, and drawing every match fails both.
+  assert.ok(sorted[5] < 50 && sorted.at(-1) < 300, JSON.stringify(times))
+  assert.ok(times.find(t => t.query === 'ov-1204').rows >= 1 && times.find(t => t.query === 'round 4999').rows >= 1, JSON.stringify(times))
+  assert.ok(times.every(t => t.rows <= 60), JSON.stringify(times))
 }))
 
 await test('a phone: 48 px rows without the id, the tabs at the top, no sideways scroll', () => withPage({ width: 390, height: 844 }, async page => {

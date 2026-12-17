@@ -18,7 +18,7 @@ const words: ShellWords = {
   orchestrator: 'Orchestrator', foldPane: 'Fold the orchestrator', openPane: 'Open the orchestrator', dockPane: 'Dock the orchestrator',
   closePane: 'Close', hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace',
   back: 'Back', tabBar: 'Sections',
-  palette: { go: 'Go to', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator', tools: 'Workspace' },
+  palette: { go: 'Go to', tickets: 'Tickets', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator', tools: 'Workspace' },
   help: { title: 'Keyboard map', close: 'Done' },
   keys: {
     palette: 'Search and run a command', composer: 'The orchestrator\'s composer, and back', pane: 'Fold or dock the orchestrator',
@@ -177,6 +177,11 @@ const [doneFirst, doneRest] = DONE[query.get('done') ?? 'full']
 runner.keepHistory({ kind: 'board', workspace: 'w', tab: 'done' }, 'ticket', doneRest)
 runner.push({ kind: 'board', workspace: 'w', tab: 'done' }, { ticket: { put: doneFirst } })
 runner.push({ kind: 'needs' }, { need: { put: needs } })
+/// Every ticket of the board, as the palette's `search` topic has them (ov-1897). `?large=N` adds N finished ones,
+/// for how long a keystroke takes.
+const LARGE = Array.from({ length: Number(query.get('large') ?? 0) }, (_, i) =>
+  ticket(10_000 + i, `${DONE_TITLES[i % DONE_TITLES.length]}, round ${i} of the long board`, 'done', 2000 + i, i))
+runner.push({ kind: 'search', workspace: 'w' }, { found: { put: [...tickets, ...finished, ...backlog, ...LARGE] } })
 // What taking a write answers, as the push transport does: an answered item is gone.
 runner.onWrite = async write => write.action === 'answer' ? { type: 'delta', topic: 'needs', from: '', cursor: '', changes: { need: { drop: [write.need] } } } : null
 runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: agents } })

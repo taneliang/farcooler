@@ -16,6 +16,8 @@ export type PaletteCommand = {
   group?: string
   icon?: IconName
   status?: Status
+  /// An id shown before the label, as a row on the Board has it.
+  lead?: string
 }
 
 /// The commands whose words hold every letter of `query`, in order.
@@ -28,11 +30,16 @@ export function matching(commands: PaletteCommand[], query: string): PaletteComm
   })
 }
 
-function PaletteBody({ commands, loading, onRun }: { commands: PaletteCommand[]; loading: boolean; onRun: (id: string) => void }) {
+/// What `query` shows of `matched` (the commands it matches): where a host
+/// adds what it finds for itself, such as tickets.
+export type Arrange = (query: string, matched: PaletteCommand[]) => PaletteCommand[]
+
+function PaletteBody({ commands, loading, onRun, arrange }: { commands: PaletteCommand[]; loading: boolean; onRun: (id: string) => void; arrange?: Arrange }) {
   const [query, setQuery] = useState('')
   const [at, setAt] = useState(0)
   const list = useId()
-  const shown = matching(commands, query)
+  const matched = matching(commands, query)
+  const shown = arrange ? arrange(query, matched) : matched
   const live = shown.filter(command => command.enabled)
   const active = live[Math.min(at, live.length - 1)]
   const optionId = (command: PaletteCommand) => `${list}-${command.id}`
@@ -64,6 +71,7 @@ function PaletteBody({ commands, loading, onRun }: { commands: PaletteCommand[];
         <div className="ui-palette-item" id={optionId(command)} role="option" aria-selected={command === active}
           aria-disabled={!command.enabled || undefined} onClick={() => { if (command.enabled) onRun(command.id) }}>
           {command.status ? <StatusGlyph status={command.status} /> : command.icon && <Icon of={command.icon} />}
+          {command.lead && <span className="ui-row-id">{command.lead}</span>}
           <span className="ui-palette-label">{command.label}</span>
           {command.key && <span className="ui-keys">{command.key}</span>}
         </div>
@@ -73,16 +81,17 @@ function PaletteBody({ commands, loading, onRun }: { commands: PaletteCommand[];
   </>
 }
 
-export function CommandPalette({ open, onClose, commands, onRun, loading = false, focusAfter }: {
+export function CommandPalette({ open, onClose, commands, onRun, loading = false, focusAfter, arrange }: {
   open: boolean; onClose: () => void; commands: PaletteCommand[]; onRun: (id: string) => void; loading?: boolean
   /// Where the focus goes as it closes; null is back to the opener.
   focusAfter?: () => HTMLElement | null
+  arrange?: Arrange
 }) {
   return <BaseDialog.Root open={open} onOpenChange={next => { if (!next) onClose() }}>
     <BaseDialog.Portal>
       <BaseDialog.Backdrop className="ui-scrim" />
       <BaseDialog.Popup className="ui-palette" aria-label="Command palette" finalFocus={focusAfter && (() => focusAfter() ?? true)}>
-        <PaletteBody commands={commands} loading={loading} onRun={onRun} />
+        <PaletteBody commands={commands} loading={loading} onRun={onRun} arrange={arrange} />
       </BaseDialog.Popup>
     </BaseDialog.Portal>
   </BaseDialog.Root>

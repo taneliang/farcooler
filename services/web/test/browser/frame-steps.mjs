@@ -12,7 +12,7 @@
 // - Plan and Board are the page slot's: `showPlan` and `showBoard` go there
 //   through the route, as a person does.
 
-const mod = 'Control'
+export const mod = 'Control'
 
 /// Open the workspaces palette: the sidebar's switch where there is a sidebar. A
 /// terminal keeps Ctrl+O off a Mac, so on a phone focus leaves it first.
