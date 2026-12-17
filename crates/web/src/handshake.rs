@@ -26,6 +26,7 @@ use russh::keys::agent::AgentIdentity;
 
 use crate::error::WebError;
 use crate::liveness::{Clock, Link};
+use crate::session_key::Login;
 use crate::ssh::{self, Connection, SignError};
 use crate::wire::Runner;
 
@@ -152,6 +153,10 @@ impl<G: russh::Signer<Error = SignError>> russh::Signer for Metered<G> {
 /// `no_answer`, the word the page already words as "didn't answer", and the
 /// connection made so far is dropped with the future.
 ///
+/// `session`, when this browser has a key for the runner, is tried before the
+/// passkey (ov-1899), and its signing counts against the allowance: nobody is
+/// being waited for.
+///
 /// When the connection is up it is watched by `link` (ov-772), and `on_lost`
 /// is called if the watch gives up on it.
 #[allow(clippy::too_many_arguments)]
@@ -161,6 +166,7 @@ pub async fn sign_in<S, G>(
     stream: S,
     host_key: &str,
     user: &str,
+    mut session: Option<Login>,
     public_key: &str,
     signer: G,
     link: Arc<Link>,
@@ -174,20 +180,23 @@ where
     let budget = Budget::new(clock, allowance);
     let mut metered = Metered { signer, budget: budget.clone() };
     let work = async {
-        let connection: Connection = ssh::connect(stream, host_key, user, public_key, &mut metered).await?;
+        let (connection, _) = ssh::connect_with(stream, host_key, user, session.as_mut(), public_key, &mut metered).await?;
         Runner::start_watched(connection, link, writer_instance, on_lost).await
     };
     budget.run(work).await.unwrap_or(Err(WebError::NoAnswer))
 }
 
 /// Log in to a runner for every tab to share (`share`), with no session of its
-/// own: [`sign_in`]'s allowance, and its word when that runs out.
+/// own: [`sign_in`]'s allowance, its session key first, and its word when the
+/// time runs out.
+#[allow(clippy::too_many_arguments)]
 pub async fn log_in<S, G>(
     clock: Arc<dyn Clock>,
     allowance: Duration,
     stream: S,
     host_key: &str,
     user: &str,
+    mut session: Option<Login>,
     public_key: &str,
     signer: G,
 ) -> Result<Connection, WebError>
@@ -197,6 +206,6 @@ where
 {
     let budget = Budget::new(clock, allowance);
     let mut metered = Metered { signer, budget: budget.clone() };
-    let work = ssh::connect(stream, host_key, user, public_key, &mut metered);
-    budget.run(work).await.unwrap_or(Err(WebError::NoAnswer))
+    let work = ssh::connect_with(stream, host_key, user, session.as_mut(), public_key, &mut metered);
+    budget.run(work).await.unwrap_or(Err(WebError::NoAnswer)).map(|(connection, _)| connection)
 }

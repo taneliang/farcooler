@@ -457,6 +457,19 @@ export const edit = (page, change) =>
       db.close()
     }
   }, change)
+/// Change when this browser thinks its session key for the runner `id` ends.
+export const expireKey = (page, id, expiresAt) =>
+  page.evaluate(async ([id, expiresAt]) => {
+    const db = await new Promise(r => (indexedDB.open('farcooler').onsuccess = e => r(e.target.result)))
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction('device', 'readwrite')
+      transaction.oncomplete = resolve
+      transaction.onabort = () => reject(transaction.error)
+      const store = transaction.objectStore('device')
+      store.get(`session:${id}`).onsuccess = e => store.put({ ...e.target.result, expiresAt }, `session:${id}`)
+    })
+    db.close()
+  }, [id, expiresAt])
 export const statusSays = (page, text, timeout = 120_000) =>
   page.waitForFunction(
     text => !document.getElementById('status')?.hidden && document.getElementById('status')?.textContent?.includes(text),

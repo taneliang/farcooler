@@ -145,6 +145,17 @@ struct Client {
     label: String,
     #[serde(default)]
     foreign: bool,
+    #[serde(default)]
+    session_keys: Vec<SessionKey>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionKey {
+    fingerprint: String,
+    #[serde(default)]
+    label: String,
+    expires_at: i64,
 }
 
 /// The devices in `client.list`'s answer, one row each (a Mac has two lines
@@ -159,6 +170,19 @@ pub fn devices(list: &str, own_key_line: &str) -> Result<Vec<DeviceRow>, serde_j
         .into_iter()
         .filter(|c| !c.foreign && !c.client_id.is_empty() && seen.insert(c.client_id.clone()))
         .map(|c| DeviceRow { here: c.client_id == own, label: shown(&c.label), client_id: c.client_id })
+        .collect())
+}
+
+/// The browser session keys in `client.list`'s answer (ov-1899), in its order.
+pub fn session_keys(list: &str) -> Result<Vec<crate::session_key::Row>, serde_json::Error> {
+    let list: Clients = serde_json::from_str(list)?;
+    Ok(list
+        .clients
+        .into_iter()
+        .flat_map(|c| {
+            let client_id = c.client_id;
+            c.session_keys.into_iter().map(move |k| crate::session_key::Row { client_id: client_id.clone(), fingerprint: k.fingerprint, label: shown(&k.label), expires_at: k.expires_at })
+        })
         .collect())
 }
 
@@ -204,6 +228,23 @@ mod tests {
         let rows = unenrolled(&listed, "me", &[]).unwrap();
         assert_eq!(rows.iter().map(|r| (r.name.as_str(), r.connected_from.as_deref())).collect::<Vec<_>>(), [("build box", None), ("studio", Some("Berlin, DE"))]);
         assert_eq!(serde_json::to_value(&rows[1]).unwrap()["connectedFrom"], "Berlin, DE");
+    }
+
+    #[test]
+    fn a_session_key_is_listed_by_its_browsers_name_under_its_device() {
+        let list = json!({"clients": [
+            {"clientId": "farcooler-1", "label": "farcooler-iPhone-abc"},
+            {"clientId": "web-1", "label": "farcooler-Chrome-abc", "sessionKeys": [
+                {"fingerprint": "SHA256:a", "expiresAt": 7, "label": "farcooler-Chrome-on-Mac-abc123"},
+                {"fingerprint": "SHA256:b", "expiresAt": 9, "label": "farcooler-Safari-on-iPhone-abc123"},
+            ]},
+        ]})
+        .to_string();
+        let rows = session_keys(&list).unwrap();
+        assert_eq!(rows.iter().map(|r| (r.client_id.as_str(), r.fingerprint.as_str(), r.label.as_str(), r.expires_at)).collect::<Vec<_>>(), [
+            ("web-1", "SHA256:a", "Chrome on Mac", 7),
+            ("web-1", "SHA256:b", "Safari on iPhone", 9),
+        ]);
     }
 
     #[test]

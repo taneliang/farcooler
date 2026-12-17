@@ -531,7 +531,7 @@ fn socket_sessions(
         let peer = admit_preamble(&service, preamble.as_ref())?;
         Some((
             HandshakeConfig { daemon_version: farcooler_protocol::BUILD.to_string() },
-            RpcFactory::new(service.clone(), watcher.clone(), stop.clone(), peer).with_socket_caller(pid),
+            RpcFactory::new(service.clone(), watcher.clone(), stop.clone(), peer).with_socket_caller(pid).with_session_key(preamble.and_then(|said| said.session_key)),
         ))
     }
 }
@@ -594,6 +594,9 @@ struct Session {
     /// what it revoked is the first thing that depends on it; writer leases,
     /// per-client idempotency and auditing are the rest.
     client: Option<String>,
+    /// The browser session key this login used (ov-1899), as the line names
+    /// it: what tells the daemon the login was not a passkey touch.
+    session_key: Option<String>,
 }
 
 impl Session {
@@ -627,7 +630,10 @@ impl Session {
             return None;
         }
         let client = self.client.clone().unwrap_or_else(|| "-".into());
-        Some(format!("farcooler-session {} {client}\n", scope_word(self.granted())))
+        // Only when there is one: a daemon older than session keys ignores a
+        // third word, and every other login reads as it always did.
+        let key = self.session_key.as_ref().map(|key| format!(" {key}")).unwrap_or_default();
+        Some(format!("farcooler-session {} {client}{key}\n", scope_word(self.granted())))
     }
 }
 
@@ -645,7 +651,9 @@ fn requested_session() -> Result<Session, i32> {
             2
         })?),
     };
-    Ok(Session { scope, client: after("--client").filter(|c| !c.is_empty()) })
+    // A flag with no word after it still says this was not a touch: `?` names
+    // no key, and the daemon refuses it.
+    Ok(Session { scope, client: after("--client").filter(|c| !c.is_empty()), session_key: after("--session-key").map(|word| if word.is_empty() { "?".into() } else { word }) })
 }
 
 /// Every stdio command is a relay. The on-demand runner owns a separate
@@ -899,14 +907,14 @@ mod tests {
 
     #[test]
     fn a_session_told_nothing_says_nothing_and_holds_host_admin() {
-        let session = Session { scope: None, client: None };
+        let session = Session { scope: None, client: None, session_key: None };
         assert_eq!(session.granted(), Scope::HostAdmin);
         assert_eq!(session.preamble(), None, "silence already means host_admin at the far end");
     }
 
     #[test]
     fn a_scoped_session_says_so_in_one_line() {
-        let session = Session { scope: Some(Scope::Read), client: Some("phone-7".into()) };
+        let session = Session { scope: Some(Scope::Read), client: Some("phone-7".into()), session_key: None };
         assert_eq!(session.granted(), Scope::Read);
         assert_eq!(session.preamble().as_deref(), Some("farcooler-session read phone-7\n"));
     }
@@ -915,7 +923,7 @@ mod tests {
     /// device this is, and reads the same host_admin it would have defaulted to.
     #[test]
     fn a_named_device_is_relayed_even_at_host_admin() {
-        let session = Session { scope: None, client: Some("mac-1".into()) };
+        let session = Session { scope: None, client: Some("mac-1".into()), session_key: None };
         assert_eq!(session.preamble().as_deref(), Some("farcooler-session host_admin mac-1\n"));
     }
 
@@ -924,7 +932,7 @@ mod tests {
     /// field it should try to parse.
     #[test]
     fn an_unnamed_device_relays_a_dash_rather_than_an_empty_field() {
-        let session = Session { scope: Some(Scope::Control), client: None };
+        let session = Session { scope: Some(Scope::Control), client: None, session_key: None };
         assert_eq!(session.preamble().as_deref(), Some("farcooler-session control -\n"));
     }
 }

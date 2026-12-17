@@ -86,7 +86,7 @@ async function fp(seed: string): Promise<string> {
 const HASH_A = 'a'.repeat(64)
 const HASH_B = 'b'.repeat(64)
 
-type Key = { fingerprint: string; comment?: string; inside?: boolean; scope?: string; file?: string; options?: string }
+type Key = { fingerprint: string; comment?: string; inside?: boolean; scope?: string; file?: string; options?: string; sessionFor?: string }
 const entry = (k: Key) => ({ comment: '', inside: false, scope: 'other', file: 'authorized_keys', ...k })
 
 /// A heartbeat carrying an inventory: the hash alone, or with its list.
@@ -667,6 +667,26 @@ describe('planted means not known when it first appeared (M)', () => {
     await env.DB.prepare(`UPDATE device_keys SET state = 'certified' WHERE account_id = 'bob'`).run()
     await env.DB.prepare(`DELETE FROM runner_roles WHERE runner_id = ? AND account_id = 'bob'`).bind(runner.id).run()
     expect(await bob(runner)).toEqual(['orphaned', 'no_grant'])
+  })
+
+  it('a browser’s session key is judged as the passkey it stands for (ov-1899)', async () => {
+    const runner = await runnerFor('alice', 'i1')
+    await joinTeam(runner.team, 'alice', 'bob')
+    await device('bob', await fp('bob'), 'certified', 1)
+    await grant(runner.id, 'bob')
+    await beat(runner.token, HASH_A, [await bobAt({ scope: 'control' })])
+    await beat(runner.token, HASH_B, [
+      await bobAt({ scope: 'control' }),
+      { fingerprint: await fp('s1'), comment: 'bobs', inside: true, scope: 'control', sessionFor: await fp('bob') },
+      { fingerprint: await fp('s2'), comment: 'above', inside: true, scope: 'host_admin', sessionFor: await fp('bob') },
+      { fingerprint: await fp('s3'), comment: 'nobodys', inside: true, scope: 'control', sessionFor: await fp('stranger') },
+      // Outside the fence no line is one Far Cooler wrote.
+      { fingerprint: await fp('s4'), comment: 'outside', inside: false, scope: 'control', sessionFor: await fp('bob') },
+    ])
+    const labels = labelsOf(await keysOf('alice', runner.id))
+    expect(labels).toMatchObject({ bobs: ['known', 'granted'], above: ['planted', 'exceeds_grant'], nobodys: ['planted', 'no_device'], outside: ['planted', 'no_device'] })
+    await env.DB.prepare(`UPDATE device_keys SET state = 'revoked' WHERE account_id = 'bob'`).run()
+    expect(labelsOf(await keysOf('alice', runner.id)).bobs).toEqual(['orphaned', 'revoked_device'])
   })
 
   it('a planted key that is later granted properly turns known', async () => {

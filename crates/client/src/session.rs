@@ -50,6 +50,7 @@ use enroll_wire::{enroll_json, enroll_payload};
 pub mod teammate;
 mod approval;
 mod rekey;
+mod session_keys;
 mod pr_actions;
 mod crash_report;
 mod notice_task;
@@ -1775,6 +1776,8 @@ fn enrolled_client_json(
         // The device that added this one (ov-838): what lets Settings name,
         // beside a lost phone, the devices it added.
         "addedBy": client.added_by,
+        // A browser's session keys on this runner (ov-1899), on its passkey's row.
+        "sessionKeys": client.session_keys.iter().map(session_keys::key_json).collect::<Vec<_>>(),
     })
 }
 

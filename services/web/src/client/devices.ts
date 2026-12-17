@@ -6,6 +6,10 @@
 /// (crates/daemon `step_up`). Approving shows the new device's name and
 /// passkey to compare, then a code both screens show; nothing the new device
 /// is sent can open anything until its person matches that code.
+///
+/// Below the devices, the browsers' session keys on every runner connected now
+/// (ov-1899), each with how long it has and a Revoke. Revoking asks for no
+/// passkey: that browser only goes back to asking for its own.
 
 import type { Granted } from './device'
 import { say } from './say'
@@ -13,6 +17,16 @@ import { say } from './say'
 export interface DeviceRow {
   clientId: string
   label: string
+  here: boolean
+}
+
+/// One browser's session key on a runner (crates/web `session_key::Row`).
+export interface SessionKeyRow {
+  clientId: string
+  fingerprint: string
+  label: string
+  expiresAt: number
+  /// The key this browser holds.
   here: boolean
 }
 
@@ -28,6 +42,8 @@ export interface LiveRunner {
   /// Adds the new browser to this runner; it reaches it through the relay.
   approve: (code: string) => Promise<void>
   remove: (clientId: string) => Promise<void>
+  sessionKeys: () => Promise<SessionKeyRow[]>
+  revokeKey: (row: SessionKeyRow) => Promise<void>
 }
 
 export interface DevicesDeps {
@@ -58,6 +74,10 @@ export class DevicesSheet {
     this.$('device-check').onclick = () => this.check(this.$<HTMLTextAreaElement>('device-code').value)
     this.$('device-approve').onclick = () => void this.approve()
     this.$<HTMLTextAreaElement>('device-code').oninput = () => this.forget()
+    this.$('settings-devices').onclick = () => {
+      this.$<HTMLDialogElement>('settings').close()
+      this.open()
+    }
   }
 
   open(): void {
@@ -66,8 +86,11 @@ export class DevicesSheet {
     const runner = front?.grant.label ?? null
     this.$('devices-title').textContent = say({ say: 'devices_title', runner })
     this.$('devices-detail').textContent = say({ say: 'devices_detail', runner })
+    this.$('session-keys-detail').textContent = say({ say: 'session_keys_detail' })
+    this.$('session-keys').hidden = true
     this.dialog.showModal()
     void this.list()
+    void this.listKeys()
   }
 
   private reset(): void {
@@ -138,6 +161,49 @@ export class DevicesSheet {
     )
   }
 
+  /// Each browser's session key on each runner connected now. One that can't
+  /// be read is left out: its devices above say what is wrong with it.
+  private async listKeys(): Promise<void> {
+    const mine = this.generation
+    const listed = await Promise.all(this.deps.runners().map(async runner => {
+      const rows = await runner.sessionKeys().catch(() => [])
+      return rows.map(row => ({ runner, row }))
+    }))
+    if (mine !== this.generation) return
+    const keys = listed.flat()
+    this.$('session-keys').hidden = !keys.length
+    this.$('session-keys-list').replaceChildren(
+      ...keys.map(({ runner, row }) => {
+        const item = document.createElement('li')
+        const name = document.createElement('span')
+        const label = row.here ? say({ say: 'this_browser_row', label: row.label }) : row.label
+        name.textContent = say({ say: 'session_key_row', label, runner: runner.grant.label, expires_at: row.expiresAt, now: Date.now() })
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'quiet'
+        button.textContent = say({ say: 'revoke_button' })
+        button.setAttribute('aria-label', say({ say: 'revoke_label', device: row.label, runner: runner.grant.label }))
+        button.onclick = () => void this.revokeKey(runner, row)
+        item.append(name, button)
+        return item
+      }),
+    )
+  }
+
+  private async revokeKey(runner: LiveRunner, row: SessionKeyRow): Promise<void> {
+    if (this.busy) return
+    this.busy = true
+    try {
+      await runner.revokeKey(row)
+      this.say(say({ say: 'revoked', device: row.label, runner: runner.grant.label }))
+    } catch (error) {
+      this.say(this.deps.failure(error as Error, runner.grant.label))
+    } finally {
+      this.busy = false
+    }
+    await this.listKeys()
+  }
+
   /// Off every runner connected now that knows it. The ones that aren't
   /// connected are named: they keep letting it in until it's removed there.
   private async remove(row: DeviceRow): Promise<void> {
@@ -161,7 +227,7 @@ export class DevicesSheet {
       this.removing = null
     }
     this.say(say({ say: 'removed', device: row.label, done, failed, offline: this.deps.offline() }))
-    await this.list()
+    await Promise.all([this.list(), this.listKeys()])
   }
 
   private async scan(): Promise<void> {

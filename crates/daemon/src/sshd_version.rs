@@ -8,6 +8,11 @@
 //! one: a client reads `passkey_keys` absent and says the runner needs
 //! OpenSSH 8.4 or newer (R-88: no fallback key).
 //!
+//! The same reading decides `session_keys` (ov-1899): a browser's session key
+//! has an `expiry-time` in UTC, and sshd reads the `Z` that says so from 9.1
+//! on. An older one refuses the whole line, so a browser there touches its
+//! passkey each time.
+//!
 //! The capability starts withheld (`capability::WITHHELD_UNTIL_OFFERED`), and
 //! only `offer_passkey_keys` offers it. A version this can't read withholds
 //! it too: a runner wrongly saying no costs a browser a message, and a runner
@@ -16,10 +21,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use farcooler_protocol::capability::{self, PASSKEY_KEYS};
+use farcooler_protocol::capability::{self, PASSKEY_KEYS, SESSION_KEYS};
 
 /// The first OpenSSH that verifies `webauthn-sk` signatures.
 pub const PASSKEY_FLOOR: (u32, u32) = (8, 4);
+
+/// The first OpenSSH that takes an `expiry-time` in UTC.
+pub const SESSION_KEY_FLOOR: (u32, u32) = (9, 1);
 
 /// Where sshd usually is: Linux and macOS's own, then a local build's, then
 /// Homebrew's. `FARCOOLER_SSHD` names another, and is how a test stubs it.
@@ -49,8 +57,14 @@ pub fn takes_passkeys(banner: &str) -> bool {
     openssh_version(banner).is_some_and(|version| version >= PASSKEY_FLOOR)
 }
 
+/// Whether it takes the line a browser's session key gets.
+pub fn takes_session_keys(banner: &str) -> bool {
+    openssh_version(banner).is_some_and(|version| version >= SESSION_KEY_FLOOR)
+}
+
 /// Offer `passkey_keys` if this runner's sshd takes passkeys, and withhold
-/// it otherwise. Called once as a serving process starts, before any hello.
+/// it otherwise, and `session_keys` likewise. Called once as a serving process
+/// starts, before any hello.
 pub async fn offer_passkey_keys() {
     let banner = match sshd() {
         Some(path) => probe(&path).await,
@@ -61,6 +75,10 @@ pub async fn offer_passkey_keys() {
     match takes {
         true => capability::offer(PASSKEY_KEYS),
         false => capability::withhold(PASSKEY_KEYS),
+    }
+    match banner.as_deref().is_some_and(takes_session_keys) {
+        true => capability::offer(SESSION_KEYS),
+        false => capability::withhold(SESSION_KEYS),
     }
 }
 
@@ -118,6 +136,16 @@ mod tests {
         assert!(takes_passkeys("OpenSSH_8.10p1"));
         assert!(takes_passkeys("OpenSSH_10.0p2"));
         assert!(!takes_passkeys("not an sshd"));
+    }
+
+    #[test]
+    fn session_keys_need_openssh_9_1() {
+        for old in ["OpenSSH_9.0p1", "OpenSSH_8.9p1 Ubuntu-3ubuntu0.10", "not an sshd"] {
+            assert!(!takes_session_keys(old), "{old}");
+        }
+        for new in ["OpenSSH_9.1p1", "OpenSSH_9.10p1", "OpenSSH_10.2p1"] {
+            assert!(takes_session_keys(new), "{new}");
+        }
     }
 
     /// `client.enroll` writes a passkey's line only while `passkey_keys` is

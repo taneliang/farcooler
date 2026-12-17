@@ -9,6 +9,9 @@
 //   step to set it up;
 // - a second browser, on its own profile and passkey, is approved by the
 //   first (its code pasted there), with both screens showing one code;
+// - one passkey touch enrolls each browser's session key (ov-1899): a reload
+//   and a new connection after it cost no touch, an expired or revoked key
+//   costs one, and Settings lists each key and revokes one;
 // - the first removes the second, which loses its connection at once and can't
 //   sign in again; the runner's audit log holds each approval and removal;
 // - with every enrolled browser gone, a third gets back in with the same
@@ -21,11 +24,11 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { device, freshBrowser, makePasskey, me, origin, runner, session, shoot, statusSays, workdayCli } from './app-host.mjs'
-import { connectIfAsked } from './walk-parts.mjs'
+import { device, expireKey, freshBrowser, makePasskey, me, origin, runner, session, shoot, statusSays, touches, workdayCli } from './app-host.mjs'
+import { connectIfAsked, signsInAlone } from './walk-parts.mjs'
 import { runCommand, spaceOptions } from './frame-steps.mjs'
 
 const assert = (ok, message) => {
@@ -38,7 +41,12 @@ const code = async (page, id = '#compare-code') => (await page.textContent(id)).
 function joining(stub) {
   const env = { ...process.env, FARCOOLER_HOME: runner.runtime, USER: me }
   const keys = join(runner.dir, '.ssh', 'authorized_keys')
-  const lines = () => (existsSync(keys) ? readFileSync(keys, 'utf8').split('\n').filter(l => l.includes('--client ')) : [])
+  const all = () => (existsSync(keys) ? readFileSync(keys, 'utf8').split('\n').filter(l => l.includes('--client ')) : [])
+  /// Each device's own line, and the session keys its browsers enrolled.
+  const lines = () => all().filter(l => !l.includes('--session-key'))
+  const sessionLines = () => all().filter(l => l.includes('--session-key'))
+  /// Someone edits the runner's file: each line through `change`.
+  const rewrite = change => writeFileSync(keys, readFileSync(keys, 'utf8').split('\n').map(change).join('\n'))
   const shot = (page, name, focus) => shoot(page, `join-${name}`, focus)
   /// A new browser on an account whose passkey signed its runners' pins
   /// (ov-1597): it opens on Reconnect, which proves the statement reached the
@@ -117,6 +125,11 @@ function joining(stub) {
   async function open(page, label, capture) {
     // Straight in when this browser still has the login (ov-1898).
     await connectIfAsked(page, wait.timeout)
+    await opened(page, capture)
+  }
+
+  /// The runner is open on `page`, however it was signed in to.
+  async function opened(page, capture) {
     // The runner's terminals reached the sidebar: an agent's row, or the one Lost Terminals line for a runner whose
     // only terminal is lost (studio's), as lost terminals are not agents (ov-1778).
     await page.waitForSelector('.g-sidebar .g-agent, .g-sidebar [data-stop="lost"]', wait)
@@ -142,12 +155,12 @@ function joining(stub) {
     return a
   }
 
-  return { env, lines, shot, newPasskey, onScreen, fits, addByCommand, open, firstRunner }
+  return { env, lines, sessionLines, rewrite, opened, shot, newPasskey, onScreen, fits, addByCommand, open, firstRunner }
 }
 
 /// Join a runner: the first browser adds one, and is told of the one it can't open.
 export async function joinWalk(stub) {
-  const { shot, fits, open, firstRunner } = joining(stub)
+  const { shot, fits, opened, firstRunner } = joining(stub)
   const a = await firstRunner(true)
 
   // The account's other runner is listed in the runner's sheet, from the runner at the sidebar's foot (ov-1778),
@@ -172,14 +185,91 @@ export async function joinWalk(stub) {
   await fits(a, 'the not-set-up list')
   await shot(a, 'unenrolled-add-runner')
   await a.click('#join-back')
-  await open(a, 'studio')
+  // Back opens studio by itself: this browser's session key needs no click (ov-1899).
+  await opened(a)
   console.log('join: a runner the account has and this browser can’t open was listed, with the step to set it up')
+}
+
+/// Wait for `met` to answer something true.
+async function until(met, otherwise) {
+  const deadline = Date.now() + 15_000
+  while (!met()) {
+    if (Date.now() > deadline) throw new Error(otherwise)
+    await new Promise(r => setTimeout(r, 100))
+  }
+}
+
+/// One touch, then none, until the key ends (ov-1899). `page` just signed in
+/// to studio with its passkey.
+async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
+  await until(() => sessionLines().length === 1, 'the passkey’s login enrolled no session key')
+  const [line] = sessionLines()
+  const [, stamp] = /^restrict,expiry-time="(\d{14})Z",command="\S+ --stdio --client \S+ --scope control --session-key \S+" ecdsa-sha2-nistp256 /.exec(line) ?? []
+  assert(stamp, `the session key’s line is ${line}`)
+  const ends = Date.parse(stamp.replace(/(....)(..)(..)(..)(..)(..)/, '$1-$2-$3T$4:$5:$6Z'))
+  const days = (ends - Date.now()) / 86_400_000
+  assert(days > 6.9 && days <= 7, `the session key ends in ${days} days`)
+  const kept = await page.evaluate(async () => {
+    const db = await new Promise(r => (indexedDB.open('farcooler').onsuccess = e => r(e.target.result)))
+    const all = await new Promise(r => (db.transaction('device').objectStore('device').getAll().onsuccess = e => r(e.target.result)))
+    db.close()
+    const { key } = all.find(d => d.key)
+    return { extractable: key.extractable, type: key.type, exported: await crypto.subtle.exportKey('pkcs8', key).then(() => true, () => false) }
+  })
+  assert(kept.type === 'private' && !kept.extractable && !kept.exported, `the key this browser keeps is ${JSON.stringify(kept)}`)
+
+  // A connection that dies, then a reload: no click, and no touch. The login is every tab's (ov-1898), so it is the
+  // SharedWorker that makes the new one, signed with this tab's key.
+  const start = touches
+  const log = () => readFileSync(runner.log, 'utf8').split('Accepted publickey').length
+  const byKey = () => readFileSync(runner.log, 'utf8').split('Accepted publickey').at(-1).includes(': ECDSA SHA256:')
+  let logins = log()
+  for (const socket of runner.sockets) socket.destroy()
+  await until(() => log() > logins, 'the page made no new connection')
+  await opened(page)
+  assert(touches === start && byKey(), `a new connection cost ${touches - start} touches`)
+  await page.reload()
+  await opened(page)
+  assert(touches === start, `a reload cost ${touches - start} touches`)
+  // And as Safari loads a page, with no login kept for it: a new one each time.
+  await signsInAlone(page)
+  logins = log()
+  await page.reload()
+  await opened(page)
+  assert(touches === start && log() > logins && byKey(), `a reload in a browser that keeps no login cost ${touches - start} touches`)
+  assert(sessionLines().join() === line, 'a session key enrolled or renewed a key')
+  console.log('join: a reload and a new connection cost no touch')
+
+  // Expired, as the runner sees it: sshd refuses the key, and the passkey is asked on the same connection.
+  rewrite(l => l.replace(/expiry-time="\d{14}Z"/, 'expiry-time="20200101000000Z"'))
+  await page.reload()
+  await opened(page)
+  assert(touches - start === 1, `a key the runner says expired cost ${touches - start} touches`)
+  await until(() => sessionLines().length === 1 && !sessionLines()[0].includes('2020') && sessionLines()[0] !== line, 'the touch didn’t replace the expired key')
+  await page.reload()
+  await opened(page)
+  assert(touches - start === 1, 'the renewed key signs in with no touch')
+
+  // Expired, as this browser sees it: the Connect screen, and one touch.
+  const id = (await device(page)).runners[0].id
+  await expireKey(page, id, Date.now() - 1)
+  const renewed = sessionLines()[0]
+  await page.reload()
+  await open(page, 'studio')
+  assert(touches - start === 2, `an expired key cost ${touches - start - 1} touches`)
+  await until(() => sessionLines().length === 1 && sessionLines()[0] !== renewed, 'the touch didn’t renew the key')
+  await signsInAlone(page, false)
+  await page.reload()
+  await opened(page)
+  assert(touches - start === 2, 'the renewed key signs in to a login every tab shares')
+  console.log('join: an expired session key cost one touch, which renewed it')
 }
 
 /// Enrol and revoke a device: the first browser approves a second, then removes it.
 export async function revokeWalk(stub) {
-  const { env, lines, shot, newPasskey, onScreen, fits, addByCommand, open, firstRunner } = joining(stub)
+  const { env, lines, sessionLines, rewrite, opened, shot, newPasskey, onScreen, fits, addByCommand, open, firstRunner } = joining(stub)
   const a = await firstRunner(false)
+  await sessionWalk(a, { sessionLines, rewrite, opened, open })
 
   // 1. A second browser, approved by the first with no app.
   const second = await freshBrowser()
@@ -227,6 +317,36 @@ export async function revokeWalk(stub) {
   await open(b, 'studio', 'approved-browser-open')
   console.log('join: a second browser was approved from the first, both showed one code, and it opened the runner')
 
+  // Its session key, revoked from the first browser. It is cut off, though its passkey made the connection it is on,
+  // and the login it makes next is refused the key and costs one touch.
+  const bKey = () => sessionLines().find(l => l.includes(`--client ${lines()[1].match(/--client (\S+)/)[1]} `))
+  await until(bKey, 'the second browser enrolled no session key')
+  const revokedLine = bKey()
+  await sheet.locator('#devices-close').click()
+  await a.locator('.g-sb-foot [data-stop="settings"]').click()
+  await a.locator('#settings-devices').click()
+  const keyRow = sheet.locator('#session-keys-list li').filter({ hasNotText: '(this browser)' })
+  await keyRow.filter({ hasText: / on studio, expires in 6 days/ }).waitFor(wait)
+  await fits(a, 'Session Keys')
+  await shot(a, 'session-keys', '#session-keys')
+  let before = touches
+  await keyRow.getByRole('button', { name: /^Revoke / }).click()
+  await sheet.locator('#device-result').filter({ hasText: 'needs its passkey to open studio again' }).waitFor(wait)
+  assert(bKey() !== revokedLine, 'the revoked key’s line is gone')
+  await until(bKey, 'the touch enrolled no new session key')
+  assert(bKey() !== revokedLine, 'the revoked key isn’t back')
+  assert(touches - before === 1, `a revoked key cost ${touches - before} touches`)
+  // The new one works, so it was the revoke that refused the last.
+  before = touches
+  await signsInAlone(b)
+  await b.reload()
+  await opened(b)
+  assert(touches === before, `the renewed key cost ${touches - before} touches`)
+  await signsInAlone(b, false)
+  await b.reload()
+  await opened(b)
+  console.log('join: Settings listed each browser’s session key, and a revoked one was refused: its browser paid one touch, then none')
+
   // 2. Removed, it loses access at once.
   await sheet.locator('#devices-close').click()
   await runCommand(a, 'Devices')
@@ -241,6 +361,7 @@ export async function revokeWalk(stub) {
   console.log(`join: the removed browser lost its connection ${Date.now() - asked} ms after Confirm Remove`)
   await shot(a, 'removed')
   assert(lines().length === 1, 'the removed browser’s line is gone')
+  assert(sessionLines().every(l => l.includes(`--client ${lines()[0].match(/--client (\S+)/)[1]} `)), 'its session keys went with it')
   const reconnect = b.locator('#link-action:not([hidden])')
   await reconnect.waitFor(wait)
   await reconnect.click()

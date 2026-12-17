@@ -399,6 +399,8 @@ fn client_json(c: &pb::EnrolledClient) -> serde_json::Value {
         "addedBy": c.added_by,
         // A browser's passkey line, so a web device (ov-1573).
         "passkey": c.passkey,
+        // The session keys that browser logs in with between touches (ov-1899).
+        "sessionKeys": c.session_keys.iter().map(|k| serde_json::json!({ "fingerprint": k.fingerprint, "expiresAt": k.expires_at, "label": k.label })).collect::<Vec<_>>(),
     })
 }
 
@@ -418,6 +420,25 @@ fn print_client(c: &pb::EnrolledClient) {
         if c.client_id.is_empty() { "-" } else { &c.client_id },
     );
     println!("  {}  {}", c.fingerprint, c.account);
+    for key in &c.session_keys {
+        println!("  session key {}, {}", key.fingerprint, time_left(key.expires_at, now_ms()));
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// How long a browser's session key has, in the largest whole unit.
+fn time_left(expires_at: i64, now: i64) -> String {
+    let minutes = (expires_at - now).max(0) / 60_000;
+    let (n, unit) = match minutes {
+        0 => return "expires within a minute".into(),
+        1..=59 => (minutes, "minute"),
+        60..=1439 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    format!("expires in {n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
 /// What kind of line this is, which is the fact a person needs first.
@@ -482,6 +503,21 @@ mod tests {
             shell_access,
             added_by: String::new(),
             passkey: false,
+            session_keys: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_session_key_says_how_long_it_has() {
+        const MINUTE: i64 = 60_000;
+        for (left, said) in [
+            (-5, "expires within a minute"),
+            (MINUTE, "expires in 1 minute"),
+            (119 * MINUTE, "expires in 1 hour"),
+            (7 * 1440 * MINUTE, "expires in 7 days"),
+            (7 * 1440 * MINUTE - 1, "expires in 6 days"),
+        ] {
+            assert_eq!(time_left(1_000 + left, 1_000), said);
         }
     }
 

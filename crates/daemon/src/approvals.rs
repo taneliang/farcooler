@@ -135,7 +135,7 @@ fn hex(bytes: &[u8]) -> String {
 /// The device's label as the runner wrote it into `authorized_keys`.
 fn label_of(svc: &Service, device: &str) -> String {
     let entries = farcooler_fence::read(svc.authorized_keys(), farcooler_fence::AUTHORIZED_KEYS).unwrap_or_default();
-    entries.iter().find(|e| e.client_id == device && !e.shell_access).map(|e| farcooler_fence::device_name(&e.label).unwrap_or(&e.label).to_string()).unwrap_or_default()
+    entries.iter().find(|e| e.client_id == device && !e.shell_access && !farcooler_fence::is_session_key_line(e)).map(|e| farcooler_fence::device_name(&e.label).unwrap_or(&e.label).to_string()).unwrap_or_default()
 }
 
 /// What the action acts on, in the runner's own words: a device's label or a

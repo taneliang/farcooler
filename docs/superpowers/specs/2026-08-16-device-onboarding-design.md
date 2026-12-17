@@ -1080,6 +1080,7 @@ signed into the same account, and a fingerprint at the confirmation.
 | MITM between an enrolling device and a runner | Refused — the host key is pinned from a manifest that came through a camera. |
 | Hostile key bytes | Rebuilt from key data alone, Ed25519 only, CR/LF refused before parsing. |
 | A compromised `control` device | **Full host-user authority, by design.** It can enroll its own keys and install persistence that survives revocation. Removal lists what it enrolled; the documented recovery is revoke, then audit. |
+| **Someone at a browser that touched its passkey in the last seven days** | **Opens that runner with no touch, at the device's scope (ov-1899).** Its session key signs in without a person there. It can't enroll a device or renew itself. Revoke the key, or remove the device, from any other device that may. |
 | A `read` device | Genuinely confined by `restrict` plus a forced command — once prerequisite 1 makes the scope real. |
 | **A Mac's Key B, once enrolled** | **A shell, by design.** Key A keeps its Far Cooler sessions identifiable and revocable; Key B is not claimed to be contained, and removing it does not close an open shell. |
 | **A device that changes hands** | The new owner's account gets a **fresh key enrolled nowhere**, so the app never offers the previous owner's runners. But the old key is **still on the phone and still extractable** on a rooted device or by a modified build — an app declining to use a key is not revocation. "Remove This Account From This Device" deletes the key material and is the operation that actually helps; a plain sign-out does not. |
@@ -1165,9 +1166,16 @@ does not apply to SSO users, so it is not something to lean on.
 - **P-256 in the Secure Enclave**, with russh signing through a callback. Its own
   document; until then a phone's key is a software key and the threat model says
   so.
-- **Key rotation and `expiry-time=`.** OpenSSH 8.2+ expires an enrolled key by
-  date with no revocation step, which is the cheapest available answer to a clone
-  nobody noticed.
+- **Key rotation and `expiry-time=` for a device's own key.** OpenSSH 8.2+
+  expires an enrolled key by date with no revocation step, which is the cheapest
+  available answer to a clone nobody noticed. Phones, Macs and passkeys still
+  have keys that never expire. **No longer deferred for browsers' session keys
+  (ov-1899):** after one passkey touch a browser enrolls a key of its own on that
+  runner, with the passkey's scope and restrictions and an `expiry-time=` seven
+  days out, so it connects again with no touch. It can't renew itself or enroll
+  another. Settings' Devices and Session Keys revokes one, and removing the
+  device removes them all. The passkey's own line still never expires. See
+  "A browser's session keys" in [the design](../../farcooler-design.md).
 - **A camera-less ceremony.** Every attempt so far has been broken by review, and
   the manual path already covers the case honestly.
 - **Remote granting of any kind.** Removed deliberately, twice: once as a

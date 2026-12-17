@@ -182,14 +182,15 @@ directly" or "Connected through a relay".
 
 ### One sign-in for every tab
 
-Each SSH login costs a passkey touch, so tabs share one (ov-1898,
+An SSH login may cost a passkey touch, so tabs share one (ov-1898,
 `src/client/shared`). A SharedWorker holds the SSH connection (`hub.ts`), and
 each tab runs its own session on channels the worker opens. No browser has
 WebRTC in a worker, so one tab's data channel carries the bytes. When that tab
 reloads or closes, another tab, or the next page, dials the runner and takes the
 stream up where it stopped (`keep-stream.ts`). The runner holds it for 60 s
 meanwhile (`crates/rtc/src/keep.rs`, which has the wire). Nothing is signed for
-anybody: what moves is one connection that sshd already authenticated, and
+anybody: what moves is one connection that sshd already authenticated, with the
+passkey or a [session key](#session-keys), and
 only to the same enrolled device. Sign Out in one tab ends it for all.
 
 This needs a worker that outlives its last page (`extendedLifetime`), which
@@ -244,6 +245,22 @@ Playwright's Linux WebKit, which CI runs, is built without WebAuthn. The walks'
 software passkey then also supplies `PublicKeyCredential`, and `paths-part.mjs`
 prints a line saying so. Without it, the page stops at "This browser can’t use
 passkeys" before any connection is tried (ov-1553).
+
+## Session keys
+
+A passkey signs in to a runner once; then `session-key.ts` (ov-1899) has the
+runner enroll a non-extractable WebCrypto key, kept in IndexedDB under
+`session:<runner id>`, and later connections sign with that for 7 days, with no
+touch. `SessionKeys.signIn` is the one place that picks between them. On a
+login the SharedWorker makes for every tab, the tab that asked signs with the
+key, as it does with the passkey; the worker never holds it. If sshd
+refuses the key, crates/web asks for the passkey on the same connection, and that
+touch enrolls the next key. A page with a live key connects without waiting for a
+click. The rules are the runner's (`crates/daemon/src/enrollment/session_keys.rs`),
+and what the key is worth to an attacker is in
+[the design](../../docs/farcooler-design.md), "A browser's session keys".
+`test/session-key.test.ts` covers the choice, and the `revoke` part walks it
+against a real sshd.
 
 ## Saved recovery copies
 

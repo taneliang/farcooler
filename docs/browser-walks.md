@@ -49,7 +49,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | | | daemon: `terminals` | csp-check: twelve panes, echo under load, split and drafts, images, switching, the orchestrator pane's draft, reply and files (ov-1895), the low session limit |
 | Enrol and revoke a device | `walk-device.mjs` | dist: `passkey-keep`, `pins` | passkey-keep-check, pins-check |
 | | | daemon: `enroll` | csp-check: the passkey, enrollment, reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
-| | | runner: `revoke` | csp-check `--join`, steps 3 to 5 |
+| | | runner: `revoke` | csp-check `--join`, steps 3 to 5. Also session keys (ov-1899): no touch for a reload or a new connection, one for an expired or revoked key |
 | Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |
 | | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; five tabs with a split, and two on a runner that allows two channels, all work; Sign Out ends it for all |
 | | | engines: `paths` | rtc-walk |

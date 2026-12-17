@@ -1,0 +1,180 @@
+/// This browser's session keys (ov-1899): which login each connection is
+/// offered, and when a touch makes a new key. The crypto is the runtime's own.
+import { describe, expect, it, vi } from 'vitest'
+import type { Signed } from '../src/client/device'
+import { type Holder, type KeyStore, type SessionKey, SessionKeys, type SessionSigner } from '../src/client/session-key'
+
+const DAY = 24 * 60 * 60 * 1000
+const target = { id: 'r1', label: 'studio' }
+
+/// A runner that takes the keys it enrolled, as sshd and the daemon do.
+function setup({ takes = true } = {}) {
+  const kept = new Map<string, SessionKey>()
+  const store: KeyStore = {
+    get: async id => kept.get(id),
+    put: async (id, key) => void kept.set(id, key),
+    remove: async id => void kept.delete(id),
+  }
+  const at = { now: 1_000_000 }
+  const log = vi.fn()
+  const on = new Map<string, Uint8Array>()
+  const asks: { line: string; replaces: string }[] = []
+  let made = 0
+  const points = new Map<string, Uint8Array>()
+  const tab = () => new SessionKeys({
+    store, log, label: () => 'Chrome on Mac', now: () => at.now,
+    line: point => { const line = `key-${++made}`; points.set(line, point); return line },
+  })
+  const holder: Holder = { device: { account: 'me' }, keyLine: 'passkey-1' }
+  let touches = 0
+  const touch = async () => { touches++; return {} as Signed }
+  const enrollment = { before: async () => {} }
+  const connect = async (assert: (c: Uint8Array) => Promise<Signed>, sessionKey?: SessionSigner) => {
+    const { line, sign } = sessionKey ?? {}
+    const login = crypto.getRandomValues(new Uint8Array(32))
+    let byPasskey = true
+    if (line && sign && on.has(line)) {
+      const point = await crypto.subtle.importKey('raw', on.get(line)! as Uint8Array<ArrayBuffer>, { name: 'ECDSA', namedCurve: 'P-256' }, true, ['verify'])
+      byPasskey = !await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, point, await sign(login), login)
+    }
+    if (byPasskey) await assert(login)
+    return {
+      byPasskey, takesSessionKeys: takes,
+      enrollSessionKey: async (asked: string, label: string, replaces: string) => {
+        if (!byPasskey) throw new Error('refused')
+        await enrollment.before()
+        expect(label).toBe('Chrome on Mac')
+        asks.push({ line: asked, replaces })
+        if (replaces) on.delete(replaces)
+        on.set(asked, points.get(asked)!)
+        return JSON.stringify({ fingerprint: asked, expiresAt: at.now + 7 * DAY })
+      },
+    }
+  }
+  return { tab, keys: tab(), holder, kept, at, on, asks, log, touch, connect, enrollment, touches: () => touches }
+}
+
+/// Signs in and lets the enrollment behind it finish.
+async function signIn(s: ReturnType<typeof setup>, keys = s.keys, connect: any = s.connect) {
+  const before = s.asks.length
+  const runner = await keys.signIn(s.holder, target, s.touch, connect)
+  if (runner.byPasskey && runner.takesSessionKeys) await vi.waitFor(() => expect(s.asks.length + s.log.mock.calls.length).toBeGreaterThan(before))
+  await new Promise(done => setTimeout(done, 5))
+  return runner
+}
+
+describe('a session key', () => {
+  it('follows one touch, and signs in with none until it expires', async () => {
+    const s = setup()
+    await signIn(s)
+    expect(s.touches()).toBe(1)
+    expect((s.kept.get('r1')!.key as CryptoKey).extractable).toBe(false)
+    // This page again, and a reload of it.
+    await signIn(s)
+    await signIn(s, s.tab())
+    expect(s.touches()).toBe(1)
+    expect(await s.keys.live(s.holder, 'r1')).not.toBeNull()
+    s.at.now += 7 * DAY
+    expect(await s.keys.live(s.holder, 'r1')).toBeNull()
+    await signIn(s)
+    expect(s.touches()).toBe(2)
+    expect(s.asks[1].replaces).toBe('key-1')
+    await signIn(s)
+    expect(s.touches()).toBe(2)
+  })
+
+  it('that the runner refuses costs one touch, which replaces it', async () => {
+    const s = setup()
+    await signIn(s)
+    s.on.clear()
+    expect((await signIn(s)).byPasskey).toBe(true)
+    expect(s.touches()).toBe(2)
+    expect(s.asks[1].replaces).toBe('key-1')
+    expect((await signIn(s)).byPasskey).toBe(false)
+  })
+
+  it('is never used for another account or another passkey', async () => {
+    const s = setup()
+    await signIn(s)
+    expect(await s.keys.live({ device: { account: 'you' }, keyLine: 'passkey-1' }, 'r1')).toBeNull()
+    expect(await s.keys.live({ device: { account: 'me' }, keyLine: 'passkey-2' }, 'r1')).toBeNull()
+    expect(await s.keys.live(s.holder, 'r2')).toBeNull()
+  })
+
+  it('is not asked of a runner that takes none', async () => {
+    const s = setup({ takes: false })
+    await signIn(s)
+    await signIn(s)
+    expect(s.touches()).toBe(2)
+    expect(s.asks).toEqual([])
+  })
+
+  it('is left out after the runner twice ended what it signed in, and a quiet tunnel is not that', async () => {
+    const s = setup()
+    await signIn(s)
+    const ends = (word: string) => async (_: unknown, sessionKey?: SessionSigner) => {
+      if (sessionKey) await sessionKey.sign(new Uint8Array(1))
+      throw new Error(word)
+    }
+    for (let i = 0; i < 4; i++) await expect(signIn(s, s.keys, ends('no_answer'))).rejects.toThrow('no_answer')
+    expect(await s.keys.live(s.holder, 'r1')).not.toBeNull()
+    await expect(signIn(s, s.keys, ends('closed'))).rejects.toThrow('closed')
+    expect(await s.keys.live(s.holder, 'r1')).not.toBeNull()
+    await expect(signIn(s, s.keys, ends('closed'))).rejects.toThrow('closed')
+    expect(await s.keys.live(s.holder, 'r1')).toBeNull()
+    // The passkey gets in, and its new key is used again.
+    await signIn(s)
+    expect(s.asks[1].replaces).toBe('key-1')
+    expect((await signIn(s)).byPasskey).toBe(false)
+  })
+
+  it('is not enrolled over a login another tab made, whose touch enrolls it', async () => {
+    const s = setup()
+    const enrollSessionKey = vi.fn()
+    await s.keys.signIn(s.holder, target, s.touch, async () => ({ takesSessionKeys: true, enrollSessionKey }))
+    await new Promise(done => setTimeout(done, 20))
+    expect(enrollSessionKey).not.toHaveBeenCalled()
+  })
+
+  it('made by another tab meanwhile is kept', async () => {
+    const s = setup()
+    const other = s.tab()
+    // Both tabs touched the passkey; the other one's key landed first.
+    const connect = async (...args: Parameters<typeof s.connect>) => {
+      const runner = await s.connect(...args)
+      await signIn(s, other)
+      return runner
+    }
+    await s.keys.signIn(s.holder, target, s.touch, connect)
+    await new Promise(done => setTimeout(done, 20))
+    expect(s.asks.length).toBe(1)
+    expect(s.kept.get('r1')!.fingerprint).toBe('key-1')
+  })
+
+  it('made while signing out is not kept', async () => {
+    const s = setup()
+    s.enrollment.before = async () => { s.holder.signingOut = true }
+    await signIn(s)
+    expect(s.kept.size).toBe(0)
+  })
+
+  it('revoked here is forgotten, and another browser’s is not mistaken for it', async () => {
+    const s = setup()
+    await signIn(s)
+    expect(await s.keys.here(s.holder, 'r1', 'key-1')).toBe(true)
+    await s.keys.revoked(s.holder, 'r1', 'someone-else')
+    expect(s.kept.size).toBe(1)
+    await s.keys.revoked(s.holder, 'r1', 'key-1')
+    expect(s.kept.size).toBe(0)
+  })
+
+  it('costs a touch, not the connection, when this browser can keep nothing', async () => {
+    const s = setup()
+    const broken = new SessionKeys({
+      store: { get: async () => { throw new Error('blocked') }, put: async () => { throw new Error('blocked') }, remove: async () => {} },
+      line: () => 'key-x', label: () => 'Chrome on Mac', now: () => 0, log: s.log,
+    })
+    expect((await broken.signIn(s.holder, target, s.touch, s.connect)).byPasskey).toBe(true)
+    expect(s.touches()).toBe(1)
+  })
+})

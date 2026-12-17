@@ -9,13 +9,13 @@ import { Hub } from './hub'
 function start(): Hub {
   let loading: Promise<unknown> | undefined
   return new Hub({
-    async openLink(conn, key, sign, wasm) {
+    async openLink(conn, key, sign, wasm, sessionKey) {
       loading ??= wasm().then(bytes => init({ module_or_path: bytes })).catch(e => {
         loading = undefined
         throw e
       })
       await loading
-      return await openLink(conn, key.hostKey, key.user, key.keyLine, sign)
+      return await openLink(conn, key.hostKey, key.user, key.keyLine, sign, sessionKey?.line, sessionKey?.sign)
     },
     // The tab holds the lock for as long as it lives, so this gets it when the
     // tab goes, however it goes.

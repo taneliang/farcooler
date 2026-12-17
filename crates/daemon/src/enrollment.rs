@@ -30,11 +30,13 @@ mod added;
 mod grant;
 mod node_keys;
 mod rekey;
+mod session_keys;
 pub use added::{ADD_LIMIT, Caller, revoke_as, revoke_keeping};
 pub(crate) use added::{Guard, revoke_guarded};
 pub use grant::{Attempt, may_grant};
 pub use node_keys::strip_node_keys;
 pub use rekey::rekey;
+pub use session_keys::{enroll_session_key, revoke_session_key};
 
 /// Every line in this runner's fence, ours and otherwise.
 /// Each line with the device that added it (ov-838).
@@ -240,7 +242,9 @@ async fn enroll_held(
             if let Some(c) = caller.as_ref() {
                 c.recheck(&store).map_err(Refusal)?;
             }
-            let entries = attributed(entries);
+            // Less any session key whose passkey's line is gone, which must
+            // not stand for the device being enrolled (ov-1899).
+            let entries = session_keys::without_orphans(attributed(entries));
             // Either identity already being present is "already enrolled".
             //
             // The FINGERPRINT, whatever shape either line has, because a key
@@ -574,12 +578,12 @@ pub async fn key_of(svc: &Service, client_id: &str) -> Option<String> {
     let entries = blocking(move || read(&path).map_err(Refusal::from)).await.ok()?;
     entries
         .into_iter()
-        .find(|e| e.client_id == id && !e.shell_access && !e.fingerprint.is_empty())
+        .find(|e| e.client_id == id && !e.shell_access && !fence::is_session_key_line(e) && !e.fingerprint.is_empty())
         .map(|e| e.fingerprint)
 }
 
 fn listing(entries: &[Entry]) -> ClientList {
-    ClientList { items: entries.iter().map(|e| wire::enrolled_client(e, 0)).collect() }
+    ClientList { items: session_keys::listed(entries, now_millis() / 1000, |entry| wire::enrolled_client(entry, 0)) }
 }
 
 /// The local account this daemon runs as, which is whose file it writes.

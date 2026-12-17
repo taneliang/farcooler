@@ -448,6 +448,10 @@ new runner.
   passkey, and sshd accepts passkey signatures from 8.4 on. On an older sshd
   (Ubuntu 20.04 has 8.2, RHEL 8 has 8.0) the runner doesn't offer passkeys
   (`passkey_keys`) and won't enroll one.
+- **OpenSSH 9.1 or newer, for a browser to connect again without a touch.** After
+  one passkey touch a browser keeps a key that opens the runner for 7 days. An
+  older sshd (Ubuntu 22.04 has 8.9, Debian 11 has 8.4) can't read that key's
+  expiry, so there every connection costs a touch.
 
 ```bash
 ssh you@box 'sudo apt-get install -y tmux git'    # Debian, Ubuntu
@@ -648,6 +652,20 @@ in by a command run on the runner, never by the relay, so the relay can't let
 anyone into your runners, even if someone gets into your account. A command
 works for two minutes. The runner needs SSH turned on (OpenSSH 8.4 or later).
 
+### Session keys
+
+The first time a browser opens a runner it asks for your passkey. It then opens
+that runner without asking for 7 days, with a **session key** it made and the
+runner enrolled. The key allows whatever that browser's passkey does, so anyone
+who can use that browser in those 7 days can open the runner. After 7 days the
+browser asks for the passkey once more. The key can't extend itself.
+
+To end one sooner, open **Settings** > **Devices and Session Keys** and choose
+**Revoke**. That browser is disconnected and needs its passkey to come back. To
+keep a browser out altogether, choose **Remove** beside the device: its session
+keys go too. From a terminal, `farcooler client list` shows each device's session
+keys, and `farcooler client revoke` removes the device and its keys.
+
 ## Using a runner
 
 Every command takes `--runner`:
@@ -757,7 +775,8 @@ asset being protected is a shell that SSH gates anyway. The QR ceremony that
 enrolls a device is a pairing flow — earlier drafts of this page said there was
 none — but what it puts on a runner is an ordinary SSH public key on a fenced
 `authorized_keys` line, so there is still no Far Cooler credential to issue,
-rotate, expire, or recover.
+rotate, or recover. A browser's [session keys](#session-keys) are lines of the
+same kind, and sshd itself ends them after 7 days.
 
 **Anyone who runs as the runner's Unix user can take its directory ownership.**
 A runner proves itself to the relay's directory with its own key, a file in its

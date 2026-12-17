@@ -77,6 +77,10 @@ struct Entry {
     file: &'static str,
     #[serde(skip_serializing_if = "String::is_empty")]
     options: String,
+    /// The passkey a browser's session key stands for (ov-1899), which is the
+    /// key the directory knows.
+    #[serde(rename = "sessionFor", skip_serializing_if = "Option::is_none")]
+    session_for: Option<String>,
 }
 
 fn cut(text: &str, chars: usize) -> String {
@@ -116,6 +120,7 @@ pub(super) fn field(inventory: &Inventory, hash: &str, full: bool) -> Field {
                     scope: e.scope,
                     file: e.file,
                     options: cut(&e.options, OPTIONS_CHARS),
+                    session_for: e.session_for.clone(),
                 };
                 bytes += serde_json::to_vec(&entry).map_or(usize::MAX, |v| v.len() + 1);
                 if bytes > MAX_LIST_BYTES {

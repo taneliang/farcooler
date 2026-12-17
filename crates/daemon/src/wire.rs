@@ -210,6 +210,8 @@ pub fn enrolled_client(entry: &farcooler_fence::Entry, enrolled_at: i64) -> wire
         shell_access: entry.shell_access,
         added_by: String::new(),
         passkey: farcooler_fence::passkey_point(entry).is_some(),
+        // `enrollment::list` fills these in from the lines beside this one.
+        session_keys: Vec::new(),
     }
 }
 

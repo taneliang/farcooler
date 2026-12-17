@@ -112,6 +112,9 @@ pub(super) fn route(method: Method) -> Option<&'static str> {
         Method::WorktreeList | Method::TerminalList => Some("fleet"),
         // `host` is `host.health` with this client's build beside it.
         Method::HostGet => None,
+        // A browser's session key (ov-1899): crates/web calls these through
+        // `Session`, and no other client has a passkey to spare a touch.
+        Method::ClientEnrollSession | Method::ClientRevokeSession => None,
         // The Mac app owns the local daemon's lifecycle, through the CLI.
         Method::DaemonShutdown => None,
         // The title bar's message to a terminal orchestrator (ov-214): a phone

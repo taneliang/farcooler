@@ -151,6 +151,10 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::ApprovalStatus
         | M::ApprovalDeny
         | M::ClientRekey
+        // This browser's own session key, under its own passkey (ov-1899).
+        | M::ClientEnrollSession
+        // One of its own, or of a device its person manages: the call asks.
+        | M::ClientRevokeSession
         | M::ClaudeSignIn
         | M::ClaudeSignInFinish
         | M::ClaudeSignInCancel

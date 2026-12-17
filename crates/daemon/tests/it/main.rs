@@ -21,6 +21,7 @@ mod a_phone_moves_its_line_to_a_new_key;
 mod a_pull_request_nobody_reviewed_is_nudged_once;
 mod a_read_fills_pr_state_without_waiting_for_github;
 mod a_real_sshd_admits_a_passkey;
+mod a_real_sshd_ends_a_session_key;
 mod a_real_sshd_forces_the_scope;
 mod a_real_sshd_master_outlives_a_revoke;
 mod a_relayed_session_keeps_its_scope;

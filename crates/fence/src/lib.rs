@@ -39,6 +39,8 @@ mod passkey;
 pub use passkey::{admits_as_key_a, app_host, app_host_for, holds_ed25519, is_passkey_line, passkey_point};
 mod names;
 pub use names::names_client;
+mod session_key;
+pub use session_key::{SESSION_KEY_LIFE_SECS, SessionKey, is_session_key_line, live_session_key, render_session_key, session_key, session_key_with_scope};
 
 use farcooler_protocol::v1::Scope;
 use rustix::fs::{AtFlags, FlockOperation, Mode, OFlags, RawMode};

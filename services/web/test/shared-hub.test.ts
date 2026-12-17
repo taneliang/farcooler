@@ -7,6 +7,7 @@ vi.mock('fc-web', () => ({ connect: vi.fn(), connectLocal: vi.fn(async (conn: un
 
 import { CHANNELS, Hub, type LinkKey, panesFor, TAB_CHANNELS } from '../src/client/shared/hub'
 import { SharedTab, signInOver } from '../src/client/shared/page'
+import type { SessionSigner } from '../src/client/session-key'
 import type { RunnerConn, TunnelConn } from '../src/client/tunnel'
 
 const KEY: LinkKey = { account: 'a', keyLine: 'k', grant: 'g', hostKey: 'h', user: 'u' }
@@ -21,12 +22,14 @@ function world({ keeps = true, sessions = CHANNELS } = {}) {
   const gone = new Map<string, () => void>()
   let logins = 0
   let touches = 0
-  const net = { path: true, full: false }
+  /// `takes`: the session keys its sshd admits.
+  const net = { path: true, full: false, takes: new Set<string>() }
   /// The runner's end of each channel.
   const channels: { close(): void }[] = []
   const hub = new Hub({
-    async openLink(_conn, _key, sign) {
-      await sign(new Uint8Array([1]))
+    async openLink(_conn, _key, sign, _wasm, sessionKey) {
+      const signed = sessionKey && new Uint8Array(await sessionKey.sign(new Uint8Array([7])))
+      if (signed?.[0] !== 7 || !net.takes.has(sessionKey!.line)) await sign(new Uint8Array([1]))
       logins++
       let open = 0
       const take = async (conn: TunnelConn) => {
@@ -81,9 +84,9 @@ function world({ keeps = true, sessions = CHANNELS } = {}) {
     return { authenticatorData: b, clientDataJSON: b, signature: b }
   }
   /// Sign in as a page does: join, or dial and log in.
-  async function signIn(t: SharedTab, { key = KEY, automatic = false, sign = assert, onPanes = undefined as undefined | ((n: number) => void) } = {}) {
+  async function signIn(t: SharedTab, { key = KEY, automatic = false, sign = assert, sessionKey = undefined as undefined | SessionSigner, onPanes = undefined as undefined | ((n: number) => void) } = {}) {
     const conn = (await t.join(key)) ?? (await t.offer(await dial(TARGET, 'fc-keep.1'), TARGET))
-    const runner = await signInOver(conn, key, { assert: sign, onLost() {}, automatic, onPanes })
+    const runner = await signInOver(conn, key, { assert: sign, sessionKey, onLost() {}, automatic, onPanes })
     return Object.assign(conn, { open: () => (conn as unknown as { channel(): Promise<TunnelConn> }).channel(), session: { conn: (runner as unknown as { conn: TunnelConn }).conn, shared: conn } })
   }
   return { net, channels, hub, tab, signIn, assert, dial, dials, tunnels, counts: () => ({ logins, touches }) }
@@ -96,6 +99,21 @@ describe('one login for every tab', () => {
     await w.signIn(await w.tab())
     expect(w.counts()).toEqual({ logins: 1, touches: 1 })
     expect(w.dials).toEqual(['fc-keep.1'])
+  })
+
+  it('is signed with the tab’s session key, at no touch, and with the passkey once the runner refuses it', async () => {
+    const w = world()
+    w.net.takes.add('key-1')
+    const sessionKey = { line: 'key-1', sign: vi.fn(async (data: Uint8Array) => data.slice().buffer as ArrayBuffer) }
+    const a = await w.tab()
+    await w.signIn(a, { sessionKey })
+    expect(w.counts()).toEqual({ logins: 1, touches: 0 })
+    // A tab that joins signs nothing.
+    await w.signIn(await w.tab(), { sessionKey })
+    expect(sessionKey.sign).toHaveBeenCalledTimes(1)
+    w.net.takes.clear()
+    await w.signIn(await w.tab(), { key: { ...KEY, grant: 'other' }, sessionKey })
+    expect(w.counts()).toEqual({ logins: 2, touches: 1 })
   })
 
   it('is taken up by the next page after a reload', async () => {

@@ -1,0 +1,157 @@
+/// This browser's session keys (ov-1899): one per runner, so that connecting
+/// again needs no passkey touch for seven days.
+///
+/// - **The passkey starts it.** Signing in with the passkey costs one touch,
+///   and on that connection this browser makes a P-256 key and the runner
+///   enrolls it (crates/daemon `enrollment::session_keys`). The touch is only
+///   for that login, so each runner costs one of its own.
+/// - **The key can't be read.** WebCrypto makes it non-extractable, so script
+///   here may sign with it and never copy it. It is kept in IndexedDB beside
+///   the passkey's record, and goes with it (`forgetDevice`).
+/// - **It never renews itself.** The runner decides when it ends. An expired
+///   one isn't offered, and one the runner refuses falls back to the passkey on
+///   the same connection; either way the touch enrolls the next.
+///
+/// A runner that doesn't offer `session_keys`, or a browser that can't keep
+/// one, costs a touch each time, as before.
+
+import type { Granted, Signed } from './device'
+
+export interface SessionKey {
+  /// The relay's `user.id` and the passkey's line it was enrolled under. For
+  /// any other, it isn't this browser's to use.
+  account: string
+  passkey: string
+  /// Its OpenSSH public key line.
+  line: string
+  fingerprint: string
+  /// Milliseconds since the epoch, by the runner.
+  expiresAt: number
+  key: CryptoKey
+}
+
+export interface KeyStore {
+  get(runner: string): Promise<SessionKey | undefined>
+  put(runner: string, key: SessionKey): Promise<unknown>
+  remove(runner: string): Promise<unknown>
+}
+
+/// What this needs of the page's session.
+export interface Holder {
+  device: { account: string }
+  keyLine: string
+  signingOut?: boolean
+}
+
+/// What this needs of a connected runner (crates/web `WebRunner`).
+export interface Enrolls {
+  readonly takesSessionKeys: boolean
+  enrollSessionKey(line: string, label: string, replaces: string): Promise<string>
+}
+
+type Assert = (challenge: Uint8Array) => Promise<Signed>
+
+/// A session key as a login is offered it.
+export interface SessionSigner {
+  /// Its OpenSSH public key line.
+  line: string
+  /// Signs `data`: r, then s.
+  sign(data: Uint8Array): Promise<ArrayBuffer>
+}
+
+export interface Deps {
+  store: KeyStore
+  /// crates/web `sessionKeyLine`.
+  line(point: Uint8Array): string
+  /// This browser's name for itself.
+  label(): string
+  now(): number
+  log(line: string): void
+}
+
+const P256 = Object.freeze({ name: 'ECDSA', namedCurve: 'P-256' })
+
+/// After this many connections in a row that its login started and the runner
+/// then ended, a key is left out of the next: whatever is wrong with its line,
+/// the passkey gets in.
+const ENDED_LIMIT = 2
+
+export class SessionKeys {
+  private readonly ended = new Map<string, number>()
+
+  constructor(private readonly deps: Deps) {}
+
+  /// This browser's key for `runner`, if it has one that hasn't expired.
+  async live(holder: Holder, runner: string): Promise<SessionKey | null> {
+    return this.usable(runner, await this.kept(holder, runner))
+  }
+
+  private usable(runner: string, kept: SessionKey | null): SessionKey | null {
+    return kept && kept.expiresAt > this.deps.now() && (this.ended.get(runner) ?? 0) < ENDED_LIMIT ? kept : null
+  }
+
+  private async kept(holder: Holder, runner: string): Promise<SessionKey | null> {
+    const kept = await this.deps.store.get(runner).catch(() => undefined)
+    return kept && kept.account === holder.device.account && kept.passkey === holder.keyLine ? kept : null
+  }
+
+  /// Sign in to `target` with its session key, or with the passkey through
+  /// `assert`, which enrolls a new one. `connect` makes the connection,
+  /// with the session key to try first. It may join a login another tab made,
+  /// which signs nothing: that tab enrolls the key, if a touch made it.
+  async signIn<R extends Enrolls>(holder: Holder, target: Pick<Granted, 'id' | 'label'>, assert: Assert, connect: (assert: Assert, sessionKey?: SessionSigner) => Promise<R>): Promise<R> {
+    const had = await this.kept(holder, target.id)
+    const key = this.usable(target.id, had)
+    let signed = false
+    let asked = false
+    const sign = (data: Uint8Array) => {
+      signed = true
+      return crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key!.key, data as Uint8Array<ArrayBuffer>)
+    }
+    const touch: Assert = challenge => {
+      asked = true
+      return assert(challenge)
+    }
+    let runner: R
+    try {
+      runner = await (key ? connect(touch, { line: key.line, sign }) : connect(touch))
+    } catch (e) {
+      // A tunnel that went quiet says nothing about the key.
+      if (signed && !asked && (e as Error).message !== 'no_answer') this.ended.set(target.id, (this.ended.get(target.id) ?? 0) + 1)
+      throw e
+    }
+    this.ended.delete(target.id)
+    // The passkey is asked last, so a touch that got in is what signed.
+    if (asked && runner.takesSessionKeys) void this.renew(holder, target.id, runner, had)
+    return runner
+  }
+
+  /// Enroll a new key over `runner`, which the passkey signed in. `had` is
+  /// the key kept as that began, which this one takes the place of.
+  private async renew(holder: Holder, id: string, runner: Enrolls, had: SessionKey | null): Promise<void> {
+    try {
+      const kept = await this.kept(holder, id)
+      // Another tab of this browser enrolled one meanwhile.
+      if (kept && kept.fingerprint !== had?.fingerprint) return
+      const pair = (await crypto.subtle.generateKey(P256, false, ['sign'])) as CryptoKeyPair
+      const line = this.deps.line(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey) as ArrayBuffer))
+      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(line, this.deps.label(), kept?.fingerprint ?? '')) as { fingerprint: string; expiresAt: number }
+      // Signing out deletes this browser's keys; one made meanwhile mustn't stay.
+      if (holder.signingOut) return
+      await this.deps.store.put(id, { account: holder.device.account, passkey: holder.keyLine, line, fingerprint, expiresAt, key: pair.privateKey })
+    } catch (e) {
+      const word = (e as Error).message
+      this.deps.log(`session-key-not-enrolled:${word}`)
+    }
+  }
+
+  /// Whether `fingerprint` is the key this browser holds for `runner`.
+  async here(holder: Holder, runner: string, fingerprint: string): Promise<boolean> {
+    return (await this.kept(holder, runner))?.fingerprint === fingerprint
+  }
+
+  /// `fingerprint` was revoked on `runner`: if it is this browser's, it goes.
+  async revoked(holder: Holder, runner: string, fingerprint: string): Promise<void> {
+    if (await this.here(holder, runner, fingerprint)) await this.deps.store.remove(runner).catch(() => {})
+  }
+}

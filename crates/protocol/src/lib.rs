@@ -796,6 +796,14 @@ pub mod capability {
     /// could never log in with it. A client that reads it absent says the
     /// runner needs OpenSSH 8.4 or newer, and offers no other key (R-88).
     pub const PASSKEY_KEYS: &str = "passkey_keys";
+    /// A browser's session key (ov-1899): `client.enroll_session`,
+    /// `client.revoke_session` and `EnrolledClient.session_keys`. After one
+    /// passkey touch a browser logs in with a key of its own for seven days.
+    ///
+    /// Withheld until the daemon has asked its sshd, as `passkey_keys` is: the
+    /// line's `expiry-time` is in UTC, which OpenSSH reads from 9.1 on. A
+    /// browser whose runner lacks it goes on touching its passkey each time.
+    pub const SESSION_KEYS: &str = "session_keys";
     /// `MemberSet.devices_read` (ov-786): a `member.set` refused as
     /// `devices_changed` when the member's devices aren't what its caller
     /// read, so two concurrent adds can't revoke each other's device. A field
@@ -869,7 +877,7 @@ pub mod capability {
             SUBAGENT_ROWS, REPRESENTATIVES,
             REPO_SURVEY, MEMBER_ACCOUNTS, REP_SEARCH, REKEY,
             PR_ACTIONS, PR_NUDGE, REP_CONNECTORS, CLAUDE_SIGN_IN, MEMBER_OWN_LOGINS,
-            WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS,
+            WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS,
             MEMBER_DEVICES_READ, CRASH_REPORTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
             CEREMONY_AUTHORITY, STEP_UP, PHONE_APPROVAL, AGENT_STOP, WORKSPACE_CHECK_IN, CHECK_IN_OCCURRENCE_CAS, TASK_CREATE_THEME, BOARD_THEME_LIST,
             LANDING_UPDATE_LOCK,
@@ -921,9 +929,9 @@ pub mod capability {
     ///
     /// For a feature that depends on the host rather than on this build,
     /// so a process that never checks (a test's server, a path someone adds
-    /// later) says no rather than yes. `passkey_keys` is offered once the
-    /// daemon has read its sshd's version.
-    pub const WITHHELD_UNTIL_OFFERED: &[&str] = &[PASSKEY_KEYS, LANDING_UPDATE_LOCK];
+    /// later) says no rather than yes. `passkey_keys` and `session_keys` are
+    /// offered once the daemon has read its sshd's version.
+    pub const WITHHELD_UNTIL_OFFERED: &[&str] = &[PASSKEY_KEYS, SESSION_KEYS, LANDING_UPDATE_LOCK];
 
     /// Capabilities this process has but does not offer: until offered,
     /// `WITHHELD_UNTIL_OFFERED`.
@@ -1189,6 +1197,8 @@ pub mod method {
         WorkspaceWriteCharter = "workspace.write_charter" => REPO_SURVEY,
         WorktreeGrep = "worktree.grep" => REP_SEARCH,
         ClientRekey = "client.rekey" => REKEY,
+        ClientEnrollSession = "client.enroll_session" => SESSION_KEYS,
+        ClientRevokeSession = "client.revoke_session" => SESSION_KEYS,
         PrReady = "pr.ready" => PR_ACTIONS,
         PrThreadReply = "pr.thread_reply" => PR_ACTIONS,
         MemberConnectors = "member.connectors" => REP_CONNECTORS,

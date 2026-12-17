@@ -118,6 +118,8 @@ struct Live {
     /// Closed because its person's access changed, not because the device was
     /// revoked: it says no `device_released` and just reconnects (ov-856).
     quiet: Arc<AtomicBool>,
+    /// The browser session key it logged in with (ov-1899), as its line names it.
+    session_key: Option<String>,
 }
 
 impl Sessions {
@@ -153,9 +155,41 @@ impl Sessions {
         }
         let revocations_at_open = client_id.as_deref().map_or(0, |id| self.revocations_of(id));
         let quiet = Arc::new(AtomicBool::new(false));
-        live.insert(id, Live { client_id: client_id.clone(), gate: gate.clone(), quiet: quiet.clone() });
+        live.insert(id, Live { client_id: client_id.clone(), gate: gate.clone(), quiet: quiet.clone(), session_key: None });
         drop(live);
-        Arc::new(Session { sessions: self.clone(), id, client_id, revocations_at_open, gate, quiet, challenges: Default::default(), writer_instance: Default::default(), track_writers: Default::default(), writer_terminals: Default::default(), displaced_terminals: Default::default() })
+        Arc::new(Session { sessions: self.clone(), id, client_id, revocations_at_open, gate, quiet, challenges: Default::default(), writer_instance: Default::default(), track_writers: Default::default(), writer_terminals: Default::default(), displaced_terminals: Default::default(), session_key: Default::default() })
+    }
+
+    /// Close the connections `client_id`'s session key `word` logged in, and
+    /// no other the device holds (ov-1899). Quietly: the device is still
+    /// welcome, and comes back with its passkey. Answers with how many.
+    pub fn close_session_key(&self, client_id: &str, word: &str) -> usize {
+        self.close_quietly(client_id, |_, session| session.session_key.as_deref() == Some(word))
+    }
+
+    /// [`close_session_key`](Self::close_session_key) for a key somebody
+    /// revoked, and the connections `client_id`'s passkey logged in but
+    /// `caller`'s. One of those enrolled the key, and the browser that holds it
+    /// may keep it across reloads for as long as the SSH connection lives
+    /// (ov-1898), so until it ends that browser needs neither key nor passkey.
+    /// Which one isn't known here. Another browser of the same passkey comes
+    /// back with its own session key, at no touch.
+    pub fn close_revoked_key(&self, client_id: &str, word: &str, caller: &Session) -> usize {
+        self.close_quietly(client_id, |id, session| match session.session_key.as_deref() {
+            Some(key) => key == word,
+            None => id != caller.id,
+        })
+    }
+
+    fn close_quietly(&self, client_id: &str, which: impl Fn(u64, &Live) -> bool) -> usize {
+        let live = self.live.lock().unwrap();
+        let mut closed = 0;
+        for (_, session) in live.iter().filter(|(id, s)| s.client_id.as_deref() == Some(client_id) && which(**id, s)) {
+            session.quiet.store(true, Ordering::SeqCst);
+            session.gate.close();
+            closed += 1;
+        }
+        closed
     }
 
     /// Close every connection this device is holding. Answers with how many.
@@ -189,14 +223,7 @@ impl Sessions {
     /// isn't released, and it reconnects at the scope its line now carries.
     /// Answers with how many. Marks nothing revoked.
     pub fn reconnect(&self, client_id: &str) -> usize {
-        let live = self.live.lock().unwrap();
-        let mut closed = 0;
-        for session in live.values().filter(|s| s.client_id.as_deref() == Some(client_id)) {
-            session.quiet.store(true, Ordering::SeqCst);
-            session.gate.close();
-            closed += 1;
-        }
-        closed
+        self.close_quietly(client_id, |_, _| true)
     }
 }
 
@@ -250,9 +277,13 @@ impl Sessions {
     }
 }
 
+fn now_secs() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
 /// What a closed connection says last (ov-820): `device_released`.
 ///
-/// A session is closed only by revocation ([`Sessions::close`]), so this is
+/// A session is closed loudly only by revocation ([`Sessions::close`]), so this is
 /// said only to a device whose access was just taken away, on its own
 /// connection, which already knows who it is: it tells nobody anything they
 /// couldn't read before.
@@ -284,9 +315,62 @@ pub struct Session {
     writer_terminals: Arc<Mutex<std::collections::HashSet<uuid::Uuid>>>,
     pub(crate) writer_instance: std::sync::OnceLock<uuid::Uuid>,
     pub(crate) displaced_terminals: Mutex<std::collections::HashSet<uuid::Uuid>>,
+    /// See [`Session::by_session_key`].
+    session_key: std::sync::OnceLock<String>,
 }
 
 impl Session {
+    /// Whether a browser's session key logged this connection in, and not its
+    /// passkey (ov-1899): nobody touched anything for it, so it enrolls no key.
+    pub fn by_session_key(&self) -> bool {
+        self.session_key.get().is_some()
+    }
+
+    /// This connection logged in with the session key `word` (ov-1899), which
+    /// `authorized_keys` in `keys` must still hold, live, beside its passkey's
+    /// line. One it doesn't is closed before it serves anything, and one it
+    /// does is closed when the key expires: sshd checks `expiry-time` at login
+    /// and never again.
+    ///
+    /// Marked first and the file read after, so a revoke on either side of the
+    /// read is seen: it takes the line out, then closes what is marked.
+    pub(crate) fn logged_in_with(&self, word: &str, keys: &std::path::Path) {
+        if let Some(live) = self.sessions.live.lock().unwrap().get_mut(&self.id) {
+            live.session_key = Some(word.to_string());
+        }
+        let _ = self.session_key.set(word.to_string());
+        let device = self.client_id.as_deref().unwrap_or("");
+        let entries = farcooler_fence::read(keys, farcooler_fence::AUTHORIZED_KEYS).unwrap_or_default();
+        let Some(key) = farcooler_fence::live_session_key(&entries, device, word, now_secs()) else {
+            tracing::warn!(device, "refused: a login with a session key that isn't on this runner, or has expired");
+            self.close_quietly();
+            return;
+        };
+        let (gate, quiet) = (self.gate.clone(), self.quiet.clone());
+        tokio::spawn(async move {
+            // The wall clock is read again each minute, since a runner that
+            // slept has a timer that didn't count it.
+            loop {
+                let left = key.expires_at - now_secs();
+                if left <= 0 {
+                    quiet.store(true, Ordering::SeqCst);
+                    gate.close();
+                    return;
+                }
+                let wait = std::time::Duration::from_secs(left.min(60) as u64);
+                // Finishes only by the gate closing: the connection ended.
+                if tokio::time::timeout(wait, gate.acquire()).await.is_ok() {
+                    return;
+                }
+            }
+        });
+    }
+
+    fn close_quietly(&self) {
+        self.quiet.store(true, Ordering::SeqCst);
+        self.gate.close();
+    }
+
     /// Revocation generation captured at authentication; stable across ordinary reconnects.
     pub(crate) fn workflow_auth_generation(&self) -> u64 { self.revocations_at_open }
 
@@ -460,6 +544,7 @@ mod tests {
         let peer = peer_from_preamble(Some(&SessionPreamble {
             scope: "read".into(),
             client: Some("phone".into()),
+            session_key: None,
         }))
         .expect("a well-formed preamble");
         assert_eq!(peer.scope, Scope::Read);
@@ -474,6 +559,7 @@ mod tests {
             peer_from_preamble(Some(&SessionPreamble {
                 scope: "admin".into(),
                 client: Some("phone".into()),
+                session_key: None,
             }))
             .is_none()
         );

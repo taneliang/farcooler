@@ -45,6 +45,14 @@ pub enum Say {
     /// the ones this browser isn't connected to, which still let it in.
     Removed { device: String, done: Vec<String>, failed: Vec<String>, offline: Vec<String> },
 
+    // The browsers' session keys, under Devices (ov-1899).
+    SessionKeysDetail,
+    /// Both times are in milliseconds.
+    SessionKeyRow { label: String, runner: String, expires_at: i64, now: i64 },
+    RevokeButton,
+    RevokeLabel { device: String, runner: String },
+    Revoked { device: String, runner: String },
+
     // Approving another browser.
     CodeRefused { word: String },
     NoCamera,
@@ -125,6 +133,13 @@ pub fn words(say: Say) -> String {
         Say::RemoveLabel { confirming, device } => format!("{} {device}", remove_button(confirming)),
         Say::Removing { device, runner } => format!("Removing {device} from {runner}. Verify with your passkey."),
         Say::Removed { device, done, failed, offline } => removed(&device, &done, failed, &offline),
+        Say::SessionKeysDetail => {
+            "After you touch your passkey, that browser opens the runner without it for 7 days. Revoke a key and the browser asks for its passkey again.".into()
+        }
+        Say::SessionKeyRow { label, runner, expires_at, now } => format!("{label} on {runner}, {}", expires(expires_at, now)),
+        Say::RevokeButton => "Revoke".into(),
+        Say::RevokeLabel { device, runner } => format!("Revoke {device} on {runner}"),
+        Say::Revoked { device, runner } => format!("{device} needs its passkey to open {runner} again."),
         Say::CodeRefused { word } => code_refused(&word).into(),
         Say::NoCamera => "This browser couldn’t use a camera. Paste the code instead.".into(),
         Say::ConnectFirst => "Connect to a runner first.".into(),
@@ -213,6 +228,18 @@ fn last_heard(at: Option<i64>, now: i64) -> String {
     }
 }
 
+/// How long a session key has, rounded down, so it never promises more.
+fn expires(at: i64, now: i64) -> String {
+    let minutes = (at - now).max(0) / 60_000;
+    let left = |n: i64, unit: &str| format!("expires in {n} {unit}{}", if n == 1 { "" } else { "s" });
+    match minutes / 60 {
+        0 if minutes == 0 => "expires in less than a minute".into(),
+        0 => left(minutes, "minute"),
+        hours @ 1..24 => left(hours, "hour"),
+        hours => left(hours / 24, "day"),
+    }
+}
+
 /// Whether a runner answered the connect screen's check (ov-1873).
 fn runner_answers(answer: &str) -> &'static str {
     match answer {
@@ -271,6 +298,18 @@ mod tests {
         assert_eq!(at(60), "Last heard from 1 hour ago");
         assert_eq!(at(47 * 60), "Last heard from 47 hours ago");
         assert_eq!(at(48 * 60), "Last heard from 2 days ago");
+    }
+
+    #[test]
+    fn a_session_key_says_whose_it_is_where_and_for_how_long() {
+        const MIN: i64 = 60_000;
+        let row = |left: i64| words(Say::SessionKeyRow { label: "Chrome on Mac".into(), runner: "studio".into(), expires_at: 5 * MIN + left, now: 5 * MIN });
+        assert_eq!(row(-MIN), "Chrome on Mac on studio, expires in less than a minute");
+        assert_eq!(row(MIN), "Chrome on Mac on studio, expires in 1 minute");
+        assert_eq!(row(90 * MIN), "Chrome on Mac on studio, expires in 1 hour");
+        assert_eq!(row(7 * 24 * 60 * MIN - 1), "Chrome on Mac on studio, expires in 6 days");
+        assert_eq!(said(r#"{"say":"revoke_label","device":"Chrome on Mac","runner":"studio"}"#), "Revoke Chrome on Mac on studio");
+        assert_eq!(said(r#"{"say":"revoked","device":"Chrome on Mac","runner":"studio"}"#), "Chrome on Mac needs its passkey to open studio again.");
     }
 
     #[test]

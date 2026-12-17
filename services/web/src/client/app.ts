@@ -13,9 +13,11 @@
 ///
 /// The SSH key is a passkey (ov-767). Safari shows a passkey prompt only
 /// from a click, so every prompt here follows a button: Make Passkey, then
-/// Register This Browser before the code, Connect before each sign-in, and Use Passkey if the browser
-/// refused to prompt because that click was too long ago (the dial and the
-/// SSH handshake come between). Each connection costs one touch.
+/// Register This Browser before the code, Connect before a sign-in that needs
+/// one, and Use Passkey if the browser refused to prompt because that click
+/// was too long ago (the dial and the SSH handshake come between). A touch
+/// enrolls a session key on the runner it opened (session-key.ts, ov-1899),
+/// which signs in there with no click and no touch for seven days.
 ///
 /// Every value from the network goes into the page through `textContent`,
 /// never markup: the CSP's Trusted Types (`require-trusted-types-for
@@ -24,10 +26,10 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, sessionKeyLine, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
-import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
+import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, keyStore, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
 import { type BoardView, pageTitle } from './needs'
 import { PlanList } from './plan-list'
@@ -49,7 +51,7 @@ import { connectScreen } from './connect'
 import { enrollingScreens } from './enrolling'
 import { say } from './say'
 import { AccountSheet, type AccountView } from './account'
-import { DevicesSheet, type LiveRunner } from './devices'
+import { DevicesSheet, type LiveRunner, type SessionKeyRow } from './devices'
 import { type Budget, MAX_LIVE_PANES } from './panes'
 import { readLocal, WorkspaceLayout, writeLocal, type Tab } from './workspace-layout'
 import { WorkspacePanes } from './workspace-panes'
@@ -76,6 +78,7 @@ import { joinShown, signInOver } from './shared/page'
 import { RunnerChoice } from './runner-choice'
 import { connectHelp } from './connect-help'
 import type { Session } from './session'
+import { SessionKeys } from './session-key'
 import { localLabel, localSession, localSessionFor, openWire, type Socket } from './local'
 import { vouch as vouchFor } from './vouch'
 import { b64url, deriveKeys, fromB64url, prfUse, restore, type Vault } from './vault'
@@ -512,6 +515,9 @@ async function work(session: Session, alone = false): Promise<void> {
   const shared = alone || added ? null : await joinShown(session.dialer.join(target), () => connecting(target.label))
   if (shared) return await connectTo(session, target, shared)
 
+  // A session key opens it with no prompt, so nothing to click for (ov-1899).
+  if (!added && await session.keys.live(session, target.id)) return void connectTo(session, target)
+
   // A button first: the passkey prompt this leads to needs a click (Safari).
   const connectToIt = `Connect to ${target.label}`
   status(
@@ -633,13 +639,14 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
     connect: async (conn, onLost, automatic) => {
       const runner = await (session.local
         ? connectLocal(conn, session.local.open, onLost, writerKey)
-        : signInOver(conn, session.sharing!.key(target), {
-            assert: automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected()), onLost, writerKey, automatic,
+        : session.keys.signIn(session, target, automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected()), (assert, sessionKey) =>
+          signInOver(conn, session.sharing!.key(target), {
+            assert, sessionKey, onLost, writerKey, automatic,
             onPanes: max => {
               budget.share = max
               mountedPanes?.fit()
             },
-          }))
+          })))
       // The frame reads the Agents list and the Needs you count from the
       // runner in front, and from its replacement after a reconnect.
       frame.connect(runner, target.label)
@@ -738,6 +745,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
     failure: (error, runner) => approvalFailure(error.message, error.what ?? '', runner),
     scan,
   })
+  $('settings-devices').hidden = !!session.local
   const list = $('terminal-list')
   show('work')
 
@@ -1151,7 +1159,8 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
       const assert = (challenge: Uint8Array) => signed(session, assertWith(passkey, rp, challenge)).catch((e: Error) => {
         throw new Error(e.message === 'declined' ? 'passkey_declined' : e.message)
       })
-      const runner = await signInOver(conn, session.sharing!.key(target), { assert, onLost, automatic })
+      const runner = await session.keys.signIn(session, target, assert, (assert, sessionKey) =>
+        signInOver(conn, session.sharing!.key(target), { assert, sessionKey, onLost, automatic }))
       // The frame's Needs you count includes this runner's asks.
       frame.join(target.id, runner, target.label)
       return runner
@@ -1185,8 +1194,11 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   retries.set(target.id, () => void (everUp ? rec.reconnect() : attempt()))
   if (automatically) return void (turn = turn.then(() => attempt()))
   into.unreachable(target.id, runnerDeferred(target.label), 'Connect')
-  // One a tab here is signed in to costs no touch.
-  void session.dialer.join(target).then(conn => conn && attempt(conn)).catch(() => {})
+  // One a tab here is signed in to costs no touch, nor does one with a session key.
+  void session.dialer.join(target).then(async conn => {
+    if (conn) return await attempt(conn)
+    if (await session.keys.live(session, target.id) && !everUp && others.includes(rec)) await attempt()
+  }).catch(() => {})
 }
 
 /// The tab is back or the browser is online: ask the runner now
@@ -1224,6 +1236,12 @@ function liveRunners(session: Session, front: Granted, rec: Reconnector<WebRunne
       devices: async () => JSON.parse(await live().devices(session.keyLine)),
       approve: (code: string) => live().approveBrowser(code, session.device.account, session.keyLine, grant.host_key, verify),
       remove: (clientId: string) => live().removeDevice(clientId, session.keyLine, grant.host_key, verify),
+      sessionKeys: async () => await Promise.all((JSON.parse(await live().sessionKeys()) as Omit<SessionKeyRow, 'here'>[])
+        .map(async row => ({ ...row, here: await session.keys.here(session, grant.id, row.fingerprint) }))),
+      revokeKey: async (row: SessionKeyRow) => {
+        await live().revokeSessionKey(row.clientId, row.fingerprint)
+        await session.keys.revoked(session, grant.id, row.fingerprint)
+      },
     }]
   })
 }
@@ -1405,6 +1423,7 @@ async function start(watch: StartWatch): Promise<void> {
     email,
     user: await userHandle(account),
     ...makeDialer(account, () => session.keyLine, pageLeaving(), relayRaw),
+    keys: new SessionKeys({ store: keyStore, line: sessionKeyLine, label: thisDevice, now: () => Date.now(), log: logLine }),
     vaults: [],
     pins: [],
     passkeyDevices: passkeyDevices(me?.devices),

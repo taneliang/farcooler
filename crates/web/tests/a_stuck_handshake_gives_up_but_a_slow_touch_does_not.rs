@@ -94,6 +94,7 @@ impl Rig {
                 stream,
                 &support::fingerprint(HOST_KEY),
                 "owner",
+                None,
                 &line(BROWSER_KEY),
                 signer,
                 link,

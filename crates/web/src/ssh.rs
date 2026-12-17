@@ -61,6 +61,14 @@ impl Handler for Pinned {
 /// An authenticated SSH connection to one runner.
 pub type Connection = Handle<Pinned>;
 
+/// Which key a connection logged in with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoggedInWith {
+    /// This browser's session key (ov-1899): no touch.
+    SessionKey,
+    Passkey,
+}
+
 /// Run SSH over `stream`, refuse any host key but `pinned_host_key`, and
 /// authenticate as `user` with `public_key`, signed by `signer`: in a browser
 /// the passkey's (`passkey::PasskeySigner`), and in the tests whatever key the
@@ -75,6 +83,25 @@ pub async fn connect<S, G>(
     public_key: &str,
     signer: &mut G,
 ) -> Result<Connection, WebError>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    G: russh::Signer<Error = SignError>,
+{
+    connect_with(stream, pinned_host_key, user, None, public_key, signer).await.map(|(handle, _)| handle)
+}
+
+/// [`connect`], trying this browser's session key first when it has one
+/// (ov-1899). One the runner refuses (expired, revoked, never heard of), or
+/// that can't sign, costs a round trip: the passkey is asked for next, on the
+/// same connection.
+pub async fn connect_with<S, G>(
+    stream: S,
+    pinned_host_key: &str,
+    user: &str,
+    session: Option<&mut crate::session_key::Login>,
+    public_key: &str,
+    signer: &mut G,
+) -> Result<(Connection, LoggedInWith), WebError>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     G: russh::Signer<Error = SignError>,
@@ -103,6 +130,17 @@ where
         }
     };
 
+    if let Some(login) = session
+        && let Ok(key) = PublicKey::from_openssh(&login.line)
+    {
+        let mut signer = crate::session_key::SessionSigner(login.signer.as_mut());
+        match handle.authenticate_publickey_with(user, key, None, &mut signer).await {
+            Ok(auth) if auth.success() => return Ok((handle, LoggedInWith::SessionKey)),
+            Err(SignError::Send) => return Err(WebError::Closed),
+            _ => {}
+        }
+    }
+
     let auth = handle
         .authenticate_publickey_with(user, public, None, signer)
         .await
@@ -114,5 +152,5 @@ where
     if !auth.success() {
         return Err(WebError::KeyRejected);
     }
-    Ok(handle)
+    Ok((handle, LoggedInWith::Passkey))
 }

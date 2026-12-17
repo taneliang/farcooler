@@ -32,6 +32,10 @@ pub struct SessionPreamble {
     pub scope: String,
     /// Which enrolled device this is. `-` on the wire means none was named.
     pub client: Option<String>,
+    /// The browser session key this login used, as the 43 characters after
+    /// `SHA256:` of its fingerprint (ov-1899). `None` for every other login,
+    /// and from a relay built before session keys, which never sends the word.
+    pub session_key: Option<String>,
 }
 
 /// The line a session may open with, before any frame.
@@ -77,7 +81,8 @@ async fn read_opening<R: AsyncRead + Unpin>(read: &mut R) -> std::io::Result<Ope
                 let mut fields = line.split_whitespace();
                 let scope = fields.next().unwrap_or_default().to_string();
                 let client = fields.next().filter(|c| *c != "-").map(str::to_string);
-                return Ok(Opening::Preamble(SessionPreamble { scope, client }, rest));
+                let session_key = fields.next().map(str::to_string);
+                return Ok(Opening::Preamble(SessionPreamble { scope, client, session_key }, rest));
             }
             if buf.len() > PREAMBLE_MAX_BYTES {
                 return Err(std::io::Error::new(

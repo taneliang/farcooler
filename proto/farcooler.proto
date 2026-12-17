@@ -361,6 +361,11 @@ message Request {
     // log. Filed by the transport too, and answered by nothing. 681-689 are
     // its block.
     LinkOpening link_opening = 680;
+    // `client.enroll_session` and `client.revoke_session` (ov-1899), behind
+    // `session_keys`: a browser's seven-day session key. 722-729 are their
+    // block, the rest held by `reserved` below.
+    ClientEnrollSession client_enroll_session = 720;
+    ClientRevokeSession client_revoke_session = 721;
   }
   reserved 170 to 179;
   reserved "page_list", "page_get", "page_set", "page_remove", "page_stats";
@@ -424,6 +429,8 @@ message Request {
   reserved 671 to 679;
   // The rest of `link.opening`'s block (ov-1623).
   reserved 681 to 689;
+  // The rest of session keys' block (ov-1899).
+  reserved 722 to 729;
   // `client.set_node_key`, deleted with the tunnel (ov-1538).
   reserved 69;
   reserved "client_set_node_key";
@@ -586,6 +593,9 @@ message Result {
     WorktreeGrepResult worktree_grep_result = 480;
     // `client.rekey` (ov-569), behind `rekey`: the line as it now reads.
     ClientRekeyResult client_rekey = 490;
+    // `client.enroll_session` (ov-1899), behind `session_keys`: the key as the
+    // runner kept it. `client.revoke_session` answers a `client_list`.
+    ClientEnrollSessionResult client_enroll_session = 720;
     // `pr.ready` and `pr.thread_reply` (ov-317), behind `pr_actions`.
     PrReadied pr_readied = 500;
     PrThreadReplied pr_thread_replied = 501;
@@ -3320,6 +3330,24 @@ message EnrolledClient {
   // an app installed (ov-1573); a runner records nothing else about which
   // kind of device holds a key.
   bool passkey = 10;
+  // The browser session keys enrolled under this device (ov-1899), on its
+  // passkey's row. They are lines of their own in `authorized_keys`, listed
+  // here rather than as rows so that a device stays one row to a client that
+  // predates them. `client.revoke` removes them with the device;
+  // `client.revoke_session` removes one. An expired one isn't listed: sshd
+  // refuses it, and the next write here takes its line out.
+  repeated BrowserSessionKey session_keys = 11;
+}
+
+// One browser's session key on this runner: what logs it in without a passkey
+// touch until `expires_at`.
+message BrowserSessionKey {
+  // `SHA256:…`, as `ssh-keygen -lf` prints it.
+  string fingerprint = 1;
+  // Milliseconds since the epoch. sshd refuses the key from then on.
+  int64 expires_at = 2;
+  // The line's comment, made from the browser's name.
+  string label = 3;
 }
 
 message ClientList { repeated EnrolledClient items = 1; }
@@ -3521,6 +3549,39 @@ message ClientRekey {
 message ClientRekeyResult {
   // The caller's line as it now reads.
   EnrolledClient client = 1;
+}
+
+// Enroll a session key for the browser asking (ov-1899), so its next logins
+// need no passkey touch for seven days.
+//
+// Served only on a connection that logged in with the passkey itself, which is
+// the touch. A connection a session key logged in is refused
+// (`passkey_needed`): a session key never enrolls or renews another.
+//
+// The device, the scope and the expiry are the runner's to say, and none is a
+// field here: the line is written under the connection's own client id, at its
+// passkey line's scope, seven days from now.
+message ClientEnrollSession {
+  // `ecdsa-sha2-nistp256 AAAA…`. Any other kind of key is refused.
+  string public_key = 1;
+  // The browser's name, for the list in Settings.
+  string label = 2;
+  // The fingerprint of the session key this one takes the place of, if this
+  // browser had one here. Removed in the same write, when it is this device's.
+  string replaces = 3;
+}
+
+message ClientEnrollSessionResult {
+  BrowserSessionKey key = 1;
+}
+
+// Remove one session key and end the connections it logged in (ov-1899). The
+// browser that held it asks for a passkey touch next time. Any device may
+// remove its own device's keys; another device's needs `control` and a person
+// who manages it, as `client.revoke` does.
+message ClientRevokeSession {
+  string client_id = 1;
+  string fingerprint = 2;
 }
 
 // A ticket's draft pull request, marked ready for review (ov-317, team mode

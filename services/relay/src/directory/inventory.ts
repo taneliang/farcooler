@@ -52,7 +52,15 @@ interface Stored {
   /// judged when it first appears, and latched true by any later report that
   /// finds it known. Never goes back to false.
   everKnown?: boolean
+  /// The passkey a browser's session key stands for (ov-1899), as the runner
+  /// read it off a line it wrote. Session keys last seven days and the
+  /// directory never hears of them: one is judged as that passkey's line would
+  /// be, so a browser renewing its own isn't a planted key every week.
+  sessionFor?: string
 }
+
+/// Whose claim decides a key's label.
+const claimedBy = (e: Pick<Stored, 'fingerprint' | 'sessionFor'>) => e.sessionFor ?? e.fingerprint
 
 /// Text a person typed into a file, made safe to show: unsafe characters
 /// become spaces, and it is cut to `max` characters.
@@ -74,6 +82,7 @@ function entryOf(raw: unknown): Omit<Stored, 'firstSeenAt'> | null {
     scope: SCOPES.find(s => s === e.scope) ?? 'other',
     file: FILES.find(f => f === e.file) ?? 'authorized_keys',
     options: plain(e.options, MAX_OPTIONS),
+    ...(e.inside && typeof e.sessionFor === 'string' && FINGERPRINT.test(e.sessionFor) ? { sessionFor: e.sessionFor } : {}),
   }
 }
 
@@ -151,9 +160,9 @@ export async function takeInventory(env: Env, daemonId: string, report: unknown)
       // key it knows now (a grant recorded after the key appeared).
       const kept = JSON.parse(held.entries) as Stored[]
       const waiting = kept.filter(e => !e.everKnown)
-      const claims = await claimsFor(env, runner.id, runner.team_id, waiting.map(e => e.fingerprint))
+      const claims = await claimsFor(env, runner.id, runner.team_id, waiting.map(claimedBy))
       let latched = false
-      for (const e of waiting) if (basis(e, claims.get(e.fingerprint)).label === 'known') (e.everKnown = true), (latched = true)
+      for (const e of waiting) if (basis(e, claims.get(claimedBy(e))).label === 'known') (e.everKnown = true), (latched = true)
       await env.DB.batch([
         env.DB.prepare(
           `UPDATE runner_inventory SET reported_at = ?, error = NULL, error_file = NULL, error_at = NULL, entries = ? WHERE runner_id = ?`,
@@ -179,8 +188,8 @@ export async function takeInventory(env: Env, daemonId: string, report: unknown)
   // then lost its grant (offboarding) from one that was never anyone's, and it
   // holds for the normal pairing flow too, where the key appears before the
   // grant is recorded.
-  const claims = await claimsFor(env, runner.id, runner.team_id, entries.map(e => e.fingerprint))
-  for (const e of entries) e.everKnown = (seen.get(slot(e))?.everKnown ?? false) || basis(e, claims.get(e.fingerprint)).label === 'known'
+  const claims = await claimsFor(env, runner.id, runner.team_id, entries.map(claimedBy))
+  for (const e of entries) e.everKnown = (seen.get(slot(e))?.everKnown ?? false) || basis(e, claims.get(claimedBy(e))).label === 'known'
   // authorized_keys2 could not be read: what was there stays, with its history,
   // rather than vanishing now and reappearing as new.
   if (errorFile === 'authorized_keys2') entries.push(...before.filter(e => e.file === 'authorized_keys2'))
@@ -207,7 +216,7 @@ export async function takeInventory(env: Env, daemonId: string, report: unknown)
           actor,
           action,
           subject: e.fingerprint,
-          detail: { runner: runner.id, comment: e.comment, inside: e.inside, file: e.file, scope: e.scope },
+          detail: { runner: runner.id, comment: e.comment, inside: e.inside, file: e.file, scope: e.scope, ...(e.sessionFor ? { sessionFor: e.sessionFor } : {}) },
         }),
       )
     }
@@ -366,10 +375,10 @@ export async function runnerKeys(request: Request, env: Env): Promise<Response> 
   if (!row || row.baseline_at === null) return json(empty)
 
   const stored = JSON.parse(row.entries) as Stored[]
-  const byFingerprint = await claimsFor(env, runner.id, runner.team_id, stored.map(e => e.fingerprint))
+  const byFingerprint = await claimsFor(env, runner.id, runner.team_id, stored.map(claimedBy))
 
   const keys = stored.map(e => {
-    const labeled = labelKey(e, byFingerprint.get(e.fingerprint), row.baseline_at!)
+    const labeled = labelKey(e, byFingerprint.get(claimedBy(e)), row.baseline_at!)
     return {
       fingerprint: e.fingerprint,
       comment: e.comment,
@@ -377,6 +386,7 @@ export async function runnerKeys(request: Request, env: Env): Promise<Response> 
       scope: e.scope,
       file: e.file,
       options: e.options,
+      ...(e.sessionFor ? { sessionFor: e.sessionFor } : {}),
       firstSeenAt: e.firstSeenAt,
       ...labeled,
       flagged: labeled.label !== 'known',

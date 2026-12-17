@@ -431,6 +431,7 @@ fn a_line_far_cooler_did_not_write_grants_nothing_and_names_nobody() {
         shell_access: false,
         added_by: String::new(),
         passkey: false,
+        session_keys: Vec::new(),
     };
     let json = enrolled_client_json(&hand_written);
     assert_eq!(json["foreign"], true);
@@ -462,6 +463,7 @@ fn a_mac_s_two_lines_are_told_apart_by_the_field_the_rows_need() {
         shell_access: true,
         added_by: String::new(),
         passkey: false,
+        session_keys: Vec::new(),
     };
     let restricted = farcooler_protocol::v1::EnrolledClient {
         fingerprint: "SHA256:a".into(),
@@ -470,6 +472,7 @@ fn a_mac_s_two_lines_are_told_apart_by_the_field_the_rows_need() {
         shell_access: false,
         added_by: String::new(),
         passkey: false,
+        session_keys: Vec::new(),
         ..plain.clone()
     };
     let plain = enrolled_client_json(&plain);

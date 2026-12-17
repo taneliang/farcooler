@@ -15,6 +15,7 @@ import { THIS_COMPUTER } from './copy'
 import type { Granted } from './device'
 import type { RunnerDialer } from './runner-dial'
 import type { Session } from './session'
+import { SessionKeys } from './session-key'
 import type { RunnerConn } from './tunnel'
 
 /// Where the session token is kept: this origin's storage. A page on this
@@ -169,6 +170,8 @@ export function localSessionFor(label: string, open: () => Promise<RunnerConn>):
     email: '',
     user: new Uint8Array(),
     dialer,
+    // No SSH here, so no key to keep.
+    keys: new SessionKeys({ store: { get: async () => undefined, put: async () => {}, remove: async () => {} }, line: () => '', label: () => '', now: () => Date.now(), log() {} }),
     vaults: [],
     pins: [],
     passkeyDevices: 0,

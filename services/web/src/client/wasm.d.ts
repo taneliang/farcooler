@@ -85,6 +85,8 @@ declare module 'fc-web' {
     onLost: (cause: string, idleMs: number) => void,
     writerKey?: string,
   ): Promise<WebRunner>
+  /// A session key's `raw` public point as its OpenSSH line (ov-1899).
+  export function sessionKeyLine(point: Uint8Array): string
   export function connect(
     conn: import('./tunnel').TunnelConn,
     hostKey: string,
@@ -99,9 +101,13 @@ declare module 'fc-web' {
     /// when the runner is freed.
     onLost: (cause: string, idleMs: number) => void,
     writerKey?: string,
+    /// This browser's session key for the runner, tried first: its line, and
+    /// `crypto.subtle.sign` with it (r then s).
+    sessionLine?: string,
+    sessionSign?: (data: Uint8Array) => Promise<ArrayBuffer>,
   ): Promise<WebRunner>
   /// An SSH login with no session of its own, for every tab to share
-  /// (shared/hub.ts): `connect`'s pin, key and one touch.
+  /// (shared/hub.ts): `connect`'s pin, keys and at most one touch.
   export class WebLink {
     /// Carry `conn` on a new channel to the runner's daemon; resolves once the
     /// runner took it.
@@ -116,6 +122,8 @@ declare module 'fc-web' {
     user: string,
     keyA: string,
     assert: (challenge: Uint8Array) => Promise<import('./device').Signed>,
+    sessionLine?: string,
+    sessionSign?: (data: Uint8Array) => Promise<ArrayBuffer>,
   ): Promise<WebLink>
   export function build(): string
   /// The plan's view model (crates/client's `plan_view`): a request as JSON
@@ -161,6 +169,12 @@ declare module 'fc-web' {
   export function workFailure(word: string, code: string, what: string): string
   export class WebRunner {
     devices(keyA: string): Promise<string>
+    readonly takesSessionKeys: boolean
+    /// `{fingerprint, expiresAt}` as JSON; only on a login the passkey signed.
+    enrollSessionKey(line: string, label: string, replaces: string): Promise<string>
+    /// `[{clientId, fingerprint, label, expiresAt}]` as JSON.
+    sessionKeys(): Promise<string>
+    revokeSessionKey(device: string, fingerprint: string): Promise<void>
     approveBrowser(code: string, account: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<void>
     removeDevice(device: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<void>
     /// Tell the runner this is a sign-out; how long nothing had arrived, ms.

@@ -243,6 +243,14 @@ impl RpcFactory {
         self.with_caller_pid(Some(pid.unwrap_or(crate::caller_seat::UNKNOWN_PID)))
     }
 
+    /// A login with a browser's session key (ov-1899), as the preamble named it.
+    pub fn with_session_key(self, word: Option<String>) -> Self {
+        if let Some(word) = word {
+            self.session.logged_in_with(&word, self.service.authorized_keys());
+        }
+        self
+    }
+
     /// The handler for one accepted connection, registered as a live session.
     ///
     /// Registration happens HERE rather than at the call sites so it cannot be
@@ -658,6 +666,7 @@ fn scope_of(method: Method) -> Scope {
         Method::MemberSetOwnLogin => Scope::HostAdmin,
         Method::RepStart | Method::MemberConnectors => Scope::Control, // a rep's connectors too (ov-586)
         Method::ClientRekey => Scope::Read, // its own line only (`enrollment::rekey`)
+        Method::ClientEnrollSession | Method::ClientRevokeSession => Scope::Read, // its own device's; another's needs `control` (`enrollment::session_keys`)
         Method::SettingsSetBranchPrefix
         | Method::SettingsSetProjector
         | Method::ThemeUpsert
@@ -1049,6 +1058,21 @@ impl Rpc {
                     return Err(DomainError::InvalidArgument { what: "payload" });
                 };
                 Ok(result::Value::ClientRekey(crate::enrollment::rekey(svc, &self.peer, &p).await?))
+            }
+
+            // A browser's session keys (ov-1899): `enrollment::session_keys` has the rules.
+            "client.enroll_session" => {
+                let Some(request::Payload::ClientEnrollSession(p)) = req.payload else {
+                    return Err(DomainError::InvalidArgument { what: "payload" });
+                };
+                Ok(result::Value::ClientEnrollSession(crate::enrollment::enroll_session_key(svc, &self.peer, &self.session, &p).await?))
+            }
+            "client.revoke_session" => {
+                let Some(request::Payload::ClientRevokeSession(p)) = req.payload else {
+                    return Err(DomainError::InvalidArgument { what: "payload" });
+                };
+                crate::person_access::refuse_admin_from_pane(svc, self.caller_pid).await?;
+                Ok(result::Value::ClientList(crate::enrollment::revoke_session_key(svc, &self.peer, &self.session, &p).await?))
             }
 
             "repository.list" => {

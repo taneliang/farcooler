@@ -155,6 +155,16 @@ pub async fn start_with(received: Option<&str>, client_id: &str, scope: Scope) -
         runtime.display(),
         path_for_forced_command(&home, &bin, &line)
     );
+    // The same again from sshd itself, for a line a test writes later exactly as
+    // the fence does: the daemon reads a session key's options strictly
+    // (ov-1899), so that line has no room for the scaffolding.
+    let set_env = format!(
+        "SetEnv HOME={home} FARCOOLER_HOME={rt} FARCOOLER_TEST_STUB_AGENTS=1 PATH={path}{tmux}",
+        home = home.display(),
+        rt = runtime.display(),
+        path = format_args!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display()),
+        tmux = std::env::var("TMUX_TMPDIR").map(|d| format!(" TMUX_TMPDIR={d}")).unwrap_or_default(),
+    );
     let written = std::fs::read_to_string(&authorized_keys).expect("read back the fence");
     let scaffolding = scaffolding + &tmux_tmpdir_option();
     let scaffolded = written.replacen(&line, &format!("{scaffolding},{line}"), 1);
@@ -181,7 +191,8 @@ pub async fn start_with(received: Option<&str>, client_id: &str, scope: Scope) -
              PermitUserEnvironment yes\n\
              PasswordAuthentication no\n\
              KbdInteractiveAuthentication no\n\
-             LogLevel DEBUG1\n",
+             LogLevel DEBUG1\n\
+             {set_env}\n",
             root = root.display(),
             authorized_keys = authorized_keys.display(),
             pid_file = pid_file.display(),

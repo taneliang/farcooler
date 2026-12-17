@@ -257,7 +257,8 @@ async fn main() {
                         local_watcher.clone(),
                         Arc::new(Notify::new()),
                         peer,
-                    ),
+                    )
+                    .with_session_key(preamble.and_then(|said| said.session_key)),
                 ))
             })
             .await

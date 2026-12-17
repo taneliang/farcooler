@@ -11,6 +11,7 @@ import { afterMicrotasks } from '../page-leave'
 import { endWord } from '../passkey-errors'
 import { unlessLate } from '../passkey-prompt'
 import type { Grant } from '../runner-dial'
+import type { SessionSigner } from '../session-key'
 import { NO_SCRIPT, scriptUrl } from '../script-url'
 import type { Path, RunnerConn, Target, TunnelConn } from '../tunnel'
 import type { LinkKey } from './hub'
@@ -25,6 +26,8 @@ export interface SignInAs extends Grant {
 
 export interface SignIn {
   assert: (challenge: Uint8Array) => Promise<Signed>
+  /// This browser's session key for the runner, tried before `assert`.
+  sessionKey?: SessionSigner
   onLost: (cause: string, idleMs: number) => void
   writerKey?: string
   /// No click is behind it.
@@ -66,6 +69,11 @@ export class SharedTab {
         // The PRF output stays in this tab.
         const { authenticatorData, clientDataJSON, signature } = await assert(challenge)
         return { authenticatorData, clientDataJSON, signature }
+      },
+      signSession: async ({ link, data }) => {
+        const key = [...(this.conns.get(link) ?? [])].find(conn => conn.sessionKey)?.sessionKey
+        if (!key) throw new Error('closed')
+        return await key.sign(data)
       },
       wasm: () => deps.wasm(),
       carry: async ({ id, link, target }) => {
@@ -172,6 +180,8 @@ function endedBy(conn: TunnelConn, ended: () => void): TunnelConn {
 export class SharedConn implements RunnerConn {
   /// Asks the passkey, while this is signing in.
   assert: SignIn['assert'] | null = null
+  /// Signs with this browser's session key, for as long.
+  sessionKey: SignIn['sessionKey'] | null = null
   private onPanes: (max: number) => void = () => {}
   private over = false
   private whole = true
@@ -185,11 +195,12 @@ export class SharedConn implements RunnerConn {
 
   /// Sign in, unless a tab has already, then run this tab's own session on
   /// the login.
-  async signIn(key: LinkKey, { assert, onLost, writerKey, automatic, onPanes }: SignIn): Promise<WebRunner> {
+  async signIn(key: LinkKey, { assert, sessionKey, onLost, writerKey, automatic, onPanes }: SignIn): Promise<WebRunner> {
     this.assert = assert
+    this.sessionKey = sessionKey
     this.onPanes = onPanes ?? this.onPanes
     try {
-      const { link, panes } = await this.calls.call<{ link: string; panes: number }>('login', { link: this.link, key, automatic })
+      const { link, panes } = await this.calls.call<{ link: string; panes: number }>('login', { link: this.link, key, automatic, sessionLine: sessionKey?.line })
       if (link !== this.link) {
         const mine = this.link
         this.link = link
@@ -198,7 +209,7 @@ export class SharedConn implements RunnerConn {
       }
       this.onPanes(panes)
     } finally {
-      this.assert = null
+      this.assert = this.sessionKey = null
     }
     if (this.over) throw new Error('closed')
     const doubt = (e: unknown) => {
@@ -372,7 +383,7 @@ export class Sharing {
 /// Sign in to a runner over `conn`, whichever kind it is.
 export async function signInOver(conn: RunnerConn, key: LinkKey, on: SignIn): Promise<WebRunner> {
   if (conn instanceof SharedConn) return await conn.signIn(key, on)
-  const { onLost, writerKey } = on
+  const { sessionKey, onLost, writerKey } = on
   // Why a prompt failed, for the runner's log when this connection closes.
   const asking = async (challenge: Uint8Array) => {
     try {
@@ -384,7 +395,7 @@ export async function signInOver(conn: RunnerConn, key: LinkKey, on: SignIn): Pr
       throw e
     }
   }
-  return await unlessLate(asking, () => conn.connected(), assert => connect(conn, key.hostKey, key.user, key.keyLine, assert, onLost, writerKey))
+  return await unlessLate(asking, () => conn.connected(), assert => connect(conn, key.hostKey, key.user, key.keyLine, assert, onLost, writerKey, sessionKey?.line, sessionKey?.sign))
 }
 
 /// How long looking for a shared login may take before the page says so.

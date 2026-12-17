@@ -86,9 +86,10 @@ fn access_for(scope: Scope) -> Access {
 }
 
 /// Whether a line is one this migration reads: ours, restricted, with a
-/// device id and a scope this build knows.
+/// device id and a scope this build knows. Never a browser's session key
+/// (ov-1899), which stands for its passkey's line and isn't the device's own.
 fn key_a(entry: &Entry) -> bool {
-    !entry.shell_access && !entry.client_id.is_empty() && !matches!(entry.scope, Scope::Unspecified)
+    !entry.shell_access && !entry.client_id.is_empty() && !matches!(entry.scope, Scope::Unspecified) && !fence::is_session_key_line(entry)
 }
 
 /// The device ids that have more than one Key A line. `enroll` never writes a
@@ -296,7 +297,7 @@ pub fn rebuild_skipping(entries: &[Entry], view: &View, raise: &BTreeSet<String>
     let lines = entries
         .iter()
         .map(|entry| {
-            let Some(target) = view.scope_of(&entry.client_id).filter(|_| key_a(entry) && !twice.contains(entry.client_id.as_str())) else {
+            let Some(target) = view.scope_of(&entry.client_id).filter(|_| (key_a(entry) || fence::session_key(entry).is_some()) && !twice.contains(entry.client_id.as_str())) else {
                 return entry.line.clone();
             };
             let up = lower(target, Scope::Control);
@@ -304,7 +305,9 @@ pub fn rebuild_skipping(entries: &[Entry], view: &View, raise: &BTreeSet<String>
             if scope == entry.scope {
                 return entry.line.clone();
             }
-            fence::with_scope(entry, scope).unwrap_or_else(|_| {
+            // A session key follows its passkey, or a demotion would miss it.
+            let written = if key_a(entry) { fence::with_scope(entry, scope) } else { fence::session_key_with_scope(entry, scope) };
+            written.unwrap_or_else(|_| {
                 stuck.push(entry.client_id.clone());
                 entry.line.clone()
             })

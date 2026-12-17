@@ -177,14 +177,14 @@ pub fn signature_blob_for(rp_id: &str, data: &[u8], assertion: &Assertion) -> Re
     Ok(out)
 }
 
-fn string(out: &mut Vec<u8>, bytes: &[u8]) {
+pub(crate) fn string(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
 /// A non-negative integer as an SSH mpint: no leading zero bytes, and one zero
 /// byte in front when the top bit is set.
-fn mpint(out: &mut Vec<u8>, mut value: &[u8]) {
+pub(crate) fn mpint(out: &mut Vec<u8>, mut value: &[u8]) {
     while let [0, rest @ ..] = value {
         value = rest;
     }

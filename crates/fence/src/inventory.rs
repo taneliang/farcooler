@@ -51,6 +51,11 @@ pub struct Listed {
     /// The options field before the key, verbatim (`from=…`, `command=…`),
     /// empty when there is none.
     pub options: String,
+    /// The fingerprint of the passkey a browser's session key stands for
+    /// (ov-1899), on a session line this build wrote whose passkey has a line
+    /// here too. The directory knows passkeys and never hears of session
+    /// keys, so it judges one by this. `None` on every other line.
+    pub session_for: Option<String>,
 }
 
 /// Every key sshd would accept, in file order, primary file first.
@@ -80,7 +85,8 @@ impl Inventory {
             .entries
             .iter()
             .map(|e| {
-                format!("{}\t{}\t{}\t{}\t{}\t{}", e.fingerprint, u8::from(e.inside), e.scope, e.file, e.comment, e.options)
+                let session = e.session_for.as_ref().map(|by| format!("\tsession {by}")).unwrap_or_default();
+                format!("{}\t{}\t{}\t{}\t{}\t{}{session}", e.fingerprint, u8::from(e.inside), e.scope, e.file, e.comment, e.options)
             })
             .collect();
         lines.sort();
@@ -227,6 +233,10 @@ fn scan(contents: &str, markers: Option<Markers<'_>>, file: &'static str, found:
         }
         None => None,
     };
+    // Each session key's place in the list, and its device; and each device's
+    // passkey, which may be on a later line.
+    let mut sessions: Vec<(usize, String)> = Vec::new();
+    let mut passkeys: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     for (at, line) in lines.iter().enumerate() {
         let text = line.trim_matches(|c| is_blank(c) || c == '\r');
         if text.is_empty() || text.starts_with('#') {
@@ -251,11 +261,17 @@ fn scan(contents: &str, markers: Option<Markers<'_>>, file: &'static str, found:
                 "other"
             } else if entry.shell_access {
                 if parsed.options.is_empty() { "shell" } else { "other" }
+            } else if super::session_key(&entry).is_some() {
+                sessions.push((found.entries.len(), entry.client_id.clone()));
+                scope_word(entry.scope)
             } else if entry.scope == Scope::Unspecified
                 || parsed.options != super::key_a_options(&entry.client_id, entry.scope)
             {
                 "other"
             } else {
+                if super::passkey_point(&entry).is_some() {
+                    passkeys.entry(entry.client_id.clone()).or_insert_with(|| entry.fingerprint.clone());
+                }
                 scope_word(entry.scope)
             }
         } else {
@@ -268,7 +284,11 @@ fn scan(contents: &str, markers: Option<Markers<'_>>, file: &'static str, found:
             scope,
             file,
             options: parsed.options.to_string(),
+            session_for: None,
         });
+    }
+    for (at, client_id) in sessions {
+        found.entries[at].session_for = passkeys.get(&client_id).cloned();
     }
 }
 

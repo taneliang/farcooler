@@ -13,7 +13,8 @@ use sha2::{Digest, Sha256};
 use super::*;
 use crate::step_up_rpc::now_ms;
 use farcooler_store::access::Access;
-use crate::rpc_people::tests::{call, factory, set};
+use crate::rpc_people::tests::set;
+pub(crate) use crate::rpc_people::tests::{call, factory};
 
 pub(crate) fn key(n: u8) -> String {
     use ssh_key::public::{Ed25519PublicKey, KeyData};
@@ -558,7 +559,7 @@ async fn a_walk_only_caller_trusts_no_key() {
 async fn an_unknown_device_gets_no_session() {
     use farcooler_transport::SessionPreamble;
     let r = runner().await;
-    let said = |id: &str| SessionPreamble { scope: "host_admin".into(), client: Some(id.into()) };
+    let said = |id: &str| SessionPreamble { scope: "host_admin".into(), client: Some(id.into()), session_key: None };
     let admitted = |id: &str| crate::sessions::admit_preamble(&r.svc, Some(&said(id))).map(|p| p.client_id);
     assert_eq!(admitted("made-up-1"), None, "an id nobody enrolled");
     assert_eq!(admitted("phone-o"), Some(Some("phone-o".into())), "the owner's phone, by its line");

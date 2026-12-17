@@ -71,6 +71,7 @@
       "projector_setting": "FSEvents through the running daemon.",
       "a_change_set_tells_the_truth_about_a_worktree": "FSEvents through the running daemon.",
       "a_real_sshd_admits_a_passkey": "Real sshd/pipe/process behavior on Darwin.",
+      "a_real_sshd_ends_a_session_key": "Real sshd/pipe/process behavior on Darwin.",
       "a_real_sshd_forces_the_scope": "Real sshd/pipe/process behavior on Darwin.",
       "a_real_sshd_master_outlives_a_revoke": "Real sshd/pipe/process behavior on Darwin.",
       "passkey_keys_follow_the_sshd": "Real sshd/pipe/process behavior on Darwin.",

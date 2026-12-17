@@ -1,6 +1,7 @@
 /// What the page knows of the signed-in account in this tab. Kept beside
 /// app.ts so that file stays inside the line budget.
 
+import type { SessionKeys } from './session-key'
 import type { Device } from './device'
 import type { PinRecord } from './pins'
 import type { RunnerDialer } from './runner-dial'
@@ -25,6 +26,8 @@ export interface Session {
   /// only: the passkey gives it again.
   vault?: { key: CryptoKey; uv: boolean }
   copyWork?: Promise<void>
+  /// This browser's key for each runner, which signs in with no touch.
+  keys: SessionKeys
   signingOut?: boolean
   /// The account's sealed copies, when this browser has no passkey of its own
   /// yet: their credential ids are the passkeys Make Passkey mustn't replace.

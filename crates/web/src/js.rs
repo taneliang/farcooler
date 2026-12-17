@@ -146,6 +146,26 @@ impl Authenticate for JsAuthenticator {
     }
 }
 
+/// `sign(data: Uint8Array) → Promise<ArrayBuffer>`: this browser's session key
+/// for the runner, through `crypto.subtle.sign`.
+struct JsSessionKey(Function);
+
+impl crate::session_key::Sign for JsSessionKey {
+    fn sign(&mut self, data: Vec<u8>) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SignError>> + Send>> {
+        let sign = self.0.clone();
+        Box::pin(AssertSend(async move {
+            let failed = |_| SignError::Sign("the session key did not sign".into());
+            let promise = sign.call1(&JsValue::NULL, &Uint8Array::from(&data[..])).map_err(failed)?;
+            let signature = JsFuture::from(Promise::from(promise)).await.map_err(failed)?;
+            Ok(Uint8Array::new(&signature).to_vec())
+        }))
+    }
+}
+
+fn session_login(line: Option<String>, sign: Option<Function>) -> Option<crate::session_key::Login> {
+    line.zip(sign).map(|(line, sign)| crate::session_key::Login { line, signer: Box::new(JsSessionKey(sign)) })
+}
+
 /// The SSH stream over a connection the page dialed (a WebRTC data channel to
 /// a runner, or a WebSocket to the local bridge):
 /// `{read() → Promise<Uint8Array | null>, write(bytes), close()}`.
@@ -392,6 +412,13 @@ pub fn passkey_key_line(spki: &[u8], comment: &str) -> Result<String, JsValue> {
     passkey::public_line(spki, comment).map_err(web_failure)
 }
 
+/// A new session key's public point (WebCrypto's `raw` export) as its OpenSSH
+/// line (ov-1899).
+#[wasm_bindgen(js_name = sessionKeyLine)]
+pub fn session_key_line(point: &[u8]) -> Result<String, JsValue> {
+    crate::session_key::public_line(point).map_err(web_failure)
+}
+
 /// The `SHA256:` fingerprint the phone shows beside this browser's name.
 #[wasm_bindgen]
 pub fn fingerprint(public_key: &str) -> Option<String> {
@@ -414,7 +441,9 @@ pub fn new_writer_key() -> String {
 
 /// SSH to a runner over a dialed data channel, refusing any host key but
 /// `host_key`, signing in with the passkey `key_a` through `assert` (one
-/// touch), and start its control session.
+/// touch), and start its control session. `session_line` and `session_sign`,
+/// when the page has a session key for this runner, are tried first, with no
+/// touch (ov-1899).
 ///
 /// The connection is watched from the moment it is up (ov-772):
 /// `on_lost(cause, idle_ms)` is called once if the channel goes quiet for
@@ -431,14 +460,17 @@ pub async fn connect(
     assert: Function,
     on_lost: Function,
     writer_key: Option<String>,
+    session_line: Option<String>,
+    session_sign: Option<Function>,
 ) -> Result<WebRunner, JsValue> {
     let clock: std::sync::Arc<dyn crate::liveness::Clock> = std::sync::Arc::new(PageClock);
     let link = Link::new(clock.clone(), Liveness::TUNNEL);
     let stream = link.tap(bridge(conn)?);
     let signer = PasskeySigner(JsAuthenticator(assert));
+    let session = session_login(session_line, session_sign);
     let writer_instance = writer_key.and_then(|key| Uuid::parse_str(&key).ok());
     let watched = link.clone();
-    let runner = handshake::sign_in(clock, handshake::HANDSHAKE, stream, &host_key, &user, &key_a, signer, link, writer_instance, move || {
+    let runner = handshake::sign_in(clock, handshake::HANDSHAKE, stream, &host_key, &user, session, &key_a, signer, link, writer_instance, move || {
         let (cause, idle_ms) = watched.ended().map_or(("", 0), |e| (e.cause, e.idle_ms));
         let _ = on_lost.call2(&JsValue::NULL, &cause.into(), &(idle_ms as f64).into());
     })
@@ -483,11 +515,20 @@ pub async fn connect_local(conn: JsValue, open: Function, on_lost: Function, wri
 pub struct WebLink(std::rc::Rc<crate::ssh::Connection>);
 
 /// Log in to a runner as `connect` does, with the same pin and the same one
-/// touch through `assert`, and start no session on it.
+/// touch through `assert`, or none with a session key, and start no session.
 #[wasm_bindgen(js_name = openLink)]
-pub async fn open_link(conn: JsValue, host_key: String, user: String, key_a: String, assert: Function) -> Result<WebLink, JsValue> {
+pub async fn open_link(
+    conn: JsValue,
+    host_key: String,
+    user: String,
+    key_a: String,
+    assert: Function,
+    session_line: Option<String>,
+    session_sign: Option<Function>,
+) -> Result<WebLink, JsValue> {
     let signer = PasskeySigner(JsAuthenticator(assert));
-    let connection = handshake::log_in(std::sync::Arc::new(PageClock), handshake::HANDSHAKE, bridge(conn)?, &host_key, &user, &key_a, signer)
+    let session = session_login(session_line, session_sign);
+    let connection = handshake::log_in(std::sync::Arc::new(PageClock), handshake::HANDSHAKE, bridge(conn)?, &host_key, &user, session, &key_a, signer)
         .await
         .map_err(web_failure)?;
     Ok(WebLink(std::rc::Rc::new(connection)))
@@ -522,6 +563,37 @@ impl WebRunner {
         let listed = runner.clients().await.map_err(web_failure)?;
         let rows = crate::approve::devices(&listed.to_string(), &key_a).map_err(|e| failure("protocol", &e.to_string()))?;
         serde_json::to_string(&rows).map_err(|e| failure("protocol", &e.to_string()))
+    }
+
+    /// Whether this runner enrolls session keys (ov-1899).
+    #[wasm_bindgen(getter, js_name = takesSessionKeys)]
+    pub fn takes_session_keys(&self) -> bool {
+        self.0.session.takes_session_keys()
+    }
+
+    /// Enroll `line` as this browser's session key, in place of `replaces`:
+    /// `{fingerprint, expiresAt}`.
+    #[wasm_bindgen(js_name = enrollSessionKey)]
+    pub async fn enroll_session_key(&self, line: String, label: String, replaces: String) -> Result<String, JsValue> {
+        let runner = self.0.clone();
+        let key = runner.session.enroll_session_key(&line, &label, &replaces).await.map_err(|e| web_failure(e.into()))?;
+        Ok(serde_json::json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at }).to_string())
+    }
+
+    /// The session keys on this runner, as `[{clientId, fingerprint, label, expiresAt}]`.
+    #[wasm_bindgen(js_name = sessionKeys)]
+    pub async fn session_keys(&self) -> Result<String, JsValue> {
+        let runner = self.0.clone();
+        let listed = runner.clients().await.map_err(web_failure)?;
+        let rows = crate::approve::session_keys(&listed.to_string()).map_err(|e| failure("protocol", &e.to_string()))?;
+        serde_json::to_string(&rows).map_err(|e| failure("protocol", &e.to_string()))
+    }
+
+    /// Take one session key off this runner and end what it logged in.
+    #[wasm_bindgen(js_name = revokeSessionKey)]
+    pub async fn revoke_session_key(&self, device: String, fingerprint: String) -> Result<(), JsValue> {
+        let runner = self.0.clone();
+        runner.session.revoke_session_key(&device, &fingerprint).await.map(|_| ()).map_err(|e| web_failure(e.into()))
     }
 
     /// Add the browser `code` names to this runner: one passkey prompt that

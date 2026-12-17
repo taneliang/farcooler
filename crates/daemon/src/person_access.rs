@@ -423,7 +423,7 @@ pub(crate) async fn member_set(
 /// none), and a device whose line is below their ceiling is capped to it, so
 /// the access and the caps together reproduce every line.
 fn record_binding(store: &Store, entries: &[Entry], member: &farcooler_store::people::Member) -> Result<()> {
-    let key_a = |id: &str| entries.iter().find(|e| !e.shell_access && e.client_id == id && !matches!(e.scope, Scope::Unspecified));
+    let key_a = |id: &str| entries.iter().find(|e| !e.shell_access && !fence::is_session_key_line(e) && e.client_id == id && !matches!(e.scope, Scope::Unspecified));
     if store.member_access(&member.handle)?.is_none() {
         let highest = member.devices.iter().filter_map(|d| key_a(d)).map(|e| e.scope).max_by_key(|s| rank(*s));
         let access = match highest {

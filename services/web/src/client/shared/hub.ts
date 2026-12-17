@@ -7,8 +7,8 @@
 ///   to load, dials the runner and takes the stream up.
 /// - **Each tab runs its own session** on channels this opens, as ssh's
 ///   ControlMaster does, so a tab's panes, draft and liveness are its own.
-/// - **No new power.** The passkey still signs every SSH login, asked for in
-///   the tab that wants it. What is shared is one login's connection, only
+/// - **No new power.** This browser's session key (ov-1899) or its passkey
+///   still signs every SSH login, in the tab that wants it. What is shared is one login's connection, only
 ///   with tabs of this origin signed in to the same account with the same key
 ///   and the same grant, and Sign Out closes it.
 ///
@@ -16,6 +16,7 @@
 /// without a worker.
 
 import type { Signed } from '../device'
+import type { SessionSigner } from '../session-key'
 import { MAX_LIVE_PANES } from '../panes'
 import { unlessLate } from '../passkey-prompt'
 import type { Target, TunnelConn } from '../tunnel'
@@ -31,6 +32,13 @@ export interface LinkKey {
   user: string
 }
 
+/// How a tab signs in. `sessionLine` is its session key's, which it signs with.
+interface HowToSignIn {
+  key: LinkKey
+  automatic: boolean
+  sessionLine?: string
+}
+
 /// An SSH login, as crates/web's `WebLink` is.
 export interface Login {
   /// Rejects with `exec_failed` when the runner refuses the channel.
@@ -41,9 +49,9 @@ export interface Login {
 }
 
 export interface HubDeps {
-  /// SSH in over `conn`, signing with `sign` (one touch). `wasm` fetches the
-  /// module the first time.
-  openLink(conn: TunnelConn, key: LinkKey, sign: (challenge: Uint8Array) => Promise<Signed>, wasm: () => Promise<ArrayBuffer>): Promise<Login>
+  /// SSH in over `conn`, signing with `sessionKey` if the runner takes it, or
+  /// else `sign` (one touch). `wasm` fetches the module the first time.
+  openLink(conn: TunnelConn, key: LinkKey, sign: (challenge: Uint8Array) => Promise<Signed>, wasm: () => Promise<ArrayBuffer>, sessionKey?: SessionSigner): Promise<Login>
   /// Resolves once the tab holding the lock `name` is gone.
   gone(name: string): Promise<void>
 }
@@ -279,12 +287,12 @@ export class Hub {
 
   /// Sign in over `link`, or join a login another tab made meanwhile. Answers
   /// the link this tab is on, and how many panes it may attach there.
-  private async login(tab: Tab, own: Link, how: { key: LinkKey; automatic: boolean }): Promise<{ link: string; panes: number }> {
+  private async login(tab: Tab, own: Link, how: HowToSignIn): Promise<{ link: string; panes: number }> {
     const link = await this.loggedIn(tab, own, how)
     return { link, panes: this.panes(this.links.get(link)) }
   }
 
-  private async loggedIn(tab: Tab, link: Link, { key, automatic }: { key: LinkKey; automatic: boolean }): Promise<string> {
+  private async loggedIn(tab: Tab, link: Link, { key, automatic, sessionLine }: HowToSignIn): Promise<string> {
     const name = JSON.stringify(key)
     // Every tab loses a dropped connection at once. One signs in, the one in
     // view first; the others wait and share it. A click never waits: the
@@ -305,7 +313,13 @@ export class Hub {
     const opening = unlessLate(
       challenge => tab.calls.call<Signed>('sign', { link: link.id, challenge: challenge.slice() }),
       () => !link.stream.over,
-      assert => this.deps.openLink(link.stream, key, assert, () => tab.calls.call<ArrayBuffer>('wasm', null)),
+      assert => this.deps.openLink(
+        link.stream,
+        key,
+        assert,
+        () => tab.calls.call<ArrayBuffer>('wasm', null),
+        sessionLine === undefined ? undefined : { line: sessionLine, sign: data => tab.calls.call<ArrayBuffer>('signSession', { link: link.id, data: data.slice() }) },
+      ),
     )
     this.logins.set(name, opening)
     try {

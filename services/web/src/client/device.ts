@@ -5,7 +5,9 @@
 ///   made for this build's app host as its RP ID. Its private half never
 ///   reaches this page or this profile's files. What is kept here is only how
 ///   to name it to the authenticator (its credential id) and its public key.
-///   Every sign-in asks for it, at one touch.
+///   Signing in with it costs one touch, which then enrolls a session key.
+/// - **A session key for each runner** (ov-1899): a non-extractable key that
+///   signs in there with no touch for seven days (session-key.ts).
 /// - **The account** that enrolled it. A different account signed in on this
 ///   browser never sees or uses the passkey or the runners: they are deleted,
 ///   and Sign Out deletes them too (ov-764 review). The passkey itself stays
@@ -20,6 +22,7 @@
 import type { Assertion } from './pins'
 import { type Ask, asking } from './passkey-ask'
 import { noting } from './passkey-errors'
+import type { KeyStore, SessionKey } from './session-key'
 import { type Prf, prfExtension, prfOf } from './vault'
 
 export interface Granted {
@@ -102,7 +105,18 @@ async function transact<T>(mode: IDBTransactionMode, work: (store: IDBObjectStor
 
 export const readDevice = () => transact<Device | undefined>('readonly', store => store.get(KEY))
 export const saveDevice = (device: Device) => transact('readwrite', store => store.put(device, KEY))
-export const forgetDevice = () => transact('readwrite', store => store.delete(KEY))
+/// This browser's record and every session key it holds.
+export const forgetDevice = () => transact('readwrite', store => store.clear())
+
+const sessionKeyAt = (runner: string) => `session:${runner}`
+
+/// Where this browser's session keys are kept: beside its record, so they go
+/// together, and never in the sealed copy.
+export const keyStore: KeyStore = Object.freeze({
+  get: runner => transact<SessionKey | undefined>('readonly', store => store.get(sessionKeyAt(runner))),
+  put: (runner, key) => transact('readwrite', store => store.put(key, sessionKeyAt(runner))),
+  remove: runner => transact('readwrite', store => store.delete(sessionKeyAt(runner))),
+} satisfies KeyStore)
 
 /// This browser's device for `account`, made the first time it is needed.
 ///

@@ -184,6 +184,7 @@ async fn a_cut_list_keeps_outside_keys_first_and_says_how_many_there_were() {
         scope,
         file: "authorized_keys",
         options: "o".repeat(300),
+        session_for: None,
     };
     for i in 0..600 {
         inv.entries.push(listed(i, true, "control"));
@@ -216,6 +217,7 @@ fn a_list_of_control_characters_is_cut_by_its_serialized_size() {
             scope: if i >= 250 { "control" } else { "other" },
             file: "authorized_keys",
             options: "\u{2}".repeat(300),
+            session_for: None,
         });
     }
     let wire = serde_json::to_vec(&super::inventory::field(&inv, &inv.digest(), true)).unwrap();

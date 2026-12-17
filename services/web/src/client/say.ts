@@ -8,6 +8,7 @@ type Plain =
   | 'code_expired' | 'not_in_account' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
   | 'runners_title' | 'not_here_title' | 'connect_to' | 'or_another_runner'
   | 'finding_runner' | 'which_runner' | 'open_runner'
+  | 'session_keys_detail' | 'revoke_button'
   | 'connect_first' | 'choose_runner' | 'reply_not_sent' | 'invitations' | 'decline' | 'connect_malformed'
 
 export type Say =
@@ -23,6 +24,8 @@ export type Say =
   | { say: 'remove_label'; confirming: boolean; device: string }
   | { say: 'removing'; device: string; runner: string }
   | { say: 'removed'; device: string; done: string[]; failed: string[]; offline: string[] }
+  | { say: 'session_key_row'; label: string; runner: string; expires_at: number; now: number }
+  | { say: 'revoke_label' | 'revoked'; device: string; runner: string }
   | { say: 'code_refused'; word: string }
   | { say: 'not_connected'; runners: string[] }
   | { say: 'check_code'; failed: string[] }
