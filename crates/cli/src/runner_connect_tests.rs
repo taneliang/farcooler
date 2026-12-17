@@ -261,3 +261,40 @@ fn the_short_install_id_is_the_relays() {
     assert_eq!(machine_words("studio.local", "install-1"), "On Account, this runner shows On studio.local · Install 05a8fbf3.");
     assert_eq!(machine_words("", "install-1"), "On Account, this runner shows Install 05a8fbf3.");
 }
+
+// ov-1907: the question a paired runner asks before it makes a code, over real
+// HTTP on loopback: with its own token, and only of the relay it paired with.
+#[tokio::test]
+async fn a_paired_runner_asks_its_own_relay_whether_it_is_listed() {
+    use std::io::{Read, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let asked = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        for (status, body) in [("200 OK", r#"{"account":"a","email":"a@example.com","runner":"studio"}"#), ("404 Not Found", "{}")] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut read = Vec::new();
+            let mut chunk = [0; 4096];
+            // The head and then the body, which ends the JSON with a brace.
+            while !(read.ends_with(b"}") && read.windows(4).any(|w| w == b"\r\n\r\n")) {
+                let n = stream.read(&mut chunk).unwrap();
+                assert!(n > 0, "the request ended early");
+                read.extend_from_slice(&chunk[..n]);
+            }
+            requests.push(String::from_utf8(read).unwrap());
+            write!(stream, "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+        requests
+    });
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(already_connected(&origin, dir.path(), "ssh-ed25519 K").await, None, "an unpaired runner asks nobody");
+    farcooler_daemon::push::Pairing { relay: origin.clone(), token: "t0ken".into() }.save_in(dir.path()).unwrap();
+    assert_eq!(already_connected("https://relay.example.com", dir.path(), "ssh-ed25519 K").await, None, "another relay isn't asked");
+    let words = already_connected(&origin, dir.path(), "ssh-ed25519 K").await.unwrap();
+    assert!(words.starts_with("studio is already in a@example.com's account"), "{words}");
+    assert_eq!(already_connected(&origin, dir.path(), "ssh-ed25519 K").await, None, "a refused token goes on to connect");
+    let requests = asked.join().unwrap();
+    assert!(requests[0].starts_with("POST /v1/runner/account "), "{}", requests[0]);
+    assert!(requests[0].to_lowercase().contains("authorization: bearer t0ken"), "{}", requests[0]);
+    assert!(requests[0].contains(r#"{"runnerKey":"ssh-ed25519 K"}"#), "{}", requests[0]);
+}
