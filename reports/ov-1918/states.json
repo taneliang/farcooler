@@ -1,0 +1,150 @@
+[
+  {
+    "name": "signin-make-passkey",
+    "note": ""
+  },
+  {
+    "name": "signin-register-browser",
+    "note": ""
+  },
+  {
+    "name": "signin-add-runner",
+    "note": ""
+  },
+  {
+    "name": "signin-enroll-waiting",
+    "note": ""
+  },
+  {
+    "name": "signin-enroll-cli",
+    "note": ""
+  },
+  {
+    "name": "signin-compare-code",
+    "note": ""
+  },
+  {
+    "name": "connect-ask",
+    "note": ""
+  },
+  {
+    "name": "first-landing",
+    "note": ""
+  },
+  {
+    "name": "board",
+    "note": ""
+  },
+  {
+    "name": "board-backlog",
+    "note": ""
+  },
+  {
+    "name": "board-done",
+    "note": ""
+  },
+  {
+    "name": "needs",
+    "note": ""
+  },
+  {
+    "name": "needs-open-item",
+    "note": ""
+  },
+  {
+    "name": "plan",
+    "note": ""
+  },
+  {
+    "name": "landings-empty",
+    "note": ""
+  },
+  {
+    "name": "landings-gate",
+    "note": ""
+  },
+  {
+    "name": "landings-row-open",
+    "note": ""
+  },
+  {
+    "name": "pane-composer-focus",
+    "note": ""
+  },
+  {
+    "name": "pane-collapsed",
+    "note": ""
+  },
+  {
+    "name": "search-empty",
+    "note": ""
+  },
+  {
+    "name": "search-query",
+    "note": ""
+  },
+  {
+    "name": "search-no-match",
+    "note": ""
+  },
+  {
+    "name": "settings",
+    "note": ""
+  },
+  {
+    "name": "runner-sheet",
+    "note": ""
+  },
+  {
+    "name": "help-keys",
+    "note": ""
+  },
+  {
+    "name": "ticket-activity",
+    "note": ""
+  },
+  {
+    "name": "ticket-terminal",
+    "note": ""
+  },
+  {
+    "name": "ticket-brief",
+    "note": ""
+  },
+  {
+    "name": "ticket-long-title",
+    "note": ""
+  },
+  {
+    "name": "new-terminal-dialog",
+    "note": ""
+  },
+  {
+    "name": "terminal-agent",
+    "note": ""
+  },
+  {
+    "name": "error-runner-degraded",
+    "note": ""
+  },
+  {
+    "name": "loading-boot",
+    "note": ""
+  },
+  {
+    "name": "offline",
+    "note": ""
+  },
+  {
+    "name": "offline-later",
+    "note": ""
+  },
+  {
+    "name": "error-runner-gone",
+    "note": ""
+  },
+  {
+    "name": "error-runner-gone-reload",
+    "note": ""
+  }
+]
