@@ -31,7 +31,7 @@ import { WebSocket } from 'ws'
 
 import { lateReadWalk } from './late-read-walk.mjs'
 import { browser, cli, dist, localWalk, newContext, onlyLoopback, opened, shoot, startBridge, startWorkdayCore, step, stopping, until, watch } from './local-host.mjs'
-import { answerNeed, assert, chooseCheckout, followLanding, LIVE, nativeTakeover, recoverLost, reviewChanges, secondTab, startAgent, tmuxOutage, wait, writerStatus } from './workday-steps.mjs'
+import { answerNeed, assert, chooseCheckout, followLanding, LIVE, nativeTakeover, orderPlan, recoverLost, reviewChanges, secondTab, startAgent, tmuxOutage, wait, writerStatus } from './workday-steps.mjs'
 
 /// What another OS user can do while no bridge holds `port`: serve a page on
 /// the bridge's own origin that hands over whatever the page kept, and answer
@@ -185,6 +185,7 @@ async function workday() {
   await answerNeed(page)
   await reviewChanges(page)
   await followLanding(page, core.dir)
+  await orderPlan(page, cli, core.runtime)
   await context.close()
 
   await step('a terminal started before going elsewhere opened nothing, its read late or failed', async () => {

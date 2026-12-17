@@ -4,7 +4,7 @@
 // on a checkout, its trouble and its hand-overs, the answer it waits for, its
 // diff, and its landing. A step that fails throws.
 
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -215,4 +215,36 @@ export async function followLanding(page, dir) {
   writeFileSync(join(dir, 'advance-landing'), '')
   await now('CI')
   console.log('followed the runner’s landing through its gate on Landings')
+}
+
+/// The Plan over a real runner (ov-1758): two tickets made and moved to To Do at the runner come up in Next with no
+/// reload, Reorder opens the board's drag dialog, and the order a drag leaves is the Plan's.
+export async function orderPlan(page, cli, runtime) {
+  const farcooler = (...args) => {
+    const { status, stdout, stderr } = spawnSync(cli, args, { env: { ...process.env, FARCOOLER_HOME: runtime }, encoding: 'utf8', timeout: 30_000 })
+    assert(status === 0, `farcooler ${args.join(' ')}: ${stdout}${stderr}`)
+    return stdout
+  }
+  await page.getByRole('link', { name: 'Plan', exact: true }).click()
+  await page.locator('.g-plan-head[data-section="next"]').waitFor(wait)
+  for (const title of ['First in the line', 'Second in the line']) {
+    const made = JSON.parse(farcooler('task', 'create', '--json', '--title', title))
+    farcooler('task', 'set', made.task?.key ?? made.key, '--status', 'todo')
+  }
+  const row = title => page.locator('.g-plan-row', { hasText: title })
+  const order = () => page.locator('.g-plan-row').evaluateAll(rows => rows.map(r => r.innerText).filter(t => t.includes('in the line')).map(t => t.includes('First') ? 'first' : 'second').join())
+  await row('First in the line').waitFor(wait)
+  await row('Second in the line').waitFor(wait)
+  const before = await order()
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click()
+  const dialog = page.locator('#plan-list[open]')
+  const ticket = title => dialog.locator('.plan-ticket', { hasText: title })
+  const [first, second] = before === 'first,second' ? ['First in the line', 'Second in the line'] : ['Second in the line', 'First in the line']
+  await ticket(second).waitFor(wait)
+  await ticket(second).dragTo(ticket(first), { targetPosition: { x: 20, y: 2 } })
+  const swapped = before.split(',').reverse().join()
+  await dialog.locator('#plan-list-close').click()
+  for (let i = 0; i < 100 && await order() !== swapped; i++) await page.waitForTimeout(100)
+  assert(await order() === swapped, `the drag left ${await order()}, not ${swapped}`)
+  console.log('two tickets came up in the Plan’s Next as they were queued, and a drag in Reorder’s dialog changed their order there')
 }
