@@ -10,7 +10,9 @@
 ///   (8 letters, `XXXX-XXXX`) is what the person types. Both are kept as
 ///   hashes. `url` is the web app's /connect for this channel, or null.
 /// - `/v1/connect/look` (session), `{code}`: the runner's name, where its
-///   request came from and when, for the confirm page.
+///   request came from and when, for the confirm page. `inAccount` is the name
+///   and grant key the signed-in account already lists that runner under, or
+///   null (ov-1907), so the page can say there is nothing to connect.
 /// - `/v1/connect/confirm` (session), `{code}`: Connect Runner. Marks the
 ///   request confirmed by this account, once.
 /// - `/v1/connect/poll` (secret), `{secret}`: 409 `waiting` before a confirm,
@@ -102,7 +104,7 @@ export function typedCode(value: unknown): string | null {
 
 /// Where a request came from, as Cloudflare reports it: `Berlin, DE`, or the
 /// country alone. Nothing that the requester wrote.
-function placeOf(request: Request): string | null {
+export function placeOf(request: Request): string | null {
   const cf = (request as { cf?: { city?: unknown; country?: unknown } }).cf
   const clean = (value: unknown, most: number) =>
     typeof value === 'string' ? [...withoutUnshown(value).replace(/\s+/g, ' ').trim()].slice(0, most).join('') || null : null
@@ -210,6 +212,7 @@ interface Live {
   place: string | null
   created_at: number
   expires_at: number
+  runner_key_fingerprint: string
 }
 
 /// Look and confirm: a session, then the guessing limits, then the code. A
@@ -269,7 +272,7 @@ async function typed(
 
 async function liveByCode(env: Env, code: string, now: number): Promise<Live | null> {
   return await env.DB.prepare(
-    `SELECT secret_hash, name, place, created_at, expires_at FROM connect_requests
+    `SELECT secret_hash, name, place, created_at, expires_at, runner_key_fingerprint FROM connect_requests
      WHERE code_hash = ? AND confirmed_at IS NULL AND expires_at > ?`,
   )
     .bind(await hashed('code', code), now)
@@ -278,10 +281,19 @@ async function liveByCode(env: Env, code: string, now: number): Promise<Live | n
 
 /// What the confirm page shows before its button. Null for a code that isn't
 /// live, which `typed` counts as a miss.
-async function look(_account: string, code: string, env: Env, now: number): Promise<Response | null> {
+async function look(account: string, code: string, env: Env, now: number): Promise<Response | null> {
   const row = await liveByCode(env, code, now)
   if (!row) return null
-  return json({ name: row.name, place: row.place, createdAt: row.created_at, expiresAt: row.expires_at })
+  // Only the signed-in account's own roles are read: another account's runner
+  // answers as a new one.
+  const mine = await env.DB.prepare(
+    `SELECT n.name, n.grant_key FROM runners n JOIN runner_roles r ON r.runner_id = n.id AND r.account_id = ?
+     WHERE n.runner_key_fingerprint = ?`,
+  )
+    .bind(account, row.runner_key_fingerprint)
+    .first<{ name: string; grant_key: string | null }>()
+  const inAccount = mine ? { name: mine.name, grantKey: mine.grant_key } : null
+  return json({ name: row.name, place: row.place, createdAt: row.created_at, expiresAt: row.expires_at, inAccount })
 }
 
 /// Connect Runner: one UPDATE that only an unconfirmed, live request takes, so
@@ -358,17 +370,22 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env,
   if (answer.status !== 200) return answer
   const added = (await answer.clone().json()) as { runner: string }
   await env.DB.prepare(`UPDATE runners SET connected_from = ? WHERE id = ?`).bind(row.place, added.runner).run()
-  // Every device on the account hears it: each app install by APNs or FCM,
-  // and each browser by a Web Push wake whose worker reads this notice back
-  // from the relay (`tellBrowsers`), in the same words.
-  const notice = connectNotice(row.name, row.place)
+  await tellConnected(env, row.account_id, row.name, row.place, ctx)
+  return answer
+}
+
+/// Every device on the account hears that a runner joined it, by `runner
+/// connect` or, for a new runner, by `join` (ov-1907): each app install by
+/// APNs or FCM, and each browser by a Web Push wake whose worker reads this
+/// notice back from the relay (`tellBrowsers`), in the same words.
+export async function tellConnected(env: Env, account: string, name: string, place: string | null, ctx?: ExecutionContext): Promise<void> {
+  const notice = connectNotice(name, place)
   const telling = Promise.allSettled([
-    tellAccount(env, row.account_id, notice, { kind: 'runner_connected' }),
-    tellBrowsers(env, row.account_id, 'runner_connected', notice),
+    tellAccount(env, account, notice, { kind: 'runner_connected' }),
+    tellBrowsers(env, account, 'runner_connected', notice),
   ])
   if (ctx) ctx.waitUntil(telling)
   else await telling
-  return answer
 }
 
 /// `--claim`: take the runner back from whoever lists it, or, when nobody

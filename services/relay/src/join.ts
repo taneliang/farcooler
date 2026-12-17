@@ -16,7 +16,9 @@
 /// - `/v1/join/register` (claim), `{claim, install, name, runnerKey,
 ///   issuedAt, proof}`: once approved, the runner is added to the account on
 ///   its own signature, exactly as `directory/runners/register` adds one.
-///   Answers `{runner, team, token}`, once; before approval, 409 `waiting`;
+///   Answers `{runner, team, token}`, once, with `already` and the listed
+///   `name` for a runner that was in the account. A new one sends the
+///   account `runner connect`'s notice (ov-1907). Before approval, 409 `waiting`;
 ///   for a runner already in another team the person is in, 409 `in_team`
 ///   and nothing added (`inTeam`, ov-1588).
 ///
@@ -28,6 +30,7 @@
 /// approval, and only for whoever posted the reply that was approved.
 
 import { REPLY_TTL_MS, looksSealed, SEALED } from './ceremony-reply'
+import { placeOf, tellConnected } from './connect'
 import { audit, bodyOf, requireUser } from './directory/common'
 import { register, proveRunner } from './directory/runners'
 import { readLimited } from './heartbeat-body'
@@ -55,7 +58,7 @@ const hashed = (kind: 'ticket' | 'claim', secret: string) => sha256(`join-${kind
 /// One answer for every ticket or claim that isn't live, so a guess learns nothing.
 const gone = () => json({ error: 'not found' }, 404)
 
-export async function join(request: Request, env: Env, pathname: string): Promise<Response> {
+export async function join(request: Request, env: Env, pathname: string, ctx?: ExecutionContext): Promise<Response> {
   switch (pathname.slice(JOIN_PREFIX.length)) {
     case 'ticket':
       return await ticket(request, env)
@@ -66,7 +69,7 @@ export async function join(request: Request, env: Env, pathname: string): Promis
     case 'reply':
       return await throttled(request, env, reply)
     case 'register':
-      return await throttled(request, env, finish)
+      return await throttled(request, env, (body, request, env) => finish(body, request, env, ctx))
     default:
       return json({ error: 'not found' }, 404)
   }
@@ -157,7 +160,8 @@ async function approve(request: Request, env: Env): Promise<Response> {
   const now = Date.now()
   const row = await env.DB.prepare(
     `SELECT ticket_hash, team_id FROM join_tickets
-     WHERE account_id = ? AND ceremony = ? AND claim_hash IS NOT NULL AND approved_at IS NULL AND expires_at > ?`,
+     WHERE account_id = ? AND ceremony = ? AND claim_hash IS NOT NULL AND approved_at IS NULL AND expires_at > ?
+     ORDER BY expires_at DESC`,
   )
     .bind(account, ceremony, now)
     .first<{ ticket_hash: string; team_id: string }>()
@@ -173,7 +177,7 @@ async function approve(request: Request, env: Env): Promise<Response> {
   return json({ ok: true })
 }
 
-async function finish(body: Record<string, unknown>, request: Request, env: Env): Promise<Response> {
+async function finish(body: Record<string, unknown>, request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (typeof body.claim !== 'string' || !SECRET.test(body.claim)) return gone()
   const claimHash = await hashed('claim', body.claim)
   const row = await env.DB.prepare(`SELECT account_id, team_id, approved_at FROM join_tickets WHERE claim_hash = ? AND expires_at > ?`)
@@ -187,7 +191,13 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env)
   // a claim adds one runner and a stale proof doesn't use it up.
   const spent = await env.DB.prepare(`DELETE FROM join_tickets WHERE claim_hash = ? AND approved_at IS NOT NULL`).bind(claimHash).run()
   if ((spent.meta?.changes ?? 0) !== 1) return gone()
-  return (await inTeam(env, proven.account, proven.team, proven.key.fingerprint)) ?? (await register(env, proven))
+  const listed = await inTeam(env, proven.account, proven.team, proven.key.fingerprint)
+  if (listed) return listed
+  const answer = await register(env, proven)
+  if (answer.status === 200 && !((await answer.clone().json()) as { already?: boolean }).already) {
+    await tellConnected(env, proven.account, proven.name, placeOf(request), ctx)
+  }
+  return answer
 }
 
 /// A runner already in another team the person is in, and not theirs: an

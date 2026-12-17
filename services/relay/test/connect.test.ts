@@ -503,6 +503,45 @@ describe('farcooler runner connect (ov-1612)', () => {
     expect((await call('/v1/account/notices', {}, { user: ALICE })).body.notices).toEqual([])
   })
 
+  it('says on /connect when the runner is already in the signed-in account, and only then (ov-1907)', async () => {
+    await signedIn(ALICE, 'alice@example.com')
+    await signedIn(MALLORY)
+    const box = await makeKey('runner')
+    const first = await start(box)
+    expect((await call('/v1/connect/look', { code: first.code }, { user: ALICE })).body.inAccount).toBeNull()
+    await call('/v1/connect/confirm', { code: first.code }, { user: ALICE })
+    const done = await call('/v1/connect/finish', await finishing(box, first.secret, ALICE))
+    await env.DB.prepare(`UPDATE runners SET name = 'Studio Mini'`).run()
+    await env.DB.prepare(`INSERT INTO audit (team_id, actor, action, subject, at) SELECT team_id, ?, 'runner.renamed', id, 1 FROM runners`).bind(ALICE).run()
+
+    const again = await start(box)
+    expect((await call('/v1/connect/look', { code: again.code }, { user: ALICE })).body).toMatchObject({ name: 'studio', inAccount: { name: 'Studio Mini' } })
+    expect((await call('/v1/connect/look', { code: again.code }, { user: MALLORY })).body.inAccount).toBeNull()
+
+    // The runner asks with its own token which account has it.
+    const asked = async (token: string, runnerKey: string) => {
+      const response = await worker.fetch(
+        new Request(`${RELAY}/v1/runner/account`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ runnerKey }) }),
+        env as never,
+        ctx,
+      )
+      return { status: response.status, body: (await response.json()) as any }
+    }
+    expect(await asked(done.body.token, box.line)).toEqual({ status: 200, body: { account: ALICE, email: 'alice@example.com', runner: 'Studio Mini' } })
+    expect((await asked(done.body.token, (await makeKey('other')).line)).body.runner).toBeNull()
+    expect((await asked('0'.repeat(64), box.line)).status).toBe(401)
+
+    // Connecting again keeps the name it was given.
+    await call('/v1/connect/confirm', { code: again.code }, { user: ALICE })
+    expect((await call('/v1/connect/finish', await finishing(box, again.secret, ALICE))).status).toBe(200)
+    expect(await runners()).toEqual([{ name: 'Studio Mini', account_id: ALICE, role: 'owner' }])
+    // So does its owner's claim.
+    const claimed = await start(box)
+    await call('/v1/connect/confirm', { code: claimed.code }, { user: ALICE })
+    expect((await call('/v1/connect/finish', await finishing(box, claimed.secret, ALICE, true))).status).toBe(200)
+    expect(await runners()).toEqual([{ name: 'Studio Mini', account_id: ALICE, role: 'owner' }])
+  })
+
   it('holds one address to ten waiting requests', async () => {
     const box = await makeKey('runner')
     for (let i = 0; i < 10; i++) await start(box, 'studio', `install-${i}`, '192.0.2.9')
