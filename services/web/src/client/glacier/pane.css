@@ -41,6 +41,7 @@
 /* A reply's Markdown. Its own spacing is the tokens', so the words' line breaks aren't kept a second time. */
 .g-prose { white-space: normal; }
 .g-prose > * { margin: 0 0 var(--sp-2); }
+.g-prose > pre { margin-bottom: var(--sp-2); }
 .g-prose > :last-child { margin-bottom: 0; }
 .g-prose p, .g-prose-literal { white-space: pre-wrap; }
 .g-prose :is(h1, h2, h3, h4, h5, h6) { margin-top: var(--sp-3); font-size: inherit; font-weight: var(--w-strong); }

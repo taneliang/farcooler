@@ -23,6 +23,11 @@ const markdown = Object.freeze(parser())
 
 export const parseMarkdown = (text: string): Token[] => markdown.parse(text, {})
 
+/// Whether `text` is one line with nothing in it Markdown reads, so it is its
+/// own paragraph and needs no parser. The parser's first calls are its slowest
+/// (2 to 6 ms, as the thread scrolls), and many replies are a plain line.
+export const isPlain = (text: string): boolean => /^\p{L}(?:[^\n\r\0\\`*_[\]<>&!#|~]*[^\s\0\\`*_[\]<>&!#|~])?$/u.test(text)
+
 const unescaped = (text: string): string => {
   try {
     return decodeURI(text)

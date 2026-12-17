@@ -440,6 +440,12 @@ async function orchestratorWalk(page) {
   await page.click('#status-action')
   await box.waitFor({ timeout: 60_000 })
   if (await box.inputValue() !== 'Half a message, ') failures.push(`after a reload the pane's box held ${JSON.stringify(await box.inputValue())}`)
+  // Billing's two questions answered, so the thread ends with the reply and Send is the window's one filled button.
+  for (const answer of ['Allow', 'PDF']) {
+    const card = pane.locator('.g-question').filter({ has: page.getByRole('button', { name: answer, exact: true }) })
+    await card.getByRole('button', { name: answer, exact: true }).click()
+    await card.waitFor({ state: 'detached', timeout: 30_000 })
+  }
   await pane.locator('.g-prose strong', { hasText: 'two' }).waitFor({ timeout: 30_000 })
   for (const name of ['First page', 'invoice.png']) {
     await page.waitForFunction(alt => document.querySelector(`[data-region="pane"] .g-picture img[alt="${alt}"]`)?.naturalWidth === 1, name, { timeout: 30_000 })

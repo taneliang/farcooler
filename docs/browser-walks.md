@@ -46,7 +46,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | Answer a needs-you, from a phone and from the keyboard | `walk-needs-you.mjs` | page: `needs` | needs-check |
 | | | daemon: `runners` | csp-check: every runner, workspaces, the plan column, ticket detail and the PDF decision. Also the rows that open what they name (ov-1894), and stopped agents and the orchestrator's Restart and Start (ov-1896) |
 | Chat in a terminal pane | `walk-chat.mjs` | page: `chat`, `split`, `pane`, `chat-files` | chat-check, split-check, pane-check, chat-files-check |
-| | | daemon: `terminals` | csp-check: twelve panes, echo under load, split and drafts, images, switching, the low session limit |
+| | | daemon: `terminals` | csp-check: twelve panes, echo under load, split and drafts, images, switching, the orchestrator pane's draft, reply and files (ov-1895), the low session limit |
 | Enrol and revoke a device | `walk-device.mjs` | dist: `passkey-keep`, `pins` | passkey-keep-check, pins-check |
 | | | daemon: `enroll` | csp-check: the passkey, enrollment, reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
 | | | runner: `revoke` | csp-check `--join`, steps 3 to 5 |

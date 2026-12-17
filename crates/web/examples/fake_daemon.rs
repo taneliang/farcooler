@@ -44,7 +44,8 @@
 //!
 //! **Files** (ov-1895): a file called `uploads` beside the typed log makes it a
 //! runner that takes files uploaded first (`terminal.paste_file`), each logged
-//! in `images` or, by name, in `files` when a compose names it; and the
+//! in `images` or, by name, in `files` when a compose names it; Billing's agent
+//! is its orchestrator; and the
 //! conversation gains a call, two files the agent sent, and a reply in Markdown
 //! that names one of them.
 //!
@@ -469,7 +470,7 @@ fn main() {
                                 columns: 80,
                                 rows: 24,
                                 workspace_id: Some(id_bytes(workspace(n))),
-                                role: if n == 14 || (n == BILLING_FROM && typed_log.with_file_name("rows").exists()) { TerminalRole::Agent as i32 } else { TerminalRole::Shell as i32 },
+                                role: if n == 14 && typed_log.with_file_name("uploads").exists() { TerminalRole::Orchestrator as i32 } else if n == 14 || (n == BILLING_FROM && typed_log.with_file_name("rows").exists()) { TerminalRole::Agent as i32 } else { TerminalRole::Shell as i32 },
                                 ..Default::default()
                             })
                             .chain(stopped(&typed_log))

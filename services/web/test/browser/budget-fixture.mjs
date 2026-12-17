@@ -129,7 +129,7 @@ export function tickets(boardJson) {
 }
 
 /// A reply as agents write one (ov-1895): the same words with a bold lead and some code, and by turns a list, a table or a
-/// block of code after them, so the thread's budget is measured with Markdown to draw.
+/// block of code after them, which `--markdown` measures the thread's budget with.
 function markdown(text, ord) {
   const words = text.split(' ')
   const lead = `**${words.slice(0, 3).join(' ')}** ${words.slice(3, 6).join(' ')} \`${words[6]}\` ${words.slice(7).join(' ')}`
@@ -142,13 +142,13 @@ function markdown(text, ord) {
 
 /// A thread's rows as Glacier's row entities, shaped as crates/client's
 /// glacier_thread.rs `page` makes them. Every row is kept (thinking and gaps
-/// drawn as notices), so the thread is the full 10,000 lines.
-export function threadRows(rowsJson, thread) {
+/// drawn as notices), so the thread is the full 10,000 lines. `styled` writes the replies in Markdown.
+export function threadRows(rowsJson, thread, styled = false) {
   return rowsJson.map(r => {
     const row = JSON.parse(r.row)
     const [name, body] = Object.entries(row.kind)[0]
     const kind = name === 'Turn' ? 'turn' : name === 'Tool' ? 'tool' : name === 'Prose' ? 'prose' : 'notice'
-    const text = body?.prompt ?? (kind === 'prose' ? markdown(body.text, r.ord) : null) ?? body?.text ?? (body?.summary ? `${body.name} · ${body.summary}` : body?.description ?? name)
+    const text = body?.prompt ?? (styled && kind === 'prose' ? markdown(body.text, r.ord) : null) ?? body?.text ?? (body?.summary ? `${body.name} · ${body.summary}` : body?.description ?? name)
     const at = body?.started_ms ?? body?.at_ms
     return { id: r.id, v: r.rev, thread, ord: r.ord, kind, text, ...(kind === 'tool' ? { state: 'done', detail: { name: body.name, input: body.input, result: body.result } } : {}), ...(at ? { at } : {}) }
   })

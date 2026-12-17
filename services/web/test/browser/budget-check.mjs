@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The Glacier client's performance budget, in headless Chrome (ov-1754).
 //
-//   node test/browser/budget-check.mjs [--client glacier|today [--wasm DIR]] [--board FILE] [--rows FILE]
+//   node test/browser/budget-check.mjs [--client glacier|today [--wasm DIR]] [--board FILE] [--rows FILE] [--markdown]
 //                                      [--variant context|all|cv] [--out FILE] [--soak SECONDS]
 //                                      [--runs N] [--slow-thread MS] [--slow-board FACTOR] [--counts]
 //
@@ -104,7 +104,7 @@ const fixture = {
   now: Math.max(...boardJson.tasks.map(t => t.status_since ?? 0)),
   groups: make.groups(),
   tickets: make.tickets(boardJson),
-  rows: make.threadRows(rowsJson, 'seat'),
+  rows: make.threadRows(rowsJson, 'seat', args.includes('--markdown')),
   ...(client === 'today' ? { board: boardJson, agentRows: rowsJson } : {}),
 }
 const done = boardJson.tasks.filter(t => t.status === 'done' || t.status === 'cancelled').length

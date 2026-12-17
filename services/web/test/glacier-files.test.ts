@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { recallDrafts } from '../src/client/glacier/app'
+import { isPlain, parseMarkdown } from '../src/client/glacier/components/prose/markdown'
 import { MemoryRunner } from '../src/client/glacier/protocol/memory'
 import type { RowFile } from '../src/client/glacier/protocol/messages'
 import { initialState, Store } from '../src/client/glacier/store/store'
@@ -161,5 +162,24 @@ describe('recallDrafts', () => {
     expect(recallDrafts(null)).toEqual({})
     expect(recallDrafts(storage('{'))).toEqual({})
     expect(recallDrafts({ getItem: () => { throw new Error('blocked') }, setItem: () => {} })).toEqual({})
+  })
+})
+
+describe('isPlain', () => {
+  it('is only ever a line the parser reads as one paragraph of those words', () => {
+    const marks = ['a', 'é', '1', ' ', '  ', '\t', '\n', '\\', '`', '*', '**', '_', '[', ']', '(', ')', '<b>', '&amp;', '!', '#', '|', '~~', '-', '+', '=', '.', ':', '1.', '\0', '\r', '\u00a0', 'http://a.b']
+    let plain = 0
+    for (const a of marks) for (const b of marks) for (const c of marks) for (const text of [`${a}${b}${c}`, `word${a}${b}x${c}`, `x ${a} ${b}${c}`]) {
+      if (!isPlain(text)) continue
+      plain++
+      const tokens = parseMarkdown(text)
+      expect([text, tokens.map(t => t.type), tokens[1].children?.map(t => [t.type, t.content])]).toEqual([text, ['paragraph_open', 'inline', 'paragraph_close'], [['text', text]]])
+    }
+    expect(plain).toBeGreaterThan(1000)
+  })
+
+  it('takes a sentence, and leaves Markdown to the parser', () => {
+    expect(isPlain('Two tickets landed overnight, and one needs you.')).toBe(true)
+    for (const text of ['', 'a **b**', '- a', '1. a', 'a\nb', 'see [it](https://a.b)', 'ends in `code`', 'a ']) expect(isPlain(text)).toBe(false)
   })
 })

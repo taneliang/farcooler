@@ -5,7 +5,7 @@
 
 import { createElement, Fragment, memo, useMemo, type ReactNode } from 'react'
 
-import { attribute, ELEMENTS, parseMarkdown, safeLink, type Token } from './markdown'
+import { attribute, ELEMENTS, isPlain, parseMarkdown, safeLink, type Token } from './markdown'
 
 export interface ProseProps {
   text: string
@@ -18,8 +18,8 @@ export interface ProseProps {
 
 export const Prose = memo(function Prose(props: ProseProps): ReactNode {
   // Its tab stops change as the person moves through the thread; its words don't.
-  const tokens = useMemo(() => parseMarkdown(props.text), [props.text])
-  return <div className="g-prose">{draw(tokens, props)}</div>
+  const tokens = useMemo(() => isPlain(props.text) ? null : parseMarkdown(props.text), [props.text])
+  return <div className="g-prose">{tokens ? draw(tokens, props) : <p>{props.text}</p>}</div>
 })
 
 /// `tokens` as one fragment. Its children are fixed by the text, so they are
