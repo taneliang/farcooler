@@ -47,7 +47,19 @@ Some checks come after a button the unchanged build doesn't have. A second build
 starts never sent, showed those failing too:
 
 ```
-MUTATION
+- Send is on with the orchestrator ended
+- restarted never held "stu-7 builder"
+- stu-7 still says Exited after its restart
+- a refused restart of stu-9 said nothing
+- restarted never held "seat"
+- the pane still says the orchestrator has ended after its restart
+- started never held "codex"
+- the pane still says there is no orchestrator after starting one
 ```
+
+## Also run
+
+The other walks (layout, chat, join, device, ticket, reconnect), their page, dist, daemon and real-runner stages, and
+the Glacier budget's counts passed. `walk-reconnect`'s `engines` stage and the ticket walk's `engine` stage weren't run.
 
 The fake runner stands in for the runner's refusals and restarts. No real orchestrator was restarted or started.

@@ -181,7 +181,7 @@ pub fn agents(request: &Value) -> Value {
 }
 
 /// A stopped terminal's state, as its row says it.
-fn state_word(state: &str) -> &'static str {
+fn state_label(state: &str) -> &'static str {
     match state { "exited" => "Exited", "error" => "Failed", "lost" => "Lost", _ => "State unknown" }
 }
 
@@ -194,7 +194,7 @@ fn refusal(terminal: Option<&Value>, control: bool) -> Option<&'static str> {
 /// What a stopped row adds: its state, and Restart where the runner could take it.
 fn stopped_row(terminal: &Value, control: bool) -> Value {
     let state = terminal["state"].as_str().unwrap_or("unknown");
-    let mut stopped = json!({ "state": state_word(state) });
+    let mut stopped = json!({ "state": state_label(state) });
     if matches!(state, "exited" | "error" | "lost") {
         let title = terminal["title"].as_str().unwrap_or_default();
         let who = if terminal["orchestrator"] == true { "the orchestrator" } else { title };
