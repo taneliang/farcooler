@@ -51,7 +51,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | | | daemon: `enroll` | csp-check: the passkey, enrollment, reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
 | | | runner: `revoke` | csp-check `--join`, steps 3 to 5 |
 | Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |
-| | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; Sign Out ends it for all |
+| | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; five tabs with a split, and two on a runner that allows two channels, all work; Sign Out ends it for all |
 | | | engines: `paths` | rtc-walk |
 | | | runner: `idle`, `restart` | idle-check; local-workday's daemon restart |
 | Move a runner | `services/relay/test/e2e/connect-walk.mjs` | the one script, unchanged | Steps 4 and 5 move a runner between accounts (`--claim`). Steps 1 to 3 are the runner's side of joining, and stay because they set that up |

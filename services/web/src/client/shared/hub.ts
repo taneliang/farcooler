@@ -16,6 +16,7 @@
 /// without a worker.
 
 import type { Signed } from '../device'
+import { MAX_LIVE_PANES } from '../panes'
 import type { Target, TunnelConn } from '../tunnel'
 import { BYE_MS, type Carrier, KeptStream } from './keep-stream'
 import { Calls, Handing, portCarrier, portConn, type Port } from './ports'
@@ -31,7 +32,10 @@ export interface LinkKey {
 
 /// An SSH login, as crates/web's `WebLink` is.
 export interface Login {
+  /// Rejects with `exec_failed` when the runner refuses the channel.
   channel(conn: TunnelConn): Promise<unknown>
+  /// How many more channels the runner takes, up to `want`.
+  room(want: number): Promise<number>
   free(): void
 }
 
@@ -43,9 +47,27 @@ export interface HubDeps {
   gone(name: string): Promise<void>
 }
 
-/// The most tabs on one login. sshd allows 10 channels on a connection by
-/// default (`MaxSessions`), and each tab takes one and one a pane.
-export const MAX_TABS = 5
+/// The channels a login is counted on for, at most: sshd's default
+/// `MaxSessions`. A runner may allow fewer, and only shows it by refusing.
+export const CHANNELS = 10
+/// The channels every tab is sure of: its session's, and one for each terminal
+/// on screen, of which a split has two. A tab that can't have these gets a
+/// login of its own, where it would have had them before tabs shared.
+export const TAB_CHANNELS = 3
+/// How long a channel inside that share is asked for again, and how far apart:
+/// another tab's hidden terminals are still letting go of theirs.
+const ROOM_WAIT_MS = 2_000
+const ROOM_GAP_MS = 200
+/// How long after a count that came out low another is made: longer than a tab
+/// that just left keeps its channels (`GOODBYE_MS`).
+const RECOUNT_MS = 500
+
+/// How many panes each of `tabs` tabs may have attached on a login of
+/// `channels`. One is left over, for a channel still closing.
+export function panesFor(tabs: number, channels = CHANNELS): number {
+  return tabs < 2 ? MAX_LIVE_PANES : Math.max(TAB_CHANNELS, Math.floor((channels - 1) / tabs)) - 1
+}
+
 /// How long a login nobody uses is held, for a page that is reloading.
 export const LINGER_MS = 60_000
 /// How long the last word a page wrote may take to reach the runner.
@@ -79,6 +101,13 @@ class Link {
   key: LinkKey | null = null
   login: Login | null = null
   readonly tabs = new Set<Tab>()
+  /// The most channels its runner was seen to allow; 0 until a second tab asks.
+  channels = 0
+  counting: Promise<void> | null = null
+  /// When a channel was last given back, which the runner hears a little later.
+  freedAt = 0
+  /// Tabs it had no channel for. They aren't put back on it.
+  readonly refused = new WeakSet<Tab>()
   tunnel: Tunnel | null = null
   /// A tab found it doesn't answer: nobody new joins.
   doubted = false
@@ -102,6 +131,9 @@ interface Tab {
   /// This tab's channels, by link.
   channels: Map<Link, Set<{ finish(): void }>>
 }
+
+/// Whether channels given back may still count at the runner.
+const closing = (link: Link) => Date.now() - link.freedAt < 2 * RECOUNT_MS
 
 const sameKey = (a: LinkKey, b: LinkKey) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -150,14 +182,31 @@ export class Hub {
   /// runner: a new one would find none either, after as long again.
   private async join(tab: Tab, key: LinkKey): Promise<string | null> {
     if (tab.signedOut.has(key.account)) return null
-    const link = [...this.links.values()].reverse().find(l =>
+    let unreached = false
+    for (const link of [...this.links.values()].reverse()) {
       // Never one an older runner won't keep: the tab that carries it would
       // take it from the others as it closed.
-      l.login && l.key && sameKey(l.key, key) && l.stream.keeps && !l.doubted && !l.stream.over && (l.tabs.has(tab) || l.tabs.size < MAX_TABS))
-    if (!link) return null
+      const open = link.login && link.key && sameKey(link.key, key) && link.stream.keeps && !link.doubted && !link.stream.over
+      if (!open || link.refused.has(tab)) continue
+      if (!link.tabs.has(tab) && (link.tabs.size + 1) * TAB_CHANNELS > CHANNELS) continue
+      try {
+        if (await this.enter(tab, link)) return link.id
+      } catch {
+        unreached = true
+      }
+      if (tab.gone || tab.signedOut.has(key.account)) return null
+    }
+    if (unreached) throw new Error('no_path')
+    return null
+  }
+
+  /// Put `tab` on `link`, carried. False when it doesn't answer or has no
+  /// room; `no_path` when nothing reaches its runner.
+  private async enter(tab: Tab, link: Link): Promise<boolean> {
     const silent = link.stream.quietMs() > QUIET_MS && (link.tabs.size > 0 || link.leftSilent)
+    const here = link.tabs.has(tab)
     // Held from here, so it doesn't end while its tunnel is made.
-    this.admit(tab, link)
+    this.hold(tab, link)
     try {
       // Silent while in use, over a tunnel that has a path: the far end is
       // gone, and no tunnel brings it back.
@@ -166,20 +215,51 @@ export class Hub {
         throw new Error('silence')
       }
       if (!link.stream.carried || link.stream.quietMs() > QUIET_MS) await this.move(link, tab)
+      if (!here && !await this.fits(link)) throw new Error('exec_failed')
     } catch (e) {
       const unreached = !link.stream.carried && wordOf(e) === 'no_path'
       this.drop(tab, link)
       if (unreached) throw new Error('no_path')
-      return null
+      return false
     }
-    return link.id
+    // It may have gone while this waited.
+    if (!link.tabs.has(tab) || link.stream.over) return false
+    this.share(link)
+    return true
+  }
+
+  /// Whether every tab on `link` can have its share of the channels. The
+  /// runner is asked until it has shown it allows enough. A count comes out low
+  /// while channels are closing, so then one that is too low is made once
+  /// more. Each tab that comes counts again.
+  private async fits(link: Link): Promise<boolean> {
+    const room = () => link.tabs.size < 2 || link.tabs.size * TAB_CHANNELS <= link.channels
+    for (let counts = 0; !room() && counts < 2; counts++) {
+      if (counts && !closing(link)) break
+      if (counts) await wait(RECOUNT_MS)
+      await (link.counting ??= this.count(link).finally(() => (link.counting = null)))
+    }
+    return room()
+  }
+
+  private async count(link: Link): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('no_answer')), CHANNEL_WAIT_MS)))
+      let held = 0
+      for (const tab of this.tabs) held += tab.channels.get(link)?.size ?? 0
+      const free = held < CHANNELS ? await Promise.race([link.login!.room(CHANNELS - held), late]) : 0
+      link.channels = Math.max(link.channels, held + free)
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /// A tunnel a tab dialed for a login of its own.
   private offer(tab: Tab, target: Target, id: string, port: MessagePort): string {
     const link = new Link(target, l => void this.lost(l), l => this.ended(l))
     this.links.set(link.id, link)
-    this.admit(tab, link)
+    this.hold(tab, link)
     link.tunnel = this.tunnel(tab, link, id, port)
     link.stream.start(link.tunnel.carrier)
     return link.id
@@ -197,22 +277,28 @@ export class Hub {
   }
 
   /// Sign in over `link`, or join a login another tab made meanwhile. Answers
-  /// the link this tab is on.
-  private async login(tab: Tab, link: Link, { key, automatic }: { key: LinkKey; automatic: boolean }): Promise<string> {
+  /// the link this tab is on, and how many panes it may attach there.
+  private async login(tab: Tab, own: Link, how: { key: LinkKey; automatic: boolean }): Promise<{ link: string; panes: number }> {
+    const link = await this.loggedIn(tab, own, how)
+    return { link, panes: this.panes(this.links.get(link)) }
+  }
+
+  private async loggedIn(tab: Tab, link: Link, { key, automatic }: { key: LinkKey; automatic: boolean }): Promise<string> {
     const name = JSON.stringify(key)
     // Every tab loses a dropped connection at once. One signs in, the one in
     // view first; the others wait and share it. A click never waits: the
     // prompt it would wait for may be in a tab nobody sees.
-    if (automatic) {
-      if (!tab.visible) await wait(HIDDEN_WAIT_MS)
-      while (this.logins.has(name)) await this.logins.get(name)!.catch(() => {})
-    }
-    // This tab has a tunnel of its own here, whatever became of the other's.
-    const shared = await this.join(tab, key).catch(() => null)
-    if (shared) {
-      if (shared !== link.id) this.drop(tab, link)
-      return shared
-    }
+    if (automatic && !tab.visible) await wait(HIDDEN_WAIT_MS)
+    do {
+      while (automatic && this.logins.has(name)) await this.logins.get(name)!.catch(() => {})
+      // This tab has a tunnel of its own here, whatever became of the other's.
+      const shared = await this.join(tab, key).catch(() => null)
+      if (shared) {
+        if (shared !== link.id) this.drop(tab, link)
+        return shared
+      }
+      // One more tab than the login holds may be signing in for the rest.
+    } while (automatic && this.logins.has(name))
     if (tab.signedOut.has(key.account)) throw new Error('signed_out')
     if (link.stream.over || tab.gone) throw new Error('closed')
     const opening = this.deps.openLink(
@@ -236,20 +322,49 @@ export class Hub {
   /// A channel to the runner's daemon, as a port of bytes.
   private async channel(tab: Tab, link: Link): Promise<Handing> {
     if (!link.login || !link.tabs.has(tab)) throw new Error('closed')
+    const mine = tab.channels.get(link)
+    const until = Date.now() + ROOM_WAIT_MS
+    for (;;) {
+      // A count fills the login for a moment.
+      await link.counting?.catch(() => {})
+      if (!link.login || !link.tabs.has(tab)) throw new Error('closed')
+      try {
+        return await this.openChannel(link, mine)
+      } catch (e) {
+        if (wordOf(e) !== 'exec_failed') throw e
+        const has = mine?.size ?? 0
+        // On a login of its own the limit is the runner's, and waiting moves
+        // nothing: the panes are told at once, and make room (panes.ts).
+        const others = link.tabs.size > 1 || closing(link)
+        if (others && has < TAB_CHANNELS && Date.now() < until) {
+          await wait(ROOM_GAP_MS)
+          continue
+        }
+        // Not even its session: asking again would find the same.
+        if (!has) link.refused.add(tab)
+        throw e
+      }
+    }
+  }
+
+  private async openChannel(link: Link, mine: Set<{ finish(): void }> | undefined): Promise<Handing> {
     const { port1, port2 } = new MessageChannel()
     const conn = portConn(port1)
-    const mine = tab.channels.get(link)
     const held = { finish: () => conn.close() }
+    let opened = false
     mine?.add(held)
     const shut = conn.close
     conn.close = () => {
       mine?.delete(held)
+      // One the runner refused held nothing.
+      if (opened) link.freedAt = Date.now()
       shut()
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('no_answer')), CHANNEL_WAIT_MS)))
-      await Promise.race([link.login.channel(conn), late])
+      await Promise.race([link.login!.channel(conn), late])
+      opened = true
     } catch (e) {
       conn.close()
       throw e
@@ -312,22 +427,31 @@ export class Hub {
     }
   }
 
-  private admit(tab: Tab, link: Link): void {
+  private hold(tab: Tab, link: Link): void {
     clearTimeout(link.linger)
     link.tabs.add(tab)
     if (!tab.channels.has(link)) tab.channels.set(link, new Set())
-    this.tell(link, 'tabs', link.tabs.size)
+  }
+
+  private panes(link: Link | undefined): number {
+    return panesFor(link?.tabs.size ?? 1, link?.channels || CHANNELS)
+  }
+
+  /// Tell `link`'s tabs how many panes each may attach.
+  private share(link: Link): void {
+    this.tell(link, 'panes', this.panes(link))
   }
 
   /// `tab` lets `link` go.
   private drop(tab: Tab, link: Link): void {
     if (!link.tabs.delete(tab)) return
-    const channels = tab.channels.get(link) ?? []
+    const channels = tab.channels.get(link) ?? new Set()
     tab.channels.delete(link)
+    if (channels.size) link.freedAt = Date.now()
     // The page ends each itself, after its last word; this is for one that
     // couldn't.
     setTimeout(() => { for (const channel of [...channels]) channel.finish() }, GOODBYE_MS)
-    if (link.tabs.size) return this.tell(link, 'tabs', link.tabs.size)
+    if (link.tabs.size) return this.share(link)
     // Nobody may join a doubted one, so nothing waits for anybody.
     if (!link.login || link.doubted) return link.stream.close()
     link.leftSilent = link.stream.quietMs() > QUIET_MS

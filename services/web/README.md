@@ -156,8 +156,11 @@ only to the same enrolled device. Sign Out in one tab ends it for all.
 
 This needs a worker that outlives its last page (`extendedLifetime`), which
 Chromium has. Safari and Firefox don't, so there each load signs in for itself.
-So does each tab against a runner older than this. Five tabs share a login at
-most, since sshd allows ten channels on one; a sixth signs in for itself.
+So does each tab against a runner older than this. Three tabs share a login at
+most: sshd allows ten channels on one (`MaxSessions`), and each tab is sure of
+three, for its session and a split's two terminals. The worker counts the free
+ones before a tab joins, since a runner may allow fewer. A tab that finds no room
+signs in for itself, and is never put back on a login that refused it.
 
 `test/browser/tabs-part.mjs` walks it. With `--door` it runs against the
 runner's real end (`crates/rtc`'s `door` example) instead of the stand-in:

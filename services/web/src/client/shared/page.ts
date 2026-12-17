@@ -7,7 +7,6 @@
 import { connect, connectLocal, type WebRunner } from 'fc-web'
 
 import type { Signed } from '../device'
-import { MAX_LIVE_PANES } from '../panes'
 import { afterMicrotasks } from '../page-leave'
 import type { Grant } from '../runner-dial'
 import { NO_SCRIPT, scriptUrl } from '../script-url'
@@ -46,9 +45,6 @@ const HELLO_WAIT_MS = 5_000
 const OFFER_WAIT_MS = 5_000
 /// Longer than the worker's own wait for the runner, so its word is heard.
 const CHANNEL_WAIT_MS = 12_000
-/// How many panes a tab may have attached, by how many tabs share the login,
-/// so that all of them fit in sshd's 10 channels.
-export const panesFor = (tabs: number): number => [MAX_LIVE_PANES, MAX_LIVE_PANES, 3, 2][tabs] ?? 1
 
 export class SharedTab {
   private readonly calls: Calls
@@ -80,7 +76,7 @@ export class SharedTab {
       path: id => this.held(id).path(),
       up: id => this.held(id).connected(),
       trouble: each(conn => conn.lostPath()),
-      tabs: each((conn, tabs) => conn.sharedWith(tabs)),
+      panes: each((conn, max) => conn.mayAttach(max)),
     })
   }
 
@@ -175,7 +171,6 @@ export class SharedConn implements RunnerConn {
   /// Asks the passkey, while this is signing in.
   assert: SignIn['assert'] | null = null
   private onPanes: (max: number) => void = () => {}
-  private tabs = 1
   private over = false
   private whole = true
   private heardAt = Date.now()
@@ -192,18 +187,18 @@ export class SharedConn implements RunnerConn {
     this.assert = assert
     this.onPanes = onPanes ?? this.onPanes
     try {
-      const link = await this.calls.call<string>('login', { link: this.link, key, automatic })
+      const { link, panes } = await this.calls.call<{ link: string; panes: number }>('login', { link: this.link, key, automatic })
       if (link !== this.link) {
         const mine = this.link
         this.link = link
         this.tab.attach(link, this)
         this.tab.detach(mine, this)
       }
+      this.onPanes(panes)
     } finally {
       this.assert = null
     }
     if (this.over) throw new Error('closed')
-    this.onPanes(panesFor(this.tabs))
     const doubt = (e: unknown) => {
       // The login is there and doesn't answer: the next try makes another.
       if ((e as Error).message === 'no_answer') this.calls.tell('doubt', { link: this.link })
@@ -238,9 +233,8 @@ export class SharedConn implements RunnerConn {
     this.trouble('disconnected')
   }
 
-  sharedWith(tabs: number): void {
-    this.tabs = tabs
-    this.onPanes(panesFor(tabs))
+  mayAttach(max: number): void {
+    this.onPanes(max)
   }
 
   read(): Promise<null> {

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type Budget, MAX_LIVE_PANES, type Pane, PaneSet } from '../src/client/panes'
+import { panesFor } from '../src/client/shared/hub'
 
 /// What the connection's sshd sees: channels open now, and the most there were.
 class Sshd {
@@ -166,10 +167,9 @@ describe('the channel budget', () => {
     expect(sshd.refused).toBe(1)
   })
 
-  it('a ticket’s terminal takes a hidden pane’s place, so five tabs with one each fit in a login (ov-1898)', async () => {
-    // What each tab may attach with one to five tabs on the login (panesFor in shared/page.ts).
-    for (const [tabs, max] of [[1, 7], [2, 3], [3, 2], [4, 1], [5, 1]] as const) {
-      const budget: Budget = { max }
+  it('a ticket’s terminal takes a hidden pane’s place, so every tab’s panes fit in a login (ov-1898)', async () => {
+    for (const tabs of [1, 2, 3]) {
+      const budget: Budget = { max: MAX_LIVE_PANES, share: panesFor(tabs) }
       const { set, ids, open } = rig(budget)
       for (const id of ids) await open(id)
       // The ticket's page shows no main pane.
@@ -181,6 +181,25 @@ describe('the channel budget', () => {
       await open('t1')
       expect(set.live).toContain('t1')
     }
+  })
+
+  it('keeps what a refusal taught apart from the share other tabs leave it (ov-1898)', async () => {
+    const budget: Budget = { max: MAX_LIVE_PANES, share: 3 }
+    // Another tab holds the rest of a smaller login.
+    const shared = rig(budget, 3)
+    for (const id of shared.ids.slice(0, 4)) await shared.open(id)
+    expect(budget).toEqual({ max: MAX_LIVE_PANES, share: 1 })
+    // The other tab left: all of it is this one's again.
+    budget.share = MAX_LIVE_PANES
+    const alone = rig(budget)
+    for (const id of alone.ids) await alone.open(id)
+    expect(alone.set.live).toHaveLength(MAX_LIVE_PANES)
+    // What it learned alone outlives the next tab.
+    const low = rig(budget, 5)
+    for (const id of low.ids.slice(0, 5)) await low.open(id)
+    budget.share = 3
+    budget.share = MAX_LIVE_PANES
+    expect(budget.max).toBe(3)
   })
 
   it('a budget handed in is kept, so it outlives the set', async () => {

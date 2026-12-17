@@ -106,6 +106,8 @@ declare module 'fc-web' {
     /// Carry `conn` on a new channel to the runner's daemon; resolves once the
     /// runner took it.
     channel(conn: import('./tunnel').TunnelConn): Promise<void>
+    /// How many more channels the runner takes, up to `want`. Opens none for good.
+    room(want: number): Promise<number>
     free(): void
   }
   export function openLink(

@@ -119,6 +119,10 @@ pub struct Seen {
     pub pings_offered: AtomicBool,
     /// `link.ping` calls answered.
     pub pings: AtomicUsize,
+    /// The channels a connection may have open, as sshd's `MaxSessions`; 0 for no limit.
+    pub max_sessions: AtomicUsize,
+    /// Channels open now.
+    pub open: AtomicUsize,
     /// Events the runner pushes ahead of its next answer, on whatever channel
     /// that answer goes out on.
     pub pushing: Mutex<Vec<farcooler_protocol::v1::event::Payload>>,
@@ -250,8 +254,20 @@ impl server::Handler for FakeRunner {
         reply: server::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
+        let max = self.seen.max_sessions.load(Ordering::SeqCst);
+        if max > 0 && self.seen.open.load(Ordering::SeqCst) >= max {
+            reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+            return Ok(());
+        }
+        self.seen.open.fetch_add(1, Ordering::SeqCst);
         self.pending.lock().await.insert(channel.id(), channel);
         reply.accept().await;
+        Ok(())
+    }
+
+    async fn channel_close(&mut self, id: ChannelId, _session: &mut Session) -> Result<(), Self::Error> {
+        self.seen.open.fetch_sub(1, Ordering::SeqCst);
+        self.pending.lock().await.remove(&id);
         Ok(())
     }
 

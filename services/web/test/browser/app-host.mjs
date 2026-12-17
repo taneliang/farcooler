@@ -259,20 +259,23 @@ exec "$WORKDAY_REAL_TMUX" "$@"
     ].join('\n'),
   )
   const log = join(dir, 'sshd.log')
-  const started = spawnSync('/usr/sbin/sshd', ['-f', config, '-E', log])
-  if (started.status !== 0) {
-    core?.kill('SIGINT')
-    throw new Error(`sshd did not start: ${started.stderr}`)
-  }
   let pid = 0
-  for (let i = 0; i < 200 && !pid; i++) {
-    pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) || 0 : 0
-    if (!pid) await new Promise(r => setTimeout(r, 50))
+  const listen = async () => {
+    const started = spawnSync('/usr/sbin/sshd', ['-f', config, '-E', log])
+    if (started.status !== 0) {
+      core?.kill('SIGINT')
+      throw new Error(`sshd did not start: ${started.stderr}`)
+    }
+    for (let i = 0; i < 200 && !pid; i++) {
+      pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) || 0 : 0
+      if (!pid) await new Promise(r => setTimeout(r, 50))
+    }
+    if (!pid) {
+      core?.kill('SIGINT')
+      throw new Error(`sshd wrote no pid; see ${log}`)
+    }
   }
-  if (!pid) {
-    core?.kill('SIGINT')
-    throw new Error(`sshd wrote no pid; see ${log}`)
-  }
+  await listen()
   const typedLog = join(dir, 'typed')
   const command = `cd '${dir}' && '${fakeDaemon}' typed ${name}`
   let enrolled = ''
@@ -280,7 +283,7 @@ exec "$WORKDAY_REAL_TMUX" "$@"
   return {
     name,
     dir,
-    pid,
+    get pid() { return pid },
     port,
     core,
     runtime,
@@ -302,6 +305,16 @@ exec "$WORKDAY_REAL_TMUX" "$@"
         .map(hex => Buffer.from(hex, 'hex').toString())
         .join(''),
     keyA: () => enrolled,
+    /// Allow `sessions` channels on each connection made from now on: a new
+    /// listener. Open connections keep their own process.
+    limit: async sessions => {
+      writeFileSync(config, readFileSync(config, 'utf8').replace(/^MaxSessions .*$/m, `MaxSessions ${sessions}`))
+      spawnSync('/bin/kill', [String(pid)])
+      // It removes its pid file as it ends.
+      while (existsSync(pidFile)) await new Promise(r => setTimeout(r, 20))
+      pid = 0
+      await listen()
+    },
     /// What the fake daemon was answered, one `<ask id> <option>` a line.
     answers: () => (existsSync(join(dir, 'answers')) ? readFileSync(join(dir, 'answers'), 'utf8').trim().split('\n') : []),
   }

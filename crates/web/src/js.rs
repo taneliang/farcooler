@@ -506,6 +506,12 @@ impl WebLink {
             Ok(JsValue::UNDEFINED)
         })
     }
+
+    /// How many more channels the runner takes, up to `want`.
+    pub fn room(&self, want: u32) -> Promise {
+        let connection = self.0.clone();
+        wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::from(crate::share::room(&connection, want as usize).await as u32)) })
+    }
 }
 
 #[wasm_bindgen]

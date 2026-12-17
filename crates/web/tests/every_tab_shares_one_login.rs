@@ -77,3 +77,30 @@ async fn the_shared_login_pins_the_host_key_too() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn the_room_left_on_a_login_is_counted_and_given_back() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (browser_side, runner_side) = tokio::io::duplex(1 << 16);
+            let seen = Arc::new(Seen::default());
+            seen.max_sessions.store(4, std::sync::atomic::Ordering::SeqCst);
+            support::serve(runner_side, HOST_KEY, Some(key(BROWSER_KEY).public_key().clone()), seen.clone());
+            let clock: Arc<dyn Clock> = Arc::new(ManualClock::default());
+            let signer = Ed25519InMemory(key(BROWSER_KEY));
+            let login = handshake::log_in(clock, HANDSHAKE, browser_side, &fingerprint(HOST_KEY), "owner", &line(BROWSER_KEY), signer)
+                .await
+                .expect("the worker logs in");
+            let login = Rc::new(login);
+
+            let a = tab(&login).await;
+            assert_eq!(share::room(&login, 9).await, 3, "one of four is the tab's");
+            assert_eq!(share::room(&login, 2).await, 2, "no more than was asked for");
+            // Counting kept none: three more fit, and a fourth is refused.
+            let (_b, _c, _d) = (tab(&login).await, tab(&login).await, tab(&login).await);
+            assert_eq!(share::room(&login, 9).await, 0);
+            assert!(share::channel(&login).await.is_err());
+            assert_eq!(a.terminals().await.expect("terminal.list")[0].id, TERMINAL.to_string());
+        })
+        .await;
+}

@@ -621,7 +621,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
         : signInOver(conn, session.sharing!.key(target), {
             assert: automatic ? quietSignIn(session) : signIn(session, target.label), onLost, writerKey, automatic,
             onPanes: max => {
-              budget.max = max
+              budget.share = max
               mountedPanes?.fit()
             },
           }))

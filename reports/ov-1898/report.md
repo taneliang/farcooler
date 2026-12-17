@@ -19,6 +19,7 @@ is listed from what the page does there and from probes of Playwright's WebKit; 
 | Idle with the tab open | 0 | 0 | 0 |
 | Sleep of 15 minutes or less | 0 | 0 | 0 |
 | Longer sleep, a runner restart, or 24 hours connected | 1 touch a tab | **1 touch for all tabs** | 1 touch and a click a tab |
+| A fourth tab, while three are open | 1 touch and a click | 1 touch and a click; a fifth and sixth then cost 0 | 1 touch and a click |
 | A second runner's first sign-in | 1 touch and a click | 1 touch and a click | 1 touch and a click |
 | Reload with two runners | 1 touch and a click each | **0, no click** | 1 touch and a click each |
 
@@ -41,6 +42,19 @@ is listed from what the page does there and from probes of Playwright's WebKit; 
 - two tabs hold 2 connections to sshd, not one
 - a tab’s connection outlived Sign Out in another
 ```
+
+Review then found that a full login locked new tabs out: the tab was refused a channel, and Try Again put it back on the
+same login. The walk now opens five tabs with a split each, and two tabs on a runner that allows two channels. On the
+build that was reviewed:
+
+```
+- tab 4: #terminal never showed its terminal
+- tab 4 said ["studio couldn’t open a channel for this terminal. Wait a moment, then try again.", …]
+- the walk stopped: … status: Can’t connect to studio          (tab 5)
+```
+
+The worker now counts a login's free channels before a second tab joins it, by opening bare ones and closing them, and a
+tab that was refused its session is never put back on that login.
 
 It passes now, against the walks' stand-in runner and against the runner's real Rust end (`--door`). The real one found a
 bug the stand-in hid: an ended connection's goodbye was lost, and the runner held the connection for its 60 s.
@@ -74,8 +88,13 @@ Three things do behave differently:
 
 ## Limits
 
-- **Five tabs share a login.** sshd allows ten channels on one connection. A sixth tab signs in for itself.
-- **Fewer terminals stay attached** with more tabs open: 7 with one tab, 3 each with two, 2 with three, then 1. The rest
+- **Three tabs share a login.** sshd allows ten channels on one connection, and a tab can need three: its session and a
+  split's two terminals. A fourth tab signs in for itself, with one touch as before, and the fifth and sixth share its
+  login.
+- **A runner set to fewer channels shares less.** Tabs share a login only if the runner has shown it allows three channels
+  for each. With `MaxSessions` below 6, every tab open at the same time signs in for itself, as before. A reload still
+  costs nothing.
+- **Fewer terminals stay attached** with more tabs open: 7 with one tab, 3 each with two, 2 each with three. The rest
   reattach when opened.
 - **With no way to the runner**, a reload says "Connecting" for up to 20 s before it offers Connect.
 - **A deploy that changes the worker or its wasm bindings costs one touch**, since new pages start a new worker.

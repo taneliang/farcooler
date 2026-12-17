@@ -8,10 +8,13 @@
 // data channel in the stand-in's place, to check both ends speak one wire.
 //
 // Every assertion any tab's virtual authenticator makes is a touch. sshd's own
-// log counts the logins. Then Sign Out in one tab must end the login for both.
+// log counts the logins. Five tabs with a split each, and two on a runner that
+// allows two channels, must all work: a tab the login has no room for signs in
+// for itself. Then Sign Out in one tab must end the login for both.
 import { appWalk, authenticator, CONNECTED, edit, enrolled, failures, LIVE, me, openStudio, origin, runner, second as behind, session, shoot, SIBLING, startSecond, studio, touches, watch } from './app-host.mjs'
-import { showNeeds, terminalRows } from './frame-steps.mjs'
-import { readFileSync } from 'node:fs'
+import { openTerminal, pickSpace, runCommand, showNeeds, terminalRows, waitForOptions } from './frame-steps.mjs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { connectIfAsked } from './walk-parts.mjs'
 
 const logins = () => [runner, behind].flatMap(r => (r ? readFileSync(r.log, 'utf8').split('\n') : [])).filter(line => /Accepted publickey/.test(line)).length
@@ -32,6 +35,16 @@ async function types(page, text) {
   await page.keyboard.type(text)
   for (let i = 0; i < 100 && !runner.typed().includes(text); i++) await new Promise(r => setTimeout(r, 100))
   if (!runner.typed().includes(text)) failures.push(`${JSON.stringify(text)} typed in a tab never reached the runner`)
+}
+
+/// The runner ends every connection, and a tab signs in again by itself. The
+/// page looks every 3 s whether its connection closed, so what is typed sooner
+/// goes nowhere.
+async function dropped() {
+  const before = logins()
+  for (const socket of [...runner.sockets]) socket.destroy()
+  for (let i = 0; i < 100 && logins() === before; i++) await new Promise(r => setTimeout(r, 100))
+  await new Promise(r => setTimeout(r, 1_000))
 }
 
 /// Do `act`, and count what it costs.
@@ -99,8 +112,7 @@ await appWalk(async () => {
     return await arrive(page)
   })
   await costs('the runner ending the connection, as after 24 hours', async () => {
-    for (const socket of [...runner.sockets]) socket.destroy()
-    await new Promise(r => setTimeout(r, 1_000))
+    await dropped()
     await types(page, 'again;')
     return false
   }, { free: false })
@@ -116,9 +128,73 @@ await appWalk(async () => {
   }, { free: false })
   if (runner.sockets.size !== 1) failures.push(`two tabs hold ${runner.sockets.size} connections to sshd, not one`)
 
+  await second.close()
+
+  // No room left on a login (sshd's MaxSessions): the tab that finds none signs
+  // in for itself, and every terminal on screen works in every tab. Three tabs
+  // of a session and a split's two terminals fit in ten channels.
+  const splitWorks = async (tab, what) => {
+    for (const stage of ['#terminal', '#side-stage']) {
+      await tab.waitForSelector(`${stage} [data-attached="true"]:not([hidden])`, { timeout: 20_000 }).catch(() => failures.push(`${what}: ${stage} never showed its terminal`))
+    }
+    const notes = await tab.evaluate(() => ['pane-note', 'side-note'].map(id => document.getElementById(id)).filter(e => e && !e.hidden).map(e => e.textContent))
+    if (notes.length) failures.push(`${what} said ${JSON.stringify(notes)}`)
+  }
+  // The fake daemon's Billing workspace has a shell and an agent.
+  writeFileSync(join(runner.dir, 'billing'), '')
+  await page.reload()
+  await arrive(page)
+  await waitForOptions(page, options => options.includes('Billing · Studio'))
+  await pickSpace(page, 'Billing · Studio')
+  await openTerminal(page, 'billing shell')
+  await page.waitForSelector(LIVE, { timeout: 60_000 })
+  await runCommand(page, 'Commands')
+  await page.locator('#workspace-commands').getByRole('button', { name: /^Split Pane/ }).click()
+  await page.waitForFunction(() => document.getElementById('workspace-side')?.dataset.focused === 'true')
+  await openTerminal(page, 'billing agent')
+  await page.locator('#workspace-side').getByRole('button', { name: 'Raw Terminal' }).click()
+  await splitWorks(page, 'the first tab')
+  const at = page.url()
+  const tabs = [page]
+  const before = { touches, logins: logins() }
+  for (let n = 2; n <= 5; n++) {
+    await costs(`tab ${n} with a split`, async () => {
+      const tab = await context.newPage()
+      tabs.push(tab)
+      watch(tab)
+      await authenticator(context, tab)
+      await tab.goto(at)
+      const asked = await arrive(tab)
+      await splitWorks(tab, `tab ${n}`)
+      return asked
+    }, { free: n !== 4 })
+  }
+  if (touches - before.touches !== 1 || logins() - before.logins !== 1) failures.push(`five tabs with a split cost ${touches - before.touches} touches and ${logins() - before.logins} logins after the first, not 1`)
+  for (const [i, tab] of tabs.entries()) await splitWorks(tab, `tab ${i + 1} with five open`)
+  await shoot(tabs.at(-1), 'fifth-tab-split')
+  for (const tab of tabs.slice(1)) await tab.close()
+  await page.click('#close-split')
+
+  await runner.limit(2)
+  await dropped()
+  await types(page, 'low;')
+  for (const n of [2, 3]) {
+    await costs(`tab ${n} on a runner that allows 2 channels`, open, { free: false })
+    await types(second, `low${n};`)
+    await types(page, `still${n};`)
+    await costs('reloading it', async () => {
+      await page.reload()
+      return await arrive(page)
+    })
+    await types(page, `kept${n};`)
+    await second.close()
+  }
+  await runner.limit(10)
+  await dropped()
+  await types(page, 'ten;')
+
   // A runner behind the one in front: signed in to once, with its own Connect,
   // and then shared like the first.
-  await second.close()
   await startSecond()
   behind.enroll(runner.keyA())
   await edit(page, { runners: [studio(), { id: 'r2', label: 'build-box', user: me, host_key: behind.hostKey, token: '', why: '' }] })

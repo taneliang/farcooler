@@ -33,6 +33,9 @@ const RETRY_MS = 200
 /// connection, doesn't forget what a refusal taught.
 export interface Budget {
   max: number
+  /// The panes this tab may attach now that others share its login (ov-1898),
+  /// or `MAX_LIVE_PANES` with none.
+  share?: number
   /// Terminals attached outside the set, each on a channel of its own: a
   /// ticket's Terminal tab (ov-1757). Each takes a hidden pane's place.
   beside?: number
@@ -127,6 +130,10 @@ export class PaneSet<R> {
     this.makeRoom('', 1)
   }
 
+  private get max(): number {
+    return Math.min(this.budget.max, this.budget.share ?? MAX_LIVE_PANES)
+  }
+
   disconnect(): void {
     for (const pane of this.panes.values()) pane.detach()
   }
@@ -173,8 +180,8 @@ export class PaneSet<R> {
     // Where the runner has shown a lower limit, a channel just given back
     // still counts against it: wait for it to be freed rather than be refused
     // again.
-    if (this.makeRoom(id) && this.budget.max < MAX_LIVE_PANES) await this.wait()
-    if (this.live.filter(other => other !== id).length >= this.budget.max) {
+    if (this.makeRoom(id) && this.max < MAX_LIVE_PANES) await this.wait()
+    if (this.live.filter(other => other !== id).length >= this.max) {
       throw new Error('exec_failed')
     }
     try {
@@ -186,7 +193,10 @@ export class PaneSet<R> {
       // budget and give back down to it.
       const worked = this.live.filter(other => other !== id).length
       if ((e as Error).message !== 'exec_failed' || worked === 0) throw e
-      this.budget.max = Math.max(1, Math.min(this.budget.max, worked - 1))
+      const learned = Math.max(1, Math.min(this.max, worked - 1))
+      // Other tabs' channels counted too, so it holds only while they do.
+      if ((this.budget.share ?? MAX_LIVE_PANES) < MAX_LIVE_PANES) this.budget.share = learned
+      else this.budget.max = learned
       this.makeRoom(id)
       if (this.live.filter(other => other !== id).length >= worked && !this.releaseOne(id)) throw e
       // The runner frees a channel only once its side has closed too, so the
@@ -207,7 +217,7 @@ export class PaneSet<R> {
   /// any was detached.
   private makeRoom(id: string, over = 0): boolean {
     let released = false
-    while (this.live.filter(other => other !== id).length + (this.budget.beside ?? 0) >= this.budget.max + over) {
+    while (this.live.filter(other => other !== id).length + (this.budget.beside ?? 0) >= this.max + over) {
       if (!this.releaseOne(id)) break
       released = true
     }
