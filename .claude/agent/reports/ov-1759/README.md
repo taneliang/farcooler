@@ -66,4 +66,23 @@ Two changes on the runner: `landing.list` names each commit's ticket, and its fi
 
 The real-runner and daemon walks used a build from before the last change to the thread's landing lines. The harness checks and vitest cover that change. Retry and the repairs were tested in the core and in the browser over made-up answers, and not pressed against a real engine.
 
-**Not run:** the hosted `workday` walk, which shares its landing step with `local-core`, and the Firefox and WebKit walks.
+**Not run:** the Firefox and WebKit walks.
+
+## After the rebase onto ov-1757 (fdc2cdd89)
+
+ov-1757 gave tickets one page with tabs, and changed the same seven client files. Both sides are kept. Two things follow from it:
+
+- A landing's commit, and **Open changes**, open the ticket's page at its Changes tab.
+- The thread's line for a landing opens that landing on Landings. It no longer also names the ticket in the address.
+
+| Check on the rebased code | Result |
+|---|---|
+| `tsc` (both configs), clippy with `-D warnings`, and the Glacier, token, copy, shared-core, proto, plan-layer and file-size lints | Pass |
+| vitest | 780 pass |
+| `cargo nextest`, store, client and CLI | 1,988 run. 11 failed while `farcoolerd` wasn't built yet; with it built they pass |
+| `cargo nextest`, daemon tests named landing, engine, plan or glacier | 383 run, 382 pass. `the_boards_wire_reads_are_the_same_bytes_without_the_layer` failed once, on a rank one lower in its second read. It passed 5 of 5 alone |
+| Walks: `walk-ticket` page, engine and runner (`workday` and `local-core`); `walk-needs-you` and `walk-chat`, page and daemon; `walk-join` page; `layout-check` | Pass |
+| ov-1754's gate, `budget-check.mjs`: `--counts`, and all five runs | Within budget |
+| The screenshots here, drawn again | Byte for byte the same |
+
+**Not walked:** pressing a commit on Landings in the built app, because the runner walks' landing has no commits. The `landings` part checks that the press asks for the right ticket, and `runners` walks the same call from Needs you to the Changes tab.
