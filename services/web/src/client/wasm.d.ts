@@ -3,7 +3,7 @@
 /// crates/web/build.sh made.
 
 declare module 'fc-web' {
-  export default function init(options: { module_or_path: string }): Promise<unknown>
+  export default function init(options: { module_or_path: string | ArrayBuffer }): Promise<unknown>
   export function newWriterKey(): string
   /// The ticket keys in `lines` (a JSON array) that `index`
   /// (`WebRunner.ticketIndex`) holds, as JSON; `workspace`'s ticket wins a
@@ -100,6 +100,21 @@ declare module 'fc-web' {
     onLost: (cause: string, idleMs: number) => void,
     writerKey?: string,
   ): Promise<WebRunner>
+  /// An SSH login with no session of its own, for every tab to share
+  /// (shared/hub.ts): `connect`'s pin, key and one touch.
+  export class WebLink {
+    /// Carry `conn` on a new channel to the runner's daemon; resolves once the
+    /// runner took it.
+    channel(conn: import('./tunnel').TunnelConn): Promise<void>
+    free(): void
+  }
+  export function openLink(
+    conn: import('./tunnel').TunnelConn,
+    hostKey: string,
+    user: string,
+    keyA: string,
+    assert: (challenge: Uint8Array) => Promise<import('./device').Signed>,
+  ): Promise<WebLink>
   export function build(): string
   /// The plan's view model (crates/client's `plan_view`): a request as JSON
   /// ({schema, plan, context}), the answer as JSON ({schema, view,
@@ -252,6 +267,8 @@ declare module 'fc-web' {
 declare module 'fc-go-runtime' {}
 
 /// The hashed paths of the two modules, stamped by the build.
+/// The shared connection's worker script (shared/worker.ts), by its hashed URL.
+declare const __SHARED_WORKER__: string
 declare const __WASM__: { web: string }
 declare const __BUILD__: string
 declare const __CHANNEL__: string

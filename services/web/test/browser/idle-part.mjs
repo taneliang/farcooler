@@ -63,6 +63,7 @@ async function assets() {
   })
   const files = {
     'app.js': put('app.js', bundle.outputFiles[0].contents),
+    'shared-worker.js': put('shared-worker.js', Buffer.from('')),
     'app.css': put('app.css', Buffer.concat([
       readFileSync('src/client/tokens.css'), readFileSync('src/client/glacier/glacier.css'),
       Buffer.from('#board, #thread { height: 400px; display: flex; flex-direction: column; }'),

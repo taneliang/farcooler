@@ -2,7 +2,7 @@
 //
 //   dist/index.html        the shell, naming each hashed file below
 //   dist/version.json      { build, channel, files }, which an open tab polls
-//   dist/a/<name>.<hash>.<ext>
+//   dist/a/<name>.<hash>.<ext>   app.js, shared-worker.js, app.css
 //   dist/a/<name>.<hash>.wasm.br   the wasm module, as brotli only (src/assets.ts)
 //   dist/a/app-icon-<size>.<hash>.png|webp, app.<hash>.webmanifest   the app icon
 //
@@ -19,6 +19,10 @@
 // as ONE module: no chunk is ever loaded later, for the same reason the wasm
 // isn't, since a deploy replaces every hashed file. The stylesheets are
 // concatenated in cascade order, tokens first.
+//
+// The shared connection's SharedWorker (src/client/shared, ov-1898) is a second
+// script, with the wasm glue in it: app.js starts it by its hashed name
+// (__SHARED_WORKER__) and hands it the module's bytes.
 //
 // The app icon is the product's (src/client/icons, copied from the apps'
 // AppIcon artwork): favicon, apple-touch-icon, the manifest's icons, and the
@@ -116,38 +120,46 @@ const manifest = {
 }
 emit('app', 'webmanifest', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'))
 
-const bundled = await build({
-  configFile: false,
-  logLevel: 'warn',
-  mode: 'production',
-  esbuild: { jsx: 'automatic' },
-  resolve: { alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') } },
-  define: {
-    __BUILD__: JSON.stringify(buildId),
-    __CHANNEL__: JSON.stringify(channel),
-    __WASM__: JSON.stringify({ web: files['farcooler_web.wasm'] }),
-    __ICONS__: JSON.stringify({ mark: files['app-icon-64.png'] }),
-  },
-  build: {
-    write: false,
-    target: 'es2022',
-    minify: 'esbuild',
-    modulePreload: false,
-    copyPublicDir: false,
-    reportCompressedSize: false,
-    chunkSizeWarningLimit: 4096,
-    rollupOptions: {
-      input: 'src/client/app.ts',
-      output: { format: 'es', inlineDynamicImports: true, entryFileNames: 'app.js' },
-      // Base UI marks its modules "use client" for server rendering, which
-      // this client-only page never does.
-      onwarn: (warning, warn) => { if (warning.code !== 'MODULE_LEVEL_DIRECTIVE') warn(warning) },
+/// Bundle `input` as ONE minified module.
+async function bundle(input, define) {
+  const bundled = await build({
+    configFile: false,
+    logLevel: 'warn',
+    mode: 'production',
+    esbuild: { jsx: 'automatic' },
+    resolve: { alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') } },
+    define,
+    build: {
+      write: false,
+      target: 'es2022',
+      minify: 'esbuild',
+      modulePreload: false,
+      copyPublicDir: false,
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: 4096,
+      rollupOptions: {
+        input,
+        output: { format: 'es', inlineDynamicImports: true, entryFileNames: 'app.js' },
+        // Base UI marks its modules "use client" for server rendering, which
+        // this client-only page never does.
+        onwarn: (warning, warn) => { if (warning.code !== 'MODULE_LEVEL_DIRECTIVE') warn(warning) },
+      },
     },
-  },
-})
-const chunks = [bundled].flat().flatMap(out => out.output).filter(out => out.type === 'chunk')
-if (chunks.length !== 1) throw new Error(`build: Vite made ${chunks.length} scripts; the page loads exactly one`)
-emit('app', 'js', Buffer.from(chunks[0].code))
+  })
+  const chunks = [bundled].flat().flatMap(out => out.output).filter(out => out.type === 'chunk')
+  if (chunks.length !== 1) throw new Error(`build: Vite made ${chunks.length} scripts of ${input}, not one`)
+  return Buffer.from(chunks[0].code)
+}
+// It names no build, so tabs on either side of a deploy that left it alone
+// still share one worker.
+emit('shared-worker', 'js', await bundle('src/client/shared/worker.ts', {}))
+emit('app', 'js', await bundle('src/client/app.ts', {
+  __BUILD__: JSON.stringify(buildId),
+  __CHANNEL__: JSON.stringify(channel),
+  __WASM__: JSON.stringify({ web: files['farcooler_web.wasm'] }),
+  __SHARED_WORKER__: JSON.stringify(files['shared-worker.js']),
+  __ICONS__: JSON.stringify({ mark: files['app-icon-64.png'] }),
+}))
 emit('app', 'css', styles())
 
 let html = shellHtml()

@@ -30,6 +30,9 @@ export interface Grant {
 export interface DialerDeps {
   call(route: string, body: Record<string, unknown>): Promise<{ status: number; body: any }>
   dial(target: Target): Promise<RunnerConn>
+  /// A connection on a login this browser already has for `grant` (shared/,
+  /// ov-1898), which costs no dial and no touch, or null.
+  join?(grant: Grant): Promise<RunnerConn | null>
   /// Whether the runner answers an offer, with nothing opened (tunnel.ts
   /// `reach`): resolves when it does, rejects with the dial's word if not.
   reach(target: Target): Promise<void>
@@ -118,8 +121,17 @@ export class RunnerDialer {
     return rows
   }
 
-  /// A connection to the runner `grant` names.
-  dial(grant: Grant): Promise<RunnerConn> {
+  /// A connection on a login this browser already has for `grant`, or null.
+  async join(grant: Grant): Promise<RunnerConn | null> {
+    return await this.deps.join?.(grant) ?? null
+  }
+
+  /// A connection to the runner `grant` names: a shared one when there is.
+  async dial(grant: Grant): Promise<RunnerConn> {
+    return await this.join(grant) ?? await this.dialNew(grant)
+  }
+
+  private dialNew(grant: Grant): Promise<RunnerConn> {
     return this.find(grant, this.directory, async target => {
       const conn = await this.deps.dial(target)
       this.dialed.set(conn, target.runner)
@@ -193,10 +205,19 @@ export class RunnerDialer {
     let mismatch: Error | null = null
     // Each round rules a runner out, so this ends.
     this.wrong.delete(grant.id)
+    const shared = await this.join(grant)
+    if (shared) {
+      try {
+        return { value: await use(shared), conn: shared }
+      } catch {
+        // A login of this tab's own may still work.
+        shared.close()
+      }
+    }
     for (;;) {
       let conn: RunnerConn
       try {
-        conn = await this.dial(grant)
+        conn = await this.dialNew(grant)
       } catch (e) {
         throw mismatch ?? e
       }

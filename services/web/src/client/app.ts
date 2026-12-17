@@ -24,7 +24,7 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
@@ -69,8 +69,9 @@ import { mountWebPush, stopWebPush } from './web-push'
 import { relayCopy, relayRaw as requestRelay } from './relay-client'
 import { type RecoveryPresenter, type RecoveryView, SavedCopies } from './saved-copies'
 import { StartWatch } from './start'
-import { dial, reach, type RunnerConn } from './tunnel'
-import { RunnerDialer } from './runner-dial'
+import type { RunnerConn } from './tunnel'
+import { makeDialer } from './make-dialer'
+import { joinShown, signInOver } from './shared/page'
 import { RunnerChoice } from './runner-choice'
 import { connectHelp } from './connect-help'
 import type { Session } from './session'
@@ -134,28 +135,6 @@ function status(title: string, detail = '', action?: { label: string; run: () =>
 /// The page's one `pagehide` listener for its links and their connections.
 let leavingPage: PageLeave | null = null
 const pageLeaving = () => (leavingPage ??= pageLeave(window))
-
-/// How this browser finds and dials its runners, for `account`.
-function runnerDialer(account: string, keyLine: () => string): RunnerDialer {
-  const call = (route: string, body: unknown, keepalive?: boolean) => relayRaw(route, body, keepalive)
-  /// The page going away, for each dialed connection, after its links (ov-1623).
-  const tunnel = { call, peer: (config: RTCConfiguration) => new RTCPeerConnection(config), leaving: pageLeaving().tunnels }
-  return new RunnerDialer(
-    {
-      call,
-      dial: target => dial(tunnel, target),
-      reach: target => reach(tunnel, target),
-      fingerprint: line => fingerprint(line) ?? '',
-      memory: {
-        get: key => localStorage.getItem(key),
-        set: (key, value) => localStorage.setItem(key, value),
-        remove: key => localStorage.removeItem(key),
-      },
-    },
-    account,
-    keyLine,
-  )
-}
 
 // MARK: The sealed copy
 
@@ -490,7 +469,9 @@ function stopNeeds(): void {
   installShellHandlers()
 }
 
-async function work(session: Session): Promise<void> {
+/// The start screen, or straight to the runner when a tab here is signed in to
+/// it already (ov-1898). `alone` never looks for one.
+async function work(session: Session, alone = false): Promise<void> {
   const runners = session.device.runners ?? []
   const added = takeAdded()
   if (!added && !await linkNames(session)) return
@@ -516,6 +497,9 @@ async function work(session: Session): Promise<void> {
     offerRunners(session, null)
     return
   }
+
+  const shared = alone || added ? null : await joinShown(session.dialer.join(target), () => status(`Connecting to ${target.label}…`))
+  if (shared) return await connectTo(session, target, shared)
 
   // A button first: the passkey prompt this leads to needs a click (Safari).
   const connectToIt = `Connect to ${target.label}`
@@ -603,7 +587,7 @@ let link: Reconnector<WebRunner, RunnerConn> | null = null
 /// What the page says about that connection (front-link.ts).
 const front = new FrontLink({ screenUp: () => !!panes, showWork: () => show('work'), reconnect: () => void link?.reconnect() })
 
-async function connectTo(session: Session, target: Granted): Promise<void> {
+async function connectTo(session: Session, target: Granted, shared?: RunnerConn): Promise<void> {
   // The page has one link to the runner in front: one still open is let go,
   // and the runner is told it was replaced, not left to find it silent.
   link?.stop('replaced')
@@ -615,6 +599,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const ticketTerminals = new Set<TicketTerminal>()
   const ticketReviews = new Set<{ again(): void }>()
   const writerKey = newWriterKey()
+  const budget = paneBudgets.get(target.id) ?? { max: MAX_LIVE_PANES }
+  paneBudgets.set(target.id, budget)
+  let mountedPanes: WorkspacePanes | null = null
   const leave = () => {
     reconnector.stop()
     panes?.dispose()
@@ -628,7 +615,13 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     connect: async (conn, onLost, automatic) => {
       const runner = await (session.local
         ? connectLocal(conn, session.local.open, onLost, writerKey)
-        : connect(conn, target.host_key, target.user, session.keyLine, automatic ? quietSignIn(session) : signIn(session, target.label), onLost, writerKey))
+        : signInOver(conn, session.sharing!.key(target), {
+            assert: automatic ? quietSignIn(session) : signIn(session, target.label), onLost, writerKey, automatic,
+            onPanes: max => {
+              budget.max = max
+              mountedPanes?.fit()
+            },
+          }))
       // The frame reads the Agents list and the Needs you count from the
       // runner in front, and from its replacement after a reconnect.
       frame.connect(runner, target.label)
@@ -696,7 +689,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   let linkedTerminal: string | undefined
   try {
     const why = front.opening()
-    const runner = (await session.dialer.open(target, conn => reconnector.open(conn, why))).value
+    const runner = shared ? await reconnector.open(shared, why, true) : (await session.dialer.open(target, conn => reconnector.open(conn, why))).value
     inventory = await runner.work_inventory()
     const params = await links.open(target.id, inventory, runner)
     linkedSpace = params.get('workspace')
@@ -706,6 +699,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     })))
   } catch (e) {
     reconnector.stop()
+    shared?.close()
+    if (shared) return await work(session, true)
     const word = (e as Error).message
     cantConnect(session, target, word, leave)
     offerRunners(session, target, { failed: word })
@@ -772,8 +767,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     return current && !reconnector.hasLost(current) ? current : null
   }
   panes?.dispose()
-  const budget = paneBudgets.get(target.id) ?? { max: MAX_LIVE_PANES }
-  paneBudgets.set(target.id, budget)
   const ticketsOnBoards = new TicketBook(liveRunner, (index, lines) => ticketHits(index, JSON.stringify(lines), chosenSpace))
   const ticketRoute = (hit: Hit) => ({ space: hit.workspace, page: 'board', tab: 'board', boardTask: hit.task }) as const
   // A moment later: the pane says so while the work view may be drawing it.
@@ -785,7 +778,7 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   }
   const mounted = new WorkspacePanes(scope, target.label, budget, () => reconnector.current, ended,
     (id, reason) => queueMicrotask(() => screen?.viewing(id, reason)), ticketPort)
-  panes = mounted
+  panes = mountedPanes = mounted
   shell.handle({
     reorder: () => {
       const workspace = chosenSpace
@@ -1132,21 +1125,11 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   const rec = new Reconnector<WebRunner, RunnerConn>({
     ...tunnelDeps,
     dial: () => session.dialer.dial(target),
-    connect: async (conn, onLost) => {
-      const runner = await connect(
-        conn,
-        target.host_key,
-        target.user,
-        session.keyLine,
-        async challenge => {
-          try {
-            return await signed(session, assertWith(passkey, rp, challenge))
-          } catch (e) {
-            throw new Error((e as Error).message === 'declined' ? 'passkey_declined' : (e as Error).message)
-          }
-        },
-        onLost,
-      )
+    connect: async (conn, onLost, automatic) => {
+      const assert = (challenge: Uint8Array) => signed(session, assertWith(passkey, rp, challenge)).catch((e: Error) => {
+        throw new Error(e.message === 'declined' ? 'passkey_declined' : e.message)
+      })
+      const runner = await signInOver(conn, session.sharing!.key(target), { assert, onLost, automatic })
       // The frame's Needs you count includes this runner's asks.
       frame.join(target.id, runner, target.label)
       return runner
@@ -1168,17 +1151,20 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   into.add(target.id, target.label, depsOf(rec))
   others.push(rec)
   beside.set(target.id, rec)
-  const attempt = async () => {
+  const attempt = async (shared?: RunnerConn) => {
     into.connecting(target.id)
     try {
-      await session.dialer.open(target, conn => rec.open(conn, 'beside'))
+      if (shared) await rec.open(shared, 'beside', true).catch(e => { shared.close(); throw e })
+      else await session.dialer.open(target, conn => rec.open(conn, 'beside'))
     } catch (e) {
       into.unreachable(target.id, connectFailure((e as Error).message, target.label), 'Connect')
     }
   }
   retries.set(target.id, () => void (everUp ? rec.reconnect() : attempt()))
-  if (automatically) turn = turn.then(attempt)
-  else into.unreachable(target.id, runnerDeferred(target.label), 'Connect')
+  if (automatically) return void (turn = turn.then(() => attempt()))
+  into.unreachable(target.id, runnerDeferred(target.label), 'Connect')
+  // One a tab here is signed in to costs no touch.
+  void session.dialer.join(target).then(conn => conn && attempt(conn))
 }
 
 /// The tab is back or the browser is online: ask the runner now
@@ -1251,6 +1237,7 @@ function signOutForgets(session: () => Session | null): void {
     leaving: () => {
       link?.signingOut()
       for (const rec of others) rec.signingOut()
+      signedIn?.sharing?.signOut()
     },
   })
 }
@@ -1396,7 +1383,7 @@ async function start(watch: StartWatch): Promise<void> {
     keyLine: device.passkey ? keyLineOf(device.passkey) : '',
     email,
     user: await userHandle(account),
-    dialer: runnerDialer(account, () => session.keyLine),
+    ...makeDialer(account, () => session.keyLine, pageLeaving(), relayRaw),
     vaults: [],
     pins: [],
     passkeyDevices: passkeyDevices(me?.devices),

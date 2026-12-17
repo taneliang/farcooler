@@ -25,7 +25,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { createConnection, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -49,6 +49,7 @@ export const workdayCli = flag('--workday-cli') && resolve(flag('--workday-cli')
 if (!fakeDaemon && !workdayRunner) throw new Error('--fake-daemon BINARY, or --workday-runner BINARY and --workday-cli farcooler, is required')
 if (workdayRunner && !workdayCli) throw new Error('--workday-runner requires --workday-cli')
 // For a person judging the screens: each one at a desktop and a phone width.
+const door = flag('--door') && resolve(flag('--door'))
 export const shots = shotsDir()
 // Slow the page's CPU by this factor (Chromium's own throttling), to run the
 // walk on a slow machine. A slow link is --tunnel-delay, which CI uses.
@@ -153,6 +154,31 @@ async function serve(route) {
 // The runner: a real sshd on a loopback port, whose one Key A line is written
 // once the page's offer names its passkey, in front of the fake daemon.
 export const me = execFileSync('/usr/bin/id', ['-un']).toString().trim()
+/// `--door` (crates/rtc's `door` example): the runner's real end of the data
+/// channel in the stand-in's place. It reaches sshd through a proxy here, so a
+/// walk can still count its connections and drop them.
+const doors = []
+async function realDoor(name, port) {
+  const sockets = new Set()
+  const proxy = createServer(from => {
+    const to = createConnection({ host: '127.0.0.1', port })
+    sockets.add(from)
+    for (const [a, b] of [[from, to], [to, from]]) {
+      a.pipe(b)
+      a.on('error', () => b.destroy())
+      a.on('close', () => b.destroy())
+    }
+    from.on('close', () => sockets.delete(from))
+  }).listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  const reach = await rtc.runner(name, port, { standIn: false })
+  const online = new Promise(done => reach.online.push(done))
+  const child = spawn(door, [rtc.url, String(proxy.address().port)], { stdio: ['pipe', 'ignore', 'inherit'] })
+  child.stdin.end(`${reach.token}\n`)
+  doors.push({ child, proxy })
+  await online
+  return { sockets }
+}
 /// A scratch sshd in front of the fake daemon, named `name` (its one ask says
 /// so), on its own loopback port. The walk uses one; the every-runner step
 /// (ov-861) uses a second.
@@ -249,7 +275,7 @@ exec "$WORKDAY_REAL_TMUX" "$@"
   const typedLog = join(dir, 'typed')
   const command = `cd '${dir}' && '${fakeDaemon}' typed ${name}`
   let enrolled = ''
-  const reach = await rtc.runner(name, port)
+  const reach = door ? await realDoor(name, port) : await rtc.runner(name, port)
   return {
     name,
     dir,
@@ -546,6 +572,10 @@ export async function appWalk(walk, { joining: admits = false } = {}) {
     for (const context of extraContexts) await context.close().catch(() => {})
     for (const dir of extraProfiles) rmSync(dir, { recursive: true, force: true })
     joinStub?.close()
+    for (const { child, proxy } of doors) {
+      child.kill()
+      proxy.close()
+    }
     await rtc.close()
     await session?.context.close()
     // By pid, never by pattern: this machine may run other sshds.

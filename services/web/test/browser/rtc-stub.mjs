@@ -83,9 +83,90 @@ export const iceFor = urls =>
 /// A connection whose ICE fails is held for `graceMs` before it ends
 /// `failed`, as the door holds one (crates/rtc `GRACE`), so a page that slept
 /// past ICE's 30 s can still move it. 0 ends it at once.
+///
+/// A channel whose protocol asks for it has its connection to sshd kept for
+/// `keepMs` after it closes, and handed to the next that names it (ov-1898),
+/// as crates/rtc's `keep.rs` does. `keepMs` 0 is a runner older than that.
 function standInPage() {
   const sessions = new Map()
-  globalThis.fromRelay = async (runner, splice, message, policy, restarts, graceMs) => {
+  /// Kept connections to sshd, by their token in hex.
+  const kept = new Map()
+  const hexOf = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
+  const frame = (kind, ...parts) => {
+    const all = [Uint8Array.of(kind), ...parts]
+    const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0))
+    all.reduce((at, p) => (out.set(p, at), at + p.length), 0)
+    return out
+  }
+  const count = n => {
+    const out = new Uint8Array(8)
+    new DataView(out.buffer).setBigUint64(0, BigInt(n))
+    return out
+  }
+  const countOf = bytes => Number(new DataView(bytes.buffer, bytes.byteOffset, 8).getBigUint64(0))
+  function keepStream(splice, keepMs) {
+    const token = crypto.getRandomValues(new Uint8Array(32))
+    const sshd = new WebSocket(splice)
+    sshd.binaryType = 'arraybuffer'
+    const stream = { token, channel: null, out: [], from: 0, arrived: 0, told: 0, waiting: [], expiry: null }
+    const say = bytes => stream.channel?.readyState === 'open' && stream.channel.send(bytes)
+    const end = () => {
+      clearTimeout(stream.expiry)
+      kept.delete(hexOf(token))
+      say(frame(2))
+      stream.channel?.close()
+      sshd.close()
+    }
+    sshd.onopen = () => stream.waiting.splice(0).forEach(bytes => sshd.send(bytes))
+    sshd.onclose = end
+    sshd.onmessage = e => {
+      for (let at = 0; at < e.data.byteLength; at += 16383) {
+        const part = new Uint8Array(e.data.slice(at, at + 16383))
+        stream.out.push(part)
+        say(frame(0, part))
+      }
+    }
+    const acked = to => {
+      while (stream.out.length && stream.from + stream.out[0].length <= to) stream.from += stream.out.shift().length
+      if (to > stream.from) {
+        stream.out[0] = stream.out[0].slice(to - stream.from)
+        stream.from = to
+      }
+    }
+    stream.carry = (channel, has) => {
+      clearTimeout(stream.expiry)
+      const old = stream.channel
+      stream.channel = channel
+      old?.close()
+      if (has === undefined) say(frame(0x10, token))
+      else {
+        acked(has)
+        say(frame(0x12, count(stream.arrived)))
+        stream.out.forEach(part => say(frame(0, part)))
+      }
+      channel.onmessage = e => {
+        const bytes = new Uint8Array(e.data)
+        if (bytes[0] === 1) return acked(countOf(bytes.subarray(1)))
+        if (bytes[0] !== 0) return end()
+        stream.arrived += bytes.length - 1
+        if (sshd.readyState === 1) sshd.send(bytes.slice(1))
+        else stream.waiting.push(bytes.slice(1))
+        if (stream.arrived - stream.told >= 32768) {
+          stream.told = stream.arrived
+          say(frame(1, count(stream.arrived)))
+        }
+      }
+      return () => {
+        if (stream.channel !== channel) return
+        stream.channel = null
+        globalThis.standInSaw('kept')
+        stream.expiry = setTimeout(end, keepMs)
+      }
+    }
+    kept.set(hexOf(token), stream)
+    return stream
+  }
+  globalThis.fromRelay = async (runner, splice, message, policy, restarts, graceMs, keepMs) => {
     const id = message.session
     let s = sessions.get(id)
     if (!s) sessions.set(id, (s = { runner, early: [], signal: id }))
@@ -145,6 +226,23 @@ function standInPage() {
         if (channel.label !== 'ssh') return channel.close()
         s.spliced = true
         channel.binaryType = 'arraybuffer'
+        if (keepMs && channel.protocol === 'fc-keep.1') {
+          const gone = keepStream(splice, keepMs).carry(channel)
+          channel.onclose = () => (gone(), pc.close())
+          return
+        }
+        if (keepMs && channel.protocol === 'fc-resume.1') {
+          channel.onclose = () => pc.close()
+          channel.onmessage = e => {
+            const bytes = new Uint8Array(e.data)
+            const stream = kept.get(hexOf(bytes.subarray(1, 33)))
+            if (!stream) return channel.send(frame(0x13))
+            globalThis.standInSaw('resumed')
+            const gone = stream.carry(channel, countOf(bytes.subarray(33)))
+            channel.onclose = () => (gone(), pc.close())
+          }
+          return
+        }
         const sshd = new WebSocket(splice)
         sshd.binaryType = 'arraybuffer'
         const waiting = []
@@ -180,8 +278,10 @@ function standInPage() {
 /// splice message this many ms each way; `ice` says which ICE servers each
 /// side is handed, asked per session; `standInPolicy` `'relay'` keeps the
 /// stand-in to relayed candidates, so no direct pair exists. `standInGraceMs`
-/// is how long the stand-in holds a connection whose ICE failed.
-export async function startRtc({ delay = 0, ice = { browser: () => [], runner: () => [] }, standInPolicy = () => 'all', standInRestarts = () => true, standInGraceMs = () => 0 } = {}) {
+/// is how long the stand-in holds a connection whose ICE failed, and
+/// `standInKeepMs` one to sshd whose channel closed (ov-1898; 0 is a runner
+/// that keeps none).
+export async function startRtc({ delay = 0, ice = { browser: () => [], runner: () => [] }, standInPolicy = () => 'all', standInRestarts = () => true, standInGraceMs = () => 0, standInKeepMs = () => 60_000 } = {}) {
   const later = send => (delay > 0 ? setTimeout(send, delay) : send())
   const trusted = new Map()
   const runners = new Map()
@@ -190,7 +290,8 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
   /// offers that name an earlier session (ov-1653).
   /// `held` and `unheld` count the stand-in's connections whose ICE failed,
   /// and those a restart brought back; `state <name>` each connection state
-  /// it saw.
+  /// it saw; `kept` and `resumed` connections to sshd left without a channel,
+  /// and taken up by another (ov-1898).
   const seen = { opens: 0, offers: 0, restarts: 0, held: 0, unheld: 0 }
 
   const server = createServer((_, response) => response.writeHead(404).end())
@@ -325,7 +426,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
       const page = await peerPage()
       const client = (runner.client = new WebSocket(`${url.replace('http', 'ws')}/v1/rtc/runner`, { headers: { authorization: `Bearer ${runner.token}` } }))
       client.on('message', data => {
-        void page.evaluate(([name, splice, message, policy, restarts, graceMs]) => globalThis.fromRelay(name, splice, message, policy, restarts, graceMs), [name, `${url.replace('http', 'ws')}/splice/${name}`, JSON.parse(String(data)), standInPolicy(), standInRestarts(), standInGraceMs()]).catch(() => {})
+        void page.evaluate(([name, splice, message, policy, restarts, graceMs, keepMs]) => globalThis.fromRelay(name, splice, message, policy, restarts, graceMs, keepMs), [name, `${url.replace('http', 'ws')}/splice/${name}`, JSON.parse(String(data)), standInPolicy(), standInRestarts(), standInGraceMs(), standInKeepMs()]).catch(() => {})
       })
       await new Promise((resolve, reject) => {
         client.once('error', reject)

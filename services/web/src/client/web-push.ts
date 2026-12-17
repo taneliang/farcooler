@@ -1,13 +1,8 @@
 // The browser owns permissions and the PushManager subscription.
 import { relayCopy } from './relay-client'
+import { scriptUrl } from './script-url'
 
 const worker = '/web-push-worker.js'
-type PolicyFactory = { createPolicy(name: string, options: { createScriptURL(): string }): { createScriptURL(input: string): string } }
-let workerUrl: string | undefined
-function scriptUrl(): string {
-  const trusted = (window as Window & { trustedTypes?: PolicyFactory }).trustedTypes
-  return workerUrl ??= trusted?.createPolicy('fc', { createScriptURL: () => worker }).createScriptURL(worker) ?? worker
-}
 const configure = (action: string, body?: { endpoint: string }) => relayCopy(`account/web-push/${action}`, body)
 
 async function subscription(): Promise<PushSubscription | null> {
@@ -59,7 +54,7 @@ export function mountWebPush(button: HTMLButtonElement, note: HTMLElement, invit
     let stale = kept ? null : existing
     const key = typeof body?.key === 'string' ? body.key : null
     if (!key && !kept) return
-    const registration = key ? await navigator.serviceWorker.register(scriptUrl()) : null
+    const registration = key ? await navigator.serviceWorker.register(scriptUrl(worker)) : null
     if (registration) await navigator.serviceWorker.ready
     const draw = () => button.setAttribute('aria-pressed', String(Boolean(kept)))
     draw()

@@ -1,0 +1,195 @@
+// Which tabs share a login, and when one is asked for (ov-1898): hub.ts and
+// page.ts's tab over real MessagePorts, with SSH and the runner played here.
+
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('fc-web', () => ({ connect: vi.fn(), connectLocal: vi.fn(async (conn: unknown) => ({ conn })) }))
+vi.hoisted(() => void ((globalThis as Record<string, unknown>).__SHARED_WORKER__ = '/a/shared-worker.0123456789abcdef.js'))
+
+import { Hub, type LinkKey, MAX_TABS } from '../src/client/shared/hub'
+import { panesFor, SharedTab, signInOver } from '../src/client/shared/page'
+import type { RunnerConn } from '../src/client/tunnel'
+
+const KEY: LinkKey = { account: 'a', keyLine: 'k', grant: 'g', hostKey: 'h', user: 'u' }
+const TARGET = { runner: 'r', device: 'd' }
+const soon = (ms = 20) => new Promise(r => setTimeout(r, ms))
+
+/// A runner that keeps streams, by the frames of crates/rtc's keep.rs.
+function world({ keeps = true } = {}) {
+  const dials: string[] = []
+  const tunnels: { protocol: string; conn: RunnerConn; end(): void; closed?: string }[] = []
+  const gone = new Map<string, () => void>()
+  let logins = 0
+  let touches = 0
+  const hub = new Hub({
+    async openLink(_conn, _key, sign) {
+      await sign(new Uint8Array([1]))
+      logins++
+      return { channel: async () => {}, free() {} }
+    },
+    gone: name => new Promise(done => gone.set(name, done)),
+  })
+  const dial = async (_target: unknown, protocol: string) => {
+    dials.push(protocol)
+    const queue: (Uint8Array | null)[] = []
+    let take: ((b: Uint8Array | null) => void) | null = null
+    const push = (b: Uint8Array | null) => (take ? (take(b), (take = null)) : queue.push(b))
+    const row = { protocol, end: () => push(null) } as (typeof tunnels)[number]
+    row.conn = {
+      read: () => (queue.length ? Promise.resolve(queue.shift()!) : new Promise(r => (take = r))),
+      write(b) {
+        if (b[0] === 0x11) push(keeps ? Uint8Array.of(0x12, 0, 0, 0, 0, 0, 0, 0, 0) : Uint8Array.of(0x13))
+      },
+      close(why) {
+        row.closed = why ?? 'closed'
+        push(null)
+      },
+      restart: async () => {}, connected: () => true, watch() {}, quietMs: () => 0, path: async () => 'direct',
+    }
+    tunnels.push(row)
+    if (protocol === 'fc-keep.1') push(keeps ? Uint8Array.of(0x10, ...new Uint8Array(32)) : new TextEncoder().encode('SSH-'))
+    return row.conn
+  }
+  let n = 0
+  async function tab() {
+    const { port1, port2 } = new MessageChannel()
+    hub.add(port1)
+    const t = new SharedTab({ port: port2, dial, wasm: async () => new ArrayBuffer(0) })
+    const lock = `tab-${++n}`
+    expect(await t.hello(lock, 1_000)).toBe(true)
+    return Object.assign(t, { crash: () => gone.get(lock)!() })
+  }
+  const assert = async () => {
+    touches++
+    const b = new ArrayBuffer(1)
+    return { authenticatorData: b, clientDataJSON: b, signature: b }
+  }
+  /// Sign in as a page does: join, or dial and log in.
+  async function signIn(t: SharedTab, { key = KEY, automatic = false, sign = assert, onPanes = undefined as undefined | ((n: number) => void) } = {}) {
+    const conn = (await t.join(key)) ?? (await t.offer(await dial(TARGET, 'fc-keep.1'), TARGET))
+    await signInOver(conn, key, { assert: sign, onLost() {}, automatic, onPanes })
+    return conn
+  }
+  return { hub, tab, signIn, dial, dials, tunnels, counts: () => ({ logins, touches }) }
+}
+
+describe('one login for every tab', () => {
+  it('costs a second tab no dial, no login and no touch', async () => {
+    const w = world()
+    await w.signIn(await w.tab())
+    await w.signIn(await w.tab())
+    expect(w.counts()).toEqual({ logins: 1, touches: 1 })
+    expect(w.dials).toEqual(['fc-keep.1'])
+  })
+
+  it('is taken up by the next page after a reload', async () => {
+    const w = world()
+    const first = await w.tab()
+    await w.signIn(first)
+    first.bye()
+    await soon()
+    await w.signIn(await w.tab())
+    expect(w.counts().touches).toBe(1)
+    expect(w.dials).toEqual(['fc-keep.1', 'fc-resume.1'])
+  })
+
+  it('moves to another tab at once when the one carrying it crashes', async () => {
+    const w = world()
+    const [a, b] = [await w.tab(), await w.tab()]
+    await w.signIn(a)
+    const conn = await w.signIn(b)
+    const trouble = vi.fn()
+    conn.watch(trouble)
+    a.crash()
+    await soon(50)
+    expect(w.dials).toEqual(['fc-keep.1', 'fc-resume.1'])
+    expect(trouble).not.toHaveBeenCalled()
+    expect(conn.connected()).toBe(true)
+  })
+
+  it('needs a login again after a reload when the runner keeps nothing', async () => {
+    const w = world({ keeps: false })
+    const first = await w.tab()
+    await w.signIn(first)
+    await w.signIn(await w.tab())
+    expect(w.counts().touches).toBe(1)
+    first.bye()
+    await soon()
+    expect(await (await w.tab()).join(KEY)).toBeNull()
+  })
+
+  it('is only for the same account, key, grant, host key and login name', async () => {
+    const w = world()
+    const t = await w.tab()
+    await w.signIn(t)
+    for (const part of Object.keys(KEY)) expect(await t.join({ ...KEY, [part]: 'other' }), part).toBeNull()
+    expect(await t.join(KEY)).not.toBeNull()
+  })
+
+  it('asks one tab to sign in when every tab lost the connection', async () => {
+    const w = world()
+    const tabs = [await w.tab(), await w.tab(), await w.tab()]
+    const slow = async () => {
+      await soon(50)
+      const b = new ArrayBuffer(1)
+      return { authenticatorData: b, clientDataJSON: b, signature: b }
+    }
+    const asked = vi.fn(slow)
+    await Promise.all(tabs.map(t => w.signIn(t, { automatic: true, sign: asked })))
+    expect(asked).toHaveBeenCalledTimes(1)
+    // The tunnels the others dialed are let go, once the runner was told.
+    await soon(1_100)
+    expect(w.tunnels.filter(t => t.closed)).toHaveLength(2)
+  })
+
+  it('lets the next tab ask when the first one’s passkey was declined', async () => {
+    const w = world()
+    const [a, b] = [await w.tab(), await w.tab()]
+    const declined = w.signIn(a, { automatic: true, sign: async () => { await soon(50); throw new Error('passkey_declined') } })
+    const second = w.signIn(b, { automatic: true })
+    await expect(declined).rejects.toThrow('passkey_declined')
+    await second
+    expect(w.counts()).toEqual({ logins: 1, touches: 1 })
+  })
+
+  it('never makes a click wait for another tab’s prompt', async () => {
+    const w = world()
+    const [a, b] = [await w.tab(), await w.tab()]
+    void w.signIn(a, { automatic: true, sign: () => new Promise(() => {}) })
+    await soon()
+    await w.signIn(b)
+    expect(w.counts().logins).toBe(1)
+  })
+
+  it('ends at Sign Out, and no open tab joins it again', async () => {
+    const w = world()
+    const [a, b] = [await w.tab(), await w.tab()]
+    await w.signIn(a)
+    await w.signIn(b)
+    a.signOut(KEY.account)
+    await soon(1_400)
+    expect(w.tunnels[0]!.closed).toBeDefined()
+    expect(await b.join(KEY)).toBeNull()
+    await expect(w.signIn(b, { automatic: true })).rejects.toThrow('signed_out')
+    expect(w.counts().touches).toBe(1)
+  })
+
+  it('shares out sshd’s ten channels, and takes no tab past its cap', async () => {
+    const w = world()
+    const panes: number[] = []
+    const first = await w.tab()
+    await w.signIn(first, { onPanes: n => panes.push(n) })
+    const others = []
+    for (let i = 1; i < MAX_TABS; i++) {
+      others.push(await w.tab())
+      await w.signIn(others.at(-1)!)
+    }
+    await soon()
+    expect(panes.filter((n, i) => n !== panes[i - 1])).toEqual([7, 3, 2, 1])
+    expect(await (await w.tab()).join(KEY)).toBeNull()
+    for (let tabs = 1; tabs <= MAX_TABS; tabs++) expect(tabs * (1 + panesFor(tabs)), `${tabs} tabs`).toBeLessThanOrEqual(10)
+    for (const t of others) t.bye()
+    await soon()
+    expect(panes.at(-1)).toBe(7)
+  })
+})

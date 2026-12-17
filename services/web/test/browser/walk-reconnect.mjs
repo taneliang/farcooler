@@ -7,7 +7,7 @@
 import { journey } from './journey.mjs'
 
 await journey({
-  daemon: ['./sleep-part.mjs'],
+  daemon: ['./sleep-part.mjs', './tabs-part.mjs'],
   engines: ['./paths-part.mjs'],
   runner: ['./idle-part.mjs', './restart-part.mjs'],
 }, part => import(part), { workers: { runner: 2 } })

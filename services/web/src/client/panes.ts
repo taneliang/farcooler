@@ -117,6 +117,12 @@ export class PaneSet<R> {
     this.display([])
   }
 
+  /// Give channels back down to the budget, which another tab on this
+  /// connection just took some of (ov-1898). What is on screen stays.
+  fit(): void {
+    this.makeRoom('', 1)
+  }
+
   disconnect(): void {
     for (const pane of this.panes.values()) pane.detach()
   }
@@ -195,9 +201,9 @@ export class PaneSet<R> {
 
   /// Detach hidden panes, least recently shown first, until `id` fits. True if
   /// any was detached.
-  private makeRoom(id: string): boolean {
+  private makeRoom(id: string, over = 0): boolean {
     let released = false
-    while (this.live.filter(other => other !== id).length >= this.budget.max) {
+    while (this.live.filter(other => other !== id).length >= this.budget.max + over) {
       if (!this.releaseOne(id)) break
       released = true
     }

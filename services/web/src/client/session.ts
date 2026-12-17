@@ -4,6 +4,7 @@
 import type { Device } from './device'
 import type { PinRecord } from './pins'
 import type { RunnerDialer } from './runner-dial'
+import type { Sharing } from './shared/page'
 import type { RunnerConn } from './tunnel'
 import type { Vault } from './vault'
 
@@ -16,6 +17,9 @@ export interface Session {
   user: Uint8Array
   /// Opens the data channel to a granted runner (runner-dial.ts).
   dialer: RunnerDialer
+  /// What this tab shares with the account's others (shared/, ov-1898).
+  /// Absent on a page `farcooler web` serves.
+  sharing?: Sharing
   /// The sealed copy's key, once an assertion in this tab gave the passkey's
   /// PRF output (vault.ts), and whether that output came verified. In memory
   /// only: the passkey gives it again.

@@ -28,11 +28,12 @@ export const PAGE_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' https://api.workos.com; frame-ancestors 'none'; base-uri 'none'"
 
 /// The files the shell loads by name, from build.sh's version.json: its one
-/// script, its one stylesheet and its manifest. Each is a hashed path under
+/// script, the shared connection's worker, its one stylesheet and its manifest. Each is a hashed path under
 /// /a/ (a name never changes content, src/assets.ts), so naming the file in
 /// the policy pins the exact bytes the build made.
 export interface ShellFiles {
   script: string
+  worker: string
   style: string
   manifest: string
 }
@@ -50,12 +51,14 @@ export function shellFiles(text: string): ShellFiles | null {
     return null
   }
   const script = files['app.js']
+  const worker = files['shared-worker.js']
   const style = files['app.css']
   const manifest = files['app.webmanifest']
   if (typeof script !== 'string' || !HASHED('js').test(script)) return null
+  if (typeof worker !== 'string' || !HASHED('js').test(worker)) return null
   if (typeof style !== 'string' || !HASHED('css').test(style)) return null
   if (typeof manifest !== 'string' || !HASHED('webmanifest').test(manifest)) return null
-  return { script, style, manifest }
+  return { script, worker, style, manifest }
 }
 
 /// The client shell's policy (ov-1590). Whoever runs script in this origin can
@@ -67,7 +70,9 @@ export function shellFiles(text: string): ShellFiles | null {
 ///   compiles the wasm module and is not `unsafe-eval`.
 /// - Styles are the one stylesheet; images are the build's own files under
 ///   /a/ and the blob: URLs chat makes from a runner's bytes (no data:); the
-///   service worker and the manifest are each one URL. No fonts, frames,
+///   manifest is one URL, and the workers are two: push's service worker, and
+///   the shared connection's (src/client/shared), which src/assets.ts serves
+///   with a policy that lets it fetch nothing. No fonts, frames,
 ///   objects or media sources.
 /// - `connect-src` is this origin alone. The relay is reached through its
 ///   /api/relay, and the data channel to a runner (tunnel.ts) is WebRTC,
@@ -75,7 +80,7 @@ export function shellFiles(text: string): ShellFiles | null {
 ///   through a TURN server the policy doesn't name, with no violation), so a
 ///   TURN host there only let a script fetch() one more host.
 /// - Trusted Types refuse any string-to-script sink but through the one policy
-///   named `fc` (web-push.ts, the service worker's URL).
+///   named `fc` (src/client/script-url.ts, the two workers' URLs).
 /// - `form-action` keeps AuthKit: Sign Out's POST redirects to its logout.
 export function shellCsp(origin: string, files: ShellFiles): string {
   return [
@@ -84,7 +89,7 @@ export function shellCsp(origin: string, files: ShellFiles): string {
     `style-src ${origin}${files.style}`,
     `img-src ${origin}/a/ blob:`,
     "connect-src 'self'",
-    `worker-src ${origin}/web-push-worker.js`,
+    `worker-src ${origin}/web-push-worker.js ${origin}${files.worker}`,
     `manifest-src ${origin}${files.manifest}`,
     "object-src 'none'",
     "form-action 'self' https://api.workos.com",

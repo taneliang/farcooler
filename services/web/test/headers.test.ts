@@ -20,7 +20,7 @@ function directives(csp: string | null): Record<string, string> {
 }
 
 describe("the shell's CSP", () => {
-  const FILES = { script: '/a/app.0123456789abcdef.js', style: '/a/app.0123456789abcdef.css', manifest: '/a/app.0123456789abcdef.webmanifest' }
+  const FILES = { script: '/a/app.0123456789abcdef.js', worker: '/a/shared-worker.0123456789abcdef.js', style: '/a/app.0123456789abcdef.css', manifest: '/a/app.0123456789abcdef.webmanifest' }
 
   it('is exactly the narrowest policy the app runs under (ov-1590)', async () => {
     relay()
@@ -32,7 +32,7 @@ describe("the shell's CSP", () => {
       'img-src': `${ORIGIN}/a/ blob:`,
       // Signaling is this origin's own /api/relay; WebRTC isn't connect-src's.
       'connect-src': "'self'",
-      'worker-src': `${ORIGIN}/web-push-worker.js`,
+      'worker-src': `${ORIGIN}/web-push-worker.js ${ORIGIN}${FILES.worker}`,
       'manifest-src': `${ORIGIN}/a/app.0123456789abcdef.webmanifest`,
       'object-src': "'none'",
       'form-action': "'self' https://api.workos.com",
@@ -55,11 +55,12 @@ describe("the shell's CSP", () => {
   })
 
   it('takes only hashed paths under /a/ from version.json', () => {
-    const files = (f: Record<string, string>) => JSON.stringify({ files: { 'app.js': FILES.script, 'app.css': FILES.style, 'app.webmanifest': FILES.manifest, ...f } })
+    const files = (f: Record<string, string>) => JSON.stringify({ files: { 'app.js': FILES.script, 'shared-worker.js': FILES.worker, 'app.css': FILES.style, 'app.webmanifest': FILES.manifest, ...f } })
     expect(shellFiles(files({}))).toEqual(FILES)
     for (const bad of ["/a/app.0123456789abcdef.js; script-src *", '/a/app.js', '/index.html', 'https://evil.example/a/app.0123456789abcdef.js', "/a/app.0123456789abcdef.js 'unsafe-inline'"]) {
       expect(shellFiles(files({ 'app.js': bad })), bad).toBeNull()
     }
+    expect(shellFiles(files({ 'shared-worker.js': '/web-push-worker.js' }))).toBeNull()
     expect(shellFiles(files({ 'app.css': '/a/app.0123456789abcdef.js' }))).toBeNull()
     expect(shellFiles('{"files":{}}')).toBeNull()
     expect(shellFiles('not json')).toBeNull()

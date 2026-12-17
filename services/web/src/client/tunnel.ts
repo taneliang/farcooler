@@ -249,8 +249,9 @@ export async function reach(deps: DialDeps, target: Target): Promise<void> {
   }
 }
 
-/// Open a data channel to `target`'s sshd.
-export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> {
+/// Open a data channel to `target`'s sshd. `protocol` is the channel's
+/// (shared/keep-stream.ts): none for sshd's bytes bare.
+export async function dial(deps: DialDeps, target: Target, protocol?: string): Promise<RunnerConn> {
   const call = (route: Parameters<DialDeps['call']>[0], body: Record<string, unknown>) =>
     deps.call(route, body).catch(() => ({ status: 0, body: null }))
   const opened = await call('rtc/open', { ...target })
@@ -283,7 +284,7 @@ export async function dial(deps: DialDeps, target: Target): Promise<RunnerConn> 
   /// an `end` for a session past its signaling lifetime.
   let unlisten = () => {}
   const pc = deps.peer({ iceServers: [serverOf(ice)] })
-  const channel = pc.createDataChannel(LABEL)
+  const channel = protocol ? pc.createDataChannel(LABEL, { protocol }) : pc.createDataChannel(LABEL)
   channel.binaryType = 'arraybuffer'
 
   /// The runner's relayed addresses, from its answers and its candidates.

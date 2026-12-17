@@ -175,6 +175,10 @@ export class WorkspacePanes {
     }))
   }
 
+  fit(): void {
+    this.set.fit()
+  }
+
   disconnect(): void {
     this.unwatch()
     for (const mount of this.mounts.values()) mount.writer.show(null)
