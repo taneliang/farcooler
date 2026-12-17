@@ -477,6 +477,13 @@ async function stoppedWork(page) {
   await seen(seat.getByText('The orchestrator has ended.'), `with the orchestrator ended the pane says ${JSON.stringify((await pane.innerText()).slice(0, 300))}`)
   await pane.locator('textarea').fill('Are you there?')
   if (!(await send.isDisabled())) failures.push('Send is on with the orchestrator ended')
+  // An image alone would turn Send on too (ov-1895), so the words come out for a moment.
+  await pane.locator('textarea').fill('')
+  await pane.locator('.g-composer input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.alloc(64) })
+  await seen(pane.locator('.g-waiting'), 'an image could not be attached with the orchestrator ended')
+  if (!(await send.isDisabled())) failures.push('Send is on for an image alone with the orchestrator ended')
+  await pane.locator('.g-waiting button').click()
+  await pane.locator('textarea').fill('Are you there?')
   await shoot(page, 'stopped')
 
   if (await press(page.getByRole('button', { name: 'Restart stu-7 builder' }), 'the exited stu-7 row has no Restart')) {
