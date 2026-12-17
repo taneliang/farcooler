@@ -118,7 +118,7 @@ for (const size of sizes) {
   check((await touches()) === 0, `${size.name}: the passkey was asked before Register This Browser`)
   await shot('register')
   await page.click('#status-action')
-  await page.waitForSelector('#runner-add:not([hidden])', { timeout: 30_000 })
+  await page.waitForSelector('#door:not([hidden]), #runners:not([hidden])', { timeout: 30_000 })
   check((await touches()) === 1, `${size.name}: registering cost ${await touches()} touches`)
   if (size.phone) check(labels.join() === 'Safari on iPhone', `${size.name}: registered as ${labels}`)
 

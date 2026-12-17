@@ -1,5 +1,5 @@
 // What the capture harnesses need of the wasm core, when the page can't load
-// it: Add Runner's words (crates/client `enroll_view`), for the ones drawn.
+// it: the runner screens' words (crates/client `enroll_view`), for the ones drawn.
 export function enrollWords(say: string): string {
   const what = JSON.parse(say)
   switch (what.say) {

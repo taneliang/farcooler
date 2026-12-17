@@ -31,7 +31,7 @@ import { WebSocket } from 'ws'
 
 import { fileFlag, finish, flag, has, shots as shotsDir } from './journey.mjs'
 import { startRtc } from './rtc-stub.mjs'
-import { device, edit, launch, passkeyParts, registerBrowser, removeScratch, router, scratchSshd, softPasskey, statusSays } from './walk-parts.mjs'
+import { device, edit, launch, passkeyParts, registerBrowser, removeScratch, router, scratchSshd, softPasskey, statusSays, throughTheDoors } from './walk-parts.mjs'
 
 const before = has('--before')
 const shots = shotsDir()
@@ -97,8 +97,7 @@ try {
     await says('Make a passkey')
     await page.click('#status-action')
     await registerBrowser(page)
-    await page.waitForSelector('#runner-add:not([hidden])', { timeout: 30_000 })
-    await page.click('#join-from-device')
+    await throughTheDoors(page, 30_000)
     await page.waitForFunction(() => !document.getElementById('enroll').hidden && document.getElementById('offer-fingerprint').textContent.includes('SHA256:'))
     const { key_a } = JSON.parse((await device(page)).offer)
     rtc.trust(key_a)
@@ -129,12 +128,14 @@ try {
     check((await page.locator('#status button.primary:visible').count()) === 1, `${size.name}: one filled button`)
     await shot('dead')
 
-    // Set Up goes to Add Runner, and Back returns here.
+    // Set Up goes to that runner's screen, and Back goes by the runners to here.
     await page.click('#runner-choice-others-list button')
-    await page.waitForSelector('#runner-add:not([hidden])')
+    await page.waitForSelector('#door:not([hidden])')
+    check((await page.textContent('#door-title')) === 'Let This Browser Into garage-pi', `${size.name}: Set Up opens ${await page.textContent('#door-title')}`)
     await page.waitForTimeout(1500)
-    check(await page.isHidden('#status'), `${size.name}: a check that ends late leaves Add Runner up`)
+    check(await page.isHidden('#status'), `${size.name}: a check that ends late leaves the runner’s screen up`)
     await page.click('#join-back')
+    await page.click('#runners-back')
     await answering('carson', 'Answering')
 
     await page.click('#runner-choice-list [aria-label="Connect to carson"]')

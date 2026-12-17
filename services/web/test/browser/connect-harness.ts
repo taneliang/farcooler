@@ -1,13 +1,14 @@
-// Connect a Runner and Add Runner, for connect-part.mjs (ov-1612): the
+// Connect a Runner and Open Your Runners, for connect-part.mjs (ov-1612): the
 // page's own markup, stylesheet and screen code (src/client/connect.ts,
 // add-runner.ts) over relay answers the capture hands in. `window.stage` says
 // how far to walk the screen: `empty`, `asking` (looked), `done` (Connect Runner pressed), `refused` (a wrong code), or
-// `add-runner` (the two steps, with long-named runners not set up here).
+// `runners` (long-named runners not open here), or `already` (a code for a
+// runner the account lists).
 
 import init from 'fc-web'
 
 import { drawUnenrolled } from '../../src/client/add-runner'
-import { connectCommand, connectScreen } from '../../src/client/connect'
+import { connectScreen } from '../../src/client/connect'
 import { say } from '../../src/client/say'
 import { harnessShell } from './harness-shell'
 
@@ -16,17 +17,13 @@ await init({ module_or_path: '/farcooler_web.wasm' })
 const w = window as any
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const stage: string = w.stage
-const screen = stage === 'add-runner' ? 'runner-add' : 'connect'
+const screen = stage === 'runners' ? 'runners' : 'connect'
 harnessShell({ screen: screen as any })
-for (const id of ['status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work']) $(id)?.toggleAttribute('hidden', id !== screen)
+for (const id of ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work']) $(id)?.toggleAttribute('hidden', id !== screen)
 
-if (stage === 'add-runner') {
-  $('add-connect-command').textContent = connectCommand('farcooler-canary')
-  $('join-command').textContent = w.joinCommand
-  $<HTMLButtonElement>('join-copy').disabled = false
-  $('join-fingerprint').textContent = 'SHA256:0f8XqPj2cR8m3Y1n6Lw0Vb4tKz9Hs5Ue7Ga2Di3Fo4'
+if (stage === 'runners') {
   $('unenrolled').hidden = false
-  drawUnenrolled($('unenrolled-list'), w.unenrolled, null, w.now)
+  drawUnenrolled($('unenrolled-list'), w.unenrolled, () => {}, w.now, 'open')
 } else {
   connectScreen({
     $,
@@ -34,8 +31,7 @@ if (stage === 'add-runner') {
     call: async (route: string) => (route === 'connect/look' ? w.look : w.confirm),
     cli: 'farcooler-canary',
     now: () => w.now,
-    addBrowser: () => {},
-    back: () => {},
+    letIn: () => {},
     say,
   })
   if (stage !== 'empty') {

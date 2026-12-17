@@ -59,7 +59,9 @@ await appWalk(async () => {
   console.log('new browser accepted a directly transferred enrollment and opened a runner')
 
   await startSecond()
-  await runCommand(page, 'Add Runner')
+  await runCommand(page, 'Add a New Runner')
+  // The account lists it already, so the way in is from the runners.
+  await page.click('#door-have-open')
   await approve(second)
   // The runner just added is the one offered next (ov-1490).
   await connectRunner(page, 'build-box')

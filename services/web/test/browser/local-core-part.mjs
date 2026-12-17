@@ -95,7 +95,7 @@ async function workday() {
   await opened(page)
   await page.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor({ ...wait, state: 'attached' })
   assert(!page.url().includes('launch='), 'the launch token left the address')
-  assert(await page.locator('#add-runner').count() === 0, 'a local page offers no Add Runner')
+  assert(await page.locator('#add-runner').count() === 0, 'a local page offers no Add a New Runner')
   assert(await page.locator('#show-account').isHidden(), 'a local page has no account')
   onlyLoopback([bridge.pid, core.pid], 'the bridge and the core')
   console.log('opened this computer’s core with a launch token, offline and with no account')

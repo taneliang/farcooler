@@ -171,6 +171,18 @@ export async function connectIfAsked(page, timeout = SCREEN_WITHIN_MS) {
   return asked
 }
 
+/// From whichever door a browser with no runner to open is at, on to the screen
+/// that waits for another device (ov-1490, ov-1907): a runner's own, then Show
+/// QR Code, or, on an account with none, Approve From Another Device.
+export async function throughTheDoors(page, timeout = SCREEN_WITHIN_MS) {
+  await page.waitForSelector('#enroll:not([hidden]), #runners:not([hidden]), #door:not([hidden])', { timeout })
+  if (await page.locator('#runners:not([hidden])').count()) {
+    await page.locator('#runners li button').first().click()
+    await page.waitForSelector('#door:not([hidden])', { timeout })
+  }
+  if (await page.locator('#door:not([hidden])').count()) await page.locator('#door-show-code:visible, #join-from-device:visible').first().click()
+}
+
 /// Load `page` from now on as a browser that keeps no worker across a reload,
 /// as Safari and Firefox don't: every load signs in for itself. `alone` in its
 /// init script (below) reads the name, which a reload keeps.
@@ -195,10 +207,9 @@ export async function enroll(page, { sshd, rtc, me }) {
   await statusSays(page, 'Make a passkey')
   await page.click('#status-action')
   await registerBrowser(page)
-  // A new browser opens on Add Runner (ov-1490). The offer this check enrolls
+  // A new browser opens on a door (ov-1490, ov-1907). The offer this check enrolls
   // comes from the screen that waits for another device.
-  await page.waitForSelector('#runner-add:not([hidden])', { timeout: SCREEN_WITHIN_MS })
-  await page.click('#join-from-device')
+  await throughTheDoors(page)
   await page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: SCREEN_WITHIN_MS })
   const offer = JSON.parse((await device(page)).offer)
   sshd.enroll(offer.key_a)

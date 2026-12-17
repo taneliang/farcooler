@@ -24,7 +24,7 @@ import { build } from 'esbuild'
 
 import { fileFlag, finish, flag, shots as shotsDir } from './journey.mjs'
 import { startRtc } from './rtc-stub.mjs'
-import { connectIfAsked, device, edit, launch, passkeyParts, registerBrowser, removeScratch, router, scratchSshd, softPasskey, statusSays } from './walk-parts.mjs'
+import { connectIfAsked, device, edit, launch, passkeyParts, registerBrowser, removeScratch, router, scratchSshd, softPasskey, statusSays, throughTheDoors } from './walk-parts.mjs'
 
 const fakeDaemon = fileFlag('--fake-daemon')
 const shots = shotsDir()
@@ -87,8 +87,7 @@ try {
   await says('Make a passkey')
   await page.click('#status-action')
   await registerBrowser(page)
-  await page.waitForSelector('#runner-add:not([hidden])', { timeout: 30_000 })
-  await page.click('#join-from-device')
+  await throughTheDoors(page, 30_000)
   await page.waitForFunction(() => !document.getElementById('enroll').hidden && document.getElementById('offer-fingerprint').textContent.includes('SHA256:'))
   const { key_a } = JSON.parse((await device(page)).offer)
   rtc.trust(key_a)
