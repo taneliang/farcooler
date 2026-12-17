@@ -452,6 +452,34 @@ pub(crate) fn rulings_of(
     Ok(rulings)
 }
 
+/// The newest `limit` standing rulings, with their cards on this board, and how many stand.
+pub(crate) fn rulings_standing(conn: &Connection, workspace: Uuid, limit: usize) -> Result<(Vec<Ruling>, usize)> {
+    let total: i64 = conn
+        .query_row("SELECT COUNT(*) FROM board_rulings WHERE workspace_id = ?1 AND state = 'standing'", params![uuid_blob(workspace)], |r| r.get(0))
+        .map_err(map_err)?;
+    let mut stmt = conn
+        .prepare_cached(&format!(
+            "SELECT {COLS} FROM board_rulings WHERE workspace_id = ?1 AND state = 'standing'
+              ORDER BY created_at DESC, number DESC LIMIT ?2"
+        ))
+        .map_err(map_err)?;
+    let mut rulings = stmt
+        .query_map(params![uuid_blob(workspace), limit as i64], row_to_ruling)
+        .map_err(map_err)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(map_err)?;
+    let mut here = conn.prepare_cached("SELECT 1 FROM tasks WHERE id = ?1 AND workspace_id = ?2").map_err(map_err)?;
+    for ruling in &mut rulings {
+        for (task, key) in tasks_of(conn, ruling.id)? {
+            if here.exists(params![uuid_blob(task), uuid_blob(workspace)]).map_err(map_err)? {
+                ruling.tasks.push(task);
+                ruling.task_keys.push(key);
+            }
+        }
+    }
+    Ok((rulings, total as usize))
+}
+
 #[cfg(test)]
 #[path = "rulings_tests.rs"]
 mod tests;

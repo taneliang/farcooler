@@ -123,6 +123,10 @@ impl Places {
     pub(crate) fn cap(&self, pool: Pool) -> usize {
         match pool { Pool::Agent => self.agent, Pool::Landing => self.landing, Pool::Work => self.work }
     }
+    /// How many agent places are taken, on every board, and how many there are.
+    pub(crate) fn agents(&self) -> (usize, usize) {
+        (self.holding.iter().filter(|p| p.pool == Pool::Agent).count(), self.agent)
+    }
     /// What `workflow get` shows for `workspace`: each pool's cap, what holds its places and what waits, with each
     /// waiting effect's place in its pool's line. Another board's effects are counted, never named.
     #[cfg(test)]

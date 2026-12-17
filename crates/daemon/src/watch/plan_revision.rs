@@ -8,7 +8,7 @@
 //! that holds revision R asks `plan.get since=R` and is told which parts moved
 //! after R, or that it must read the whole plan again.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -79,6 +79,11 @@ pub(crate) struct Revisions {
     /// an earlier run is never inside this run's history.
     base: u64,
     boards: Mutex<HashMap<Uuid, Board>>,
+    /// Boards whose Plan read how many agent places are taken since that was last announced (ov-1758). Each is told
+    /// once and reads again if it is still open, so a Plan somebody closed costs one event.
+    slot_readers: Mutex<HashSet<Uuid>>,
+    /// Boards with a task waiting for their agents' lapse.
+    lapse_waits: Mutex<HashSet<Uuid>>,
 }
 
 impl Revisions {
@@ -87,7 +92,7 @@ impl Revisions {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64)
             << 12;
-        Revisions { base, boards: Mutex::new(HashMap::new()) }
+        Revisions { base, boards: Mutex::new(HashMap::new()), slot_readers: Mutex::default(), lapse_waits: Mutex::default() }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Board>> {
@@ -104,6 +109,16 @@ impl Revisions {
         let mut boards = self.lock();
         let b = boards.entry(board).or_insert_with(|| Board { revision: self.base, ..Board::default() });
         b.lapse_ms = at;
+    }
+
+    /// When the board's agents next change by time alone, if they do.
+    fn lapse(&self, board: Uuid) -> Option<i64> {
+        self.lock().get(&board).and_then(|b| b.lapse_ms)
+    }
+
+    /// The board's Plan reads how many agent places are taken.
+    pub(crate) fn reads_slots(&self, board: Uuid) {
+        self.slot_readers.lock().unwrap_or_else(|e| e.into_inner()).insert(board);
     }
 
     /// Whether the lapse is due at `now_ms`; taken, so it is due once.
@@ -245,6 +260,43 @@ impl Watcher {
     /// move the slots, so a client behind them reads the list again.
     pub(crate) fn slots_lapsed(&self, board: Uuid, now_ms: i64) {
         if self.plan_revisions.lapse_due(board, now_ms) {
+            self.announce_plan_parts(board, Actor::Runner, Parts::SLOTS);
+        }
+    }
+
+    /// `slots_lapsed` without a client that asks on a timer (ov-1758): note when the agents as just read lapse, and
+    /// announce it then. One task a board, which sleeps again when a turn since has put the lapse off.
+    pub(crate) fn follow_lapse(&self, board: Uuid, at: Option<i64>) {
+        self.plan_revisions.set_lapse(board, at);
+        if at.is_none() { return; }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+        if !self.plan_revisions.lapse_waits.lock().unwrap_or_else(|e| e.into_inner()).insert(board) { return; }
+        let (me, revisions) = (self.me.clone(), self.plan_revisions.clone());
+        runtime.spawn(async move {
+            loop {
+                // Under the lock `follow_lapse` takes, so a lapse noted as this ends starts another.
+                let mut waits = revisions.lapse_waits.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(at) = revisions.lapse(board) else {
+                    waits.remove(&board);
+                    return;
+                };
+                drop(waits);
+                let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+                let wait = at - now();
+                if wait > 0 {
+                    tokio::time::sleep(Duration::from_millis(wait as u64)).await;
+                    continue;
+                }
+                let Some(watcher) = me.upgrade() else { return };
+                watcher.slots_lapsed(board, now());
+            }
+        });
+    }
+
+    /// The engine took or gave back an agent place: tell each board whose Plan read how many are taken.
+    pub(crate) fn announce_slots_taken(&self) {
+        let boards = std::mem::take(&mut *self.plan_revisions.slot_readers.lock().unwrap_or_else(|e| e.into_inner()));
+        for board in boards {
             self.announce_plan_parts(board, Actor::Runner, Parts::SLOTS);
         }
     }

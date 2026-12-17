@@ -56,6 +56,7 @@ mod notice_task;
 mod plan;
 mod engine;
 mod landings;
+mod plan_sections;
 mod results;
 mod rows;
 pub use board_reads::{MarkRead, reads_json};

@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 mod background_task;
 use background_task::{BackgroundTask, Slot, effect_slot, next_finished};
 mod inbox;
+pub(crate) use execution::PlanFacts;
 pub use inbox::{CommandHandle, Controller, DecisionSession, MoveBy, Request};
 use inbox::Inbox;
 mod open;
@@ -78,6 +79,8 @@ mod scratch_sweep;
 mod repin_reply_tests;
 #[cfg(test)]
 mod plan_moved_tests;
+#[cfg(test)]
+mod plan_sections_tests;
 #[cfg(test)]
 mod build_cleanup_tests;
 mod recovery_backoff;
@@ -293,7 +296,14 @@ impl Runtime {
     }
     /// Record what holds a place now, for `workflow get`.
     fn note_holding(&self, running: &[Running]) {
-        self.places().holding = running.iter().filter_map(|j| j.pool.map(|pool| Placed::new(&j.workspace, &j.effect, pool))).collect();
+        let moved = {
+            let mut places = self.places();
+            let was = places.agents();
+            places.holding = running.iter().filter_map(|j| j.pool.map(|pool| Placed::new(&j.workspace, &j.effect, pool))).collect();
+            places.agents() != was
+        };
+        // The places are every board's, so a Plan open on another one says how many are taken too (ov-1758).
+        if moved { crate::engine_stuck::announce_slots_taken(); }
     }
     pub fn command_handle(&self, controller: &Controller) -> Result<CommandHandle> {
         self.authorize(controller.instance)?;

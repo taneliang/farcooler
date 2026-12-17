@@ -39,6 +39,7 @@ mod migrate;
 pub mod read_counts;
 pub mod plan;
 pub mod plan_read;
+pub mod plan_sections;
 pub mod plan_agents;
 pub mod review;
 pub mod rulings;

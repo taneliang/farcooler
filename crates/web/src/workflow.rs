@@ -111,6 +111,18 @@ pub fn glacier_landings_words() -> String {
     farcooler_client::glacier_landings::words().to_string()
 }
 
+/// Glacier's Plan (ov-1758): its sections' heads and rows as `Changes` from what `workflow_call`'s `plan.sections`
+/// answered, and the page's own words as JSON.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierPlan))]
+pub fn glacier_plan(request: &str) -> String {
+    farcooler_client::glacier_plan::plan_json(request)
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierPlanWords))]
+pub fn glacier_plan_words() -> String {
+    farcooler_client::glacier_plan::words().to_string()
+}
+
 /// The Needs you rows as `Changes`, from `needs_you.list`.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = glacierNeeds))]
 pub fn glacier_needs(list: &str) -> String {

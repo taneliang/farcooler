@@ -25,6 +25,7 @@ pub mod ffi;
 pub mod files_json;
 pub mod glacier_board;
 pub mod glacier_landings;
+pub mod glacier_plan;
 pub mod glacier_shell;
 pub mod glacier_thread;
 pub mod glacier_ticket;

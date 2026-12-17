@@ -111,6 +111,32 @@ fn landing_check(logs: &Path) -> Option<farcooler_workflow::LandingCheck> {
     }).min_by_key(|step| step.since_ms)
 }
 
+/// What the Plan reads of the engine (ov-1758).
+pub(crate) struct PlanFacts {
+    /// The board's runs with what is observed of each laid on it; None when the board has none.
+    pub state: Option<State>,
+    /// The runs in line for a place with nothing else holding them.
+    pub in_line: std::collections::HashSet<String>,
+    /// The agent places taken, on every board, of how many.
+    pub slots: Option<(usize, usize)>,
+}
+
+impl CommandHandle {
+    /// A read of committed records off the single writer, as `read_get` is. Whoever may read the board's plan may
+    /// read this: it carries no definition, receipt or environment past the caller.
+    pub(crate) async fn plan_facts(&self, workspace: String) -> Result<PlanFacts> {
+        if self.is_closed() { return Err(Error::Refused("runtime inbox closed")); }
+        let reader = self.reader.clone();
+        tokio::task::spawn_blocking(move || {
+            let snapshot = reader.execution_snapshot(&workspace)?;
+            let slots = Some(reader.places().agents());
+            let Some((state, queued)) = snapshot else { return Ok(PlanFacts { state: None, in_line: Default::default(), slots }) };
+            let in_line = queued.into_iter().filter(|p| p.workspace == workspace && p.hold.is_none()).map(|p| p.item).collect();
+            Ok(PlanFacts { state: Some(state), in_line, slots })
+        }).await.map_err(|_| Error::Refused("workflow read worker failed"))?
+    }
+}
+
 impl Exec {
     pub(super) fn board_order(&self, state: &State) -> Result<BTreeMap<String, usize>> {
         let Ok(id) = Uuid::parse_str(&state.workspace) else { return Ok(BTreeMap::new()) };

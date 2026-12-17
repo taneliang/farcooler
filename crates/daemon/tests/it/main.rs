@@ -45,6 +45,7 @@ mod engine_flow_per_skill;
 mod every_method_is_dispatched;
 mod git_runs_nothing_a_repository_plants;
 mod landing_list_over_the_socket;
+mod plan_sections_over_the_socket;
 mod landing_over_the_socket;
 mod landings_over_the_socket;
 mod lfs_content_under_the_git_sandbox;

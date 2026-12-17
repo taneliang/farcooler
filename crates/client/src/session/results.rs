@@ -68,6 +68,7 @@ fn variant_name(value: &result::Value) -> &'static str {
         result::Value::Plan(_) => "plan",
         result::Value::PlanEventList(_) => "plan_event_list",
         result::Value::LandingList(_) => "landing_list",
+        result::Value::PlanSections(_) => "plan_sections",
         result::Value::BoardThemeList(_) => "board_theme_list",
         result::Value::BoardRuling(_) => "board_ruling",
         result::Value::RulingsKept(_) => "rulings_kept",

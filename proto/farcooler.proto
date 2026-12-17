@@ -354,6 +354,8 @@ message Request {
     LandingListRequest landing_list = 700;
     // `landing.close` (ov-1891), answered by `landing`.
     LandingClose landing_close = 701;
+    // `plan.sections` (ov-1758), behind `plan_sections`.
+    PlanSectionsRequest plan_sections = 710;
     LinkEnding link_ending = 670;
     // `link.opening` (ov-1623): why a client opened the link, for the same
     // log. Filed by the transport too, and answered by nothing. 681-689 are
@@ -614,6 +616,8 @@ message Result {
     Landing landing = 602;
     // `landing.list` (ov-1765).
     LandingList landing_list = 700;
+    // `plan.sections` (ov-1758).
+    PlanSections plan_sections = 710;
     CheckInStatus check_in_status = 620;
     CheckInHoldList check_in_hold_list = 621;
   }
@@ -6351,6 +6355,108 @@ message LandingListRequest {
   // The `next_before` of the page before, to read the landings older than
   // it. Absent for the newest.
   optional string before = 3;
+}
+
+// `plan.sections` (ov-1758), at `read`, behind `plan_sections`: the four lists
+// the web's Plan draws (running now, next in order, initiatives, standing
+// rulings) and nothing else of the board. The caller names the digest of each
+// section it holds, and a section that still reads the same is left out of the
+// answer, so a change costs the one list it moved. Read when a Plan opens and
+// again on `plan_changed` or `task_changed`. Facts only: the client words them.
+message PlanSectionsRequest {
+  bytes workspace_id = 1;
+  // `PlanSections.*.digest` as last read; 0 for a section not held.
+  fixed64 running = 2;
+  fixed64 next = 3;
+  fixed64 initiatives = 4;
+  fixed64 rulings = 5;
+  // At most this many of the tickets that are next; 0 asks for the runner's
+  // default (50). A client nearing the end of its list asks for more.
+  uint32 next_limit = 6;
+}
+
+// Each section is absent when it still has the digest the caller named.
+message PlanSections {
+  PlanRunning running = 1;
+  PlanNext next = 2;
+  PlanInitiatives initiatives = 3;
+  PlanRulings rulings = 4;
+}
+
+message PlanRunning {
+  fixed64 digest = 1;
+  // The runner's agent places, on every board: how many are taken, and how
+  // many there are. Absent while no engine runs.
+  optional uint32 slots_used = 2;
+  optional uint32 slots = 3;
+  repeated PlanTicket tickets = 4;
+}
+
+message PlanNext {
+  fixed64 digest = 1;
+  // What waits on a person first, then runs the engine holds, then To Do, each
+  // in board order.
+  repeated PlanTicket tickets = 2;
+  // How many there are in all.
+  uint32 total = 3;
+}
+
+message PlanInitiatives {
+  fixed64 digest = 1;
+  // Active then paused, in the owner's order. Never done or dropped ones.
+  repeated PlanInitiative initiatives = 2;
+}
+
+message PlanRulings {
+  fixed64 digest = 1;
+  // The newest two that stand, and how many stand in all.
+  repeated BoardRuling rulings = 2;
+  uint32 total = 3;
+}
+
+// A ticket that runs or waits, with what says where it is.
+message PlanTicket {
+  bytes task_id = 1;
+  string key = 2;
+  string title = 3;
+  TaskStatus status = 4;
+  int64 status_since = 5;
+  // Its engine run, or its landing group's while it lands. Absent for a ticket
+  // the engine doesn't run.
+  TicketRun run = 6;
+  // The step it is on, counted from 1, of how many. 0 without a run.
+  uint32 step = 7;
+  uint32 steps = 8;
+  // The step's own id in the workflow's definition.
+  string step_id = 9;
+  // It is in a landing group that runs, or waits for its turn.
+  bool landing = 10;
+  // What the gate checks now ("Clippy"), and since when the landing has been
+  // at this; 0 when nothing says.
+  string checking = 11;
+  int64 step_since = 12;
+  // The agent at work on it, when one is: what it is for, and its own words
+  // for what it does now.
+  AgentRole agent_role = 13;
+  string doing = 14;
+  // The open tickets it waits for, by key.
+  repeated string after = 15;
+  // It waits for a person's answer, approval or review.
+  bool asks = 16;
+  // The question, while it waits for a decision.
+  string question = 17;
+  // It is in line for a place and nothing else holds it.
+  bool for_slot = 18;
+}
+
+message PlanInitiative {
+  bytes theme_id = 1;
+  string name = 2;
+  string outcome = 3;
+  string next = 4;
+  string owner_ask = 5;
+  bool paused = 6;
+  PlanStatusCounts counts = 7;
 }
 
 // `landing.close` (ov-1891), at `control`, behind `landing_close`: close a

@@ -1,0 +1,253 @@
+//! Glacier's Plan (ov-1758, ov-1751 §3): what runs now, what is next and why
+//! each ticket waits, the initiatives, and what was decided for you. The
+//! rows' words and glyphs and the page's own words, from the core (R-112), so
+//! the web client compares no status, phase or step word of its own.
+//!
+//! The facts are `plan.sections`' (`session::plan_sections`), which the
+//! browser holds and replaces a section at a time. `plan` answers in the
+//! browser's `Changes` shape, each entity with a `v` that is a hash of what it
+//! says: `planSection` is a section's head, `planRow` a line under it. A
+//! ticket is one row by its id whichever section it is in, so one that starts
+//! moves from Next to Running now and is never drawn twice.
+
+use serde_json::{Value, json};
+
+use crate::glacier_landings::{named, step_title};
+use crate::glacier_shell::entity;
+
+/// The page's words, besides the rows' and the heads' own.
+pub fn words() -> Value {
+    json!({
+        "label": "Plan",
+        "loading": "Loading the plan",
+        "reorder": "Reorder",
+        "reorderHint": "Reorder the line",
+        // Today's drag dialog, as it names itself.
+        "reorderTitle": "Backlog and To Do",
+        "inStep": "{age} in this step",
+        "keep": "Keep",
+        "keepHint": "Keep this decision",
+        "keepAll": "Keep all",
+        "next": "Next",
+        "nextHint": "What happens next",
+        "save": "Save",
+        "cancel": "Cancel",
+        "edit": "Edit what’s next",
+        "keptWhat": "The decision",
+        "keptAllWhat": "The decisions",
+        "nextWhat": "The Next line",
+    })
+}
+
+/// The engine's word for a stage kind: `"Build"`, or the key of `{"Review": …}`.
+fn kind(stage: &str) -> String {
+    match serde_json::from_str::<Value>(stage) {
+        Ok(Value::String(kind)) => kind,
+        Ok(Value::Object(of)) => of.keys().next().cloned().unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// A step's title inside a sentence: "rebase", but "CI".
+fn inside(title: &str) -> String {
+    let mut chars = title.chars();
+    match (chars.next(), chars.next()) {
+        (Some(first), Some(second)) if second.is_lowercase() || second == ' ' => {
+            first.to_lowercase().chain(title.chars().skip(1)).collect()
+        }
+        _ => title.into(),
+    }
+}
+
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+fn text<'a>(of: &'a Value, field: &str) -> &'a str { of[field].as_str().unwrap_or_default().trim() }
+
+/// Who is at it: the agent's role, else what its step is for.
+fn role(ticket: &Value) -> Option<&'static str> {
+    if ticket["landing"] == true { return Some("Lander"); }
+    match (text(ticket, "role"), kind(text(&ticket["run"], "stage")).as_str()) {
+        ("builder", _) | ("unspecified" | "", "Build") => Some("Builder"),
+        ("reviewer", _) | ("unspecified" | "", "Review") => Some("Reviewer"),
+        ("lander", _) => Some("Lander"),
+        _ => None,
+    }
+}
+
+/// The glyph and the line under a ticket that runs.
+fn running(ticket: &Value) -> (&'static str, String) {
+    let run = &ticket["run"];
+    let who = role(ticket);
+    let said = |words: String| match who {
+        Some(who) => format!("{who} · {words}"),
+        None => sentence(&words),
+    };
+    match text(run, "phase") {
+        "WaitingQuestion" => return ("ask", said("waits on your answer".into())),
+        "Starting" => return ("run", said("starting".into())),
+        "Cancelling" => return ("run", said("stopping".into())),
+        "Stalled" => return ("fail", said(reason(run).unwrap_or_else(|| "hasn’t been heard from".into()))),
+        _ => {}
+    }
+    let doing = text(ticket, "doing");
+    if run.is_null() {
+        return ("run", said(if doing.is_empty() { "at work".into() } else { doing.into() }));
+    }
+    let step = inside(&step_title(&kind(text(run, "stage")), text(ticket, "stepId")));
+    if ticket["landing"] == true {
+        let checking = text(ticket, "checking");
+        return ("run", said(format!("in the gate, {}", if checking.is_empty() { step } else { inside(checking) })));
+    }
+    let now = if doing.is_empty() { step } else { doing.into() };
+    ("run", said(format!("step {} of {}, {now}", ticket["step"], ticket["steps"])))
+}
+
+fn reason(run: &Value) -> Option<String> {
+    Some(text(run, "reason")).filter(|r| !r.is_empty()).map(str::to_string)
+}
+
+/// The glyph of a ticket that is next, and why it waits.
+fn waiting(ticket: &Value) -> (&'static str, String) {
+    let run = &ticket["run"];
+    let phase = text(run, "phase");
+    let question = text(ticket, "question");
+    if ticket["asks"] == true {
+        return ("ask", match text(run, "gate") {
+            _ if !question.is_empty() => format!("Waits on you: {question}"),
+            "review" => "Waits on your review".into(),
+            "approval" => "Waits on your approval".into(),
+            _ => "Waits on your answer".into(),
+        });
+    }
+    match phase {
+        "Failed" => return ("fail", reason(run).map_or_else(|| "Failed, with no reason given".into(), |r| format!("Failed: {r}"))),
+        "Uncertain" => return ("fail", reason(run).unwrap_or_else(|| "How its last step ended isn’t known".into())),
+        "Held" => return ("todo", "On hold until someone resumes it".into()),
+        "WaitingReview" => return ("todo", "Waits on the orchestrator’s review".into()),
+        "WaitingApproval" => return ("todo", "Waits on the orchestrator’s approval".into()),
+        _ => {}
+    }
+    if ticket["landing"] == true {
+        return ("todo", reason(run).unwrap_or_else(|| "Waits to land".into()));
+    }
+    let after: Vec<&str> = ticket["after"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !after.is_empty() {
+        let lands = if after.len() == 1 { "lands" } else { "land" };
+        return ("todo", format!("Starts when {} {lands}", named(&after)));
+    }
+    if ticket["forSlot"] == true {
+        // A run past its first step goes on; one at it starts.
+        let goes = if ticket["step"].as_u64().unwrap_or(0) > 1 { "Goes on" } else { "Starts" };
+        return ("todo", format!("{goes} when a slot frees"));
+    }
+    let why = match (reason(run), text(ticket, "status")) {
+        (Some(reason), _) => reason,
+        (_, _) if !run.is_null() => "Waits for the engine".into(),
+        (_, "in_progress") => "In progress, with no agent on it".into(),
+        (_, "in_review") => "Waits for review".into(),
+        _ => "Ready to start".into(),
+    };
+    ("todo", why)
+}
+
+struct Out { rows: Vec<Value>, sections: Vec<Value>, workspace: String }
+
+impl Out {
+    fn row(&mut self, section: &str, rank: usize, mut row: Value) {
+        row["section"] = json!(format!("{}:{section}", self.workspace));
+        row["rank"] = json!(rank);
+        row["workspace"] = json!(self.workspace);
+        self.rows.push(entity(row));
+    }
+
+    /// `empty` is said under the head while it has no rows.
+    fn section(&mut self, id: &str, order: usize, title: &str, note: String, empty: Option<&str>, more: Value) {
+        let mut section = json!({ "id": format!("{}:{id}", self.workspace), "workspace": self.workspace, "order": order, "title": title, "note": note });
+        if let Some(empty) = empty { section["empty"] = json!(empty) }
+        for (key, value) in more.as_object().into_iter().flatten() { section[key] = value.clone() }
+        self.sections.push(entity(section));
+    }
+}
+
+/// `request`: `{workspace, running, next, initiatives, rulings, edit, keep, reorder}` as `plan.sections` answered
+/// them, or `{workspace, old: true}` from a runner without it.
+pub fn plan(request: &Value) -> Value {
+    let mut out = Out { rows: Vec::new(), sections: Vec::new(), workspace: text(request, "workspace").into() };
+    if request["old"] == true {
+        out.section("old", 0, "", String::new(), Some("This runner is too old to show the plan here. Update Far Cooler on it."), json!({}));
+        return json!({ "changes": { "planSection": { "put": out.sections }, "planRow": { "put": [] } } });
+    }
+    let none = Vec::new();
+    let list = |section: &'static str, of: &str| request[section][of].as_array().unwrap_or(&none).clone();
+
+    let tickets = list("running", "tickets");
+    for (rank, t) in tickets.iter().enumerate() {
+        let (glyph, sub) = running(t);
+        let mut row = json!({ "id": t["task"], "task": t["task"], "key": t["key"], "title": t["title"], "glyph": glyph, "sub": sub, "since": t["since"] });
+        if glyph == "run" && let (Some(step), Some(steps @ 1..)) = (t["step"].as_u64(), t["steps"].as_u64()) {
+            row["progress"] = json!((step as f64 / steps as f64 * 100.0).round() / 100.0);
+        }
+        if let Some(at @ 1..) = t["stepSince"].as_i64() { row["stepSince"] = json!(at) }
+        out.row("running", rank, row);
+    }
+    let slots = match (request["running"]["used"].as_u64(), request["running"]["slots"].as_u64()) {
+        (Some(used), Some(1)) => format!("{used} of 1 agent slot"),
+        (Some(used), Some(slots)) => format!("{used} of {slots} agent slots"),
+        _ => String::new(),
+    };
+    out.section("running", 0, "Running now", slots, tickets.is_empty().then_some("Nothing is running."),
+        json!({ "reorder": request["reorder"] == true }));
+
+    let tickets = list("next", "tickets");
+    for (rank, t) in tickets.iter().enumerate() {
+        let (glyph, sub) = waiting(t);
+        out.row("next", rank, json!({ "id": t["task"], "task": t["task"], "key": t["key"], "title": t["title"], "glyph": glyph, "sub": sub }));
+    }
+    let total = request["next"]["total"].as_u64().unwrap_or(0);
+    out.section("next", 1, "Next, in order", count(total), tickets.is_empty().then_some("Nothing is queued. Move a ticket to To Do to put it in line."), json!({}));
+
+    let mut initiatives = 0;
+    for theme in list("initiatives", "initiatives") {
+        let (done, total) = (theme["done"].as_u64().unwrap_or(0), theme["total"].as_u64().unwrap_or(0));
+        // Every ticket is done: it has nothing to say about order.
+        if total > 0 && done >= total { continue; }
+        let (ask, next) = (text(&theme, "ask"), text(&theme, "next"));
+        let sub = if !ask.is_empty() { format!("Waiting on you: {ask}") }
+            else if !next.is_empty() { format!("Next: {next}") }
+            else if theme["paused"] == true { "Paused".into() }
+            else { "No next step yet".into() };
+        let mut row = json!({ "id": theme["id"], "title": theme["name"], "icon": "route", "sub": sub, "meta": format!("{done} of {total}") });
+        if !text(&theme, "outcome").is_empty() { row["detail"] = theme["outcome"].clone() }
+        if request["edit"] == true { row["edit"] = json!(next) }
+        out.row("initiatives", initiatives, row);
+        initiatives += 1;
+    }
+    if initiatives > 0 { out.section("initiatives", 2, "Initiatives", count(initiatives as u64), None, json!({})); }
+
+    let rulings = list("rulings", "rulings");
+    for (rank, r) in rulings.iter().enumerate() {
+        let key = r["keys"][0].as_str().map_or_else(|| format!("R-{}", r["number"]), str::to_string);
+        let mut row = json!({ "id": r["id"], "key": key, "title": r["decision"], "icon": "check", "sub": text(r, "why"), "since": r["at"], "keep": request["keep"] == true });
+        let reversal = text(r, "reversal");
+        if !reversal.is_empty() { row["more"] = json!(format!("To reverse it: {reversal}")) }
+        out.row("rulings", rank, row);
+    }
+    if !rulings.is_empty() {
+        let total = request["rulings"]["total"].as_u64().unwrap_or(0);
+        out.section("rulings", 3, "Decided for you", count(total), None, json!({ "keepAll": request["keep"] == true && total > 1 }));
+    }
+    json!({ "changes": { "planSection": { "put": out.sections }, "planRow": { "put": out.rows } } })
+}
+
+fn count(n: u64) -> String { if n == 0 { String::new() } else { n.to_string() } }
+
+/// `plan`, as the browser calls it: JSON text in and out.
+pub fn plan_json(request: &str) -> String {
+    serde_json::from_str(request).map(|r| plan(&r)).unwrap_or_else(|_| json!({ "changes": {} })).to_string()
+}
+
+#[cfg(test)]
+mod tests;

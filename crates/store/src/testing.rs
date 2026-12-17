@@ -281,7 +281,7 @@ pub fn old_landing_lander(store: &crate::Store, landing: Uuid, agent: Uuid) {
     store.conn().execute("UPDATE landings SET lander_id = ?1 WHERE id = ?2", rusqlite::params![agent.as_bytes().as_slice(), landing.as_bytes().as_slice()]).unwrap();
 }
 
-/// Seeds `n` engine landing groups on `workspace` (ov-1765), one ticket each, `group-000` oldest:
+/// Seeds `n` engine landing groups on `workspace` (ov-1765), one ticket in review each, `group-000` oldest:
 /// running at the gate, so `landing.list` has steps and commits to carry. Returns the tickets.
 pub fn seed_landing_groups(store: &crate::Store, workspace: Uuid, n: usize) -> Vec<crate::models::Task> {
     use farcooler_workflow::*;
@@ -295,6 +295,7 @@ pub fn seed_landing_groups(store: &crate::Store, workspace: Uuid, n: usize) -> V
         stage("push", StageKind::Push), stage("ci", StageKind::AwaitCi)];
     seed_board(store, workspace, crate::models::Actor::User, |board| {
     let tasks: Vec<_> = (0..n).map(|i| board.card(&format!("t{i}"))).collect();
+    for task in &tasks { board.status(task, crate::models::TaskStatus::InReview); }
     let mut state = State::empty(workspace.to_string(), 1);
     state.revision = 3;
     for (i, task) in tasks.iter().enumerate() {

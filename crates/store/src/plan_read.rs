@@ -76,7 +76,7 @@ pub struct StatusCounts {
 }
 
 impl StatusCounts {
-    fn add(&mut self, status: TaskStatus) {
+    pub(crate) fn add(&mut self, status: TaskStatus) {
         let slot = match status {
             TaskStatus::Backlog => &mut self.backlog,
             TaskStatus::Todo => &mut self.todo,

@@ -66,7 +66,7 @@ fn place(entry: &Value) -> Option<Place> {
 
 /// What the gate card calls a step, by the engine's word for its kind. A landing's steps are its own definition's, in
 /// its own order; neighbours with one word (a candidate's push for CI, then the wait on it) are one step here.
-fn step_title(kind: &str, id: &str) -> String {
+pub(crate) fn step_title(kind: &str, id: &str) -> String {
     match kind {
         "AwaitBase" => "Base".into(),
         "Fold" => "Rebase".into(),

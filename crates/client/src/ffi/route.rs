@@ -20,6 +20,8 @@ pub(super) fn route(method: Method) -> Option<&'static str> {
         Method::WorkspaceSetWorkflow | Method::WorkflowEnqueue | Method::WorkflowGet | Method::WorkflowApprove | Method::WorkflowResolveCancellation | Method::WorkflowCancel | Method::WorkflowResolve | Method::WorkflowRetry | Method::WorkflowHold | Method::WorkflowResumeTicket | Method::WorkflowSetRedMainFix | Method::WorkflowQueue | Method::WorkflowLeave | Method::WorkflowSettle | Method::WorkflowTrack | Method::WorkflowMove | Method::WorkflowStart | Method::WorkflowSendBack | Method::WorkflowSetModel | Method::WorkflowClose | Method::WorkflowLanded | Method::WorkflowReopen | Method::WorkflowPropose | Method::WorkflowDrafts | Method::WorkflowCutover | Method::WorkflowReview | Method::WorkflowWatch | Method::WorkflowPause | Method::WorkflowResume | Method::WorkflowAnswer => None,
         // The files an agent sends (ov-1509): only the browser draws them yet.
         Method::AgentFile => None,
+        // The web's Plan (ov-1758), through `Session::workflow_call`; the other apps read `plan.get`.
+        Method::PlanSections => None,
         // An arm under its own wire name.
         Method::HostHealth
         | Method::DaemonVersion

@@ -127,6 +127,7 @@ pub fn member_ruling(method: M) -> Ruling {
         | M::PlanGet
         | M::PlanEvents
         | M::LandingList
+        | M::PlanSections
         | M::WorkspaceList
         | M::WorkspaceCheckInShow
         | M::ClientList

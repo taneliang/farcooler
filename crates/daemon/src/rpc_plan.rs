@@ -32,6 +32,7 @@ use crate::wire::id_bytes;
 
 mod detail;
 mod overview;
+mod sections;
 
 /// Finished tickets and landings the plan read keeps showing, unless the
 /// request asks for all.
@@ -175,6 +176,10 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                 }
             }
             Ok(result::Value::Plan(plan))
+        }
+        "plan.sections" => {
+            let Some(request::Payload::PlanSections(p)) = req.payload else { return Err(payload_missing()) };
+            Ok(result::Value::PlanSections(sections::read(svc, watcher, p).await?))
         }
         "landing.list" => {
             let Some(request::Payload::LandingList(p)) = req.payload else { return Err(payload_missing()) };

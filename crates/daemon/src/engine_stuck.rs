@@ -495,6 +495,11 @@ pub(crate) fn announce_workflow_moved(board: uuid::Uuid) {
     tell_watchers(|watcher| watcher.announce_workflow_moved(board));
 }
 
+/// The agent places moved (ov-1758): every open Plan says how many are taken.
+pub(crate) fn announce_slots_taken() {
+    tell_watchers(|watcher| watcher.announce_slots_taken());
+}
+
 pub(crate) fn announce_landing_progress(board: uuid::Uuid) {
     tell_watchers(|watcher| watcher.announce_plan_changed(board, farcooler_store::models::Actor::Runner));
 }
