@@ -105,9 +105,13 @@ export class SharedTab {
     await this.calls.call('signOut', account)
   }
 
-  /// A connection on a login some tab made, or null.
+  /// A connection on a login some tab made, or null. Rejects with `no_path`
+  /// when there is one and nothing reaches its runner from here.
   async join(key: LinkKey): Promise<SharedConn | null> {
-    const link = await this.calls.call<string | null>('join', key, [], JOIN_WAIT_MS).catch(() => null)
+    const link = await this.calls.call<string | null>('join', key, [], JOIN_WAIT_MS).catch(e => {
+      if ((e as Error).message === 'no_path') throw e
+      return null
+    })
     return link && !this.over ? new SharedConn(this, this.calls, link) : null
   }
 

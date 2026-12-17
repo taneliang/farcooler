@@ -1,0 +1,80 @@
+# ov-1898: one sign-in for every tab
+
+In Chromium, reloading and opening more tabs no longer ask for the passkey: every tab shares one SSH login, and a reload
+picks it up again. Safari and Firefox are unchanged, because their workers end with the last page. Both ends changed, so
+this works only once the runner is updated too.
+
+## What asks for a touch
+
+Chromium, measured by `tabs-part.mjs` against a real sshd, with the build before this change and the build after. Safari
+is listed from what the page does there and from probes of Playwright's WebKit; nothing was measured on a real Safari.
+
+| Situation | Chromium before | Chromium now | Safari, before and now |
+| --- | --- | --- | --- |
+| Reload | 1 touch and a click | **0, no click** | 1 touch and a click |
+| Second tab | 1 touch and a click | **0, no click** | 1 touch and a click |
+| New tab, or back on the site, within about 30 s of closing the last one | 1 touch and a click | **0, no click** | 1 touch and a click |
+| New tab, later than that | 1 touch and a click | 1 touch and a click | 1 touch and a click |
+| Network change | 0 | 0 | 0 |
+| Idle with the tab open | 0 | 0 | 0 |
+| Sleep of 15 minutes or less | 0 | 0 | 0 |
+| Longer sleep, a runner restart, or 24 hours connected | 1 touch a tab | **1 touch for all tabs** | 1 touch and a click a tab |
+| A second runner's first sign-in | 1 touch and a click | 1 touch and a click | 1 touch and a click |
+| Reload with two runners | 1 touch and a click each | **0, no click** | 1 touch and a click each |
+
+- "Back on the site" was measured after 3 s away. The 30 s is Chromium's documented limit, not measured here.
+- Idle was measured for 20 s. An open tab probes the runner every 3 s, so the runner's one-hour idle limit does not
+  reach it.
+- The long sleep, restart and 24-hour rows were measured by dropping the connection at the runner, with one and two tabs.
+  15 minutes is the runner's existing limit for holding a connection whose network went.
+- "Reload with two runners" before this change follows from one touch a connection; only the "now" was measured.
+
+## Seen failing first
+
+`tabs-part.mjs`, a new part of the reconnect walk, on the build before this change:
+
+```
+- a reload cost 1 touches and a click
+- a second tab cost 1 touches and a click
+- reloading the tab that carries the connection cost 1 touches and a click
+- leaving the site and coming back cost 1 touches and a click
+- two tabs hold 2 connections to sshd, not one
+- a tab’s connection outlived Sign Out in another
+```
+
+It passes now, against the walks' stand-in runner and against the runner's real Rust end (`--door`). The real one found a
+bug the stand-in hid: an ended connection's goodbye was lost, and the runner held the connection for its 60 s.
+
+## How it works
+
+A SharedWorker alone is not enough: no browser has WebRTC in a worker, and Chromium can't hand a data channel to one.
+
+- **The worker holds the SSH login.** Each tab runs its own session on channels of that login.
+- **One tab carries the bytes** over its data channel. When that tab goes, another tab or the next page takes over.
+- **The runner waits 60 s** for that, holding the connection to sshd, and both ends resend what the other missed.
+
+## The threat model
+
+Keys and signing are unchanged, and every new SSH login still costs one touch.
+
+- To take a connection up, a page must be the same enrolled device, know a random token given inside the encrypted
+  channel, and hold the SSH session's keys, which stay in the worker's memory.
+- Revoking a device ends a waiting connection, as does stopping the runner. The 24-hour limit counts from the login, not
+  from the last reload.
+- Only tabs with the same account, key, runner, host key and login name share.
+
+Three things do behave differently:
+
+- A login can outlive the last tab, by about 30 s in the browser and 60 s at the runner. It used to end with the page.
+- Someone who reopens the site in that time is connected without a touch.
+- Sign Out in one tab now ends the connection in every tab.
+
+## Limits
+
+- **Five tabs share a login.** sshd allows ten channels on one connection. A sixth tab signs in for itself.
+- **Fewer terminals stay attached** with more tabs open: 7 with one tab, 3 each with two, 2 with three, then 1. The rest
+  reattach when opened.
+- **A deploy that changes the worker or its wasm bindings costs one touch**, since new pages start a new worker.
+- **Against an older runner nothing changes**: it can't hold a connection for the next page, so each tab signs in for
+  itself.
+

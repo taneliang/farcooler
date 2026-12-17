@@ -142,6 +142,31 @@ again as a new session, with no reload. The runner line (in the runner's sheet,
 opened from the runner at the sidebar's foot) says "Connected
 directly" or "Connected through a relay".
 
+### One sign-in for every tab
+
+Each SSH login costs a passkey touch, so tabs share one (ov-1898,
+`src/client/shared`). A SharedWorker holds the SSH connection (`hub.ts`), and
+each tab runs its own session on channels the worker opens. No browser has
+WebRTC in a worker, so one tab's data channel carries the bytes. When that tab
+reloads or closes, another tab, or the next page, dials the runner and takes the
+stream up where it stopped (`keep-stream.ts`). The runner holds it for 60 s
+meanwhile (`crates/rtc/src/keep.rs`, which has the wire). Nothing is signed for
+anybody: what moves is one connection that sshd already authenticated, and
+only to the same enrolled device. Sign Out in one tab ends it for all.
+
+This needs a worker that outlives its last page (`extendedLifetime`), which
+Chromium has. Safari and Firefox don't, so there each load signs in for itself.
+So does each tab against a runner older than this. Five tabs share a login at
+most, since sshd allows ten channels on one; a sixth signs in for itself.
+
+`test/browser/tabs-part.mjs` walks it. With `--door` it runs against the
+runner's real end (`crates/rtc`'s `door` example) instead of the stand-in:
+
+```sh
+cargo build --manifest-path ../../Cargo.toml -p farcooler-rtc --example door
+node test/browser/walk-reconnect.mjs daemon --part tabs --door ../../target/debug/examples/door --fake-daemon <fake_daemon>
+```
+
 The connect screen lists every runner of the account (`runner-choice.ts`,
 ov-1873). Each one this browser opens is asked whether it answers: an offer
 through the relay, ended as soon as the runner replies (`reach` in

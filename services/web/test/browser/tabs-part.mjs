@@ -4,6 +4,9 @@
 //
 //   node test/browser/walk-reconnect.mjs daemon --part tabs --fake-daemon BINARY [--dist dist]
 //
+// --door BINARY (crates/rtc's `door` example) puts the runner's real end of the
+// data channel in the stand-in's place, to check both ends speak one wire.
+//
 // Every assertion any tab's virtual authenticator makes is a touch. sshd's own
 // log counts the logins. Then Sign Out in one tab must end the login for both.
 import { appWalk, authenticator, CONNECTED, edit, enrolled, failures, LIVE, me, openStudio, origin, runner, second as behind, session, shoot, SIBLING, startSecond, studio, touches, watch } from './app-host.mjs'
@@ -95,7 +98,7 @@ await appWalk(async () => {
     await page.goto(origin)
     return await arrive(page)
   })
-  await costs('the runner closing the connection, as when idle for an hour', async () => {
+  await costs('the runner ending the connection, as after 24 hours', async () => {
     for (const socket of [...runner.sockets]) socket.destroy()
     await new Promise(r => setTimeout(r, 1_000))
     await types(page, 'again;')

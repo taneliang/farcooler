@@ -146,10 +146,14 @@ export class Hub {
   }
 
   /// A login this tab may share, carried, or null when it needs its own.
+  /// `no_path` when the login is there and this network has no way to its
+  /// runner: a new one would find none either, after as long again.
   private async join(tab: Tab, key: LinkKey): Promise<string | null> {
     if (tab.signedOut.has(key.account)) return null
     const link = [...this.links.values()].reverse().find(l =>
-      l.login && l.key && sameKey(l.key, key) && !l.doubted && !l.stream.over && (l.tabs.has(tab) || l.tabs.size < MAX_TABS))
+      // Never one an older runner won't keep: the tab that carries it would
+      // take it from the others as it closed.
+      l.login && l.key && sameKey(l.key, key) && l.stream.keeps && !l.doubted && !l.stream.over && (l.tabs.has(tab) || l.tabs.size < MAX_TABS))
     if (!link) return null
     const silent = link.stream.quietMs() > QUIET_MS && (link.tabs.size > 0 || link.leftSilent)
     // Held from here, so it doesn't end while its tunnel is made.
@@ -162,8 +166,10 @@ export class Hub {
         throw new Error('silence')
       }
       if (!link.stream.carried || link.stream.quietMs() > QUIET_MS) await this.move(link, tab)
-    } catch {
+    } catch (e) {
+      const unreached = !link.stream.carried && wordOf(e) === 'no_path'
       this.drop(tab, link)
+      if (unreached) throw new Error('no_path')
       return null
     }
     return link.id
@@ -201,7 +207,8 @@ export class Hub {
       if (!tab.visible) await wait(HIDDEN_WAIT_MS)
       while (this.logins.has(name)) await this.logins.get(name)!.catch(() => {})
     }
-    const shared = await this.join(tab, key)
+    // This tab has a tunnel of its own here, whatever became of the other's.
+    const shared = await this.join(tab, key).catch(() => null)
     if (shared) {
       if (shared !== link.id) this.drop(tab, link)
       return shared

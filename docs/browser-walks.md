@@ -51,6 +51,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | | | daemon: `enroll` | csp-check: the passkey, enrollment, reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
 | | | runner: `revoke` | csp-check `--join`, steps 3 to 5 |
 | Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |
+| | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; Sign Out ends it for all |
 | | | engines: `paths` | rtc-walk |
 | | | runner: `idle`, `restart` | idle-check; local-workday's daemon restart |
 | Move a runner | `services/relay/test/e2e/connect-walk.mjs` | the one script, unchanged | Steps 4 and 5 move a runner between accounts (`--claim`). Steps 1 to 3 are the runner's side of joining, and stay because they set that up |
@@ -65,7 +66,7 @@ Shared by the parts, and never run alone:
 | `local-host.mjs` | The same client through `farcooler web`. It fails a part on any request that leaves the computer |
 | `workday-steps.mjs` | One workday's steps, for `workday` and `local-core` |
 | `join-walk.mjs`, `join-stub.mjs` | Joining's steps, for `join` and `revoke`, and the relay's join routes |
-| `terminals-walk.mjs`, `late-read-walk.mjs`, `walk-parts.mjs`, `frame-steps.mjs`, `shell-audit.mjs`, `rtc-stub.mjs`, `measure.mjs`, `perf.mjs` | Steps and helpers, as before |
+| `terminals-walk.mjs`, `late-read-walk.mjs`, `walk-parts.mjs` (`signsInAlone` loads a page as Safari does, with no shared connection), `frame-steps.mjs`, `shell-audit.mjs`, `rtc-stub.mjs`, `measure.mjs`, `perf.mjs` | Steps and helpers, as before |
 
 ## What stays in vitest
 

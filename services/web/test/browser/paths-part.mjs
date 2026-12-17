@@ -66,7 +66,7 @@ import { build } from 'esbuild'
 import { openTerminal, pickSpace, runCommand, terminalRows } from './frame-steps.mjs'
 import { fileFlag, finish, flag, shots as shotsDir } from './journey.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
-import { enroll, launch, passkeyParts, removeScratch, router, scratchSshd, SCREEN_WITHIN_MS, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
+import { connectIfAsked, enroll, launch, passkeyParts, removeScratch, router, scratchSshd, SCREEN_WITHIN_MS, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 
 const dist = resolve(flag('--dist') ?? 'dist')
 const fakeDaemon = fileFlag('--fake-daemon')
@@ -177,21 +177,21 @@ async function open(engine, options) {
   return s
 }
 
-/// From a loaded page, Connect to a live pane. Returns how long that took
-/// from the click: signaling, ICE, DTLS, SSH, the passkey and the attach.
+/// Load the page and get to a live pane. Returns how long that took from the
+/// load: signaling, ICE, DTLS, SSH, the passkey and the attach.
 async function connect(s) {
   const { page } = s
+  // The page opens where it was left, which after a case is the agent's chat.
+  if (s.enrolled) await page.evaluate(() => localStorage.clear())
+  const at = Date.now()
   await page.goto(origin)
   if (!s.enrolled) {
     if (await page.evaluate(() => globalThis.__noWebAuthn === true)) console.log(`${s.engine}: this build has no WebAuthn, so the software passkey also stands in for PublicKeyCredential`)
     await enroll(page, { sshd, rtc, me })
     s.enrolled = true
   }
-  await statusSays(page, 'Connect to studio')
-  // The page opens where it was left, which after a case is the agent's chat.
-  await page.evaluate(() => localStorage.clear())
-  const at = Date.now()
-  await page.click('#status-action')
+  // Chromium's later loads take the login up over a new tunnel (ov-1898).
+  await connectIfAsked(page)
   const onScreen = () => page.evaluate(() => [...document.querySelectorAll('#status:not([hidden]), #link-note:not([hidden]), #pane-note:not([hidden])')].map(x => x.textContent?.trim()).join(' | ')).catch(() => '')
   // The landing is the Board (ov-1778), which attaches no pane: a terminal is
   // opened from the Agents list once the runner's agents arrive. Before

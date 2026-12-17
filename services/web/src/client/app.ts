@@ -1166,7 +1166,7 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
   if (automatically) return void (turn = turn.then(() => attempt()))
   into.unreachable(target.id, runnerDeferred(target.label), 'Connect')
   // One a tab here is signed in to costs no touch.
-  void session.dialer.join(target).then(conn => conn && attempt(conn))
+  void session.dialer.join(target).then(conn => conn && attempt(conn)).catch(() => {})
 }
 
 /// The tab is back or the browser is online: ask the runner now

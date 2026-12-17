@@ -20,6 +20,7 @@ function world({ keeps = true } = {}) {
   const gone = new Map<string, () => void>()
   let logins = 0
   let touches = 0
+  const net = { path: true }
   const hub = new Hub({
     async openLink(_conn, _key, sign) {
       await sign(new Uint8Array([1]))
@@ -30,6 +31,7 @@ function world({ keeps = true } = {}) {
   })
   const dial = async (_target: unknown, protocol: string) => {
     dials.push(protocol)
+    if (!net.path) throw new Error('no_path')
     const queue: (Uint8Array | null)[] = []
     let take: ((b: Uint8Array | null) => void) | null = null
     const push = (b: Uint8Array | null) => (take ? (take(b), (take = null)) : queue.push(b))
@@ -69,7 +71,7 @@ function world({ keeps = true } = {}) {
     await signInOver(conn, key, { assert: sign, onLost() {}, automatic, onPanes })
     return conn
   }
-  return { hub, tab, signIn, dial, dials, tunnels, counts: () => ({ logins, touches }) }
+  return { net, hub, tab, signIn, dial, dials, tunnels, counts: () => ({ logins, touches }) }
 }
 
 describe('one login for every tab', () => {
@@ -106,14 +108,29 @@ describe('one login for every tab', () => {
     expect(conn.connected()).toBe(true)
   })
 
-  it('needs a login again after a reload when the runner keeps nothing', async () => {
+  it('says so when nothing reaches its runner, and is there once something does', async () => {
+    const w = world()
+    const first = await w.tab()
+    await w.signIn(first)
+    first.bye()
+    await soon()
+    const next = await w.tab()
+    w.net.path = false
+    await expect(next.join(KEY)).rejects.toThrow('no_path')
+    w.net.path = true
+    await w.signIn(next)
+    expect(w.counts()).toEqual({ logins: 1, touches: 1 })
+  })
+
+  it('is each tab’s own when the runner keeps nothing, as before', async () => {
     const w = world({ keeps: false })
     const first = await w.tab()
     await w.signIn(first)
     await w.signIn(await w.tab())
-    expect(w.counts().touches).toBe(1)
+    expect(w.counts()).toEqual({ logins: 2, touches: 2 })
     first.bye()
     await soon()
+    expect(w.tunnels[1]!.closed).toBeUndefined()
     expect(await (await w.tab()).join(KEY)).toBeNull()
   })
 
