@@ -9,11 +9,16 @@ use super::super::coding_tests::configured;
 use farcooler_protocol::{workflow_commands::{Action, Mutation}, workflow_config::AdapterConfiguration};
 use farcooler_store::workflow_publication::configuration_pin;
 
-struct Board { _dir: tempfile::TempDir, runtime: Runtime, workspace: String, config: CodingConfig,
-    definition: farcooler_workflow::Definition, pin: String }
+pub(super) struct Board { pub _dir: tempfile::TempDir, pub runtime: Runtime, pub workspace: String, pub config: CodingConfig,
+    pub definition: farcooler_workflow::Definition, pub pin: String }
 
 async fn board() -> Board {
     let (dir, fixture) = configured(false, "pass").await;
+    let definition = fixture.configured_definition().unwrap();
+    board_of(dir, fixture, definition).await
+}
+
+pub(super) async fn board_of(dir: tempfile::TempDir, fixture: Runtime, definition: farcooler_workflow::Definition) -> Board {
     let service = crate::service::Service::open_in(dir.path().join("state")).await.unwrap();
     let repository_root = service.store.create_repository_root(service.host_id, dir.path().to_str().unwrap(), 0).unwrap();
     let config = fixture.coding.clone().unwrap();
@@ -22,33 +27,32 @@ async fn board() -> Board {
     let workspace = service.store.ensure_main_workspace(repository.id).unwrap().id.to_string();
     drop(fixture);
     let runtime = Runtime::open_service(&service.root_dir().join("workflow"), service.store.clone()).unwrap();
-    let definition = config.definition().unwrap();
     let pin = configuration_pin(&definition, Some(&AdapterConfiguration::Coding(config.clone())));
     let board = Board { _dir: dir, runtime, workspace, config, definition, pin };
     board.publish("original", None, board.definition.clone(), board.config.clone());
     board
 }
 
-fn mutation(id: &str, revision: u64, sequence: u64) -> Mutation { Mutation { id: id.into(), revision, epoch: 1, sequence } }
+pub(super) fn mutation(id: &str, revision: u64, sequence: u64) -> Mutation { Mutation { id: id.into(), revision, epoch: 1, sequence } }
 
 impl Board {
-    fn publication(&self, id: &str, expected: Option<String>, definition: farcooler_workflow::Definition, adapter: CodingConfig) -> Action {
+    pub(super) fn publication(&self, id: &str, expected: Option<String>, definition: farcooler_workflow::Definition, adapter: CodingConfig) -> Action {
         let revision = self.runtime.state(&self.workspace).unwrap().map_or(0, |s| s.revision);
         Action::Publish { reason: None, notifications: None, mutation: mutation(id, revision, 1), expected_pin: expected,
             definition, adapter: Some(Box::new(AdapterConfiguration::Coding(adapter))) }
     }
-    fn publish(&self, id: &str, expected: Option<String>, definition: farcooler_workflow::Definition, adapter: CodingConfig) {
+    pub(super) fn publish(&self, id: &str, expected: Option<String>, definition: farcooler_workflow::Definition, adapter: CodingConfig) {
         let reply = self.runtime.wire_command(&self.workspace, "owner", self.publication(id, expected, definition, adapter)).unwrap();
         assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
     }
-    fn enqueue(&self, key: &str, sequence: u64) {
+    pub(super) fn enqueue(&self, key: &str, sequence: u64) {
         let revision = self.runtime.state(&self.workspace).unwrap().map_or(0, |s| s.revision);
         let reply = self.runtime.wire_command(&self.workspace, "owner", Action::Enqueue {
             mutation: mutation(key, revision, sequence), item: key.into(), pin: self.pin.clone() }).unwrap();
         assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
     }
     /// The configuration with `change` made, and the definition re-pinned to it.
-    fn changed(&self, change: impl FnOnce(&mut CodingConfig)) -> (farcooler_workflow::Definition, CodingConfig) {
+    pub(super) fn changed(&self, change: impl FnOnce(&mut CodingConfig)) -> (farcooler_workflow::Definition, CodingConfig) {
         let mut next = self.config.clone();
         change(&mut next);
         (crate::workflow_starter::repin_definition(&self.definition, &self.config, &next).unwrap(), next)
@@ -67,12 +71,17 @@ async fn a_dependency_seed_publication_restarts_no_run() {
     board.enqueue("ov-2", 2);
     let (definition, next) = board.changed(seed);
     let publication = board.publication("seed", Some(board.pin.clone()), definition.clone(), next.clone());
-    assert_eq!(board.runtime.publication_preview(&board.workspace, "owner", &publication).unwrap(), 0,
+    assert_eq!(board.runtime.publication_preview(&board.workspace, "owner", &publication).unwrap().len(), 0,
         "the seed only warms a builder's cache, so no run starts over");
-    // A change to what a run's steps do still restarts every run.
+    // A check these runs have yet to reach waits for them there (ov-1906). Another landing target doesn't.
     let (checked, checks) = board.changed(|c| c.checks[0].argv.push("another argument".into()));
-    let restarting = board.publication("check", Some(board.pin.clone()), checked, checks);
-    assert_eq!(board.runtime.publication_preview(&board.workspace, "owner", &restarting).unwrap(), 2);
+    let ahead = board.publication("check", Some(board.pin.clone()), checked, checks);
+    assert_eq!(board.runtime.publication_preview(&board.workspace, "owner", &ahead).unwrap().len(), 0);
+    let (elsewhere, target) = board.changed(|c| c.landing_ref = "refs/heads/elsewhere".into());
+    let restarting = board.publication("target", Some(board.pin.clone()), elsewhere, target);
+    let why = board.runtime.publication_preview(&board.workspace, "owner", &restarting).unwrap();
+    assert_eq!(why.len(), 2, "{why:?}");
+    assert!(why["ov-1"].contains("landing target"), "{why:?}");
 
     board.publish("seed", Some(board.pin.clone()), definition.clone(), next.clone());
     assert!(board.runtime.adopt_publication(&board.workspace, 3).unwrap());
@@ -85,7 +94,7 @@ async fn a_dependency_seed_publication_restarts_no_run() {
 }
 
 #[tokio::test]
-async fn a_restarting_publication_moves_quiet_runs_while_another_run_is_busy() {
+async fn a_publication_moves_quiet_runs_while_another_run_is_busy() {
     let board = board().await;
     board.enqueue("ov-1", 1);
     // ov-1's step is in flight: what ov-1497's build was on Nov 29.
@@ -155,7 +164,9 @@ async fn ov_1872_a_restarted_build_whose_branch_is_behind_its_new_base_fails_and
     let old = git(repo.clone(), &["rev-parse", &board.config.landing_ref]);
     let moved = git(repo.clone(), &["commit-tree", &format!("{old}^{{tree}}"), "-p", &old, "-m", "main moved"]);
     git(repo, &["update-ref", &board.config.landing_ref, &moved]);
-    let (definition, next) = board.changed(|c| c.checks[0].argv.push("another argument".into()));
+    let (mut definition, next) = board.changed(|c| c.checks[0].argv.push("another argument".into()));
+    // Another schema restarts a run wherever it is.
+    definition.schema = 2;
     board.publish("check", Some(board.pin.clone()), definition, next);
     assert!(board.runtime.adopt_publication(&board.workspace, 3).unwrap());
 

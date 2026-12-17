@@ -1,53 +1,12 @@
 //! Ordinary daemon ownership and immutable per-item adapter resolution.
 use super::*;
-use super::coding::PinnedDefinition;
+use super::{coding::PinnedDefinition, publication_classes::restart_reason};
 use farcooler_protocol::workflow_config::AdapterConfiguration;
-use farcooler_store::workflow_publication::{Configuration, notification_configuration_pin, runs_the_same};
+use farcooler_store::workflow_publication::{Configuration, notification_configuration_pin};
 
-fn carries_progress(previous: &Configuration, current: &Configuration) -> bool {
-    if previous.notifications != current.notifications { return false; }
-    let mut definition = previous.definition.clone();
-    match (&previous.adapter, &current.adapter) {
-        (old, new) if old == new => {}
-        // The build seed only warms the cache a builder starts from, after a landing; it changes nothing a run's
-        // steps do. Turning it on must not restart every run in flight (ov-1552). Steps name their configuration
-        // by its digest, so that digest moves with the seed.
-        (Some(AdapterConfiguration::Coding(old)), Some(AdapterConfiguration::Coding(new))) => {
-            let mut seeded = old.clone();
-            seeded.dependency_seed = new.dependency_seed.clone();
-            if &seeded != new { return false; }
-            let (from, to) = (old.pin(), new.pin());
-            let steps = definition.stages.iter_mut()
-                .chain(definition.groups.values_mut().flat_map(|group| group.steps.iter_mut()));
-            for argument in steps.flat_map(|step| step.operation.arguments.iter_mut()) {
-                if *argument == from { argument.clone_from(&to); }
-            }
-        }
-        _ => return false,
-    }
-    definition.start_policy = current.definition.start_policy.clone();
-    definition.limits = current.definition.limits.clone();
-    definition.send_backs = current.definition.send_backs;
-    definition.max_reworks = current.definition.max_reworks;
-    for (old, new) in definition.stages.iter_mut().zip(&current.definition.stages) {
-        old.limit = new.limit;
-        old.max_attempts = new.max_attempts;
-    }
-    for (name, old) in &mut definition.groups {
-        if let Some(new) = current.definition.groups.get(name) {
-            old.limit = new.limit;
-            for (old, new) in old.steps.iter_mut().zip(&new.steps) {
-                old.limit = new.limit;
-                old.max_attempts = new.max_attempts;
-            }
-        }
-    }
-    // A model change must not activate another agent's commands or hooks in a
-    // run that already passed approval. Publication admission is separate.
-    let models_changed = definition.models != current.definition.models;
-    definition.models = current.definition.models.clone();
-    definition == current.definition
-        && (!models_changed || runs_the_same(Some(previous), &current.definition, current.adapter.as_ref()))
+/// No publication moves this run as it is. One that is retried or let go is looked at again then.
+fn settled(item: &Item) -> bool {
+    matches!(item.phase, Phase::Done | Phase::Failed | Phase::Cancelled | Phase::Cancelling | Phase::Held)
 }
 
 /// The base a publication names is where its tickets start, so it has to be a commit the landing refs
@@ -206,57 +165,100 @@ impl Runtime {
         }
         Ok(bundle.adapter.map(|AdapterConfiguration::Coding(config)| config))
     }
-    /// Plan against each item's retained bundle, including runs spanning multiple publications.
-    fn publication_plan(&self, state: &State, current: &Configuration) -> Result<std::collections::BTreeMap<String, bool>> {
-        let mut compatible = std::collections::BTreeMap::new();
-        let mut plan = std::collections::BTreeMap::new();
+    /// The runs with a step in flight: what they run keeps the definition it started with.
+    fn busy_runs(&self, state: &State) -> Result<BTreeSet<String>> {
+        let unsettled = self.store.workflow_outbox(&state.workspace)?.into_iter()
+            .filter(|effect| effect.active && matches!(effect.dispatch_state.as_str(), "admitted" | "uncertain"))
+            .map(|effect| effect.effect.item);
+        Ok(unsettled.chain(state.items.iter().filter(|(_, i)| i.deciding.is_some()).map(|(id, _)| id.clone())).collect())
+    }
+    /// Why `item` can't go on under `current` from where it is, judged against the bundle it runs on.
+    fn restart_reason(&self, state: &State, current: &Configuration, item: &Item, busy: bool,
+        bundles: &mut BTreeMap<String, Vec<Configuration>>) -> Result<Option<String>> {
+        let earlier = match bundles.entry(item.policy_pin.clone()) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let previous = self.store.workflow_bundle(&item.policy_pin)?;
+                let root = self.root.parent();
+                // An app update moves the engine's own hook files, and `runner move` publishes the same workflow at
+                // new paths (ov-1700). Neither is a change to a step.
+                let engine = previous.as_ref().zip(root).and_then(|(p, root)| crate::workflow_starter::engine_repinned(root, p));
+                let moved = previous.as_ref().zip(root).and_then(|(p, root)|
+                    crate::runner_move::moved_publication(&self.store, root, &state.workspace, &current.pin, p));
+                entry.insert([previous, engine, moved].into_iter().flatten().collect())
+            }
+        };
+        let mut reason = None;
+        for previous in earlier.iter() {
+            match restart_reason(previous, current, item, busy) {
+                None => return Ok(None),
+                Some(why) => { reason.get_or_insert(why); }
+            }
+        }
+        Ok(Some(reason.unwrap_or_else(|| "The workflow this run was on isn't on record.".into())))
+    }
+    /// What becomes of each run that isn't on `current`: `None` carries on from where it is, `Some` starts over, and
+    /// says why. Each is judged against its own retained bundle, as runs may span several publications.
+    fn publication_plan(&self, state: &State, current: &Configuration, busy: &BTreeSet<String>)
+        -> Result<BTreeMap<String, Option<String>>> {
+        let mut bundles = BTreeMap::new();
+        let mut plan = BTreeMap::new();
         for (id, item) in &state.items {
             if item.policy_pin == current.pin || item.definition.is_ticket()
                 || matches!(item.phase, Phase::Done | Phase::Failed | Phase::Cancelled | Phase::Cancelling | Phase::Uncertain | Phase::Held) {
                 continue;
             }
-            let same = match compatible.entry(&item.policy_pin) {
-                std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    let previous = self.store.workflow_bundle(&item.policy_pin)?;
-                    *entry.insert(previous.is_some_and(|previous| {
-                        carries_progress(&previous, current)
-                            || self.root.parent().and_then(|root| crate::workflow_starter::engine_repinned(root, &previous))
-                                .is_some_and(|engine| carries_progress(&engine, current))
-                            // `runner move` publishes the same workflow at new paths (ov-1700).
-                            || self.root.parent().and_then(|root| crate::runner_move::moved_publication(
-                                &self.store, root, &state.workspace, &current.pin, &previous))
-                                .is_some_and(|moved| carries_progress(&moved, current))
-                    }))
-                }
-            };
+            let reason = self.restart_reason(state, current, item, busy.contains(id), &mut bundles)?;
             // A group that has pushed must finish accounting for that push.
-            if !same && item.group_of.is_some() && item.pushed.is_some() { continue; }
-            plan.insert(id.clone(), !same);
+            if reason.is_some() && item.group_of.is_some() && item.pushed.is_some() { continue; }
+            plan.insert(id.clone(), reason);
         }
         for (id, item) in &state.items {
-            if let Some(group) = &item.grouped_in {
-                match plan.get(group) {
-                    Some(true) => { plan.insert(id.clone(), true); }
-                    None if state.items[group].policy_pin != current.pin || plan.get(id) == Some(&true) => {
-                        // A group still accounting for its landing keeps its tickets until it settles.
-                        plan.remove(id);
-                    }
-                    _ => {}
+            let Some(group) = &item.grouped_in else { continue };
+            let restarts = plan.get(id).is_some_and(Option::is_some);
+            match plan.get(group) {
+                // A ticket can't leave for its first step while its group holds its commits, so the group lets go.
+                Some(None) if restarts => {
+                    plan.insert(group.clone(), Some(format!("Ticket {id} in this landing group starts over.")));
                 }
+                None if state.items[group].policy_pin != current.pin || restarts => {
+                    // A group still accounting for its landing keeps its tickets until it settles.
+                    plan.remove(id);
+                }
+                _ => {}
             }
         }
         Ok(plan)
     }
+    /// Remember, for each run whose step is in flight, that this publication changed that step, and forget it where a
+    /// later publication put the step back. The step's end moves the run on, so only now can the engine tell.
+    fn note_changed_steps(&self, state: &State, current: &Configuration, busy: &BTreeSet<String>, now_ms: i64) -> Result<()> {
+        let mut bundles = BTreeMap::new();
+        let mut steps = BTreeMap::new();
+        for (id, item) in state.items.iter().filter(|(_, i)| !i.definition.is_ticket() && !settled(i)) {
+            let running = busy.contains(id) || item.phase == Phase::Uncertain;
+            if item.changed_step.is_none() && (!running || item.policy_pin == current.pin) { continue; }
+            let changed = item.policy_pin != current.pin && item.pushed.is_none()
+                && self.restart_reason(state, current, item, running, &mut bundles)?.is_some();
+            let step = if !changed { None } else if running { item.definition.stages.get(item.stage).map(|s| s.id.clone()) }
+                else { item.changed_step.clone() };
+            if step != item.changed_step { steps.insert(id.clone(), step); }
+        }
+        if steps.is_empty() { return Ok(()); }
+        let receipt = self.internal(&state.workspace, Command::NoteChangedSteps { steps }, Grant::Controller, now_ms)?;
+        if let Err(refusal) = receipt.result { tracing::warn!(workspace = %state.workspace, ?refusal, "could not note the steps a publication changed"); }
+        Ok(())
+    }
 
+    /// The tickets this publication would start over, each with why.
     pub(super) fn publication_preview(&self, workspace: &str, principal: &str,
-        action: &farcooler_protocol::workflow_commands::Action) -> Result<usize> {
+        action: &farcooler_protocol::workflow_commands::Action) -> Result<BTreeMap<String, String>> {
         use farcooler_protocol::workflow_commands::Action;
         let Action::Publish { mutation, expected_pin, definition, adapter, notifications, .. } = action
             else { return Err(Error::Refused("publication preview requires Publish")); };
         let payload = serde_json::to_string(&(principal, action))?;
         if self.store.workflow_wire_receipt(workspace, &format!("wire:{principal}:{}", mutation.id), &payload)?.is_some() {
-            return Ok(0);
+            return Ok(BTreeMap::new());
         }
         let current = self.store.workflow_configuration(workspace)?;
         let state = self.state(workspace)?.unwrap_or_else(|| State::empty(workspace.into(), 1));
@@ -268,54 +270,63 @@ impl Runtime {
             pin: notification_configuration_pin(definition, adapter.as_deref(), notifications.as_ref()),
             definition: definition.clone(), adapter: adapter.as_deref().cloned(), notifications: notifications.clone(),
         };
-        Ok(self.publication_plan(&state, &proposed)?.into_iter()
-            .filter(|(id, restart)| *restart && state.items[id].group_of.is_none()).count())
+        Ok(self.publication_plan(&state, &proposed, &self.busy_runs(&state)?)?.into_iter()
+            .filter(|(id, _)| state.items[id].group_of.is_none())
+            .filter_map(|(id, why)| Some((id, why?))).collect())
     }
 
     pub(super) fn adopt_publication(&self, workspace: &str, now_ms: i64) -> Result<bool> {
         if !self.service_mode { return Ok(false); }
         let Some(current) = self.store.workflow_configuration(workspace)? else { return Ok(false) };
         let Some(state) = self.state(workspace)? else { return Ok(false) };
-        let mut items = self.publication_plan(&state, &current)?;
+        let waits = |i: &Item| !settled(i) && !i.definition.is_ticket() && (i.changed_step.is_some() || i.policy_pin != current.pin);
+        if !state.items.values().any(waits) {
+            self.places().moving.retain(|(board, _), _| board != workspace);
+            return Ok(false);
+        }
+        let busy = self.busy_runs(&state)?;
+        self.note_changed_steps(&state, &current, &busy, now_ms)?;
+        let mut items = self.publication_plan(&state, &current, &busy)?;
         if items.is_empty() {
             self.places().moving.retain(|(board, _), _| board != workspace);
             return Ok(false);
         }
-        let unsettled: BTreeSet<_> = self.store.workflow_outbox(workspace)?.into_iter()
-            .filter(|effect| effect.active && matches!(effect.dispatch_state.as_str(), "admitted" | "uncertain"))
-            .map(|effect| effect.effect.item).collect();
-        let busy = |id: &String| unsettled.contains(id) || state.items[id].deciding.is_some();
         // Each run moves as soon as its own step is quiet. Holding every restart until the last busy run ended
         // stopped all work for 85 minutes on Nov 29 while two builds ran (ov-1552); a run that waits to move
-        // starts nothing, so the hold reached every ticket. Only a landing group and its tickets move together,
-        // because the engine releases the tickets in the same step that cancels their group.
+        // starts nothing, so the hold reached every ticket. Only a landing group that lets its tickets go moves with
+        // them, because the engine releases the tickets in the same step that cancels their group.
         let mut held: BTreeMap<String, String> = BTreeMap::new();
-        for (id, restart) in &items {
-            if !busy(id) { continue; }
+        for (id, why) in &items {
+            if !busy.contains(id) { continue; }
             let item = &state.items[id];
-            held.insert(id.clone(), "This run moves onto the newly published workflow when its current step ends.".into());
-            if !*restart { continue; }
-            let group = item.grouped_in.as_ref().filter(|group| items.get(*group) == Some(&true))
-                .or(item.group_of.is_some().then_some(id));
-            if let Some(group) = group {
-                let together = format!("This run moves onto the newly published workflow with its landing group, \
-                    once {id} finishes its current step.");
-                held.entry(group.clone()).or_insert_with(|| together.clone());
-                for member in state.items.get(group).into_iter().flat_map(|g| &g.members) {
-                    held.entry(member.item.clone()).or_insert_with(|| together.clone());
-                }
+            held.insert(id.clone(), match why {
+                Some(why) => format!("This run starts over on the newly published workflow when its current step ends. {why}"),
+                None => "This run moves onto the newly published workflow when its current step ends.".into(),
+            });
+            let Some(group) = item.grouped_in.as_ref().or(item.group_of.is_some().then_some(id)) else { continue };
+            let members = state.items.get(group).map(|g| &g.members[..]).unwrap_or_default();
+            if !members.iter().any(|m| items.get(&m.item).is_some_and(Option::is_some)) { continue; }
+            let together = format!("This run moves onto the newly published workflow with its landing group, \
+                once {id} finishes its current step.");
+            for id in std::iter::once(group).chain(members.iter().map(|m| &m.item)) {
+                held.entry(id.clone()).or_insert_with(|| together.clone());
             }
         }
         items.retain(|id, _| !held.contains_key(id));
         let mut refused = None;
         let moved = !items.is_empty() && {
-            let restarted = items.values().filter(|restart| **restart).count();
+            let restarted = items.values().flatten().count();
             let count = items.len();
             let receipt = self.internal(workspace, Command::AdoptPublication {
-                definition: current.definition, policy_pin: current.pin, items: items.clone(),
+                definition: current.definition, policy_pin: current.pin,
+                items: items.iter().map(|(id, why)| (id.clone(), why.is_some())).collect(),
+                why: items.iter().filter_map(|(id, why)| Some((id.clone(), why.clone()?))).collect(),
             }, Grant::Controller, now_ms)?;
             match receipt.result {
                 Ok(_) => {
+                    for (id, why) in &items {
+                        if let Some(why) = why { tracing::info!(%workspace, item = %id, %why, "a publication restarted this run"); }
+                    }
                     tracing::info!(%workspace, moved = count, restarted, waiting = held.len(),
                         "runs moved onto the published workflow");
                     true
@@ -380,3 +391,6 @@ impl Runtime {
 #[cfg(test)]
 #[path = "publication_moves_tests.rs"]
 mod publication_moves_tests;
+#[cfg(test)]
+#[path = "publication_classes_tests.rs"]
+mod publication_classes_tests;

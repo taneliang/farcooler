@@ -65,18 +65,21 @@ pub(crate) fn migration(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 
 /// Only called from accepted transition transaction. Never replay old event history.
 pub(crate) fn select(tx: &Transaction<'_>, input: &Input, old: &State, new: &State) -> Result<()> {
-    if let farcooler_workflow::Command::AdoptPublication { policy_pin, items, .. } = &input.command {
+    if let farcooler_workflow::Command::AdoptPublication { policy_pin, items, why, .. } = &input.command {
         let tickets: Vec<_> = items.iter().filter(|(id, restart)| **restart && old.items[*id].group_of.is_none())
             .map(|(id, _)| id.clone()).collect();
         if let Some(first) = tickets.first() {
             let item = &new.items[first];
+            // Each reason once: runs at one step share it.
+            let whys: std::collections::BTreeSet<_> = tickets.iter().filter_map(|id| why.get(id).map(String::as_str)).collect();
+            let reason = (!whys.is_empty()).then(|| whys.into_iter().take(16).collect::<Vec<_>>().join(" "));
             let policy = notification_policy(tx, policy_pin)?;
             let notice = Notice {
                 id: digest(&("workflow-publication-restarted/v1", &input.workspace, new.epoch, new.revision)),
                 event: input.id.clone(), workspace: input.workspace.clone(), epoch: new.epoch, revision: new.revision,
                 item: first.clone(), run: item.run.clone(), stage: item.stage, iteration: item.iteration, attempt: item.attempt,
                 candidate: item.candidate.clone(), definition_pin: item.pin.clone(), execution_policy_pin: policy_pin.clone(),
-                notification_policy_pin: policy.pin(), point: NoticePoint::PublicationRestarted, verb: None, tickets, reason: None,
+                notification_policy_pin: policy.pin(), point: NoticePoint::PublicationRestarted, verb: None, reason, tickets,
             };
             insert(tx, &notice)?;
         }

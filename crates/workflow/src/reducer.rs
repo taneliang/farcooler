@@ -10,7 +10,7 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         start_load: None, execution: None, definition: definition.clone(), pin: definition.pin(), policy_pin: policy_pin.into(),
         dependencies: dependencies.clone(), resource: resource.into(), stage: 0, iteration: 0, attempt: 1, fence: 1,
         phase: Phase::Blocked, run: String::new(), pending: None, candidate: initial_candidate.clone(),
-        restart: None, reuse_checkout: false, carried_progress: false, history: Vec::new(), reason: None, landing_ci: None, last_evidence: None, stopping: None, stopped_from: None,
+        restart: None, reuse_checkout: false, carried_progress: false, changed_step: None, history: Vec::new(), reason: None, landing_ci: None, last_evidence: None, stopping: None, stopped_from: None,
         cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
@@ -32,6 +32,8 @@ mod resource_reducer;
 mod group_fold;
 #[path = "person_pass.rs"]
 mod person_pass;
+#[path = "publication.rs"]
+mod publication;
 use person_pass::{carried_pass, carry_pass, note_returns};
 use group_fold::{conflict_brief, consolidate_groups, has_room, restart_group};
 use resource_reducer::ready;
@@ -78,82 +80,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
             if !valid_id(policy_pin) { return Err(Refusal::Invalid); }
             next.grouping = Some(Grouping { definition: definition.clone(), policy_pin: policy_pin.clone() });
         }
-        Command::AdoptPublication { definition, policy_pin, items } => {
-            controller(input)?;
-            definition.validate()?;
-            if !valid_id(policy_pin) || items.is_empty() || items.len() > MAX_ITEMS { return Err(Refusal::Invalid); }
-            // An unpushed group belongs to the old landing plan. Release the members
-            // without taking any of that plan's result routes.
-            for (id, restart) in items {
-                if !restart { continue; }
-                let group = next.items.get_mut(id).ok_or(Refusal::Missing)?;
-                if group.group_of.is_none() { continue; }
-                if group.policy_pin == *policy_pin || group.pushed.is_some() || group.stopping.is_some() || group.deciding.is_some()
-                    || matches!(group.phase, Phase::Done | Phase::Cancelled | Phase::Failed | Phase::Cancelling | Phase::Uncertain)
-                    || group.members.iter().any(|member| items.get(&member.item) != Some(&true))
-                { return Err(Refusal::Phase); }
-                group.phase = Phase::Cancelled;
-                group.pending = None;
-                group.handed = group.members.iter().map(|m| m.item.clone()).collect();
-                for member in std::mem::take(&mut group.members) {
-                    let ticket = next.items.get_mut(&member.item).ok_or(Refusal::Missing)?;
-                    ticket.phase = Phase::WaitingJoin;
-                    ticket.grouped_in = None;
-                }
-            }
-            for (id, restart) in items {
-                let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
-                if *restart && item.group_of.is_some() {
-                    next.items.insert(id.clone(), item);
-                    continue;
-                }
-                if (!restart && item.policy_pin == *policy_pin) || item.stopping.is_some() || item.deciding.is_some()
-                    || matches!(item.phase, Phase::Done | Phase::Cancelled | Phase::Failed | Phase::Cancelling | Phase::Uncertain | Phase::Held)
-                { return Err(Refusal::Phase); }
-                if *restart {
-                    if item.grouped_in.is_some() { return Err(Refusal::Phase); }
-                    let initial = matches!(definition.stages[0].kind, StageKind::Tracker).then(|| definition.pin());
-                    let mut replacement = new_item(definition, policy_pin, &item.resource, &item.dependencies, &initial);
-                    replacement.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
-                    let mut prior = item.last_run();
-                    prior.phase = Phase::Cancelled;
-                    prior.reason = Some("A workflow publication restarted this run.".into());
-                    replacement.history = std::mem::take(&mut item.history);
-                    replacement.history.push(prior);
-                    // The checkout identity is independent of the new run's fence and receipts.
-                    replacement.tree = item.tree;
-                    replacement.reuse_checkout = definition.stages.iter().any(|stage| stage.kind == StageKind::Build)
-                        && (item.reuse_checkout || item.definition.stages[..item.stage].iter()
-                            .any(|stage| stage.kind == StageKind::Provision));
-                    replacement.restart = item.restart;
-                    replacement.followers = item.followers;
-                    replacement.start_load = item.start_load;
-                    if replacement.reuse_checkout {
-                        replacement.brief = Some("The workflow changed. Continue from the work already on this branch.".into());
-                    }
-                    replacement.models = definition.picked_models(&BTreeMap::new())?;
-                    item = replacement;
-                } else {
-                    item.definition = if let Some(group) = &mut item.group_of {
-                        group.pin = definition.pin();
-                        definition.group_definition(&group.name).ok_or(Refusal::Definition)?
-                    } else { definition.clone() };
-                    item.pin = item.definition.pin();
-                    item.policy_pin = policy_pin.clone();
-                    let picks = item.models.into_iter().filter(|(stage, model)|
-                        item.definition.models.get(stage).is_some_and(|list| list.contains(model))).collect();
-                    item.models = item.definition.picked_models(&picks)?;
-                    item.carried_progress = true;
-                    item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
-                    if item.pending.is_some() {
-                        let kind = if item.ci_retry.as_ref().is_some_and(|retry| retry.pending) { StageKind::RerunCi }
-                            else { item.definition.stages.get(item.stage).ok_or(Refusal::Definition)?.kind.clone() };
-                        emit(&mut item, id, input, EffectKind::Execute(kind), &mut effects);
-                    }
-                }
-                next.items.insert(id.clone(), item);
-            }
-        }
+        Command::AdoptPublication { definition, policy_pin, items, why } =>
+            publication::adopt(&mut next, input, definition, policy_pin, items, why, &mut effects)?,
+        Command::NoteChangedSteps { steps } => publication::note_changed_steps(&mut next, input, steps)?,
         Command::Enqueue { item, definition, policy_pin, resource, dependencies, initial_candidate } => {
             controller(input)?;
             definition.validate()?;
@@ -282,7 +211,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 | Command::Resolve { item, .. } | Command::SendBack { item, .. } | Command::Close { item, .. }
                 | Command::SetModel { item, .. }
                 | Command::Land { item, .. } | Command::RepinPending { item, .. } | Command::CarryPass { item, .. } => item,
-                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             };
             let mut item = next.items.remove(id).ok_or(Refusal::Missing)?;
             if matches!(command, Command::Hold { .. }) && item.deciding.is_some() {
@@ -837,7 +766,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             let gid = group_id(state, name);
                             let resource = definition.groups[name].exclusive.clone();
                             let definition = definition.group_definition(name).ok_or(Refusal::Definition)?;
-                            next.items.insert(gid.clone(), Item { start_load: None, execution: None, restart: None, reuse_checkout: false, carried_progress: false, history: Vec::new(), reason: None, landing_ci: None, pin: definition.pin(), definition,
+                            next.items.insert(gid.clone(), Item { start_load: None, execution: None, restart: None, reuse_checkout: false, carried_progress: false, changed_step: None, history: Vec::new(), reason: None, landing_ci: None, pin: definition.pin(), definition,
                                 policy_pin: policy_pin.clone(), dependencies: BTreeSet::new(), resource,
                                 stage: 0, iteration: 0, attempt: 1, fence: 1, phase: Phase::Blocked,
                                 run: String::new(), pending: None, candidate: None, last_evidence: None,
@@ -978,7 +907,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     item.phase = Phase::Done;
                     item.failure = None; item.reason = None; item.brief = None; item.stopping = None;
                 }
-                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
+                Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             }
             if item.phase == Phase::Failed || state.items.get(id).is_some_and(|old|
                 item.stage != old.stage || item.iteration != old.iteration) {

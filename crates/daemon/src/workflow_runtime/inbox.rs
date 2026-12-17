@@ -33,7 +33,7 @@ pub(super) enum Inbox {
     Apply(Authority, Box<Request>, i64, oneshot::Sender<Result<Receipt>>),
     State(String, oneshot::Sender<Result<Option<State>>>),
     Wire(Box<Admission>, Box<farcooler_protocol::workflow_commands::Action>, oneshot::Sender<Result<serde_json::Value>>),
-    PublicationPreview(Box<Admission>, Box<farcooler_protocol::workflow_commands::Action>, oneshot::Sender<Result<usize>>),
+    PublicationPreview(Box<Admission>, Box<farcooler_protocol::workflow_commands::Action>, oneshot::Sender<Result<std::collections::BTreeMap<String, String>>>),
     /// Bring cards under the engine with no run: (workspace, item, column).
     Track(Vec<(String, String, String)>, oneshot::Sender<Result<usize>>),
     /// Move a tracker-only ticket to a column: (workspace, item, column), as `MoveBy` says.

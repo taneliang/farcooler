@@ -204,6 +204,10 @@ it on the board. For a complete definition and adapter bundle, use `workspace wo
 (`--agent-gate`), you (`--orchestrator-gate`) or the owner (`--person-gate owner`); each holds the ticket for its verdict.
 `--route 'site/**=ask'` routes by changed paths, and `ask` holds those tickets for the owner's word. PR templates aren't live: in PR mode draft none and tell the owner the engine
 can't land this workspace yet.
+Publish when you need to; never wait for an idle board. A running ticket goes on from its step and meets a changed gate, route,
+model or limit when it gets there; a step in flight finishes as it started. A ticket restarts only when the step it is in changed, or
+the repository, landing target or schema did: `set-workflow` says which and why before it publishes. A new gate doesn't call back
+tickets already past it: send back one that needs it.
 The machine's limits are the definition's `machine` section, which you publish yourself: `build_jobs`, `load_limit`,
 `disk_floor_gib`, `disk_margin_gib`, `target_cap_gb` and `build_slots`. One left out takes the runner's default for its cores,
 memory and disk; `plan --json` shows each under `machine_limits`, with whether the workflow sets it. Its

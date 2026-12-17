@@ -288,7 +288,7 @@ fn ov1425_publication_and_admission_cannot_both_consume_an_effect() {
         let receipt = store.workflow_apply(&Input {
             id: "repin".into(), source: "runtime".into(), source_sequence: 1, expected_revision: state.revision,
             command: Command::AdoptPublication { definition: definition.clone(), policy_pin: definition.pin(),
-                items: [("item".into(), false)].into() },
+                items: [("item".into(), false)].into(), why: Default::default() },
             ..enqueue("workspace", "resource")
         }).unwrap();
         let mut replay = State::empty("workspace".into(), 1);

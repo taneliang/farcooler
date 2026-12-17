@@ -183,8 +183,8 @@ async fn ov1425_publications_carry_compatible_runs_and_restart_other_runs() {
         (true, false, Change::Notification),
         (true, true, Change::Notification),
     ] {
-        let carries = app_owned && repin_files && change == Change::None
-            || matches!(change, Change::StartPolicy | Change::Limits | Change::ModelDefaults);
+        // The build waits to start, so only a new approval on it, the step the run is in, starts the run over (ov-1906).
+        let carries = change != Change::Approval;
         let (dir, configured, fake) = if repin_files {
             let (dir, runtime, fake) = tests::native("pass").await;
             (dir, runtime, Some(fake))
@@ -264,11 +264,11 @@ async fn ov1425_publications_carry_compatible_runs_and_restart_other_runs() {
         assert_ne!(next_pin, old_pin);
         let action = Action::Publish { reason: None, notifications: Some(next_notices), mutation: mutation("after", state.revision, 2),
             expected_pin: Some(old_pin.clone()), definition: next_definition, adapter: Some(Box::new(adapter)) };
-        assert_eq!(runtime.publication_preview(&workspace, "owner", &action).unwrap(), usize::from(!carries));
+        assert_eq!(runtime.publication_preview(&workspace, "owner", &action).unwrap().len(), usize::from(!carries));
         assert_eq!(runtime.store.workflow_configuration(&workspace).unwrap().unwrap().pin, old_pin);
         let reply = runtime.wire_command(&workspace, "owner", action).unwrap();
         assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
-        if carries && repin_files { std::fs::write(&old_file, "overwritten by an app update").unwrap(); }
+        if carries && repin_files && app_owned { std::fs::write(&old_file, "overwritten by an app update").unwrap(); }
 
         let root = runtime.root.clone();
         drop(runtime);
@@ -297,7 +297,9 @@ async fn ov1425_publications_carry_compatible_runs_and_restart_other_runs() {
             assert_eq!(next.effect.kind, EffectKind::Execute(StageKind::Provision));
             assert_ne!(next.effect.run, original.run);
             assert_eq!(item.history.len(), 1);
+            assert!(item.history[0].reason.as_deref().unwrap().contains("Step build changed"), "{:?}", item.history);
             assert_eq!(notices.len(), 1);
+            assert!(notices[0].notice.reason.as_deref().unwrap().contains("Step build changed"));
             assert_eq!(notices[0].notice.tickets, ["one"]);
             runtime.pump(4).await.unwrap();
             let state = runtime.state(&workspace).unwrap().unwrap();
@@ -377,9 +379,13 @@ async fn ov1425_restarts_reviewed_tickets_in_place_with_one_notice() {
     let state = runtime.state(&workspace).unwrap().unwrap();
     assert!(keys.iter().all(|key| state.items[*key].phase == Phase::WaitingApproval && state.items[*key].stage == 5));
     definition.stages[1].progression = Progression::AwaitApproval { principal: "owner".into() };
+    let behind = publish("behind", state.revision, Some(compatible_pin.clone()), definition.clone());
+    assert!(runtime.publication_preview(&workspace, "owner", &behind).unwrap().is_empty(), "both runs are past the build");
+    // Who approves the step they wait at is that step's own.
+    definition.stages[5].progression = Progression::AwaitApproval { principal: "lead".into() };
     let new_pin = configuration_pin(&definition, Some(&adapter));
     let publication = publish("approval", state.revision, Some(compatible_pin), definition);
-    assert_eq!(runtime.publication_preview(&workspace, "owner", &publication).unwrap(), 2);
+    assert_eq!(runtime.publication_preview(&workspace, "owner", &publication).unwrap().len(), 2);
     send(&runtime, publication.clone());
     runtime.pump(7).await.unwrap();
     let state = runtime.state(&workspace).unwrap().unwrap();

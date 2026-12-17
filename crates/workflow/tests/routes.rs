@@ -219,7 +219,7 @@ fn a_publication_can_lower_a_limit_below_what_a_run_has_already_spent() {
     let mut definition = state.items["item"].definition.clone();
     definition.stages[2].limit = 1;
     let change = input(&state, Command::AdoptPublication { policy_pin: definition.pin(), definition,
-        items: [("item".into(), false)].into() }, Grant::Controller);
+        items: [("item".into(), false)].into(), why: Default::default() }, Grant::Controller);
     let state = go(state, change);
     assert_eq!(state.items["item"].back_edges["stage-2"], 2);
     let state = go(state.clone(), reject(&state));

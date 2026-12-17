@@ -43,7 +43,7 @@ impl Rpc {
         })?;
         Ok(result::Value::WorkflowReply(farcooler_protocol::v1::WorkflowReply {
             schema: 1,
-            json: serde_json::json!({"schema":1,"restarts":restarts}).to_string(),
+            json: serde_json::json!({"schema":1,"restarts":restarts.len(),"why":restarts}).to_string(),
         }))
     }
 }

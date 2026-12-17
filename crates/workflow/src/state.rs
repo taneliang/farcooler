@@ -76,6 +76,10 @@ pub struct Item {
     /// An in-place publication retained this run’s original evidence and budget usage.
     #[serde(default, skip_serializing_if = "is_false")]
     pub carried_progress: bool,
+    /// The step this run was in when a publication changed that very step (ov-1906). The step finishes as it began;
+    /// a run that then goes on past it starts over, because what it has rests on a step nobody publishes any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_step: Option<String>,
     /// Earlier runs stopped under this ticket key, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<RunRecord>,
@@ -648,8 +652,12 @@ pub enum Command {
     /// Legacy publication event, retained for replay.
     RepinPending { item: String, effect: String, policy_pin: String, definition: Option<Box<Definition>> },
     /// Move quiescent runs to a selected publication. A true entry restarts the ticket
-    /// from the first step (or releases an unpushed landing group for its tickets).
-    AdoptPublication { definition: Definition, policy_pin: String, items: BTreeMap<String, bool> },
+    /// from the first step. A landing group with a true entry starts over with its tickets, or releases them when one
+    /// of them restarts too. `why` says why each true entry restarts; events from before ov-1906 have none.
+    AdoptPublication { definition: Definition, policy_pin: String, items: BTreeMap<String, bool>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] why: BTreeMap<String, String> },
+    /// Remember the step each run was in when a publication changed it (`Item::changed_step`), or forget it.
+    NoteChangedSteps { steps: BTreeMap<String, Option<String>> },
     Enqueue { item: String, definition: Definition, policy_pin: String,
         resource: String, dependencies: BTreeSet<String>, initial_candidate: Option<String> },
     Approve { item: String, run: String, pin: String, candidate: Option<String> },

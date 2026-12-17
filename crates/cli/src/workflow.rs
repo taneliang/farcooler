@@ -471,15 +471,17 @@ pub async fn send(link:&mut crate::Link, workspace:Uuid, action:Action, json:boo
     if value.pointer("/receipt/result/Err").is_some() { return Err("workflow command refused; receipt shown above".into()); }
     Ok(())
 }
-/// Preview the exact publication before the CLI sends its write.
-pub(crate) async fn publication_restart_count(link: &mut crate::Link, workspace: Uuid, action: &Action)
-    -> Result<u64, Box<dyn std::error::Error>>
+/// Preview the exact publication before the CLI sends its write: how many tickets it starts over, and why each does.
+/// A runner from before ov-1906 says only how many.
+pub(crate) async fn publication_restarts(link: &mut crate::Link, workspace: Uuid, action: &Action)
+    -> Result<(u64, std::collections::BTreeMap<String, String>), Box<dyn std::error::Error>>
 {
     let req = request(workspace, &Action::PreviewPublication { publication: Box::new(action.clone()) })?;
     let reply = read_deadline(link.call(req)).await??;
     let result::Value::WorkflowReply(reply) = expect_value(reply.value)? else { return Err("unexpected workflow preview".into()) };
     let value: serde_json::Value = serde_json::from_str(&reply.json)?;
-    value["restarts"].as_u64().ok_or_else(|| "runner returned no publication restart count".into())
+    let restarts = value["restarts"].as_u64().ok_or("runner returned no publication restart count")?;
+    Ok((restarts, serde_json::from_value(value["why"].clone()).unwrap_or_default()))
 }
 /// Any workflow command's reply, unprinted.
 pub async fn ask(link:&mut crate::Link, workspace:Uuid, action:&Action) -> Result<serde_json::Value, Box<dyn std::error::Error>> {

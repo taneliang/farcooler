@@ -32,6 +32,7 @@ mod script_hooks;
 pub(crate) mod coding;
 mod coding_review_policy;
 mod service_owner;
+mod publication_classes;
 mod coding_execute;
 mod command_runner;
 mod ticket_brief;

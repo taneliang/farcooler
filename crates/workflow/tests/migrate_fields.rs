@@ -53,7 +53,7 @@ fn every_field_set() -> Value {
         "fold_returned": { "returns": 1, "send_backs": 1 },
     });
     let more = json!({
-        "restart": "restart-input", "reuse_checkout": true, "carried_progress": true, "reason": "gate: failed", "stopped_from": "stopped-run",
+        "restart": "restart-input", "reuse_checkout": true, "carried_progress": true, "changed_step": "build", "reason": "gate: failed", "stopped_from": "stopped-run",
         "history": [{ "phase": "Cancelled", "run": "old-run", "pin": "p", "fence": 1, "candidate": null,
             "tree": null, "models": {}, "reason": null, "rework_history": [], "sent_back": [], "back_edges": {} }],
         "brief": "why", "follows": "b", "followers": ["b"], "cancel_reason": "why", "closed": { "Continued": { "item": "b" } },

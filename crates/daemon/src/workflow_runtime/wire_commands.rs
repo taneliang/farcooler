@@ -316,7 +316,7 @@ impl CommandHandle {
         if self.is_closed() { return Err(Error::Refused("runtime inbox closed")); }
         Ok(value)
     }
-    pub(crate) async fn preview_publication(&self, admission: Admission, action: Action) -> Result<usize> {
+    pub(crate) async fn preview_publication(&self, admission: Admission, action: Action) -> Result<BTreeMap<String, String>> {
         let (send, receive) = oneshot::channel();
         self.send.send(Inbox::PublicationPreview(Box::new(admission), Box::new(action), send)).await
             .map_err(|_| Error::Refused("runtime inbox closed"))?;

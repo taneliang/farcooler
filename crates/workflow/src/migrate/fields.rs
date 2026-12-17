@@ -30,6 +30,7 @@ pub const ITEM_FIELDS: &[(&str, Decision)] = &[
     ("restart", Decision::Dropped("the legacy log keeps the Start that replaced the run")),
     ("reuse_checkout", Decision::Refused("the replacement must verify and reuse its legacy checkout first")),
     ("carried_progress", Decision::Dropped("the pipeline derives usage from the retained visits")),
+    ("changed_step", Decision::Dropped("the pipeline routes a running step's result by the new layout, so nothing starts over")),
     ("history", Decision::Dropped("the legacy log keeps the events of each earlier run")),
     ("landing_ci", Decision::Dropped("the legacy log keeps the CI settlement and the board keeps its note")),
     ("reason", Decision::Dropped("the legacy log keeps the observation or verdict that produced the reason")),
