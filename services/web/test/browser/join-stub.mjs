@@ -82,7 +82,9 @@ export async function startJoinStub() {
       const route = path.slice('/api/relay/'.length)
       const body = await request.json().catch(() => ({}))
       if (route === 'directory/me') return json({ user: { id: 'acct-test', email: 'owner@example.com' }, teams: [{ id: 'team-personal', personal: true, role: 'admin' }] })
-      if (route === 'directory/teams/runners') return json({ runners })
+      // `complete`: a runner is listed once it has joined and not before, so
+      // rtc-stub.mjs adds none of its own.
+      if (route === 'directory/teams/runners') return json({ runners, complete: true })
       if (route === 'connect/look') {
         if (!connecting || body.code !== 'BCDF-GHJK') return json({ error: 'not found' }, 404)
         const mine = runners.find(r => r.name === connecting.name)

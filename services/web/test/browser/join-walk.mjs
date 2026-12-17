@@ -23,10 +23,11 @@
 // wasm, the CLI, the daemon, and an sshd running the forced command the fence
 // writes.
 
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 
 import { device, freshBrowser, makePasskey, me, origin, runner, session, shoot, statusSays, workdayCli } from './app-host.mjs'
 import { connectIfAsked } from './walk-parts.mjs'
@@ -214,7 +215,8 @@ export async function joinWalk(stub) {
   // Wrong way: `runner connect` on a runner already in the account stops
   // before any code.
   const connect = ['runner', 'connect', '--relay', stub.relay, '--name', 'studio']
-  const stopped = execFileSync(workdayCli, connect, { env, encoding: 'utf8', timeout: wait.timeout })
+  // Not execFileSync: the stub the command asks runs in this process.
+  const { stdout: stopped } = await promisify(execFile)(workdayCli, connect, { env, timeout: wait.timeout })
   assert(stopped.includes('studio is already in owner@example.com\'s account, so there\'s nothing to connect.') && !stopped.includes('BCDF'), `runner connect said ${stopped}`)
 
   // Wrong way: its code typed at /connect all the same (--again, or an older CLI).
@@ -244,7 +246,7 @@ export async function joinWalk(stub) {
   await a.locator('#door-guard:not([hidden])').filter({ hasText: 'studio' }).waitFor(wait)
   await shot(a, 'add-new-listed')
   await addByCommand(a, 'studio', null, /studio was already in your account, so nothing was added twice\./)
-  await a.locator('#status').filter({ hasText: 'This browser can open studio now' }).waitFor(wait)
+  await a.locator('#status').filter({ hasText: 'studio opens in this browser now' }).waitFor(wait)
   assert(stub.runners.filter(r => r.name === 'studio').length === 1, 'studio is listed once')
   await open(a, 'studio')
   console.log('join: Add a New Runner for a listed runner let the browser in and added nothing twice')

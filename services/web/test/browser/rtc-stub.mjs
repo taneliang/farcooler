@@ -462,7 +462,7 @@ export async function startRtc({ delay = 0, ice = { browser: () => [], runner: (
       if (path.endsWith('/me')) {
         body.teams ??= [TEAM]
         body.devices = [...(body.devices ?? []), ...[...trusted.values()].map(d => ({ id: d.id, keyAFingerprint: d.fingerprint, state: 'trusted' }))]
-      } else {
+      } else if (!body.complete) {
         const listed = body.runners ?? []
         body.runners = [...listed, ...[...runners.values()].filter(r => !listed.some(l => l.id === r.id)).map(r => ({ id: r.id, name: r.name, lastSeenAt: Date.now(), access: [{ user: ACCOUNT }] }))]
       }
