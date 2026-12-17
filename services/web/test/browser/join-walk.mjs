@@ -2,11 +2,15 @@
 // app anywhere (ov-1490). `joinWalk` is the join journey's, `revokeWalk` the
 // device journey's; both start with the first of these:
 //
-// - a new browser's first screen is Add Runner; the one command it shows, run
-//   as `farcooler join` in the real runner's terminal, adds the runner, which
-//   appears without a reload with its workspaces;
-// - a runner the account has but this browser can't open is listed, with the
-//   step to set it up;
+// - a new browser on an account with runners opens on Open Your Runners; Add a
+//   New Runner's command, run as `farcooler join` in the real runner's
+//   terminal, adds the runner, which appears without a reload with its
+//   workspaces. The runner lets the browser in only after They Match;
+// - a runner the account has but this browser can't open is listed, with Set
+//   Up to its own screen;
+// - each wrong way (ov-1907): `runner connect` on a runner already in the
+//   account, its code typed at /connect anyway, Add a New Runner for it again,
+//   and the command run on another computer than the one chosen;
 // - a second browser, on its own profile and passkey, is approved by the
 //   first (its code pasted there), with both screens showing one code;
 // - one passkey touch enrolls each browser's session key (ov-1899): a reload
@@ -80,31 +84,44 @@ function joining(stub) {
     await page.setViewportSize({ width: 1280, height: 800 })
   }
 
-  /// Add Runner on `page`: its command, run in the runner's terminal, then the
-  /// code both show.
-  async function addByCommand(page, label, capture) {
-    await page.waitForSelector('#runner-add:not([hidden])', wait)
+  /// `farcooler join` in the runner's terminal, answering yes, and what it says.
+  function joinAt(joinCode, label) {
+    const run = spawn(workdayCli, ['join', joinCode, '--relay', stub.relay, '--host-key', join(runner.dir, 'host.pub'), '--label', label, '--user', me], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+    const heard = { said: '' }
+    run.stderr.on('data', d => (heard.said += d))
+    run.stdout.on('data', d => (heard.said += d))
+    const exited = once(run, 'exit')
+    run.stdin.end('yes\n')
+    return { run, heard, exited, stop: () => run.exitCode === null && run.kill('SIGKILL') }
+  }
+
+  /// The command on the door `page` shows.
+  async function commandOn(page) {
+    await page.waitForSelector('#door:not([hidden])', wait)
     await page.locator('#join-command').filter({ hasText: / join / }).waitFor(wait)
     const command = (await page.textContent('#join-command')).trim()
     const [name, verb, joinCode, ...rest] = command.split(' ')
-    assert(/^farcooler(-canary)?$/.test(name) && verb === 'join' && joinCode && rest.length === 0, `Add Runner shows ${command.slice(0, 60)}`)
+    assert(/^farcooler(-canary)?$/.test(name) && verb === 'join' && joinCode && rest.length === 0, `the door shows ${command.slice(0, 60)}`)
+    return joinCode
+  }
+
+  /// The door on `page`: its command, run in the runner's terminal, then the
+  /// code both show. `done` is what the terminal must end with.
+  async function addByCommand(page, label, capture, done = /Done\./) {
+    const joinCode = await commandOn(page)
     if (capture) {
-      await fits(page, 'Add Runner')
+      await fits(page, 'the command screen')
       await shot(page, capture)
     }
-    const run = spawn(workdayCli, [verb, joinCode, '--relay', stub.relay, '--host-key', join(runner.dir, 'host.pub'), '--label', label, '--user', me], { env, stdio: ['pipe', 'pipe', 'pipe'] })
-    let said = ''
-    run.stderr.on('data', d => (said += d))
-    run.stdout.on('data', d => (said += d))
-    const exited = once(run, 'exit')
-    run.stdin.end('yes\n')
+    const { run, heard, exited, stop } = joinAt(joinCode, label)
+    const had = lines().length
     try {
       await page.waitForSelector('#compare:not([hidden])', wait).catch(e => {
-        throw new Error(`no code on screen; farcooler join ${run.exitCode === null ? 'is still running' : `ended ${run.exitCode}`}: ${said.replaceAll('\n', ' ').slice(-600)}; page note: ${e.message.split('\n')[0]}`)
+        throw new Error(`no code on screen; farcooler join ${run.exitCode === null ? 'is still running' : `ended ${run.exitCode}`}: ${heard.said.replaceAll('\n', ' ').slice(-600)}; page note: ${e.message.split('\n')[0]}`)
       })
-      const fingerprint = /The browser's passkey: (SHA256:\S+)/.exec(said)?.[1]
+      const fingerprint = /The browser's passkey: (SHA256:\S+)/.exec(heard.said)?.[1]
       assert(fingerprint && (await page.textContent('#join-fingerprint')).includes(fingerprint), `the terminal and the page show one passkey (${fingerprint})`)
-      const shown = /Check that it's (\S+),/.exec(said)?.[1]
+      const shown = /Check that it's (\S+),/.exec(heard.said)?.[1]
       assert(shown && (await code(page)) === shown, `the terminal says ${shown}, the page ${await code(page)}`)
       assert((await page.textContent('#compare-title')).includes('terminal'), 'the compare screen names the terminal')
       if (capture) await shot(page, `${capture}-compare`)
@@ -113,12 +130,13 @@ function joining(stub) {
       const before = stub.audit.length
       await new Promise(r => setTimeout(r, 4000))
       assert(run.exitCode === null && stub.audit.length === before, `the command waits for the approval: exit ${run.exitCode}, the relay saw ${stub.audit.slice(before)}`)
+      assert(lines().length === had, 'the runner wrote no key before They Match')
       await page.click('#compare-yes')
       const [status] = await exited
-      assert(status === 0 && /Added\./.test(said), `farcooler join ended ${status}: ${said.replaceAll('\n', ' ').slice(-400)}`)
+      assert(status === 0 && done.test(heard.said), `farcooler join ended ${status}: ${heard.said.replaceAll('\n', ' ').slice(-400)}`)
       assert(stub.audit.slice(before).join() === 'runner.join_approved,runner.registered', `the relay saw ${stub.audit.slice(before)}`)
     } finally {
-      if (run.exitCode === null) run.kill('SIGKILL')
+      stop()
     }
   }
 
@@ -138,29 +156,34 @@ function joining(stub) {
     if (capture) await shot(page, capture)
   }
 
-  /// A new account's first browser: Add Runner is the first screen, and its command adds studio.
+  /// A new account's first browser: the account's runners are the first screen,
+  /// and Add a New Runner's command adds studio.
   async function firstRunner(capture) {
     const a = session.page
     await a.goto(origin)
     await makePasskey(a, false)
     assert((await device(a)).runners === undefined, 'a new browser has no runners')
     await a.evaluate(() => (window.__sameDocument = true))
-    await a.locator('#unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
+    await a.locator('#runners:not([hidden]) #unenrolled').filter({ hasText: 'build-box' }).waitFor(wait)
+    if (capture) await shot(a, 'runners')
+    await a.click('#runners-add-new')
+    await a.locator('#door-guard:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
     await addByCommand(a, 'studio', capture && 'first')
+    await a.locator('#status-title, #status').filter({ hasText: 'studio is in your account and opens here' }).first().waitFor(wait)
     assert(lines().length === 1, `the runner has ${lines().length} device lines`)
     await open(a, 'studio', capture && 'runner-added')
     assert(await a.evaluate(() => window.__sameDocument === true), 'the runner appeared without a reload')
     assert((await spaceOptions(a)).length, 'the workspaces are in the palette')
-    console.log('join: a new browser’s first screen was Add Runner, and farcooler join added the runner and its workspaces with no reload')
+    console.log('join: a new browser’s first screen listed the account’s runners, and Add a New Runner added one and its workspaces with no reload')
     return a
   }
 
-  return { env, lines, sessionLines, rewrite, opened, shot, newPasskey, onScreen, fits, addByCommand, open, firstRunner }
+  return { env, lines, sessionLines, rewrite, opened, shot, newPasskey, onScreen, fits, joinAt, commandOn, addByCommand, open, firstRunner }
 }
 
 /// Join a runner: the first browser adds one, and is told of the one it can't open.
 export async function joinWalk(stub) {
-  const { shot, fits, opened, firstRunner } = joining(stub)
+  const { env, lines, shot, fits, joinAt, commandOn, addByCommand, open, firstRunner } = joining(stub)
   const a = await firstRunner(true)
 
   // The account's other runner is listed in the runner's sheet, from the runner at the sidebar's foot (ov-1778),
@@ -177,17 +200,67 @@ export async function joinWalk(stub) {
   assert(heading && heading.height > 4, 'a phone says these runners aren’t set up in this browser')
   await shot(a, 'unenrolled-sidebar')
   await a.getByRole('button', { name: 'Set Up build-box' }).click()
-  // Set Up opens Add Runner on the page, and the sheet gets out of its way.
+  // Set Up opens that runner's own screen, and the sheet gets out of its way.
   await a.locator('#runner-sheet').waitFor({ state: 'hidden', ...wait })
-  await a.locator('#unenrolled:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
-  await a.locator('#join-command').filter({ hasText: / join / }).waitFor(wait)
-  assert((await a.textContent('#unenrolled')).includes('run the command in step 2'), 'the step to set it up is said')
-  await fits(a, 'the not-set-up list')
-  await shot(a, 'unenrolled-add-runner')
-  await a.click('#join-back')
-  // Back opens studio by itself: this browser's session key needs no click (ov-1899).
-  await opened(a)
-  console.log('join: a runner the account has and this browser can’t open was listed, with the step to set it up')
+  await a.locator('#door-title').filter({ hasText: 'Let This Browser Into build-box' }).waitFor(wait)
+  await commandOn(a)
+  await fits(a, 'Let This Browser Into')
+  await shot(a, 'let-in')
+  console.log('join: a runner the account has and this browser can’t open was listed, with Set Up to its own screen')
+
+  // Wrong way: build-box chosen, its command run on studio. Said before any
+  // code, and nothing is written.
+  const before = lines().length
+  const wrong = joinAt(await commandOn(a), 'studio')
+  try {
+    await statusSays(a, 'This is studio, not build-box', wait.timeout)
+    await shot(a, 'other-computer')
+    await a.click('#status-action')
+    await a.locator('#door-title').filter({ hasText: 'Let This Browser Into build-box' }).waitFor(wait)
+    await new Promise(r => setTimeout(r, 2500))
+    assert(lines().length === before && wrong.run.exitCode === null, `the other computer let nothing in: ${lines().length} lines, exit ${wrong.run.exitCode}`)
+  } finally {
+    wrong.stop()
+  }
+  console.log('join: a command run on another computer than the one chosen was said before any code, and wrote no key')
+
+  // Wrong way: `runner connect` on a runner already in the account stops
+  // before any code.
+  const connect = ['runner', 'connect', '--relay', stub.relay, '--name', 'studio']
+  const stopped = execFileSync(workdayCli, connect, { env, encoding: 'utf8', timeout: wait.timeout })
+  assert(stopped.includes('studio is already in owner@example.com\'s account, so there\'s nothing to connect.') && !stopped.includes('BCDF'), `runner connect said ${stopped}`)
+
+  // Wrong way: its code typed at /connect all the same (--again, or an older CLI).
+  const again = spawn(workdayCli, [...connect, '--again'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  try {
+    let said = ''
+    again.stderr.on('data', d => (said += d))
+    again.stdout.on('data', d => (said += d))
+    for (let i = 0; i < 200 && !said.includes('BCDF-GHJK'); i++) await new Promise(r => setTimeout(r, 100))
+    assert(said.includes('BCDF-GHJK'), `runner connect --again shows a code: ${said}`)
+    await a.goto(`${origin}/connect`)
+    await a.locator('#connect-code').fill('BCDF-GHJK', wait)
+    await a.click('#connect-look')
+    await a.locator('#connect-already:not([hidden])').filter({ hasText: 'studio Is Already in Your Account' }).waitFor(wait)
+    await shot(a, 'already-connected')
+  } finally {
+    again.kill('SIGKILL')
+  }
+  // Open studio in This Browser: it already can, so this goes straight there.
+  await a.click('#connect-open')
+  await open(a, 'studio')
+  console.log('join: runner connect on a listed runner stopped with no code, and its code typed anyway led to opening it')
+
+  // Wrong way: Add a New Runner for one that's already there. It lets the
+  // browser in and adds nothing twice.
+  await runCommand(a, 'Add a New Runner')
+  await a.locator('#door-guard:not([hidden])').filter({ hasText: 'studio' }).waitFor(wait)
+  await shot(a, 'add-new-listed')
+  await addByCommand(a, 'studio', null, /studio was already in your account, so nothing was added twice\./)
+  await a.locator('#status').filter({ hasText: 'This browser can open studio now' }).waitFor(wait)
+  assert(stub.runners.filter(r => r.name === 'studio').length === 1, 'studio is listed once')
+  await open(a, 'studio')
+  console.log('join: Add a New Runner for a listed runner let the browser in and added nothing twice')
 }
 
 /// Wait for `met` to answer something true.
@@ -401,6 +474,7 @@ export async function revokeWalk(stub) {
   const c = third.page
   await c.goto(origin)
   await newPasskey(c, false)
+  await c.getByRole('button', { name: 'Open studio in This Browser' }).click()
   await addByCommand(c, 'studio', 'recovery')
   await open(c, 'studio', 'recovered')
   assert(lines().length === 1, 'the recovering browser has the only line')

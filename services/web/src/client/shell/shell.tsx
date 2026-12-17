@@ -164,7 +164,7 @@ export function LegacyPage({ store = defaultStore, onSettings, screen }: { store
 }
 
 /// The runner's sheet, opened from the runner in the sidebar's foot (ov-1751 §5: "Switching runner, adding one and
-/// Devices go in its menu"): its health, the switch between runners, Add Runner, Devices, and the runners not set up
+/// Devices go in its menu"): its health, the switch between runners, Add a New Runner, Devices, and the runners not set up
 /// in this browser. What the old footer showed under every page.
 export function RunnerSheet({ store = defaultStore, close }: { store?: ShellStore; close(): void }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)

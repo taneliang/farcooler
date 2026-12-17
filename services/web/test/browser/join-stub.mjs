@@ -14,6 +14,10 @@ export async function startJoinStub() {
   const claims = new Map()
   const replies = new Map()
   const audit = []
+  /// Each runner token handed out, and the runner it names.
+  const paired = new Map()
+  /// The connect waiting for its code to be typed.
+  let connecting = null
   // The account already has a runner this browser has never been added to.
   const runners = [{ id: 'dir-build-box', name: 'build-box', lastSeenAt: Date.now() - 3 * DAY, access: [{ user: 'acct-test' }] }]
   const put = (ceremony, sealed) => replies.set(ceremony, [{ sealed, posted_by: 'acct-test', posted_by_email: 'owner@example.com' }])
@@ -27,6 +31,16 @@ export async function startJoinStub() {
       response.writeHead(status, { 'content-type': 'application/json' })
       response.end(JSON.stringify(value))
     }
+    // A paired runner asking which account lists it, and a second connect.
+    if (request.url === '/v1/runner/account') {
+      const name = paired.get(String(request.headers.authorization).replace('Bearer ', ''))
+      return name ? answer({ account: 'acct-test', email: 'owner@example.com', runner: name }) : answer({ error: 'not found' }, 404)
+    }
+    if (request.url === '/v1/connect/start') {
+      connecting = { name: body.name, createdAt: Date.now() }
+      return answer({ code: 'BCDF-GHJK', secret: hex(), interval: 1 })
+    }
+    if (request.url === '/v1/connect/poll') return answer({ error: 'waiting' }, 409)
     const route = request.url.replace('/v1/join/', '')
     if (route === 'check') return tickets.get(body.ticket)?.claim === null ? answer({ ok: true }) : answer({ error: 'not found' }, 404)
     if (route === 'reply') {
@@ -43,9 +57,12 @@ export async function startJoinStub() {
       if (!ticket.approved) return answer({ error: 'waiting' }, 409)
       if (!String(body.proof).includes('BEGIN SSH SIGNATURE') || !String(body.runnerKey).startsWith('ssh-ed25519 ')) return answer({ error: 'proof' }, 403)
       claims.delete(body.claim)
-      if (!runners.some(r => r.name === body.name)) runners.push({ id: `dir-${body.name}`, name: body.name, lastSeenAt: Date.now(), access: [{ user: 'acct-test' }] })
+      const already = runners.some(r => r.name === body.name)
+      if (!already) runners.push({ id: `dir-${body.name}`, name: body.name, lastSeenAt: Date.now(), access: [{ user: 'acct-test' }] })
       audit.push('runner.registered')
-      return answer({ runner: `dir-${body.name}`, team: 'team-personal', token: hex() })
+      const token = hex()
+      paired.set(token, body.name)
+      return answer({ runner: `dir-${body.name}`, team: 'team-personal', token, name: body.name, already })
     }
     answer({ error: 'not found' }, 404)
   })
@@ -66,6 +83,11 @@ export async function startJoinStub() {
       const body = await request.json().catch(() => ({}))
       if (route === 'directory/me') return json({ user: { id: 'acct-test', email: 'owner@example.com' }, teams: [{ id: 'team-personal', personal: true, role: 'admin' }] })
       if (route === 'directory/teams/runners') return json({ runners })
+      if (route === 'connect/look') {
+        if (!connecting || body.code !== 'BCDF-GHJK') return json({ error: 'not found' }, 404)
+        const mine = runners.find(r => r.name === connecting.name)
+        return json({ ...connecting, place: null, inAccount: mine ? { name: mine.name, grantKey: null } : null })
+      }
       if (route === 'join/ticket') {
         const ticket = hex()
         tickets.set(ticket, { ceremony: body.ceremony, claim: null, approved: false })
