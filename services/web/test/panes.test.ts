@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { MAX_LIVE_PANES, type Pane, PaneSet } from '../src/client/panes'
+import { type Budget, MAX_LIVE_PANES, type Pane, PaneSet } from '../src/client/panes'
 
 /// What the connection's sshd sees: channels open now, and the most there were.
 class Sshd {
@@ -164,6 +164,23 @@ describe('the channel budget', () => {
     const { sshd, ids, open } = rig({ max: 8 }, 5, true)
     for (const id of ids.slice(0, 8)) await open(id)
     expect(sshd.refused).toBe(1)
+  })
+
+  it('a ticket’s terminal takes a hidden pane’s place, so five tabs with one each fit in a login (ov-1898)', async () => {
+    // What each tab may attach with one to five tabs on the login (panesFor in shared/page.ts).
+    for (const [tabs, max] of [[1, 7], [2, 3], [3, 2], [4, 1], [5, 1]] as const) {
+      const budget: Budget = { max }
+      const { set, ids, open } = rig(budget)
+      for (const id of ids) await open(id)
+      // The ticket's page shows no main pane.
+      set.clear()
+      budget.beside = 1
+      set.fit()
+      expect(tabs * (1 + set.live.length + 1)).toBeLessThanOrEqual(10)
+      budget.beside = 0
+      await open('t1')
+      expect(set.live).toContain('t1')
+    }
   })
 
   it('a budget handed in is kept, so it outlives the set', async () => {

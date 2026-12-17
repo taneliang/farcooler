@@ -33,6 +33,9 @@ const RETRY_MS = 200
 /// connection, doesn't forget what a refusal taught.
 export interface Budget {
   max: number
+  /// Terminals attached outside the set, each on a channel of its own: a
+  /// ticket's Terminal tab (ov-1757). Each takes a hidden pane's place.
+  beside?: number
 }
 
 /// The part of a pane view the set drives.
@@ -118,7 +121,8 @@ export class PaneSet<R> {
   }
 
   /// Give channels back down to the budget, which another tab on this
-  /// connection just took some of (ov-1898). What is on screen stays.
+  /// connection or a ticket's terminal just took some of (ov-1898). What is
+  /// on screen stays.
   fit(): void {
     this.makeRoom('', 1)
   }
@@ -203,7 +207,7 @@ export class PaneSet<R> {
   /// any was detached.
   private makeRoom(id: string, over = 0): boolean {
     let released = false
-    while (this.live.filter(other => other !== id).length >= this.budget.max + over) {
+    while (this.live.filter(other => other !== id).length + (this.budget.beside ?? 0) >= this.budget.max + over) {
       if (!this.releaseOne(id)) break
       released = true
     }

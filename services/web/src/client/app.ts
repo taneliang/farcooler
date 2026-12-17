@@ -602,6 +602,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
   const ticketReviews = new Set<{ again(): void }>()
   const writerKey = newWriterKey()
   const budget = paneBudgets.get(target.id) ?? { max: MAX_LIVE_PANES }
+  budget.beside = 0
   paneBudgets.set(target.id, budget)
   let mountedPanes: WorkspacePanes | null = null
   const leave = () => {
@@ -796,6 +797,9 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
       planList.openOrder(label, target.label, () => runner().boardOrder(workspace), (task, anchor, after) => runner().reorderTask(task, anchor, after))
     },
     mountTerminal: (host, at) => {
+      // Its channel comes out of the panes' (ov-1898), before it asks for one.
+      budget.beside = ticketTerminals.size + 1
+      mounted.fit()
       const view = mountTicketTerminal(host, at.terminal, {
         current: liveRunner,
         failure: ({ message, code, what }) => workFailure(message, code ?? '', what ?? ''),
@@ -804,6 +808,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
       ticketTerminals.add(view)
       return () => {
         ticketTerminals.delete(view)
+        budget.beside = ticketTerminals.size
         view.dispose()
       }
     },
