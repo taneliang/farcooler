@@ -40,6 +40,7 @@ import { keepCopy } from './keep-copy'
 import { shell } from './shell/store'
 import { useNeedsYouPresenter } from './needs-present'
 import { useConversationWords } from './chat-copy'
+import { onPasskeyDetails, withPasskeyDetail } from './passkey-errors'
 import { askToUsePasskey, LATE } from './passkey-prompt'
 import { scan } from './qr'
 import { drawUnenrolled } from './add-runner'
@@ -131,6 +132,14 @@ function status(title: string, detail = '', action?: { label: string; run: () =>
   quit.textContent = cancelLabel
   show('status')
 }
+
+/// What the browser said of each failed passkey prompt, under the failure.
+onPasskeyDetails(details => {
+  for (const each of document.querySelectorAll<HTMLElement>('.passkey-details')) {
+    each.hidden = !details
+    each.querySelector('p')!.textContent = details
+  }
+})
 
 const connecting = (label: string, detail = '') => status(`Connecting to ${label}…`, detail)
 
@@ -1155,7 +1164,7 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
       } else if (view.kind === 'resuming') {
         // Moving to a new network: its list stays as it is meanwhile.
       } else if (view.kind === 'connecting' || view.kind === 'retrying') into.connecting(target.id)
-      else if (view.kind === 'failed') into.unreachable(target.id, connectFailure(view.word, target.label), 'Reconnect')
+      else if (view.kind === 'failed') into.unreachable(target.id, withPasskeyDetail(view.word, connectFailure(view.word, target.label)), 'Reconnect')
       else into.unreachable(target.id, runnerStopped(target.label), 'Reconnect')
     },
     now: () => Date.now(),
@@ -1170,7 +1179,7 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
       if (shared) await rec.open(shared, 'beside', true).catch(e => { shared.close(); throw e })
       else await session.dialer.open(target, conn => rec.open(conn, 'beside'))
     } catch (e) {
-      into.unreachable(target.id, connectFailure((e as Error).message, target.label), 'Connect')
+      into.unreachable(target.id, withPasskeyDetail((e as Error).message, connectFailure((e as Error).message, target.label)), 'Connect')
     }
   }
   retries.set(target.id, () => void (everUp ? rec.reconnect() : attempt()))

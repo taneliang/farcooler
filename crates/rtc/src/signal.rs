@@ -238,12 +238,26 @@ pub mod reason {
     /// `farcooler_protocol::link_ending::REPLACED`.
     pub const REPLACED: &str = "replaced";
 
+    /// The browser refused the sign-in's passkey prompt, with this exception
+    /// (ov-1903; services/web `passkey-errors.ts`).
+    const PASSKEY: [&str; 9] = [
+        "passkey-NotAllowedError",
+        "passkey-AbortError",
+        "passkey-SecurityError",
+        "passkey-InvalidStateError",
+        "passkey-NotSupportedError",
+        "passkey-UnknownError",
+        "passkey-OperationError",
+        "passkey-TypeError",
+        "passkey-other",
+    ];
+
     /// The words a page's `end` may carry that the runner logs as they are
     /// (ov-1623): `closed` from any dial's close, and the page's own words
     /// for why it let the link go. Any other text is logged as `other`: the
     /// log takes none of a page's own text.
     pub fn from_peer(reason: &str) -> &'static str {
-        [CLOSED, PAGE_LEAVE, REPLACED].into_iter().find(|w| *w == reason).unwrap_or("other")
+        [CLOSED, PAGE_LEAVE, REPLACED].into_iter().chain(PASSKEY).find(|w| *w == reason).unwrap_or("other")
     }
 }
 
@@ -259,6 +273,8 @@ mod tests {
         assert_eq!(reason::from_peer("page-leave"), "page-leave");
         assert_eq!(reason::from_peer("replaced"), "replaced");
         assert_eq!(reason::from_peer("token=sk-secret\nforged"), "other");
+        assert_eq!(reason::from_peer("passkey-NotAllowedError"), "passkey-NotAllowedError");
+        assert_eq!(reason::from_peer("passkey-anything"), "other");
         assert_eq!(reason::from_peer(""), "other");
         // The page's words are the protocol's, spelled once there.
         assert_eq!(reason::PAGE_LEAVE, farcooler_protocol::link_ending::PAGE_LEAVE);

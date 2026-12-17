@@ -50,6 +50,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .view-switch button { border: 0; border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-3); background: none; color: var(--text-muted); font: var(--w-regular) var(--fs-sm) / var(--lh-body) var(--font-ui); }
 .view-switch button[aria-pressed="true"] { background: var(--bg-selected); color: var(--text); font-weight: var(--w-strong); }
 .view-switch button:hover:not([aria-pressed="true"]) { color: var(--text); filter: none; }
+.passkey-details { color: var(--text-muted); font-size: var(--fs-sm); text-align: left; }
+.passkey-details p { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .link-note p { margin: 0 0 var(--sp-1); }
 .link-note .link-title { font-weight: var(--w-strong); }
 .link-note .link-detail { color: var(--text-muted); margin-bottom: var(--sp-2); }

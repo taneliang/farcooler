@@ -59,6 +59,9 @@ export interface RunnerConn extends TunnelConn {
   /// `farcooler_protocol::link_ending`'s words, `page-leave` or `replaced`
   /// (ov-1623). The runner logs any other word as `other`.
   close(why?: string): void
+  /// What `close` tells the runner when its caller gives no reason: the SSH
+  /// client closes a sign-in the passkey didn't answer without one (ov-1903).
+  blame?(why: string | undefined): void
 }
 
 export interface DialDeps {
@@ -297,6 +300,7 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
   const queue: Uint8Array[] = []
   let waiting: ((bytes: Uint8Array | null) => void) | null = null
   let over = false
+  let blamed: string | undefined
   /// When something last arrived.
   let heardAt = Date.now()
   /// What the path had carried at the last look (`pathCount`), and when that
@@ -361,9 +365,12 @@ export async function dial(deps: DialDeps, target: Target, protocol?: string): P
         conn.close()
       }
     },
+    blame(why) {
+      blamed = why
+    },
     close(why?: string) {
       // The runner hears first, so a DTLS goodbye never beats the word.
-      end(why)
+      end(why ?? blamed)
       finish()
       queue.length = 0
       current.fail('closed')

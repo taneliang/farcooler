@@ -37,6 +37,7 @@
   <section class="empty" id="status">
     <h1 id="status-title">Starting Far Cooler…</h1>
     <p id="status-detail"></p>
+    <details class="passkey-details" open hidden><summary>Details</summary><p></p></details>
     <div class="actions centered">
       <button class="primary" id="status-action" type="button" hidden></button>
       <button class="quiet" id="status-cancel" type="button" hidden>Cancel</button>
@@ -186,6 +187,7 @@
       <div class="note link-note" id="link-note" role="status" hidden>
         <p class="link-title" id="link-title"></p>
         <p class="link-detail" id="link-detail"></p>
+        <details class="passkey-details" open hidden><summary>Details</summary><p></p></details>
         <button class="primary" id="link-action" type="button" hidden>Reconnect</button>
         <button class="quiet" id="link-fix" type="button" hidden>Add Runner</button>
       </div>
@@ -301,6 +303,7 @@
   </div>
   <p class="compare-code" id="device-compare" aria-live="polite" hidden></p>
   <p class="note" id="device-result" role="status" hidden></p>
+  <details class="passkey-details" open hidden><summary>Details</summary><p></p></details>
 </dialog>
 <!-- Glacier's places for what the old footer and Terminals page held (ov-1778): the sidebar's Settings, its runner, and
      the one line under Agents for lost terminals. glacier-host.tsx opens them and fills the runner's. -->

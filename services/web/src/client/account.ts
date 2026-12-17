@@ -10,6 +10,7 @@
 /// crates/client `account_view` (R-112); this draws it and makes the calls.
 /// Names come from other devices and are set as text, never as markup.
 
+import { withPasskeyDetail } from './passkey-errors'
 import { invite, runnerInvitations, takeBack } from './invitations'
 
 export type ChangeAction = 'remove-device' | 'remove-install' | 'remove-runner' | 'remove-pairing' | 'sign-out-everywhere'
@@ -337,7 +338,7 @@ export class AccountSheet {
         status.textContent = done.ok ? row.removed : said(view, 'gone', row)
         return
       }
-      note.textContent = said(view, done.word, row)
+      note.textContent = withPasskeyDetail(done.word, said(view, done.word, row))
       yes.disabled = cancel.disabled = false
     }
     buttons.append(cancel, yes)
@@ -387,7 +388,7 @@ export class AccountSheet {
       if (generation !== this.generation) return
       save.disabled = cancel.disabled = false
       if (!done.ok) {
-        note.textContent = words.refusals[done.word] ?? words.refusals.unreachable
+        note.textContent = withPasskeyDetail(done.word, words.refusals[done.word] ?? words.refusals.unreachable)
         return
       }
       name.textContent = typeof done.body?.name === 'string' ? done.body.name : wanted
@@ -502,7 +503,7 @@ export class AccountSheet {
         this.deps.signedOut()
         return
       }
-      note.textContent = said(view, done.word, null)
+      note.textContent = withPasskeyDetail(done.word, said(view, done.word, null))
       go.disabled = false
     }
     buttons.append(go)

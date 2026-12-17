@@ -8,6 +8,7 @@ import { connect, connectLocal, type WebRunner } from 'fc-web'
 
 import type { Signed } from '../device'
 import { afterMicrotasks } from '../page-leave'
+import { endWord } from '../passkey-errors'
 import { unlessLate } from '../passkey-prompt'
 import type { Grant } from '../runner-dial'
 import { NO_SCRIPT, scriptUrl } from '../script-url'
@@ -372,7 +373,18 @@ export class Sharing {
 export async function signInOver(conn: RunnerConn, key: LinkKey, on: SignIn): Promise<WebRunner> {
   if (conn instanceof SharedConn) return await conn.signIn(key, on)
   const { onLost, writerKey } = on
-  return await unlessLate(on.assert, () => conn.connected(), assert => connect(conn, key.hostKey, key.user, key.keyLine, assert, onLost, writerKey))
+  // Why a prompt failed, for the runner's log when this connection closes.
+  const asking = async (challenge: Uint8Array) => {
+    try {
+      const signed = await on.assert(challenge)
+      conn.blame?.(undefined)
+      return signed
+    } catch (e) {
+      conn.blame?.(endWord())
+      throw e
+    }
+  }
+  return await unlessLate(asking, () => conn.connected(), assert => connect(conn, key.hostKey, key.user, key.keyLine, assert, onLost, writerKey))
 }
 
 /// How long looking for a shared login may take before the page says so.

@@ -18,6 +18,7 @@
 /// - **The granted runners**, each with the host key every connection pins.
 
 import type { Assertion } from './pins'
+import { noting } from './passkey-errors'
 import { type Prf, prfExtension, prfOf } from './vault'
 
 export interface Granted {
@@ -172,7 +173,7 @@ export async function userHandle(account: string): Promise<Uint8Array> {
 export async function makePasskey(rpId: string, user: Uint8Array, email: string, exclude: Uint8Array[]): Promise<Passkey> {
   let credential: PublicKeyCredential
   try {
-    credential = (await navigator.credentials.create({
+    credential = (await noting('create', () => navigator.credentials.create({
       publicKey: {
         rp: { id: rpId, name: 'Far Cooler' },
         user: { id: user as Uint8Array<ArrayBuffer>, name: email || 'Far Cooler', displayName: email || 'Far Cooler' },
@@ -186,7 +187,7 @@ export async function makePasskey(rpId: string, user: Uint8Array, email: string,
         // (CTAP2 hmac-secret); a passkey manager ignores or grants it.
         extensions: { prf: {} } as AuthenticationExtensionsClientInputs,
       },
-    })) as PublicKeyCredential
+    }))) as PublicKeyCredential
   } catch (e) {
     throw new Error(e instanceof DOMException && e.name === 'InvalidStateError' ? 'exists' : declined(e) ? 'declined' : 'no_passkey')
   }
@@ -213,7 +214,7 @@ export interface Signed {
 /// sealed copy current costs nothing extra.
 export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint8Array): Promise<Signed> {
   try {
-    const credential = (await navigator.credentials.get({
+    const credential = (await noting('uv discouraged, PRF', () => navigator.credentials.get({
       publicKey: {
         challenge: challenge as Uint8Array<ArrayBuffer>,
         rpId,
@@ -222,7 +223,7 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
         timeout: 120_000,
         extensions: prfExtension(),
       },
-    })) as PublicKeyCredential
+    }))) as PublicKeyCredential
     const response = credential.response as AuthenticatorAssertionResponse
     return { authenticatorData: response.authenticatorData, clientDataJSON: response.clientDataJSON, signature: response.signature, prf: prfOf(credential) }
   } catch (e) {
@@ -239,7 +240,7 @@ export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean): 
   const challenge = bytes(32)
   let credential: PublicKeyCredential
   try {
-    credential = (await navigator.credentials.get({
+    credential = (await noting(`uv ${uv ? 'required' : 'discouraged'}, PRF`, () => navigator.credentials.get({
       publicKey: {
         challenge,
         rpId,
@@ -248,7 +249,7 @@ export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean): 
         timeout: 120_000,
         extensions: prfExtension(),
       },
-    })) as PublicKeyCredential
+    }))) as PublicKeyCredential
   } catch (e) {
     throw new Error(declined(e) ? 'declined' : 'failed')
   }
@@ -281,7 +282,7 @@ export interface Asked {
 /// one this browser's keys came from. Throws `declined` or `failed`.
 export async function verifyWith(passkey: Passkey, rpId: string, challenge: Uint8Array): Promise<Signed> {
   try {
-    const credential = (await navigator.credentials.get({
+    const credential = (await noting('uv required', () => navigator.credentials.get({
       publicKey: {
         challenge: challenge as Uint8Array<ArrayBuffer>,
         rpId,
@@ -289,7 +290,7 @@ export async function verifyWith(passkey: Passkey, rpId: string, challenge: Uint
         userVerification: 'required',
         timeout: 120_000,
       },
-    })) as PublicKeyCredential
+    }))) as PublicKeyCredential
     const response = credential.response as AuthenticatorAssertionResponse
     return { authenticatorData: response.authenticatorData, clientDataJSON: response.clientDataJSON, signature: response.signature }
   } catch (e) {
