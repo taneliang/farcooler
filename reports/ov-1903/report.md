@@ -70,6 +70,10 @@ A new case in the `slow-passkey` walk uses a fake passkey that fails every promp
 | --- | --- | --- |
 | Chromium, WebKit, Firefox | "Can't connect to studio" | connects from Use Passkey |
 
+**One intermittent failure, not explained:** in the final three-engine run, Chromium's older `late` case (ov-1900, a passkey that
+answers after sshd hung up) ended at "studio dropped the connection while Far Cooler was signing in". It then passed 23 of 23 on
+the same build, and 18 of 18 on the commit before. The ov-1903 case passed every time.
+
 It shows the page gets past a manager that fails on PRF. It doesn't show that 1Password is one.
 
 Also passing: all web unit tests (739 and 73), the runner's log-word test, type checks, the size, copy and token lints, and the
