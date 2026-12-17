@@ -6,6 +6,9 @@
    Phone (680 and under): one column; the sidebar is a compact header. */
 
 html, body { height: 100%; }
+/* iOS Safari enlarges a short block's text on its own ("autosizing"): an agent's one line between tool calls drew
+   half as large again as the reply around it (ov-1909). Sizes are the tokens', as written. Pinch zoom is untouched. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
 #shell { flex: 1; min-height: 0; display: flex; }
 .sr-only { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

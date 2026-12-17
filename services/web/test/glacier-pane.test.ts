@@ -1,3 +1,4 @@
+import { isPlain, parseMarkdown } from '../src/client/glacier/components/prose/markdown'
 // The orchestrator pane's selectors and paste ranges (ov-1743), without a
 // browser: the thread's lines (rows by ord with landings placed by time, then
 // live agent lines, then questions), whether the orchestrator is working, and
@@ -159,5 +160,15 @@ describe('Pasted', () => {
     const next = new Pasted('Look: a\nb', first.held)
     next.edited('Look: a\nb and more')
     expect(next.standing()).toEqual(['a\nb'])
+  })
+})
+
+// ov-1909: the line iOS Safari drew huge, as the orchestrator's transcript holds it (a reply's one `text` block
+// before a tool call). Markdown reads nothing in it, so its size was never the parser's.
+describe('a lone line between tool calls', () => {
+  const LINE = 'The runner restarted, and three tickets are waiting to resume. Checking that they pick back up.'
+  it('is one plain paragraph, not a heading', () => {
+    expect(isPlain(LINE)).toBe(true)
+    expect(parseMarkdown(LINE).map(token => token.type)).toEqual(['paragraph_open', 'inline', 'paragraph_close'])
   })
 })

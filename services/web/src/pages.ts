@@ -9,6 +9,7 @@ import { PAGE_TOKENS } from './page-tokens'
 const STYLE = `
 ${PAGE_TOKENS}
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: var(--sp-6) var(--sp-4); background: var(--bg-panel); color: var(--text);
   font: var(--fs-lg) / var(--lh-prose) var(--font-ui); }
 main { max-width: var(--column-page-card); text-align: center; }

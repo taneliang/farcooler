@@ -200,6 +200,10 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 @media (pointer: coarse) {
   .ui-button, .ui-tab, .ui-input, .ui-select, .ui-row, .ui-sidebar-item, .ui-menu-item, .ui-palette-item { min-height: var(--touch-h); }
   .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
+  /* iOS zooms the page to a focused field under 16 px, so no field is (ov-1909). The ids outrank every view's own
+     size; the one field drawn larger keeps it. */
+  :is(input, textarea, select, [contenteditable]):not(#_) { font-size: var(--fs-input); }
+  .connect-row input:not(#_) { font-size: var(--fs-code); }
 }
 
 @media (prefers-reduced-motion: reduce) {

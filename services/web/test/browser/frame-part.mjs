@@ -479,6 +479,38 @@ for (const [name, width, height, touch] of [['1280', 1280, 800, false], ['1100 r
   }))
 }
 
+// A phone (ov-1909): no field small enough for iOS to zoom to, and no text for Safari to enlarge.
+await test('a phone: every field is 16 px or more, so focusing one zooms nothing', () => withPage({ width: 390, height: 844, touch: true }, async page => {
+  const small = () => page.evaluate(() => [...document.querySelectorAll('input, textarea, select')]
+    .filter(node => parseFloat(getComputedStyle(node).fontSize) < 16).map(node => `${node.tagName}.${node.className}`))
+  await page.evaluate(() => window.__frame.nav.go({ workspace: 'w', screen: 'home', ticket: null, tab: null }))
+  await page.waitForSelector('.g-composer textarea')
+  // The old views' fields, by the rules that size each (app.css, chat.css): the harness draws none of them.
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<div id="probe"><textarea class="chat-input"></textarea>
+    <div class="connect-row"><input></div><div class="start-work"><label><select></select></label></div>
+    <div class="engine-confirm"><label><textarea></textarea></label></div><div class="devices"><textarea></textarea></div></div>`))
+  assert.deepEqual(await small(), [])
+  assert.equal(await page.locator('#probe .connect-row input').evaluate(node => getComputedStyle(node).fontSize), '20px', 'the code field stays large')
+  await key(page, `${mod}+k`)
+  await page.waitForSelector('.ui-palette-input')
+  assert.deepEqual(await small(), [])
+}))
+
+// The orchestrator's own line, as its transcript holds it (ov-1909): a plain paragraph, which iOS Safari drew huge.
+const LINE = 'The runner restarted, and three tickets are waiting to resume. Checking that they pick back up.'
+await test('a lone line between tool calls is body text, and Safari may not enlarge it', () => withPage({ width: 390, height: 844, touch: true }, async page => {
+  await page.evaluate(() => window.__frame.nav.go({ workspace: 'w', screen: 'home', ticket: null, tab: null }))
+  await page.evaluate(text => window.__frame.runner.push({ kind: 'thread', terminal: 't-orch' }, { row: { put: [
+    { id: 'lone', v: 1, thread: 't-orch', ord: 9000, kind: 'prose', text },
+  ] } }), LINE)
+  const row = page.locator('.g-thread-row[data-kind="prose"]', { hasText: LINE })
+  await row.waitFor()
+  assert.equal(await row.locator('h1, h2, h3, h4, h5, h6').count(), 0)
+  assert.equal(await row.getByText(LINE).evaluate(node => getComputedStyle(node).fontSize), await page.evaluate(() => getComputedStyle(document.querySelector('.g-shell')).fontSize))
+  // What stops Safari's autosizing, which Chromium doesn't do, so its size alone proves nothing.
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('text-size-adjust')), '100%')
+}))
+
 // Screenshots: each width, light and dark.
 if (out) {
   for (const colorScheme of ['light', 'dark']) {
