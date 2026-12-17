@@ -316,6 +316,8 @@ button.danger { color: var(--danger-text); }
 .join-steps .ui-button { margin-bottom: var(--sp-1); }
 .doors .unenrolled li button { margin-left: auto; align-self: center; }
 .unenrolled [data-answer="yes"] { color: var(--ok-text); }
+/* A long runner name wraps inside its button. */
+#connect-already .ui-button { white-space: normal; height: auto; max-width: 100%; overflow-wrap: anywhere; }
 .door-ways { display: flex; flex-wrap: wrap; gap: 0 var(--sp-8); }
 .door-way { flex: 1 1 var(--column-enroll-steps); min-width: 0; }
 .door-guard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); }
