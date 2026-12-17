@@ -25,6 +25,10 @@ import { join } from 'node:path'
 import { LIVE, appWalk, built, edit, enrolled, failures, me, openStudio, origin, runner, second, shoot, startSecond, statusSays, studio, touches, waitForFile } from './app-host.mjs'
 import { agentTitles, atWork, needsCount, openTerminal, pickSpace, pickedSpace, runCommand, showBoard, showNeeds, showPlan, spaceOptions, waitForOptions } from './frame-steps.mjs'
 
+/// The fake runner's Billing and its two terminals, the newest last (crates/web/examples/fake_daemon.rs).
+const BILLING = '01990000-0000-7000-8000-0000000000a2'
+const BILLING_TERMINALS = ['01990000-0000-7000-8000-00000000000d', '01990000-0000-7000-8000-00000000000e']
+
 /// Show a tab of the ticket's page.
 const tab = (page, name) => page.locator('.g-ticket-tabs').getByRole('tab', { name }).click({ timeout: 10_000 }).catch(() => failures.push(`no ${name} tab at ${page.url()}`))
 
@@ -409,6 +413,43 @@ async function detailWalk(page) {
   await openTerminal(page, 'billing shell')
 }
 
+/// Two agents on one ticket (ov-1757): a `terminal=` link to either opens the ticket's page on that one, with its
+/// terminal; a reload keeps it, the other's row goes to it, and the ticket alone shows the newest.
+async function severalAgents(page) {
+  writeFileSync(join(runner.dir, 'several'), '')
+  const connect = async () => {
+    await statusSays(page, 'Connect to studio')
+    await page.click('#status-action')
+    await page.waitForSelector('.g-ticket-page:not([aria-busy])', { timeout: 120_000 })
+  }
+  const shows = async (what, title, tab) => {
+    await page.waitForFunction(([title, tab]) => document.querySelector('.g-ticket-page')?.dataset.tab === tab
+      && document.querySelector('.g-sidebar .g-agent[aria-current="page"] .ui-sidebar-label')?.textContent === title, [title, tab], { timeout: 30_000 })
+      .catch(async () => failures.push(`${what} went to ${page.url()}, at ${JSON.stringify(await page.locator('.g-sidebar .g-agent[aria-current="page"]').allInnerTexts())}`))
+    if (tab === 'terminal') await page.locator('.g-term .xterm').waitFor({ timeout: 30_000 }).catch(() => failures.push(`${what} drew no terminal`))
+  }
+  for (const [title, terminal] of [['billing shell', BILLING_TERMINALS[0]], ['billing agent', BILLING_TERMINALS[1]]]) {
+    await page.goto(`${origin}/?workspace=${BILLING}&terminal=${terminal}`)
+    await connect()
+    await shows(`a link to ${title}`, title, 'terminal')
+    await page.reload()
+    await connect()
+    await shows(`a reload on ${title}`, title, 'terminal')
+  }
+  // From the older one to the newest by its row.
+  await page.goto(`${origin}/?workspace=${BILLING}&view=board&ticket=bil-7&agent=${BILLING_TERMINALS[0]}`)
+  await connect()
+  await shows('a link to the ticket on billing shell', 'billing shell', 'activity')
+  await page.locator('.g-sidebar .g-agent', { hasText: 'billing agent' }).click()
+  await shows('the other agent’s row', 'billing agent', 'activity')
+  await page.goto(`${origin}/?workspace=${BILLING}&view=board&ticket=bil-7`)
+  await connect()
+  await shows('the ticket alone', 'billing agent', 'activity')
+  await shoot(page, 'several-agents')
+  rmSync(join(runner.dir, 'several'))
+  console.log('each of two agents on a ticket opened from its link and its row, and the ticket alone showed the newest')
+}
+
 /// Rows open what they name (ov-1894): an asking agent's row opens its ask, from the Board and from Needs you; a
 /// review's button opens the ticket's changes; and on a phone the Landings tab is lit on Landings. Each step records
 /// its failure and goes on, so one run shows all of them.
@@ -533,6 +574,7 @@ await appWalk(async () => {
   await everyRunner(page)
   await workspaceWalk(page)
   await detailWalk(page)
+  await severalAgents(page)
   await rowsOpen(page)
   await stoppedWork(page)
 })

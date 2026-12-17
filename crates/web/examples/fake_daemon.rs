@@ -470,7 +470,9 @@ fn main() {
                                 columns: 80,
                                 rows: 24,
                                 workspace_id: Some(id_bytes(workspace(n))),
-                                role: if n == 14 && typed_log.with_file_name("uploads").exists() { TerminalRole::Orchestrator as i32 } else if n == 14 || (n == BILLING_FROM && typed_log.with_file_name("rows").exists()) { TerminalRole::Agent as i32 } else { TerminalRole::Shell as i32 },
+                                role: if n == 14 && typed_log.with_file_name("uploads").exists() { TerminalRole::Orchestrator as i32 } else if n == 14 || (n == BILLING_FROM && (typed_log.with_file_name("rows").exists() || typed_log.with_file_name("several").exists())) { TerminalRole::Agent as i32 } else { TerminalRole::Shell as i32 },
+                                // ov-1757: with `several`, Billing's two are agents on its one ticket.
+                                task_id: (n >= BILLING_FROM && typed_log.with_file_name("several").exists()).then(|| id_bytes(TASK)),
                                 ..Default::default()
                             })
                             .chain(stopped(&typed_log))
