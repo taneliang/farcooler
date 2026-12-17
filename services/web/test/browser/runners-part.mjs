@@ -9,7 +9,9 @@
 //   column shows its initiative, builder and ticket (ov-871, ov-875, ov-1445);
 // - Needs you has the keyboard as it shows; Enter opens an item's ticket, a plan
 //   card opens its detail, where a note is added, and a decision is answered
-//   on Needs you (ov-1755).
+//   on Needs you (ov-1755);
+// - rows open what they name: an asking agent its ask, a review its changes,
+//   and a phone's Landings lights its own tab (ov-1894).
 //
 //   node test/browser/walk-needs-you.mjs daemon --fake-daemon BINARY
 
@@ -18,7 +20,7 @@ import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { LIVE, appWalk, built, edit, enrolled, failures, me, openStudio, origin, runner, second, shoot, startSecond, statusSays, studio, touches, waitForFile } from './app-host.mjs'
-import { agentTitles, atWork, needsCount, openTerminal, pickSpace, pickedSpace, runCommand, showNeeds, showPlan, spaceOptions, waitForOptions } from './frame-steps.mjs'
+import { agentTitles, atWork, needsCount, openTerminal, pickSpace, pickedSpace, runCommand, showBoard, showNeeds, showPlan, spaceOptions, waitForOptions } from './frame-steps.mjs'
 
 /// Needs You across every runner this browser is enrolled on (ov-861): two
 /// real sshds, each in front of a fake daemon with one ask waiting.
@@ -390,9 +392,65 @@ async function detailWalk(page) {
   await openTerminal(page, 'billing shell')
 }
 
+/// Rows open what they name (ov-1894): an asking agent's row opens its ask, from the Board and from Needs you; a
+/// review's button opens the ticket's changes; and on a phone the Landings tab is lit on Landings. Each step records
+/// its failure and goes on, so one run shows all of them.
+async function rowsOpen(page) {
+  writeFileSync(join(runner.dir, 'rows'), '')
+  await page.goto(origin)
+  await statusSays(page, 'Connect to studio')
+  await page.click('#status-action')
+  await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
+  await pickSpace(page, 'Billing · Studio')
+  const asking = page.locator('.g-sidebar .g-agent', { hasText: 'bil-7 builder' })
+  const ask = page.locator('.g-needs .g-need[data-open]', { hasText: 'Run the invoice tests?' })
+  const other = page.locator('.g-needs .g-need', { hasText: 'Ready for review' })
+  const opensAsk = async (from, name) => {
+    await asking.click()
+    await ask.waitFor({ timeout: 10_000 })
+      .catch(async () => failures.push(`an asking agent clicked from ${from} drew ${JSON.stringify((await page.locator('.g-page').innerText()).slice(0, 200))}`))
+    await shoot(page, name)
+  }
+  await showBoard(page)
+  await page.locator('#board, .g-board').first().waitFor({ timeout: 30_000 })
+  await opensAsk('the Board', 'agent-ask-from-board')
+  // From Needs you, with another item open.
+  await showNeeds(page)
+  await other.locator('.g-need-line').click()
+  await opensAsk('Needs you', 'agent-ask-from-needs')
+
+  await showNeeds(page)
+  // Needs you drops a second press in one place this soon after the first (a double click), so wait that out.
+  await page.waitForTimeout(600)
+  await other.locator('.g-need-line').click()
+  await shoot(page, 'review-item')
+  const changes = other.getByRole('button', { name: 'Review Changes' })
+  if (await changes.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
+    await changes.click()
+    await page.locator('#board .review-diff', { hasText: 'fn write_the_pdf()' }).waitFor({ timeout: 30_000 })
+      .catch(async () => failures.push(`Review Changes went to ${page.url()} and drew ${JSON.stringify((await page.locator('.g-page').innerText()).slice(0, 300))}`))
+    const at = new URL(page.url()).searchParams
+    if (at.get('view') !== 'board' || at.get('review') !== 'changes') failures.push(`the changes are at ${page.url()}`)
+    await shoot(page, 'review-changes')
+    await page.goBack()
+    await other.waitFor({ timeout: 30_000 }).catch(() => failures.push(`Back from the changes went to ${page.url()}`))
+  } else failures.push('a Ready for review item has no button to its changes')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const tabs = page.locator('.g-tabbar')
+  await tabs.getByRole('link', { name: 'Landings' }).click()
+  await page.waitForTimeout(1_000)
+  await shoot(page, 'phone-landings')
+  const lit = await tabs.locator('[aria-current="page"]').allInnerTexts()
+  if (lit.join() !== 'Landings') failures.push(`on the phone's Landings the lit tabs are ${JSON.stringify(lit)}`)
+  else console.log('an asking agent opened its ask, a review opened its changes, and the phone lit Landings on Landings')
+  await page.setViewportSize({ width: 1280, height: 800 })
+}
+
 await appWalk(async () => {
   const page = await enrolled()
   await everyRunner(page)
   await workspaceWalk(page)
   await detailWalk(page)
+  await rowsOpen(page)
 })

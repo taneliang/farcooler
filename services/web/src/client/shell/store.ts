@@ -35,6 +35,8 @@ export interface TicketAt {
   task: string
   key: string
   title: string
+  /// Open the ticket at its changes, on the front runner's Board (ov-1894).
+  changes?: boolean
 }
 
 export interface ShellState {

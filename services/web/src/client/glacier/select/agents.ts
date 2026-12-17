@@ -33,6 +33,16 @@ function asking(state: State, terminal: string): boolean {
   return false
 }
 
+/// The item `terminal` asks on Needs you, the first by rank: what its row in Agents opens (ov-1894). Null when it
+/// asks nothing. The list is the front runner's, so an item from a runner behind it isn't this terminal's.
+export function askOf(state: State, terminal: string): string | null {
+  let first: Entity<'need'> | null = null
+  for (const need of state.server.need.byId.values()) {
+    if (need.terminal === terminal && !need.runner && (!first || need.rank < first.rank)) first = need
+  }
+  return first?.id ?? null
+}
+
 /// An agent's glyph as it stands: once Needs you holds none of its asks (one
 /// was just answered there), the core's `calm` glyph (ov-1755).
 export const glyphOf = (id: string) => (state: State): Entity<'agent'>['glyph'] | undefined => {

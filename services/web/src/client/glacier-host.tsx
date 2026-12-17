@@ -208,7 +208,11 @@ function NeedsPage({ beside, clock, store }: { beside: ReturnType<typeof besideS
     if (need.task) store.handlers.openTicket({ runner: need.runner, workspace: need.workspace ?? null, task: need.task, key: need.ticket ?? '', title: need.ticketTitle ?? '' })
   }, [store])
   const onTerminal = useCallback((terminal: string) => store.handlers.openTerminal(terminal), [store])
-  return <Needs words={words} notes={notes} clock={clock} notTaken={useNotTaken(store)} onTicket={onTicket} ticketHref={ticketHref} onTerminal={onTerminal} canOpen={canOpen} />
+  // A review's changes are on its ticket, on the front runner's Board (the core offers them nowhere else).
+  const onChanges = useCallback((need: Entity<'need'>) => {
+    if (need.task) store.handlers.openTicket({ runner: need.runner, workspace: need.workspace ?? null, task: need.task, key: need.ticket ?? '', title: need.ticketTitle ?? '', changes: true })
+  }, [store])
+  return <Needs words={words} notes={notes} clock={clock} notTaken={useNotTaken(store)} onTicket={onTicket} ticketHref={ticketHref} onTerminal={onTerminal} onChanges={onChanges} canOpen={canOpen} />
 }
 
 /// The page slot: the old pages, which move to follow the frame's route.
@@ -276,17 +280,13 @@ function FramePane({ at, store, words, choose }: { at: PaneAt; store: ShellStore
     open({ ...route, screen: 'needs', ticket: null, tab: null })
   }, [route, open, choose])
   const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null }), [route, open])
-  const onOpenAgent = useCallback((agent: Entity<'agent'>) => {
-    if (agent.ticket) open({ ...route, ticket: agent.ticket })
-    else store.handlers.openTerminal(agent.terminal)
-  }, [route, open, store])
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   const notTaken = useNotTaken(store)
   // In the words the old chat said it in (chat-copy.ts).
   const notStopped = useCallback((word: string) => sendFailure(word, store.read().runner.label, 'stop'), [store])
   if (split) return <LegacyPane store={store} />
   return <Orchestrator workspace={at.workspace} words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
-    onOpenLanding={onOpenLanding} onOpenAgent={onOpenAgent} age={ago} notTaken={notTaken} notStopped={notStopped} />
+    onOpenLanding={onOpenLanding} onOpenAgent={at.openAgent} age={ago} notTaken={notTaken} notStopped={notStopped} />
 }
 
 export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {

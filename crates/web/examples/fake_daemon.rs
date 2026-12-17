@@ -69,6 +69,7 @@ const REPOSITORY: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00
 const SANDBOX: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00a4);
 const TASK: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0d01);
 /// The ticket of the agent that is blocked, once `blocked` exists.
+const TREE: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0e01);
 const BOX: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0d02);
 
 fn id_bytes(id: Uuid) -> Bytes {
@@ -175,7 +176,60 @@ fn waiting(typed_log: &Path, runner: &str) -> NeedsYouList {
         blocked.since.get_or_insert_default().seconds = since.as_secs() as i64;
         items.push(blocked);
     }
+    // What rows open (ov-1894): Billing's asking terminal is bil-7's agent, and bil-7 is also in review, its
+    // changes in a worktree.
+    if typed_log.with_file_name("rows").exists() {
+        if let Some(ask) = items.iter_mut().find(|i| i.id == "ask:billing") {
+            ask.task = Some(TaskRef { id: id_bytes(TASK), key: "bil-7".into(), title: "Invoice export".into(), ..Default::default() });
+        }
+        items.push(NeedsYouItem {
+            id: "review:billing".into(),
+            kind: NeedsYouKind::Review as i32,
+            rank: 5,
+            workspace_id: id_bytes(BILLING),
+            workspace_name: "Billing".into(),
+            question: "Ready for review".into(),
+            task: Some(TaskRef { id: id_bytes(TASK), key: "bil-7".into(), title: "Invoice export".into(), ..Default::default() }),
+            worktree: Some(farcooler_protocol::v1::WorktreeRef { id: id_bytes(TREE), insertions: 1, ..Default::default() }),
+            actions: vec![action("open", "Open", false)],
+            ..Default::default()
+        });
+    }
     NeedsYouList { items }
+}
+
+/// The review's branch: one new file, and its patch.
+fn change_set() -> farcooler_protocol::v1::ChangeSet {
+    use farcooler_protocol::v1 as pb;
+    pb::ChangeSet {
+        worktree_id: id_bytes(TREE),
+        version: 1,
+        branch: "bil-7".into(),
+        base_ref: "main".into(),
+        base_commit: "a".repeat(40),
+        head_commit: "b".repeat(40),
+        files: vec![pb::FileChange { path: "export.rs".into(), status: pb::FileStatus::Added as i32, insertions: 1, ..Default::default() }],
+        insertions: 1,
+        ..Default::default()
+    }
+}
+
+fn file_diff() -> farcooler_protocol::v1::FileDiff {
+    use farcooler_protocol::v1 as pb;
+    pb::FileDiff {
+        path: "export.rs".into(),
+        hunks: vec![pb::Hunk {
+            header: "@@ -0,0 +1 @@".into(),
+            new_start: 1,
+            new_lines: 1,
+            lines: vec![pb::DiffLine { kind: pb::DiffLineKind::Added as i32, new_no: Some(1), text: "fn write_the_pdf() {}".into(), ..Default::default() }],
+            ..Default::default()
+        }],
+        change_set_version: 1,
+        base_commit: "a".repeat(40),
+        head_commit: "b".repeat(40),
+        ..Default::default()
+    }
 }
 
 /// The blocked agent's ticket, which says which runner it was read from.
@@ -318,6 +372,7 @@ fn main() {
                         capability::AGENT_ROWS.to_string(),
                         capability::AGENT_COMPOSE.to_string(),
                         capability::COMPOSE.to_string(),
+                        capability::CHANGES.to_string(),
                     ],
                     ..Default::default()
                 }))]
@@ -331,12 +386,12 @@ fn main() {
                         items: (1..=TERMINALS)
                             .map(|n| Terminal {
                                 id: Bytes::copy_from_slice(terminal(n).as_bytes()),
-                                title: title(n),
+                                title: if n == BILLING_FROM && typed_log.with_file_name("rows").exists() { "bil-7 builder".into() } else { title(n) },
                                 state: TerminalState::Running as i32,
                                 columns: 80,
                                 rows: 24,
                                 workspace_id: Some(id_bytes(workspace(n))),
-                                role: if n == 14 { TerminalRole::Agent as i32 } else { TerminalRole::Shell as i32 },
+                                role: if n == 14 || (n == BILLING_FROM && typed_log.with_file_name("rows").exists()) { TerminalRole::Agent as i32 } else { TerminalRole::Shell as i32 },
                                 ..Default::default()
                             })
                             .collect(),
@@ -371,10 +426,24 @@ fn main() {
                         ..Default::default()
                     }),
                 )],
-                ("worktree.list", _) => vec![support::answer(
-                    &req,
-                    result::Value::WorktreeList(WorktreeList::default()),
-                )],
+                ("worktree.list", _) => {
+                    let items = if typed_log.with_file_name("rows").exists() {
+                        vec![farcooler_protocol::v1::Worktree {
+                            id: id_bytes(TREE),
+                            repository_id: id_bytes(REPOSITORY),
+                            task_name: "bil-7".into(),
+                            branch: "bil-7".into(),
+                            state: farcooler_protocol::v1::WorktreeState::Ready as i32,
+                            workspace_id: Some(id_bytes(BILLING)),
+                            ..Default::default()
+                        }]
+                    } else {
+                        Vec::new()
+                    };
+                    vec![support::answer(&req, result::Value::WorktreeList(WorktreeList { items }))]
+                }
+                ("changes.change_set", _) => vec![support::answer(&req, result::Value::ChangeSet(change_set()))],
+                ("changes.file_diff", _) => vec![support::answer(&req, result::Value::FileDiff(file_diff()))],
                 ("workspace.list", _) => vec![support::answer(
                     &req,
                     result::Value::WorkspaceList(farcooler_protocol::v1::WorkspaceList {
@@ -522,7 +591,15 @@ fn main() {
                 }
                 ("task.get", _) if req.target_resource_id.as_deref() == Some(BOX.as_bytes().as_slice()) =>
                     vec![support::answer(&req, result::Value::TaskDetail(box_detail(&runner)))],
-                ("task.get", _) => vec![support::answer(&req, result::Value::TaskDetail(task_detail()))],
+                ("task.get", _) => {
+                    let mut detail = task_detail();
+                    if typed_log.with_file_name("rows").exists() {
+                        let task = detail.task.as_mut().expect("a task");
+                        task.worktree_id = Some(id_bytes(TREE));
+                        task.status = farcooler_protocol::v1::TaskStatus::InReview as i32;
+                    }
+                    vec![support::answer(&req, result::Value::TaskDetail(detail))]
+                }
                 ("task.note", Some(request::Payload::TaskNoteAppend(n))) => {
                     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(typed_log.with_file_name("notes")).unwrap();
                     writeln!(log, "{} {}", n.kind, n.body).unwrap();

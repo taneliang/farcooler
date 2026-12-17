@@ -318,7 +318,8 @@ await test('⌘K reaches every screen, every agent and every workspace; ⌘J goe
   await key(page, `${mod}+k`)
   await page.getByRole('combobox').fill('glacier')
   await key(page, 'Enter')
-  assert.equal((await route(page)).ticket, 'ov-1742')
+  // An asking agent opens its ask on Needs you, not its ticket (ov-1894).
+  assert.equal((await route(page)).view, 'needs')
   await key(page, `${mod}+o`)
   assert.deepEqual(await page.getByRole('option').allInnerTexts(), ['Far Cooler', 'Side project'])
   await page.getByRole('option', { name: 'Side project' }).click()

@@ -59,6 +59,8 @@ export interface NeedsProps {
   ticketHref(need: Entity<'need'>): string
   /// An Open answer: the agent's terminal.
   onTerminal(terminal: string): void
+  /// A review's button: the changes of the ticket `need.task`.
+  onChanges(need: Entity<'need'>): void
   /// Whether an Open answer has somewhere to go; without one it isn't offered.
   canOpen: CanOpen
   /// Why the runner didn't take an answer, as a sentence (the core's, by way of the app layer).
@@ -75,8 +77,6 @@ export interface NeedsNote {
   action?: string
   run?(): void
 }
-
-type Answerable = Exclude<NeedAnswer['press'], { how: 'open' }>
 
 /// The open item's GitHub link, which a key presses as a click would: a new
 /// tab, with no opener and no referrer.
@@ -144,8 +144,9 @@ export function Needs(props: NeedsProps): ReactNode {
     setReplying(id)
   }, [actions, store])
 
-  const answer = useCallback((need: Entity<'need'>, press: NeedAnswer['press'] | Answerable): void => {
+  const answer = useCallback((need: Entity<'need'>, press: NeedAnswer['press']): void => {
     if (press.how === 'open') return props.onTerminal(press.terminal)
+    if (press.how === 'changes') return props.onChanges(need)
     const next = nextOpen(needLines(store.read()), need.id)
     if (next) actions.activate(LIST, next)
     // Nothing is left to read: what comes next opens, as on a first visit.
@@ -156,7 +157,7 @@ export function Needs(props: NeedsProps): ReactNode {
     // Refused, it is back in the list. The item opened since stays open, since
     // the next key is meant for that one: the note leads back.
     void actions.answer(need.id, press).then(ok => { if (!ok) setRefused(need.id) })
-  }, [actions, store, props.onTerminal])
+  }, [actions, store, props.onTerminal, props.onChanges])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || !open) return

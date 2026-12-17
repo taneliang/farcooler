@@ -19,7 +19,7 @@
 /// its topics, and so its agents and landings, open for a while (sync's
 /// `linger`), and none of them may be drawn here or written to.
 
-import type { Entity, NeedAnswer } from '../protocol/messages'
+import type { Entity, NeedAnswer, Sends } from '../protocol/messages'
 import { NO_DRAFT, type Collection, type Draft, type Refusal, type ServerState, type State } from '../store/store'
 import { agentIn } from './agents'
 import { sameItems } from './hooks'
@@ -89,10 +89,9 @@ export function agentLines(state: State, workspace?: string): ThreadLine[] {
 const needIn = (need: Entity<'need'>, workspace?: string): boolean => !workspace || need.workspace === workspace
 
 /// An item's answers that send something from here: what the pane's card has buttons for. An Open answer is
-/// Needs you's alone.
-export function sent(need: Entity<'need'>): (NeedAnswer & { press: Exclude<NeedAnswer['press'], { how: 'open' }> })[] {
-  // Told by their fields: an ask carries `ask`, a ticket's answer `task`, an Open neither.
-  return need.answers.filter(a => 'ask' in a.press || 'task' in a.press) as ReturnType<typeof sent>
+/// Needs you's alone, as a review's changes are.
+export function sent(need: Entity<'need'>): (NeedAnswer & { press: Sends })[] {
+  return need.answers.filter(a => a.press.how === 'ask' || a.press.how === 'decide') as ReturnType<typeof sent>
 }
 
 /// `workspace`'s open questions this browser can answer, oldest first.

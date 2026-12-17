@@ -7,7 +7,7 @@
 
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 
-import type { Press, Topic } from '../protocol/messages'
+import type { Sends, Topic } from '../protocol/messages'
 import type { Draft, State, Store } from '../store/store'
 
 /// What every Glacier screen reads and calls, given once at the root.
@@ -18,7 +18,7 @@ export interface Glacier {
   /// What moves with the time: `listener` once a minute, until the returned function is called.
   clock: { readonly onMinute: (listener: () => void) => () => void }
   actions: {
-    answer(need: string, press: Exclude<Press, { how: 'open' }>): Promise<boolean>
+    answer(need: string, press: Sends): Promise<boolean>
     retry(ticket: string): Promise<boolean>
     say(terminal: string, text: string, pasted?: readonly string[]): Promise<boolean>
     stop(terminal: string): Promise<string | null>

@@ -291,6 +291,14 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
         }
         answers.push(answer);
     }
+    // A review's changes (ov-1894): the ticket's Changes view, on the runner in front, which is the only one whose
+    // tickets this page draws. An item with no actions is one below Control, which may not read source.
+    let readable = item["actions"].as_array().is_some_and(|a| !a.is_empty()) && item["worktree"].is_object();
+    if kind == "review" && runner.is_empty() && readable && item["workspace_id"].is_string() {
+        if let Some(task) = task_id {
+            answers.insert(0, json!({ "id": "changes", "title": "Review Changes", "press": { "how": "changes", "task": task } }));
+        }
+    }
     // One recommended answer: the runner's, or else the first that sends something and isn't destructive.
     if !answers.iter().any(|a| a["primary"] == true) {
         if let Some(first) = answers.iter_mut().find(|a| a["destructive"] != true && a["press"]["how"] != "open") {
@@ -299,7 +307,7 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
     }
 
     // Whether this browser can answer it: an ask needs its id (absent below Control), a decision its task.
-    let answerable = answers.iter().any(|a| a["press"]["how"] != "open");
+    let answerable = answers.iter().any(|a| !matches!(a["press"]["how"].as_str(), Some("open" | "changes")));
     let counted = kind != "fyi";
     // The pull request or thread on GitHub, for a kind that has one, and only when the link is github.com's.
     let link = matches!(kind, "pr_review" | "pr_thread").then(|| item["link"].as_str().and_then(github_link)).flatten();
@@ -608,5 +616,27 @@ mod tests {
     #[test]
     fn bad_input_is_nothing() {
         assert_eq!(agents_json("nope"), r#"{"changes":{}}"#);
+    }
+
+    #[test]
+    fn a_review_offers_its_changes_only_where_this_page_can_draw_them() {
+        let review = json!({ "id": "review:t", "kind": "review", "workspace_id": "w", "task": { "id": "t", "key": "ov-1" },
+            "worktree": { "id": "tree" }, "actions": [{ "id": "open", "title": "Open" }] });
+        let row = |runner: &str, item: &Value| {
+            let out = needs(&json!({ "runners": [{ "id": runner, "name": "studio", "items": [item] }] }));
+            out["changes"]["need"]["put"][0].clone()
+        };
+        let here = row("", &review);
+        assert_eq!(here["answers"], json!([{ "id": "changes", "title": "Review Changes", "primary": true,
+            "press": { "how": "changes", "task": "t" } }]));
+        // Nothing is sent, so the orchestrator pane draws no card for it.
+        assert!(here.get("who").is_none());
+        // A runner behind the one in front, no worktree, and below Control (which gets no actions).
+        assert_eq!(row("r2", &review)["answers"], json!([]));
+        for missing in ["worktree", "actions"] {
+            let mut item = review.clone();
+            item.as_object_mut().unwrap().remove(missing);
+            assert_eq!(row("", &item)["answers"], json!([]), "without {missing}");
+        }
     }
 }

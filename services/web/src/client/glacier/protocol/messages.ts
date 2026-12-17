@@ -219,6 +219,9 @@ export interface NeedAnswer {
   press: Press
 }
 
+/// The presses that send something to a runner.
+export type Sends = Extract<Press, { how: 'ask' | 'decide' }>
+
 /// What an answer does on its runner: answers an agent's ask, writes the
 /// answer to a ticket's question (a decision, a draft's Approve), or opens the
 /// agent's terminal and sends nothing.
@@ -226,6 +229,8 @@ export type Press =
   | { how: 'ask'; terminal: string; ask: string; option: string }
   | { how: 'decide'; task: string; body: string }
   | { how: 'open'; terminal: string }
+  /// A review's button: the ticket's Changes view (ov-1894). Nothing is sent to the runner.
+  | { how: 'changes'; task: string }
 
 export type Kind = keyof Entities
 export type Entity<K extends Kind = Kind> = Entities[K]

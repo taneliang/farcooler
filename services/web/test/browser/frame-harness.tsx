@@ -209,7 +209,7 @@ function Page({ route, phone }: { route: Route; phone: boolean }) {
   }
   if (screen === 'needs') {
     const record = (what: string) => (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(what)
-    return <Needs words={words.needs} clock={clock} onTicket={need => record(`ticket ${need.task}`)} ticketHref={need => `?view=board&ticket=${need.task}`}
+    return <Needs words={words.needs} clock={clock} onTicket={need => record(`ticket ${need.task}`)} onChanges={need => record(`changes ${need.task}`)} ticketHref={need => `?view=board&ticket=${need.task}`}
       onTerminal={terminal => record(`terminal ${terminal}`)} canOpen={need => !need.runner} />
   }
   return (

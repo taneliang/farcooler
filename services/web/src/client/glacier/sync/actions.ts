@@ -9,7 +9,7 @@
 /// answered item leaves Needs you; the retried ticket says it is being
 /// retried), never a guess at what else the runner will do.
 
-import type { Changes, Entity, Press } from '../protocol/messages'
+import type { Changes, Entity, Sends } from '../protocol/messages'
 import type { Transport, Write } from '../protocol/transport'
 import { NO_DRAFT, type Draft, type Store } from '../store/store'
 
@@ -21,7 +21,7 @@ export class Actions {
   /// it is drawn (the screen and the pane's card read one store), and the
   /// agent that asked shows its glyph without the ask. A refusal puts it back.
   /// The words being written back to it go only once the runner has taken it.
-  async answer(need: string, press: Exclude<Press, { how: 'open' }>): Promise<boolean> {
+  async answer(need: string, press: Sends): Promise<boolean> {
     const held = this.store.read().server.need.byId.get(need)
     const taken = await this.send({ action: 'answer', need, runner: held?.runner ?? '', press }, { need: { drop: [need] } }, need)
     if (taken && this.store.read().ui.replies[need] !== undefined) this.reply(need, null)

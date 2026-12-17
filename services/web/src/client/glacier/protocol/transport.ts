@@ -6,7 +6,7 @@
 /// Nothing above the sync layer imports this file: screens never call the
 /// runner, they read the store and call actions.
 
-import type { Message, Page, Press, Topic } from './messages'
+import type { Message, Page, Sends, Topic } from './messages'
 
 export interface Transport {
   /// Start telling `deliver` about `topic`, from `cursor` when the caller
@@ -24,7 +24,7 @@ export type Write =
   /// Answer a Needs you item on the runner it came from (`runner`, "" for
   /// the one in front): one of its answers, or a reply (a `decide` press
   /// whose body is what the person wrote).
-  | { action: 'answer'; need: string; runner: string; press: Exclude<Press, { how: 'open' }> }
+  | { action: 'answer'; need: string; runner: string; press: Sends }
   | { action: 'retry'; ticket: string }
   | { action: 'move'; ticket: string; status: string }
   /// A message to an agent, as the person typed it (ov-1739): `pasted` is

@@ -19,7 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { CommandPalette, Dialog } from '../../ui'
 import type { Entity } from '../protocol/messages'
 import { parseRoute, type Route, type Screen } from '../route/route'
-import { agentIds, orchestratorUrgent } from '../select/agents'
+import { agentIds, askOf, orchestratorUrgent } from '../select/agents'
 import { orchestratorTerminal } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import { paneMode, sidebarMode, viewportOf, type Viewport } from '../select/layout'
@@ -85,6 +85,8 @@ export interface PaneAt {
   /// The workspace on show: whose orchestrator the pane is.
   workspace: string
   open(route: Route): void
+  /// What an agent's row in Agents does, for the pane's lines about agents.
+  openAgent(agent: Entity<'agent'>): void
 }
 
 const subscribeViewport = (notify: () => void): (() => void) => {
@@ -152,6 +154,29 @@ export function Shell(props: ShellProps): ReactNode {
     // Already there: nothing is drawn anew, so the list is given the focus here.
     if (nav.read() === was && root.current) pageEntry(root.current)?.focus({ preventScroll: true })
   }, [nav, actions])
+  // Links are drawn again when a name for the address is learned.
+  const shown = useSyncExternalStore(nav.subscribe, nav.shown, nav.shown)
+  const hrefOf = useCallback((target: Screen): string => {
+    return nav.href({ ...route, screen: target, ticket: null, tab: null })
+  }, [nav, route, shown])
+  const openAgent = useCallback((agent: Entity<'agent'>): void => {
+    // A plain shell's row isn't drawn as asking, so it opens its terminal whatever it has on Needs you.
+    const ask = agent.orchestrator || agent.shell ? null : askOf(store.read(), agent.terminal)
+    if (agent.orchestrator) {
+      props.onOrchestrator?.()
+      if (phone) go('home')
+      else if (mode === 'collapsed') actions.setSheet(true)
+      askComposer(n => n + 1)
+    } else if (ask) {
+      // An asking agent opens its ask (ov-1894).
+      actions.activate('needs', ask)
+      go('needs')
+    } else if (agent.ticket && !agent.calm) {
+      // Not one that was asking (`calm`): its ticket came with the ask, as a key, which the route can't open.
+      nav.go({ ...parseRoute(new URL(nav.read()), 'board'), ticket: agent.ticket })
+    } else props.onShell?.(agent.terminal)
+  }, [phone, mode, go, nav, actions, store, props.onShell, props.onOrchestrator])
+
   const paneAt = useMemo((): PaneAt => ({
     route: { ...route, screen },
     workspace: props.workspace,
@@ -159,23 +184,8 @@ export function Shell(props: ShellProps): ReactNode {
       nav.go(next)
       actions.setSidebarOver(false)
     },
-  }), [route, screen, props.workspace, nav, actions])
-  // Links are drawn again when a name for the address is learned.
-  const shown = useSyncExternalStore(nav.subscribe, nav.shown, nav.shown)
-  const hrefOf = useCallback((target: Screen): string => {
-    return nav.href({ ...route, screen: target, ticket: null, tab: null })
-  }, [nav, route, shown])
-  const openAgent = useCallback((agent: Entity<'agent'>): void => {
-    if (agent.orchestrator) {
-      props.onOrchestrator?.()
-      if (phone) go('home')
-      else if (mode === 'collapsed') actions.setSheet(true)
-      askComposer(n => n + 1)
-    } else if (agent.ticket) {
-      nav.go({ ...parseRoute(new URL(nav.read()), 'board'), ticket: agent.ticket })
-    } else props.onShell?.(agent.terminal)
-  }, [phone, mode, go, nav, actions, props.onShell, props.onOrchestrator])
-
+    openAgent,
+  }), [route, screen, props.workspace, nav, actions, openAgent])
   /// ⌘\\: at 1280 px and up fold the sidebar or unfold it; below, open the
   /// full one over the page, or close it.
   const toggleSidebar = (): void => {
@@ -366,7 +376,7 @@ export function Shell(props: ShellProps): ReactNode {
           </Pane>
         )}
       </div>
-      {phone && !props.bare && <TabBar words={words} screen={screen} href={hrefOf} onGo={go} />}
+      {phone && !props.bare && <TabBar words={words} screen={legacy && props.current ? props.current : screen} href={hrefOf} onGo={go} />}
       <CommandPalette open={palette !== null} onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
       <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
         <KeyMap words={words} mac={mac} />
