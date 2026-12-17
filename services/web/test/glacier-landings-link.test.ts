@@ -194,13 +194,18 @@ describe('the Landings page’s lines', () => {
     expect(sameLandings(was, select(store.read()))).toBe(false)
   })
 
-  it('in the thread, a landing from before the oldest row held waits for that history', async () => {
-    const from = runner([landing(5), landing(2)])
+  it('in the thread, landings from before the oldest row held wait for that history; with none left, the last three lead it', async () => {
+    const from = runner([landing(5), landing(4), landing(3), landing(2), landing(1)])
     const { store, sync } = page(from)
     sync.want(topic)
     await settle()
+    expect(threadView('t', 'w')(store.read())).toMatchObject({ lines: ['landing:l3', 'landing:l4', 'landing:l5'], empty: true })
     const row = (id: string, at: number) => ({ id, v: 1, thread: 't', ord: at, kind: 'turn' as const, text: id, at })
-    store.apply({ row: { put: [row('a', 4000), row('b', 6000)] } })
-    expect(threadView('t', 'w')(store.read()).lines).toEqual(['a', 'landing:l5', 'b'])
+    store.apply({ row: { put: [row('a', 4500), row('b', 6000)] } })
+    store.topic('thread:t', { status: 'live', more: '1' })
+    const lines = threadView('t', 'w')
+    expect(lines(store.read()).lines).toEqual(['a', 'landing:l5', 'b'])
+    store.topic('thread:t', { more: null })
+    expect(lines(store.read()).lines).toEqual(['landing:l2', 'landing:l3', 'landing:l4', 'a', 'landing:l5', 'b'])
   })
 })

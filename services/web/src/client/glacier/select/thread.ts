@@ -35,7 +35,7 @@ export interface ThreadView {
   turn: string | null
   /// What it is doing right now (its newest running call), for the faint last line.
   doing: string | null
-  /// No row, landing, agent line or question at all: first run.
+  /// No row, agent line or question: first run, whatever has landed.
   empty: boolean
 }
 
@@ -49,18 +49,22 @@ interface RowsPart {
   doing: string | null
 }
 
-/// The rows' and landings' part, for `thread` in `workspace`.
-export function rowLines(rows: Collection<Entity<'row'>>, landings: Collection<Entity<'landing'>>, thread: string | null, workspace?: string): RowsPart {
+/// How many landings from before the thread's first row it starts with. They are the board's, and the board has days
+/// of them: the last few say where the conversation began (ov-1759).
+const BEFORE_FIRST = 3
+
+/// The rows' and landings' part, for `thread` in `workspace`. `older` is whether the thread has history not read yet.
+export function rowLines(rows: Collection<Entity<'row'>>, landings: Collection<Entity<'landing'>>, thread: string | null, workspace?: string, older = false): RowsPart {
   const mine: Entity<'row'>[] = []
   if (thread) for (const row of rows.byId.values()) if (row.thread === thread) mine.push(row)
   mine.sort((a, b) => a.ord - b.ord)
   const landed = [...landings.byId.values()].filter(l => !workspace || l.workspace === workspace).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
   const lines: ThreadLine[] = []
-  // One from before the oldest row held is in history not read yet (or from before this orchestrator): drawn now, the
-  // day's landings would all pile up above the conversation (ov-1759). It shows once that history is paged in.
-  const oldest = mine.find(row => row.at !== undefined)?.at ?? -Infinity
+  // Landings from before the oldest row held belong among the rows not read yet, and show once those are paged in.
+  const oldest = mine.find(row => row.at !== undefined)?.at ?? Infinity
   let next = 0
   while (next < landed.length && landed[next].at < oldest) next++
+  if (!older) next = Math.max(0, next - BEFORE_FIRST)
   for (const row of mine) {
     // A landing goes before the first row that happened after it.
     if (row.at !== undefined) while (next < landed.length && landed[next].at <= row.at) lines.push(`landing:${landed[next++].id}`)
@@ -123,15 +127,19 @@ export const primaryQuestion = (shrunk: (need: Entity<'need'>) => boolean, works
 /// and its thread read the same one. A write to nothing a thread draws (the
 /// board, the composer's words) returns the view it already had.
 export function threadView(thread: string | null, workspace?: string): (state: State) => ThreadView {
-  let held: { rows: Collection<Entity<'row'>>; landings: Collection<Entity<'landing'>>; part: RowsPart } | null = null
-  let last: { server: ServerState; view: ThreadView } | null = null
+  let held: { rows: Collection<Entity<'row'>>; landings: Collection<Entity<'landing'>>; older: boolean; part: RowsPart } | null = null
+  let last: { server: ServerState; older: boolean; view: ThreadView } | null = null
   return state => {
     const { row, landing, agent, need } = state.server
-    if (last && last.server.row === row && last.server.landing === landing && last.server.agent === agent && last.server.need === need) return last.view
-    if (!held || held.rows !== row || held.landings !== landing) held = { rows: row, landings: landing, part: rowLines(row, landing, thread, workspace) }
+    const topic = state.topics[`thread:${thread}`]
+    const older = !!topic && (topic.status === 'opening' || topic.more !== null)
+    if (last && last.older === older && last.server.row === row && last.server.landing === landing && last.server.agent === agent && last.server.need === need) return last.view
+    if (!held || held.rows !== row || held.landings !== landing || held.older !== older) held = { rows: row, landings: landing, older, part: rowLines(row, landing, thread, workspace, older) }
     const { part } = held
     const lines = [...part.lines, ...agentLines(state, workspace), ...questionLines(state, workspace)]
-    last = { server: state.server, view: { lines, working: part.working, turn: part.turn, doing: part.doing, empty: lines.length === 0 } }
+    // A workspace that has landed work and has no conversation yet is still at its first run.
+    const empty = lines.every(line => line.startsWith('landing:'))
+    last = { server: state.server, older, view: { lines, working: part.working, turn: part.turn, doing: part.doing, empty } }
     return last.view
   }
 }
