@@ -1401,6 +1401,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
+ "uuid",
  "webpki-roots 1.0.9",
  "webrtc",
 ]

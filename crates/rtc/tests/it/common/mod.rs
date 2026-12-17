@@ -21,7 +21,7 @@ use farcooler_rtc::signal::{Device, Inbound, Outbound};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
-use webrtc::data_channel::{DataChannel, DataChannelEvent};
+use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelInit};
 use webrtc::peer_connection::{
     MediaEngine, PeerConnection, PeerConnectionBuilder, PeerConnectionEventHandler, RTCConfigurationBuilder,
     RTCIceCandidateInit, RTCIceServer, RTCIceTransportPolicy, RTCPeerConnectionIceEvent, RTCSessionDescription,
@@ -184,14 +184,19 @@ impl Browser {
     /// largest part of any open time measured here and is the browser's
     /// policy, not the runner's: the runner answers, so it never nominates.
     pub async fn relayed_on_interfaces(ice: Vec<RTCIceServer>) -> Browser {
-        Browser::build_with(ice, true, Network::Interfaces, Some(Duration::ZERO)).await
+        Browser::build_with(ice, true, Network::Interfaces, Some(Duration::ZERO), "").await
+    }
+
+    /// A page whose `ssh` channel names `protocol` (ov-1898).
+    pub async fn speaking(protocol: &str) -> Browser {
+        Browser::build_with(vec![], false, Network::Loopback, None, protocol).await
     }
 
     async fn build(ice: Vec<RTCIceServer>, relay_only: bool, network: Network) -> Browser {
-        Browser::build_with(ice, relay_only, network, None).await
+        Browser::build_with(ice, relay_only, network, None, "").await
     }
 
-    async fn build_with(ice: Vec<RTCIceServer>, relay_only: bool, network: Network, relay_wait: Option<Duration>) -> Browser {
+    async fn build_with(ice: Vec<RTCIceServer>, relay_only: bool, network: Network, relay_wait: Option<Duration>, protocol: &str) -> Browser {
         let mut media = MediaEngine::default();
         let registry = register_default_interceptors(Registry::new(), &mut media).unwrap();
         let mut rtc = RTCConfigurationBuilder::new().with_ice_servers(ice);
@@ -217,7 +222,7 @@ impl Browser {
             .await
             .expect("the browser's peer connection");
         let pc: Arc<dyn PeerConnection> = Arc::new(pc);
-        let dc = pc.create_data_channel("ssh", None).await.expect("the ssh data channel");
+        let dc = pc.create_data_channel("ssh", Some(RTCDataChannelInit { ordered: true, protocol: protocol.into(), ..Default::default() })).await.expect("the ssh data channel");
         let offer = pc.create_offer(None).await.expect("an offer");
         pc.set_local_description(offer).await.expect("set the offer");
         let offer = pc.local_description().await.expect("the offer").sdp;

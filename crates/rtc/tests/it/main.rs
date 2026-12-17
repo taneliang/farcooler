@@ -6,6 +6,7 @@ mod a_browser_logs_in_through_the_channel;
 mod a_forged_relay_message;
 mod a_network_change_restarts_ice;
 mod a_page_that_leaves;
+mod a_reloaded_page_keeps_its_connection;
 mod a_signed_runner_binary;
 mod a_stopping_runner;
 mod cloudflare_turn;

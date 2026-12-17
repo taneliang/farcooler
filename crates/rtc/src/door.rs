@@ -38,6 +38,11 @@
 //! up to any new offer that needs one (oldest held first), so holding never
 //! refuses anybody.
 //!
+//! A page that reloads takes its peer connection with it, and no restart can
+//! reach the next page's. A channel that asks for it (`keep.rs`, ov-1898) has
+//! its connection to sshd kept for [`Config::keep`], and the next session of
+//! the same device takes it up, so one browser signs in once for all its tabs.
+//!
 //! Limits once a session is spliced (ov-1543): no byte either way for
 //! [`Config::idle`] ends it, and so does [`Config::lifetime`] after the offer
 //! however busy it is. One device holds at most [`Config::max_per_device`]
@@ -64,6 +69,7 @@ use webrtc::peer_connection::{
 };
 
 use crate::ice;
+use crate::keep::{self, Hold, Kept, Limits, Who};
 use crate::signal::{Inbound, Outbound, reason};
 
 /// Whether a device may open a session here.
@@ -99,6 +105,9 @@ pub struct Config {
     /// How long a spliced session whose path failed is held for the page's
     /// ICE restart, before it ends `failed` (ov-1653).
     pub grace: Duration,
+    /// How long a connection to sshd whose channel went waits for another to
+    /// take it up (ov-1898). Zero keeps none.
+    pub keep: Duration,
     /// ICE's own timers: to disconnected, then on to failed; its keepalive is
     /// a quarter of the first. `None` keeps webrtc-rs's 5 s and 25 s, and its
     /// 2 s keepalive. For tests, which can't wait those out.
@@ -130,6 +139,7 @@ impl Config {
             max_per_device: MAX_PER_DEVICE,
             idle: IDLE,
             grace: GRACE,
+            keep: KEEP,
             ice_timeouts: None,
             lifetime: LIFETIME,
             ice_hosts: ice::Hosts::default(),
@@ -152,6 +162,11 @@ pub const IDLE: Duration = Duration::from_secs(60 * 60);
 /// phone locked through a meeting or a commute. It costs a UDP socket and an
 /// idle SSH connection, and gives its slot up to any offer that needs one.
 pub const GRACE: Duration = Duration::from_secs(15 * 60);
+/// How long a connection to sshd waits with no tunnel: a page that reloads is
+/// back in seconds. The browser ends the worker that holds the SSH session's
+/// keys about 30 s after the last tab closes, so more would keep nothing anyone
+/// could use.
+pub const KEEP: Duration = Duration::from_secs(60);
 /// However busy, a session is renewed at least daily: a new offer re-runs
 /// every check the first one passed.
 pub const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
@@ -221,6 +236,8 @@ struct Inner {
     restarts: Mutex<HashMap<String, String>>,
     /// What [`Live::held`] counts from.
     epoch: Instant,
+    /// The connections to sshd that may outlive their session (ov-1898).
+    kept: Arc<Kept>,
 }
 
 /// One per runner. Cheap to clone.
@@ -232,8 +249,17 @@ pub struct Door {
 impl Door {
     /// A door whose answers, candidates and ends go to `out`.
     pub fn new(config: Config, enrollment: Arc<dyn Enrollment>, out: mpsc::Sender<Outbound>) -> Door {
+        let limits = Limits {
+            keep: config.keep,
+            idle: config.idle,
+            recheck: config.recheck,
+            lifetime: config.lifetime,
+            per_device: config.max_per_device,
+            total: config.max_sessions,
+        };
         Door {
             inner: Arc::new(Inner {
+                kept: Kept::new(limits, enrollment.clone()),
                 config,
                 enrollment,
                 out,
@@ -256,6 +282,11 @@ impl Door {
         self.inner.sessions.lock().unwrap().values().filter(|l| l.held_since().is_some()).count()
     }
 
+    /// How many connections to sshd wait for a session to take them up.
+    pub fn parked(&self) -> usize {
+        self.inner.kept.parked()
+    }
+
     /// The runner is stopping (ov-1674): from now on every offer is answered
     /// `end stopping`, and every live session ends with that word too, its
     /// sockets closed. For good: a door is never opened again, and the relay
@@ -273,6 +304,7 @@ impl Door {
                 live.task.abort();
             }
         }
+        self.inner.kept.drop_all();
     }
 
     /// Whether [`Door::shut`] has been called.
@@ -422,6 +454,7 @@ impl Door {
                 fingerprints,
                 started: Instant::now(),
                 held: held.clone(),
+                hold: Hold::new(&session),
             };
             let task = tokio::spawn(run.run(sdp, ice, rx));
             sessions.insert(session, Live { client_id, cmds, task, held });
@@ -481,6 +514,8 @@ struct Session {
     started: Instant,
     /// This session's [`Live::held`].
     held: Arc<AtomicU64>,
+    /// Its connection to sshd, when that may outlive it (ov-1898).
+    hold: Hold,
 }
 
 /// How a session ended: what to tell the relay, if anything, and why.
@@ -493,6 +528,10 @@ impl Session {
     async fn run(self, sdp: String, ice: Option<IceServers>, cmds: mpsc::Receiver<Cmd>) {
         let mut path = None;
         let ending = self.serve(sdp, ice, cmds, &mut path).await;
+        // A page that went may be back; a session the runner ended for good
+        // takes its connection to sshd with it.
+        let over = [reason::STOPPING, reason::REVOKED, reason::LIFETIME, reason::IDLE].contains(&ending.reason.as_str());
+        self.hold.release(!over).await;
         let held = self.started.elapsed();
         match &path {
             Some(p) => tracing::info!(
@@ -662,6 +701,12 @@ impl Session {
                             let _ = dc.close().await;
                             continue;
                         }
+                        let protocol = dc.protocol().await.unwrap_or_default();
+                        if protocol == keep::RESUME {
+                            splicing = true;
+                            self.inner.kept.take_up(self.client_id.clone(), dc, self.hold.clone(), spliced_tx.clone());
+                            continue;
+                        }
                         let tcp = match tokio::time::timeout(SSHD_CONNECT, TcpStream::connect(config.sshd)).await {
                             Ok(Ok(tcp)) => tcp,
                             _ => {
@@ -672,6 +717,11 @@ impl Session {
                         };
                         splicing = true;
                         let done = spliced_tx.clone();
+                        if protocol == keep::NEW {
+                            let who = Who { client_id: self.client_id.clone(), fingerprints: self.fingerprints.clone() };
+                            self.inner.kept.start(who, dc, tcp, self.started, &self.hold, done);
+                            continue;
+                        }
                         tokio::spawn(async move {
                             let why = splice(dc, tcp, idle).await;
                             let _ = done.send(why).await;
