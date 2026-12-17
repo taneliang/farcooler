@@ -188,12 +188,12 @@ export async function findTicket(page, shoot) {
   async function opens(key) {
     await page.keyboard.press('Enter')
     await page.locator('.ui-palette-input').waitFor({ state: 'detached' })
-    const ticket = page.locator('#g-page .board-ticket')
+    const ticket = page.locator('#g-page .g-ticket-page')
     await ticket.getByRole('heading', { name: 'Deployment decision', exact: true }).waitFor(wait)
     assert(new URL(page.url()).searchParams.get('ticket') === key, `the address names ${key}: ${page.url()}`)
-    await ticket.getByText('Back to Board', { exact: true }).click()
+    await ticket.locator('.g-crumb').click()
     await ticket.waitFor({ state: 'hidden', ...wait })
-    assert(!new URL(page.url()).searchParams.has('ticket'), `Back to Board left the ticket: ${page.url()}`)
+    assert(!new URL(page.url()).searchParams.has('ticket'), `the Board’s crumb left the ticket: ${page.url()}`)
   }
   await open('decision deploy')
   const key = (await option.first().locator('.ui-row-id').innerText()).trim()
