@@ -68,8 +68,8 @@ const BILLING: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00a2)
 const REPOSITORY: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00a3);
 const SANDBOX: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_00a4);
 const TASK: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0d01);
-/// The ticket of the agent that is blocked, once `blocked` exists.
 const TREE: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0e01);
+/// The ticket of the agent that is blocked, once `blocked` exists.
 const BOX: Uuid = Uuid::from_u128(0x0199_0000_0000_7000_8000_0000_0000_0d02);
 
 fn id_bytes(id: Uuid) -> Bytes {
