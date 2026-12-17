@@ -152,8 +152,8 @@ try {
   check(offered.length === 2 && offered[0].includes('desk.lan') && offered[1].includes('attic.lan'), `two runners with one name are listed by host: ${JSON.stringify(offered)}`)
   await shot('which-runner')
   await page.click('#runner-choice-list [aria-label="Open Studio, attic.lan"]')
-  await says('Connect to')
-  await page.click('#status-action')
+  // Straight in when this browser still has its login (ov-1898).
+  await connectIfAsked(page)
   check(await ticketShown().then(() => true, () => false), 'the one picked opens on the link’s ticket')
   check(await saying({ ...readable, runner: `studio-${ATTIC.installId}` }), `and is written so it names only that one: ${JSON.stringify(query())}`)
 

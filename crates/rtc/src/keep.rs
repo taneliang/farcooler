@@ -309,7 +309,7 @@ impl Out {
         true
     }
     /// One message's worth from `at`.
-    fn from_at(&self, at: u64) -> Vec<u8> {
+    fn part_at(&self, at: u64) -> Vec<u8> {
         self.held.iter().skip((at - self.from) as usize).take(MESSAGE - 1).copied().collect()
     }
 }
@@ -437,6 +437,8 @@ impl Stream {
         };
 
         let Stream { rd, wr, out, acked, arrived, unwritten, told, .. } = self;
+        // Shared by both halves below.
+        let out = &*out;
         // When a byte of the stream last crossed, either way.
         let last = Mutex::new(tokio::time::Instant::now());
         let idle = self.kept.limits.idle;
@@ -449,7 +451,7 @@ impl Stream {
             loop {
                 let (next, held) = {
                     let out = out.lock().unwrap();
-                    (if at < out.end() { out.from_at(at) } else { Vec::new() }, out.held.len())
+                    (if at < out.end() { out.part_at(at) } else { Vec::new() }, out.held.len())
                 };
                 if !next.is_empty() {
                     if dc.send(frame(DATA, &next)).await.is_err() {
@@ -546,7 +548,7 @@ mod tests {
         out.held.extend(b"abcdef");
         assert!(out.acked(2));
         assert_eq!((out.from, out.end()), (2, 6));
-        assert_eq!(out.from_at(4), b"ef");
+        assert_eq!(out.part_at(4), b"ef");
         assert!(!out.acked(1), "a count can't go back");
         assert!(!out.acked(7), "or past what was sent");
         assert!(out.acked(6));
