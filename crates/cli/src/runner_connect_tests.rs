@@ -230,9 +230,27 @@ fn the_relay_must_be_https() {
 fn says_how_to_add_a_browser_and_why() {
     let words = connected_words("studio", "alice@example.com's account");
     assert!(words.starts_with("Connected. studio is in alice@example.com's account now"), "{words}");
-    assert!(words.contains("choose Add Runner"), "{words}");
-    assert!(words.contains("Run that command in a terminal on studio"), "{words}");
-    assert!(words.contains("lets nobody in"), "{words}");
+    assert!(words.contains("choose studio. It shows one command to run here"), "{words}");
+    assert!(words.contains("You added studio once"), "{words}");
+    assert!(words.contains("Connecting lets no browser in"), "{words}");
+}
+
+#[test]
+fn a_runner_already_in_the_account_stops_with_the_way_to_open_it_elsewhere() {
+    let words = already_words(&json!({ "account": "u1", "email": "alice@example.com", "runner": "carson" })).unwrap();
+    let (cli, host) = (crate::runner_install::cli_name(), farcooler_fence::app_host());
+    assert_eq!(
+        words,
+        format!(
+            "carson is already in alice@example.com's account, so there's nothing to connect.\n\n\
+             To open it in another browser, go to https://{host} in that browser\nand choose carson. It shows one command to run here.\n\n\
+             To connect it again anyway, run {cli} runner connect --again."
+        )
+    );
+    let unnamed = already_words(&json!({ "account": "u1", "email": null, "runner": "carson" })).unwrap();
+    assert!(unnamed.starts_with("carson is already in the account u1,"), "{unnamed}");
+    // Paired, but the account lists no runner: connect goes on.
+    assert_eq!(already_words(&json!({ "account": "u1", "email": "a@b.c", "runner": null })), None);
 }
 
 /// The install id the account page lists beside a runner is the relay's

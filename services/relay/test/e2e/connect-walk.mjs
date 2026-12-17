@@ -18,6 +18,9 @@
 //   4. a plain connect of that runner, confirmed by someone else, is refused
 //      and moves nothing;
 //   5. --claim takes it back.
+// And after 1 (ov-1907): a runner already in the account stops before it makes
+// a code, saying how to open it in another browser; --again connects it anyway,
+// keeping the name it was given on Account.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
@@ -198,7 +201,7 @@ try {
   check(first.status === 0, `connect exits 0 (${first.status}): ${first.err.slice(-300)}`)
   check(first.asked && first.err.includes(`Connect studio to that account? [y/N]`), 'the terminal asks before finishing')
   check(first.err.includes(`${ALICE} confirmed it.`), 'the question names the account that confirmed')
-  check(first.out.includes('Connected. studio is in') && first.out.includes('Add Runner') && first.out.includes('lets nobody in'), 'it says how to add a browser, and why')
+  check(first.out.includes('Connected. studio is in') && first.out.includes('choose studio') && first.out.includes('Connecting lets no browser in'), 'it says how to open it in a browser, and why')
   const after = snapshot(join(one.home, 'fc'))
   const added = Object.keys(after).filter(f => !(f in before.files))
   const changed = Object.keys(before.files).filter(f => before.files[f] !== after[f])
@@ -212,6 +215,21 @@ try {
   const mine = await listed(ALICE)
   check(mine.length === 1 && mine[0].name === 'studio' && mine[0].access.length === 1 && mine[0].access[0].role === 'owner', 'the account lists it, with only its owner')
 
+  // Connected again: it stops before making a code.
+  let browsed = false
+  const twice = await connect(one, [], async () => (browsed = true))
+  check(twice.status === 0 && !browsed && !twice.err.includes('type this code'), `a second connect makes no code (${twice.status}): ${twice.err.slice(-200)}`)
+  check(twice.out.includes(`studio is already in the account ${ALICE}, so there's nothing to connect.`) && twice.out.includes('choose studio') && twice.out.includes('runner connect --again'), `it says why and what to do: ${twice.out}`)
+
+  // --again goes on, and the look says the account has it.
+  let inAccount = null
+  const anyway = await connect(one, ['--again'], async code => {
+    inAccount = (await api('/v1/connect/look', { code }, ALICE)).body.inAccount
+    await api('/v1/connect/confirm', { code }, ALICE)
+  })
+  check(anyway.status === 0 && inAccount?.name === 'studio', `--again connects, and /connect hears it is listed (${anyway.status}, ${JSON.stringify(inAccount)})`)
+  check((await listed(ALICE)).length === 1, 'still listed once')
+
   // 2. n at the question lists nothing.
   const two = runnerHome('two')
   const declined = await connect(two, [], confirmAs(ALICE), 'n')
@@ -223,8 +241,9 @@ try {
   check(yes.status === 0 && !yes.asked, `--yes connects without asking (${yes.status}): ${yes.err.slice(-200)}`)
   check((await listed(MALLORY)).length === 1, "it's in the account that confirmed")
 
-  // 4. A plain connect of Mallory's runner, confirmed by Alice: refused.
-  const plain = await connect(two, ['--yes'], confirmAs(ALICE))
+  // 4. A connect of Mallory's runner, confirmed by Alice: refused. Without
+  // --again it wouldn't get that far, since its own account lists it.
+  const plain = await connect(two, ['--yes', '--again'], confirmAs(ALICE))
   check(plain.status !== 0 && plain.err.includes('Another account has studio') && plain.err.includes('--claim'), `a plain connect never moves it (${plain.status})`)
   check((await listed(MALLORY)).length === 1 && (await listed(ALICE)).length === 1, 'nothing moved')
 

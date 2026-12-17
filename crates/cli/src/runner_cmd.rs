@@ -72,7 +72,7 @@ pub(crate) enum RunnerCmd {
     /// Prints a code to type at the web app's /connect page, waits for it to be
     /// confirmed there, names the account that confirmed it and asks before
     /// finishing. It lets no browser in: add one afterwards with the command
-    /// Add Runner shows (docs/runners.md).
+    /// the web app shows (docs/runners.md).
     Connect(runner_connect::Args),
     /// Take this runner over: sign a claim to move it to another account's team.
     ///

@@ -29,9 +29,22 @@ pub async fn post(relay: &str, route: &str, body: &Value) -> Result<(u16, Value)
 /// `POST <relay><path>`, as `post`: also `farcooler runner connect`'s calls
 /// under `/v1/connect/` (ov-1612).
 pub async fn post_to(relay: &str, path: &str, body: &Value) -> Result<(u16, Value), String> {
+    send(relay, path, None, body).await
+}
+
+/// `post_to` with a runner's own pairing token (`/v1/runner/account`, ov-1907).
+pub async fn post_as(relay: &str, path: &str, token: &str, body: &Value) -> Result<(u16, Value), String> {
+    send(relay, path, Some(token), body).await
+}
+
+async fn send(relay: &str, path: &str, token: Option<&str>, body: &Value) -> Result<(u16, Value), String> {
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(15)).build().map_err(|e| e.to_string())?;
-    let response = client
-        .post(format!("{relay}{path}"))
+    let request = client.post(format!("{relay}{path}"));
+    let request = match token {
+        Some(token) => request.bearer_auth(token),
+        None => request,
+    };
+    let response = request
         .json(body)
         .send()
         .await

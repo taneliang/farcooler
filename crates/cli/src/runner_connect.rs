@@ -11,7 +11,10 @@
 //! **It lets no client in.** Connecting lists the runner in the account and
 //! lets it send that account notifications. A browser still opens it only once
 //! its key is added here, by a command run on this runner (`farcooler join`,
-//! which the web app's Add Runner shows), and nothing here writes a key.
+//! which the web app shows), and nothing here writes a key.
+//!
+//! A runner its paired account already lists has nothing to connect, so the
+//! command stops before it makes a code (ov-1907); `--again` goes on.
 //!
 //! The code is shown, never put in a link: the URL printed is the bare
 //! /connect page. `--claim` takes the runner back from another account, as
@@ -38,6 +41,10 @@ pub struct Args {
     /// account that confirms.
     #[arg(long)]
     claim: bool,
+    /// Connect again a runner that's already in your account, as when it
+    /// stopped sending notifications.
+    #[arg(long)]
+    again: bool,
     /// How the runner appears in the account. Default: this computer's name.
     #[arg(long)]
     name: Option<String>,
@@ -229,12 +236,11 @@ pub(crate) fn connected_words(name: &str, account: &str) -> String {
     format!(
         "Connected. {name} is in {account} now, and can send it notifications.\n\
          \n\
-         To open {name} from a browser, add that browser here:\n\
-         \x20 1. In the browser, go to https://{host} and choose Add Runner. It shows a command.\n\
-         \x20 2. Run that command in a terminal on {name}.\n\
+         To open {name} in a browser, go to https://{host} in that browser\n\
+         and choose {name}. It shows one command to run here, which lets the browser in.\n\
          \n\
-         Why a second step: connecting lists {name} in your account, but lets nobody in. \
-         Only a command run on {name} can let a browser in, so someone who gets into your account still can't reach this computer."
+         You added {name} once; you don't connect it again for another browser. Connecting lets no browser in: \
+         only a command run on {name} can, so someone who gets into your account still can't reach this computer."
     )
 }
 
@@ -254,6 +260,41 @@ pub(crate) fn short_install(install: &str) -> String {
     use sha2::Digest;
     let digest = sha2::Sha256::digest(format!("directory-runner:{install}").as_bytes());
     digest.iter().take(4).map(|b| format!("{b:02x}")).collect()
+}
+
+/// What `/v1/runner/account` answered, as the words to stop on: `runner` is
+/// the name the paired account lists this runner under, or null when it lists
+/// none. None to go on and connect.
+pub(crate) fn already_words(answer: &Value) -> Option<String> {
+    let name = answer.get("runner").and_then(Value::as_str)?;
+    let account = match answer.get("email").and_then(Value::as_str).filter(|e| !e.trim().is_empty()) {
+        Some(email) => format!("{email}'s account"),
+        None => format!("the account {}", answer.get("account").and_then(Value::as_str)?),
+    };
+    let (cli, host) = (crate::runner_install::cli_name(), farcooler_fence::app_host());
+    Some(format!(
+        "{name} is already in {account}, so there's nothing to connect.\n\
+         \n\
+         To open it in another browser, go to https://{host} in that browser\n\
+         and choose {name}. It shows one command to run here.\n\
+         \n\
+         To connect it again anyway, run {cli} runner connect --again."
+    ))
+}
+
+/// Ask the relay, with this runner's own pairing token, whether its account
+/// already lists it. Any failure goes on to connect: a removed or unpaired
+/// runner has no token that works, and the connect says what is wrong.
+async fn already_connected(origin: &str, dir: &std::path::Path, key_line: &str) -> Option<String> {
+    let pairing = farcooler_daemon::push::Pairing::load_in(dir)?;
+    if join_relay::relay_origin(&pairing.relay).ok().as_deref() != Some(origin) {
+        return None;
+    }
+    let (status, answer) = join_relay::post_as(origin, "/v1/runner/account", &pairing.token, &json!({ "runnerKey": key_line })).await.ok()?;
+    if status != 200 {
+        return None;
+    }
+    already_words(&answer)
 }
 
 pub async fn connect(remote: Option<&str>, args: Args) -> Fallible {
@@ -276,6 +317,10 @@ pub async fn connect(remote: Option<&str>, args: Args) -> Fallible {
         let answer = std::io::stdin().lock().lines().next().and_then(Result::ok);
         matches!(answer.as_deref().map(str::trim), Some("y" | "Y" | "yes" | "Yes"))
     };
+    if !args.again && !args.claim && let Some(words) = already_connected(&origin, &dir, &key_line).await {
+        println!("{words}");
+        return Ok(());
+    }
     let host = crate::join::host_name();
     let runner = Runner { install: &install, name: &name, key_line: &key_line, host: &host };
     let mut relay = Http { origin: origin.clone() };
@@ -286,7 +331,7 @@ pub async fn connect(remote: Option<&str>, args: Args) -> Fallible {
             println!("\n{}", machine_words(&host, &install));
         }
         Connected::AlreadyListed => {
-            println!("{name} is already in a team you're in, so it stays listed there. To open it from a browser, choose Add Runner in Far Cooler and run the command it shows here.");
+            println!("{name} is already in a team you're in, so it stays listed there. To open it in a browser, choose {name} there and run the command it shows here.");
         }
     }
     Ok(())

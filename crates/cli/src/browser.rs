@@ -59,11 +59,18 @@ pub async fn enroll(remote: Option<&str>, args: Args) -> Fallible {
     Ok(())
 }
 
-/// Enroll the browser `offer` names on this runner, at Control, over this
-/// runner's own socket, and answer this runner's install id and the entry its
-/// sealed reply grants. `offer` is one `accept_browser_offer` took. The runner
-/// refuses this from a pane.
+/// Enroll the browser `offer` names on this runner, and answer what its
+/// sealed reply grants: `describe`, then `add`.
 pub(crate) async fn grant(offer: &Offer, label: &str, user: &str, host_key: &str) -> Result<(String, RunnerEntry), Box<dyn std::error::Error>> {
+    let described = describe(label, user, host_key).await?;
+    add(offer).await?;
+    Ok(described)
+}
+
+/// This runner's install id and the entry a sealed reply grants for it.
+/// Nothing is written. It refuses what `add` would, so `farcooler join` says
+/// so before it asks anything: a runner too old for passkeys, and a pane.
+pub(crate) async fn describe(label: &str, user: &str, host_key: &str) -> Result<(String, RunnerEntry), Box<dyn std::error::Error>> {
     let install = paths::load_or_create_install_id_in(&paths::ensure_runtime_dir()?)?;
     let mut link = connect_to(None).await?;
     if !link
@@ -73,11 +80,27 @@ pub(crate) async fn grant(offer: &Offer, label: &str, user: &str, host_key: &str
     {
         return Err("This runner does not accept web passkeys. Check that the runner and OpenSSH are up to date.".into());
     }
+    // `ceremony.authority` refuses a pane before it looks at anything else,
+    // and writes nothing: the runner's own word on who is calling, asked
+    // early. `client.enroll` makes the same check when it writes.
+    let probe = with(req("ceremony.authority"), request::Payload::CeremonyAuthority(pb::CeremonyAuthorityRequest::default()));
+    if let Err(farcooler_transport::ClientError::Daemon { what, .. }) = link.call(probe).await
+        && what == "person_only"
+    {
+        return Err("Run this in your own terminal on the runner, not from a pane.".into());
+    }
+    let id = farcooler_daemon::service::stable_host_id(&install).to_string();
+    Ok((install, ceremony::relayed_runner(&id, label, user, host_key)))
+}
+
+/// Write the browser's key on this runner, at Control, over the runner's own
+/// socket. `offer` is one `accept_browser_offer` took.
+pub(crate) async fn add(offer: &Offer) -> Result<(), Box<dyn std::error::Error>> {
+    let mut link = connect_to(None).await?;
     let result::Value::ClientEnroll(_) = expect_value(link.call(enrollment(offer)?).await?.value)? else {
         return Err(crate::daemon_link::UNREADABLE.into());
     };
-    let id = farcooler_daemon::service::stable_host_id(&install).to_string();
-    Ok((install, ceremony::relayed_runner(&id, label, user, host_key)))
+    Ok(())
 }
 
 fn enrollment(offer: &Offer) -> Result<pb::Request, Box<dyn std::error::Error>> {

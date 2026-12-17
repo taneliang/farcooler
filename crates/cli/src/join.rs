@@ -1,17 +1,19 @@
 //! `farcooler join <code>`: add this runner to a browser and its account, from
 //! this runner's own terminal (ov-1490).
 //!
-//! The browser's Add Runner screen shows the command, with its own offer and a
-//! relay ticket inside the code. This is also how a person with no enrolled
+//! The web app's Add a New Runner and Let This Browser Into screens show the
+//! command, with the browser's own offer and a relay ticket inside the code. This is also how a person with no enrolled
 //! device left gets back in: being at a terminal on the runner, as its Unix
 //! user, is what it asks for, and the runner refuses it from a pane, where an
 //! agent could type it.
 //!
 //! The order: the person compares the browser's passkey and types yes here;
-//! the runner enrolls it over its own socket; the sealed reply goes to the
-//! relay under the ticket; the browser opens it and shows a code, which must
-//! match the one printed here; only once the person approves it there does the
-//! relay take this runner into the account.
+//! the sealed reply goes to the relay under the ticket; the browser opens it
+//! and shows a code, which must match the one printed here; once the person
+//! says so there, the relay takes this runner into the account, and only then
+//! is the browser's key written here (ov-1907). So a code that doesn't match,
+//! or a command run on another runner than the one chosen, leaves nothing to
+//! undo.
 
 use std::io::{BufRead, Write};
 use std::time::Duration;
@@ -28,7 +30,7 @@ use crate::Fallible;
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The code from the browser's Add Runner screen.
+    /// The code from the command the browser shows.
     code: String,
     /// How the runner appears in the browser. Default: this computer's name.
     #[arg(long)]
@@ -80,7 +82,7 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         return Err("Nothing was added.".into());
     }
 
-    let (install, runner) = crate::browser::grant(&offer, &label, &user, &host_key).await?;
+    let (install, runner) = crate::browser::describe(&label, &user, &host_key).await?;
     let (sealed, compare) = ceremony::seal_reply(&offer, &ceremony::manifest(&offer, vec![runner]))?;
     let (status, answer) = join_relay::post(&relay, "reply", &json!({ "ticket": code.ticket, "sealed": sealed })).await?;
     let claim = match (status, answer.get("claim").and_then(Value::as_str)) {
@@ -88,7 +90,7 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         _ => return Err(EXPIRED.into()),
     };
     eprintln!("\nYour browser now shows a code. Check that it's {compare}, then select They Match there.");
-    eprintln!("Waiting for you to approve this runner in the browser…");
+    eprintln!("Waiting for you to select They Match in the browser…");
 
     let dir = paths::ensure_runtime_dir()?;
     let key = RunnerKey::load_or_create_in(&dir)?;
@@ -101,22 +103,42 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         let body = json!({ "claim": claim, "install": install, "name": label, "host": host_name(), "runnerKey": key.public_line(), "issuedAt": now, "proof": proof });
         let Ok((status, answer)) = join_relay::post(&relay, "register", &body).await else { continue };
         match (status, answer.get("error").and_then(Value::as_str), answer.get("token").and_then(Value::as_str)) {
+            // Approved in the browser: its key is written now, and not before.
             (200, _, Some(token)) => {
                 farcooler_daemon::push::Pairing { relay, token: token.to_string() }.save_in(&dir)?;
-                println!("Added. {label} is in your account, and your browser can open it now.");
+                crate::browser::add(&offer).await?;
+                let already = answer.get("already").and_then(Value::as_bool) == Some(true);
+                let listed = answer.get("name").and_then(Value::as_str).unwrap_or(&label);
+                println!("{}", done_words(&offer.name, listed, already));
                 return Ok(());
             }
             (409, Some("waiting"), _) => {}
-            (409, Some(word @ ("in_team" | "registered" | "elsewhere")), _) => return listed_elsewhere(word, &label),
+            // Also only after an approval: the account listing differs, and
+            // the browser is let in all the same.
+            (409, Some(word @ ("in_team" | "registered" | "elsewhere")), _) => {
+                crate::browser::add(&offer).await?;
+                return listed_elsewhere(word, &label);
+            }
             (429, ..) | (500.., ..) => {}
+            (403, ..) => return Err("The relay didn't accept this runner's signature, so the browser wasn't let in. Check that this computer's clock is right, then copy a new command and run it.".into()),
             _ => break,
         }
     }
     Err(format!(
-        "The browser didn't approve this runner. If its code didn't match {compare}, remove the browser: `farcooler client revoke {}`. Otherwise copy a new command and run it again.",
-        ceremony::client_id(&offer.key_a).unwrap_or_default()
+        "The browser didn't select They Match, so it wasn't let in and nothing changed here. If its code didn't match {compare}, or it named another computer, don't use this command again. Otherwise copy a new command and run it."
     )
     .into())
+}
+
+/// What the person reads once the browser is let in: what it can open now,
+/// and whether the runner was in their account already.
+fn done_words(browser: &str, runner: &str, already: bool) -> String {
+    let after = if already {
+        format!("{runner} was already in your account, so nothing was added twice.")
+    } else {
+        format!("{runner} is in your account now.")
+    };
+    format!("Done. {} can open {runner} now.\n{after}", browser.escape_default())
 }
 
 /// The relay's answer when this runner is already listed somewhere, as what
@@ -136,7 +158,7 @@ fn elsewhere_words(word: &str, label: &str) -> Result<String, String> {
     match word {
         // A teammate's runner, reached by an invitation (ov-1588): the person
         // already sees it through that team, so there is nothing to add.
-        "in_team" => Ok(format!("Added. Your browser can open {label} now. It’s already in a team you’re in, so it stays listed there.")),
+        "in_team" => Ok(format!("Done. Your browser can open {label} now. It’s already in a team you’re in, so it stays listed there.")),
         // Theirs, in another team of theirs: moving it is theirs to do.
         "elsewhere" => Err(format!(
             "{label} let your browser in, but it’s listed in another of your teams, so it wasn’t added again. To move it here, run `farcooler runner claim` and see docs/runners.md."
@@ -171,13 +193,19 @@ pub(crate) fn host_name() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::elsewhere_words;
+    use super::{done_words, elsewhere_words};
+
+    #[test]
+    fn a_runner_already_in_the_account_says_nothing_was_added_twice() {
+        assert_eq!(done_words("Safari on Mac", "carson", true), "Done. Safari on Mac can open carson now.\ncarson was already in your account, so nothing was added twice.");
+        assert_eq!(done_words("Safari on Mac", "studio", false), "Done. Safari on Mac can open studio now.\nstudio is in your account now.");
+    }
 
     #[test]
     fn an_invitee_on_a_teammates_runner_is_done_and_nobody_is_told_to_claim_it() {
         assert_eq!(
             elsewhere_words("in_team", "studio"),
-            Ok("Added. Your browser can open studio now. It’s already in a team you’re in, so it stays listed there.".into())
+            Ok("Done. Your browser can open studio now. It’s already in a team you’re in, so it stays listed there.".into())
         );
         let outsider = elsewhere_words("registered", "studio").unwrap_err();
         assert!(!outsider.contains("claim"), "{outsider}");
