@@ -39,6 +39,7 @@ import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
 import { finish, flag, openChromium } from './journey.mjs'
+import { throughTheDoors } from './walk-parts.mjs'
 
 const dist = resolve(flag('--dist') ?? 'dist')
 
@@ -186,8 +187,7 @@ try {
     await A.page.click('#status-action')
     await statusSays(A.page, 'Select Register This Browser')
     await A.page.click('#status-action')
-    await A.page.waitForSelector('#enroll:not([hidden]), #runner-add:not([hidden])', { timeout: 60_000 })
-    if (await A.page.locator('#runner-add:not([hidden])').count()) await A.page.click('#join-from-device')
+    await throughTheDoors(A.page, 60_000)
     await A.page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: 60_000 })
     const offer = JSON.parse((await device(A.page)).offer)
     const reply = await ownReply(offer)

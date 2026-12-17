@@ -178,7 +178,7 @@ for (const [query, expected] of [['?page=terminals&terminal=t1', ['Shell · main
   }, { query })
 }
 
-await test('the runner in the sidebar opens its sheet: health, switch runner, Add Runner, Devices', async page => {
+await test('the runner in the sidebar opens its sheet: health, switch runner, Add a New Runner, Devices', async page => {
   await page.locator('.g-sb-foot [data-stop="runner"]').click()
   const sheet = page.locator('#runner-sheet')
   await sheet.waitFor()
@@ -205,8 +205,8 @@ await test('Settings (and ⌘,) opens the account\'s sheet: who, Account, Saved 
   await sheet.waitFor()
 })
 
-await test('the palette runs what the old footer and head did: Workflow Runs, Commands, New Terminal, Add Runner', async page => {
-  for (const [name, wanted] of [['Workflow Runs', ['tool', 'workflow']], ['Commands', ['tool', 'commands']], ['Start Work', ['start work']], ['Add Runner', ['add runner']]]) {
+await test('the palette runs what the old footer and head did: Workflow Runs, Commands, New Terminal, Add a New Runner', async page => {
+  for (const [name, wanted] of [['Workflow Runs', ['tool', 'workflow']], ['Commands', ['tool', 'commands']], ['Start Work', ['start work']], ['Add a New Runner', ['add runner']]]) {
     await page.keyboard.press('Control+k')
     const dialog = page.getByRole('dialog')
     await dialog.waitFor()

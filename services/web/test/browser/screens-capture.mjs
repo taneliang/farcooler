@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Photographs the screens and dialogs that no other capture draws (ov-1741):
-// status, Add a Runner, Connect, enrollment, the code comparison, Join,
+// status, Open Your Runners, Add a New Runner, Connect, enrollment, the code comparison, Join,
 // Devices, Sign Out, Saved Copies, the view's changes, the banners, and Start
 // Work and Commands. Each is index.html's own markup under the real
 // stylesheets and shell, filled with sample words, at 1280 and 320 px in light
@@ -29,7 +29,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 function arrange(name) {
   const $ = id => document.getElementById(id)
   const say = (id, words) => { const el = $(id); el.textContent = words; el.hidden = false }
-  const show = id => { for (const s of ['status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work']) $(s).hidden = s !== id }
+  const show = id => { for (const s of ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work']) $(s).hidden = s !== id }
   const open = id => $(id).showModal()
   const row = (list, title, detail, action) => {
     const li = document.createElement('li')
@@ -55,10 +55,17 @@ function arrange(name) {
       say('status-action', 'Try Again')
       $('status-cancel').hidden = false
       break
-    case 'add-runner':
-      show('runner-add')
+    case 'runners':
+      show('runners')
       $('unenrolled').hidden = false
-      row('unenrolled-list', 'build-box', 'Last seen 3 hours ago', 'Add')
+      row('unenrolled-list', 'build-box', 'Last seen 3 hours ago', 'Open in This Browser')
+      break
+    case 'door':
+      show('door')
+      say('door-title', 'Add a New Runner')
+      say('door-lead', 'For a computer that isn’t in your account yet. You do this once for each computer.')
+      $('door-install').hidden = false
+      say('join-where', 'Run this in a terminal on the runner:')
       say('join-command', 'farcooler-canary join fcj1Ab3xAb3xAb3xAb3xAb3xAb3xAb3xAb3xAb3x')
       $('join-copy').disabled = false
       say('join-fingerprint', 'SHA256:2pXn1m0rY8sUuYkq0aVQ5k6m8T0wPz3sJ2u7bN9cD4E')
@@ -128,7 +135,7 @@ function arrange(name) {
   }
 }
 
-const SCREENS = ['status', 'add-runner', 'connect', 'enroll', 'compare', 'join', 'devices', 'sign-out', 'saved-copies', 'changes', 'banners', 'start-work', 'commands']
+const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'devices', 'sign-out', 'saved-copies', 'changes', 'banners', 'start-work', 'commands']
 const failures = []
 for (const scheme of ['light', 'dark']) {
   for (const width of [1280, 320]) {

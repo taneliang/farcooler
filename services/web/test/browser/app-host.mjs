@@ -38,7 +38,7 @@ import { chromium } from 'playwright-core'
 import { terminalRows } from './frame-steps.mjs'
 import { startJoinStub } from './join-stub.mjs'
 import { finish, flag, shots as shotsDir } from './journey.mjs'
-import { alone, connectIfAsked } from './walk-parts.mjs'
+import { alone, connectIfAsked, throughTheDoors } from './walk-parts.mjs'
 import { startRtc } from './rtc-stub.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
@@ -468,12 +468,7 @@ export const statusSays = (page, text, timeout = 120_000) =>
 /// them is showing (ov-1490, ov-1907): a runner's own, or, on an account with
 /// none, Add a New Runner.
 export const enrolling = async page => {
-  await page.waitForSelector('#enroll:not([hidden]), #runners:not([hidden]), #door:not([hidden])', { timeout: 120_000 })
-  if (await page.locator('#runners:not([hidden])').count()) {
-    await page.locator('#runners li button').first().click()
-    await page.waitForSelector('#door:not([hidden])', { timeout: 120_000 })
-  }
-  if (await page.locator('#door:not([hidden])').count()) await page.locator('#door-show-code:visible, #join-from-device:visible').first().click()
+  await throughTheDoors(page, 120_000)
   await page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: 120_000 })
 }
 

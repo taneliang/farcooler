@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Captures Connect a Runner and Add Runner (ov-1612) at 320, 768 and 1280 px
+// Captures Connect a Runner (ov-1612) and Open Your Runners (ov-1907) at 320, 768 and 1280 px
 // wide, in light and dark: the code field empty, the runner asking (an
-// 80-character name with an unbroken word), Connect Runner done, a wrong code, and Add Runner's two steps
-// with long-named runners not set up here. The run fails if anything is wider
+// 80-character name with an unbroken word), Connect Runner done, a wrong code, a runner the account
+// already lists, and Open Your Runners with long names. The run fails if anything is wider
 // than the page, or the page scrolls sideways.
 //
 //   WEB_WASM_DIR=<built crates/web wasm directory> node test/browser/walk-join.mjs page --part connect [--shots DIR]
@@ -31,7 +31,7 @@ const unenrolled = [
   { name: LONG, lastSeenAt: NOW - 3 * 3_600_000, connectedFrom: 'Frankfurt am Main, DE' },
   { name: 'studio', lastSeenAt: null, connectedFrom: null },
 ]
-const joinCommand = `farcooler-canary join ${'fcj1'.padEnd(420, 'Ab3x')}`
+const listed = { status: 200, body: { ...look.body, inAccount: { name: LONG, grantKey: null } } }
 
 const wasmDir = process.env.WEB_WASM_DIR
 if (!wasmDir) throw new Error('Set WEB_WASM_DIR to the built crates/web wasm directory')
@@ -49,9 +49,10 @@ const problems = []
 const wants = {
   empty: ['Connect a Runner', 'farcooler-canary runner connect'],
   asking: [LONG, 'Requested 3 minutes ago from Frankfurt am Main, DE.', 'will be able to send notifications', 'Connect Runner'],
-  done: [`Now answer y on ${LONG}`, 'doesn’t let any browser in', 'Add This Browser'],
+  done: [`Now answer y on ${LONG}`, 'doesn’t let any browser in', 'Let This Browser In'],
   refused: ['That code didn’t work.', 'farcooler-canary runner connect'],
-  'add-runner': ['1. Connect It to Your Account', '2. Open It From This Browser', 'farcooler-canary runner connect', 'Connected from Frankfurt am Main, DE', LONG],
+  already: [`${LONG} Is Already in Your Account`, 'Connect It Again Anyway'],
+  runners: ['Open Your Runners in This Browser', 'Open in This Browser', 'Add a New Runner', 'Connected from Frankfurt am Main, DE', LONG],
 }
 async function shoot(stage, colorScheme, width) {
   const name = `connect-${stage}-${width}-${colorScheme}`
@@ -60,8 +61,8 @@ async function shoot(stage, colorScheme, width) {
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  const answers = stage === 'refused' ? { look: wrong, confirm } : { look, confirm }
-  const head = `window.stage = ${JSON.stringify(stage)}; window.look = ${JSON.stringify(answers.look)}; window.confirm = ${JSON.stringify(answers.confirm)}; window.now = ${NOW}; window.unenrolled = ${JSON.stringify(unenrolled)}; window.joinCommand = ${JSON.stringify(joinCommand)};`
+  const answers = stage === 'refused' ? { look: wrong, confirm } : { look: stage === 'already' ? listed : look, confirm }
+  const head = `window.stage = ${JSON.stringify(stage)}; window.look = ${JSON.stringify(answers.look)}; window.confirm = ${JSON.stringify(answers.confirm)}; window.now = ${NOW}; window.unenrolled = ${JSON.stringify(unenrolled)};`
   await context.route(origin + '/**', route => {
     if (new URL(route.request().url()).pathname === '/farcooler_web.wasm') return route.fulfill({ contentType: 'application/wasm', body: wasm })
     return route.fulfill({ contentType: 'text/html', body: html.replace('<head>', () => `<head><script>${head}</script>`) })
@@ -69,7 +70,7 @@ async function shoot(stage, colorScheme, width) {
   await page.goto(origin + '/')
   await page.waitForFunction(() => window.done === true)
   if (errors.length) throw new Error(`${name}: ${errors.join('\n')}`)
-  const section = stage === 'add-runner' ? '#runner-add' : '#connect'
+  const section = stage === 'runners' ? '#runners' : '#connect'
   const drawn = await page.locator(section).innerText()
   for (const want of wants[stage]) if (!drawn.includes(want)) problems.push(`${name}: doesn’t show “${want}”`)
   if (stage === 'empty' && (await page.locator('#connect-code').inputValue()) !== '') problems.push(`${name}: the code field isn’t empty`)
