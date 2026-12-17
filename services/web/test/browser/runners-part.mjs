@@ -497,9 +497,10 @@ async function stoppedWork(page) {
   await open()
   await seen(seat.getByText('This workspace has no orchestrator.'), `with no orchestrator the pane says ${JSON.stringify((await pane.innerText()).slice(0, 300))}`)
   await shoot(page, 'no-orchestrator')
-  if (await seat.count()) {
-    await seat.getByRole('combobox', { name: 'Agent' }).selectOption({ label: 'Codex' })
-    await press(seat.getByRole('button', { name: 'Start Orchestrator' }), 'the pane offers no Start')
+  // Waited for: the screenshots resize the window, and the pane is drawn anew after.
+  const picked = await seat.getByRole('combobox', { name: 'Agent' }).selectOption({ label: 'Codex' }, { timeout: 10_000 })
+    .then(() => true, () => (failures.push('the pane offers no agent to start with'), false))
+  if (picked && (await press(seat.getByRole('button', { name: 'Start Orchestrator' }), 'the pane offers no Start'))) {
     await waitForFile(join(runner.dir, 'started'), 'codex')
     await gone(seat, 'the pane still says there is no orchestrator after starting one')
     console.log('stopped agents were listed and restarted, and the pane restarted and started the orchestrator')
