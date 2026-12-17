@@ -1,10 +1,10 @@
-/// What Add Runner, approval and Devices say (ov-1490). The words are Rust's
+/// What the runner screens, approval and Devices say (ov-1490, ov-1907). The words are Rust's
 /// (crates/client `enroll_view`, R-112): this names the one a screen needs.
 
 import { enrollWords } from 'fc-web'
 
 type Plain =
-  | 'add_runner' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
+  | 'add_new_runner' | 'let_browser_in' | 'open_here' | 'all_runners' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
   | 'code_expired' | 'not_in_account' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
   | 'runners_title' | 'not_here_title' | 'connect_to' | 'or_another_runner'
   | 'finding_runner' | 'which_runner' | 'open_runner'
@@ -13,7 +13,13 @@ type Plain =
 export type Say =
   | { say: Plain }
   | { say: 'own_passkey'; fingerprint: string }
-  | { say: 'added_title' | 'adding'; runner: string }
+  | { say: 'added_title' | 'adding' | 'let_in_done'; runner: string }
+  | { say: 'open_here_runner' | 'let_in_title' | 'let_in_lead' | 'from_terminal' | 'from_browser' | 'go_back_to' | 'already_title' | 'already_detail' | 'already_hint'; name: string }
+  | { say: 'invited_lead'; name: string; by: string | null }
+  | { say: 'run_command' | 'waiting_for'; name: string | null }
+  | { say: 'other_title'; ran: string; chosen: string }
+  | { say: 'other_detail'; ran: string; chosen: string; listed: boolean }
+  | { say: 'take_instead'; name: string; listed: boolean }
   | { say: 'last_heard'; at: number | null; now: number }
   | { say: 'set_up_runner' | 'asking' | 'decline_runner'; name: string }
   | { say: 'invitation'; by: string | null; name: string; level: 'viewer' | 'member' }

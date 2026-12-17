@@ -54,51 +54,79 @@
     </div>
   </section>
 
-  <section class="enroll runner-add" id="runner-add" hidden>
-    <h1>Add a Runner</h1>
-    <p class="lead">A runner is a computer your agents work on. Adding one takes two steps: connect it to your account, then let this browser open it.</p>
+  <section class="enroll doors" id="runners" hidden>
+    <h1>Open Your Runners in This Browser</h1>
+    <p class="lead">Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here.</p>
+    <p class="note" id="unenrolled-failed" hidden>Far Cooler couldn’t check which runners your account has. Reload to try again.</p>
     <div class="unenrolled" id="unenrolled" hidden>
-      <h2>Not Set Up in This Browser</h2>
-      <p>These runners are in your account, but this browser can’t open them yet. To open one here, run the command in step 2 on that computer, or approve this browser from a device that already opens it.</p>
+      <h2>Your Runners</h2>
       <ul id="unenrolled-list"></ul>
+    </div>
+    <div class="unenrolled" id="old-paired" hidden>
+      <h2>Connected the Old Way</h2>
+      <ul id="old-paired-list"></ul>
     </div>
     <div class="unenrolled invitations" id="invitations" hidden>
       <h2>Invitations</h2>
       <ul id="invitations-list"></ul>
     </div>
-    <div class="unenrolled" id="old-paired" hidden>
-      <h2>Needs Add Runner</h2>
-      <ul id="old-paired-list"></ul>
+    <h2>A Computer That Isn’t Listed?</h2>
+    <p>If Far Cooler has never been on it, add it as a new runner.</p>
+    <div class="actions">
+      <button class="ui-button" data-ui id="runners-add-new" type="button">Add a New Runner</button>
+      <button class="ui-button" data-ui data-variant="ghost" id="runners-back" type="button" hidden>Back to Runners</button>
     </div>
-    <p class="note" id="unenrolled-failed" hidden>Far Cooler couldn’t check which runners your account has. Reload to try again.</p>
-    <h2>1. Connect It to Your Account</h2>
-    <p>In a terminal on that computer, run <code class="inline" id="add-connect-command">farcooler runner connect</code>, then enter the code it shows. Connecting lists the runner in your account and lets it send you notifications. Already connected? Go on to step 2.</p>
-    <div class="actions"><button class="prominent" id="add-connect" type="button">Enter a Code</button></div>
-    <h2>2. Open It From This Browser</h2>
-    <p>Connecting doesn’t let any browser in. Only a command run on the runner can, so someone who gets into your account still can’t reach your computers.</p>
-    <ol class="steps join-steps">
-      <li>
-        <p>In a terminal on that computer, run this one command:</p>
-        <pre class="command"><code id="join-command">Getting your command…</code></pre>
-        <button class="primary" id="join-copy" type="button" disabled>Copy Command</button>
-      </li>
-      <li>
-        <p>The terminal shows this browser’s passkey. Check that it matches, then type yes.</p>
-        <p class="fingerprint" id="join-fingerprint"></p>
-      </li>
-      <li><p id="join-waiting" role="status">Waiting for your runner. A code appears here to check before anything is added.</p></li>
-    </ol>
-    <p class="hint">The computer needs Far Cooler, and SSH turned on (OpenSSH 8.4 or later). A command works for two minutes, and a new one appears here when it expires. If you’ve lost every device that opens your runners, this is how you get back in.</p>
+  </section>
+
+  <section class="enroll doors" id="door" hidden>
+    <h1 id="door-title"></h1>
+    <p class="lead" id="door-lead"></p>
+    <div class="door-guard" id="door-guard" hidden>
+      <p id="door-have-line"><strong>Already in your account:</strong> <span id="door-have"></span>. Don’t add them again. To use one here, open it in this browser.</p>
+      <p id="door-invited-line">You have an invitation to a teammate’s runner.</p>
+      <button class="ui-button" data-ui id="door-have-open" type="button">Open a Runner I Have</button>
+    </div>
+    <div id="door-install" hidden>
+      <h2>1. Install Far Cooler on It</h2>
+      <p>Follow the <a href="https://farcooler.com/docs/getting-started" target="_blank" rel="noopener">steps for Mac or Linux</a>, and turn on SSH (OpenSSH 8.4 or later). Already installed? Go on to step 2.</p>
+      <h2>2. Add It and Open It Here</h2>
+    </div>
+    <div class="door-ways">
+      <div class="door-way">
+        <h2 id="door-from-terminal" hidden></h2>
+        <ol class="steps join-steps">
+          <li>
+            <p id="join-where"></p>
+            <pre class="command"><code id="join-command">Getting your command…</code></pre>
+            <button class="ui-button" data-ui data-variant="primary" id="join-copy" type="button" disabled>Copy Command</button>
+          </li>
+          <li>
+            <p>The terminal shows this browser’s passkey. Check that it matches, then type yes.</p>
+            <p class="fingerprint" id="join-fingerprint"></p>
+          </li>
+          <li><p id="join-waiting" role="status"></p></li>
+        </ol>
+      </div>
+      <div class="door-way door-nocommand" id="door-nocommand" hidden>
+        <h2 id="door-from-browser"></h2>
+        <p>No command needed. In that browser, select the runner’s name, then Devices, then paste this browser’s code.</p>
+        <div class="actions">
+          <button class="ui-button" data-ui id="door-copy-code" type="button">Copy Code</button>
+          <button class="ui-button" data-ui id="door-show-code" type="button">Show QR Code</button>
+        </div>
+      </div>
+    </div>
+    <p class="hint" id="door-hint" hidden>A command works for two minutes, and a new one appears here when it expires.</p>
     <p class="note" id="join-note" hidden></p>
     <div class="actions">
-      <button class="quiet" id="join-back" type="button" hidden>Back to Runners</button>
-      <button class="quiet" id="join-from-device" type="button">Approve From Another Device</button>
+      <button class="ui-button" data-ui data-variant="ghost" id="join-back" type="button" hidden>Back to Your Runners</button>
+      <button class="ui-button" data-ui data-variant="ghost" id="join-from-device" type="button" hidden>Approve From Another Device</button>
     </div>
   </section>
 
   <section class="enroll connect" id="connect" hidden>
-    <h1>Connect a Runner</h1>
-    <p class="lead">In a terminal on the runner, run <code class="inline" id="connect-command">farcooler runner connect</code>. Type the code it shows.</p>
+    <h1 id="connect-title">Connect a Runner</h1>
+    <p class="lead" id="connect-lead">In a terminal on the runner, run <code class="inline" id="connect-command">farcooler runner connect</code>. Type the code it shows.</p>
     <form class="connect-form" id="connect-form" autocomplete="off" novalidate>
       <label for="connect-code">Code</label>
       <div class="connect-row">
@@ -115,15 +143,23 @@
         <button class="quiet" id="connect-cancel" type="button">Cancel</button>
       </div>
     </div>
+    <div id="connect-already" hidden>
+      <h1 id="connect-already-title"></h1>
+      <p class="lead" id="connect-already-detail"></p>
+      <div class="actions">
+        <button class="ui-button" data-ui data-variant="primary" id="connect-open" type="button"></button>
+        <button class="ui-button" data-ui id="connect-again" type="button">Connect It Again Anyway</button>
+      </div>
+      <p class="hint" id="connect-already-hint"></p>
+    </div>
     <div class="connect-done" id="connect-done" hidden>
       <h2 id="connect-done-title"></h2>
       <p id="connect-done-detail"></p>
       <h2>Then Open It From This Browser</h2>
       <p id="connect-add-browser"></p>
-      <div class="actions"><button class="primary" id="connect-add" type="button">Add This Browser</button></div>
+      <div class="actions"><button class="primary" id="connect-add" type="button">Let This Browser In</button></div>
     </div>
     <p class="note" id="connect-note" role="status" hidden></p>
-    <div class="actions"><button class="quiet" id="connect-back" type="button" hidden>Back to Add a Runner</button></div>
   </section>
 
   <section class="enroll" id="enroll" hidden>
@@ -154,7 +190,7 @@
     <p class="note" id="enroll-note" hidden></p>
     <div class="actions">
       <button class="quiet" id="enroll-back" type="button" hidden>Back to Runners</button>
-      <button class="quiet" id="enroll-add-runner" type="button">Add a Runner Instead</button>
+      <button class="quiet" id="enroll-door" type="button">Back</button>
       <button class="quiet" id="start-over" type="button">Start Over</button>
     </div>
 
@@ -189,7 +225,7 @@
         <p class="link-detail" id="link-detail"></p>
         <details class="passkey-details" open hidden><summary>Details</summary><p></p></details>
         <button class="primary" id="link-action" type="button" hidden>Reconnect</button>
-        <button class="quiet" id="link-fix" type="button" hidden>Add Runner</button>
+        <button class="quiet" id="link-fix" type="button" hidden>Let This Browser In</button>
       </div>
       <p class="note" id="work-status" role="status" hidden></p>
       <div class="workspace-panes">
@@ -287,7 +323,7 @@
   <p id="devices-detail"></p>
   <ul id="devices-list"></ul>
   <h3>Add a Device</h3>
-  <p>Let a new browser or phone open your runners. Do this with it in front of you: open Far Cooler there, sign in, and choose Approve From Another Device.</p>
+  <p>Let a new browser or phone open your runners. Do this with it in front of you: open Far Cooler there, sign in, choose this runner, and select Copy Code or Show QR Code.</p>
   <div class="actions">
     <button class="quiet" id="device-scan" type="button">Scan Its Code</button>
   </div>

@@ -7,8 +7,10 @@
 /// so a link can't carry one: a phished connect takes the victim going to this
 /// page on purpose and typing eight letters a stranger gave them.
 ///
-/// Connecting lets no browser in. Adding this browser stays a command run on
-/// the runner (Add Runner's), and the page says so, and why, once it's done.
+/// Connecting lets no browser in. That stays a command run on the runner (Let
+/// This Browser In), and the page says so, and why, once it's done. A runner
+/// the account already lists is said to be there, with the way to open it
+/// (ov-1907).
 ///
 /// The words are Rust's (crates/client `enroll_view`, R-112): this module asks
 /// for them through the page's `say`, so it needs no wasm and a test loads it
@@ -23,6 +25,8 @@ export interface Looked {
   name: string
   place: string | null
   createdAt: number
+  /// The name and grant key the account already lists this runner under.
+  inAccount: { name: string; grantKey: string | null } | null
 }
 
 export type Refused = 'wrong' | 'limited' | 'offline'
@@ -52,7 +56,8 @@ export async function lookCode(call: Call, code: string): Promise<{ ok: true; lo
   const b = answer.body ?? {}
   if (typeof b.name !== 'string' || typeof b.createdAt !== 'number') return { ok: false, why: 'offline' }
   const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
-  return { ok: true, looked: { name: b.name, place: text(b.place), createdAt: b.createdAt } }
+  const mine = typeof b.inAccount?.name === 'string' ? { name: b.inAccount.name as string, grantKey: text(b.inAccount.grantKey) } : null
+  return { ok: true, looked: { name: b.name, place: text(b.place), createdAt: b.createdAt, inAccount: mine } }
 }
 
 /// Connect Runner: the code is confirmed into this account, or why not.
@@ -76,10 +81,8 @@ export interface ConnectPage {
   call: Call
   cli: string
   now: () => number
-  /// Add Runner, where this browser's own command is.
-  addBrowser: () => void
-  /// Back to where the person came from; null on a page opened at /connect.
-  back: (() => void) | null
+  /// Let This Browser Into `runner`, where this browser's own command is.
+  letIn: (runner: { name: string; grantKey: string | null }) => void
   /// crates/client `enroll_view`'s words (./say).
   say: (what: Say) => string
 }
@@ -93,6 +96,14 @@ export function connectScreen(page: ConnectPage): void {
   const asking = $('connect-asking')
   const done = $('connect-done')
   const note = $('connect-note')
+  const already = $('connect-already')
+  // The page's own heading and field give way to the runner's, and come back.
+  const head = (show: boolean) => {
+    $('connect-title').hidden = !show
+    $('connect-lead').hidden = !show
+    form.hidden = !show
+    already.hidden = show
+  }
   const tell = (words: string) => {
     note.textContent = words
     note.hidden = words === ''
@@ -101,13 +112,10 @@ export function connectScreen(page: ConnectPage): void {
   input.value = ''
   input.disabled = false
   $('connect-look').hidden = false
-  form.hidden = false
+  head(true)
   asking.hidden = true
   done.hidden = true
   tell('')
-  const back = $<HTMLButtonElement>('connect-back')
-  back.hidden = !page.back
-  back.onclick = () => page.back?.()
 
   let code = ''
   form.onsubmit = async event => {
@@ -128,7 +136,21 @@ export function connectScreen(page: ConnectPage): void {
     $('connect-name').textContent = say({ say: 'connect_title', name: looked.name })
     $('connect-origin').textContent = say(origin(looked, page.now()))
     $('connect-does').textContent = say({ say: 'connect_does', name: looked.name })
-    asking.hidden = false
+    const mine = looked.inAccount
+    if (mine) {
+      head(false)
+      $('connect-already-title').textContent = say({ say: 'already_title', name: mine.name })
+      $('connect-already-detail').textContent = say({ say: 'already_detail', name: mine.name })
+      $('connect-already-hint').textContent = say({ say: 'already_hint', name: mine.name })
+      const open = $<HTMLButtonElement>('connect-open')
+      open.textContent = say({ say: 'open_here_runner', name: mine.name })
+      open.onclick = () => page.letIn(mine)
+      $<HTMLButtonElement>('connect-again').onclick = () => {
+        head(true)
+        submit.hidden = true
+        asking.hidden = false
+      }
+    } else asking.hidden = false
     const confirm = $<HTMLButtonElement>('connect-confirm')
     confirm.disabled = false
     confirm.onclick = async () => {
@@ -145,7 +167,7 @@ export function connectScreen(page: ConnectPage): void {
       $('connect-done-title').textContent = say({ say: 'connect_answer_title', name })
       $('connect-done-detail').textContent = say({ say: 'connect_answer_detail', name })
       $('connect-add-browser').textContent = say({ say: 'connect_add_browser', name })
-      $<HTMLButtonElement>('connect-add').onclick = () => page.addBrowser()
+      $<HTMLButtonElement>('connect-add').onclick = () => page.letIn({ name: mine?.name ?? name, grantKey: mine?.grantKey ?? null })
       done.hidden = false
     }
     $<HTMLButtonElement>('connect-cancel').onclick = () => connectScreen(page)

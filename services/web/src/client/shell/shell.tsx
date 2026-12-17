@@ -83,7 +83,7 @@ const VIEWS = {
   // The connection's notice and its Reconnect live in #work, which a Glacier
   // screen hides: while one shows, the notice stands above it.
   link: lent('link-note'),
-  screens: parked('status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'),
+  screens: parked('status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work'),
   side: parked('workspace-side'),
   unenrolled: parked('side-unenrolled'),
 }
@@ -140,7 +140,7 @@ const NOWHERE = stay()
 
 /// What fills the frame's page slot: the banners, the head (at work, but not
 /// over a terminal: its own bar names it), and the old screens. Before work
-/// (Connect, enrolling, Add Runner) the frame is bare, with no sidebar and so no
+/// (Connect, enrolling, the runner screens) the frame is bare, with no sidebar and so no
 /// Settings in it: a Settings button at the foot keeps the account's controls
 /// and Sign Out in reach there, as the old footer did (ov-1778).
 ///
@@ -182,7 +182,7 @@ export function RunnerSheet({ store = defaultStore, close }: { store?: ShellStor
       {work && <Legacy view={VIEWS.unenrolled} state={state} />}
     </div>
     {work && !state.local && <div className="runner-tools">
-      <Button variant="ghost" id="add-runner" onClick={() => { close(); store.handlers.addRunner() }}>Add Runner</Button>
+      <Button variant="ghost" id="add-runner" onClick={() => { close(); store.handlers.addRunner() }}>Add a New Runner</Button>
       <Button variant="ghost" id="show-devices" aria-haspopup="dialog" onClick={() => { close(); store.handlers.devices() }}>Devices</Button>
     </div>}
   </div>
@@ -198,7 +198,7 @@ export function legacyTools(state: ShellState): { id: string; label: string; dis
     tools.push({ id: tool, label: state.tools[tool].label, disabled: state.tools[tool].disabled })
   }
   tools.push({ id: 'runner', label: state.runner.label ? `Runner: ${state.runner.label}` : 'Runner' })
-  if (!state.local) tools.push({ id: 'add-runner', label: 'Add Runner' }, { id: 'devices', label: 'Devices' })
+  if (!state.local) tools.push({ id: 'add-runner', label: 'Add a New Runner' }, { id: 'devices', label: 'Devices' })
   if (state.lost) tools.push({ id: 'lost', label: `Lost Terminals (${state.lost})` })
   return tools
 }

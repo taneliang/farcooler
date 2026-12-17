@@ -43,9 +43,10 @@ import { useConversationWords } from './chat-copy'
 import { onPasskeyDetails, withPasskeyDetail } from './passkey-errors'
 import { askToUsePasskey, LATE } from './passkey-prompt'
 import { scan } from './qr'
-import { drawUnenrolled } from './add-runner'
+import { drawUnenrolled, type Unenrolled } from './add-runner'
 import { thisDevice } from './device-name'
 import { connectScreen } from './connect'
+import { loadDoor, openDoor } from './doors'
 import { enrollingScreens } from './enrolling'
 import { say } from './say'
 import { AccountSheet, type AccountView } from './account'
@@ -105,7 +106,7 @@ async function checkVersion(): Promise<void> {
   $('update').removeAttribute('hidden')
 }
 
-const SCREENS = ['status', 'runner-add', 'connect', 'enroll', 'compare', 'join', 'work'] as const
+const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work'] as const
 
 function show(screen: typeof SCREENS[number]): void {
   for (const id of SCREENS) $(id).toggleAttribute('hidden', id !== screen)
@@ -347,7 +348,7 @@ async function register(session: Session): Promise<void> {
 
 // MARK: Enrolling
 
-const { firstScreen, addRunner, enroll, listUnenrolled, dropSecret, takeAdded } = enrollingScreens<Session>({ $, show, relayRaw, deviceName: thisDevice, register, work, keepCopy, vouch })
+const { firstScreen, runners, letIn, addNew, listUnenrolled, dropSecret, takeAdded } = enrollingScreens<Session>({ $, show, status, relayRaw, deviceName: thisDevice, register, work, keepCopy, vouch })
 
 // MARK: Vouching for pins
 
@@ -483,27 +484,27 @@ function stopNeeds(): void {
 /// The start screen, or straight to the runner when a tab here is signed in to
 /// it already (ov-1898). `alone` never looks for one.
 async function work(session: Session, alone = false): Promise<void> {
-  const runners = session.device.runners ?? []
+  const granted = session.device.runners ?? []
   const added = takeAdded()
   if (!added && !await linkNames(session)) return
   const wanted = linkedRunner()
   const target = added
-    ? runners.find(r => r.id === added && r.why === '')
-    : wanted ? runners.find(r => r.id === wanted && r.why === '') : runners.find(r => r.why === '')
+    ? granted.find(r => r.id === added.id && r.why === '')
+    : wanted ? granted.find(r => r.id === wanted && r.why === '') : granted.find(r => r.why === '')
   if (wanted && !target) {
     status('This runner is unavailable', 'Open this link in a browser paired with the runner.',
-      { label: 'Add Again', run: () => void addAgain(session) }, () => void addRunner(session), say({ say: 'add_runner' }))
+      { label: 'Add Again', run: () => void addAgain(session) }, () => void addNew(session), say({ say: 'add_new_runner' }))
     offerRunners(session, null)
     return
   }
   if (!target) {
-    const first = runners[0]
+    const first = granted[0]
     status(
       'No runner here can be opened from a browser yet',
       first ? unreachable(first.why, first.label, first.cause) : 'No runner was granted to this browser.',
       { label: 'Add Again', run: () => void addAgain(session) },
-      () => void addRunner(session),
-      say({ say: 'add_runner' }),
+      () => void addNew(session),
+      say({ say: 'add_new_runner' }),
     )
     offerRunners(session, null)
     return
@@ -514,20 +515,28 @@ async function work(session: Session, alone = false): Promise<void> {
 
   // A button first: the passkey prompt this leads to needs a click (Safari).
   const connectToIt = `Connect to ${target.label}`
+  // Just let in: what that did, with the way on and the way to the others.
+  if (added) {
+    return status(
+      say({ say: added.isNew ? 'added_title' : 'let_in_done', runner: target.label }),
+      say({ say: 'added_detail' }),
+      { label: connectToIt, run: () => void connectTo(session, target) },
+      () => void work(session),
+      say({ say: 'all_runners' }),
+    )
+  }
   status(
-    added ? say({ say: 'added_title', runner: target.label }) : connectToIt,
-    added ? say({ say: 'added_detail' }) : 'You’ll touch your passkey to sign in.',
-    { label: added ? connectToIt : 'Connect', run: () => void connectTo(session, target) },
-    () => void addRunner(session),
-    say({ say: 'add_runner' }),
+    connectToIt,
+    'You’ll touch your passkey to sign in.',
+    { label: 'Connect', run: () => void connectTo(session, target) },
+    () => void addNew(session),
+    say({ say: 'add_new_runner' }),
   )
-  // One just added may not be on the account's list of who it takes yet, so
-  // its check only marks the list.
-  offerRunners(session, target, added ? undefined : { down: word => cantConnect(session, target, word) })
+  offerRunners(session, target, { down: word => cantConnect(session, target, word) })
 }
 
 const { offerRunners, connectFix, cantConnect, linkNames, nameRunners } = connectHelp<Session>({
-  status, choice, listUnenrolled, connectTo, addRunner, addAgain, signOut, work,
+  status, choice, listUnenrolled, connectTo, letIn, addAgain, signOut, work,
 })
 
 /// The passkey's signature over the SSH login's data: asked for straight
@@ -725,7 +734,8 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
     return
   }
 
-  const toAddRunner = steps('add_runner').run
+  const toAddRunner = () => { leave(); void addNew(session) }
+  const toSetUp = (runner: Unenrolled) => { leave(); void letIn(session, { name: runner.name, grantKey: runner.grantKey, grantId: runner.grantId }) }
   const devices = new DevicesSheet($('devices') as HTMLDialogElement, $, {
     runners: () => liveRunners(session, target, reconnector),
     offline: () => {
@@ -756,7 +766,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
   if (!session.local) void listUnenrolled(session).then(listed => {
     if ($('work').hidden) return
     $('side-unenrolled').hidden = !listed?.length
-    drawUnenrolled($('side-unenrolled-list'), listed ?? [], toAddRunner, Date.now())
+    drawUnenrolled($('side-unenrolled-list'), listed ?? [], toSetUp, Date.now())
   })
   installWorkflowPort(id => id === target.id && reconnector.current ? workflowPort : null)
   frontRunner = target.id
@@ -1241,7 +1251,7 @@ async function addAgain(session: Session): Promise<void> {
   delete session.device.offerShownAt
   await saveDevice(session.device)
   await keepCopy(session)
-  void addRunner(session)
+  void runners(session)
 }
 
 // MARK: Boot
@@ -1380,12 +1390,12 @@ async function start(watch: StartWatch): Promise<void> {
   }
 
   // Opened at /connect (ov-1612): the code `farcooler runner connect` printed
-  // needs only a session. Adding this browser afterwards is Add Runner's,
-  // which starts at /. Nothing is read from the address but its path, so a
+  // needs only a session. Letting this browser in afterwards is a door, which
+  // starts at /. Nothing is read from the address but its path, so a
   // link can't fill in a code.
   if (location.pathname === '/connect') {
     watch.done()
-    connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), addBrowser: () => location.assign('/'), back: null, say })
+    connectScreen({ $, show, call: relayRaw, cli: cliName(), now: () => Date.now(), letIn: runner => openDoor(runner), say })
     return
   }
 
@@ -1425,7 +1435,7 @@ async function start(watch: StartWatch): Promise<void> {
   watch.done()
   if (!device.passkey && (vaults.length || pins.length)) restoreScreen(session, migrated)
   else if (!device.passkey) passkeyScreen(session, migrated)
-  else if (device.runners?.length) void work(session)
+  else if (device.runners?.length && !loadDoor()) void work(session)
   else void firstScreen(session)
 }
 

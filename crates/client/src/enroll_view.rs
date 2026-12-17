@@ -1,5 +1,5 @@
-//! What the browser's Add Runner, approval and Devices screens say (ov-1490,
-//! R-112): the page names which sentence it needs and the runner data in it,
+//! What the browser's runner, approval and Devices screens say (ov-1490,
+//! ov-1907, R-112): the page names which sentence it needs and the runner data in it,
 //! and draws what this answers.
 
 use serde::Deserialize;
@@ -8,8 +8,30 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "say", rename_all = "snake_case")]
 pub enum Say {
-    // Add Runner, and this browser's own code.
-    AddRunner,
+    // The two doors (ov-1907): a runner is added once, a runner lets a
+    // browser in, and this browser's own code.
+    AddNewRunner,
+    LetBrowserIn,
+    OpenHere,
+    OpenHereRunner { name: String },
+    LetInTitle { name: String },
+    LetInLead { name: String },
+    /// An admin's invitation to someone else's runner (ov-1588).
+    InvitedLead { name: String, by: Option<String> },
+    FromTerminal { name: String },
+    FromBrowser { name: String },
+    /// The step that runs the command: on the runner `name`, or on a computer
+    /// that isn't in the account yet.
+    RunCommand { name: Option<String> },
+    WaitingFor { name: Option<String> },
+    /// The command ran on `ran`, not the runner chosen; `listed` says whether
+    /// `ran` is in the account already.
+    OtherTitle { ran: String, chosen: String },
+    OtherDetail { ran: String, chosen: String, listed: bool },
+    GoBackTo { name: String },
+    TakeInstead { name: String, listed: bool },
+    AllRunners,
+    LetInDone { runner: String },
     GettingCommand,
     CommandExpired,
     CommandUnavailable,
@@ -68,6 +90,10 @@ pub enum Say {
     ConnectAnswerTitle { name: String },
     ConnectAnswerDetail { name: String },
     ConnectAddBrowser { name: String },
+    /// A code whose runner the account already lists (ov-1907).
+    AlreadyTitle { name: String },
+    AlreadyDetail { name: String },
+    AlreadyHint { name: String },
     ConnectMalformed,
     ConnectedFrom { place: String },
 
@@ -97,7 +123,32 @@ fn named(runner: Option<String>) -> String {
 
 pub fn words(say: Say) -> String {
     match say {
-        Say::AddRunner => "Add Runner".into(),
+        Say::AddNewRunner => "Add a New Runner".into(),
+        Say::LetBrowserIn => "Let This Browser In".into(),
+        Say::OpenHere => "Open in This Browser".into(),
+        Say::OpenHereRunner { name } => format!("Open {name} in This Browser"),
+        Say::LetInTitle { name } => format!("Let This Browser Into {name}"),
+        Say::LetInLead { name } => format!("{name} is already in your account, so there’s nothing to add or connect again. It only has to let this browser in, once."),
+        Say::InvitedLead { name, by } => format!(
+            "{} invited you to {name}. The invitation doesn’t let you in by itself: {name} has to let this browser in, once. \
+             If you can’t sign in to {name}, send the command to someone who can and ask them to run it there.",
+            by.filter(|b| !b.trim().is_empty()).unwrap_or_else(|| "An admin".into())
+        ),
+        Say::FromTerminal { name } => format!("From {name}’s Terminal"),
+        Say::FromBrowser { name } => format!("From a Browser That Opens {name}"),
+        Say::RunCommand { name: Some(name) } => format!("In a terminal on {name}, run this command. It lets this browser in and changes nothing else."),
+        Say::RunCommand { name: None } => "In a terminal on that computer, run this command. It adds the computer to your account and lets this browser in, both at once.".into(),
+        Say::WaitingFor { name } => format!("Waiting for {}. A code appears here to check.", name.as_deref().unwrap_or("the computer")),
+        Say::OtherTitle { ran, chosen } => format!("This is {ran}, not {chosen}"),
+        Say::OtherDetail { ran, chosen, listed } => {
+            let holds = if listed { "which is already in your account" } else { "which isn’t in your account yet" };
+            format!("You chose {chosen}, but the command ran on {ran}, {holds}. To open {chosen}, run the command on {chosen}.")
+        }
+        Say::GoBackTo { name } => format!("Go Back to {name}"),
+        Say::TakeInstead { name, listed: false } => format!("Add {name} Instead"),
+        Say::TakeInstead { name, listed: true } => format!("Open {name} Instead"),
+        Say::AllRunners => "All Runners".into(),
+        Say::LetInDone { runner } => format!("{runner} opens in this browser now"),
         Say::GettingCommand => "Getting your command…".into(),
         Say::CommandExpired => "That command expired, so here’s a new one. Copy it again.".into(),
         Say::CommandUnavailable => "Far Cooler couldn’t make a command just now. Reload the page to try again.".into(),
@@ -105,9 +156,9 @@ pub fn words(say: Say) -> String {
         Say::CopyByHand => "Select It and Copy".into(),
         Say::CodeExpired => "That code expired, so here’s a new one. Scan or copy it again.".into(),
         Say::OwnPasskey { fingerprint } => format!("This browser’s passkey: {fingerprint}"),
-        Say::NotInAccount => "You can open this runner here, but Far Cooler couldn’t add it to your account. Run a new command on it to finish.".into(),
-        Say::AddedTitle { runner } => format!("{runner} is added"),
-        Say::AddedDetail => "Touch your passkey to open its terminals and workspaces.".into(),
+        Say::NotInAccount => "Far Cooler couldn’t tell your runner that the codes matched, so it hasn’t let this browser in. Here’s a new command.".into(),
+        Say::AddedTitle { runner } => format!("{runner} is in your account and opens here"),
+        Say::AddedDetail => "Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser.".into(),
         Say::LastHeard { at, now } => last_heard(at, now),
         Say::SetUp => "Set Up".into(),
         Say::SetUpRunner { name } => format!("Set Up {name}"),
@@ -148,8 +199,11 @@ pub fn words(say: Say) -> String {
         Say::ConnectAnswerDetail { name } => format!("{name}’s terminal asks whether to connect to your account. Type y there to finish."),
         Say::ConnectAddBrowser { name } => format!(
             "Connecting puts {name} in your account, but it doesn’t let any browser in. Only a command run on the runner itself can, \
-             so someone who gets into your account still can’t reach it. To open it here, select Add This Browser and run the command it shows on the runner."
+             so someone who gets into your account still can’t reach it. To open it here, select Let This Browser In and run the command it shows on the runner."
         ),
+        Say::AlreadyTitle { name } => format!("{name} Is Already in Your Account"),
+        Say::AlreadyDetail { name } => format!("You don’t need to connect it again. Connecting doesn’t let a browser in, so it wouldn’t help this one open {name}."),
+        Say::AlreadyHint { name } => format!("Connect again only if {name} stopped sending notifications. To leave it as it is, press Control-C in {name}’s terminal."),
         Say::ConnectMalformed => "Type the 8 letters the runner shows, like WDJB-MJHT.".into(),
         Say::ConnectedFrom { place } => format!("Connected from {place}"),
         Say::RunnersTitle => "Your Runners".into(),
@@ -194,8 +248,7 @@ fn invitation(by: Option<String>, name: &str, level: &str) -> String {
     let level = if level == "viewer" { "a Viewer" } else { "a Member" };
     format!(
         "{who} invited you to {name} as {level}. The invitation doesn’t let you in by itself. \
-         To open {name}, sign in to it over SSH and run the command below in its terminal, \
-         or send the command to someone who can sign in to {name} and ask them to run it there."
+         Choose Open in This Browser for the command that {name} has to run."
     )
 }
 
@@ -297,6 +350,22 @@ mod tests {
     }
 
     #[test]
+    fn the_two_doors_name_the_runner() {
+        assert_eq!(said(r#"{"say":"let_in_title","name":"carson"}"#), "Let This Browser Into carson");
+        assert_eq!(said(r#"{"say":"other_title","ran":"studio","chosen":"carson"}"#), "This is studio, not carson");
+        assert_eq!(
+            said(r#"{"say":"other_detail","ran":"studio","chosen":"carson","listed":false}"#),
+            "You chose carson, but the command ran on studio, which isn’t in your account yet. To open carson, run the command on carson."
+        );
+        assert!(said(r#"{"say":"other_detail","ran":"studio","chosen":"carson","listed":true}"#).contains("which is already in your account"));
+        assert_eq!(said(r#"{"say":"take_instead","name":"studio","listed":false}"#), "Add studio Instead");
+        assert_eq!(said(r#"{"say":"take_instead","name":"studio","listed":true}"#), "Open studio Instead");
+        assert_eq!(said(r#"{"say":"run_command","name":"carson"}"#), "In a terminal on carson, run this command. It lets this browser in and changes nothing else.");
+        assert_eq!(said(r#"{"say":"waiting_for","name":null}"#), "Waiting for the computer. A code appears here to check.");
+        assert!(said(r#"{"say":"invited_lead","name":"carson","by":null}"#).starts_with("An admin invited you to carson."));
+    }
+
+    #[test]
     fn a_removal_claims_only_the_runners_it_left() {
         let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         let say = |done: &[&str], failed: &[&str], offline: &[&str]| {
@@ -315,8 +384,7 @@ mod tests {
         assert_eq!(
             said(r#"{"say":"invitation","by":"alice@example.test","name":"Studio","level":"member"}"#),
             "alice@example.test invited you to Studio as a Member. The invitation doesn’t let you in by itself. \
-             To open Studio, sign in to it over SSH and run the command below in its terminal, \
-             or send the command to someone who can sign in to Studio and ask them to run it there."
+             Choose Open in This Browser for the command that Studio has to run."
         );
         assert!(said(r#"{"say":"invitation","by":null,"name":"Studio","level":"viewer"}"#).starts_with("An admin invited you to Studio as a Viewer."));
         assert_eq!(said(r#"{"say":"decline_runner","name":"Studio"}"#), "Decline the Invitation to Studio");
@@ -354,7 +422,7 @@ mod tests {
         let add = said(r#"{"say":"connect_add_browser","name":"studio"}"#);
         assert!(add.contains("doesn’t let any browser in"));
         assert!(add.contains("Only a command run on the runner itself can"));
-        assert!(add.contains("select Add This Browser and run the command it shows on the runner"));
+        assert!(add.contains("select Let This Browser In and run the command it shows on the runner"));
         // A long name is said once.
         assert_eq!(add.split("studio").count(), 2);
         assert_eq!(said(r#"{"say":"connect_answer_title","name":"studio"}"#), "Now answer y on studio");

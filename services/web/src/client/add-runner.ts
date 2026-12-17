@@ -1,5 +1,5 @@
-/// Add Runner (ov-1490): the one command to run on a computer, and the
-/// account's runners this browser doesn't open yet.
+/// The account's runners this browser doesn't open yet, and the one command
+/// that lets it in (ov-1490, ov-1907).
 ///
 /// The command carries this browser's own offer (crates/ceremony `JoinCode`),
 /// so nobody between the page and the terminal can put another key in it. The
@@ -14,6 +14,9 @@ export interface Unenrolled {
   lastSeenAt: number | null
   /// Where `farcooler runner connect` was run from (ov-1612), when it was.
   connectedFrom?: string | null
+  /// The relay's grant key, and a grant this browser holds and can't dial.
+  grantKey?: string | null
+  grantId?: string | null
 }
 
 export interface JoinDeps {
@@ -55,10 +58,24 @@ export async function unenrolledRunners(deps: ListDeps, account: string, grants:
   return JSON.parse(deps.unenrolled(JSON.stringify(lists), account, JSON.stringify(grants ?? []))) as Unenrolled[]
 }
 
-/// Draw the not-yet-set-up list, each with its Set Up button.
-export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], setUp: ((name: string) => void) | null, now: number): void {
+/// A button as the design system draws it.
+export function uiButton(label: string, variant: 'primary' | 'secondary' | 'ghost', onClick: () => void): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'ui-button'
+  button.dataset.ui = ''
+  if (variant !== 'secondary') button.dataset.variant = variant
+  button.textContent = label
+  button.onclick = onClick
+  return button
+}
+
+/// Draw the not-yet-set-up list, each runner with its button: Set Up in the
+/// lists beside another screen, Open in This Browser on the runners screen,
+/// where the first is the filled one. Either opens that runner's own screen.
+export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], open: ((runner: Unenrolled) => void) | null, now: number, style: 'set_up' | 'open' = 'set_up'): void {
   list.replaceChildren(
-    ...runners.map(runner => {
+    ...runners.map((runner, index) => {
       const item = document.createElement('li')
       const name = document.createElement('strong')
       name.textContent = runner.name
@@ -72,13 +89,10 @@ export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], setUp: 
         from.textContent = say({ say: 'connected_from', place: runner.connectedFrom })
         item.append(from)
       }
-      if (setUp) {
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.className = 'quiet'
-        button.textContent = say({ say: 'set_up' })
-        button.setAttribute('aria-label', say({ say: 'set_up_runner', name: runner.name }))
-        button.onclick = () => setUp(runner.name)
+      if (open) {
+        const label = style === 'open' ? say({ say: 'open_here' }) : say({ say: 'set_up' })
+        const button = uiButton(label, style === 'open' && index === 0 ? 'primary' : 'secondary', () => open(runner))
+        button.setAttribute('aria-label', style === 'open' ? say({ say: 'open_here_runner', name: runner.name }) : say({ say: 'set_up_runner', name: runner.name }))
         item.append(button)
       }
       return item
@@ -86,21 +100,20 @@ export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], setUp: 
   )
 }
 
-/// Draw the invitations (ov-1588), each with a Decline button. An invitation
-/// grants nothing, so it is never drawn as a runner this person can open.
-export function drawInvitations(list: HTMLElement, invitations: Invitation[], decline: (invitation: Invitation) => void): void {
+/// Draw the invitations (ov-1588), each with the way in and a Decline button.
+/// An invitation grants nothing, so it is never drawn as a runner this person
+/// can open.
+export function drawInvitations(list: HTMLElement, invitations: Invitation[], open: (invitation: Invitation) => void, decline: (invitation: Invitation) => void): void {
   list.replaceChildren(
     ...invitations.map(invitation => {
       const item = document.createElement('li')
       const words = document.createElement('span')
       words.textContent = say({ say: 'invitation', by: invitation.invitedBy, name: invitation.name, level: invitation.level })
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.className = 'quiet'
-      button.textContent = say({ say: 'decline' })
-      button.setAttribute('aria-label', say({ say: 'decline_runner', name: invitation.name }))
-      button.onclick = () => decline(invitation)
-      item.append(words, button)
+      const way = uiButton(say({ say: 'open_here' }), 'secondary', () => open(invitation))
+      way.setAttribute('aria-label', say({ say: 'open_here_runner', name: invitation.name }))
+      const no = uiButton(say({ say: 'decline' }), 'ghost', () => decline(invitation))
+      no.setAttribute('aria-label', say({ say: 'decline_runner', name: invitation.name }))
+      item.append(words, way, no)
       return item
     }),
   )
