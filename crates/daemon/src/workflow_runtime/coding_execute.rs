@@ -478,6 +478,9 @@ impl Exec {
         let pinned_environment = command.environment.clone();
         self.attach_owned_directory(binding, owner, &mut command)?;
         self.cap_tests(&binding.effect.kind, &binding.effect.machine_env, &mut command.environment);
+        if let Err(error) = Self::budget_cargo(&binding.effect.kind, &mut command.environment) {
+            tracing::warn!(effect = %binding.effect.id, %error, "the step's cargo runs outside the machine's CPU budget");
+        }
         // The seed holds the build output, so it is cloned where that now lives (ov-1768).
         if let Some(scratch) = command.environment.get(super::owned_directories::BUILD_ENV)
             .or_else(|| command.environment.get(super::owned_directories::SCRATCH_ENV)) {

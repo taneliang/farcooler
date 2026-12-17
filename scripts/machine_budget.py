@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""One machine-wide budget of CPU slots for every landing check and scripts/heavy build (ov-1887).
+"""One machine-wide budget of CPU slots for every landing check, scripts/heavy build and agent's own cargo
+(ov-1887; agents' through scripts/cargo_budget.py, ov-1925).
 
 Each parallel family used to run as many compilers and tests as the machine's whole share, and two checks doubled
 that: load passed carson's limit of 20 twice on Dec 16. Now a step holds slots while it runs, and all its gate's

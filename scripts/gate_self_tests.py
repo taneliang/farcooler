@@ -147,10 +147,11 @@ def place(step, stopped):
 
 
 def self_test_parts(root):
-    """lane-gate.py's self-test: its own checks, in two halves, and the six scripts' that go with it."""
+    """lane-gate.py's self-test: its own checks, in two halves, and the seven scripts' that go with it."""
     script = lambda name, *args: [sys.executable, str(root / "scripts" / name), *args]
     return [("process_guard_test", script("process_guard_test.py")),
             ("lane-gate", script("lane-gate.py", "--self-test-core")),
             ("lane-gate verdicts", script("lane-gate.py", "--self-test-verdicts")),
             *((name, script(name + ".py")) for name in ("landing-policy-test", "landing-gate-test", "landing-benchmark-test",
-                                                               "machine-budget-test", "landing-tree-test"))]
+                                                               "machine-budget-test", "cargo-budget-test",
+                                                               "landing-tree-test"))]

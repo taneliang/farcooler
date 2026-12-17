@@ -12,6 +12,21 @@ const GIB: u64 = 1024 * 1024 * 1024;
 /// and vitest's workers, whichever pool a suite uses. The repo has no Playwright runner to cap, only scripts.
 const TEST_JOBS_ENV: [&str; 3] = ["NEXTEST_TEST_THREADS", "VITEST_MAX_FORKS", "VITEST_MAX_THREADS"];
 
+/// The runner's `cargo` for an agent's step (`Exec::budget_cargo`). The tree decides what the budget is: in one with
+/// `scripts/cargo_budget.py` it runs there, else it is the next cargo on PATH.
+const CARGO_SHIM: &str = r#"#!/bin/sh
+# The runner's cargo for this step (ov-1925): in a tree with scripts/cargo_budget.py, a cargo that compiles runs
+# inside the machine's CPU budget. Anywhere else this is the next cargo on PATH.
+top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$top/scripts/cargo_budget.py" ] &&
+    command -v python3 >/dev/null 2>&1 && exec python3 "$top/scripts/cargo_budget.py" "$(dirname -- "$0")" "$@"
+IFS=:
+for dir in $PATH; do
+    [ -x "${dir:-.}/cargo" ] && ! [ "${dir:-.}/cargo" -ef "$0" ] && exec "${dir:-.}/cargo" "$@"
+done
+echo "cargo: not found on PATH" >&2
+exit 127
+"#;
+
 /// What this machine has: its cores, its memory, and the size of the volume `root` is on.
 pub(crate) fn this_machine(root: &Path) -> MachineSize {
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
@@ -73,6 +88,25 @@ impl Exec {
                 environment.insert(key.into(), jobs.to_string());
             }
         }
+    }
+
+    /// Puts the runner's `cargo` first on the PATH of an agent's step, a Build or a Review (ov-1925), so the cargo the
+    /// agent runs itself draws on the machine's CPU budget as every landing check's does (`scripts/cargo_budget.py`
+    /// in a tree that has it, `scripts/machine_budget.py` for the budget). It goes in the step's build folder, which
+    /// is on the main disk and is the step's alone. Added at launch, as `cap_tests` is, not to the recorded command.
+    pub(super) fn budget_cargo(kind: &EffectKind, environment: &mut std::collections::BTreeMap<String, String>)
+        -> std::io::Result<()> {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        if !matches!(kind, EffectKind::Execute(StageKind::Build | StageKind::Review(_))) { return Ok(()); }
+        let Some(build) = environment.get(super::owned_directories::BUILD_ENV) else { return Ok(()) };
+        let bin = Path::new(build).join("bin");
+        std::fs::DirBuilder::new().mode(0o700).create(&bin)?;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(bin.join("cargo"))?;
+        std::io::Write::write_all(&mut file, CARGO_SHIM.as_bytes())?;
+        let bin = bin.to_string_lossy().into_owned();
+        let path = environment.get("PATH").map_or(bin.clone(), |rest| format!("{bin}:{rest}"));
+        environment.insert("PATH".into(), path);
+        Ok(())
     }
 
     /// What the dependency seed's command runs with, and the load it waits under (ov-1843). As for a step, a limit
@@ -252,6 +286,50 @@ each!(a b c d e f g h);
             assert_eq!(capped(lane.clone(), Some(4), &[]), all(""));
             assert_eq!(capped(lane, None, &[("NEXTEST_TEST_THREADS", "16")]), ["16", "", ""].map(String::from));
         }
+    }
+
+    /// A Build or a Review finds the runner's cargo first on its PATH (ov-1925). In a tree with
+    /// scripts/cargo_budget.py it runs that, told where the shim is; anywhere else it is the next cargo on PATH.
+    /// A check and a landing check keep their own PATH.
+    #[test]
+    fn an_agents_step_runs_its_cargo_through_the_budget() {
+        use farcooler_workflow::Reviewer;
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("fake");
+        std::fs::create_dir(&fake).unwrap();
+        std::fs::write(fake.join("cargo"), "#!/bin/sh\necho \"plain $*\"\n").unwrap();
+        std::fs::write(fake.join("python3"), "#!/bin/sh\necho \"budget $*\"\n").unwrap();
+        for tool in ["cargo", "python3"] {
+            std::fs::set_permissions(fake.join(tool), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        let path = format!("{}:/usr/bin:/bin", fake.display());
+        let step = |kind: StageKind, name: &str| {
+            let build = dir.path().join(name);
+            std::fs::create_dir(&build).unwrap();
+            let mut environment = std::collections::BTreeMap::from([("PATH".to_string(), path.clone()),
+                (super::super::owned_directories::BUILD_ENV.to_string(), build.to_string_lossy().into_owned())]);
+            Exec::budget_cargo(&EffectKind::Execute(kind), &mut environment).unwrap();
+            environment.remove("PATH").unwrap()
+        };
+        assert_eq!((step(StageKind::Check, "check"), step(StageKind::Run, "landing")), (path.clone(), path.clone()));
+        let review = step(StageKind::Review(Reviewer::Agent), "review");
+        assert_eq!(review, format!("{}:{path}", dir.path().join("review/bin").display()));
+        let shim = dir.path().join("build/bin");
+        let path = step(StageKind::Build, "build");
+        assert_eq!(path, format!("{}:{}", shim.display(), fake.display()) + ":/usr/bin:/bin");
+        let cargo = |cwd: &Path| {
+            let out = std::process::Command::new("cargo").arg("build").current_dir(cwd).env_clear().env("PATH", &path)
+                .output().unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let tree = dir.path().join("tree");
+        std::fs::create_dir_all(tree.join("scripts")).unwrap();
+        assert_eq!(cargo(&tree), "plain build\n", "not a git tree");
+        assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&tree).status().unwrap().success());
+        assert_eq!(cargo(&tree), "plain build\n", "a tree without the budget's script");
+        std::fs::write(tree.join("scripts/cargo_budget.py"), "").unwrap();
+        let top = tree.canonicalize().unwrap();
+        assert_eq!(cargo(&tree), format!("budget {}/scripts/cargo_budget.py {} build\n", top.display(), shim.display()));
     }
 
     #[test]

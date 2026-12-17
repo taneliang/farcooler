@@ -164,6 +164,7 @@ NO_READER = (
     landing-policy-test.py landing-tree-test.py landing-timing.py landing_policy.py lane-gate-lifetime-test.py
     lane-gate.py lint-gate.sh linux-runner-package-test.py linux-runner-push-test.sh linux-runner-systemd-test.sh
     mac-runner-first-move-rehearsal.py mac-runner-handoff-test.py mac-runner-package-test.py
+    cargo-budget-test.py cargo_budget.py
     machine-budget-test.py mac-runner-panes.sh mac-runner-public-keys.txt macos-rust-soak-test.py macos-rust-soak.py
     macos-rust-tests.json macos-rust-tests.py merge-runner-manifest.sh migration-lint.py
     openai-prices.py package-linux-runner.sh package-mac-runner.sh plan-layer-lint.py

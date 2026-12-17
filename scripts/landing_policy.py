@@ -190,6 +190,8 @@ SCRIPT_USERS = {
     'scripts/manager-skill-pressure/score.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/landing-tree-test.py': {'wire'},  # wire lane-gate --self-test runs it (ov-1892).
     'scripts/machine-budget-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite.
+    'scripts/cargo-budget-test.py': {'wire'},  # wire lane-gate --self-test runs it (ov-1925).
+    'scripts/cargo_budget.py': {'wire'},  # An agent's cargo in the budget (ov-1925); only its wire test runs it.
     'scripts/machine_budget.py': None,  # Full: lane-gate and heavy run their steps in its slots (ov-1887).
     'scripts/machine_limits.py': None,  # Full: lane-gate and heavy_lock read build jobs and the load limit from it.
     'scripts/migration-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
@@ -302,7 +304,7 @@ _GATE_TEST_READS = (
 # lane-gate --self-test runs the landing gate's, policy's, benchmark's and process
 # guard's tests too; the fixture and lifetime tests run all of it again.
 _LANE_READS = _GATE_TEST_READS + (
-    "scripts/landing-policy-test.py", "scripts/landing-tree-test.py", "scripts/machine-budget-test.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
+    "scripts/landing-policy-test.py", "scripts/landing-tree-test.py", "scripts/machine-budget-test.py", "scripts/cargo-budget-test.py", "scripts/cargo_budget.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
     "scripts/process_guard_test.py", "scripts/tmux-leak-check.py", "scripts/test-leak-check.py",
     "scripts/web-gate-inputs.py", "scripts/gate-test-fixture.py", "scripts/gate-test-fixture-test.py",
     "scripts/lane-gate-lifetime-test.py", ".github/actionlint.yaml", "services/web/test/browser/", "crates/protocol/build.rs",

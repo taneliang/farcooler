@@ -148,6 +148,10 @@ holds slots from one machine-wide set (`scripts/machine_budget.py`), and so does
 - **Tests:** a nextest run takes up to half the slots, and its thread count follows from what it got.
 - **Two gates:** each may use everything the other doesn't want. When one is short, the one over an even share
   gives slots back as its compilers end.
+- **Builders (ov-1925):** the runner puts a `cargo` of its own first on every Build and Review's PATH, in the
+  step's build folder. In this repo it runs `scripts/cargo_budget.py`, so a cargo the agent runs that compiles
+  holds slots and takes tokens like a gate's. However many slots are busy, builders compile no more at once than the
+  budget has, and one alone may use all of it. `cargo metadata`, `cargo fmt` and the like run as they did.
 - **Near the load limit** (70% of it) no tokens are lent, and at 80% a gate starts a step only when it has none
   running, so work outside the budget has room.
 
