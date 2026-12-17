@@ -11,7 +11,7 @@ import { showNeeds, terminalRows } from './frame-steps.mjs'
 import { readFileSync } from 'node:fs'
 import { connectIfAsked } from './walk-parts.mjs'
 
-const logins = () => readFileSync(runner.log, 'utf8').split('\n').filter(line => /Accepted publickey/.test(line)).length
+const logins = () => [runner, behind].flatMap(r => (r ? readFileSync(r.log, 'utf8').split('\n') : [])).filter(line => /Accepted publickey/.test(line)).length
 
 /// Wait for the page's Agents, pressing Connect if it asks. Answers whether
 /// it asked.

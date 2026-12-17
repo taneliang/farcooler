@@ -4,7 +4,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('fc-web', () => ({ connect: vi.fn(), connectLocal: vi.fn(async (conn: unknown) => ({ conn })) }))
-vi.hoisted(() => void ((globalThis as Record<string, unknown>).__SHARED_WORKER__ = '/a/shared-worker.0123456789abcdef.js'))
 
 import { Hub, type LinkKey, MAX_TABS } from '../src/client/shared/hub'
 import { panesFor, SharedTab, signInOver } from '../src/client/shared/page'
@@ -166,8 +165,8 @@ describe('one login for every tab', () => {
     const [a, b] = [await w.tab(), await w.tab()]
     await w.signIn(a)
     await w.signIn(b)
-    a.signOut(KEY.account)
-    await soon(1_400)
+    await a.signOut(KEY.account)
+    await soon()
     expect(w.tunnels[0]!.closed).toBeDefined()
     expect(await b.join(KEY)).toBeNull()
     await expect(w.signIn(b, { automatic: true })).rejects.toThrow('signed_out')

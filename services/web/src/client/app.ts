@@ -132,6 +132,8 @@ function status(title: string, detail = '', action?: { label: string; run: () =>
   show('status')
 }
 
+const connecting = (label: string) => status(`Connecting to ${label}…`)
+
 /// The page's one `pagehide` listener for its links and their connections.
 let leavingPage: PageLeave | null = null
 const pageLeaving = () => (leavingPage ??= pageLeave(window))
@@ -498,7 +500,7 @@ async function work(session: Session, alone = false): Promise<void> {
     return
   }
 
-  const shared = alone || added ? null : await joinShown(session.dialer.join(target), () => status(`Connecting to ${target.label}…`))
+  const shared = alone || added ? null : await joinShown(session.dialer.join(target), () => connecting(target.label))
   if (shared) return await connectTo(session, target, shared)
 
   // A button first: the passkey prompt this leads to needs a click (Safari).
@@ -543,12 +545,12 @@ function signIn(session: Session, label: string): (challenge: Uint8Array) => Pro
           {
             label: 'Use Passkey',
             run: () => {
-              status(`Connecting to ${label}…`)
+              connecting(label)
               use()
             },
           },
           () => {
-            status(`Connecting to ${label}…`)
+            connecting(label)
             cancel()
           },
         ),
@@ -592,7 +594,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
   // and the runner is told it was replaced, not left to find it silent.
   link?.stop('replaced')
   link = null
-  status(`Connecting to ${target.label}…`)
+  connecting(target.label)
   let screen: ReturnType<typeof mountWork> | undefined
   let mineFleet: Fleet | null = null
   // The terminal on a ticket's Terminal tab, and the review on its Changes tab, while open: attached and read again after a reconnect.
@@ -1232,12 +1234,11 @@ function signOutForgets(session: () => Session | null): void {
   isSigningOut = installSignOut(form, $<HTMLDialogElement>('sign-out'), {
     session,
     call: relayCopy,
-    forget: () => Promise.allSettled([forgetDevice(), stopWebPush()]),
+    forget: () => Promise.allSettled([forgetDevice(), stopWebPush(), signedIn?.sharing?.signOut()]),
     dropSecret,
     leaving: () => {
       link?.signingOut()
       for (const rec of others) rec.signingOut()
-      signedIn?.sharing?.signOut()
     },
   })
 }

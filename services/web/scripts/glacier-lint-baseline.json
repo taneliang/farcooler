@@ -65,10 +65,6 @@
       "state": 0,
       "intervals": 1
     },
-    "web-push.ts": {
-      "state": 1,
-      "intervals": 0
-    },
     "workflow-view.ts": {
       "state": 4,
       "intervals": 0

@@ -72,7 +72,7 @@ import { build } from 'esbuild'
 import { runCommand, terminalRows } from './frame-steps.mjs'
 import { fileFlag, finish, flag, has } from './journey.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
-import { enroll, launch, passkeyParts, removeScratch, router, SCREEN_WITHIN_MS, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
+import { connectIfAsked, enroll, launch, passkeyParts, removeScratch, router, SCREEN_WITHIN_MS, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
 
 const dist = resolve(flag('--dist') ?? 'dist')
 const fakeDaemon = fileFlag('--fake-daemon')
@@ -154,8 +154,8 @@ async function connected(s, first) {
   const { page } = s
   await page.goto(origin)
   if (first) await enroll(page, { sshd, rtc, me })
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
+  // A case after the first may join the login the last one left (ov-1898).
+  const asked = await connectIfAsked(page)
   // The landing is the Board (ov-1778): a terminal is opened from the Agents list.
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: SCREEN_WITHIN_MS })
   await terminalRows(page).first().click()
@@ -167,8 +167,8 @@ async function connected(s, first) {
     await terminalRows(page).nth(1).click()
   }
   await page.waitForSelector(SIDE_LIVE, { timeout: 15_000 })
-  if ((await state(page)).touches !== 1) {
-    throw new Error('connecting both terminal panes must take exactly one passkey touch')
+  if ((await state(page)).touches !== (asked ? 1 : 0)) {
+    throw new Error('connecting both terminal panes must take one passkey touch, and none on a login the browser has')
   }
 }
 

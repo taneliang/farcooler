@@ -84,7 +84,7 @@ export class Calls {
     } catch (e) {
       const { message: word, code, what, detail } = e as Error & { code?: string; what?: string; detail?: string }
       if (n !== undefined && !this.shut) this.port.postMessage({ answer: n, error: { message: word, code, what, detail } })
-      else if (n === undefined) console.error(`Far Cooler’s shared connection couldn’t ${call}`, e)
+      else if (n === undefined) console.error(`Far Cooler’s shared connection couldn’t ${call}`, e) // platform copy: a browser console line, never on the page
     }
   }
 }

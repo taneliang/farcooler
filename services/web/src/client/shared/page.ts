@@ -10,7 +10,7 @@ import type { Signed } from '../device'
 import { MAX_LIVE_PANES } from '../panes'
 import { afterMicrotasks } from '../page-leave'
 import type { Grant } from '../runner-dial'
-import { scriptUrl } from '../script-url'
+import { NO_SCRIPT, scriptUrl } from '../script-url'
 import type { Path, RunnerConn, Target, TunnelConn } from '../tunnel'
 import type { LinkKey } from './hub'
 import { NEW_STREAM, TAKE_UP_STREAM } from './keep-stream'
@@ -100,8 +100,8 @@ export class SharedTab {
     this.calls.close()
   }
 
-  signOut(account: string): void {
-    this.calls.tell('signOut', account)
+  async signOut(account: string): Promise<void> {
+    await this.calls.call('signOut', account)
   }
 
   /// A connection on a login some tab made, or null.
@@ -263,16 +263,17 @@ export interface SharingDeps {
   leaving(listener: () => void): void
 }
 
-/// The worker, or null where a browser would end it with the page. Asking
-/// which is done by offering the option and seeing whether it is read.
-function startWorker(): SharedWorker | null {
-  if (typeof SharedWorker === 'undefined' || !navigator.locks) return null
+/// Whether this browser keeps a SharedWorker past its last page, which is what
+/// a reload needs: whether it reads the option that asks for it.
+function keepsWorkers(): boolean {
+  if (typeof SharedWorker === 'undefined' || !navigator.locks) return false
   let kept = false
-  const options = { name: 'fc-shared', type: 'module' as const, get extendedLifetime() { kept = true; return true } }
-  const worker = new SharedWorker(scriptUrl(__SHARED_WORKER__), options)
-  if (kept) return worker
-  worker.port.close()
-  return null
+  try {
+    new SharedWorker(scriptUrl(NO_SCRIPT), { get extendedLifetime() { return (kept = true) } } as WorkerOptions)
+  } catch {
+    // Always: there is no such URL.
+  }
+  return kept
 }
 
 /// What a page shares, for `account`.
@@ -315,8 +316,9 @@ export class Sharing {
     }
   }
 
-  signOut(): void {
-    void this.tab?.then(tab => tab?.signOut(this.deps.account))
+  /// End every login the account's tabs share; resolves once it is done.
+  async signOut(): Promise<void> {
+    await (await this.tab)?.signOut(this.deps.account)
   }
 
   private start(): Promise<SharedTab | null> {
@@ -328,8 +330,8 @@ export class Sharing {
   }
 
   private async make(): Promise<SharedTab | null> {
-    const worker = startWorker()
-    if (!worker) return null
+    if (!keepsWorkers()) return null
+    const worker = new SharedWorker(scriptUrl(__SHARED_WORKER__), { name: 'fc-shared', type: 'module', extendedLifetime: true } as WorkerOptions)
     const lock = `fc-tab-${crypto.randomUUID()}`
     await new Promise<void>(held => void navigator.locks.request(lock, () => {
       held()

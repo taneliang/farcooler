@@ -6,6 +6,8 @@ import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 // things each test plays (test/helpers.ts), so a test controls every byte the
 // Worker reads.
 export default defineWorkersConfig({
+  // As scripts/build.mjs defines it.
+  define: { __SHARED_WORKER__: JSON.stringify('/a/shared-worker.0123456789abcdef.js') },
   // test/config.test.ts reads this Worker's wrangler.toml and the relay's, and
   // test/needs.test.ts the fixture every client decodes (repo test/fixtures).
   server: { fs: { allow: [fileURLToPath(new URL('../..', import.meta.url))] } },

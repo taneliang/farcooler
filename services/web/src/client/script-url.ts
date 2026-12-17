@@ -6,14 +6,19 @@
 type Policy = { createScriptURL(input: string): string }
 type PolicyFactory = { createPolicy(name: string, options: Policy): Policy }
 
-const ALLOWED: readonly string[] = ['/web-push-worker.js', __SHARED_WORKER__]
-let policy: Policy | undefined
+/// No URL at all. A browser reads a worker's options before it parses the URL,
+/// so one asked for here says which options it knows, and starts nothing.
+export const NO_SCRIPT = 'https://['
 
-export function scriptUrl(path: string): string {
+const ALLOWED: readonly string[] = Object.freeze(['/web-push-worker.js', __SHARED_WORKER__, NO_SCRIPT])
+
+function makePolicy(): Policy {
   const pass = { createScriptURL: (input: string) => {
     if (!ALLOWED.includes(input)) throw new TypeError(`${input} is not a script of this app`)
     return input
   } }
-  policy ??= (globalThis as { trustedTypes?: PolicyFactory }).trustedTypes?.createPolicy('fc', pass) ?? pass
-  return policy.createScriptURL(path)
+  return (globalThis as { trustedTypes?: PolicyFactory }).trustedTypes?.createPolicy('fc', pass) ?? pass
 }
+const policy = Object.freeze(makePolicy())
+
+export const scriptUrl = (path: string): string => policy.createScriptURL(path)

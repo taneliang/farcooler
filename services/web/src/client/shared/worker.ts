@@ -6,20 +6,22 @@ import init, { openLink } from 'fc-web'
 
 import { Hub } from './hub'
 
-let loading: Promise<unknown> | undefined
+function start(): Hub {
+  let loading: Promise<unknown> | undefined
+  return new Hub({
+    async openLink(conn, key, sign, wasm) {
+      loading ??= wasm().then(bytes => init({ module_or_path: bytes })).catch(e => {
+        loading = undefined
+        throw e
+      })
+      await loading
+      return await openLink(conn, key.hostKey, key.user, key.keyLine, sign)
+    },
+    // The tab holds the lock for as long as it lives, so this gets it when the
+    // tab goes, however it goes.
+    gone: async name => void (await navigator.locks.request(name, () => {})),
+  })
+}
 
-const hub = new Hub({
-  async openLink(conn, key, sign, wasm) {
-    loading ??= wasm().then(bytes => init({ module_or_path: bytes })).catch(e => {
-      loading = undefined
-      throw e
-    })
-    await loading
-    return await openLink(conn, key.hostKey, key.user, key.keyLine, sign)
-  },
-  // The tab holds the lock for as long as it lives, so this gets it when the
-  // tab goes, however it goes.
-  gone: async name => void (await navigator.locks.request(name, () => {})),
-})
-
+const hub = start()
 ;(globalThis as unknown as { onconnect: (e: MessageEvent) => void }).onconnect = e => hub.add(e.ports[0]!)

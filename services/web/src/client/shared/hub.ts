@@ -17,7 +17,7 @@
 
 import type { Signed } from '../device'
 import type { Target, TunnelConn } from '../tunnel'
-import { type Carrier, KeptStream } from './keep-stream'
+import { BYE_MS, type Carrier, KeptStream } from './keep-stream'
 import { Calls, Handing, portCarrier, portConn, type Port } from './ports'
 
 /// Which login a tab may share: all of it must match.
@@ -70,6 +70,8 @@ interface Tunnel {
   tab: Tab
   id: string
   carrier: Carrier
+  /// Resolves once it closed.
+  closed: Promise<void>
 }
 
 class Link {
@@ -169,11 +171,14 @@ export class Hub {
   }
 
   private tunnel(tab: Tab, link: Link, id: string, port: MessagePort): Tunnel {
+    let close!: () => void
+    const closed = new Promise<void>(done => (close = done))
     const carrier = portCarrier(port, (c, m) => link.stream.heard(c, m), c => {
+      close()
       if (link.tunnel?.carrier === c) link.tunnel = null
       link.stream.dropped(c)
     })
-    return { tab, id, carrier }
+    return { tab, id, carrier, closed }
   }
 
   /// Sign in over `link`, or join a login another tab made meanwhile. Answers
@@ -326,14 +331,19 @@ export class Hub {
     tab.calls.close()
   }
 
-  private signOut(account: string): void {
+  /// End every login of `account`. Answers once each runner has heard, which
+  /// it says by closing the tunnel, or had the time to: the page signing out
+  /// waits for this, since the tunnels may be its own.
+  private async signOut(account: string): Promise<void> {
     for (const tab of this.tabs) tab.signedOut.add(account)
-    for (const link of [...this.links.values()]) {
-      if (link.key?.account !== account) continue
-      link.doubted = true
-      // The tabs' own word for the runner goes out first.
-      setTimeout(() => this.close(link), GOODBYE_MS)
-    }
+    const links = [...this.links.values()].filter(link => link.key?.account === account)
+    for (const link of links) link.doubted = true
+    if (!links.length) return
+    // The tabs' own word for the runner goes out first.
+    await wait(GOODBYE_MS)
+    const heard = links.map(link => link.tunnel?.closed)
+    for (const link of links) this.close(link)
+    await Promise.race([Promise.all(heard), wait(BYE_MS)])
   }
 
   private close(link: Link): void {

@@ -13,7 +13,7 @@
  ],
  "needs-aggregate": [],
  "ratchet": {
-  "services/web/src/client/app.ts": 39,
+  "services/web/src/client/app.ts": 37,
   "services/web/src/client/attachments.ts": 1,
   "services/web/src/client/chat-copy.ts": 10,
   "services/web/src/client/chat-draw.ts": 18,
@@ -36,6 +36,7 @@
   "services/web/src/client/needs-present.ts": 1,
   "services/web/src/client/reconnect.ts": 1,
   "services/web/src/client/register-screen.ts": 4,
+  "services/web/src/client/shared/ports.ts": 1,
   "services/web/src/client/web-push.ts": 2
  }
 }
