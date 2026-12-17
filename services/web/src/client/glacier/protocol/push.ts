@@ -32,6 +32,11 @@ export interface RunnerEvent {
   workspace?: string | null
   fromWorkspace?: string | null
   terminal?: string | null
+  /// The ticket a `task_changed` is about.
+  task?: string | null
+  worktree?: string | null
+  /// The runner it came from, when that is one behind the runner in front.
+  runner?: string
 }
 
 /// One whole read of a topic.
@@ -44,6 +49,9 @@ export interface TopicRead {
   /// A board's first tab was read whole again, so its other tabs' pages no
   /// longer stand: each open one is read again.
   again?: boolean
+  /// The read holds only the newest of this kind (a ticket's notes): older
+  /// ones a topic already had still stand.
+  newest?: Kind
 }
 
 /// One connection to a runner: the reads, and the event stream. The app layer
@@ -74,6 +82,8 @@ export interface Delay {
 
 /// Whether `event` says `topic` may have changed.
 export function touches(topic: Topic, event: RunnerEvent): boolean {
+  // What a runner behind the one in front says is of its asks and its own open ticket alone.
+  if (event.runner && topic.kind !== 'needs' && topic.kind !== 'ticket') return false
   switch (topic.kind) {
     case 'needs': return event.kind === 'needs_you_changed'
     // A tab read in pages learns of changes through the first tab's topic,
@@ -93,6 +103,8 @@ export function touches(topic: Topic, event: RunnerEvent): boolean {
         || (event.kind === 'task_changed'
           && (!event.workspace || event.workspace === topic.workspace || event.fromWorkspace === topic.workspace))
     case 'thread': return false
+    case 'ticket': return event.kind === 'task_changed' && (!event.task || event.task === topic.id) && (event.runner ?? '') === (topic.runner ?? '')
+    case 'changed': return event.kind === 'change_set_changed' && event.worktree === topic.worktree
     // ov-1765's event; a runner without it never says.
     case 'landings':
       return event.kind === 'landing_changed' && (!event.workspace || event.workspace === topic.workspace)
@@ -320,6 +332,7 @@ export class PushTransport implements Transport {
   private take(open: Open, now: TopicRead): void {
     const fresh = index(now.changes)
     const topic = topicKey(open.topic)
+    if (now.newest && open.held && !keepOlder(open.held, fresh, now.newest, !!now.more)) open.held = null
     // A followed topic's read is its newest page, not all of it: say it as a snapshot, so what was held beside it
     // goes and `more` is where the history above this page starts.
     if (!open.held || now.after !== undefined) {
@@ -358,6 +371,19 @@ function index(changes: Changes): Held {
     out.set(kind, new Map((change.put ?? []).map(entity => [entity.id, entity])))
   }
   return out
+}
+
+/// A read of a topic's newest `kind` (a ticket's newest notes), to be compared with what is `held`: the ones before it
+/// still stand, so they are put under it. False when it meets none of them while there is `more` behind it: what came
+/// between is missing, and the read is to be taken as a snapshot.
+export function keepOlder(held: Held, read: Held, kind: Kind, more: boolean): boolean {
+  const before = held.get(kind)
+  if (!before?.size) return true
+  let now = read.get(kind)
+  if (!now) read.set(kind, (now = new Map()))
+  if (more && ![...now.keys()].some(id => before.has(id))) return false
+  for (const [id, entity] of before) if (!now.has(id)) now.set(id, entity)
+  return true
 }
 
 /// `changes` with the drops a read names itself: entities this topic never

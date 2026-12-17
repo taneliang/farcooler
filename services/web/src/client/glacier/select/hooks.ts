@@ -41,6 +41,9 @@ export interface Glacier {
     detach(workspace: string, id: number): void
     open(row: string, on: boolean): void
     stop(terminal: string): Promise<string | null>
+    note(ticket: string, runner: string, text: string): Promise<string | null>
+    seen(workspace: string, ticket: string, through: number): void
+    terminal(write: { action: 'rename'; terminal: string; name: string } | { action: 'close'; terminal: string }): Promise<string | null>
     restart(terminal: string): Promise<void>
     startOrchestrator(workspace: string, agent: string): Promise<void>
     draft(workspace: string, change: Partial<Draft>): void

@@ -1,0 +1,374 @@
+#!/usr/bin/env node
+// A ticket's page in Glacier (ov-1757) in Chromium, in the frame
+// (frame-harness.tsx, ticket-frame.tsx), over the real stylesheets and the
+// icon sprite, under the strict style policy:
+//
+// - one head (crumb, Stop, ⋯), the title, the state line, four tabs; above
+//   1440 px the Brief stands beside the Activity and has no tab;
+// - the Activity is virtualized, one line per call, newest at the bottom, and
+//   pages back as it scrolls; a line opens to its output, a failed one shows
+//   it; one line growing redraws that line alone;
+// - the composer messages the agent while one runs, else adds a note; a
+//   refused send keeps the words; a reader has none;
+// - the terminal is made when its tab opens and gone when it closes, and the
+//   pane is a rail meanwhile;
+// - the changes are today's review, and Back steps through it;
+// - a question on the ticket is answered here, and is one line in the pane;
+// - nothing is read on a clock; no sideways scroll at 1280 or 390, light or
+//   dark; no console error or CSP violation.
+//
+//   WEB_WASM_DIR=<built wasm directory> node test/browser/walk-ticket.mjs page --part ticket-glacier [--shots DIR]
+//
+// With a directory it also draws the page at 1280 and at phone width, light
+// and dark, each beside ov-1751's drawing of the same screen
+// (.claude/agent/reports/ov-1751/ticket.html).
+
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import { build } from 'esbuild'
+import { finish, openChromium, shots } from './journey.mjs'
+
+import { SPRITE } from '../../scripts/sprite.mjs'
+import { styles } from '../../scripts/styles.mjs'
+import { filledButtons } from './shell-audit.mjs'
+
+const out = shots()
+const design = resolve('../../.claude/agent/reports/ov-1751/ticket.html')
+
+const wasmDir = process.env.WEB_WASM_DIR
+if (!wasmDir) throw new Error('Set WEB_WASM_DIR to the built crates/web wasm directory')
+const wasm = readFileSync(resolve(wasmDir, 'farcooler_web.wasm'))
+const bundle = await build({
+  alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') }, splitting: false,
+  entryPoints: ['test/browser/ticket-frame.tsx'], bundle: true, write: false, format: 'esm', target: 'es2022', jsx: 'automatic',
+  minify: true, define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'error',
+})
+const script = bundle.outputFiles[0].text
+const origin = 'https://ticket.test'
+const css = `${styles()}\nhtml, body { margin: 0; height: 100%; }`
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body>${readFileSync(SPRITE, 'utf8')}<div id="root"></div><script type="module" src="/frame.js"></script></body></html>`
+const csp = `default-src 'none'; script-src ${origin}/frame.js 'wasm-unsafe-eval'; style-src 'self'; img-src data:; connect-src 'self'`
+const browser = await openChromium()
+const failures = []
+const at = (ticket, tab) => `?view=board&workspace=w&ticket=${ticket}${tab ? `&tab=${tab}` : ''}`
+
+async function open({ width, height = 800, colorScheme = 'light', query = at('ov-1743') }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] })
+  await context.route(origin + '/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/frame.js') return route.fulfill({ contentType: 'text/javascript', body: script })
+    if (path === '/farcooler_web.wasm') return route.fulfill({ contentType: 'application/wasm', body: wasm })
+    if (path === '/app.css') return route.fulfill({ contentType: 'text/css', body: css })
+    return route.fulfill({ contentType: 'text/html', body: html, headers: { 'content-security-policy': csp } })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+  const problems = []
+  page.on('pageerror', error => problems.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()) })
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', e => console.error(`CSP ${e.effectiveDirective}`))
+    window.__loads = (window.__loads ?? 0) + 1
+  })
+  // The cold boot alone gets a long wait: a loaded gate host has taken over 30 s.
+  const boot = { timeout: 120_000 }
+  await page.goto(`${origin}/${query}`, boot)
+  await page.waitForFunction(() => window.__frame?.ready, undefined, boot)
+  await page.waitForSelector('.g-ticket-page:not([aria-busy])', boot)
+  await settled(page)
+  return { context, page, problems }
+}
+
+const settled = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))))
+const route = page => page.evaluate(() => Object.fromEntries(new URL(location.href).searchParams))
+const told = page => page.evaluate(() => ({ ...window.__frame.told }))
+const tab = (page, name) => page.locator('.g-ticket-tabs').getByRole('tab', { name })
+const writes = page => page.evaluate(() => window.__frame.runner.writes)
+const paneMode = page => page.locator('.g-pane').getAttribute('data-mode')
+
+async function test(name, run) {
+  try {
+    await run()
+    console.log(`ok   ${name}`)
+  } catch (error) {
+    failures.push(name)
+    console.log(`FAIL ${name}: ${String(error.stack).split('\n').slice(0, 12).join('\n     ')}`)
+  }
+}
+
+async function withPage(options, run) {
+  const { context, page, problems } = await open(options)
+  try {
+    await run(page)
+    assert.deepEqual(problems, [], 'no console error or CSP violation')
+  } finally {
+    await context.close()
+  }
+}
+
+await test('one head, the state line and four tabs', () => withPage({ width: 1280 }, async page => {
+  assert.equal(await page.locator('.g-ticket-head').innerText().then(text => text.replace(/\s+/g, ' ').trim()), 'Board / ov-1743 Stop')
+  assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'ov-1743')
+  assert.equal(await page.getByRole('heading', { level: 2, name: 'Web: the orchestrator pane, its questions and landings' }).count(), 1)
+  const meta = await page.locator('.g-ticket-meta').innerText()
+  assert.match(meta.replace(/\s+/g, ' '), /Building · step 3 of 8 ov-1743-orch-pane started 38m ago/)
+  assert.equal(await page.locator('.g-ticket-state').getAttribute('title'), 'Claude · Opus')
+  assert.deepEqual(await page.locator('.g-ticket-tabs [role="tab"]').allInnerTexts().then(all => all.map(text => text.replace(/\s+/g, ' '))), ['Activity', 'Terminal', 'Brief', 'Changes 6'])
+  assert.equal(await page.locator('.g-agent[aria-current="page"], .g-agent[data-active="true"]').innerText(), 'The orchestrator pane')
+  assert.equal(await paneMode(page), 'docked')
+}))
+
+await test('the Activity: a line a call, notes among them, the newest at the bottom, a failed call\'s output shown', () => withPage({ width: 1280, height: 1000 }, async page => {
+  const tools = await page.locator('.g-act-line[data-kind="tool"]').evaluateAll(nodes => nodes.slice(-3).map(n => n.innerText.replace(/\s+/g, ' ').trim()))
+  assert.equal(tools[0].slice(0, 5), 'Read ')
+  assert.equal(tools[1], 'Edited chat-draw.ts, chat.css, question.test.ts 9m')
+  assert.match(tools[2], /^Ran npm test -- chat 4m ✓ 41 passed/)
+  assert.match(await page.locator('.g-act-line[data-kind="note"]').last().innerText(), /Step 2 of 8 done[\s\S]*Note · progress[\s\S]*21m/)
+  assert.equal(await page.locator('.g-activity-doing').innerText(), 'Editing chat.css…')
+  const list = page.locator('.g-activity')
+  assert.ok(await list.evaluate(n => n.scrollHeight - n.scrollTop - n.clientHeight < 2), 'it starts at the newest line')
+  const read = page.locator('.g-act-line[data-kind="tool"] button.g-act', { hasText: 'chat-draw.ts, chat-rows.ts' })
+  await read.click()
+  await page.locator('.g-act-out', { hasText: 'export function drawRow' }).waitFor()
+  assert.equal(await read.getAttribute('aria-expanded'), 'true')
+}))
+
+await test('the Activity pages back as it scrolls, with about a screen of lines in the DOM', () => withPage({ width: 1280 }, async page => {
+  const held = () => page.evaluate(() => [...window.__frame.store.read().server.row.byId.values()].filter(r => r.thread === 't-a1743').length)
+  const first = await held()
+  for (let i = 0; i < 4; i++) {
+    await page.locator('.g-activity').evaluate(n => { n.scrollTop = 0 })
+    await settled(page)
+    await settled(page)
+  }
+  assert.ok(await held() > first && first < 500, `${first} rows at first, ${await held()} after scrolling`)
+  assert.ok(await page.locator('.g-activity .v-row').count() < 80)
+}))
+
+await test('one line growing redraws that line alone; nothing is read on a clock', () => withPage({ width: 1280 }, async page => {
+  await page.evaluate(() => {
+    window.__seen = new Set()
+    new MutationObserver(records => {
+      for (const r of records) window.__seen.add((r.target.nodeType === 3 ? r.target.parentElement : r.target).closest('.v-row')?.innerText.slice(0, 22) ?? r.target.className)
+    }).observe(document.querySelector('.g-activity .v-space'), { subtree: true, childList: true, characterData: true })
+    window.__frame.runner.push({ kind: 'thread', terminal: 't-a1743' }, { row: { put: [{ id: 'a5', v: 2, thread: 't-a1743', ord: 10005, kind: 'prose', at: window.__frame.store.read().server.row.byId.get('a5').at, text: 'One layout test fails: with four answers the row wraps at 456 px. I\'ll let "Reply…" wrap to its own line, not shrink the buttons.' }] } })
+  })
+  await settled(page)
+  assert.deepEqual(await page.evaluate(() => [...window.__seen]), ['One layout test fails,'])
+  const before = await page.evaluate(() => window.__frame.runner.bytesIn)
+  await page.waitForTimeout(6000)
+  assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before)
+}))
+
+await test('the composer messages the agent; a refused send keeps the words', () => withPage({ width: 1280 }, async page => {
+  const box = page.getByRole('textbox', { name: 'Message ov-1743’s agent' })
+  await page.evaluate(() => { window.__frame.runner.onWrite = async () => { throw new Error('closed') } })
+  await box.fill('Wrap it, please')
+  await box.press('Enter')
+  await page.getByRole('alert').filter({ hasText: 'Not sent' }).waitFor()
+  assert.equal(await box.inputValue(), 'Wrap it, please')
+  await page.evaluate(() => { window.__frame.runner.onWrite = async () => null })
+  await box.press('Enter')
+  await page.waitForFunction(() => !document.querySelector('.g-ticket-composer textarea').value)
+  const last = (await writes(page)).at(-1)
+  assert.equal(last.terminal, 't-a1743')
+  assert.equal(last.text, 'Wrap it, please')
+}))
+
+await test('with no agent it adds a note; a reader has no composer, Stop, Terminal or Changes', async () => {
+  await withPage({ width: 1280, query: at('ov-1737') }, async page => {
+    const box = page.getByRole('textbox', { name: 'Add a note to ov-1737' })
+    await box.fill('Held for a week')
+    await box.press('Enter')
+    await page.waitForFunction(() => !document.querySelector('.g-ticket-composer textarea').value)
+    const { action, ticket, text } = (await writes(page)).at(-1)
+    assert.deepEqual({ action, ticket, text }, { action: 'note', ticket: 'ov-1737', text: 'Held for a week' })
+    await tab(page, 'Terminal').click()
+    await page.getByText('No agent is working on this ticket, so it has no terminal.').waitFor()
+  })
+  await withPage({ width: 1280, query: at('ov-1745', 'changes') }, async page => {
+    assert.deepEqual(await page.locator('.g-ticket-tabs [role="tab"]').allInnerTexts(), ['Activity', 'Brief'])
+    assert.equal(await page.locator('.g-ticket-composer').count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Stop', exact: true }).count(), 0)
+    assert.equal(await page.locator('.g-ticket-page').getAttribute('data-tab'), 'activity', 'a link to a tab it has not shows the first')
+  })
+})
+
+await test('the terminal is made when its tab opens and gone when it closes; the pane is a rail meanwhile', () => withPage({ width: 1280 }, async page => {
+  assert.equal((await told(page)).attaches, 0, 'no terminal before its tab opens')
+  assert.equal(await page.locator('.xterm').count(), 0)
+  await tab(page, 'Terminal').click()
+  await page.waitForFunction(() => window.__frame.told.attached === 1)
+  await page.locator('.xterm').waitFor()
+  assert.equal(await paneMode(page), 'collapsed')
+  assert.equal((await route(page)).tab, 'terminal')
+  await page.waitForFunction(() => /tmux · ov-1743 · \d+ × \d+/.test(document.querySelector('.g-term-bar').innerText))
+  await page.getByText('Typing goes to the agent').waitFor()
+  await page.locator('.xterm-helper-textarea').focus()
+  await page.keyboard.type('y')
+  await page.waitForFunction(() => window.__frame.told.typed.includes('y'))
+  await tab(page, 'Activity').click()
+  await page.waitForFunction(() => window.__frame.told.attached === 0)
+  assert.equal(await page.locator('.xterm').count(), 0)
+  assert.equal(await paneMode(page), 'docked')
+  await page.goBack()
+  await page.waitForFunction(() => window.__frame.told.attached === 1)
+  // Leaving the ticket closes it too.
+  await page.locator('.g-crumb').click()
+  await page.locator('.g-board').waitFor()
+  await page.waitForFunction(() => window.__frame.told.attached === 0)
+  assert.equal(await paneMode(page), 'docked')
+  assert.equal(await page.evaluate(() => window.__loads), 1)
+}))
+
+await test('the changes are the review, and Back steps through it', () => withPage({ width: 1280 }, async page => {
+  await tab(page, 'Changes').click()
+  await page.locator('.review-diff', { hasText: 'src/client/chat.css' }).waitFor()
+  await page.getByRole('button', { name: 'test/question.test.ts', exact: true }).click()
+  await page.locator('.review-diff h2', { hasText: 'test/question.test.ts' }).waitFor()
+  await page.reload()
+  await page.locator('.review-diff h2', { hasText: 'test/question.test.ts' }).waitFor()
+  await page.goBack()
+  await page.locator('.review-diff h2', { hasText: 'src/client/chat.css' }).waitFor()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  await page.getByRole('button', { name: 'README.md' }).waitFor()
+  assert.equal((await route(page)).tab, 'files')
+  assert.equal(await tab(page, 'Changes').getAttribute('aria-selected'), 'true')
+  await page.goBack()
+  await page.locator('.review-diff').waitFor()
+  await page.goBack()
+  await page.locator('.g-activity').waitFor()
+}))
+
+await test('a question on the ticket is answered here and is one line in the pane, with one primary on the page', () => withPage({ width: 1280 }, async page => {
+  await page.evaluate(() => window.__frame.addNeed('q1', 0, {
+    task: 'ov-1743', ticket: 'ov-1743', terminal: 't-a1743', who: 'ov-1743’s agent asks', text: 'Wrap the answers, or shrink them?', body: 'Wrap the answers, or shrink them?', since: 1,
+    answers: [
+      { id: 'wrap', title: 'Wrap', marked: true, press: { how: 'decide', task: 'ov-1743', body: 'Wrap' } },
+      { id: 'open', title: 'Open Terminal', press: { how: 'open', terminal: 't-a1743' } },
+    ],
+  }))
+  const card = page.locator('.g-activity .g-question')
+  await card.getByText('Wrap the answers, or shrink them?').waitFor()
+  assert.equal(await page.locator('.g-pane .g-question', { hasText: 'shrink' }).count(), 0, 'the pane draws no second card')
+  assert.deepEqual((await filledButtons(page)).map(words => words.trim()), ['Wrap'])
+  await card.getByRole('button', { name: 'Open Terminal' }).click()
+  await page.waitForFunction(() => window.__frame.told.attached === 1)
+  await tab(page, 'Activity').click()
+  await page.locator('.g-activity .g-question').getByRole('button', { name: 'Wrap' }).click()
+  await page.locator('.g-activity .g-question').waitFor({ state: 'detached' })
+  assert.equal((await writes(page)).at(-1).press.body, 'Wrap')
+}))
+
+await test('⋯: the worktree, the files, the runs, the link, and the terminal renamed and closed', () => withPage({ width: 1280 }, async page => {
+  const menu = async name => {
+    await page.locator('.g-ticket-head').getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  await menu('Open worktree')
+  await menu('Workflow runs')
+  assert.deepEqual((await told(page)).asked, ['worktree wt-1743', 'tool workflow'])
+  await menu('Copy link')
+  await page.getByText('Link copied').waitFor()
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /ticket=ov-1743/)
+  await menu('Rename terminal…')
+  await page.getByRole('dialog').getByLabel('Name').fill('Pane builder')
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click()
+  await page.getByRole('dialog').waitFor({ state: 'detached' })
+  const renamed = (await writes(page)).at(-1)
+  assert.deepEqual([renamed.action, renamed.terminal, renamed.name], ['rename', 't-a1743', 'Pane builder'])
+  await menu('Close terminal…')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close Terminal' }).click()
+  await page.getByRole('dialog').waitFor({ state: 'detached' })
+  assert.equal((await writes(page)).at(-1).action, 'close')
+  await menu('Browse files')
+  await page.getByRole('button', { name: 'README.md' }).waitFor()
+}))
+
+await test('above 1440 px the Brief stands beside the Activity; at 1440 it is a tab', async () => {
+  await withPage({ width: 1600, height: 1000 }, async page => {
+    assert.deepEqual(await page.locator('.g-ticket-tabs [role="tab"]').allInnerTexts().then(all => all.map(text => text.replace(/\s+\d+$/, ''))), ['Activity', 'Terminal', 'Changes'])
+    const [brief, activity] = await Promise.all(['.g-brief', '.g-ticket-activity'].map(each => page.locator(each).boundingBox()))
+    assert.ok(brief.x + brief.width <= activity.x + 1, 'the Brief is on the left')
+  })
+  await withPage({ width: 1440 }, async page => {
+    assert.equal(await page.locator('.g-brief').count(), 0)
+    await tab(page, 'Brief').click()
+    assert.deepEqual(await page.locator('.g-brief h3').allInnerTexts(), ['Intent', 'Acceptance', 'Constraints', 'Labels'])
+  })
+})
+
+await test('a ticket the runner can\'t show says why', () => withPage({ width: 1280, query: at('ov-none') }, async page => {
+  await page.getByText('No ticket on this runner has the key in this link.').waitFor()
+}))
+
+await test('a phone: Back and the key in the top bar\'s place, no sideways scroll on any tab', () => withPage({ width: 390, height: 844 }, async page => {
+  assert.equal(await page.locator('.g-phonetop').isVisible(), false)
+  assert.equal(await page.locator('.g-crumb').count(), 0)
+  assert.equal(await page.locator('.g-tabbar [aria-current="page"]').innerText().then(text => text.split('\n')[0]), 'Board')
+  for (const name of ['Activity', 'Terminal', 'Brief', 'Changes']) {
+    await tab(page, name).click()
+    await settled(page)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} scrolls sideways`)
+  }
+  await page.locator('.g-ticket-head').getByRole('button', { name: 'Back' }).click()
+  await page.waitForFunction(() => !document.querySelector('.g-ticket-page[data-tab="changes"]'))
+}))
+
+for (const colorScheme of ['light', 'dark']) {
+  await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }))
+}
+
+// Screenshots: the page beside ov-1751's drawing of it, at each width and theme.
+if (out) {
+  const drawn = []
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [name, width, height] of [['1280', 1280, 800], ['phone', 390, 844]]) {
+      const { context, page } = await open({ width, height, colorScheme })
+      const shoot = async what => {
+        await page.evaluate(() => document.activeElement?.blur())
+        await settled(page)
+        await page.screenshot({ path: `${out}/${what}-${name}-${colorScheme}.png` })
+      }
+      await shoot('ticket')
+      await tab(page, 'Terminal').click()
+      // It paints to a canvas, so there are no words to wait for.
+      await page.waitForFunction(() => window.__frame.told.attached === 1 && /×/.test(document.querySelector('.g-term-bar').innerText))
+      await page.waitForTimeout(300)
+      await shoot('terminal')
+      await tab(page, 'Brief').click()
+      await shoot('brief')
+      await tab(page, 'Changes').click()
+      await page.locator('.review-diff').waitFor()
+      await shoot('changes')
+      await context.close()
+      for (const [what, nth] of [['ticket', 0], ['terminal', 1]]) drawn.push({ what, nth, name, colorScheme, ours: `${out}/${what}-${name}-${colorScheme}.png` })
+    }
+    const { context, page } = await open({ width: 1600, height: 1000, colorScheme })
+    await page.evaluate(() => document.activeElement?.blur())
+    await page.screenshot({ path: `${out}/ticket-1600-${colorScheme}.png` })
+    await context.close()
+  }
+  if (existsSync(design)) {
+    for (const shot of drawn) {
+      const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, colorScheme: shot.colorScheme })
+      const page = await context.newPage()
+      await page.goto(`file://${design}`)
+      await page.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), shot.colorScheme)
+      const theirs = await page.locator(shot.name === 'phone' ? '.win.ph' : '.win:not(.ph)').nth(shot.nth).screenshot()
+      const dark = shot.colorScheme === 'dark'
+      const pair = (bytes, label) => `<figure><figcaption>${label}</figcaption><img src="data:image/png;base64,${bytes.toString('base64')}"></figure>`
+      await page.setViewportSize({ width: shot.name === 'phone' ? 900 : 2640, height: 1000 })
+      await page.setContent(`<!doctype html><style>body{margin:0;padding:16px;display:flex;gap:24px;align-items:flex-start;background:${dark ? '#0E1012' : '#EDEFF2'};color:${dark ? '#E5E7EA' : '#15181C'};font:13px system-ui}figure{margin:0}figcaption{margin-bottom:8px}img{display:block;border-radius:12px}</style>${pair(theirs, 'ov-1751 (design)')}${pair(readFileSync(shot.ours), 'ov-1757 (built)')}`)
+      await page.screenshot({ path: `${out}/compare-${shot.what}-${shot.name}-${shot.colorScheme}.png`, fullPage: true })
+      await context.close()
+    }
+  }
+}
+
+await browser.close()
+finish(failures)

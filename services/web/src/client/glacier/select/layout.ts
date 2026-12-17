@@ -22,6 +22,9 @@ export function viewportOf(width: number): Viewport {
   return 'full'
 }
 
+/// Above this a ticket draws its Brief beside its Activity (ov-1751 §4).
+export const BRIEF_BESIDE_MIN = 1441
+
 /// How the sidebar is drawn: whole, or folded to icons (the tab bar replaces
 /// it on a phone).
 export type SidebarMode = 'full' | 'rail' | 'none'

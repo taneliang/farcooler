@@ -386,7 +386,6 @@ pub fn links(scope: &str, worktree: bool, files: bool, changes: bool) -> Value {
     json!({
         "files": (source && files).then_some("Files"),
         "changes": (source && changes).then_some("Changes"),
-        "back": "Back to Ticket",
         "loading": "Loading worktree…",
     })
 }

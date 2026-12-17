@@ -2,16 +2,12 @@
   "_": "Module-level mutable bindings and setInterval calls in each file of the old client (ov-1754). scripts/glacier-lint.mjs fails when a file has more than this; a file not listed has none. Counts only go down: run it with --update-baseline after removing some.",
   "files": {
     "app.ts": {
-      "state": 32,
+      "state": 29,
       "intervals": 1
     },
     "attachments.ts": {
       "state": 2,
       "intervals": 0
-    },
-    "board-screen.ts": {
-      "state": 0,
-      "intervals": 1
     },
     "chat-copy.ts": {
       "state": 2,
@@ -32,10 +28,6 @@
     "core-phrases.ts": {
       "state": 1,
       "intervals": 0
-    },
-    "detail-view.ts": {
-      "state": 0,
-      "intervals": 1
     },
     "device-name.ts": {
       "state": 1,
@@ -78,7 +70,7 @@
       "intervals": 0
     },
     "shell/shell.tsx": {
-      "state": 3,
+      "state": 1,
       "intervals": 0
     },
     "shell/store.ts": {

@@ -12,7 +12,8 @@
 //!   the newest one in a working turn is the pane's faint last line. A call
 //!   with something to show carries `detail`: what it was called with, an
 //!   edit's lines, and what it answered (ov-1895). It carries its `icon`, and
-//!   the `verb` before a path, for a ticket's Activity (ov-1757).
+//!   the `verb` before a path (`doing` is the whole line while it runs), for a
+//!   ticket's Activity (ov-1757).
 //! - `files`: what the orchestrator sent (`SendUserFile`), with its caption.
 //! - `files` on a row: the files it draws, each named by the row and the place
 //!   that `agent.file` or `agent.image` takes: a send's, a message's own
@@ -71,7 +72,7 @@ pub fn words() -> Value {
         "send": "Send", "stop": "Stop",
         "older": "Earlier messages",
         "reply": "Reply…",
-        "openOnNeeds": "Open on Needs you",
+        "openOnNeeds": "Open on Needs you", "openOnTicket": "On the ticket",
         "openLanding": "Open on Landings",
         "notSent": "Not sent. The words are still in the box.",
         "noOrchestrator": "The orchestrator starts with this workspace's first ticket.",
@@ -156,9 +157,12 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
             let summary = text("summary");
             let name = text("name");
             let (icon, verb) = tool_look(&name);
-            let verb = verb.filter(|_| !summary.is_empty());
-            let line = if summary.is_empty() { name } else { summary };
-            ("tool", line, json!({ "state": state(body["status"].as_str()), "detail": detail(body), "icon": icon, "verb": verb }))
+            let mut extra = json!({ "state": state(body["status"].as_str()), "detail": detail(body), "icon": icon });
+            if let Some((past, now)) = verb.filter(|_| !summary.is_empty()) {
+                extra["verb"] = json!(past);
+                if extra["state"] == "run" { extra["doing"] = json!(format!("{now} {summary}")) }
+            }
+            ("tool", if summary.is_empty() { name } else { summary }, extra)
         }
         "Subagent" => {
             let line = [text("type_words"), text("description")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
@@ -261,12 +265,12 @@ fn pictures(images: &Value, row: &str) -> Value {
 }
 
 /// A call's icon (the client's sprite names it), and the word before what it was called with where that is a path or
-/// a pattern. A command's own summary already reads as a sentence.
-fn tool_look(name: &str) -> (&'static str, Option<&'static str>) {
+/// a pattern, once done and while it runs. A command's own summary already reads as a sentence.
+fn tool_look(name: &str) -> (&'static str, Option<(&'static str, &'static str)>) {
     match name {
-        "Read" | "NotebookRead" => ("file-text", Some("Read")),
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" | "apply_patch" => ("pencil", Some("Edited")),
-        "Grep" | "Glob" | "WebSearch" | "ToolSearch" => ("search", Some("Searched")),
+        "Read" | "NotebookRead" => ("file-text", Some(("Read", "Reading"))),
+        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" | "apply_patch" => ("pencil", Some(("Edited", "Editing"))),
+        "Grep" | "Glob" | "WebSearch" | "ToolSearch" => ("search", Some(("Searched", "Searching"))),
         _ => ("square-terminal", None),
     }
 }
@@ -331,7 +335,8 @@ mod tests {
         assert_eq!((&put[0]["icon"], &put[0]["verb"], &put[0]["text"]), (&json!("file-text"), &json!("Read"), &json!("chat-draw.ts")));
         assert_eq!((&put[1]["icon"], &put[1]["state"], &put[1]["detail"]["result"]), (&json!("square-terminal"), &json!("fail"), &json!("1 failed")));
         assert!(put[1].get("verb").is_none() && put[2].get("detail").is_none());
-        assert_eq!(put[2]["verb"], "Edited");
+        assert_eq!((&put[2]["verb"], &put[2]["doing"]), (&json!("Edited"), &json!("Editing chat.css")));
+        assert!(put[0].get("doing").is_none());
     }
 
     /// A new projection counts `rev` from the start, so a row's `v` follows

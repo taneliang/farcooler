@@ -45,6 +45,8 @@ export interface WorkView {
   terminals: WorkTerminal[]
   /** Every terminal on the runner, with its workspace. */
   places?: Record<string, string | null>
+  /** The ticket each agent works, by its terminal. */
+  tickets?: Record<string, string>
   notice: string
   missingTerminal: boolean
   labels: {

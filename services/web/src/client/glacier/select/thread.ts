@@ -69,7 +69,7 @@ export function rowLines(rows: Collection<Entity<'row'>>, landings: Collection<E
   let doing: string | null = null
   for (let i = mine.length - 1; i >= 0; i--) {
     const row = mine[i]
-    if (row.kind === 'tool' && row.state === 'run' && doing === null) doing = row.text
+    if (row.kind === 'tool' && row.state === 'run' && doing === null) doing = row.doing ?? row.text
     // The newest turn says, whoever started it; a message waiting to be sent is not one.
     if (row.turn || (row.kind === 'turn' && row.note === undefined)) {
       working = !!row.working

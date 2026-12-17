@@ -173,9 +173,8 @@ export function Shell(props: ShellProps): ReactNode {
       // An asking agent opens its ask (ov-1894).
       actions.activate('needs', ask)
       go('needs')
-    } else if (agent.ticket && !agent.calm) {
-      // Not one that was asking (`calm`): its ticket came with the ask, as a key, which the route can't open.
-      nav.go({ ...parseRoute(new URL(nav.read()), 'board'), ticket: agent.ticket })
+    } else if (agent.ticket) {
+      nav.go({ ...parseRoute(new URL(nav.read()), 'board'), screen: 'board', ticket: agent.ticket, tab: null })
     } else props.onShell?.(agent.terminal)
   }, [phone, mode, go, nav, actions, store, props.onShell, props.onOrchestrator])
 
@@ -351,7 +350,8 @@ export function Shell(props: ShellProps): ReactNode {
     <div ref={root} className="g-shell" data-viewport={viewport} data-sidebar={side} data-pane={paneHidden ? 'none' : mode}
       data-desktop={desktop} data-screen={screen} data-workspace={props.workspace || undefined}>
       <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
-      {phone && !props.bare && (
+      {/* An open ticket's own head is the top bar on a phone: Back, its key and its menu (ov-1751). */}
+      {phone && !props.bare && !(screen === 'board' && route.ticket && !legacy) && (
         <header className="g-phonetop">
           <button type="button" className="g-switch" data-ui="switch" onClick={() => openPalette('workspaces')}>
             <span className="g-switch-name">{props.workspaces.find(w => w.id === props.workspace)?.label}</span>

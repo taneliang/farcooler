@@ -16,6 +16,8 @@ export interface ThreadWords {
   reply: string
   /// A question's one line while Needs you has it open, and a landing's link.
   openOnNeeds: string
+  /// The same while the page beside the pane is the ticket it is about, and draws it.
+  openOnTicket?: string
   openLanding: string
   /// The composer couldn't send: the words stay in the box.
   notSent: string

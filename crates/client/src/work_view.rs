@@ -429,6 +429,10 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
     let places: serde_json::Map<String, Value> =
         terminals.iter().map(|t| (t.id.clone(), json!(owner(t).map(|w| &w.id)))).collect();
 
+    // The ticket each agent works, whose page is where its terminal shows (ov-1757).
+    let tickets: serde_json::Map<String, Value> =
+        terminals.iter().filter_map(|t| Some((t.id.clone(), json!(t.task.as_ref()?)))).collect();
+
     let notice = if missing_workspace {
         "This workspace is no longer on the runner."
     } else if selected.is_none() && selection.terminal.is_some() {
@@ -454,7 +458,7 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
         "workspace": workspace.map(|w| &w.id), "repository": repository,
         "orchestrator": seat.map(|terminal| &terminal.id),
         "worktree": chosen_tree.map(|w| &w.id), "terminal": selected.map(|t| &t.id), "terminals": terminal_rows,
-        "places": places,
+        "places": places, "tickets": tickets,
         "notice": notice,
         "missingTerminal": selected.is_none() && selection.terminal.is_some(),
         "labels": {

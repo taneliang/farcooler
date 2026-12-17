@@ -21,7 +21,7 @@ import { rowOf } from '../select/board'
 import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf, sent, type ThreadView } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import type { Refusal, State } from '../store/store'
-import type { Entity, RowDetail } from '../protocol/messages'
+import type { Entity, NeedAnswer, Press, RowDetail } from '../protocol/messages'
 import { Picture, RowFiles, useBlobUrl, type Viewing } from './Files'
 
 export interface ThreadProps {
@@ -36,6 +36,8 @@ export interface ThreadProps {
   words?: ThreadWords
   /// The question is open on Needs you: its card shrinks to one line here.
   openOnNeeds?(need: Entity<'need'>): boolean
+  /// Where a shrunk question is open, in the core's words, when not on Needs you.
+  openWhere?(need: Entity<'need'>): string | undefined
   /// The page beside the pane holds the window's one primary: no question card here takes it.
   pagePrimary?: boolean
   /// A question card here starts or stops holding the window's one primary.
@@ -52,12 +54,12 @@ export interface ThreadProps {
 }
 
 /// The callbacks every line shares, held still so a line renders only for its own entity.
-interface Lines {
-  terminal: string | null
+export interface Lines {
   words?: ThreadWords
-  /// Open or close a call's detail, and make its line the active one.
-  onToggle(row: string): void
-  onView(viewing: Viewing): void
+  /// An answer that sends nothing (open the agent's terminal, a review's changes): a ticket's page has both places
+  /// beside it, so it offers them (ov-1757). Without this only the answers that send are drawn.
+  onPlace?(press: Press): void
+  openWhere?(need: Entity<'need'>): string | undefined
   openOnNeeds(need: Entity<'need'>): boolean
   workspace?: string
   pagePrimary: boolean
@@ -65,9 +67,16 @@ interface Lines {
   onOpenNeeds(need: Entity<'need'>): void
   onOpenLanding(landing: Entity<'landing'>): void
   onOpenAgent(agent: Entity<'agent'>): void
-  onReply(): void
+  onReply(need: Entity<'need'>): void
   notTaken(refusal: Refusal): string
   age(ms: number): string
+}
+
+interface ThreadLines extends Lines {
+  terminal: string | null
+  /// Open or close a call's detail, and make its line the active one.
+  onToggle(row: string): void
+  onView(viewing: Viewing): void
 }
 
 const none = (): void => {}
@@ -88,12 +97,13 @@ export function Thread(props: ThreadProps): ReactNode {
     actions.activate(list, id)
     actions.open(id, !store.read().ui.opened[id])
   }, [actions, store, list])
-  const shared: Lines = useMemo(() => ({
+  const shared: ThreadLines = useMemo(() => ({
     terminal,
     words: props.words,
     onToggle,
     onView: setViewing,
     openOnNeeds: props.openOnNeeds ?? (() => false),
+    openWhere: props.openWhere,
     workspace: props.workspace,
     pagePrimary: props.pagePrimary ?? false,
     onPrimary: props.onPrimary ?? none,
@@ -103,7 +113,7 @@ export function Thread(props: ThreadProps): ReactNode {
     onReply: props.onReply ?? none,
     notTaken: props.notTaken ?? (() => ''),
     age: props.age ?? (() => ''),
-  }), [terminal, onToggle, props.words, props.openOnNeeds, props.workspace, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.notTaken, props.age])
+  }), [terminal, onToggle, props.words, props.openOnNeeds, props.openWhere, props.workspace, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.notTaken, props.age])
   const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} active={isActive} shared={shared} />, [lines, shared])
   const onNearStart = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
   // Enter on a line opens what it names: an agent's ticket, a landing, a question open on Needs you, a call's own
@@ -144,12 +154,12 @@ export function Thread(props: ThreadProps): ReactNode {
   </>
 }
 
-function View({ blob, ...rest }: Viewing & { words: ThreadWords['files']; onClose(): void }): ReactNode {
+export function View({ blob, ...rest }: Viewing & { words: ThreadWords['files']; onClose(): void }): ReactNode {
   const url = useBlobUrl(blob)
   return url && <Viewer src={url} {...rest} />
 }
 
-const Line = memo(function Line(props: { line: string; active: boolean; shared: Lines }): ReactNode {
+const Line = memo(function Line(props: { line: string; active: boolean; shared: ThreadLines }): ReactNode {
   const { line, active, shared } = props
   const colon = line.indexOf(':')
   const prefix = colon > 0 ? line.slice(0, colon) : ''
@@ -160,30 +170,40 @@ const Line = memo(function Line(props: { line: string; active: boolean; shared: 
   return <Row id={line} active={active} shared={shared} />
 })
 
-function Row(props: { id: string; active: boolean; shared: Lines }): ReactNode {
+function Row(props: { id: string; active: boolean; shared: ThreadLines }): ReactNode {
   const { terminal, words, onView } = props.shared
   const select = useMemo(() => rowOf(props.id), [props.id])
   const row = useSelector(select)
+  if (!row) return null
+  if (row.kind === 'tool' && row.detail) return <Call id={props.id} text={row.text} state={row.state} detail={row.detail} active={props.active} onToggle={props.shared.onToggle} />
+  return (
+    <div className="g-thread-row" data-kind={row.kind} data-state={row.state} data-active={props.active}>
+      {row.kind === 'tool' && <span className="g-tool-mark" data-state={row.state} aria-hidden />}
+      <RowBody row={row} terminal={terminal} words={words} active={props.active} onView={onView} />
+      {row.note && <span className="g-row-note">{row.note}</span>}
+    </div>
+  )
+}
+
+/// What a row says and the files it draws: here, and in a ticket's Activity
+/// (ov-1757). A reply is Markdown; anything else is as written.
+export function RowBody({ row, terminal, words, active, onView }: {
+  row: Entity<'row'>; terminal: string | null; words?: ThreadWords; active: boolean; onView(viewing: Viewing): void
+}): ReactNode {
   // The active line's links, buttons and scrolling boxes are the tab stops after the thread.
-  const stop = props.active ? 0 : -1
-  const files = row?.files
+  const stop = active ? 0 : -1
+  const { files } = row
   const drawn = useMemo(() => terminal && words ? { terminal, words: words.files, stop, onView } as const : null, [terminal, words, stop, onView])
   // A reply's picture is the file the agent sent under that name, and nothing else: no address it wrote is ever loaded.
   const image = useCallback((src: string, alt: string) => {
     const file = files?.find(held => held.src !== undefined && sameDestination(held.src, src))
     return file && drawn ? <Picture {...drawn} file={file} alt={alt} /> : null
   }, [files, drawn])
-  if (!row) return null
-  if (row.kind === 'tool' && row.detail) return <Call id={props.id} text={row.text} state={row.state} detail={row.detail} active={props.active} onToggle={props.shared.onToggle} />
-  const prose = row.kind === 'prose'
-  return (
-    <div className="g-thread-row" data-kind={row.kind} data-state={row.state} data-active={props.active}>
-      {row.kind === 'tool' && <span className="g-tool-mark" data-state={row.state} aria-hidden />}
-      {prose ? <Prose text={row.text} stop={stop} image={image} /> : row.text && <span className="g-row-text">{row.text}</span>}
-      {!prose && files && drawn && <RowFiles {...drawn} files={files} />}
-      {row.note && <span className="g-row-note">{row.note}</span>}
-    </div>
-  )
+  if (row.kind === 'prose') return <Prose text={row.text} stop={stop} image={image} />
+  return <>
+    {row.text && <span className="g-row-text">{row.text}</span>}
+    {files && drawn && <RowFiles {...drawn} files={files} />}
+  </>
 }
 
 /// A call with something behind its line (ov-1895): a press, or Enter, opens
@@ -263,7 +283,7 @@ function LandingLine(props: { id: string; active: boolean; shared: Lines }): Rea
 /// to one line here, so the window draws it once. An answer in either place
 /// drops it from the store, which clears both; a refused one is back, saying
 /// so in the core's words.
-function Question(props: { id: string; active: boolean; shared: Lines }): ReactNode {
+export function Question(props: { id: string; active: boolean; shared: Lines }): ReactNode {
   const { shared } = props
   const { actions } = useGlacier()
   const select = useMemo(() => needOf(props.id), [props.id])
@@ -274,30 +294,33 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
   const refusal = useSelector(selectRefusal)
   const [answering, setAnswering] = useState<string | null>(null)
   // Told from here, so the page's own action yields only while the card is drawn.
-  const holds = primary && !!need && sent(need).length > 0 && !shared.openOnNeeds(need)
+  const answers = !need ? [] : shared.onPlace ? need.answers : sent(need)
+  const holds = primary && answers.length > 0 && !shared.openOnNeeds(need!)
   const { onPrimary } = shared
   useEffect(() => {
     if (!holds) return
     onPrimary(true)
     return () => onPrimary(false)
   }, [holds, onPrimary])
-  if (!need || !sent(need).length) return null
+  if (!need || !answers.length) return null
   if (shared.openOnNeeds(need)) {
     return (
       <div className="g-thread-row g-question-line" data-kind="question" data-shrunk data-active={props.active}>
         <button type="button" className="g-live-button" tabIndex={-1} onClick={() => shared.onOpenNeeds(need)}>
           <StatusGlyph status="ask" />
           <span className="g-live-line">{need.who}: {need.text}</span>
-          <span className="g-time">{shared.words?.openOnNeeds}</span>
+          <span className="g-time">{shared.openWhere?.(need) ?? shared.words?.openOnNeeds}</span>
         </button>
       </div>
     )
   }
   // The active line's buttons are tab stops after the thread; the others are reached by moving to their line.
   const stop = props.active ? 0 : -1
-  const answer = async (option: ReturnType<typeof sent>[number]): Promise<void> => {
+  const answer = async (option: NeedAnswer): Promise<void> => {
+    const { press } = option
+    if (press.how === 'open' || press.how === 'changes') return shared.onPlace?.(press)
     setAnswering(option.id)
-    const ok = await actions.answer(need.id, option.press)
+    const ok = await actions.answer(need.id, press)
     // On success the card has gone with the item; on a refusal it is back, and its buttons with it.
     if (!ok) setAnswering(null)
   }
@@ -313,12 +336,12 @@ function Question(props: { id: string; active: boolean; shared: Lines }): ReactN
         <p className="g-question-text">{need.text}</p>
         {need.detail && <p className="g-question-detail">{need.detail}</p>}
         <div className="g-question-actions">
-          {sent(need).map(option => (
+          {answers.map(option => (
             <Button key={option.id} variant={primary && option.marked ? 'primary' : 'secondary'} loading={answering === option.id} tabIndex={stop}
               disabled={answering !== null && answering !== option.id} data-destructive={option.destructive || undefined}
               onClick={() => void answer(option)}>{option.title}</Button>
           ))}
-          {shared.words && <Button variant="ghost" tabIndex={stop} onClick={shared.onReply}>{shared.words.reply}</Button>}
+          {shared.words && (!shared.onPlace || need.reply) && <Button variant="ghost" tabIndex={stop} onClick={() => shared.onReply(need)}>{shared.words.reply}</Button>}
         </div>
         {notTaken && <p className="g-question-refused" role="alert">{notTaken}</p>}
       </section>

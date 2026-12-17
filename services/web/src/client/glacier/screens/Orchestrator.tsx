@@ -18,18 +18,16 @@
 /// Everything it draws and writes to is `workspace`'s. What is typed is the
 /// store's, by workspace, not the component's: folding the pane unmounts it.
 
-import { useCallback, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 
 import { Button, IconButton } from '../../ui'
-import { isPaste, Pasted, type Selection } from '../components/composer/pasted'
 import type { ThreadWords } from '../components/composer/words'
 import type { Entity } from '../protocol/messages'
-import type { Attachment } from '../protocol/transport'
 import type { Refusal } from '../store/store'
 import { useGlacier, useSelector } from '../select/hooks'
 import { seatOf } from '../select/agents'
-import { draftOf, orchestratorTerminal, sameThread, threadView } from '../select/thread'
-import { useBlobUrl } from './Files'
+import { orchestratorTerminal, sameThread, threadView } from '../select/thread'
+import { Composer, useCompose } from './Composer'
 import { Seat } from './Seat'
 import { Thread } from './Thread'
 
@@ -41,6 +39,7 @@ export interface OrchestratorProps {
   label: string
   /// The question is open on Needs you (the page beside the pane has it).
   openOnNeeds(need: Entity<'need'>): boolean
+  openWhere?(need: Entity<'need'>): string | undefined
   /// The page beside the pane holds the window's one primary (an open card with its own answers): no question here takes it.
   pagePrimary?: boolean
   /// A question card starts or stops holding the window's one primary.
@@ -58,7 +57,7 @@ export interface OrchestratorProps {
 
 export function Orchestrator(props: OrchestratorProps): ReactNode {
   const { words, workspace } = props
-  const { actions, store } = useGlacier()
+  const { actions } = useGlacier()
   const terminal = useSelector(useCallback(state => orchestratorTerminal(state, workspace), [workspace]))
   const select = useMemo(() => threadView(terminal, workspace), [terminal, workspace])
   const view = useSelector(select, sameThread)
@@ -67,30 +66,11 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
   // Set while nothing runs in the orchestrator's place (ov-1896): its thread stays, and nothing can be sent.
   const seat = useSelector(useMemo(() => seatOf(workspace), [workspace]))
   const live = seat ? null : terminal
-  const box = useRef<HTMLTextAreaElement>(null)
-  const selectDraft = useMemo(() => draftOf(workspace), [workspace])
-  const draft = useSelector(selectDraft)
-  const before = useRef<Selection | undefined>(undefined)
-  const held = () => selectDraft(store.read())
+  const compose = useCompose(workspace, live ? (text, pasted, files) => actions.say(live, text, pasted, files) : null)
+  const { box, draft, send } = compose
 
-  const reply = useCallback(() => box.current?.focus(), [])
+  const reply = useCallback(() => box.current?.focus(), [box])
 
-  const send = async (text: string, pasted: readonly string[], files: readonly Attachment[] = []): Promise<void> => {
-    if (!live || held().sending || (!text.trim() && !files.length)) return
-    actions.draft(workspace, { sending: true, notSent: false, notAttached: null })
-    // The words go as typed (ov-1739): nothing trimmed or rewrapped, and what was pasted said so.
-    const why = await actions.say(live, text, pasted, files)
-    // The pane may be folded or on another workspace by now: what follows is the store's, not this box's.
-    const { text: now, files: waiting } = held()
-    if (why !== null) return actions.draft(workspace, { sending: false, notSent: true, why, ...(now ? {} : { text }) })
-    // Words typed and files attached while it was going wait for the next message.
-    actions.draft(workspace, { sending: false, files: waiting?.filter(file => !files.includes(file)), ...(now === text ? { text: '', pasted: [] } : {}) })
-  }
-  const submit = (event?: FormEvent): void => {
-    event?.preventDefault()
-    const now = held()
-    void send(now.text, new Pasted(now.text, now.pasted).standing(), now.files)
-  }
   const stop = async (): Promise<void> => {
     if (!terminal) return
     const { turn } = view
@@ -106,34 +86,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
     }
   }
 
-  const onChange = (event: ChangeEvent<HTMLTextAreaElement>): void => {
-    const input = event.nativeEvent as InputEvent
-    const now = held()
-    const pasted = new Pasted(now.text, now.pasted)
-    pasted.edited(event.target.value, before.current, isPaste(input.inputType ?? ''))
-    before.current = undefined
-    actions.draft(workspace, { text: event.target.value, pasted: pasted.held, notSent: false })
-  }
-  const remember = (): void => {
-    const node = box.current
-    if (node) before.current = { start: node.selectionStart, end: node.selectionEnd }
-  }
-  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    remember()
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault()
-      submit()
-    }
-  }
-
   const attach = (files: FileList | null): void => void actions.attach(workspace, [...files ?? []])
-  const onPaste = (event: ClipboardEvent): void => {
-    remember()
-    const files = event.clipboardData?.files
-    if (!files?.length) return
-    event.preventDefault()
-    attach(files)
-  }
   // Files held over any part of the pane. Moving between its parts leaves one after entering the next, so it counts.
   const over = useRef(0)
   const [dropping, setDropping] = useState(false)
@@ -174,52 +127,17 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
         </div>
       ) : (
         <div className="g-orch-thread">
-          <Thread terminal={terminal} workspace={workspace} view={select} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} pagePrimary={props.pagePrimary} onPrimary={props.onPrimary} onOpenNeeds={props.onOpenNeeds}
+          <Thread terminal={terminal} workspace={workspace} view={select} label={words.thread} words={words} openOnNeeds={props.openOnNeeds} openWhere={props.openWhere} pagePrimary={props.pagePrimary} onPrimary={props.onPrimary} onOpenNeeds={props.onOpenNeeds}
             onOpenLanding={props.onOpenLanding} onOpenAgent={props.onOpenAgent} onReply={reply} age={props.age} notTaken={props.notTaken} />
         </div>
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} />}
       {!seat && view.doing && <p className="g-doing" role="status">{view.doing}…</p>}
-      <form className="g-composer" onSubmit={submit} aria-label={words.composer}>
-        {files.length > 0 && <ul className="g-attached" aria-label={words.attached}>
-          {files.map(file => <Waiting key={file.id} file={file} remove={words.remove.replace('{name}', file.name)} onRemove={() => actions.detach(workspace, file.id)} />)}
-        </ul>}
-        <textarea ref={box} data-composer rows={1} value={draft.text} placeholder={words.composer} aria-label={words.composer}
-          enterKeyHint="send" onChange={onChange} onKeyDown={onKey} onSelect={remember} onPaste={onPaste} onDrop={remember} />
-        <Attach label={words.attach} onFiles={attach} />
-        {stopping
-          ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={() => void stop()} />
-          : <IconButton icon="arrow-up" label={words.send} className="g-send" type="submit" loading={draft.sending}
-            disabled={!live || empty} />}
-      </form>
+      <Composer compose={compose} label={words.composer} sendLabel={words.send} disabled={!live} frame files={words}
+        instead={stopping ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={() => void stop()} /> : undefined} />
       {said && <p className="g-not-sent" role="alert">{said}</p>}
       {notStopped && <p className="g-not-sent" role="alert">{notStopped}</p>}
       {dropping && <p className="g-drop" aria-hidden>{words.drop}</p>}
     </div>
-  )
-}
-
-/// The paperclip, and the browser's own chooser behind it.
-function Attach({ label, onFiles }: { label: string; onFiles(files: FileList | null): void }): ReactNode {
-  const chooser = useRef<HTMLInputElement>(null)
-  return <>
-    <IconButton icon="paperclip" label={label} className="g-attach" onClick={() => chooser.current?.click()} />
-    <input ref={chooser} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={event => {
-      onFiles(event.target.files)
-      // So the same file can be chosen again after it was taken out.
-      event.target.value = ''
-    }} />
-  </>
-}
-
-/// A file waiting to go: its picture, or its name, and a button to take it out.
-function Waiting({ file, remove, onRemove }: { file: Attachment; remove: string; onRemove(): void }): ReactNode {
-  const blob = useMemo(() => file.image ? new Blob([file.data as BlobPart], { type: file.mime }) : null, [file])
-  const url = useBlobUrl(blob)
-  return (
-    <li className="g-waiting" data-image={file.image || undefined} title={file.name}>
-      {url ? <img src={url} alt={file.name} /> : <span className="g-waiting-name">{file.name}</span>}
-      <IconButton icon="x" label={remove} onClick={onRemove} />
-    </li>
   )
 }

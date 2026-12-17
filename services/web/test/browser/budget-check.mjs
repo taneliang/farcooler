@@ -52,11 +52,9 @@
 // one-ticket change's message to DOM, a wall clock, is timed again in a fresh
 // page as cold as the first when the OS demonstrably held the main thread up.
 //
-// `--client glacier`, the default and what CI runs, measures
-// Glacier's skeleton (src/client/glacier) and reads no wasm. `--client today`
-// measures today's Board and chat (board-screen.ts, chat.ts) and needs
-// `--wasm`, a built crates/web wasm directory, for the chat; it fails
-// on today's client, which is the point (ov-1754's report). `--board` and
+// It measures Glacier's skeleton (src/client/glacier) and reads no wasm. The
+// client before it, whose Board this used to measure too (`--client today`),
+// went with ov-1757; its numbers are in ov-1754's report. `--board` and
 // `--rows` take a real runner's output (glacier_wire_probe --write-board,
 // --write-rows). `--variant` swaps Glacier's Board for an alternative the
 // report compares (budget-glacier.tsx). `--soak N` keeps the page open N
@@ -74,24 +72,21 @@ import { chromium } from 'playwright-core'
 import * as make from './budget-fixture.mjs'
 import { record } from './perf.mjs'
 import { ownCheck } from './perf-compare.mjs'
-import { styles } from '../../scripts/styles.mjs'
 
 const args = process.argv.slice(2)
 const flag = name => (args.includes(name) ? args[args.indexOf(name) + 1] : null)
-const client = flag('--client') ?? 'glacier'
-if (!['glacier', 'today'].includes(client)) throw new Error('--client is glacier or today')
+const client = 'glacier'
 const soak = Number(flag('--soak') ?? 0)
 const variant = flag('--variant')
 const countsOnly = args.includes('--counts')
 const RUNS = Number(flag('--runs') ?? (countsOnly ? 1 : 5))
 if (!countsOnly && !(RUNS >= 5)) throw new Error('--runs is 5 or more: a median of fewer is one bad run away from a flake')
 const slowThread = Number(flag('--slow-thread') ?? 0)
-if (slowThread && client !== 'glacier') throw new Error('--slow-thread is for --client glacier')
 const slowBoard = Number(flag('--slow-board') ?? 1)
-if (slowBoard !== 1 && (client !== 'glacier' || !(slowBoard > 1))) throw new Error('--slow-board takes a factor over 1, for --client glacier')
+if (!(slowBoard >= 1)) throw new Error('--slow-board takes a factor over 1')
 const budget = JSON.parse(readFileSync(new URL('./budget.json', import.meta.url), 'utf8'))
 /// The runner's reference (ov-1841): only where timings are judged against perf-baseline.json.
-const runnerRef = client === 'glacier' && !countsOnly && !args.includes('--no-reference')
+const runnerRef = !countsOnly && !args.includes('--no-reference')
   ? JSON.parse(readFileSync(new URL('./perf-baseline.json', import.meta.url), 'utf8'))._runner : null
 const began = Date.now()
 /// How many times a one-ticket change the OS held up is timed again (ov-1842).
@@ -105,25 +100,21 @@ const fixture = {
   groups: make.groups(),
   tickets: make.tickets(boardJson),
   rows: make.threadRows(rowsJson, 'seat', args.includes('--markdown')),
-  ...(client === 'today' ? { board: boardJson, agentRows: rowsJson } : {}),
 }
 const done = boardJson.tasks.filter(t => t.status === 'done' || t.status === 'cancelled').length
 console.log(`budget: ${client}${variant ? ` (${variant})` : ''}, ${boardJson.tasks.length} tickets (${done} done), ${rowsJson.length} thread rows`)
 
 // The page.
-const wasmDir = client === 'today' ? flag('--wasm') : null
-if (client === 'today' && !wasmDir) throw new Error('--client today needs --wasm DIR, the built crates/web wasm directory')
 const bundle = await build({
-  entryPoints: [client === 'today' ? 'test/browser/budget-today.ts' : 'test/browser/budget-glacier.tsx'],
+  entryPoints: ['test/browser/budget-glacier.tsx'],
   // The reference's tree, outside this one, finds the same packages here.
   nodePaths: [resolve('node_modules')],
   bundle: true, format: 'esm', target: 'es2022', write: false, jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' }, minify: true,
-  ...(client === 'today' ? { alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') } } : {}),
 })
 const glacierCss = root => ['src/client/tokens.css', 'src/client/components.css', 'src/client/glacier/glacier.css', 'src/client/glacier/pane.css']
   .map(file => readFileSync(join(root, file), 'utf8')).join('\n')
-const css = client === 'today' ? styles().toString() : glacierCss('.')
+const css = glacierCss('.')
 const layout = `html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
 main.budget { display: grid; grid-template-columns: minmax(0, 1fr) 456px; height: 100vh; }
 #board, #thread { height: 100vh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
@@ -139,7 +130,6 @@ const files = {
   '/app.css': [css, 'text/css'],
   '/layout.css': [layout, 'text/css'],
   '/fixture.json': [JSON.stringify(fixture), 'application/json'],
-  ...(wasmDir ? { '/farcooler_web.wasm': [readFileSync(join(wasmDir, 'farcooler_web.wasm')), 'application/wasm'] } : {}),
 }
 // The shell's own policy (src/headers.ts), Trusted Types included.
 const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; require-trusted-types-for 'script'; trusted-types fc"
@@ -313,7 +303,7 @@ async function measureOnce(last, reference = false) {
   // So the pane's mount is a measurement of its own (ov-1824): timed with the thread's first row, the composer's 2 ms
   // read as the thread's, against a baseline taken on a thread alone.
   // The reference's tree mounted its pane with the thread's first row: it has no mountPane.
-  if (client === 'glacier' && !reference) {
+  if (!reference) {
     await collected()
     r.pane = await run('mountPane')
   }
@@ -326,36 +316,34 @@ async function measureOnce(last, reference = false) {
     return r
   }
 
-  r.thread.append = client === 'glacier' ? await run('append') : null
-  const idleMs = client === 'glacier' ? 5000 : 15_000
+  r.thread.append = await run('append')
+  const idleMs = 5000
   const idle = await run('idle', idleMs)
   r.idle = { ...idle, bytesPerMinute: Math.round((idle.bytes * 60_000) / idleMs) }
   r.memory = await memory()
-  if (client === 'glacier') r.churn = await run('churn', 50)
+  r.churn = await run('churn', 50)
 
   // J / K through rows that aren't drawn: End from the top reaches the last
   // ticket, and the list names it.
-  if (client === 'glacier') {
-    await page.focus('#board .v-list')
-    await page.keyboard.press('Home')
-    await page.keyboard.press('End')
-    await page.keyboard.press('k')
-    r.keyboard = await page.evaluate(() => {
-      const list = document.querySelector('#board .v-list')
-      const id = list.getAttribute('aria-activedescendant')
-      const row = id && document.getElementById(id)
-      return { active: id, drawn: !!row, visible: !!row && row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1 }
-    })
-    // A ticket pushed in above it: the keyboard's row stays on its ticket.
-    const activeTicket = () => page.evaluate(() => {
-      const id = document.querySelector('#board .v-list').getAttribute('aria-activedescendant')
-      return (id && document.getElementById(id)?.querySelector('[data-ticket]')?.dataset.ticket) || null
-    })
-    const before = await activeTicket()
-    await page.evaluate(() => { window.__insertTop() })
-    for (let i = 0; i < 2; i++) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))))
-    r.keyboard.kept = { before, after: await activeTicket() }
-  }
+  await page.focus('#board .v-list')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('End')
+  await page.keyboard.press('k')
+  r.keyboard = await page.evaluate(() => {
+    const list = document.querySelector('#board .v-list')
+    const id = list.getAttribute('aria-activedescendant')
+    const row = id && document.getElementById(id)
+    return { active: id, drawn: !!row, visible: !!row && row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1 }
+  })
+  // A ticket pushed in above it: the keyboard's row stays on its ticket.
+  const activeTicket = () => page.evaluate(() => {
+    const id = document.querySelector('#board .v-list').getAttribute('aria-activedescendant')
+    return (id && document.getElementById(id)?.querySelector('[data-ticket]')?.dataset.ticket) || null
+  })
+  const before = await activeTicket()
+  await page.evaluate(() => { window.__insertTop() })
+  for (let i = 0; i < 2; i++) await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0))))
+  r.keyboard.kept = { before, after: await activeTicket() }
 
   if (soak > 0) {
     r.soak = []
@@ -419,7 +407,7 @@ for (let i = 0; i < RUNS; i++) {
   if (refServer) references.push(await measureOnce(false, true))
   runs.push(await measureOnce(i === RUNS - 1))
 }
-const layouts = client === 'glacier' ? await boardLayouts() : null
+const layouts = await boardLayouts()
 await browser.close()
 server.close()
 refServer?.close()
@@ -513,13 +501,11 @@ if (layouts) {
   check('board: layouts forced before the first row paints, switched back', layouts.switchBack, budget.board.forcedLayoutsMax)
   results.boardLayouts = layouts
 }
-if (client === 'glacier') {
-  // Judged against budget.json only: a recording needs a baseline, and a baseline is a Perf run's own number.
-  const values = each(x => x.pane.cpuMs)
-  if (!countsOnly) check('pane: mounted, before its thread (main-thread CPU ms)', median(values), budget.pane.mountCpuMs, median(values) <= budget.pane.mountCpuMs, values)
-}
+// Judged against budget.json only: a recording needs a baseline, and a baseline is a Perf run's own number.
+const values = each(x => x.pane.cpuMs)
+if (!countsOnly) check('pane: mounted, before its thread (main-thread CPU ms)', median(values), budget.pane.mountCpuMs, median(values) <= budget.pane.mountCpuMs, values)
 timed('thread: paging in history (CPU ms per 1,000 rows)', each(x => x.thread.pageIn.cpuMsPer1000), budget.thread.pageInCpuMsPer1000Rows)
-if (client === 'glacier') check('thread: rows drawn again while history pages in at the bottom', Math.max(...each(x => x.thread.pageIn.drawn)), budget.thread.pageInRowsDrawnMax)
+check('thread: rows drawn again while history pages in at the bottom', Math.max(...each(x => x.thread.pageIn.drawn)), budget.thread.pageInRowsDrawnMax)
 if (last.thread.append) check('thread: a new row keeps it at the bottom', last.thread.append.atBottom, true, last.thread.append.atBottom)
 timed('update: one ticket (main-thread CPU ms)', each(x => x.update.one.cpuMs), budget.update.oneTicketCpuMs)
 note('update: one ticket, message to DOM (ms)', each(x => x.update.workMs), budget.update.oneTicketWorkMs)

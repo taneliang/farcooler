@@ -96,6 +96,12 @@ export interface Entities {
     turn?: boolean
     /// A tool line's state.
     state?: 'run' | 'done' | 'fail'
+    /// A tool line's icon, the word before its path ("Read"), and the whole
+    /// line while it runs ("Editing chat.css"). A ticket's Activity opens the
+    /// line to `detail.result`, and shows it unasked when the call failed.
+    icon?: 'file-text' | 'pencil' | 'search' | 'sparkle' | 'square-terminal'
+    verb?: string
+    doing?: string
     /// A note under the row, in the core's words ("Waiting to send").
     note?: string
     /// When it happened (ms), where the row says: what places a landing
@@ -150,8 +156,8 @@ export interface Entities {
     urgent?: boolean
     /// A plain shell, not an agent: drawn with a terminal icon, not a glyph.
     shell?: boolean
-    /// The ticket this agent works, when it has one: what a ticket page
-    /// highlights in the sidebar.
+    /// The ticket this agent works, by id, when it has one: what its row
+    /// opens, and what a ticket page highlights in the sidebar.
     ticket?: string
     glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail'
     /// The glyph once its asks are answered, when `glyph` is the ask's: an
@@ -159,6 +165,11 @@ export interface Entities {
     /// collapsed pane's rail) shows this without waiting for the runner
     /// (ov-1755).
     calm?: 'todo' | 'run' | 'done' | 'fail'
+    /// Its ticket page's state line ("Building · step 3 of 8"), the line once its asks are answered, and the agent
+    /// and model it runs, for the line's tooltip (ov-1757).
+    doing?: string
+    calmDoing?: string
+    harness?: string
     /// A building agent's fill, 0 to 1.
     progress?: number
     /// The orchestrator pane's live line for a started agent, in the core's
@@ -179,6 +190,47 @@ export interface Entities {
   /// runner's `needs_you.list` as the core projects it (`glacier_shell::needs`).
   /// Every word is the core's, and each answer carries what pressing it sends,
   /// so the client compares no kind.
+  /// A ticket's page (ov-1757), by the ticket's id: the head, the tabs and the
+  /// Brief, in the core's words (`glacier_ticket::page`).
+  page: {
+    id: string
+    v: number
+    key: string
+    title: string
+    glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail'
+    state: string
+    /// An agent may be building it: the state line is the agent's own while one runs.
+    live?: boolean
+    /// This browser may act here: message the agent, add a note.
+    control?: boolean
+    /// Since when, and the sentence its age goes in (`now` under a minute).
+    since?: { at: number; ago: string; now: string }
+    workspace?: string
+    branch?: string
+    worktree?: string
+    /// What the Changes tab can read, and its buttons' words.
+    review?: { files?: string | null; changes?: string | null; loading: string }
+    /// Opening it marks it read on every device, up to here.
+    seen?: number
+    tabs: readonly { id: string; label: string }[]
+    brief: readonly { id: string; title: string; lines?: readonly string[]; criteria?: readonly { text: string; met: boolean }[]; quiet?: boolean }[]
+    /// Why the runner can't show it, as a sentence: nothing else is set then.
+    missing?: string
+  }
+  /// One note on a ticket, as a line of its Activity.
+  note: {
+    id: string
+    v: number
+    ticket: string
+    at: number
+    text: string
+    /// What it is and who wrote it; none on a `quiet` line, whose text says it.
+    by?: string
+    quiet?: boolean
+    done?: boolean
+  }
+  /// How many files a ticket's worktree changes, by the ticket's id.
+  changed: { id: string; v: number; files: number }
   need: {
     id: string
     v: number
@@ -290,7 +342,7 @@ export type Kind = keyof Entities
 /// A Restart button in the core's words; `refused` is why it is off.
 export interface Restart { label: string; name: string; refused?: string }
 export type Entity<K extends Kind = Kind> = Entities[K]
-export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'seat'] as const)
+export const KINDS: readonly Kind[] = Object.freeze(['ticket', 'found', 'group', 'row', 'need', 'agent', 'landing', 'seat', 'page', 'note', 'changed'] as const)
 
 /// Upserts and removals of one kind.
 export type Changes = { [K in Kind]?: { put?: Entity<K>[]; drop?: string[] } }
@@ -309,6 +361,11 @@ export type Topic =
   | { kind: 'agents'; workspace: string }
   | { kind: 'thread'; terminal: string }
   | { kind: 'landings'; workspace: string }
+  /// An open ticket: its page and its newest notes, older ones a page at a
+  /// time. `runner` is a runner behind the one in front, when it is on one.
+  | { kind: 'ticket'; id: string; runner?: string }
+  /// How many files its worktree changes: apart, for git can be slow.
+  | { kind: 'changed'; ticket: string; worktree: string }
 
 export const topicKey = (topic: Topic): string => {
   switch (topic.kind) {
@@ -318,6 +375,8 @@ export const topicKey = (topic: Topic): string => {
     case 'agents': return `agents:${topic.workspace}`
     case 'thread': return `thread:${topic.terminal}`
     case 'landings': return `landings:${topic.workspace}`
+    case 'ticket': return `ticket:${topic.id}${topic.runner ? `@${topic.runner}` : ''}`
+    case 'changed': return `changed:${topic.ticket}:${topic.worktree}`
   }
 }
 

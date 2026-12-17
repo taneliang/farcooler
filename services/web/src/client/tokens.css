@@ -76,6 +76,7 @@
   --dur-2: 150ms;
   --dur-3: 220ms;
   --dur-spin: 800ms;
+  --copied-for: 2400ms;
   --dur-pulse: 1.2s;
   --dur-pulse-slow: 2.6s;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
@@ -145,17 +146,13 @@
   --column-page: 720px;
   --column-page-card: 440px;
   --column-text: 520px;
-  --column-detail: 560px;
-  --column-ticket: 740px;
   --column-wide: 880px;
   --column-review: 1450px;
-  --column-min: 210px;
   --column-files: 180px;
   --column-gutter: 56px;
   --column-file: 480px;
   --column-image: 360px;
   --column-image-sm: 160px;
-  --column-field: 200px;
   --column-label: 12rem;
   --column-name: 11rem;
   --column-chat-child: 860px;

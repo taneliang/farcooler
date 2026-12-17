@@ -8,7 +8,7 @@
 //   remembers the pick, while Needs you lists every workspace's items; the plan
 //   column shows its initiative, builder and ticket (ov-871, ov-875, ov-1445);
 // - Needs you has the keyboard as it shows; Enter opens an item's ticket, a plan
-//   card opens its detail, where a note is added, and a decision is answered
+//   card opens its ticket, where a note is added, and a decision is answered
 //   on Needs you (ov-1755);
 // - rows open what they name: an asking agent its ask, a review its changes,
 //   and a phone's Landings lights its own tab (ov-1894);
@@ -24,6 +24,9 @@ import { join } from 'node:path'
 
 import { LIVE, appWalk, built, edit, enrolled, failures, me, openStudio, origin, runner, second, shoot, startSecond, statusSays, studio, touches, waitForFile } from './app-host.mjs'
 import { agentTitles, atWork, needsCount, openTerminal, pickSpace, pickedSpace, runCommand, showBoard, showNeeds, showPlan, spaceOptions, waitForOptions } from './frame-steps.mjs'
+
+/// Show a tab of the ticket's page.
+const tab = (page, name) => page.locator('.g-ticket-tabs').getByRole('tab', { name }).click({ timeout: 10_000 }).catch(() => failures.push(`no ${name} tab at ${page.url()}`))
 
 /// Needs You across every runner this browser is enrolled on (ov-861): two
 /// real sshds, each in front of a fake daemon with one ask waiting.
@@ -112,11 +115,13 @@ async function everyRunner(page) {
   await page.waitForTimeout(300)
   if (page.url() !== here) failures.push(`1 on build-box's blocked item went to ${page.url()}`)
   await page.keyboard.press('Enter')
-  await page.locator('#detail[open]', { hasText: 'The image is built on build-box.' }).waitFor({ timeout: 30_000 })
-    .catch(async () => failures.push(`Enter on build-box's item went to ${page.url()} and its card says ${JSON.stringify(await page.textContent('#detail'))}`))
+  await page.locator('.g-ticket-page', { hasText: 'No disk left on build-box' }).waitFor({ timeout: 30_000 })
+    .catch(async () => failures.push(`Enter on build-box's item went to ${page.url()} and its card says ${JSON.stringify((await page.locator('.g-page').innerText()).slice(0, 300))}`))
   await shoot(page, 'other-runner-ticket')
-  await page.keyboard.press('Escape')
-  await page.waitForFunction(() => !document.getElementById('detail').open)
+  await tab(page, 'Brief')
+  await page.locator('.g-brief', { hasText: 'The image is built on build-box.' }).waitFor({ timeout: 10_000 })
+    .catch(async () => failures.push(`build-box's ticket's brief says ${JSON.stringify((await page.locator('.g-page').innerText()).slice(0, 300))}`))
+  await page.goBack()
   await page.locator('.g-needs').waitFor({ timeout: 30_000 })
   await listTakesKeys(page, 'the closed ticket')
   console.log("build-box's blocked item offered no Open here, and Enter opened its ticket read from build-box")
@@ -259,19 +264,19 @@ async function planColumnWalk(page) {
   // The plan's Needs You section is gone (ov-1755): what waits is on Needs you alone.
   if (await page.locator('#plan .plan-need').count()) failures.push('the plan still lists what needs you')
 
-  // A ticket opens its card; the sheet closes back to the plan.
+  // A ticket opens its page; Back returns to the plan.
   await showPlan(page)
   await page.locator('#plan .plan-ticket').first().click()
-  await page.waitForSelector('#detail[open] .detail-note', { timeout: 30_000 })
-  if (!(await page.textContent('#detail')).includes('bil-7')) failures.push("the ticket's card sheet is not bil-7's")
-  await page.click('#detail-close')
-  await page.waitForFunction(() => !document.getElementById('detail').open)
+  await page.waitForSelector('.g-ticket-page:not([aria-busy])', { timeout: 30_000 })
+  if (!(await page.locator('.g-ticket-head').innerText()).includes('bil-7')) failures.push("the ticket's page is not bil-7's")
+  await page.goBack()
+  await page.locator('#plan .plan-ticket').first().waitFor()
 
   // An agent opens its terminal.
   await showPlan(page)
   await page.locator('#plan .plan-agent-head').first().click()
   await page.waitForFunction(() => document.querySelector('.g-sidebar .g-agent[aria-current="page"]')?.textContent.trim() === 'billing shell', null, { timeout: 30_000 })
-  console.log('a ticket opened its card and the builder opened its terminal')
+  console.log('a ticket opened its page and the builder opened its terminal')
   await showPlan(page)
   await shoot(page, 'workspace-plan')
 }
@@ -291,7 +296,7 @@ async function listTakesKeys(page, how) {
 
 /// A card's detail (ov-871), after `workspaceWalk`, on Billing. Needs you
 /// is Glacier's (ov-1755): Enter on an item opens its ticket on the Board, and
-/// its answers are the row's own; the card's sheet opens from the plan.
+/// its answers are the row's own; a plan's ticket opens the same page (ov-1757).
 async function detailWalk(page) {
   // From a Needs You item: Enter opens its ticket.
   await showNeeds(page)
@@ -321,9 +326,12 @@ async function detailWalk(page) {
     const space = await pickedSpace(page)
     await decision.locator('.g-need-line').click()
     await page.keyboard.press('Enter')
-    const ticket = page.locator('#board .board-ticket')
+    const ticket = page.locator('.g-ticket-page:not([aria-busy])')
     await ticket.waitFor({ timeout: 30_000 }).catch(() => {})
-    const drawn = await ticket.isVisible() ? await ticket.innerText() : await page.locator('.g-page').innerText()
+    let drawn = await page.locator('.g-page').innerText()
+    await tab(page, 'Brief')
+    drawn += await page.locator('.g-page').innerText()
+    await page.goBack()
     for (const word of ['bil-7', 'Invoice export', 'Customers download an invoice as a file.', 'A PDF opens in Preview']) {
       if (!drawn.includes(word)) failures.push(`Enter on bil-7's question from ${from} went to ${page.url()} and drew ${JSON.stringify(drawn.slice(0, 300))}`)
     }
@@ -337,26 +345,30 @@ async function detailWalk(page) {
   }
   await pickSpace(page, 'Billing · Studio')
 
-  // From a ticket on the plan: the card's sheet, its words, its answer, a note.
+  // From a ticket on the plan: its page, its words, its answer, a note.
   await showPlan(page)
   const ticket = page.locator('#plan .plan-ticket', { hasText: 'bil-7' })
   await ticket.waitFor({ timeout: 30_000 })
   await ticket.click()
-  await page.waitForSelector('#detail[open] .detail-note', { timeout: 30_000 })
-  const sheet = await page.textContent('#detail')
-  for (const word of ['bil-7', 'Invoice export', 'In Progress', 'Customers download an invoice as a file.', 'A PDF opens in Preview', 'PDF or CSV first?', 'Waiting on You'])
-    if (!sheet.includes(word)) failures.push(`the card's sheet lacks ${JSON.stringify(word)}`)
-  if (!(await page.locator('#detail .detail-answers').getByRole('button', { name: 'PDF' }).count())) failures.push("the card's sheet has no PDF button")
+  await page.waitForSelector('.g-ticket-page:not([aria-busy]) .g-act-line', { timeout: 30_000 })
+  await page.locator('.g-activity .g-question').waitFor({ timeout: 10_000 }).catch(() => failures.push('the ticket’s question is not on its page'))
+  let sheet = await page.locator('.g-ticket-page').innerText()
+  await tab(page, 'Brief')
+  sheet += await page.locator('.g-ticket-page').innerText()
+  await tab(page, 'Activity')
+  for (const word of ['bil-7', 'Invoice export', 'In progress', 'Customers download an invoice as a file.', 'A PDF opens in Preview', 'PDF or CSV first?'])
+    if (!sheet.includes(word)) failures.push(`the ticket's page lacks ${JSON.stringify(word)}`)
+  if (!(await page.locator('.g-activity .g-question').getByRole('button', { name: 'PDF' }).count())) failures.push("the ticket's question has no PDF button")
   await shoot(page, 'workspace-detail')
-  await page.fill('#detail-note', 'Looks right')
-  await page.click('#detail-add')
+  // No agent works it here, so what is typed is a note.
+  await page.locator('.g-ticket-composer textarea').fill('Looks right')
+  await page.keyboard.press('Enter')
   await waitForFile(join(runner.dir, 'notes'), '6 Looks right')
-  await page.keyboard.press('Escape')
-  await page.waitForFunction(() => !document.getElementById('detail').open)
-  if (!(await page.evaluate(() => !!document.activeElement?.closest('#plan .plan-ticket')))) {
-    failures.push(`closing the sheet left focus on ${JSON.stringify(await page.evaluate(() => document.activeElement?.textContent))}, not the ticket that opened it`)
-  }
-  console.log('Enter on a Needs you item opened its ticket; a plan ticket opened its card, a note reached the runner, and closing it put focus back')
+  await page.goBack()
+  await page.goBack()
+  await page.goBack()
+  await ticket.waitFor({ timeout: 30_000 })
+  console.log('Enter on a Needs you item opened its ticket; a plan ticket opened its page, and what was typed there reached the runner')
 
   // Answered on Needs you: the row's own answer reaches the runner, and the row goes without a read.
   // The list is read again after the answer, and brings a blocked agent with it.
@@ -415,7 +427,7 @@ async function rowsOpen(page) {
     await shoot(page, name)
   }
   await showBoard(page)
-  await page.locator('#board, .g-board').first().waitFor({ timeout: 30_000 })
+  await page.locator('.g-board').first().waitFor({ timeout: 30_000 })
   await opensAsk('the Board', 'agent-ask-from-board')
   // From Needs you, with another item open.
   await showNeeds(page)
@@ -430,10 +442,10 @@ async function rowsOpen(page) {
   const changes = other.getByRole('button', { name: 'Review Changes' })
   if (await changes.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
     await changes.click()
-    await page.locator('#board .review-diff', { hasText: 'fn write_the_pdf()' }).waitFor({ timeout: 30_000 })
+    await page.locator('.g-changes .review-diff', { hasText: 'fn write_the_pdf()' }).waitFor({ timeout: 30_000 })
       .catch(async () => failures.push(`Review Changes went to ${page.url()} and drew ${JSON.stringify((await page.locator('.g-page').innerText()).slice(0, 300))}`))
     const at = new URL(page.url()).searchParams
-    if (at.get('view') !== 'board' || at.get('review') !== 'changes') failures.push(`the changes are at ${page.url()}`)
+    if (at.get('view') !== 'board' || at.get('tab') !== 'changes') failures.push(`the changes are at ${page.url()}`)
     await shoot(page, 'review-changes')
     await page.goBack()
     await other.waitFor({ timeout: 30_000 }).catch(() => failures.push(`Back from the changes went to ${page.url()}`))

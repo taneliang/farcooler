@@ -54,13 +54,12 @@ shell.handle({
 })
 
 function show(name: string): void {
-  const tab = name === 'needs' || name === 'plan' || name === 'board' ? name : null
-  for (const id of ['needs', 'plan', 'board'] as const) get(id).hidden = id !== tab
+  const tab = name === 'needs' || name === 'plan' ? name : name === 'board' ? name : null
+  for (const id of ['needs', 'plan'] as const) get(id).hidden = id !== tab
   get('pane').hidden = name !== 'terminals'
   if (tab) shell.set({ page: tab })
 }
 
-get('board').replaceChildren(Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: 'ov-1510 Web: React shell on the new design system' }))
 get('who').textContent = 'owner.with.a.long.address@example.com'
 if (screen === 'work') {
   get('status').hidden = true

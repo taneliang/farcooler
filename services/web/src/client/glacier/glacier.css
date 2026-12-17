@@ -100,3 +100,77 @@
 .g-shell[data-viewport="phone"] .g-need-body { padding: var(--sp-1) var(--sp-4) 0 calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
 .g-shell[data-viewport="phone"] .g-need-answers .ui-button { height: var(--sp-10); }
 .g-shell[data-viewport="phone"] .g-need-head { padding: 0 var(--sp-4); }
+
+/* A ticket's page (ov-1757; ov-1751 ticket.html): the head, the title, the state line, the tabs, then the tab. */
+.g-ticket-head { flex: none; gap: var(--sp-2); padding-inline: var(--page-pad) var(--sp-4); border-bottom: 0; }
+.g-ticket-head h1 { flex: none; font: var(--w-strong) var(--fs-lg)/var(--lh-body) var(--font-ui); color: var(--text); }
+.g-crumb { color: var(--text-muted); font-size: var(--fs-lg); text-decoration: none; border-radius: var(--r-sm); }
+.g-crumb:hover { color: var(--text); }
+.g-crumb-sep { color: var(--text-faint); }
+.g-ticket-actions { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); min-width: 0; }
+/* Said once, then gone: it fades by itself, so nothing has to take it away. */
+.g-copied { color: var(--text-faint); font-size: var(--fs-sm); animation: g-copied var(--copied-for) forwards; }
+@keyframes g-copied { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.g-ticket-page > .ui-skeleton { padding: var(--sp-2) var(--list-inset); }
+.g-ticket-title { flex: none; margin: 0; padding: var(--sp-3) var(--page-pad) 0; font-size: var(--fs-lg); line-height: var(--lh-tight); letter-spacing: var(--head-tracking); overflow-wrap: anywhere; }
+.g-ticket-meta { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-3) var(--page-pad) 0; color: var(--text-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.g-ticket-state { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--text); font-size: var(--fs-body); }
+.g-ticket-branch { min-width: 0; overflow-wrap: anywhere; }
+.g-ticket-tabs { flex: none; padding: var(--sp-3) calc(var(--page-pad) - var(--sp-2)) var(--sp-2); overflow-x: auto; }
+.g-ticket-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.g-ticket-body > .ui-empty { margin: var(--sp-4) var(--list-inset); }
+.g-ticket-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.g-ticket-split[data-wide] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.g-ticket-split[data-wide] > .g-ticket-activity { box-shadow: inset var(--hairline) 0 0 var(--border); }
+.g-ticket-activity { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.g-activity-list { position: relative; flex: 1; min-height: 0; }
+.g-activity-list > .ui-empty { position: absolute; inset: 0 var(--list-inset) auto; z-index: 1; }
+
+/* The Activity's lines: an icon or a glyph, the words, when. */
+.g-act-line { box-sizing: border-box; padding: var(--sp-1) var(--page-pad); color: var(--text); }
+.g-act-line[data-active="true"] { background: var(--bg-selected); }
+.g-act { box-sizing: border-box; display: grid; grid-template-columns: var(--glyph) minmax(0, 1fr) auto; gap: var(--sp-3); align-items: start; width: 100%; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+button.g-act { border-radius: var(--r-sm); cursor: default; }
+button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool { color: var(--text); }
+.g-act > .ui-icon, .g-act > .ui-status { margin-top: var(--sp-0); }
+.g-act > .ui-icon { color: var(--text-faint); }
+.g-act-tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.g-act-tool code { font: var(--fs-mono) var(--font-mono); color: var(--text); }
+.g-act-out { margin: var(--sp-1) 0 0 calc(var(--glyph) + var(--sp-3)); padding: var(--sp-2) var(--sp-3); max-height: var(--max-code-h); overflow: auto; border-radius: var(--r-md); background: var(--bg-card); color: var(--text-muted); font: var(--fs-mono)/var(--lh-body) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-act-note { min-width: 0; }
+.g-act-note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-act-by { display: block; color: var(--text-faint); font-size: var(--fs-sm); }
+.g-act-line[data-quiet] { color: var(--text-faint); font-size: var(--fs-sm); }
+.g-act-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-act-line:is([data-kind="prose"], [data-kind="files"]) { padding-block: var(--sp-2); padding-inline-start: calc(var(--page-pad) + var(--glyph) + var(--sp-3)); line-height: var(--lh-prose); }
+.g-act-line[data-kind="notice"], .g-act-line[data-kind="ask"] { padding-inline-start: calc(var(--page-pad) + var(--glyph) + var(--sp-3)); color: var(--text-faint); font-size: var(--fs-sm); }
+.g-act-line[data-kind="turn"] { display: flex; flex-direction: column; align-items: flex-end; padding-block: var(--sp-2); }
+.g-act-line[data-kind="turn"] > .g-act-words { max-width: 80%; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-xl); background: var(--bg-selected); }
+.g-ticket-stopped { margin-top: var(--sp-2); }
+
+.g-brief { box-sizing: border-box; flex: 1; min-height: 0; max-width: 100%; padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; }
+.g-brief:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.g-brief > section { max-width: var(--measure); }
+.g-brief h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--w-strong); }
+.g-brief > section:first-child h3 { margin-top: 0; }
+.g-brief p, .g-brief ul { margin: 0 0 var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-brief p[data-quiet] { color: var(--text-muted); }
+.g-brief ul { padding-left: var(--sp-5); white-space: normal; }
+.g-brief li + li { margin-top: var(--sp-0); }
+.g-brief li[data-met] { color: var(--text-muted); }
+/* For a screen reader: whether a criterion is met, which its color says. */
+.g-said { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); }
+
+/* Who types is the bar's to say while it is this browser; the writer's own bar is for when it isn't. */
+.g-term[data-typing] .terminal-writer { display: none; }
+/* The terminal: dark in both themes, the page's one inset surface. */
+.g-term { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.g-term-bar { flex: none; display: flex; align-items: center; gap: var(--sp-3); min-height: var(--row-h-list); padding: 0 var(--page-pad); color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.g-term-bar > span:first-child { flex: 1; min-width: 0; }
+.g-term-note { margin: 0; padding: 0 var(--page-pad) var(--sp-2); color: var(--danger-text); font-size: var(--fs-sm); }
+.g-term-host { flex: 1; min-height: 0; min-width: 0; box-sizing: border-box; margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: calc(var(--win-radius) - var(--sp-0)); background: var(--terminal); overflow: hidden; }
+.g-changes { flex: 1; min-height: 0; padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; overflow-wrap: anywhere; }
+
+.g-ticket-page[data-phone] .g-ticket-head { box-sizing: content-box; padding: env(safe-area-inset-top) var(--sp-3) 0 var(--sp-1); }
+.g-ticket-page[data-phone] { --page-pad: var(--sp-4); --thread-pad: var(--sp-4); }
+.g-ticket-page[data-phone] .g-ticket-tabs { padding-inline: var(--sp-2); }

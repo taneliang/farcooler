@@ -12,7 +12,7 @@ export interface Route {
   screen: Screen
   /// The ticket open on top of the screen.
   ticket: string | null
-  /// The Board's tab, by the core's id; null for its first.
+  /// The Board's tab, or with a ticket open its tab, by the core's id; null for the first.
   tab: string | null
 }
 

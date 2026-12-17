@@ -9,7 +9,7 @@ type Position = {
   line: string
 }
 export type ReviewRoute = { view: 'directory' | 'file'; path: string } | { view: 'changes'; position?: Position }
-export type ReviewLinks = { files?: string; changes?: string; back: string; loading: string }
+export type ReviewLinks = { files?: string | null; changes?: string | null; loading: string }
 type Approval = { item: string; action: WorkflowAction }
 type Edit = { action: 'review'; reviewed: boolean } | { action: 'comment'; body: string }
 type Line = {
@@ -36,7 +36,6 @@ export interface ReviewRunner { web_review(workspace: string, ticket: string, re
 export interface ReviewOptions {
   current(): ReviewRunner | null
   navigate(ticket: string, route: ReviewRoute): void
-  back(ticket: string): void
   resolve(ticket: string, route: ReviewRoute): void
   failure(error: WorkError): string
   approvalResult(raw: string): string
@@ -149,7 +148,6 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
     const article = el('article', undefined, 'worktree-review')
     const nav = el('nav', undefined, 'board-actions')
     if (links) {
-      nav.append(button(links.back, () => options.back(ticket)))
       if (links.files) nav.append(button(links.files, () => options.navigate(ticket, { view: 'directory', path: '' })))
       if (links.changes) nav.append(button(links.changes, () => options.navigate(ticket, { view: 'changes' })))
     }

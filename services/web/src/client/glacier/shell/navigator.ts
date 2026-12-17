@@ -77,7 +77,7 @@ export class Navigator {
       return true
     }
     if (route.ticket !== null) {
-      this.go({ ...route, ticket: null }, true)
+      this.go({ ...route, ticket: null, tab: null }, true)
       return true
     }
     return false

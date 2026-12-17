@@ -30,7 +30,11 @@ pub fn words() -> Value {
         "notSent": "Not sent. The words are still in the box.",
         "notAdded": "The note wasn’t added. The words are still in the box.",
         "output": "Output",
-        "terminal": { "none": "No agent is working on this ticket, so it has no terminal.", "typing": "Typing goes to the agent" },
+        "terminal": {
+            "none": "No agent is working on this ticket, so it has no terminal.",
+            "bar": "tmux · {key} · {columns} × {rows}", "typing": "Typing goes to the agent",
+        },
+        "copied": "Link copied",
         "menu": {
             "worktree": "Open worktree", "files": "Browse files", "runs": "Workflow runs",
             "rename": "Rename terminal…", "close": "Close terminal…", "copy": "Copy link",
@@ -183,7 +187,8 @@ pub fn page(request: &Value) -> Value {
     if let Some(workspace) = task["workspace"].as_str() { page["workspace"] = json!(workspace) }
     if let Some(branch) = worktree["branch"].as_str().filter(|b| !b.is_empty()) { page["branch"] = json!(branch) }
     if source { page["worktree"] = worktree["id"].clone() }
-    if source && request["files"] == true { page["files"] = json!(true) }
+    // The review's own words, and which of its two views the runner can read.
+    if source { page["review"] = crate::web_review::links(request["scope"].as_str().unwrap_or_default(), true, request["files"] == true, changes) }
     // Opening it marks it read on every device (ov-113): how far, by the runner's clock.
     if control && front && request["reads"] == true {
         page["seen"] = json!(["created_at", "updated_at", "status_since"].iter().filter_map(|k| task[*k].as_i64()).max().unwrap_or(0));
@@ -240,6 +245,7 @@ mod tests {
         assert_eq!(page["brief"][1]["criteria"][0], json!({ "text": "A card", "met": true }));
         assert_eq!(page["brief"][3]["lines"], json!(["web, calm"]));
         assert_eq!(page["brief"][4]["lines"], json!(["Nothing."]));
+        assert_eq!((&page["review"]["files"], &page["review"]["changes"]), (&json!("Files"), &json!("Changes")));
         assert_eq!(out["more"], "n2");
     }
 
@@ -264,7 +270,7 @@ mod tests {
             asked[key] = value;
             let page = of(&asked);
             assert_eq!(tabs(&page), ["activity", "brief"]);
-            for gone in ["worktree", "files", "seen"] { assert!(page.get(gone).is_none(), "{gone}") }
+            for gone in ["worktree", "review", "seen"] { assert!(page.get(gone).is_none(), "{gone}") }
             assert_eq!(page["branch"], "ov-1743-pane");
         }
     }

@@ -127,6 +127,8 @@ declare module 'fc-web' {
   export function glacierBoard(request: string): string
   export function glacierBoardReads(): string
   export function glacierBoardWords(): string
+  /// The ticket page's own words (ov-1757, glacier_ticket).
+  export function glacierTicketWords(): string
   export function glacierAge(at: number, now: number): string
   export function runnerHealth(runner: string, connection: string): string
   export function needsAttention(count: number): string | undefined
@@ -154,14 +156,16 @@ declare module 'fc-web' {
     on_terminal_writer_change(listener: ((terminal: string | null) => void) | undefined): void
     terminal_writer(terminal: string, action: string): Promise<string>
     web_review(workspace: string, ticket: string, request: string): Promise<string>
-    board(workspace: string, repository: string): Promise<string>
     /// Glacier's Board read (ov-1756): `read` as `{status, since, pageSize,
     /// pageAfter, omitFinished}` JSON, each optional; the answer as
     /// `{summaries, revision, next, removed, readAgain}`.
     boardSummary(workspace: string, read: string): Promise<string>
+    /// An open ticket (ov-1757) as Glacier's entities: its page and newest notes; the notes before one; its changed files.
+    glacierTicket(task: string, front: boolean): Promise<string>
+    glacierNotes(task: string, before: string): Promise<string>
+    glacierChanged(task: string, worktree: string): Promise<string>
     /// Every ticket on the runner's boards, by key, as JSON for `ticketHits`.
     ticketIndex(): Promise<string>
-    board_ticket(workspace: string, task: string): Promise<string>
     /// The ticket a link names by key: `{id, key, workspace}` as JSON, or null.
     ticketByKey(key: string): Promise<string>
     board_intent(workspace: string, intent: string): Promise<void>

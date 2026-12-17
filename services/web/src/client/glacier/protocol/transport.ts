@@ -55,6 +55,13 @@ export type Write =
   /// what of `text` they pasted, which the runner puts in as a paste.
   /// `files` is what they attached, when they did.
   | { action: 'say'; terminal: string; text: string; pasted: readonly string[]; files?: readonly Attachment[] }
+  /// Add a note to a ticket, on the runner it is on ("" for the one in front).
+  | { action: 'note'; ticket: string; runner: string; text: string }
+  /// An open ticket was read, up to `through` by the runner's clock.
+  | { action: 'seen'; workspace: string; ticket: string; through: number }
+  | { action: 'rename'; terminal: string; name: string }
+  /// Stop the terminal and take it away.
+  | { action: 'close'; terminal: string }
   /// Stop the turn the agent is on.
   | { action: 'stop'; terminal: string }
   /// Bring back a terminal that failed, exited or was lost.

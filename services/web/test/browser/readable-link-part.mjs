@@ -97,7 +97,7 @@ try {
   await edit(page, { runners: RUNNERS.map(({ id, label }) => ({ id, label, user, host_key: sshd.hostKey, token: 't', why: '' })) })
 
   const query = () => Object.fromEntries(new URL(page.url()).searchParams)
-  const ticketShown = () => page.waitForFunction(title => [...document.querySelectorAll('#board h1, #board h2, #board h3')].some(h => h.textContent.includes(title) && h.getClientRects().length), TITLE, { timeout: 30_000 })
+  const ticketShown = () => page.waitForFunction(title => [...document.querySelectorAll('.g-ticket-page h2')].some(h => h.textContent.includes(title) && h.getClientRects().length), TITLE, { timeout: 30_000 })
   const saying = wanted => page.waitForFunction(wanted => {
     const params = new URL(location.href).searchParams
     return Object.entries(wanted).every(([name, value]) => params.get(name) === value)
@@ -139,7 +139,7 @@ try {
   check(await saying(readable) && await ticketShown().then(() => true, () => false), 'Back returns to the ticket')
 
   await follow('?runner=tower&workspace=bil&view=board&ticket=bil-999')
-  check(await page.waitForFunction(() => document.getElementById('board').textContent.includes('No ticket on this runner has the key in this link'), null, { timeout: 15_000 }).then(() => true, () => false), 'a key no ticket has says so')
+  check(await page.waitForFunction(() => document.querySelector('.g-ticket-page')?.textContent.includes('No ticket on this runner has the key in this link'), null, { timeout: 15_000 }).then(() => true, () => false), 'a key no ticket has says so')
   await shot('no-ticket')
 
   await page.goto('about:blank')

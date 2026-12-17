@@ -7,7 +7,7 @@
 import { journey } from './journey.mjs'
 
 await journey({
-  page: ['./work-part.mjs', './ticket-key-part.mjs', './board-part.mjs', './board-glacier-part.mjs', './plan-render-part.mjs'],
+  page: ['./work-part.mjs', './ticket-key-part.mjs', './board-glacier-part.mjs', './ticket-glacier-part.mjs', './plan-render-part.mjs'],
   engine: ['./engine-part.mjs'],
   runner: ['./workday-part.mjs', './local-core-part.mjs'],
 }, part => import(part), { workers: { page: 3, runner: 2 } })

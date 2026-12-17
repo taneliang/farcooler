@@ -121,7 +121,6 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 
 /* The shell's page header names the view, so a view's own title for itself
    (the board's) stays out of sight and out of the outline. */
-#board-title { display: none; }
 
 /* The terminal surface stays dark in both themes; a pane showing an agent's
    conversation instead takes the page's surface, so no dark frame shows

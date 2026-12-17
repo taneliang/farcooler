@@ -73,6 +73,26 @@ export class Actions {
     return this.plain({ action: 'stop', terminal })
   }
 
+  /// Add `text` as a note on `ticket`. It comes back as the Activity's own line. Null once taken, as `say`.
+  note(ticket: string, runner: string, text: string): Promise<string | null> {
+    return this.plain({ action: 'note', ticket, runner, text })
+  }
+
+  /// `ticket` was opened: read on every device, up to `through`. Nothing here shows it, so a failure is nobody's to say.
+  seen(workspace: string, ticket: string, through: number): void {
+    void this.plain({ action: 'seen', workspace, ticket, through })
+  }
+
+  /// Rename or close a terminal. Null once the runner did, else why not, as a sentence.
+  async terminal(write: Extract<Write, { action: 'rename' | 'close' }>): Promise<string | null> {
+    try {
+      await this.transport.write(write)
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
+
   /// Restart the stopped terminal (ov-1896).
   restart(terminal: string): Promise<void> {
     return this.launch(terminal, { action: 'restart', terminal })

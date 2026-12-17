@@ -5,9 +5,12 @@
 /// agents stand in for the core's, as the budget fixture does (ARCHITECTURE.md).
 
 
+import { useCallback } from 'react'
+
 import { Board, MemoryRunner, mountGlacierShell, Needs, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 import { THREAD_WORDS } from './thread-words'
+import type { TicketHarness } from './ticket-frame'
 
 /// The Board's words, as the core's `glacierBoardWords` says them.
 const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: { active: 'Nothing is waiting, running or queued.', backlog: 'The backlog is empty.', done: 'Nothing has landed yet.' } }
@@ -88,9 +91,9 @@ const agent = (id: string, label: string, glyph: Entity<'agent'>['glyph'], rank:
 const agents: Entity<'agent'>[] = [
   agent('orch', 'Orchestrator', 'ask', 0, { orchestrator: true, urgent: true, detail: 'ov-1747\'s agent asks: run the dead-hold test 50 times?' }),
   agent('a1744', 'Lander · ov-1744', 'run', 1, { ticket: 'ov-1744', progress: 0.6, detail: 'ov-1744 · lander' }),
-  agent('a1747', 'Dead-hold test flake', 'ask', 2, { ticket: 'ov-1747', detail: 'ov-1747 · builder', calm: 'run' }),
+  agent('a1747', 'Dead-hold test flake', 'ask', 2, { ticket: 'ov-1747', detail: 'ov-1747 · builder', calm: 'run', doing: 'Waiting for your answer', calmDoing: 'Building' }),
   agent('a1742', 'The Glacier shell', 'ask', 3, { ticket: 'ov-1742', detail: 'ov-1742 · builder', calm: 'run' }),
-  agent('a1743', 'The orchestrator pane', 'run', 4, { ticket: 'ov-1743', progress: 0.38, detail: 'ov-1743 · builder' }),
+  agent('a1743', 'The orchestrator pane', 'run', 4, { ticket: 'ov-1743', progress: 0.38, detail: 'ov-1743 · builder', doing: 'Building · step 3 of 8', harness: 'Claude · Opus' }),
   agent('a1751', 'Key screen layouts', 'run', 5, { ticket: 'ov-1751', progress: 0.75, detail: 'ov-1751 · designer' }),
   agent('sh', 'Shell · main', 'todo', 9, { shell: true }),
 ]
@@ -149,6 +152,8 @@ const needs: Entity<'need'>[] = [
 ]
 
 const runner = new MemoryRunner()
+/// ticket-glacier-part.mjs's page brings a ticket's page with it (ticket-frame.tsx), and the wasm core that needs.
+const ticketPage = (window as unknown as { __ticketFrame?: TicketHarness }).__ticketFrame
 runner.push({ kind: 'board', workspace: 'w' }, { group: { put: groups }, ticket: { put: tickets } })
 /// The other workspace's Board, for a switch.
 runner.push({ kind: 'board', workspace: 'x' }, { group: { put: groups }, ticket: { put: [{ ...ticket(12, 'Side project: one thing queued', 'next', 30, 0), workspace: 'x' }] } })
@@ -178,6 +183,7 @@ runner.push({ kind: 'search', workspace: 'w' }, { found: { put: [...tickets, ...
 runner.onWrite = async write => write.action === 'answer' ? { type: 'delta', topic: 'needs', from: '', cursor: '', changes: { need: { drop: [write.need] } } } : null
 runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: agents } })
 runner.push({ kind: 'thread', terminal: 't-orch' }, { row: { put: thread } })
+ticketPage?.push(runner, now)
 
 /// A row's age, as crates/client's glacier_board::age says it, from the mock's
 /// moment: it moves on as the page's own clock does.
@@ -200,9 +206,13 @@ const clock = { read: () => time, subscribe: (tell: () => void) => { ticks.add(t
 
 function Page({ route, phone }: { route: Route; phone: boolean }) {
   const { screen } = route
+  const holdPane = useCallback((hold: boolean) => mounted.actions.holdPane(hold), [])
+  if (screen === 'board' && route.ticket && ticketPage) {
+    return <ticketPage.Frame route={route} nav={mounted.nav} phone={phone} thread={words.thread!} age={age} holdPane={holdPane} />
+  }
   if (screen === 'board') {
     return <Board workspace={route.workspace ?? 'w'} title="Board" words={BOARD_WORDS} tab={route.tab} phone={phone} age={age}
-      onTab={tab => mounted.nav.go({ ...route, tab })} onOpen={ticket => mounted.nav.go({ ...route, ticket })} />
+      onTab={tab => mounted.nav.go({ ...route, tab })} onOpen={ticket => mounted.nav.go({ ...route, ticket, tab: null })} />
   }
   if (screen === 'needs') {
     const record = (what: string) => (window as unknown as { __frame: { opened: string[] } }).__frame.opened.push(what)
@@ -227,7 +237,7 @@ const mounted = mountGlacierShell(host, runner, {
   pane: (_mode, at) => (
     <>
       {/* As the app wires the pane: while Needs you shows, its questions are one line each. */}
-      <div className="g-body"><Thread terminal="t-orch" label="Orchestrator" words={words.thread} openOnNeeds={() => at.route.screen === 'needs'} /></div>
+      <div className="g-body"><Thread terminal="t-orch" label="Orchestrator" words={words.thread} openOnNeeds={need => at.route.screen === 'needs' || (at.route.screen === 'board' && need.ticket === at.route.ticket)} /></div>
       <form className="g-composer" onSubmit={event => event.preventDefault()}>
         <textarea data-composer rows={2} placeholder="Message the orchestrator" aria-label="Message the orchestrator" />
       </form>
@@ -239,7 +249,7 @@ const mounted = mountGlacierShell(host, runner, {
 
 Object.assign(window, {
   __frame: {
-    ready: true, nav: mounted.nav, store: mounted.store, update: mounted.update, runner, workspaceAsked: '', settingsAsked: 0, opened: [] as string[],
+    ready: true, told: ticketPage?.told, nav: mounted.nav, store: mounted.store, update: mounted.update, runner, workspaceAsked: '', settingsAsked: 0, opened: [] as string[],
     /// The clock moves on by `ms`, and says so.
     pass(ms: number) { time += ms; for (const tell of [...ticks]) tell() },
     /// Another item, as the runner's next list would bring it.

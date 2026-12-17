@@ -1,8 +1,6 @@
 /// Glacier's skeleton under the budget check (ov-1754): the Board and the
 /// orchestrator's thread over an in-memory runner that pushes deltas, as the
-/// data plan's runner will. budget-check.mjs drives `window.__budget`; the
-/// same calls exist on today's client's page (budget-today.ts), so one
-/// check measures both.
+/// data plan's runner will. budget-check.mjs drives `window.__budget`.
 
 import { memo, useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'

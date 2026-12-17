@@ -153,22 +153,3 @@ export function threadRows(rowsJson, thread, styled = false) {
     return { id: r.id, v: r.rev, thread, ord: r.ord, kind, text, ...(kind === 'tool' ? { state: 'done', detail: { name: body.name, input: body.input, result: body.result } } : {}), ...(at ? { at } : {}) }
   })
 }
-
-// The board's columns, as crates/client/src/web_board.rs `board` makes them
-// for today's client (STATUSES in crates/client/src/task_board_view.rs).
-const COLUMNS = [
-  ['needs_decision', 'Needs Decision'], ['backlog', 'Backlog'], ['todo', 'To Do'], ['in_progress', 'In Progress'],
-  ['in_review', 'In Review'], ['done', 'Done'], ['cancelled', 'Canceled'],
-]
-
-/// Today's board projection (web_board::board), so the harness hands
-/// today's Board exactly what the wasm session would.
-export function webBoard(boardJson) {
-  const columns = COLUMNS.map(([, title]) => ({ title, rows: [] }))
-  for (const task of boardJson.tasks) {
-    const i = COLUMNS.findIndex(([wire]) => wire === task.status)
-    if (i < 0) continue
-    columns[i].rows.push({ id: task.id, key: task.key, title: task.title })
-  }
-  return { title: 'Board', refresh: 'Refresh', empty: 'No tickets', unread: '0 unread', columns }
-}

@@ -5,18 +5,17 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
-import { harnessHtml, styles } from '../../scripts/styles.mjs'
+import { styles } from '../../scripts/styles.mjs'
 
 const fixture = JSON.parse(readFileSync(join(process.env.REVIEW_BROWSER_BRIDGE, 'ready.json'), 'utf8'))
 const origin = 'https://review.test'
 const destination = new URL(origin)
 destination.search = new URLSearchParams({
-  runner: 'canary', workspace: fixture.workspace, repo: fixture.repo, view: 'board', ticket: fixture.ticket,
+  runner: 'canary', workspace: fixture.workspace, view: 'board', ticket: fixture.ticket, tab: 'changes',
 })
-const html = harnessHtml()
-  .replaceAll('{{app.css}}', '/app.css').replaceAll('{{app.js}}', '/board.js')
-const css = styles().toString()
-const bundle = await build({ entryPoints: ['test/browser/board-harness.ts'], bundle: true, write: false, format: 'esm' })
+const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body><main id="changes" class="g-changes"></main><script type="module" src="/review.js"></script></body></html>'
+const css = styles() + '\nhtml, body { margin: 0; height: 100%; } body { display: flex; flex-direction: column; }'
+const bundle = await build({ entryPoints: ['test/browser/review-harness.ts'], bundle: true, write: false, format: 'esm' })
 const output = process.argv[2]
 if (output) mkdirSync(output, { recursive: true })
 
@@ -41,7 +40,7 @@ async function page(width = 1280) {
   await context.route(origin + '/**', async route => {
     switch (new URL(route.request().url()).pathname) {
       case '/app.css': return route.fulfill({ contentType: 'text/css', body: css })
-      case '/board.js': return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text })
+      case '/review.js': return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text })
       case '/board-rpc': {
         const reply = await rpc(JSON.parse(route.request().postData()))
         return route.fulfill({ status: reply.error ? 400 : 200, contentType: 'application/json', body: JSON.stringify(reply.error ? reply : reply.value) })
@@ -88,15 +87,15 @@ try {
     await button(tab, 'Mark reviewed').click()
     await button(tab, 'Mark unreviewed').waitFor()
     const anchor = await tab.locator('.review-line:has([aria-pressed="true"])').getAttribute('id')
-    const board = tab.locator('#board')
-    await board.evaluate(node => { node.querySelector('blockquote').scrollIntoView({ block: 'center' }) })
-    const before = await board.evaluate(node => node.scrollTop)
+    const scroller = tab.locator('#changes')
+    await scroller.evaluate(node => { node.querySelector('blockquote').scrollIntoView({ block: 'center' }) })
+    const before = await scroller.evaluate(node => node.scrollTop)
     assert.ok(before > 0)
     await tab.reload()
     await button(tab, 'Mark unreviewed').waitFor()
     const restored = tab.locator(`[id="${anchor}"] [aria-pressed="true"]`)
     await restored.waitFor()
-    assert.equal(await board.evaluate(node => node.scrollTop), before)
+    assert.equal(await scroller.evaluate(node => node.scrollTop), before)
     await capture(tab, `changes-${width}.png`)
     await tab.close()
   }

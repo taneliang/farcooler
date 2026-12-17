@@ -60,17 +60,24 @@ export class PaneView implements Pane<WebRunner> {
     private readonly autoFocus = true,
     position?: { load(): string; save(value: string): void },
     tickets?: TicketPort,
+    /// Told the terminal's size in cells each time it is fitted to a new one.
+    onSize?: (columns: number, rows: number) => void,
   ) {
+    const tokens = getComputedStyle(document.documentElement)
+    const background = tokens.getPropertyValue('--terminal').trim()
+    const foreground = tokens.getPropertyValue('--terminal-text').trim()
     this.term = new Terminal({
       scrollback: SCROLLBACK,
       cursorBlink: true,
       fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
       fontSize: 13,
+      theme: background && foreground ? { background, foreground, cursor: foreground, cursorAccent: background } : undefined,
       allowProposedApi: false,
     })
     this.term.loadAddon(new CanvasAddon())
     this.term.loadAddon(this.fit)
     this.term.open(host)
+    if (onSize) this.term.onResize(({ cols, rows }) => onSize(cols, rows))
     this.tickets = tickets ? new TicketCards(host, this.term, tickets) : null
     this.term.onData(text => this.send(this.encoder.encode(text)))
     // Bytes that aren't text (some mouse reports): one byte per character.

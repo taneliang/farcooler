@@ -1,4 +1,3 @@
-import type { ReviewRoute } from './review-screen'
 import { links } from './readable-links'
 import { moveUrl } from './url-moves'
 import { destination, linkedRunner } from './work-screen'
@@ -11,7 +10,8 @@ export interface Route {
   terminal?: string
   worktree?: string
   boardTask?: string
-  review?: ReviewRoute
+  /// The Board's tab, or its open ticket's: the `tab` the frame reads.
+  boardTab?: string
   slot?: Slot
   ticket?: { runner: string; id: string; key: string; title: string; record?: boolean }
 }
@@ -22,7 +22,7 @@ export function workspaceUrl(runner: string, route: Route): URL {
   if (page === 'board') {
     url.searchParams.set('view', 'board')
     if (boardTask) url.searchParams.set('ticket', boardTask)
-    if (route.review) url.searchParams.set('review', route.review.view === 'changes' ? 'changes' : 'files')
+    if (route.boardTab) url.searchParams.set('tab', route.boardTab)
   } else {
     // The frame (glacier/shell) reads where you are from `view`, so Needs You
     // and the Plan say it too; the hash stays for the pages it doesn't know.
@@ -74,12 +74,6 @@ export class WorkspaceHistory {
     this.show(route)
   }
 
-  rememberReview(ticket: string, review: ReviewRoute): void {
-    if (this.route.page !== 'board' || this.route.boardTask !== ticket || !this.route.review) return
-    this.route = { ...this.route, review }
-    this.write(false)
-  }
-
   leave(): void {
     if (this.leaving) return
     // Closing follows the browser's actual history when the entry has a parent.
@@ -103,10 +97,9 @@ export class WorkspaceHistory {
     if (params.get('view') === 'plan') return { space, page: 'plan', tab: 'plan' }
     if (params.get('view') === 'board') {
       const boardTask = params.get('ticket') ?? undefined
-      const view = params.get('review')
-      const review: ReviewRoute | undefined = view === 'changes' ? { view } :
-        view === 'files' ? { view: 'directory', path: '' } : undefined
-      return { space, page: 'board', tab: 'board', boardTask, ...(boardTask && review ? { review } : {}) }
+      // A link from before ov-1757 names a ticket's changes or files by `review`.
+      const boardTab = params.get('tab') ?? (boardTask ? params.get('review') : null) ?? undefined
+      return { space, page: 'board', tab: 'board', boardTask, boardTab }
     }
     return { ...this.fallback, space, terminal: params.get('terminal') ?? undefined, worktree: params.get('worktree') ?? undefined }
   }
@@ -116,7 +109,9 @@ export class WorkspaceHistory {
     // `depth` is the frame's count of its own pushes (glacier/shell/navigator.ts):
     // an entry this writes keeps it, so Back inside the app still knows how deep it is.
     const depth = ((history.state as { depth?: number } | null)?.depth ?? 0) + (push ? 1 : 0)
-    const state = { workspaceScope: this.scope, route: this.route, parent: this.parent, depth }
+    // Where a ticket's review stands on this entry (ticket-review.ts) outlives the reload that writes it again.
+    const review = !push && this.route.boardTask ? (history.state as { review?: unknown } | null)?.review : undefined
+    const state = { workspaceScope: this.scope, route: this.route, parent: this.parent, depth, ...(review ? { review } : {}) }
     moveUrl(state, url, push)
   }
 }

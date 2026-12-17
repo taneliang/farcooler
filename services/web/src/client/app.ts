@@ -24,25 +24,21 @@
 import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierAge, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connect, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet, type RunnerDeps } from './fleet'
-import { type BoardView, buttonsFor, pageTitle } from './needs'
+import { type BoardView, pageTitle } from './needs'
 import { type PlanTab, startPlanTab } from './plan-tab'
 import { PlanList } from './plan-list'
 import { optionLabel, type Space } from './scope'
 import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
-import { mountBoard } from './board-screen'
 import { openChanges } from './changes-view'
 import { saveSpace, savedSpace } from './space-picker'
 import { frame } from './glacier-host'
 import { keepCopy } from './keep-copy'
 import { shell } from './shell/store'
-import { DetailBoard, type Subject } from './detail'
-import { type Answer, DetailSheet } from './detail-view'
-import { corePhrases } from './core-phrases'
 import { useNeedsYouPresenter } from './needs-present'
 import { useConversationWords } from './chat-copy'
 import { askToUsePasskey } from './passkey-prompt'
@@ -58,6 +54,9 @@ import { type Budget, MAX_LIVE_PANES } from './panes'
 import { readLocal, WorkspaceLayout, writeLocal, type Tab } from './workspace-layout'
 import { WorkspacePanes } from './workspace-panes'
 import { TicketBook, type Hit } from './ticket-book'
+import type { TicketPort } from './ticket-cards'
+import { mountTicketReview } from './ticket-review'
+import { mountTicketTerminal, type TicketTerminal } from './ticket-terminal'
 import { links } from './readable-links'
 import { workspaceHref, WorkspaceHistory, type Route } from './workspace-history'
 import { listPins } from './pins'
@@ -403,7 +402,6 @@ let workflowSheet: ReturnType<typeof openWorkflow> | null = null
 let engineSheet: ReturnType<typeof openEngine> | null = null
 /// The plan tab, while a runner is connected.
 let planTab: PlanTab | null = null
-let ticketBoard: ReturnType<typeof mountBoard> | null = null
 let planList: PlanList | null = null
 
 /// What the plan does to the panes of the runner in front: open a terminal,
@@ -420,7 +418,7 @@ function showTab(tab: Tab): void {
 /// than pushing another. Landings has no page of its own yet: it is the
 /// Engine sheet. Terminals has no screen in the frame, so a URL that names
 /// none (`frame.ts`) is left to the page the history restored.
-function followFrame(screen: string, ticket: string | null): void {
+function followFrame(screen: string, ticket: string | null, tab: string | null): void {
   if (!navigation) return
   // The workspace the frame's URL names: on Back or Forward across a workspace switch the frame moves before the
   // page has picked that workspace, and the one still picked would overwrite the entry (ov-1778).
@@ -429,8 +427,7 @@ function followFrame(screen: string, ticket: string | null): void {
   const space = links.here().searchParams.get('workspace') ?? chosenSpace
   if (screen === 'landings') return void shell.handlers.tool('engine')
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
-  else if (screen === 'board' && ticket && navigation.route.page === 'board' && navigation.route.space === space && navigation.route.boardTask === ticket) return // Naming it again would leave its changes (ov-1894).
-  else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined }, false, true)
+  else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined, boardTab: tab ?? undefined }, false, true)
 }
 
 
@@ -439,7 +436,6 @@ function followFrame(screen: string, ticket: string | null): void {
 let spaces: Space[] = []
 let chosenSpace: string | null = null
 let frontRunner = ''
-let lastView: BoardView | null = null
 
 /// The sidebar's workspace picker (shell.tsx): each workspace by name, with
 /// how many items wait in it.
@@ -453,52 +449,19 @@ function drawSpaces(waiting: Map<string, number>): void {
 /// wrong with a runner it dials (unreachable, waiting for Connect), as notes
 /// on that screen, and which answers a card offers.
 function drawNeeds(view: BoardView): void {
-  lastView = view
   frame.notes((view.runners ?? []).map(note => ({
     runner: note.runner, text: note.text, action: note.retry,
     run: note.retry ? () => retries.get(note.runner)?.() : undefined,
   })))
-  if (sheet?.isOpen) sheet.redraw()
 }
 
-/// The card sheet, made the first time a card is opened.
-let sheet: DetailSheet | null = null
-
-/// Open a task's detail, read from the runner it is on. The buttons that
-/// answer it are the Needs You item's own, while one waits on the person.
-function openCard(runner: string, task: { id: string; key: string; title: string; record?: boolean }): void {
-  if (fleet?.cardsOf(runner)?.deps?.task && navigation) {
+/// Open a ticket that isn't on a board this page shows: one on a runner behind the front one, or with no workspace
+/// here to open it in.
+function openCard(runner: string, task: { id: string; key: string; title: string }): void {
+  if (fleet?.cardsOf(runner)?.deps && navigation) {
     const { space, tab } = navigation.route
     navigation.navigate({ space, tab, page: 'ticket', ticket: { runner, ...task } }, true)
   }
-}
-
-function showCard(ticket: NonNullable<Route['ticket']>, scope: string, afterDraw: () => void): void {
-  const member = fleet?.cardsOf(ticket.runner)
-  const deps = member?.deps
-  if (!member || !deps?.task || !deps.note) return
-  const read = deps.task
-  const write = deps.note
-  sheet ??= new DetailSheet($('detail') as HTMLDialogElement, $, () => corePhrases(planView).waitingOnYou, () => layout?.run('close_page'))
-  const subject: Subject = ticket
-  const board = new DetailBoard({ runner: member.label, task: id => read(id), addNote: (id, body) => write(id, body), show: view => { sheet?.draw(view); afterDraw() } }, subject)
-  const key = `${scope}:ticket:${JSON.stringify([ticket.runner, ticket.id])}:draft`
-  // Its answers are the fleet's, read when the card opens: nothing polls Needs You now.
-  void fleet?.refresh()
-  sheet.open(board, () => answersFor(ticket.runner, ticket.id), readLocal(key), text => writeLocal(key, text))
-}
-
-/// The buttons a waiting item on this task offers (not Open: the sheet covers
-/// the terminal), each pressed on the runner the item is on.
-function answersFor(runner: string, task: string): Answer[] {
-  const item = lastView?.items.find(i => i.runner === runner && i.task?.id === task && i.kind !== 'fyi')
-  if (!item) return []
-  return buttonsFor(item, () => false).map(({ action, press }) => ({
-    label: action.title,
-    primary: action.primary,
-    destructive: action.destructive,
-    run: () => void fleet?.press(item, press),
-  }))
 }
 
 function stopNeeds(): void {
@@ -509,7 +472,6 @@ function stopNeeds(): void {
   navigation = null
   layout?.stop()
   layout = null
-  sheet?.close()
   engineSheet?.close()
   engineSheet = null
   workflowSheet?.close()
@@ -518,8 +480,6 @@ function stopNeeds(): void {
   planList?.close()
   planTab?.stop()
   planTab = null
-  ticketBoard?.dispose()
-  ticketBoard = null
   paneControls = null
   clearInterval(boardTimer)
   fleet?.stop()
@@ -528,7 +488,6 @@ function stopNeeds(): void {
   others = []
   beside.clear()
   retries.clear()
-  lastView = null
   spaces = []
   chosenSpace = null
   document.title = pageTitle(0)
@@ -657,6 +616,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   status(`Connecting to ${target.label}…`)
   let screen: ReturnType<typeof mountWork> | undefined
   let mineFleet: Fleet | null = null
+  // The terminal on a ticket's Terminal tab, and the review on its Changes tab, while open: attached and read again after a reconnect.
+  const ticketTerminals = new Set<TicketTerminal>()
+  const ticketReviews = new Set<{ again(): void }>()
   const writerKey = newWriterKey()
   const leave = () => {
     reconnector.stop()
@@ -679,11 +641,16 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     },
     resume: async next => {
       await panes?.resume(next)
+      for (const view of ticketTerminals) view.resume()
+      for (const view of ticketReviews) view.again()
       await screen?.refresh()
     },
     show: view => {
       // A restart keeps the panes attached: the SSH session is the same one.
-      if (view.kind === 'retrying' || (view.kind === 'reconnecting' && view.tunnel === 'dialing')) panes?.disconnect()
+      if (view.kind === 'retrying' || (view.kind === 'reconnecting' && view.tunnel === 'dialing')) {
+        panes?.disconnect()
+        for (const each of ticketTerminals) each.disconnect()
+      }
       front.show(view, target.label, steps)
       const live = view.kind === 'up' || view.kind === 'resuming'
       engineSheet?.connection(live)
@@ -809,38 +776,12 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     const current = reconnector.current
     return current && !reconnector.hasLost(current) ? current : null
   }
-  const board = mountBoard({
-    root: $('board'),
-    current: liveRunner,
-    failure: e => boardFailure(e.message, e.code ?? '', e.what ?? ''),
-    href: (id, kind) => workspaceHref(target.id, kind
-      ? { space: chosenSpace, page: 'terminals', tab: 'terminals', [kind]: id }
-      : { space: chosenSpace, page: 'board', tab: 'board', boardTask: id }),
-    openTicket: id => navigation?.navigate({ space: chosenSpace, page: 'board', tab: 'board', boardTask: id }),
-    openAgent: async id => {
-      const route = navigation?.route
-      await screen?.refresh()
-      if (route === navigation?.route) paneControls?.open(id)
-    },
-    openWorktree: id => navigation?.navigate({ space: chosenSpace, page: 'terminals', tab: 'terminals', worktree: id }),
-    openActivity: card => openCard(target.id, { ...card, record: true }),
-    review: {
-      current: liveRunner,
-      navigate: (boardTask, review) => navigation?.navigate({ space: chosenSpace, page: 'board', tab: 'board', boardTask, review }),
-      resolve: (boardTask, review) => navigation?.rememberReview(boardTask, review),
-      back: boardTask => navigation?.navigate({ space: chosenSpace, page: 'board', tab: 'board', boardTask }),
-      failure: e => reviewFailure(e.message, e.code ?? '', e.what ?? ''),
-      approvalResult: reviewApprovalResult,
-      workflow: workflowPort,
-      openWorkflow: () => controller.run('workflow'),
-      storageKey: scope + ':review:',
-    },
-  })
-  ticketBoard = board
-  const ticketList = () => planList ??= new PlanList($('plan-list') as HTMLDialogElement, $, card =>
-    openCard(frontRunner, { id: card.task, key: card.key, title: '' }))
+  /// A ticket the Plan names, on the workspace it shows.
+  const openPlanned = (card: { task: string; key: string }) =>
+    shell.handlers.openTicket({ runner: '', workspace: chosenSpace, task: card.task, key: card.key, title: '' })
+  const ticketList = () => planList ??= new PlanList($('plan-list') as HTMLDialogElement, $, openPlanned)
   planTab = startPlanTab($('plan'), target.label, liveRunner, chosenSpace, {
-    openCard: card => openCard(target.id, { id: card.task, key: card.key, title: '' }),
+    openCard: openPlanned,
     quote: async text => {
       if (!orchestrator()) return false
       layout?.run('orchestrator')
@@ -872,14 +813,46 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const ticketsOnBoards = new TicketBook(liveRunner, (index, lines) => ticketHits(index, JSON.stringify(lines), chosenSpace))
   const ticketRoute = (hit: Hit) => ({ space: hit.workspace, page: 'board', tab: 'board', boardTask: hit.task }) as const
   // A moment later: the pane says so while the work view may be drawing it.
+  const ticketPort: TicketPort = {
+    words: JSON.parse(ticketWords()),
+    hits: lines => ticketsOnBoards.hits(lines),
+    href: hit => workspaceHref(target.id, ticketRoute(hit)).href,
+    open: hit => navigation?.navigate(ticketRoute(hit)),
+  }
   const mounted = new WorkspacePanes(scope, target.label, budget, () => reconnector.current, ended,
-    (id, reason) => queueMicrotask(() => screen?.viewing(id, reason)), {
-      words: JSON.parse(ticketWords()),
-      hits: lines => ticketsOnBoards.hits(lines),
-      href: hit => workspaceHref(target.id, ticketRoute(hit)).href,
-      open: hit => navigation?.navigate(ticketRoute(hit)),
-    })
+    (id, reason) => queueMicrotask(() => screen?.viewing(id, reason)), ticketPort)
   panes = mounted
+  shell.handle({
+    mountTerminal: (host, at) => {
+      const view = mountTicketTerminal(host, at.terminal, {
+        current: liveRunner,
+        failure: ({ message, code, what }) => workFailure(message, code ?? '', what ?? ''),
+        tickets: ticketPort,
+      }, at)
+      ticketTerminals.add(view)
+      return () => {
+        ticketTerminals.delete(view)
+        view.dispose()
+      }
+    },
+    mountChanges: (host, at) => {
+      const view = mountTicketReview(host, at, {
+        current: liveRunner,
+        failure: e => reviewFailure(e.message, e.code ?? '', e.what ?? ''),
+        approvalResult: reviewApprovalResult,
+        workflow: workflowPort,
+        openWorkflow: () => controller.run('workflow'),
+        storageKey: scope + ':review:',
+      })
+      ticketReviews.add(view)
+      return () => {
+        ticketReviews.delete(view)
+        view.dispose()
+      }
+    },
+    openWorktree: worktree => navigation?.navigate({ space: chosenSpace, page: 'terminals', tab: 'terminals', worktree }),
+    leave: () => controller.run('close_page'),
+  })
 
   let currentWork = initial
   let inventoryWorkspace: string | null | undefined
@@ -890,8 +863,8 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   let pendingScroll: { page: keyof typeof scrollIds; position: number } | null = null
   let previous: Route | null = null
   let opener: { element: Element | null; task: string | null } | null = null
-  const scrollIds = { plan: 'plan', needs: 'needs', ticket: 'detail-body' } as const
-  const scrollKey = (page: keyof typeof scrollIds) => `${scope}:scroll:${JSON.stringify([chosenSpace, page, navigation?.route.ticket?.id])}`
+  const scrollIds = { plan: 'plan', needs: 'needs' } as const
+  const scrollKey = (page: keyof typeof scrollIds) => `${scope}:scroll:${JSON.stringify([chosenSpace, page])}`
   const restoreScroll = (page: keyof typeof scrollIds) => {
     if (pendingScroll?.page !== page || navigation?.route.page !== page) return
     const element = $(scrollIds[page])
@@ -982,9 +955,9 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     },
     // The Board reads a ticket by its id, and only from the board it is on. A ticket on a runner behind the one in
     // front, or one that names no workspace here, opens as its card, read from the runner it is on.
-    openTicket: ({ runner, workspace, task, key, title, changes }) => {
+    openTicket: ({ runner, workspace, task, key, title, tab }) => {
       if (!runner && spaces.some(space => space.id === workspace)) {
-        navigation?.navigate({ space: workspace, page: 'board', tab: 'board', boardTask: task, ...(changes ? { review: { view: 'changes' as const } } : {}) })
+        navigation?.navigate({ space: workspace, page: 'board', tab: 'board', boardTask: task, boardTab: tab })
       } else openCard(runner || target.id, { id: task, key, title })
     },
   })
@@ -1041,7 +1014,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
       }
       inventoryWorkspace = route.space
       presentRepository()
-      board.show(route.page === 'board' && !!route.boardTask, view.workspace, view.repository, route.boardTask, route.review)
       presentLayout(route.page)
       const pending = pendingTerminal
       pendingTerminal = undefined
@@ -1064,7 +1036,10 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
   const landing = (workspace: boolean): Route['tab'] => workspacePageAvailable('board', workspace, false) ? 'board' : 'needs'
   const resolve = (route: Route): Route => {
     const workspace = spaces.some(space => space.id === route.space)
-    const ticket = !!(route.ticket && fleet?.cardsOf(route.ticket.runner)?.deps?.task)
+    const ticket = !!(route.ticket && fleet?.cardsOf(route.ticket.runner)?.deps)
+    // An agent's terminal shows on its ticket's page (ov-1757); a split's second pane still holds any.
+    const task = route.page === 'terminals' && route.terminal && route.slot !== 'side' ? currentWork.tickets?.[route.terminal] : undefined
+    if (task && workspace) return { space: route.space, page: 'board', tab: 'board', boardTask: task, boardTab: 'terminal' }
     if (route.tab === 'terminals') route = { ...route, tab: landing(workspace) }
     if (route.page === 'terminals' && !route.terminal && !route.worktree) return { space: route.space, tab: route.tab, page: route.tab }
     if (workspacePageAvailable(route.page, workspace, ticket)) return route
@@ -1081,7 +1056,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     previous = route
     // Every route change, not only the ones that reach `show` below (ov-1808).
     screen?.moved()
-    sheet?.close()
     engineSheet?.close()
     engineSheet = null
     workflowSheet?.close()
@@ -1102,18 +1076,16 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
       ? { id: route.terminal, slot: route.slot ?? 'main' } : undefined
     $('needs').hidden = route.page !== 'needs'
     $('plan').hidden = route.page !== 'plan'
-    $('board').hidden = route.page !== 'board'
     $('pane').hidden = route.page !== 'terminals'
-    if (scrollPage && scrollPage !== 'ticket') $(scrollIds[scrollPage]).scrollTop = 0
+    if (scrollPage) $(scrollIds[scrollPage]).scrollTop = 0
     shell.set({
       page: route.page,
+      card: route.page === 'ticket' && route.ticket
+        ? { runner: route.ticket.runner === target.id ? '' : route.ticket.runner, id: route.ticket.id, from: route.tab } : null,
       hrefs: Object.fromEntries((['terminals', 'needs', 'board', 'plan'] as const).map(tab =>
         [tab, workspaceHref(target.id, { space: chosenSpace, page: tab, tab }).href])),
     })
     presentRepository()
-    // The Board's list is Glacier's (glacier-host.tsx, ov-1756), which hears each change as it happens; the old board
-    // reads only an open ticket, so nothing reads the whole board on a timer.
-    board.show(route.page === 'board' && !!route.boardTask, changedSpace ? null : currentWork.workspace, currentWork.repository, route.boardTask, route.review)
     if (changedSpace || pendingTerminal || changedWorktree) void screen?.show(route.space, pendingTerminal?.id, route.worktree)
     else if (inventoryWorkspace === route.space) presentLayout(route.page)
     planTab?.show(route.page === 'plan')
@@ -1127,7 +1099,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
       workflowSheet = openWorkflow($<HTMLDialogElement>('workflow-runs'), target.id, chosenSpace,
         `${scope}:workflow:${JSON.stringify(chosenSpace)}`, () => controller.run('close_page'))
     }
-    if (route.page === 'ticket' && route.ticket) showCard(route.ticket, scope, () => restoreScroll('ticket'))
     if (scrollPage) restoreScroll(scrollPage)
     if (cameFrom?.page === 'ticket' && route.page !== 'ticket') {
       const task = opener?.task ? `[data-task="${CSS.escape(opener.task)}"]` : null
@@ -1153,7 +1124,6 @@ async function connectTo(session: Session, target: Granted): Promise<void> {
     frame.tick()
     void refreshRuntimeHealth()
     void screen?.refresh()
-    restoreScroll('ticket')
   }, POLL_MS)
 }
 
@@ -1332,9 +1302,10 @@ function installShellHandlers(): void {
 
 async function boot(): Promise<void> {
   frame.mount($('shell'), {
-    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads, failure: workFailure },
+    projections: { agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard, reads: glacierBoardReads, failure: workFailure, ticketFailure: boardFailure },
     words: glacierWords,
     board: { words: glacierBoardWords, age: glacierAge },
+    ticket: { words: glacierTicketWords },
   })
   installShellHandlers()
   $('reload').addEventListener('click', () => location.reload())

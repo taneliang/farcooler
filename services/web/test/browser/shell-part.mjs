@@ -74,7 +74,6 @@ const asked = page => page.evaluate(() => window.asked)
 
 await test('the old pages sit in the frame\'s slots', async page => {
   assert.equal(await page.locator('.g-page #work').count(), 1)
-  assert.equal(await page.locator('.g-page #board').count(), 1)
   // The pane is the orchestrator's (ov-1743); the old side leaf takes it only while a split is open.
   assert.equal(await page.locator('.g-pane .g-orch').count(), 1)
   assert.equal(await page.locator('.g-pane #workspace-side').count(), 0)
@@ -254,9 +253,9 @@ await test('before a workspace, a URL naming Needs you still shows the status sc
 await test('on Needs you the old page is held unshown, and Needs you has the page', async page => {
   await page.getByRole('link', { name: /^Needs you/ }).first().click()
   await page.waitForSelector('.g-page > .g-needs')
-  assert.equal(await page.locator('.g-page #board').isVisible(), false, 'the old Board shows behind Needs you')
+  assert.equal(await page.locator('.g-page #work').isVisible(), false, 'the old page shows behind Needs you')
   assert.equal(await page.locator('.g-page .page-head').isVisible(), false, 'the old page head shows over Needs you')
-  assert.equal(await page.locator('.g-page > .page #board').count(), 1, 'the old page was taken down')
+  assert.equal(await page.locator('.g-page > .page #work').count(), 1, 'the old page was taken down')
   const needs = await page.locator('.g-needs').boundingBox()
   assert.ok(needs.height > 300, `Needs you is ${JSON.stringify(needs)}`)
 })

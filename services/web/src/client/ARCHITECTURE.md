@@ -61,12 +61,14 @@ Every new screen is a React function component.
 | The pane's mode: docked, collapsed, overlay, takeover | Three fields in `store.ui`: `paneHome` (docked or collapsed, null until chosen), `sheet` (open over the page) and `paneHold` (a screen needs the width). What is drawn is `paneMode(ui, viewport, firstRun)` in `select/layout.ts`, a pure function with the window's width and the first run. `paneHome` and `sidebarFolded` are saved in `localStorage` by `mountGlacierShell`, a per-viewer convenience | ov-1751: "⌘⇧J, remembered". Takeover and the widths follow from the window, so they are never stored |
 | The sidebar's fold, and the full sidebar opened over the page | `store.ui.sidebarFolded` (remembered) and `sidebarOver` | ⌘\\ at 1280 px and up folds it to the rail; below, it opens over the page |
 | Writes the runner refused | `store.ui.refused`, for the one toast | A rollback has to say why |
-| A composer's words, what of them was pasted, and whether a send is on its way or was refused | `store.ui.drafts`, by workspace | Folding the pane or closing its sheet unmounts the composer; the words stay, and one workspace's never show in another |
-| The same words through a reload | `localStorage`, `farcooler.glacier.drafts`, by workspace (`app.tsx`) | Written as they change and gone once sent. Files waiting beside them (`Draft.files`) are in memory alone, so a reload drops those |
+| A composer's words, what of them was pasted, and whether a send is on its way or was refused | `store.ui.drafts`, by workspace, and `ticket:<id>` for a ticket's | Folding the pane or closing its sheet unmounts the composer; the words stay, and one workspace's never show in another |
+| The same words through a reload | `localStorage`, `farcooler.glacier.drafts`, by the same keys (`app.tsx`) | Written as they change and gone once sent. Files waiting beside them (`Draft.files`) are in memory alone, so a reload drops those |
 | Which calls in a thread are open | `store.ui.opened`, by row id | A row scrolled away is unmounted; it comes back as it was left |
 | The reply being written to a Needs you item | `store.ui.replies`, by the item's id | It outlasts the row: an item that leaves the list, a refusal or another screen loses none of it. It goes when the runner takes the answer, or on Cancel |
 | Which Needs you item is open | `store.ui.active.needs`, set as the item first shows | Held by its id, so an arrival ranked above it moves nothing. If it leaves without an answer from this page, no item is open until the person opens one, so no key answers an item nobody has read. The second press of a double-click is dropped for the same reason |
 | Who has the keyboard on a list screen | The browser's focus. `claimFocus` (components/list/claim.ts) gives it to the list as the list first shows or comes back after being empty, except from a field, a dialog or the palette. Today only Needs you calls it | Its keys work with no click or Tab |
+| A ticket's tab | The URL's `tab`; none is Activity, and `files` is Changes at its file browser. A ticket opened with no board of this page's behind it keeps it in component state | Back and a reload come to the same tab |
+| Where a ticket's review stands: the file, the comparison, the line | `history.state.review`, on the history entry | Back steps through the files, and a reload returns to the same one |
 | A menu that is open, a hover | Component state (`useState`) | Nothing else reads it |
 
 Nothing is kept in a module-level variable. The lint fails on a top-level `let` or `var` in `glacier/`. It also fails on a top-level `const` that holds a new object, array, `Map`, `Set` or instance, unless the value is `Object.freeze`d.
@@ -86,6 +88,22 @@ Nothing is kept in a module-level variable. The lint fails on a top-level `let` 
 | Electron | `shell/desktop.ts`, `glacier/shell.css` | The sidebar's top strip and every page head drag (`-webkit-app-region`), and what is clickable inside them does not. The frame tells the wrapper where the macOS traffic lights belong (`window.farcoolerDesktop.setTrafficLights`): x = 16 beside the full sidebar and x = 10 on the 72 px rail, which centres their 52 px |
 
 The frame renders on the route, the width, the pane's mode and the palette. A list scrolling, an agent changing or a ticket changing renders none of it; `test/browser/frame-part.mjs` holds that to one row's DOM. It runs in CI's web-tests job beside the budget check.
+
+## A ticket's page
+
+`screens/Ticket.tsx` (ov-1757) draws one ticket and the agent on it, with every word from the core's `glacier_ticket`. It reads three topics, each only on its own event:
+
+| Topic | Holds | Read |
+|---|---|---|
+| `ticket:<id>` | One `page` entity (head, tabs, Brief) and the newest 50 `note`s | On open and on `task_changed` for this ticket. Older notes come 100 at a time through `older`, and a re-read of the newest keeps them (`keepOlder`) |
+| `thread:<terminal>` | The agent's rows, as the orchestrator's thread has them | Open whatever the tab, so switching tabs reads nothing |
+| `changed:<id>:<worktree>` | How many files it changes | Apart from the page, for git can be slow |
+
+- **Activity** (`screens/Activity.tsx`) is one `VirtualList` of lines, worked out by `select/ticket.ts`: rows and notes in the order they happened, then the open questions. The two histories reach back to different times, so lines older than the nearer one's start are held back until it has been paged past them. History only ever arrives above what is drawn.
+- **Terminal** is made when its tab opens and disposed when it closes. The page asks for the pane's width meanwhile (`holdPane`), so the pane is its rail, and leaving gives it back.
+- **Changes** is today's review, unchanged.
+- This layer never touches xterm or the review: `glacier-ticket.tsx` gives the page hosts to put them in, and `app.ts` mounts them (`mountTerminal`, `mountChanges`).
+- A question on the open ticket is answered on its page, so the pane says it in one line.
 
 ## Sync: one subscription layer
 
@@ -250,11 +268,11 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 |---|---|---|
 | `shell/shell.tsx`'s sidebar, nav and `mountShell`; the sidebar's workspace picker, Runner and Terminals list | Glacier's frame (`glacier/shell/`), mounted by `app.ts` through `glacier-host.tsx`. Done: the frame's `navigate` goes through `Navigator`, and `follow` (`app.ts`, `followFrame`) asks the old pages to show what it moved to. The workspace picker is ⌘O. Terminals, Engine, Workflow, Commands and Orchestrator have no frame screen yet, so they are a row of buttons in the page's footer (`LegacyPage`) | ov-1742 |
 | `shell/shell.tsx`'s `LegacyPage`, `LegacyPane` and `shell/store.ts`, and the old pages they host | Removed as each screen below moves over; the last takes them with it | ov-1760 |
-| The orchestrator side pane, `chat*.ts` as the pane, `agent-pane.ts`, `panes.ts`, `workspace-panes.ts`, `workspace-layout.ts` | `screens/Orchestrator.tsx` in the pane. Done for the frame's pane; the old split view (`LegacyPane`) still shows the old pane while an old page asks for it, and `chat*.ts` still draws the Orchestrator page and a ticket's terminal, so these go with ov-1760 and ov-1757 | ov-1743 |
-| `needs.ts`, `needs-view.ts`, `needs-present.ts`, Needs You's part of `app.ts` (`NEEDS_POLL_MS`, `fleet`, `drawNeeds`) | Needs you. Done: `needs-view.ts`, the Needs You poll, the Plan's Needs You section and the footer count are gone. `fleet` stays for the runners it dials behind the one in front (their notes show on the screen) and for a card's answers, read when a card opens; it goes with the ticket page | ov-1755 (ov-1757) |
-| `board-screen.ts`, `ticket-book.ts`, `ticket-cards.ts` (the Board's part) | Board (`screens/Board.tsx`) | ov-1756 |
-| `detail.ts`, `detail-view.ts`, the ticket half of `board-screen.ts` | A ticket's page (Activity, Terminal, Brief, Changes) | ov-1757 |
-| `work-screen.ts` as the Terminals view, `terminal-writer.ts`'s list of terminals | Agents in the sidebar; each agent's terminal is its ticket's Terminal tab | ov-1760 (with ov-1757) |
+| The orchestrator side pane, `chat*.ts` as the pane, `agent-pane.ts`, `panes.ts`, `workspace-panes.ts`, `workspace-layout.ts` | `screens/Orchestrator.tsx` in the pane. Done for the frame's pane; the old split view (`LegacyPane`) still shows the old pane while an old page asks for it, and `chat*.ts` still draws the Orchestrator page, so these go with ov-1760 | ov-1743 |
+| `needs.ts`, `needs-view.ts`, `needs-present.ts`, Needs You's part of `app.ts` (`NEEDS_POLL_MS`, `fleet`, `drawNeeds`) | Needs you. Done: `needs-view.ts`, the Needs You poll, the Plan's Needs You section and the footer count are gone. `fleet` stays for the runners it dials behind the one in front (their notes show on the screen) | ov-1755 (ov-1760) |
+| `ticket-book.ts`, `ticket-cards.ts` (the Board's part) | Board (`screens/Board.tsx`) | ov-1756 |
+| `detail.ts`, `detail-view.ts`, `board-screen.ts` | A ticket's page (`screens/Ticket.tsx`, `screens/Activity.tsx`). Done: the three are deleted | ov-1757 |
+| `work-screen.ts` as the Terminals view, `terminal-writer.ts`'s list of terminals | Agents in the sidebar; each agent's terminal is its ticket's Terminal tab. Done for agents with a ticket: `app.ts`'s `resolve` sends their terminal's route there. Shells and agents with no ticket keep the Terminals page | ov-1760 |
 | `plan.ts`, `plan-tab.ts`, `plan-view.ts`, `plan-list.ts`, `plan-column.ts`, `plan-present.ts` | Plan | ov-1758 |
 | The Plan's landing cards, `engine-view.ts`'s landing groups and earlier landings | Landings | ov-1759 |
 | The rest of `engine-view.ts`: capacity, stations, drafts | Plan's Running now; Needs you. Then the Engine sheet goes | ov-1760 (after ov-1755, ov-1758, ov-1759) |
@@ -264,8 +282,8 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 | Old | Moves how |
 |---|---|
 | `reconnect.ts`, `tunnel.ts`, `runner-dial.ts`, `connect.ts`, `session.ts` (the connection) | Stays outside the store. It produces the `Transport` that `mountGlacier` takes. Connection health becomes one `ui` field that the shell reads |
-| `terminal.ts`, `terminal-writer.ts` (xterm) | Stays imperative inside one component. xterm owns its own DOM. The Terminal tab mounts it in a `useEffect` |
-| `review-screen.ts`, `changes-view.ts` (Changes) | Becomes the ticket's Changes tab and keeps its layout. Its file list moves to `VirtualList` when it is next changed |
+| `terminal.ts`, `terminal-writer.ts` (xterm) | Stays imperative inside one component. xterm owns its own DOM. The Terminal tab mounts it in a `useEffect` (`glacier-ticket.tsx`, `ticket-terminal.ts`) |
+| `review-screen.ts`, `changes-view.ts` (Changes) | Is the ticket's Changes tab (`ticket-review.ts` mounts it) and keeps its layout. Its file list moves to `VirtualList` when it is next changed |
 | `workflow.ts`, `workflow-view.ts`, `workflow-session.ts` (Workflow runs) | Moves into the ticket's ⋯ menu as a dialog that reads a `workflow:<ticket>` topic |
 | `account.ts`, `devices.ts`, `saved-copies.ts`, `vault.ts`, `enrolling.ts`, `register-screen.ts`, `add-runner.ts`, `invitations.ts` (dialogs and onboarding) | Rarely open and not on the budget's paths. They become Settings dialogs with component state when they are redesigned. They don't need the store |
 | `app.ts` | Shrinks as each screen above moves. What remains is boot: sign-in, choosing a runner, and `mountGlacier` |

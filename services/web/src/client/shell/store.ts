@@ -35,8 +35,30 @@ export interface TicketAt {
   task: string
   key: string
   title: string
-  /// Open the ticket at its changes, on the front runner's Board (ov-1894).
-  changes?: boolean
+  /// The tab to open it at: its changes (ov-1894), its agent's terminal (ov-1757). Its first otherwise.
+  tab?: 'changes' | 'terminal'
+}
+
+/// A ticket open with no board of this page's behind it (`TicketAt`): on a
+/// runner behind the one in front, or in no workspace. `from` is the view it
+/// was opened over.
+export interface ShellCard { runner: string; id: string; from: ShellTab }
+
+/// What a ticket's Terminal tab gives the terminal it has app.ts mount.
+export interface TerminalAt {
+  terminal: string
+  size(columns: number, rows: number): void
+  typing(on: boolean): void
+  note(words: string): void
+}
+
+/// What its Changes tab gives the review: where it is, and the tab it moves to.
+export interface ChangesAt {
+  workspace: string
+  ticket: string
+  files: boolean
+  links: { files?: string | null; changes?: string | null; loading: string }
+  toTab(tab: 'files' | 'changes'): void
 }
 
 export interface ShellState {
@@ -62,6 +84,7 @@ export interface ShellState {
   /// A change is being sent to the runner: the picker waits.
   busy: boolean
   page: ShellPage
+  card: ShellCard | null
   nav: Record<ShellTab, Command>
   tools: Record<ShellTool, Command>
   /// The view's one filled action: New Terminal. Null where it isn't offered.
@@ -73,6 +96,10 @@ export interface ShellState {
   linkLost: boolean
   /// The pane draws a question whose first answer is the window's primary, so Start Work isn't filled (ov-1751).
   paneAsks: boolean
+  /// The ticket whose questions the page is drawing, so the pane says each on one line; and whether one of them is the
+  /// window's primary (ov-1757).
+  pageAsks: string | null
+  pagePrimary: boolean
   /// How many of the workspace's terminals were lost: the frame offers them on one line (ov-1778).
   lost: number
   /// Every terminal the runner in front lists, with the workspace it is in: where an Open can go.
@@ -85,13 +112,20 @@ export interface ShellHandlers {
   showTab(tab: ShellTab): void
   /// The frame went to `screen` (and opened `ticket` on the Board): show the
   /// old page that stands for it, without a history entry of its own, since
-  /// the frame's navigator wrote one.
-  follow(screen: string, ticket: string | null): void
+  /// the frame's navigator wrote one. `tab` is the Board's, or the ticket's.
+  follow(screen: string, ticket: string | null, tab: string | null): void
   pickSpace(id: string): void
   /// A ticket opened from Needs you: on its workspace's Board, or its card when it isn't on a board this page shows.
   openTicket(at: TicketAt): void
   /// A plain shell opened from the frame's Agents list: the Terminals page, at it.
   openTerminal(id: string): void
+  /// Start a terminal in a worktree: the Terminals page, at it.
+  openWorktree(id: string): void
+  /// Close the page that was opened over another (a card).
+  leave(): void
+  /// Show a terminal, or the review, in `host` until the returned function is called.
+  mountTerminal(host: HTMLElement, at: TerminalAt): () => void
+  mountChanges(host: HTMLElement, at: ChangesAt): () => void
   pickRunner(id: string): void
   addRunner(): void
   devices(): void
@@ -114,12 +148,15 @@ export const INITIAL: ShellState = {
   split: false,
   busy: false,
   page: 'terminals',
+  card: null,
   nav: { terminals: idle('Terminals'), needs: idle(countLabel(0)), board: { label: 'Board', disabled: true }, plan: idle('Plan') },
   tools: { orchestrator: idle('Orchestrator'), engine: idle('Engine'), workflow: idle(RUNS_TITLE), commands: idle('Commands') },
   startWork: null,
   terminalLost: false,
   linkLost: false,
   paneAsks: false,
+  pageAsks: null,
+  pagePrimary: false,
   lost: 0,
   places: {},
   hrefs: {},
@@ -131,6 +168,10 @@ const NOTHING: ShellHandlers = {
   pickSpace() {},
   openTicket() {},
   openTerminal() {},
+  openWorktree() {},
+  leave() {},
+  mountTerminal: () => () => {},
+  mountChanges: () => () => {},
   pickRunner() {},
   addRunner() {},
   devices() {},

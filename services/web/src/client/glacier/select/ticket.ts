@@ -1,0 +1,83 @@
+/// The ticket page's selectors (ov-1757; ov-1751's ticket.html): plain
+/// functions of `State`, with no React.
+///
+/// The Activity is one list of lines, oldest first: the agent's rows
+/// (`thread:<terminal>`) and the ticket's notes (`ticket:<id>`) in the order
+/// they happened, then each question open on it. Both are read from the
+/// newest and paged back, and one reaches further back than the other, so
+/// what is older than the nearer one's start is held back until that one has
+/// been paged past it: history only ever arrives above what is drawn.
+
+import type { Entity } from '../protocol/messages'
+import type { Collection, State } from '../store/store'
+import { sameItems } from './hooks'
+import { rowLines } from './thread'
+
+export interface ActivityView {
+  /// Every line's key, oldest first: a row's id, `note:<id>` or `need:<id>`.
+  lines: readonly string[]
+  /// The agent is on its newest turn, and which.
+  working: boolean
+  turn: string | null
+  /// What it is doing right now, for the faint last line.
+  doing: string | null
+  /// Which of the two to page for older lines: the one that starts latest.
+  older: 'rows' | 'notes' | null
+}
+
+export const sameActivity = (a: ActivityView, b: ActivityView): boolean =>
+  a === b || (a.working === b.working && a.turn === b.turn && a.doing === b.doing && a.older === b.older && sameItems(a.lines, b.lines))
+
+const NO_LANDINGS: Collection<Entity<'landing'>> = Object.freeze({ byId: new Map() })
+
+/// `ticket`'s open questions, oldest first: those asked on the runner it is on.
+export const ticketNeeds = (state: State, ticket: string, runner = ''): string[] =>
+  [...state.server.need.byId.values()].filter(need => need.task === ticket && need.runner === runner)
+    .sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1)).map(need => need.id)
+
+/// The Activity of `ticket`, whose agent is at `terminal` (null for none).
+/// `topics` are the two topics' keys, which say whether more lies behind. A
+/// selector with its own memory: a write to nothing it draws works nothing out.
+export function activityView(ticket: string, terminal: string | null, topics: { ticket: string; thread: string | null }, runner = ''): (state: State) => ActivityView {
+  let was: { row: unknown; note: unknown; need: unknown; moreRows: boolean; moreNotes: boolean; view: ActivityView } | null = null
+  return state => {
+    const { row, note, need } = state.server
+    const moreRows = !!(topics.thread && state.topics[topics.thread]?.more)
+    const moreNotes = !!state.topics[topics.ticket]?.more
+    if (was && was.row === row && was.note === note && was.need === need && was.moreRows === moreRows && was.moreNotes === moreNotes) return was.view
+    const part = rowLines(row, NO_LANDINGS, terminal)
+    // A row that doesn't say when it happened happened with the one before it.
+    const rows: { id: string; at: number }[] = []
+    let at = -Infinity
+    for (const id of part.lines) {
+      const entity = row.byId.get(id)!
+      at = entity.at ?? at
+      // The call it is on is the last line, not a row: it becomes one when it ends.
+      if (part.doing !== null && entity.state === 'run' && (entity.doing ?? entity.text) === part.doing) continue
+      rows.push({ id, at })
+    }
+    const notes = [...note.byId.values()].filter(each => each.ticket === ticket).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
+    const rowsFrom = moreRows ? rows.find(each => each.at > -Infinity)?.at ?? -Infinity : -Infinity
+    const notesFrom = moreNotes ? notes[0]?.at ?? -Infinity : -Infinity
+    const from = Math.max(rowsFrom, notesFrom)
+    const lines: string[] = []
+    let next = 0
+    const before = (until: number): void => {
+      for (; next < notes.length && notes[next].at <= until; next++) if (notes[next].at >= from) lines.push(`note:${notes[next].id}`)
+    }
+    for (const each of rows) {
+      if (each.at > -Infinity) before(each.at)
+      if (each.at >= from || (each.at === -Infinity && !moreNotes)) lines.push(each.id)
+    }
+    before(Infinity)
+    for (const id of ticketNeeds(state, ticket, runner)) lines.push(`need:${id}`)
+    const older = moreRows && rowsFrom >= from ? 'rows' : moreNotes ? 'notes' : moreRows ? 'rows' : null
+    const view = { lines, working: part.working, turn: part.turn, doing: part.doing, older } satisfies ActivityView
+    was = { row, note, need, moreRows, moreNotes, view }
+    return view
+  }
+}
+
+export const pageOf = (ticket: string) => (state: State): Entity<'page'> | undefined => state.server.page.byId.get(ticket)
+export const noteOf = (id: string) => (state: State): Entity<'note'> | undefined => state.server.note.byId.get(id)
+export const changedFiles = (ticket: string) => (state: State): number | undefined => state.server.changed.byId.get(ticket)?.files

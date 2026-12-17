@@ -20,13 +20,14 @@
 /// Copies, Web Push, Sign Out); one line under Agents opens the lost
 /// terminals; Workflow Runs, Commands and New Terminal are in the palette.
 
-import { useCallback, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 import { Board, mountGlacierShell, needCount, Needs, Orchestrator, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
+import { TicketPage, type TicketDeps } from './glacier-ticket'
 import { links } from './readable-links'
 import { age } from './needs'
 import { answerRefusal } from './needs-present'
@@ -54,6 +55,8 @@ export interface FrameDeps {
   /// The Board's (ov-1756): its words as JSON text, and a row's age. Without
   /// them (a browser check's harness of the old pages) the old Board shows.
   board?: { words(): string; age(at: number, now: number): string }
+  /// The ticket page's words, as JSON text (ov-1757). Without them a ticket has no page.
+  ticket?: { words(): string }
   store?: ShellStore
 }
 
@@ -177,6 +180,10 @@ function useNotTaken(store: ShellStore): (refusal: Refusal) => string {
   return useCallback((r: Refusal) => answerRefusal({ word: r.error, code: r.code, what: r.what }, store.read().runner.label, ''), [store])
 }
 
+/// Why a Stop failed, in the words the old chat said it in (chat-copy.ts).
+const useNotStopped = (store: ShellStore): (word: string) => string =>
+  useCallback((word: string) => sendFailure(word, store.read().runner.label, 'stop'), [store])
+
 /// The time, for Needs you's ages. It has no timer of its own: the page's one tick (app.ts) says when to look again.
 function pageClock(): Clock & { tick(): void } {
   const listeners = new Set<() => void>()
@@ -190,14 +197,15 @@ function pageClock(): Clock & { tick(): void } {
   }
 }
 
-/// A ticket's own address, for a new tab: its board, on the runner and in the workspace it is on.
-function ticketHref(need: Entity<'need'>): string {
+/// A ticket's own address, for a new tab or a message: its board, on the runner and in the workspace it is on.
+function addressOf(at: { runner?: string; workspace?: string | null; task?: string | null; key?: string }): string {
   const url = links.here()
   url.hash = ''
-  if (need.runner) url.searchParams.set('runner', need.runner)
-  if (need.task) links.ticket(need.task, need.ticket, !need.runner)
-  return links.readable(routeUrl(url, { workspace: need.workspace ?? (need.runner ? null : url.searchParams.get('workspace')), screen: 'board', ticket: need.task ?? null, tab: null })).href
+  if (at.runner) url.searchParams.set('runner', at.runner)
+  if (at.task) links.ticket(at.task, at.key, !at.runner)
+  return links.readable(routeUrl(url, { workspace: at.workspace ?? (at.runner ? null : url.searchParams.get('workspace')), screen: 'board', ticket: at.task ?? null, tab: null })).href
 }
+const ticketHref = (need: Entity<'need'>): string => addressOf({ runner: need.runner, workspace: need.workspace, task: need.task, key: need.ticket })
 
 /// Needs you (ov-1755): Glacier's screen. Enter opens the item's ticket on
 /// its workspace's Board, or its card for a runner behind the one in front;
@@ -212,21 +220,22 @@ function NeedsPage({ beside, clock, store }: { beside: ReturnType<typeof besideS
   const onTerminal = useCallback((terminal: string) => store.handlers.openTerminal(terminal), [store])
   // A review's changes are on its ticket, on the front runner's Board (the core offers them nowhere else).
   const onChanges = useCallback((need: Entity<'need'>) => {
-    if (need.task) store.handlers.openTicket({ runner: need.runner, workspace: need.workspace ?? null, task: need.task, key: need.ticket ?? '', title: need.ticketTitle ?? '', changes: true })
+    if (need.task) store.handlers.openTicket({ runner: need.runner, workspace: need.workspace ?? null, task: need.task, key: need.ticket ?? '', title: need.ticketTitle ?? '', tab: 'changes' })
   }, [store])
   return <Needs words={words} notes={notes} clock={clock} notTaken={useNotTaken(store)} onTicket={onTicket} ticketHref={ticketHref} onTerminal={onTerminal} onChanges={onChanges} canOpen={canOpen} />
 }
 
 /// The page slot: the old pages, which move to follow the frame's route.
-/// The Board's list is Glacier's own (ov-1756); a ticket opened on it is
-/// still the old page's (ov-1757). Needs you is Glacier's own; the old pages
+/// The Board's list is Glacier's own (ov-1756), and so is a ticket opened on
+/// it, from a runner behind the one in front too (ov-1757). Needs you is Glacier's own; the old pages
 /// stay mounted behind it, hidden, so what they hold (the terminals' DOM) is
 /// there when you go back.
-function FramePage({ route, store, phone, board, nav, needs }: {
-  route: Route; store: ShellStore; phone: boolean; board(): BoardDeps | null; nav(): Navigator; needs: ReactNode
+function FramePage({ route, store, phone, board, ticketDeps, nav, needs, words, holdPane, choose }: {
+  route: Route; store: ShellStore; phone: boolean; board(): BoardDeps | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
+  words(): ShellWords; holdPane(hold: boolean): void; choose(need: string): void
 }): ReactNode {
   const first = useRef(true)
-  const { screen, ticket } = route
+  const { screen, ticket, tab } = route
   // A URL that names no view is a page the frame has no screen for (a terminal): the old pages are already showing it.
   // Its route still reads as the landing's screen, so leaving it for that screen (Board, from a terminal) changes
   // only whether a view is named, and that must move the old pages too (ov-1778).
@@ -238,13 +247,40 @@ function FramePage({ route, store, phone, board, nav, needs }: {
       return
     }
     if (!named) return
-    store.handlers.follow(screen, ticket)
-  }, [screen, ticket, named, store])
+    store.handlers.follow(screen, ticket, tab)
+  }, [screen, ticket, tab, named, store])
+  const notTaken = useNotTaken(store)
+  const notStopped = useNotStopped(store)
+  // A ticket on a runner behind the one in front has no address of its own here: its tab is this page's.
+  const [cardTab, setCardTab] = useState<string | null>(null)
+  const card = useSyncExternalStore(store.subscribe, () => store.read().card)
+  useEffect(() => setCardTab(null), [card])
+  const onTab = useCallback((to: string | null) => nav().go({ ...route, tab: to }), [nav, route])
+  const onReply = useCallback((need: Entity<'need'>) => {
+    choose(need.id)
+    nav().go({ ...route, screen: 'needs', ticket: null, tab: null })
+  }, [choose, nav, route])
+  const glacierTicket = (state: ShellState): ReactNode => {
+    const open = state.page === 'ticket' ? state.card : state.page === 'board' && ticket ? { runner: '', id: ticket, from: 'board' as const } : null
+    const deps = open ? ticketDeps() : null
+    if (!open || !deps) return null
+    const said = words()
+    const isCard = state.page === 'ticket'
+    const leave = (): void => store.handlers.leave()
+    const toBoard: Route = { ...route, ticket: null, tab: null }
+    return <TicketPage key={`${open.runner}:${open.id}`} deps={deps} store={store} thread={said.thread} ticket={open.id} runner={open.runner || undefined}
+      tab={isCard ? cardTab : tab} onTab={isCard ? setCardTab : onTab} phone={phone}
+      crumb={isCard ? { label: open.from === 'terminals' ? said.screens.board : said.screens[open.from], go: leave }
+        : { label: said.screens.board, href: nav().href(toBoard), go: () => nav().go(toBoard) }}
+      back={{ label: said.back, go: isCard ? leave : () => { nav().back(route) } }}
+      href={key => addressOf({ runner: open.runner, workspace: isCard ? null : state.space, task: open.id, key })}
+      holdPane={holdPane} onReply={onReply} notTaken={notTaken} notStopped={notStopped} />
+  }
   const glacierBoard = (state: ShellState): ReactNode => {
     const deps = state.page === 'board' && !ticket && state.space ? board() : null
     if (!deps || !state.space) return null
     return <Board workspace={state.space} title={deps.title} words={deps.words} tab={route.tab} phone={phone} age={deps.age}
-      onTab={tab => nav().go({ ...route, tab })} onOpen={id => nav().go({ ...route, ticket: id })} />
+      onTab={tab => nav().go({ ...route, tab })} onOpen={id => nav().go({ ...route, ticket: id, tab: null })} />
   }
   // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.
   const body = document.getElementById('runner-sheet-body')
@@ -253,7 +289,7 @@ function FramePage({ route, store, phone, board, nav, needs }: {
   // (Connect, sign-in), which must not be hidden behind Needs you on a reload.
   const working = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work')
   const own = working && screen === 'needs' && new URL(location.href).searchParams.get('view') === 'needs'
-  const page = <LegacyPage store={store} screen={glacierBoard} onSettings={() => openSheet('settings')} />
+  const page = <LegacyPage store={store} screen={state => glacierTicket(state) ?? glacierBoard(state)} onSettings={() => openSheet('settings')} />
   return <>
     {/* The old page keeps its place whatever the screen, so it is never remounted: Needs you hides it (shell.css),
         holding the terminals' DOM for when you go back. */}
@@ -268,26 +304,29 @@ function FramePage({ route, store, phone, board, nav, needs }: {
 /// Terminal tab with ov-1760), that split is the pane's.
 function FramePane({ at, store, words, choose }: { at: PaneAt; store: ShellStore; words: ShellWords; choose(need: string): void }): ReactNode {
   const split = useSyncExternalStore(store.subscribe, () => store.read().split)
-  // An old card (a plan ticket's) carries its item's own answers, the first of them the
-  // window's one primary (ov-1510), so no question in the pane takes it while one is open.
-  const oldCard = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work' && store.read().page === 'ticket')
+  // The ticket beside the pane draws its own questions (ov-1757): each is one line here, and one of them may hold the
+  // window's one primary (ov-1510).
+  const pageAsks = useSyncExternalStore(store.subscribe, () => store.read().pageAsks)
+  const pagePrimary = useSyncExternalStore(store.subscribe, () => store.read().pagePrimary)
   // Reconnect and Recover are the filled action while they show (shell.tsx), ahead of any question.
   const recovering = useSyncExternalStore(store.subscribe, () => store.read().linkLost || (store.read().page === 'terminals' && store.read().terminalLost))
   const onPrimary = useCallback((held: boolean) => store.set({ paneAsks: held }), [store])
   const { route, open } = at
   // Needs you lists every question, so while it is on screen each card here is one line.
-  const openOnNeeds = useCallback(() => route.screen === 'needs', [route])
+  const onPage = useCallback((need: Entity<'need'>) => !!pageAsks && need.task === pageAsks, [pageAsks])
+  const openOnNeeds = useCallback((need: Entity<'need'>) => route.screen === 'needs' || onPage(need), [route, onPage])
+  const openWhere = useCallback((need: Entity<'need'>) => (onPage(need) ? words.thread.openOnTicket : undefined), [onPage, words])
   const onOpenNeeds = useCallback((need: Entity<'need'>) => {
+    if (onPage(need)) return
     choose(need.id)
     open({ ...route, screen: 'needs', ticket: null, tab: null })
-  }, [route, open, choose])
+  }, [route, open, choose, onPage])
   const onOpenLanding = useCallback((landing: Entity<'landing'>) => open({ ...route, screen: 'landings', ticket: landing.ticket ?? null, tab: null }), [route, open])
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   const notTaken = useNotTaken(store)
-  // In the words the old chat said it in (chat-copy.ts).
-  const notStopped = useCallback((word: string) => sendFailure(word, store.read().runner.label, 'stop'), [store])
+  const notStopped = useNotStopped(store)
   if (split) return <LegacyPane store={store} />
-  return <Orchestrator workspace={at.workspace} words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} pagePrimary={oldCard || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
+  return <Orchestrator workspace={at.workspace} words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={pagePrimary || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
     onOpenLanding={onOpenLanding} onOpenAgent={at.openAgent} age={ago} notTaken={notTaken} notStopped={notStopped} />
 }
 
@@ -316,17 +355,33 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     } catch { /* not loaded yet */ }
     return boardDeps
   }
+  let ticketHeld: TicketDeps | null = null
+  const ticketDeps = (): TicketDeps | null => {
+    if (!deps.ticket || !deps.board) return null
+    const { age } = deps.board
+    try {
+      ticketHeld ??= { words: JSON.parse(deps.ticket.words()) as TicketDeps['words'], age: ms => age(ms, Date.now()) }
+    } catch { /* not loaded yet */ }
+    return ticketHeld
+  }
   const beside = besideStore({ words: silent().needs, notes: [] })
   const clock = pageClock()
   const needsPage = <NeedsPage beside={beside} clock={clock} store={store} />
   // The pane's one-line question opens its item on Needs you.
   const chooseNeed = (need: string): void => mounted.actions.activate('needs', need)
+  const theNav = (): Navigator => mounted.nav
+  // A ticket's Terminal tab wants the pane's width while it shows.
+  let terminalTab = false
+  const holdPane = (on: boolean): void => {
+    terminalTab = on
+    hold()
+  }
   // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const mounted: MountedShell = mountGlacierShell(host, transport, {
     ...initFor(store.read()),
     words: silent(),
     mac: undefined,
-    page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} nav={() => mounted.nav} needs={needsPage} />,
+    page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
     pane: (_mode, at) => <FramePane at={at} store={store} words={current} choose={chooseNeed} />,
     onWorkspace: id => store.handlers.pickSpace(id),
     onSettings: () => openSheet('settings'),
@@ -338,7 +393,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     onShell: terminal => store.handlers.openTerminal(terminal),
   }, { win: links.frame })
   // The rows know their tickets' keys, so an address that names one can say it (ov-1885), as soon as its row arrives.
-  links.drawnBy(ticket => mounted.store.read().server.ticket.byId.get(ticket)?.key, () => mounted.nav.sync())
+  links.drawnBy(ticket => mounted.store.read().server.ticket.byId.get(ticket)?.key ?? (mounted.store.read().server.page.byId.get(ticket)?.key || undefined), () => mounted.nav.sync())
   const stopLinks = mounted.store.subscribe(() => links.refresh())
   // The tab's title says how many wait, from the same count as the sidebar's (ov-1751: the count stays on the
   // sidebar item and in the tab title).
@@ -359,7 +414,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   let linked: ReturnType<typeof runnerLink> | null = null
   // ov-1751 §4: a terminal wants its columns, so the pane folds to its rail while the old Terminals page is on screen.
   // A split's second leaf sits in the pane's slot, so the pane stays open while there is one.
-  const hold = (): void => mounted.actions.holdPane(store.read().screen === 'work' && store.read().page === 'terminals' && !store.read().split)
+  const hold = (): void => mounted.actions.holdPane(terminalTab || store.read().screen === 'work' && store.read().page === 'terminals' && !store.read().split)
   hold()
   // The old pages moved the URL (opening a terminal names it with `terminal=`, which the store may not see): the frame looks again.
   const moved = (): void => mounted.nav.sync()

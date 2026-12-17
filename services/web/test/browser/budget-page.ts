@@ -1,6 +1,5 @@
 /// The measurements the budget check takes inside the page (ov-1754), the
-/// same for today's client (budget-today.ts) and Glacier's
-/// (budget-glacier.tsx). Each harness says how to show its Board and
+/// over Glacier's Board and thread (budget-glacier.tsx). The harness says how to show its Board and
 /// thread, which selector is a row, and how to make the runner change
 /// tickets; this file times it.
 ///
@@ -13,10 +12,6 @@ export interface Fixture {
   groups: unknown[]
   tickets: unknown[]
   rows: unknown[]
-  /// Today's inputs: the board's `task.list` JSON and the rows as the
-  /// runner pages them.
-  board?: { tasks: Record<string, unknown>[] }
-  agentRows?: { id: string; ord: number; rev: number; row: string }[]
 }
 
 interface Surface {
@@ -31,7 +26,7 @@ interface Surface {
 }
 
 export interface Harness {
-  client: 'today' | 'glacier'
+  client: 'glacier'
   variant?: string
   board: Surface & { lineCount(): number }
   /// `mountPane` puts the thread's pane on the page with its composer and no thread yet, where the client has one.

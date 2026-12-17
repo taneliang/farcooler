@@ -66,10 +66,8 @@ get('view-terminal').textContent = 'Raw Terminal'
 get('who').textContent = 'owner@example.com'
 get('side-unenrolled').hidden = false
 get('side-unenrolled-list').replaceChildren(Object.assign(document.createElement('li'), { textContent: 'laptop · Set Up' }))
-get('board').replaceChildren(...['ov-1778 Web: Glacier shows only Glacier', 'ov-1743 Web: the orchestrator pane', 'ov-1757 Web: a ticket page'].map(title =>
-  Object.assign(document.createElement('button'), { type: 'button', className: 'quiet', textContent: title })))
 for (const id of ['status', 'enroll', 'compare', 'join']) get(id).hidden = true
 get('work').hidden = false
-for (const id of ['needs', 'plan', 'board'] as const) get(id).hidden = id !== owner.page
+for (const id of ['needs', 'plan'] as const) get(id).hidden = id !== owner.page
 get('pane').hidden = owner.page !== 'terminals'
 Object.assign(window, { ready: true })

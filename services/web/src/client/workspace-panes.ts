@@ -3,6 +3,7 @@ import type { WorkError } from './work-screen'
 import { AgentPane } from './agent-pane'
 import { ChatView } from './chat'
 import { connectFailure } from './copy'
+import { writerFeed } from './runner-events'
 import { PaneSet, type Budget } from './panes'
 import { PaneView } from './terminal'
 import type { TicketPort } from './ticket-cards'
@@ -21,6 +22,7 @@ export class WorkspacePanes {
   private work = Promise.resolve()
   private stopped = false
   private watching: WebRunner | null = null
+  private stopWatching: (() => void) | null = null
 
   constructor(
     scope: string,
@@ -182,8 +184,7 @@ export class WorkspacePanes {
   }
 
   disconnect(): void {
-    this.watching?.on_terminal_writer_change(undefined)
-    this.watching = null
+    this.unwatch()
     for (const mount of this.mounts.values()) mount.writer.show(null)
     this.set.disconnect()
   }
@@ -195,8 +196,7 @@ export class WorkspacePanes {
 
   dispose(): void {
     this.stopped = true
-    this.watching?.on_terminal_writer_change(undefined)
-    this.watching = null
+    this.unwatch()
     this.set.dispose()
     for (const mount of this.mounts.values()) {
       mount.writer.show(null)
@@ -207,9 +207,9 @@ export class WorkspacePanes {
 
   private showWriters(ids: string[], runner: WebRunner | null): void {
     if (this.watching !== runner) {
-      this.watching?.on_terminal_writer_change(undefined)
+      this.unwatch()
       this.watching = runner
-      runner?.on_terminal_writer_change(terminal => {
+      this.stopWatching = runner && writerFeed(runner).listen(terminal => {
         if (this.stopped || runner !== this.runner()) return
         if (terminal) this.mounts.get(terminal)?.writer.refresh()
         else for (const { writer } of this.mounts.values()) writer.refresh()
@@ -220,6 +220,12 @@ export class WorkspacePanes {
       mount.root.hidden = !visible
       mount.writer.show(visible ? runner : null)
     }
+  }
+
+  private unwatch(): void {
+    this.stopWatching?.()
+    this.stopWatching = null
+    this.watching = null
   }
 
   private note(slot: Slot, text: string): void {

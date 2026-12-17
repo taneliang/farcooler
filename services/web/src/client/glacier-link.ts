@@ -29,6 +29,11 @@
 ///   (`interrupt`). The files a thread draws are read by their row and place
 ///   (`agentFile`, `agentImage`).
 ///
+/// - `ticket:<id>` is an open ticket (ov-1757): its page and newest notes,
+///   read when it opens and when a `task_changed` names it, older notes a
+///   page at a time; on a runner behind the one in front too. `changed:…` is
+///   how many files it changes, read apart because git can be slow.
+///
 /// Landings wait on the runner's `landing.list` (ov-1765): their topic reads
 /// as empty, and nothing here polls.
 
@@ -45,6 +50,12 @@ export interface LinkedRunner extends BoardRunner {
   agentRows?(terminal: string, before: number | undefined, limit: number): Promise<string>
   agentRowsFollow?(terminal: string, epoch: number, afterRev: number, waitMs: number): Promise<string>
   /// `pasted` is what of `text` the person pasted; a runner before ov-1739 takes the two arguments.
+  /// An open ticket (ov-1757): its page with the newest notes, the notes before one, and how many files it changes.
+  glacierTicket?(task: string, front: boolean): Promise<string>
+  glacierNotes?(task: string, before: string): Promise<string>
+  glacierChanged?(task: string, worktree: string): Promise<string>
+  addNote?(task: string, body: string): Promise<void>
+  board_intent?(workspace: string, intent: string): Promise<void>
   compose?(terminal: string, text: string, pasted: string[]): Promise<boolean>
   /// `compose` with images and files beside the words, and what it takes of them (ov-1895).
   composeImages?(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[]): Promise<boolean>
@@ -79,6 +90,8 @@ export interface Projections extends BoardCore {
   rowsFollow?(answer: string, thread: string, epoch: number): string
   /// A refused restart or start, as a sentence (`workFailure`).
   failure?(word: string, code: string, what: string): string
+  /// A ticket the runner won't show, as a sentence (`boardFailure`).
+  ticketFailure?(word: string, code: string, what: string): string
 }
 
 /// The newest rows a thread opens with, and the older pages after (ARCHITECTURE.md, data plan).
@@ -95,6 +108,8 @@ export const FOLLOW_WAIT_MS = 20_000
 /// in front's, for Needs you as `Beside.name` is.
 export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = [], name = ''): PushLink & { reread(): void } {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
+  /// The runner an item or a ticket names: "" is the one in front.
+  const at = (id: string): LinkedRunner | undefined => (id === '' ? runner : beside.find(other => other.id === id)?.runner)
   const stops: (() => void)[] = []
   let heard: ((json: string) => void) | undefined
   /// Each write the pane and Needs you make, by its action (the Write's own names, not the runner's words). Each resolves true
@@ -114,6 +129,19 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   }
   const writes: { [A in Write['action']]?: (write: Extract<Write, { action: A }>) => Promise<true | undefined> } = {
     restart: write => launch({ action: 'restart', terminal: write.terminal }),
+    rename: write => launch({ action: 'rename', terminal: write.terminal, name: write.name }),
+    close: write => launch({ action: 'close', terminal: write.terminal }),
+    note: async write => {
+      const target = at(write.runner)
+      if (!target?.addNote) return undefined
+      await target.addNote(write.ticket, write.text)
+      return true
+    },
+    seen: async write => {
+      if (!runner.board_intent) return undefined
+      await runner.board_intent(write.workspace, JSON.stringify({ action: 'mark', task: write.ticket, through: write.through }))
+      return true
+    },
     start: write => launch({ action: 'start_orchestrator', workspace: write.workspace, harness: write.agent }),
     say: async write => {
       const { files = [] } = write
@@ -136,7 +164,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     // To the runner the item came from: an agent's ask, or a ticket's question as a note (a decision, a
     // draft's Approve, a reply). The item itself carries which.
     answer: async write => {
-      const target = write.runner === '' ? runner : beside.find(other => other.id === write.runner)?.runner
+      const target = at(write.runner)
       if (!target) throw new Error('closed')
       const { press } = write
       if ('ask' in press && target.answer) await target.answer(press.terminal, press.ask, press.option)
@@ -149,6 +177,20 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     if (!runner.agentRows || !project.rows) return nothing()
     return JSON.parse(project.rows(await runner.agentRows(terminal, before, limit), terminal)) as TopicRead
   }
+  /// An open ticket's page and newest notes. A runner that refuses it has answered: the page says why, and its next
+  /// change asks again. Any other failure is the transport's, which tries again itself.
+  const ticket = async ({ id, runner: on }: Extract<Topic, { kind: 'ticket' }>): Promise<TopicRead> => {
+    const target = at(on ?? '')
+    if (!target?.glacierTicket) throw new Error('closed')
+    try {
+      return { ...(JSON.parse(await target.glacierTicket(id, !on)) as TopicRead), newest: 'note' }
+    } catch (error) {
+      const { message, code, what } = error as Error & { code?: string; what?: string }
+      if (message !== 'refused' && message !== 'runner_too_old') throw error
+      const missing = project.ticketFailure?.(message, code ?? '', what ?? '') ?? message
+      return { changes: { page: { put: [{ id, v: 0, key: '', title: '', glyph: 'todo', state: '', tabs: [], brief: [], missing }] } }, more: null }
+    }
+  }
   const board = new BoardLink(runner, project)
   return {
     // Through each runner's one event feed (runner-events.ts): `WebRunner.subscribe` holds a single listener, so
@@ -159,8 +201,12 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       heard = listener
       if (!listener) return
       stops.push(eventFeed(runner).listen(listener))
-      for (const { runner: other } of beside) {
-        stops.push(eventFeed(other).listen(json => { if ((JSON.parse(json) as { kind?: string }).kind === 'needs_you_changed') listener(json) }))
+      // Of the runners behind it, what their asks and an open ticket of theirs hear.
+      for (const { id, runner: other } of beside) {
+        stops.push(eventFeed(other).listen(json => {
+          const event = JSON.parse(json) as { kind?: string }
+          if (event.kind === 'needs_you_changed' || event.kind === 'task_changed') listener(JSON.stringify({ ...event, runner: id }))
+        }))
       }
     },
     async read(topic: Topic): Promise<TopicRead> {
@@ -177,6 +223,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         return JSON.parse(project.agents(request)) as TopicRead
       }
       if (topic.kind === 'thread') return rows(topic.terminal, undefined, NEWEST_ROWS)
+      if (topic.kind === 'ticket') return ticket(topic)
+      if (topic.kind === 'changed') return runner.glacierChanged ? JSON.parse(await runner.glacierChanged(topic.ticket, topic.worktree)) as TopicRead : nothing()
       if (topic.kind === 'board') return topic.tab ? board.tab(topic.workspace, topic.tab) : board.first(topic.workspace)
       if (topic.kind === 'search') return board.search(topic.workspace)
       return nothing()
@@ -190,6 +238,11 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     local: topic => (topic.kind === 'board' && !topic.tab ? board.local(topic.workspace) : null),
     async older(topic, before) {
       if (topic.kind === 'board' && topic.tab) return board.older(topic.workspace, topic.tab, before)
+      if (topic.kind === 'ticket') {
+        const target = at(topic.runner ?? '')
+        if (!target?.glacierNotes) throw new Error('closed')
+        return JSON.parse(await target.glacierNotes(topic.id, before)) as { changes: TopicRead['changes']; more: string | null }
+      }
       if (topic.kind !== 'thread') return { changes: {}, more: null }
       const page = await rows(topic.terminal, Number(before), OLDER_ROWS)
       return { changes: page.changes, more: page.more ?? null }

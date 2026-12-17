@@ -607,18 +607,6 @@ impl WebRunner {
         Ok(id.map(|id| id.to_string()))
     }
 
-    pub async fn board(&self, workspace: &str, repository: &str) -> Result<String, JsValue> {
-        let (workspace, repository) = (board_id(workspace)?, board_id(repository)?);
-        Ok(self.0.session.web_board(workspace, repository).await.map_err(|e| web_failure(e.into()))?.to_string())
-    }
-
-    pub async fn board_ticket(&self, workspace: &str, task: &str) -> Result<String, JsValue> {
-        let workspace = board_id(workspace)?;
-        // A link's key that named no ticket (`ticketByKey`): there is none to read.
-        let task = Uuid::parse_str(task).map_err(|_| failure("not-found", "no ticket has that key"))?;
-        Ok(self.0.session.web_ticket(workspace, task).await.map_err(|e| web_failure(e.into()))?.to_string())
-    }
-
     /// Glacier's ticket page (ov-1757): `{changes: {page, note}, more}` with the newest notes, as JSON. `front`: this
     /// runner is the one in front, whose terminals and source the page can open.
     #[wasm_bindgen(js_name = glacierTicket)]
