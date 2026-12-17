@@ -593,7 +593,7 @@ impl WebRunner {
 
     /// Whether this browser's grant may start and restart terminals (Control).
     pub fn may_operate(&self) -> bool {
-        self.0.session.terminal_writer_supported()
+        matches!(self.0.session.granted_scope(), "control" | "host_admin")
     }
 
     pub async fn work_inventory(&self) -> Result<String, JsValue> {
