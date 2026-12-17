@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The Glacier client's performance budget, in headless Chrome (ov-1754).
 //
-//   node test/browser/budget-check.mjs [--client glacier|today [--wasm DIR]] [--board FILE] [--rows FILE] [--markdown]
+//   node test/browser/budget-check.mjs [--board FILE] [--rows FILE] [--markdown]
 //                                      [--variant context|all|cv] [--out FILE] [--soak SECONDS]
 //                                      [--runs N] [--slow-thread MS] [--slow-board FACTOR] [--counts]
 //

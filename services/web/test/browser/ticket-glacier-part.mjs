@@ -156,7 +156,7 @@ await test('one line growing redraws that line alone; nothing is read on a clock
     window.__frame.runner.push({ kind: 'thread', terminal: 't-a1743' }, { row: { put: [{ id: 'a5', v: 2, thread: 't-a1743', ord: 10005, kind: 'prose', at: window.__frame.store.read().server.row.byId.get('a5').at, text: 'One layout test fails: with four answers the row wraps at 456 px. I\'ll let "Reply…" wrap to its own line, not shrink the buttons.' }] } })
   })
   await settled(page)
-  assert.deepEqual(await page.evaluate(() => [...window.__seen]), ['One layout test fails,'])
+  assert.deepEqual(await page.evaluate(() => [...window.__seen]), ['One layout test fails:'])
   const before = await page.evaluate(() => window.__frame.runner.bytesIn)
   await page.waitForTimeout(6000)
   assert.equal(await page.evaluate(() => window.__frame.runner.bytesIn), before)
