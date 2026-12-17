@@ -188,11 +188,14 @@ pub fn plan(request: &Value) -> Value {
     let tickets = list("running", "tickets");
     for (rank, t) in tickets.iter().enumerate() {
         let (glyph, sub) = running(t);
-        let mut row = json!({ "id": t["task"], "task": t["task"], "key": t["key"], "title": t["title"], "glyph": glyph, "sub": sub, "since": t["since"] });
+        let mut row = json!({ "id": t["task"], "task": t["task"], "key": t["key"], "title": t["title"], "glyph": glyph, "sub": sub });
         if glyph == "run" && let (Some(step), Some(steps @ 1..)) = (t["step"].as_u64(), t["steps"].as_u64()) {
             row["progress"] = json!((step as f64 / steps as f64 * 100.0).round() / 100.0);
         }
-        if let Some(at @ 1..) = t["stepSince"].as_i64() { row["stepSince"] = json!(at) }
+        // A time the runner doesn't know is 0, which is no age to draw.
+        for at in ["since", "stepSince"] {
+            if let Some(ms @ 1..) = t[at].as_i64() { row[at] = json!(ms) }
+        }
         out.row("running", rank, row);
     }
     let slots = match (request["running"]["used"].as_u64(), request["running"]["slots"].as_u64()) {

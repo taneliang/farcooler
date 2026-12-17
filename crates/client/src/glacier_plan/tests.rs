@@ -121,3 +121,12 @@ fn next_offers_more_while_the_runner_holds_more_than_it_sent() {
     // A runner never answers more than this, so a button there would do nothing.
     assert!(!more(5_000, NEXT_MAX));
 }
+
+#[test]
+fn a_time_the_runner_does_not_know_is_left_out() {
+    let mut request = whole();
+    let row = |request: &Value| plan(request)["changes"]["planRow"]["put"][0].clone();
+    assert_eq!(row(&request)["since"], 1_000);
+    request["running"]["tickets"][0]["since"] = json!(0);
+    assert!(row(&request).get("since").is_none());
+}
