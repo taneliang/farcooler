@@ -445,6 +445,7 @@ fn landings_come_newest_first_a_page_at_a_time_with_steps_and_commits() {
     assert_eq!(first[0].commits[0].0, tickets[4].id);
     assert_eq!(first[0].commits[0].1, tickets[4].key);
     assert_eq!(first[0].commits[0].2, "cand-4", "the commit the ticket joined with");
+    assert_eq!(first[0].commits[0].3, "t4", "the ticket's title");
     assert!(first[0].version >= 1);
     let (second, next) = store.landing_page(workspace, next.as_deref(), 2, usize::MAX, &size).unwrap();
     assert_eq!(second.iter().map(|e| e.view.landing.state_since).collect::<Vec<_>>(), [102, 101]);
@@ -462,6 +463,49 @@ fn a_page_stops_at_its_byte_budget_but_holds_one_landing() {
     assert!(next.is_some());
     let (page, _) = store.landing_page(workspace, None, 50, 10, &size).unwrap();
     assert_eq!(page.len(), 1, "a landing bigger than the budget still comes");
+}
+
+/// The Landings page draws the gate, what waits and what failed above its history, so its first
+/// read has them however old they are (ov-1759). Later pages are history alone.
+#[test]
+fn the_first_page_also_holds_the_open_and_stuck_landings_older_than_it() {
+    let (store, workspace, _) = board_with_groups(6);
+    let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
+    for (id, phase) in [("group-000", Phase::Failed), ("group-001", Phase::Done), ("group-002", Phase::Blocked),
+        ("group-003", Phase::Done), ("group-004", Phase::Done), ("group-005", Phase::Done)] {
+        state.items.get_mut(id).unwrap().phase = phase;
+    }
+    store.conn().execute("UPDATE workflow_states SET state = ?2 WHERE workspace = ?1",
+        params![workspace.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
+    let since = |page: &[LandingEntry]| page.iter().map(|e| e.view.landing.state_since).collect::<Vec<_>>();
+    let size = |_: &LandingEntry| 40;
+    let (first, next) = store.landing_first_page(workspace, 2, usize::MAX, &size).unwrap();
+    assert_eq!(since(&first), [105, 104, 102, 100], "the page, then the waiting and the failed one");
+    let (second, _) = store.landing_page(workspace, next.as_deref(), 2, usize::MAX, &size).unwrap();
+    assert_eq!(since(&second), [103, 102], "the cursor is the page's own");
+    let (whole, next) = store.landing_first_page(workspace, 20, usize::MAX, &size).unwrap();
+    assert_eq!((whole.len(), next), (6, None), "a page that holds them all names each once");
+    let (tight, next) = store.landing_first_page(workspace, 2, 130, &size).unwrap();
+    assert_eq!(since(&tight), [105, 104, 102], "all of it within the budget");
+    assert!(next.is_some());
+}
+
+/// A cancelled group leaves the engine's state with no archive a page draws: the page is told once (ov-1759).
+#[test]
+fn a_landing_that_left_the_board_is_told_once_as_dropped() {
+    let (store, workspace, _) = board_with_groups(2);
+    let known: std::collections::HashMap<_, _> = prints(&store, workspace).into_iter().collect();
+    let was = store.landing_changes(workspace, &Default::default(), false).unwrap().1;
+    let mut state = store.workflow_state(&workspace.to_string()).unwrap().unwrap();
+    state.items.remove("group-001").unwrap();
+    store.conn().execute("UPDATE workflow_states SET state = ?2 WHERE workspace = ?1",
+        params![workspace.to_string(), serde_json::to_string(&state).unwrap()]).unwrap();
+    let (after, changed) = store.landing_changes(workspace, &known, false).unwrap();
+    let [gone] = changed.as_slice() else { panic!("one landing left: {changed:?}") };
+    assert_eq!((gone.view.phase, gone.view.landing.state), (LandingPhase::Dropped, LandingState::Dropped));
+    let before = was.iter().find(|e| e.view.landing.id == gone.view.landing.id).unwrap();
+    assert!(gone.version > before.version);
+    assert!(store.landing_changes(workspace, &after.into_iter().collect(), false).unwrap().1.is_empty(), "told once");
 }
 
 #[test]

@@ -290,8 +290,8 @@ pub struct LandingEntry {
     pub view: crate::plan_read::LandingView,
     pub version: u64,
     pub steps: Vec<GroupStep>,
-    /// Each ticket's key, with the commit it joined with.
-    pub commits: Vec<(Uuid, String, String)>,
+    /// Each ticket's key, with the commit it joined with and its title.
+    pub commits: Vec<(Uuid, String, String, String)>,
 }
 
 /// Where `landing.list` stopped: the `since` and id of the last landing it returned.
@@ -304,8 +304,8 @@ fn parse_cursor(cursor: &str) -> Option<(i64, Uuid)> {
     Some((since.parse().ok()?, Uuid::parse_str(id).ok()?))
 }
 
-/// Each ticket a landing draws, by id, with its key.
-type TicketKeys = std::collections::HashMap<Uuid, String>;
+/// Each ticket a landing draws, by id, with its key and title.
+type TicketKeys = std::collections::HashMap<Uuid, (String, String)>;
 
 /// What one watcher pass found: every landing's fingerprint, and the entries that changed.
 pub type LandingChanges = (Vec<(Uuid, u64)>, Vec<LandingEntry>);
@@ -350,12 +350,13 @@ impl Store {
             crate::landing_closures::settle(view, &closures, done, group.superseded);
         }
         out.sort_by_key(|e| std::cmp::Reverse((e.1.landing.state_since, e.1.landing.id)));
-        Ok((out, names.into_iter().map(|(id, (key, _, _))| (id, key)).collect()))
+        Ok((out, names.into_iter().map(|(id, (key, title, _))| (id, (key, title))).collect()))
     }
 
     fn landing_entry_of(&self, keys: &TicketKeys, group: GroupLanding, view: crate::plan_read::LandingView) -> LandingEntry {
         let commits = group.commits.iter().map(|(task, sha)| {
-            (*task, keys.get(task).cloned().unwrap_or_default(), sha.clone())
+            let (key, title) = keys.get(task).cloned().unwrap_or_default();
+            (*task, key, sha.clone(), title)
         }).collect();
         // The base is the group's fence, not a scan of the workflow events for the group's name:
         // that scan cost tens of ms a landing on a board with a long history. A change the fence
@@ -372,24 +373,52 @@ impl Store {
     pub fn landing_page(
         &self, workspace: Uuid, before: Option<&str>, limit: usize, byte_budget: usize, size: &dyn Fn(&LandingEntry) -> usize,
     ) -> Result<(Vec<LandingEntry>, Option<String>)> {
+        self.page_of_landings(workspace, before, limit, byte_budget, size, false)
+    }
+
+    /// The newest page, and after it the landings older than it that are still open or stuck
+    /// (ov-1759), newest first, at most `limit` of them and within the same `byte_budget`: the page
+    /// shows those above its history, so it must not have to scroll to find them. The cursor is the
+    /// page's own, so a later page names them again.
+    pub fn landing_first_page(
+        &self, workspace: Uuid, limit: usize, byte_budget: usize, size: &dyn Fn(&LandingEntry) -> usize,
+    ) -> Result<(Vec<LandingEntry>, Option<String>)> {
+        self.page_of_landings(workspace, None, limit, byte_budget, size, true)
+    }
+
+    fn page_of_landings(
+        &self, workspace: Uuid, before: Option<&str>, limit: usize, byte_budget: usize, size: &dyn Fn(&LandingEntry) -> usize, open: bool,
+    ) -> Result<(Vec<LandingEntry>, Option<String>)> {
         let before = match before {
             Some(text) => Some(parse_cursor(text).ok_or(farcooler_core::DomainError::InvalidArgument { what: "before" })?),
             None => None,
         };
         let (entries, keys) = self.landing_entries(workspace)?;
-        let mut rest = entries.into_iter()
+        let rest = entries.into_iter()
             .filter(|(_, v)| before.is_none_or(|(since, id)| (v.landing.state_since, v.landing.id) < (since, id)));
         let (mut page, mut bytes) = (Vec::new(), 0);
-        let mut more = false;
-        for (group, view) in rest.by_ref() {
-            if page.len() >= limit.max(1) { more = true; break; }
+        // The cursor, once the page is full: the rest are older than it.
+        let mut next = None;
+        let mut kept = 0;
+        for (group, view) in rest {
+            if next.is_some() && matches!(view.phase, LandingPhase::Landed | LandingPhase::Dropped) { continue; }
+            if next.is_none() && page.len() >= limit.max(1) {
+                next = page.last().map(landing_cursor);
+                if !open { break; }
+                if matches!(view.phase, LandingPhase::Landed | LandingPhase::Dropped) { continue; }
+            }
+            if kept >= limit { break; }
             let entry = self.landing_entry_of(&keys, group, view);
             let n = size(&entry);
-            if !page.is_empty() && bytes + n > byte_budget { more = true; break; }
+            if !page.is_empty() && bytes + n > byte_budget {
+                // Out of room, for the page or for what comes after it.
+                if next.is_none() { next = page.last().map(landing_cursor); }
+                break;
+            }
             bytes += n;
+            kept += usize::from(next.is_some());
             page.push(entry);
         }
-        let next = if more { page.last().map(landing_cursor) } else { None };
         Ok((page, next))
     }
 
@@ -403,6 +432,8 @@ impl Store {
     /// the entry of each whose fingerprint differs from `known`. A finished group's entry (landed,
     /// failed or cancelled) is not built when `skip_finished` (a board never told of before), since
     /// only moving ones are sent; its fingerprint is kept, so a later change to it is told.
+    /// A landing `known` has and the board no longer does (its group was cancelled, or a later one
+    /// took its tickets) comes as Dropped with nothing but its id, so a page lets it go (ov-1759).
     /// Fails as a whole, so the caller records nothing as told.
     pub fn landing_changes(
         &self, workspace: Uuid, known: &std::collections::HashMap<Uuid, u64>, skip_finished: bool,
@@ -419,7 +450,24 @@ impl Store {
             if skip_finished && group.is_finished() { continue; }
             changed.push(self.landing_entry_of(&keys, group, view));
         }
+        let held: std::collections::HashSet<Uuid> = prints.iter().map(|(id, _)| *id).collect();
+        for id in known.keys().filter(|id| !held.contains(id)) {
+            changed.push(LandingEntry { version: self.landing_version(*id, 0, 1), steps: Vec::new(), commits: Vec::new(), view: gone(workspace, *id) });
+        }
         Ok((prints, changed))
+    }
+}
+
+/// A landing that left the board.
+fn gone(workspace: Uuid, id: Uuid) -> crate::plan_read::LandingView {
+    let landing = Landing {
+        id, workspace_id: workspace, number: 0, route: Route::Push, base: String::new(), pushed_sha: None,
+        state: LandingState::Dropped, state_since: 0, lander_id: None, title: String::new(), collecting: false,
+        actor: "runner".into(), created_at: 0, landed_at: None, resource_version: 0, tickets: Vec::new(),
+    };
+    crate::plan_read::LandingView {
+        title: String::new(), landing, summary: String::new(), spend: Default::default(),
+        phase: LandingPhase::Dropped, phase_since: 0, reason: None,
     }
 }
 

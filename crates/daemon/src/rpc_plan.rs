@@ -180,9 +180,11 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
             let Some(request::Payload::LandingList(p)) = req.payload else { return Err(payload_missing()) };
             let workspace = required_id(&p.workspace_id)?;
             let limit = if p.limit == 0 { LANDING_PAGE } else { (p.limit as usize).min(LANDING_PAGE_MAX) };
-            let (entries, next) = svc.store.landing_page(workspace, p.before.as_deref(), limit, LANDING_PAGE_BYTES, &|e| {
-                prost::Message::encoded_len(&crate::rpc_landings::pb_landing_entry(e))
-            })?;
+            let size = |e: &_| prost::Message::encoded_len(&crate::rpc_landings::pb_landing_entry(e));
+            let (entries, next) = match p.before.as_deref() {
+                None => svc.store.landing_first_page(workspace, limit, LANDING_PAGE_BYTES, &size)?,
+                before => svc.store.landing_page(workspace, before, limit, LANDING_PAGE_BYTES, &size)?,
+            };
             Ok(result::Value::LandingList(pb::LandingList {
                 landings: entries.iter().map(crate::rpc_landings::pb_landing_entry).collect(),
                 next_before: next,

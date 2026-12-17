@@ -6339,7 +6339,9 @@ message PagesChanged {
 // time. The Landings page reads the first page, and the next as it scrolls
 // toward older days, and never reads them all. The landings of before the
 // engine (ov-960) are frozen history and stay with `plan.get`'s `landings`
-// detail. Refusals: `before` when the cursor isn't one this runner gave.
+// detail. The first page also holds the landings that are still open or stuck
+// and older than the page (ov-1759), after its own: `next_before` follows the
+// page's own last, so a later page names them again. Refusals: `before` when the cursor isn't one this runner gave.
 message LandingListRequest {
   bytes workspace_id = 1;
   // At most this many; 0 asks for the runner's default (20). The runner
@@ -6410,9 +6412,14 @@ message LandingCommit {
   // The commit the ticket joined with, or the one the landing pushed for a
   // landing that has left live state. Empty when none is known.
   string sha = 3;
+  // The ticket's title (ov-1759); empty when the ticket has left the board, and
+  // from a runner without it.
+  string title = 4;
 }
 
-// `Event.landing_changed`.
+// `Event.landing_changed`. A landing that left the board (a cancelled group, or
+// one whose tickets a later landing took) is told once as Dropped, with nothing
+// but its id (ov-1759).
 message LandingChanged {
   bytes workspace_id = 1;
   LandingEntry landing = 2;
