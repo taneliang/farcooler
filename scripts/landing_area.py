@@ -31,10 +31,10 @@ SUBTREE_TESTS = 300
 # The modules, and the integration tests, that name a changed module run when there are at most this many.
 # More than that means a name everything uses, and is CI's.
 DEPENDENTS = 8
-# How long the chosen tests may take in all, one after another, by their last times (ov-1892): about 20 s beside each
-# other. The changed files' own tests come first, and the shortest first, so this drops the fewest. A test over
+# How long the chosen tests may take in all, one after another, by their last times (ov-1892): about 10 s beside each
+# other, 30 s at four at once. The changed files' own tests come first, and the shortest first, so this drops the fewest. A test over
 # LONG_SECONDS runs only for its own file: one of 45 s ran for every change that named its module. The rest is CI's.
-TEST_SECONDS, LONG_SECONDS, RECENT_DAYS = 240, 10, 14
+TEST_SECONDS, LONG_SECONDS, RECENT_DAYS = 120, 10, 14
 PASSED = re.compile(r"^ +(?:PASS|LEAK) \[ *([\d.]+)s\] +(?:\([^)]*\) +)?(\S+) (\S+)$", re.M)
 TEST_ATTRIBUTE = re.compile(r"^\s*#\[(?:tokio::)?test\b", re.M)
 DECLARATION = re.compile(
@@ -135,8 +135,7 @@ def select(repo, package, changes, times=None):
         elif file in files:
             changed.add(files[file])
         elif not path.endswith(".rs"):
-            if status.startswith("D"):
-                continue  # What read it changed too, or no longer compiles.
+            # A removed file too: what opens it at run time still compiles, and only its tests show that it is gone.
             named = re.compile(rf'"[^"\n]*\b{re.escape(file.name)}"')
             readers = {m for m, text in texts.items() if named.search(text)}
             readers_tests = {t for t, text in integration.items() if named.search(text)}

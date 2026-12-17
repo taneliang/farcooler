@@ -55,6 +55,7 @@ TICK = 0.05
 LOOK = 0.25  # how often the other processes' notes are read
 SETTLE = 10  # a step that has one slot waits this long for the rest of what it asked for
 NEXTEST = re.compile(r"\bcargo nextest run\b")
+NO_RUN = " --no-run "  # a nextest command that only compiles is weighed as a compile (ov-1892)
 TWO = re.compile(r"\bnode test/browser/(?!\S+ --self-test)|\bnpm (run )?test\b|\bvitest\b")
 JOBS = re.compile(r"\bcargo\b.*\s(?:-j|--jobs|--build-jobs)[ =]?(\d+)")
 COMPILES = re.compile(r"\bcargo\b|\bnpm (run )?test\b|\.sh\b")
@@ -68,7 +69,7 @@ def slots(build_jobs=None, load_limit=None):
 
 def wanted(run, total):
     """The slots a step running `run` asks for."""
-    if NEXTEST.search(run):
+    if NEXTEST.search(run) and NO_RUN not in run:
         return max(1, total // 2)
     if own := JOBS.search(run):
         return max(1, min(total, int(own[1])))

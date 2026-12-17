@@ -1130,6 +1130,23 @@ def area_together(proposal):
     return shlex.join([*packages, *targets, "-E", " | ".join(terms)])
 
 
+def build_apart(steps):
+    """The Rust steps with the area's one nextest command in two: a step that builds its tests, then the one that runs
+    them (ov-1892). A test run holds half the CPU budget from its start, and lent none of it to its own compilers."""
+    apart = []
+    for step in steps:
+        head, run, rest = step.run.rstrip("\n").rpartition("cargo nextest run ")
+        arguments = rest.partition(" --no-tests=warn ")[2]
+        if not step.skip and run and head.count("cargo nextest run ") == 0 and f" -p {AREA_CLI[0]} " in f" {arguments}":
+            build = copy.copy(step)
+            build.name = "Build the changed area's tests (local)"
+            # The same crates and targets, so the run after it finds every unit fresh. The filter picks tests, not targets.
+            build.run = f"cargo nextest run --no-run {arguments.partition(' -E ')[0]}\n"
+            apart.append(build)
+        apart.append(step)
+    return apart
+
+
 def builds_the_area(step):
     """Whether the step leaves the area's units in target/ for the web job's builds (ov-1744)."""
     return not step.skip and (AREA_BUILD in step.run or f" -p {AREA_CLI[0]} " in step.run)
@@ -1715,7 +1732,9 @@ PAGE_JOB = "rust-engine-page"
 
 def engine_page_step(plans, repo, cache):
     """A step that leaves the Engine view's page for later web checks once the daemon's tests end, or None (ov-1878)."""
-    area = next((s for s in plans["rust"] if builds_the_area(s) and " -p farcooler-daemon " in s.run and " --lib " in s.run), None)
+    # The last of them: the first only builds the tests (build_apart), and this would compile beside their run.
+    area = next((s for s in reversed(plans["rust"])
+                 if builds_the_area(s) and " -p farcooler-daemon " in s.run and " --lib " in s.run), None)
     if not cache or area is None or any(not s.skip and "engine-fixture.json" in s.run for s in plans.get("web", ())):
         return None
     import landing_reach

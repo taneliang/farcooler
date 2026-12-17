@@ -1788,9 +1788,25 @@ class DaemonLandingTests(unittest.TestCase):
                 self.assertEqual(chosen["left"], [f"crates/daemon/{path}: which tests it reaches is not known"])
                 self.assertEqual(chosen["modules"], ["clock", "clock_tests", "engine"], "the rest of the change still selects")
         self.assertEqual(self.select("Cargo.toml")["tests"], ["rpc_over_socket"])
-        self.assertEqual(self.select("src/gone.pl", status="D")["left"], [], "ov-1882 removed a script and ran 4,432 tests")
+        self.assertEqual(self.select("src/gone.rs", status="D")["left"], [], "its `mod` line is in the change")
         self.assertIn("engine", self.select("fixtures/named.json", files={
             "src/engine.rs": 'const F: &str = include_str!("../fixtures/named.json");\n#[test]\nfn t() {}\n'}.items())["modules"])
+
+    def test_a_removed_file_runs_the_tests_that_still_open_it(self):
+        """What reads a file at run time compiles without it: only its tests fail."""
+        files = {"src/engine.rs": 'const F: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/agent.pl");\n#[test]\nfn t() {}\n',
+                 "tests/it/opens.rs": 'const F: &str = "tests/fixtures/agent.pl";\n#[test]\nfn t() {}\n'}.items()
+        for status in ("M", "D"):
+            with self.subTest(status=status):
+                chosen = self.select("tests/fixtures/agent.pl", status=status, files=files)
+                self.assertIn("engine", chosen["modules"])
+                self.assertEqual((chosen["tests"], chosen["left"]), (["opens", "rpc_over_socket"], []))
+        gone = self.select("src/gone.pl", status="D")
+        self.assertEqual((gone["modules"], gone["left"]),
+                         ([], ["crates/daemon/src/gone.pl: which tests it reaches is not known"]), "never in silence")
+        # On this tree: both open it by a path they put together.
+        real = policy_area.select(ROOT, "farcooler-daemon", [("D", "crates/daemon/tests/fixtures/fake-claude.pl")])
+        self.assertLessEqual({"claude_login_renewal::tests", "claude_sign_in::tests"}, set(real["modules"]))
 
     def test_a_long_test_runs_only_for_its_own_file(self):
         times = {("engine::t", False): 45.0, ("uses_clock::waits", True): 20.0, ("inner::other", False): 30.0,
@@ -2125,6 +2141,26 @@ class LandingReachTests(unittest.TestCase):
         for others in (["farcooler-rtc"], ["farcooler-store"]):  # turnsrv is no binary of the area's; nothing named
             self.assertIsNone(policy.area_together({**area, "packages": ["farcooler-daemon", *others], "selected_binaries": []}))
         self.assertIsNone(policy.area_together({**area, "narrowed": {}}), "a selection that could not be made")
+
+    def test_the_areas_tests_are_built_in_a_step_of_their_own(self):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1892-plan"), "HEAD")
+        def steps(*packages):
+            rust = lane.steps_for("rust", {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}, ctx)
+            area = policy.area_selection(ROOT, [("M", f"crates/{p}/src/{f}.rs") for p, f in packages], lane.load_module)
+            for step in rust:
+                if not step.skip:
+                    policy.apply_rust("rust", step, area)
+            return rust, policy.build_apart(rust)
+        before, after = steps(("daemon", "clock"))
+        build, = [s for s in after if s not in before]
+        run = after[after.index(build) + 1]
+        self.assertEqual(run.name, "Full Rust workspace (local)")
+        self.assertTrue(build.run.startswith("cargo nextest run --no-run -p farcooler-cli -p farcooler-daemon "), build.run)
+        self.assertNotIn(" -E ", build.run)
+        self.assertIn(build.run.strip().partition(" --no-run ")[2] + " -E ", run.run, "the same crates and targets")
+        self.assertEqual((build.cwd, build.env), (run.cwd, run.env))
+        before, after = steps(("store", "lib"))
+        self.assertEqual(after, before, "without the daemon, the area has a build of its own already")
 
     def test_a_source_digest_moves_with_what_a_build_reads(self):
         with tempfile.TemporaryDirectory() as tmp:

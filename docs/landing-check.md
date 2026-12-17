@@ -173,13 +173,17 @@ reuse a unit built from its old content.
   constant there, because the commit's own would recompile every crate.
 - The `compiled dependencies` rows in the summary say whether it was warm, and how many files were written.
 
-**The time limit** (`over_budget()` in `scripts/landing_area.py`). The chosen daemon tests may add up to 240 s, about
-20 s side by side, by their times in the last two weeks' landing logs. Tests in the changed files come first, then the
+**The time limit** (`over_budget()` in `scripts/landing_area.py`). The chosen daemon tests may add up to 120 s, about
+10 s side by side, by their times in the last two weeks' landing logs. Tests in the changed files come first, then the
 shortest. A test over 10 s runs only when its own file changed. A test with no known time always runs. What is left
 out is named in `rust-selection.json` under `spared`, and the gate prints how many.
 
-**All the daemon's tests never run here now**, unless you pass `--full-rust`. A removed script or a changed manifest
-used to start all of them. CI runs every test on the landing's candidate and on every push to main, so a wrong skip
+**The tests are built in a step of their own**, before the step that runs them. A test run holds half the CPU budget
+from its start, and its compilers could use none of that half.
+
+**All the daemon's tests never run here now**, unless you pass `--full-rust`. A changed manifest or build script used to
+start all of them. A removed file that isn't Rust runs the tests that still name it, as a changed one does, because the
+compiler doesn't miss a file that is opened at run time. If nothing names it, `left` says so. CI runs every test on the landing's candidate and on every push to main, so a wrong skip
 fails there.
 
 ## What moved to CI after landing

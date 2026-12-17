@@ -20,7 +20,8 @@ def read(folder):
     rows = [json.loads(line) for t in folder.glob("*-timings.jsonl") for line in t.read_text().splitlines()]
     start = min(r["start_monotonic"] for r in rows)
     rust = [json.loads(line) for line in (folder / "rust-timings.jsonl").read_text().splitlines()]
-    build = run = 0.0
+    # The step that only builds the area's tests, where the check has one; the run's own log then adds next to nothing.
+    build, run = sum(r["seconds"] for r in rust if " --no-run " in r["run"]), 0.0
     tests = []
     for log in folder.glob("rust-[0-9]*.log"):
         text = log.read_text(errors="replace")

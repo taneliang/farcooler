@@ -1,11 +1,11 @@
 # ov-1892: a daemon change's landing check
 
-**The target is not fully shown yet.** Two replayed daemon changes took 117 s and 142 s, against 205 s and 542 s in
-their real checks. The second is over 120 s, and the third change was not replayed: the 15 minutes of replay load were
-used up. My replays also ran tests 4 at a time, the cap on an agent's session, where a real check has run 10 to 15.
-At that rate I estimate about 90 s and 110 s. The next 3 daemon-only landings will show it (last section).
+**The target is not shown.** The ticket asks for three daemon changes under 120 s, before and after. Two were replayed,
+on an earlier version of this change: 117 s and 142 s, so one was over. A third was not run. Two cuts made since then
+should bring the 142 s down, but **neither has been timed**: the replays used 14.4 of the 15 minutes of load the ticket
+allows. The last section lists the runs that would settle it, and they need the owner's OK.
 
-## After
+## After: the two replays, before the latest cuts
 
 | Change | Real check | Replay | Build, before and after | Tests run, before and after | Test time in the replay |
 | --- | --- | --- | --- | --- | --- |
@@ -16,11 +16,23 @@ Seconds, on carson. Both passed. Highest 1-minute load: 6.4 and 11.7.
 
 How the replays differ from the real checks:
 
+- They ran 4 tests at a time, the cap on an agent's session. The real checks in the table below ran about 10 to 15.
 - The real ov-1886 check also had client and web changes, so 205 s is its rust lane, which was also its last to end.
 - The ov-1886 replay sits on an older base (dd16a62ad), and ov-1882's leaves out its `rust-select.py` line.
 - Each replay rebuilt more than its own change, because the kept checkout held another change's source. Between real
   checks that also happens, when a check that doesn't use the kept checkout lands in between.
 - Test times came from one recorded full run, as the gate would read it from the engine's logs.
+
+## Cut since the replays, not timed
+
+- **The time limit on the chosen tests is 120 s in a row, not 240 s.** From the recorded test times, ov-1882's tests
+  would take about 30 s at 4 at once, where 240 s would take about 60 s. The replay took 51 s. About 40 more of its
+  tests are left to CI, the longest ones.
+- **The area's tests are built in a step of their own.** The test step holds half the CPU budget (7 of 15 slots) from
+  its start, and its compilers could use none of it. I don't know how many seconds this saves.
+
+Taking only the first, ov-1882 comes to about 120 s at 4 tests at once, too close to call. At a real check's 10 to 15 at
+once it would be lower. Both are estimates, not evidence.
 
 ## Before: where the rust lane's time went
 
@@ -76,9 +88,12 @@ Rules and limits: docs/landing-check.md, "A daemon change builds in a kept check
 
 - **The Rust lanes build in a checkout kept between checks**, with incremental compilation. A one-line daemon edit, its
   test build alone: 65 s without it, 14 s with it.
-- **The chosen daemon tests have a time limit**, 240 s in a row. The changed files' own tests go first. ov-1882's 65
-  longest and ov-1886's 31 are left to CI, by name in `rust-selection.json`.
-- **A path the test choice can't place no longer starts every test.**
+- **The chosen daemon tests have a time limit**, 120 s in a row. The changed files' own tests go first. The longest are
+  left to CI, by name in `rust-selection.json`.
+- **The area's tests are built in a step of their own**, before the step that runs them.
+- **A path the test choice can't place no longer starts every test.** It is named under `left` in `rust-selection.json`.
+- **A removed file that isn't Rust runs the tests that still name it**, as a changed one does. An earlier version skipped
+  it in silence, so removing `tests/fixtures/fake-claude.pl`, which two modules open at run time, chose neither.
 - `scripts/macos-rust-tests.json` no longer starts the whole web job: only the Mac jobs' test picker reads it.
 
 ci.yml is untouched. CI still runs every test on the landing's candidate and on every push to main. Steps still take
@@ -99,9 +114,17 @@ The replay set took 14.4 minutes: 330 s for the cold start, 264 s for an ov-1882
 The thrown-out run had incremental compilation off, because Cargo disables it where `CI` is set. Warming the kept
 checkout and timing single builds took about 6 minutes more, outside the replays.
 
-## The next 3 daemon-only landings
+## What would settle it
 
-Run `python3 reports/ov-1892/breakdown.py <output-wf1-... folder>...` on their log folders. "All lanes" should be
-under 120, and the first one will be cold. If build time is still the larger part, the next thing to try is building
-the tests in a step of their own: the test run holds half the CPU budget while it compiles and lends none of it.
-`replay.sh` repeats a replay.
+One more replay set, about 12 minutes of load: a cold start (330 s last time), then three warm runs of about 2 minutes.
+It is over the ticket's limit, so it needs the owner's OK.
+
+1. ov-1882 again: base `dd16a62ad`, patch `git diff dd16a62ad 2d75b4ab9 -- crates/daemon .config`.
+2. ov-1886's daemon files again: base `dd16a62ad`, patch `git diff 8a910f2bb^ 2b61a98a6 -- crates/daemon`.
+3. A third change, not run so far: a one-file edit, `bash reports/ov-1892/replay.sh <folder> one-file HEAD '' crates/daemon/src/rpc.rs`.
+
+Daemon changes from before dd16a62ad can't be replayed: the daemon's integration tests were not one binary yet.
+
+Without that, the next 3 daemon-only landings will show it, after this one lands: run
+`python3 reports/ov-1892/breakdown.py <output-wf1-... folder>...` on their log folders. "All lanes" should be under 120,
+and the first one will be cold. Its "build" column counts the new step.

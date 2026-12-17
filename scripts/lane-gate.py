@@ -1358,6 +1358,8 @@ def prepare_build_plan(repo, args, chosen, plans, inputs):
     for step in plans["rust"] if "rust" in chosen else ():
         if not step.skip:
             landing_policy.apply_rust("rust", step, proposal)
+    if args.landing and "rust" in chosen:
+        plans["rust"] = landing_policy.build_apart(plans["rust"])
     if args.landing:
         print("lane-gate: local landing Rust selection: " + "; ".join(proposal["reasons"]))
         print(f"lane-gate: landing families: {landing_policy.families(chosen)}; workers: {args.workers}")
