@@ -1,24 +1,24 @@
 # ov-1892: a daemon change's landing check
 
-**Two of the three replayed daemon changes pass, and the third is not shown.** On the final code, ov-1886's daemon files
-took 93 s and a one-file edit 68 s. ov-1882 took 278 s: its Rust lane ended at 103 s, but the macOS compile check started
-from nothing and took 265 s. The manager allowed a second replay set of at most 15 minutes; it used 14.4.
+**All three replayed daemon changes pass in under 120 s on the final code, with the kept checkout warm:** 93, 93 and
+68 s, against 542, 205 and 141 s before. A check that finds it cold takes longer: ov-1882 took 278 s in an earlier run,
+because the macOS compile check started from nothing. The manager allowed these replays beyond the ticket's 15 minutes.
 
 ## After: the second replay set, on the final code (e129f3768)
 
 | Change | Before | **Whole check** | Rust lane | Build, before and after | Daemon tests run, before and after | Test time, before and after |
 | --- | --- | --- | --- | --- | --- | --- |
-| ov-1882, a removed script | 542 | **278** | 103 | 171 → 59 | 4,432 → 329 | 347 → 27 |
+| ov-1882, a removed script | 542 | **93** | 92 | 171 → 51 | 4,432 → 329 | 347 → 23 |
 | ov-1886, its daemon files | 205 (rust lane) | **93** | 91 | 123 → 52 | 271 → 201 | 53 → 23 |
 | One-file edit, `rpc.rs` | 141 (rust lane of ov-1881, the nearest) | **68** | 64 | 107 → 34 | 132 → 131 | 16 → 14 |
 
-Seconds, on carson, in the order run. All three passed. Highest 1-minute load: 8.6, 4.8 and 4.7.
+Seconds, on carson. All three passed. Highest 1-minute load: 4.5, 4.8 and 4.7. The code was e129f3768; only this report
+changed between the runs.
 
-**Why ov-1882 took 278 s.** `apple-check.sh` runs only for a change that can break the macOS build alone, and it has a
-build folder of its own. My cold-start run edited one file that doesn't trigger it, so ov-1882 was the first to fill that
-folder: 265 s. In the next run, ov-1886, the same step took 29 s. With it warm, ov-1882 should end with its Rust lane,
-at about 105 s. That is an estimate. In real use, the first such check after the kept checkout is made or reset pays this
-once.
+**ov-1882 ran twice, and the first run took 278 s.** Its Rust lane ended at 103 s, but `apple-check.sh` took 265 s. That
+step runs only for a change that can break the macOS build alone, and it has a build folder of its own. My cold-start run
+edited one file that doesn't trigger it, so ov-1882 was the first to fill that folder. In the two later runs that had the
+step it took 29 and 30 s. In real use, the first such check after the kept checkout is made or reset pays this once.
 
 How the replays differ from real checks:
 
@@ -34,9 +34,9 @@ How the replays differ from real checks:
 
 117 s for ov-1886 and 142 s for ov-1882, with 49 and 69 s of build, 46 and 51 s of tests. Two cuts came after it:
 
-- **The time limit on the chosen tests is 120 s in a row, not 240 s.** ov-1882's tests went from 51 to 27 s.
+- **The time limit on the chosen tests is 120 s in a row, not 240 s.** ov-1882's tests went from 51 to 23 s.
 - **The area's tests are built in a step of their own.** The test step holds half the CPU budget (7 of 15 slots) from
-  its start, and its compilers could use none of it. ov-1882's build went from 69 to 59 s.
+  its start, and its compilers could use none of it. ov-1882's build went from 69 to 51 s.
 
 ## Before: where the rust lane's time went
 
@@ -133,10 +133,12 @@ CI, the longest lists first; `rust-selection.json` names them.
 - First set, 14.4 minutes: 330 s for the cold start, 264 s for an ov-1882 run I threw out, then the two above. The
   thrown-out run had incremental compilation off, because Cargo disables it where `CI` is set. Warming the kept checkout
   and timing single builds took about 6 minutes more, outside the replays.
-- Second set, 14.4 minutes: 425 s for the cold start, then 278, 93 and 68 s.
+- Second set, 14.4 minutes of the 15 the manager allowed: 425 s for the cold start, then 278 s for ov-1882, 93 s for
+  ov-1886 and 68 s for the one-file edit.
+- The second ov-1882 run, 93 s of the 3 minutes the manager then allowed.
 
 The second cold start failed one self-test, `rust-select-test.py`. The old base still has the Perl script that ov-1882
-removed, and this branch's list no longer names it. The three timed runs had no such mismatch, and passed it.
+removed, and this branch's list no longer names it. The four timed runs had no such mismatch, and passed it.
 
 ## To repeat it
 

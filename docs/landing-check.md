@@ -168,7 +168,8 @@ reuse a unit built from its old content.
 - It is used when no web step compiles Rust, as for a daemon-only change. Other checks build as before.
 - One check uses it at a time. A second one builds in its own checkout.
 - Its `target/` starts again from nothing after a toolchain change, over 30 GB, or when the compiler crashed. The next
-  check is then cold, about 5 minutes. Delete the folder at any time.
+  check is then cold, 5 to 7 minutes. The first one after that to compile for macOS takes about 4 minutes more than a
+  warm one. Delete the folder at any time.
 - `CARGO_INCREMENTAL=1` is set there, because Cargo turns incremental builds off where `CI` is set. The build stamp is
   constant there, because the commit's own would recompile every crate.
 - The `compiled dependencies` rows in the summary say whether it was warm, and how many files were written.
