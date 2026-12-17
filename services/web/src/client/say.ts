@@ -4,7 +4,7 @@
 import { enrollWords } from 'fc-web'
 
 type Plain =
-  | 'add_new_runner' | 'let_browser_in' | 'open_here' | 'all_runners' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
+  | 'add_new_runner' | 'add_new_lead' | 'checking_runners' | 'open_here' | 'all_runners' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
   | 'code_expired' | 'not_in_account' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
   | 'runners_title' | 'not_here_title' | 'connect_to' | 'or_another_runner'
   | 'finding_runner' | 'which_runner' | 'open_runner'
