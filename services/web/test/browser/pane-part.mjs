@@ -24,15 +24,30 @@
 //   held; the words typed stay with their workspace through folding the pane,
 //   closing its sheet and switching; and an Agents list not read yet is not
 //   first run;
+// - a reply's Markdown is drawn (a heading, a table, code, a list, links that
+//   open in a tab of their own and only to the web), with its HTML shown as
+//   written and no address it names loaded; a call opens to its input, its
+//   diff and its answer, by a press and by Enter, and stays open; a picture
+//   the agent sent is drawn and opens over the page, and a file downloads
+//   (ov-1895);
+// - files chosen, pasted and dropped wait in the composer and go with the
+//   message; one past the runner's limits, and a message it refuses, say why
+//   and lose nothing (ov-1895);
+// - a half-written message survives a reload, its paste still one, and a sent
+//   one doesn't come back (ov-1895);
 // - no console error and no CSP violation.
 //
-//   node test/browser/walk-chat.mjs page --part pane [--shots DIR]
+//   node test/browser/walk-chat.mjs page --part pane [--shots DIR] [--measure FILE]
+//
+// With --measure it only times typing in the composer, beside a 10,000-row thread and what it remembers, five times, and
+// writes the results to FILE, for comparing two builds.
 
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 import { build } from 'esbuild'
-import { finish, openChromium, shots } from './journey.mjs'
+import { finish, flag, openChromium, shots } from './journey.mjs'
+import { typing } from './measure.mjs'
 
 import { SPRITE } from '../../scripts/sprite.mjs'
 import { styles } from '../../scripts/styles.mjs'
@@ -47,7 +62,7 @@ const script = bundle.outputFiles[0].text
 const origin = 'https://pane.test'
 const css = `${styles()}\nhtml, body { margin: 0; height: 100%; }`
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body>${readFileSync(SPRITE, 'utf8')}<div id="root"></div><script type="module" src="/pane.js"></script></body></html>`
-const csp = `default-src 'none'; script-src ${origin}/pane.js; style-src 'self'; img-src data:`
+const csp = `default-src 'none'; script-src ${origin}/pane.js; style-src 'self'; img-src data: blob:`
 const browser = await openChromium()
 const failures = []
 
@@ -99,6 +114,19 @@ const pane = '[data-region="pane"]'
 const writes = page => page.evaluate(() => window.__pane.writes())
 const route = page => page.evaluate(() => Object.fromEntries(new URL(location.href).searchParams))
 const text = (page, selector) => page.locator(selector).first().innerText()
+
+if (flag('--measure')) {
+  const runs = []
+  for (let i = 0; i < 5; i++) {
+    await withPage({ query: '?rows=10000&keep' }, async page => {
+      runs.push(await typing(page, page.locator(`${pane} [data-composer]`), 'the quick brown fox jumps over the lazy dog 0123456789'.repeat(2)))
+    })
+  }
+  writeFileSync(flag('--measure'), JSON.stringify(runs, null, 1) + '\n')
+  console.log(`typing in the pane, key to frame (ms): ${runs.map(r => `${r.median} median ${r.p95} p95`).join('; ')}`)
+  await browser.close()
+  process.exit(0)
+}
 
 await test('talking: the person\'s words and the answer, the composer waiting with Send', () => withPage({ query: '?state=talking' }, async page => {
   assert.equal(await page.locator(`${pane} .g-thread-row[data-kind="turn"]`).count(), 2)
@@ -475,6 +503,228 @@ await test('before the Agents list is read the pane is opening, not first run', 
   assert.equal(await page.locator(`${pane} .g-first`).count(), 0)
 }))
 
+await test('a reply is drawn from its Markdown; its links go only to the web, and nothing it names is loaded (ov-1895)', () => withPage({ query: '?state=rich' }, async page => {
+  const reply = page.locator(`${pane} .g-thread-row[data-kind="prose"]`)
+  assert.equal(await reply.locator('h2').innerText(), 'Gate results')
+  assert.equal(await reply.locator('strong').innerText(), 'failed')
+  assert.deepEqual(await reply.locator('table tr').first().locator('th').allInnerTexts(), ['Ticket', 'State', 'Minutes'])
+  assert.equal(await reply.locator('td').nth(2).evaluate(n => getComputedStyle(n).textAlign), 'end')
+  assert.equal((await reply.locator('pre code').innerText()).trim(), 'farcooler gate retry ov-1736 --after ov-1744')
+  assert.equal(await reply.locator('ol > li').count(), 2)
+  // The web link alone is a link; the other's words stay.
+  const links = await reply.locator('a').evaluateAll(all => all.map(a => [a.textContent, a.href, a.target, a.rel]))
+  assert.deepEqual(links, [['on GitHub', 'https://github.com/example/runs/1', '_blank', 'noopener noreferrer']])
+  const words = await reply.innerText()
+  assert.match(words, /Read the script first, not \[this\]\(javascript:alert\(1\)\)/)
+  assert.match(words, /<script>alert\(1\)<\/script>/, 'HTML is shown as written')
+  // The picture it sent is drawn from the runner's bytes, by the name the reply gives it; the other is its words.
+  await reply.locator('.g-picture img').waitFor()
+  assert.deepEqual(await reply.locator('img').evaluateAll(all => all.map(i => [i.alt, i.src.startsWith('blob:')])), [['Load overnight', true]])
+  assert.match(words, /Not sent/)
+}))
+
+await test('the thread stays one tab stop: the active reply\'s link is the next, and Enter opens it (ov-1895)', () => withPage({ query: '?state=rich' }, async page => {
+  const link = page.locator(`${pane} .g-prose a`)
+  assert.equal(await link.getAttribute('tabindex'), '-1')
+  await page.locator(`${pane} .v-list`).focus()
+  await page.keyboard.press('End')
+  await settled(page)
+  assert.equal(await link.getAttribute('tabindex'), '0')
+  await link.focus()
+  const opened = page.context().waitForEvent('page', { timeout: 5_000 })
+  await page.context().route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: 'the run' }))
+  await page.keyboard.press('Enter')
+  assert.equal(await (await opened).evaluate(() => window.opener), null)
+}))
+
+await test('a call opens to its input, its diff and its answer, its line kept in view, and stays open (ov-1895)', () => withPage({ query: '?state=rich', height: 620 }, async page => {
+  const list = page.locator(`${pane} .v-list`)
+  const calls = page.locator(`${pane} .g-call-line`)
+  await list.evaluate(n => { n.scrollTop = 0 })
+  await settled(page)
+  assert.equal(await calls.count(), 2, 'a call with nothing behind it is not a button')
+  await calls.first().click()
+  await settled(page)
+  assert.equal(await calls.first().getAttribute('aria-expanded'), 'true')
+  assert.equal(await text(page, `${pane} .g-detail-name`), 'Bash')
+  assert.match(await page.locator(`${pane} .g-detail pre`).first().innerText(), /^ls gate/)
+  assert.match(await page.locator(`${pane} .g-detail pre`).nth(1).innerText(), /^1700\.log/)
+  // Scrolled out of the DOM and back, it is as it was left.
+  await list.evaluate(n => { n.scrollTop = n.scrollHeight })
+  for (let i = 0; i < 4; i++) await settled(page)
+  await list.evaluate(n => { n.scrollTop = 0 })
+  for (let i = 0; i < 4; i++) await settled(page)
+  assert.equal(await calls.first().getAttribute('aria-expanded'), 'true')
+  // Enter on the line closes it once, whether focus is on the thread or on the line.
+  await list.focus()
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal(await calls.first().getAttribute('aria-expanded'), 'false')
+  await page.keyboard.press('j')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.deepEqual(await page.locator(`${pane} .g-diff > span`).evaluateAll(all => all.map(n => n.dataset.side ?? '')), ['del', 'add', ''])
+  await calls.nth(1).focus()
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal(await calls.nth(1).getAttribute('aria-expanded'), 'false')
+}))
+
+await test('a call opened at the bottom of the thread keeps its line in view (ov-1895)', () => withPage({ query: '?state=rich', height: 420 }, async page => {
+  const list = page.locator(`${pane} .v-list`)
+  await page.evaluate(() => window.__pane.call(Array.from({ length: 200 }, (_, i) => `line ${i}`).join('\n')))
+  for (let i = 0; i < 4; i++) await settled(page)
+  const line = page.locator(`${pane} .g-call-line`).last()
+  assert.ok(await fromBottom(list) < 4, 'the thread is at its bottom')
+  await line.click()
+  for (let i = 0; i < 4; i++) await settled(page)
+  const [view, at] = await Promise.all([list.boundingBox(), line.boundingBox()])
+  assert.ok(at.y >= view.y - 1 && at.y + at.height <= view.y + view.height, `the line at ${at.y} is inside ${view.y}..${view.y + view.height}`)
+  assert.ok(await page.locator(`${pane} .g-detail pre`).last().isVisible())
+  assert.deepEqual(await overlaps(list), [], 'no row drawn over another')
+}))
+
+await test('what an agent sent: a picture is drawn and opens over the page, a large one waits, a file downloads, and one that fails can be tried again (ov-1895)', () => withPage({ query: '?state=rich' }, async page => {
+  const list = page.locator(`${pane} .v-list`)
+  await list.evaluate(n => { n.scrollTop = 0 })
+  for (let i = 0; i < 4; i++) await settled(page)
+  // The person's own picture, under their words.
+  await page.locator(`${pane} .g-thread-row[data-kind="turn"] .g-picture img`).waitFor()
+  const sent = page.locator(`${pane} .g-thread-row[data-kind="files"]`)
+  await sent.scrollIntoViewIfNeeded()
+  assert.match(await sent.innerText(), /^The load overnight, and the log\./)
+  await sent.locator('img[alt="load.png"]').waitFor()
+  // Drawn twice (the send and the reply that names it), asked for once; the large one not until it is pressed.
+  let asked = await page.evaluate(() => window.__pane.fetched())
+  assert.equal(asked.filter(key => key === 'file sent#0').length, 1)
+  assert.equal(asked.includes('file sent#1'), false)
+  await page.evaluate(() => { window.__pane.failFile = true })
+  await sent.getByRole('button', { name: 'Load image (9 MB)' }).click()
+  await sent.getByText('Couldn’t load this file.').waitFor()
+  await page.evaluate(() => { window.__pane.failFile = false })
+  await sent.getByRole('button', { name: 'Try again' }).click()
+  await sent.locator('img[alt="huge.png"]').waitFor()
+  // Over the page, fitted, then at its own size; Escape puts it away and focus goes back.
+  await sent.getByRole('button', { name: 'Open huge.png at full size' }).click()
+  const viewer = page.locator('.ui-viewer')
+  await viewer.locator('img').waitFor()
+  const wide = () => viewer.locator('img').evaluate(n => Math.round(n.getBoundingClientRect().width))
+  const fitted = await wide()
+  assert.ok(fitted < 1280, `fitted (${fitted})`)
+  await viewer.getByRole('button', { name: 'Actual size' }).click()
+  assert.equal(await wide(), 1600)
+  await page.keyboard.press('Escape')
+  await viewer.waitFor({ state: 'detached' })
+  // A file is saved under its own name, its bytes untouched; one too large has no button.
+  const saved = page.waitForEvent('download')
+  await sent.getByRole('button', { name: 'Download' }).click()
+  const download = await saved
+  assert.equal(download.suggestedFilename(), '1736.log')
+  assert.equal(readFileSync(await download.path(), 'utf8'), '<script>alert(1)</script>')
+  assert.match(await sent.locator('.g-file').last().innerText(), /core\.dump\s+2 GB · Too large to download here/)
+  assert.equal(await sent.getByRole('button', { name: 'Download' }).count(), 1)
+  assert.deepEqual(await overlaps(list), [], 'no row drawn over another')
+}))
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+/// Files pasted into the box, or dropped on the thread, as the browser hands them over.
+const give = (page, how, files) => page.evaluate(({ how, files, pane }) => {
+  const data = new DataTransfer()
+  for (const [name, type, size] of files) data.items.add(new File([new Uint8Array(size).fill(7)], name, { type }))
+  if (how === 'paste') return void document.querySelector(`${pane} [data-composer]`).dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  const on = document.querySelector(`${pane} .g-orch-thread`)
+  for (const type of how === 'over' ? ['dragenter', 'dragover'] : ['dragenter', 'dragover', 'drop']) on.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }))
+}, { how, files, pane })
+const waiting = page => page.locator(`${pane} .g-waiting`)
+
+await test('files chosen, pasted and dropped wait in the composer and go with the message (ov-1895)', () => withPage({ query: '?state=talking' }, async page => {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Attach files' }).click()])
+  await chooser.setFiles([{ name: 'chosen.png', mimeType: 'image/png', buffer: PNG }, { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes') }])
+  await waiting(page).nth(1).waitFor()
+  await give(page, 'paste', [['pasted.png', 'image/png', 30]])
+  await waiting(page).nth(2).waitFor()
+  await give(page, 'over', [['dropped.csv', 'text/csv', 40]])
+  await page.locator(`${pane} .g-drop`).waitFor()
+  await give(page, 'drop', [['dropped.csv', 'text/csv', 40]])
+  await waiting(page).nth(3).waitFor()
+  assert.equal(await page.locator(`${pane} .g-drop`).count(), 0)
+  assert.equal(await waiting(page).first().locator('img').evaluate(n => n.naturalWidth), 1, 'a picture shows itself')
+  await page.getByRole('button', { name: 'Remove pasted.png' }).click()
+  assert.equal(await waiting(page).count(), 3)
+  // Files alone are a message: Send is there with no words.
+  assert.equal(await page.locator(`${pane} .g-send`).isDisabled(), false)
+  await box(page).fill('What is in these?')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.deepEqual(await page.evaluate(() => window.__pane.sent()), [[`chosen.png image/png true ${PNG.length}`, 'notes.md text/markdown false 7', 'dropped.csv text/csv false 40']])
+  const said = (await writes(page)).pop()
+  assert.deepEqual([said.action, said.terminal, said.text], ['say', 't-orch', 'What is in these?'])
+  assert.equal(await waiting(page).count(), 0, 'they went with it')
+  assert.equal(await box(page).inputValue(), '')
+}))
+
+await test('a file past the runner\'s limits, and a message it refuses, say why and lose nothing (ov-1895)', () => withPage({ query: '?state=talking' }, async page => {
+  const said = () => text(page, `${pane} .g-not-sent`)
+  await page.evaluate(() => window.__pane.takes({ each: 100, total: 150 }))
+  await give(page, 'paste', [['ok.png', 'image/png', 90], ['big.png', 'image/png', 101]])
+  await waiting(page).first().waitFor()
+  assert.equal(await waiting(page).count(), 1, 'the one that fits waits')
+  assert.equal(await said(), 'That image is too large to send. Use a smaller one.')
+  await give(page, 'paste', [['two.png', 'image/png', 90]])
+  await page.getByText('These images are too large to send together.').waitFor()
+  await give(page, 'drop', Array.from({ length: 11 }, (_, i) => [`f${i}.txt`, 'text/plain', 1]))
+  await page.getByText('A message takes at most 10 files.').waitFor()
+  assert.equal(await waiting(page).count(), 11)
+  // An older runner takes images only.
+  await page.evaluate(() => window.__pane.takes({ files: false }))
+  await give(page, 'drop', [['late.txt', 'text/plain', 1]])
+  await page.getByText('This runner needs a newer Far Cooler to take that.').waitFor()
+  // Refused as it is sent: the runner's own reason, the words and the files still there, and it goes the next time.
+  await box(page).fill('Read these.')
+  await page.evaluate(() => { window.__pane.refuseSay = 'typing' })
+  await page.keyboard.press('Enter')
+  await page.locator(`${pane} .g-not-sent`).waitFor()
+  assert.equal(await said(), 'Not sent. The words are still in the box.', 'a word the harness has no sentence for')
+  await page.evaluate(() => { window.__pane.refuseSay = 'file' })
+  await page.keyboard.press('Enter')
+  await page.getByText('One of the files didn’t reach the runner, so nothing was sent.').waitFor()
+  assert.equal(await box(page).inputValue(), 'Read these.')
+  assert.equal(await waiting(page).count(), 11)
+  await page.evaluate(() => { window.__pane.refuseSay = '' })
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal(await waiting(page).count(), 0)
+  assert.equal(await page.locator(`${pane} .g-not-sent`).count(), 0)
+}))
+
+await test('a half-written message survives a reload, its paste still one; a sent one does not come back (ov-1895)', () => withPage({ query: '?state=talking&two&keep' }, async page => {
+  const reload = async () => {
+    await page.reload()
+    await page.waitForFunction(() => window.__pane?.ready)
+    await page.waitForSelector(`${pane} [data-composer]`)
+    await settled(page)
+  }
+  await box(page).click()
+  await page.keyboard.type('Plan this: ')
+  await page.evaluate(() => navigator.clipboard.writeText('one\ntwo'))
+  await page.keyboard.press('Control+V')
+  await go(page, 'b')
+  await box(page).fill('For billing.')
+  await reload()
+  assert.equal(await box(page).inputValue(), 'Plan this: one\ntwo')
+  await go(page, 'b')
+  assert.equal(await box(page).inputValue(), 'For billing.', 'each workspace its own')
+  await go(page, 'w')
+  await box(page).focus()
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.deepEqual((await writes(page)).pop(), { action: 'say', terminal: 't-orch', text: 'Plan this: one\ntwo', pasted: ['one\ntwo'] })
+  await reload()
+  assert.equal(await box(page).inputValue(), '')
+  await go(page, 'b')
+  assert.equal(await box(page).inputValue(), 'For billing.')
+}))
+
 // Screenshots: the five states at 1280, light and dark; the phone's Home, light and dark.
 if (out) {
   for (const colorScheme of ['light', 'dark']) {
@@ -489,6 +739,27 @@ if (out) {
     await phone.page.waitForTimeout(100)
     await phone.page.screenshot({ path: `${out}/pane-phone-${colorScheme}.png` })
     await phone.context.close()
+  }
+  // ov-1895: a reply in Markdown, a call opened, what an agent sent, files waiting to go and the viewer.
+  for (const colorScheme of ['light', 'dark']) {
+    const { context, page } = await open({ colorScheme, height: 1000, query: '?state=rich' })
+    const list = page.locator(`${pane} .v-list`)
+    await page.locator(`${pane} .g-prose img`).waitFor()
+    await page.waitForTimeout(100)
+    await page.screenshot({ path: `${out}/pane-reply-${colorScheme}.png` })
+    await list.evaluate(n => { n.scrollTop = 0 })
+    await settled(page)
+    await page.locator(`${pane} .g-call-line`).nth(1).click()
+    await give(page, 'drop', [['notes.md', 'text/markdown', 9]])
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Attach files' }).click()])
+    await chooser.setFiles([{ name: 'photo.png', mimeType: 'image/png', buffer: readFileSync(`${out}/pane-talking-light.png`) }])
+    await waiting(page).nth(1).waitFor()
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: `${out}/pane-files-${colorScheme}.png` })
+    await page.locator(`${pane} .g-picture-open`).first().click()
+    await page.locator('.ui-viewer img').waitFor()
+    await page.screenshot({ path: `${out}/pane-viewer-${colorScheme}.png` })
+    await context.close()
   }
   const needs = await open({ query: '?state=question&view=needs' })
   await needs.page.screenshot({ path: `${out}/pane-question-on-needs-light.png` })

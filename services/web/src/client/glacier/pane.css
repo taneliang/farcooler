@@ -23,6 +23,65 @@
 .g-tool-mark[data-state="done"] { background: var(--text-faint); }
 .g-tool-mark[data-state="fail"] { border-color: var(--danger); background: var(--danger); }
 .g-thread-row[data-kind="notice"] { padding-block: var(--sp-1); color: var(--text-faint); font-size: var(--fs-sm); }
+/* A call with something behind it: its line is the button, its mark still first, and what it opens hangs under its words. */
+.g-thread-row.g-call { display: block; }
+.g-call-line { display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: start; white-space: nowrap; cursor: default; }
+.g-call-line:hover, .g-call-line[aria-expanded="true"] { color: var(--text-muted); }
+.g-call-line:focus-visible { outline: var(--focus-w) solid var(--focus); }
+.g-call-line > .g-row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.g-call-line > .ui-icon { flex: none; opacity: 0; }
+.g-call-line:is(:hover, :focus-visible, [aria-expanded="true"]) > .ui-icon, .g-call[data-active="true"] .ui-icon { opacity: 1; }
+.g-call-line[aria-expanded="true"] > .ui-icon { transform: rotate(180deg); }
+.g-detail { display: grid; gap: var(--sp-2); margin-block: var(--sp-1) var(--sp-2); padding-inline-start: calc(var(--dot) + var(--sp-2)); }
+.g-detail-name { font: var(--fs-sm) var(--font-ui); }
+.g-detail > pre, .g-prose pre { box-sizing: border-box; min-width: 0; max-width: 100%; max-height: var(--max-code-h); margin: 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-radius: var(--r-lg); background: var(--bg-card); color: var(--text); font: var(--fs-sm)/var(--lh-prose) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.g-diff > [data-side="add"] { color: var(--ok-text); }
+.g-diff > [data-side="del"] { color: var(--danger-text); }
+
+/* A reply's Markdown. Its own spacing is the tokens', so the words' line breaks aren't kept a second time. */
+.g-prose { white-space: normal; }
+.g-prose > * { margin: 0 0 var(--sp-2); }
+.g-prose > :last-child { margin-bottom: 0; }
+.g-prose p, .g-prose-literal { white-space: pre-wrap; }
+.g-prose :is(h1, h2, h3, h4, h5, h6) { margin-top: var(--sp-3); font-size: inherit; font-weight: var(--w-strong); }
+.g-prose > :first-child { margin-top: 0; }
+.g-prose h1 { font-size: var(--fs-prose-h1); }
+.g-prose h2 { font-size: var(--fs-prose-h2); }
+.g-prose a { color: inherit; text-decoration: underline; text-underline-offset: var(--underline-offset); }
+.g-prose blockquote { padding-inline-start: var(--sp-3); border-inline-start: var(--quote-w) solid var(--border); color: var(--text-muted); }
+.g-prose blockquote > *, .g-prose li > p { margin-block: 0 var(--sp-2); }
+.g-prose blockquote > :last-child, .g-prose li > p:last-child { margin-bottom: 0; }
+.g-prose :is(ul, ol) { padding-inline-start: var(--sp-5); }
+.g-prose li { margin: var(--sp-0) 0; }
+.g-prose hr { border: 0; border-top: var(--hairline) solid var(--border); }
+.g-prose code { padding: var(--hairline) var(--sp-1); border-radius: var(--r-sm); background: var(--bg-card); font: var(--fs-inline-code) var(--font-mono); }
+.g-prose pre { white-space: pre; overflow-wrap: normal; }
+.g-prose pre code { padding: 0; background: none; font: inherit; }
+.g-prose-table { max-width: 100%; overflow-x: auto; }
+.g-prose table { border-collapse: collapse; text-align: start; }
+.g-prose :is(th, td) { padding: var(--sp-1) var(--sp-3) var(--sp-1) 0; border-bottom: var(--hairline) solid var(--border); overflow-wrap: normal; vertical-align: top; }
+.g-prose th { text-align: start; color: var(--text-muted); font-weight: var(--w-strong); }
+.g-prose [data-side="center"] { text-align: center; }
+.g-prose [data-side="right"] { text-align: end; }
+:is(.g-detail pre, .g-prose pre, .g-prose-table, .g-prose a):focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+
+/* The files a row draws: a picture, which opens over the page, or a name with Download. */
+.g-thread-row[data-kind="files"] { display: grid; gap: var(--sp-2); }
+.g-files { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; max-width: 100%; white-space: normal; }
+.g-thread-row[data-kind="turn"] > .g-files { align-items: flex-end; margin-top: var(--sp-2); }
+.g-picture { display: inline-flex; flex-direction: column; align-items: center; gap: var(--sp-2); max-width: 100%; vertical-align: top; }
+/* The room a picture takes before it comes, so that the thread doesn't jump when it does. */
+.g-picture:not([data-state="shown"]) { box-sizing: border-box; justify-content: center; width: var(--column-image); min-height: var(--min-image-h); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); text-align: center; }
+.g-picture-open { display: block; max-width: 100%; padding: 0; overflow: hidden; border: var(--hairline) solid var(--border); border-radius: var(--r-xl); background: var(--bg-card); line-height: 0; cursor: zoom-in; }
+.g-picture-open:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--hairline); }
+.g-picture img { display: block; width: auto; height: auto; max-width: 100%; max-height: min(var(--max-image-h), var(--max-image-vh)); }
+.g-thread-row[data-kind="turn"] .g-picture img { max-height: var(--max-bubble-image-h); }
+.g-file { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-3); width: 100%; max-width: var(--column-file); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-xl); background: var(--bg-card); }
+.g-file > .ui-button { flex: none; }
+.g-file-about { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.g-file-name { max-width: 100%; overflow-wrap: anywhere; font-weight: var(--w-strong); }
+.g-file-said { color: var(--text-muted); font-size: var(--fs-sm); }
+
 .g-row-note { display: block; margin-top: var(--sp-1); color: var(--text-faint); font-size: var(--fs-sm); }
 
 /* A live line: a started agent, a landing, a question open on Needs you. One line, a glyph, its words, a time. */
@@ -69,10 +128,22 @@
 .g-composer .g-send { flex: none; width: var(--send); height: var(--send); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); }
 .g-composer .g-send:disabled { background: var(--bg-selected); color: var(--text-faint); opacity: 1; }
 .g-composer .g-send[data-stop] { background: var(--text); color: var(--bg-panel); }
+/* Files waiting to go, above the box. */
+.g-composer { flex-wrap: wrap; }
+.g-attached { flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: var(--sp-2) 0 var(--sp-1); list-style: none; }
+.g-waiting { position: relative; display: flex; align-items: center; max-width: 100%; border-radius: var(--r-lg); background: var(--bg-selected); }
+.g-waiting[data-image] { width: var(--thumb); height: var(--thumb); }
+.g-waiting > img { width: 100%; height: 100%; border-radius: var(--r-lg); object-fit: cover; }
+.g-waiting[data-image] > .ui-icon-button { position: absolute; top: calc(-1 * var(--sp-2)); right: calc(-1 * var(--sp-2)); width: var(--thumb-remove); height: var(--thumb-remove); border-radius: var(--r-pill); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-1); }
+.g-waiting-name { min-width: 0; padding-inline-start: var(--sp-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.g-composer .g-attach { flex: none; width: var(--send); height: var(--send); color: var(--text-faint); }
+/* Files held over the pane. */
+.g-orch { position: relative; }
+.g-drop { position: absolute; inset: var(--sp-2); display: grid; place-items: center; margin: 0; border: var(--stroke) dashed var(--focus); border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); pointer-events: none; }
 .g-not-sent { flex: none; margin: 0 var(--composer-inset) var(--composer-inset); color: var(--danger-text); font-size: var(--fs-sm); }
 
 /* A phone: the composer sits above the tab bar, at a touch target's height. */
-.g-shell[data-viewport="phone"] .g-composer .g-send { width: var(--touch-h); height: var(--touch-h); }
+.g-shell[data-viewport="phone"] .g-composer :is(.g-send, .g-attach) { width: var(--touch-h); height: var(--touch-h); }
 /* The orchestrator's empty place (ov-1896). */
 .g-seat { flex: none; margin: 0 var(--composer-inset) var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--bg-card); box-shadow: inset 0 0 0 var(--hairline) var(--border-strong); }
 .g-seat p { margin: 0; }

@@ -11,7 +11,10 @@
 //   tickets, sheets, a phone's width, history and a reload (ov-1445);
 // - images attached, pasted and dropped reach the agent as one compose, and one
 //   past the limit is refused; an agent's pane switches between its
-//   conversation and its terminal (ov-871).
+//   conversation and its terminal (ov-871);
+// - in the orchestrator's pane, a half-written message survives a reload, a
+//   reply in Markdown draws the picture the agent sent, a call opens, a sent
+//   file downloads, and an image and a file go with the message (ov-1895).
 //
 // With --max-sessions below 10 it is the low-limit check alone (ov-846). With
 // --measure FILE, typing and scrolling are written there as JSON, for comparing
@@ -423,6 +426,50 @@ async function switchWalk(page) {
   await shoot(page, 'workspace-agent')
 }
 
+/// The orchestrator's pane over the real core and sshd (ov-1895), on Billing's
+/// agent, which holds the seat. Every other state of it is pane-part.mjs's.
+async function orchestratorWalk(page) {
+  const pane = page.locator('[data-region="pane"]')
+  const box = pane.locator('[data-composer]')
+  await showBoard(page)
+  await box.fill('Half a message, ')
+  // From here the runner takes files, and has some to show: it says so as the page connects again.
+  writeFileSync(join(runner.dir, 'uploads'), '')
+  await page.reload()
+  await statusSays(page, 'Connect to studio')
+  await page.click('#status-action')
+  await box.waitFor({ timeout: 60_000 })
+  if (await box.inputValue() !== 'Half a message, ') failures.push(`after a reload the pane's box held ${JSON.stringify(await box.inputValue())}`)
+  await pane.locator('.g-prose strong', { hasText: 'two' }).waitFor({ timeout: 30_000 })
+  for (const name of ['First page', 'invoice.png']) {
+    await page.waitForFunction(alt => document.querySelector(`[data-region="pane"] .g-picture img[alt="${alt}"]`)?.naturalWidth === 1, name, { timeout: 30_000 })
+  }
+  await pane.locator('.g-call-line', { hasText: 'Render the invoice' }).click()
+  await pane.locator('.g-detail pre', { hasText: 'wrote invoice.png' }).waitFor()
+  const saved = page.waitForEvent('download')
+  await pane.locator('.g-file', { hasText: 'invoice.log' }).getByRole('button', { name: 'Download' }).click()
+  if (readFileSync(await (await saved).path(), 'utf8') !== 'wrote invoice.png\n') failures.push('the downloaded file is not what the agent sent')
+  await shoot(page, 'orchestrator-reply')
+  await box.evaluate(node => {
+    const data = new DataTransfer()
+    data.items.add(new File([new Uint8Array(1_500_000)], 'photo.png', { type: 'image/png' }))
+    data.items.add(new File(['a,b'], 'rows.csv', { type: 'text/csv' }))
+    node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await pane.locator('.g-waiting').nth(1).waitFor()
+  await shoot(page, 'orchestrator-files')
+  await box.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.type('and the rest.')
+  await page.keyboard.press('Enter')
+  await waitForFile(join(runner.dir, 'composed'), 'Half a message, and the rest.')
+  await waitForFile(join(runner.dir, 'images'), 'image/png 1500000')
+  await waitForFile(join(runner.dir, 'files'), 'rows.csv 3')
+  await pane.locator('.g-waiting').first().waitFor({ state: 'detached', timeout: 30_000 })
+  if (await box.inputValue()) failures.push(`the sent message stayed in the box: ${JSON.stringify(await box.inputValue())}`)
+  console.log('the orchestrator pane kept a draft through a reload, drew a reply and what the agent sent, and sent an image and a file')
+}
+
 await appWalk(async () => {
   const page = await enrolled()
   await openStudio(page)
@@ -442,4 +489,5 @@ await appWalk(async () => {
   await workstationWalk(page)
   await imageWalk(page)
   await switchWalk(page)
+  await orchestratorWalk(page)
 })

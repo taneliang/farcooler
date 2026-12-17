@@ -7,6 +7,7 @@
 
 import { Board, MemoryRunner, mountGlacierShell, Needs, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
 import type { Entity } from '../../src/client/glacier/protocol/messages'
+import { THREAD_WORDS } from './thread-words'
 
 /// The Board's words, as the core's `glacierBoardWords` says them.
 const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: { active: 'Nothing is waiting, running or queued.', backlog: 'The backlog is empty.', done: 'Nothing has landed yet.' } }
@@ -28,16 +29,7 @@ const words: ShellWords = {
   runner: 'Runner',
   lost: n => `${n} lost terminals`,
   count: n => `${n} waiting`,
-  thread: {
-    thread: 'Conversation with the orchestrator', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop',
-    older: 'Earlier messages', reply: 'Reply…', openOnNeeds: 'Open on Needs you', openLanding: 'Open on Landings',
-    notSent: 'Not sent. The words are still in the box.', noOrchestrator: "The orchestrator starts with this workspace's first ticket.",
-    firstRun: {
-      intro: "I'm the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.",
-      prompt: 'Ask me anything, or start with one of these.',
-      asks: ['Plan this week from the open tickets', 'Write a ticket from an idea', 'What landed on main this week?'],
-    },
-  },
+  thread: THREAD_WORDS,
   needs: {
     title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
     reply: 'Reply…', replyLabel: 'Your reply', send: 'Send', cancel: 'Cancel', openTicket: 'Open the ticket (Enter)', onGitHub: 'View on GitHub',

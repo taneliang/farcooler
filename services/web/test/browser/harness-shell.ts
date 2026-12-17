@@ -3,6 +3,8 @@
 /// every harness built on index.html mounts it first, then sets what the
 /// sidebar and header say. No runner is connected: the Agents list is empty.
 
+import { THREAD_WORDS } from './thread-words'
+
 /// The core's words for the frame (crates/client glacier_shell), as the wasm
 /// would answer.
 export const FRAME_WORDS = JSON.stringify({
@@ -18,16 +20,7 @@ export const FRAME_WORDS = JSON.stringify({
   runner: 'Runner',
   lost: '{n} lost terminals',
   count: '{n} waiting',
-  thread: {
-    thread: 'Conversation with the orchestrator', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop',
-    older: 'Earlier messages', reply: 'Reply…', openOnNeeds: 'Open on Needs you', openLanding: 'Open on Landings',
-    notSent: 'Not sent. The words are still in the box.', noOrchestrator: "The orchestrator starts with this workspace's first ticket.",
-    firstRun: {
-      intro: "I'm the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.",
-      prompt: 'Ask me anything, or start with one of these.',
-      asks: ['Plan this week from the open tickets', 'Write a ticket from an idea', 'What landed on main this week?'],
-    },
-  },
+  thread: THREAD_WORDS,
   needs: {
     title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.', opening: 'Reading what is waiting…',
     reply: 'Reply…', replyLabel: 'Your reply', send: 'Send', cancel: 'Cancel', openTicket: 'Open the ticket (Enter)', onGitHub: 'View on GitHub',

@@ -12,7 +12,7 @@ import { GlacierContext, type Glacier } from './select/hooks'
 import { desktopOf } from './shell/desktop'
 import { Navigator, type Win } from './shell/navigator'
 import { Shell, type ShellProps } from './shell/Shell'
-import { initialState, Store, type UiState } from './store/store'
+import { initialState, NO_DRAFT, Store, type Draft, type UiState } from './store/store'
 import { Actions } from './sync/actions'
 import { Clock } from './sync/clock'
 import { Sync, type SyncOptions } from './sync/sync'
@@ -91,6 +91,56 @@ function remember(store: Store, storage: Memory | null): () => void {
   })
 }
 
+/// The half-written messages, so a reload gives them back (ov-1895): by
+/// workspace, the words and which of them were pasted. Files waiting beside
+/// them are not kept: they are only in this page's memory.
+const DRAFTS_KEY = 'farcooler.glacier.drafts'
+
+type Kept = Pick<Draft, 'text' | 'pasted'>
+
+function kept(storage: Memory | null): Record<string, Kept> {
+  const out: Record<string, Kept> = {}
+  try {
+    const saved = JSON.parse(storage?.getItem(DRAFTS_KEY) ?? 'null') as Record<string, Partial<Kept> | null> | null
+    for (const [workspace, draft] of Object.entries(saved ?? {})) {
+      if (typeof draft?.text !== 'string' || !draft.text) continue
+      const { text } = draft
+      const ranges = Array.isArray(draft.pasted) ? draft.pasted : []
+      out[workspace] = { text, pasted: ranges.filter(r => Number.isInteger(r?.start) && Number.isInteger(r?.end) && r.start >= 0 && r.start < r.end && r.end <= text.length) }
+    }
+  } catch {
+    // Blocked storage, or not ours: nothing was kept.
+  }
+  return out
+}
+
+export const recallDrafts = (storage: Memory | null): Record<string, Draft> =>
+  Object.fromEntries(Object.entries(kept(storage)).map(([workspace, draft]) => [workspace, { ...NO_DRAFT, ...draft }]))
+
+/// Write a workspace's words whenever they change; sent or emptied, they go.
+/// What is kept is read again first: another window may hold another workspace's.
+function rememberDrafts(store: Store, storage: Memory | null): () => void {
+  let held = store.read().ui.drafts
+  return store.subscribe(() => {
+    const { drafts } = store.read().ui
+    if (drafts === held) return
+    const changed = Object.keys(drafts).filter(id => drafts[id].text !== (held[id]?.text ?? '') || drafts[id].pasted !== held[id]?.pasted)
+    held = drafts
+    if (!changed.length) return
+    const all = kept(storage)
+    for (const id of changed) {
+      const { text, pasted } = drafts[id]
+      if (text) all[id] = { text, pasted }
+      else delete all[id]
+    }
+    try {
+      storage?.setItem(DRAFTS_KEY, JSON.stringify(all))
+    } catch {
+      // Blocked or full storage: the words last until the page closes.
+    }
+  })
+}
+
 const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform)
 
 export type ShellInit = Omit<ShellProps, 'nav' | 'desktop' | 'mac'> & { mac?: boolean }
@@ -119,9 +169,10 @@ export function mountGlacierShell(
   } catch {
     storage = null
   }
-  const mounted = mountGlacier(host, transport, { ...options, ui: { ...recall(storage), ...options.ui } })
+  const mounted = mountGlacier(host, transport, { ...options, ui: { ...recall(storage), drafts: recallDrafts(storage), ...options.ui } })
   const nav = new Navigator(options.win ?? window)
   const stopRemembering = remember(mounted.store, storage)
+  const stopDrafts = rememberDrafts(mounted.store, storage)
   let current = init
   const draw = (): void => {
     mounted.render(
@@ -140,6 +191,7 @@ export function mountGlacierShell(
     },
     dispose() {
       stopRemembering()
+      stopDrafts()
       nav.dispose()
       mounted.dispose()
     },
@@ -153,13 +205,14 @@ export { Thread } from './screens/Thread'
 export { Orchestrator, type OrchestratorProps } from './screens/Orchestrator'
 export type { ThreadWords } from './components/composer/words'
 export { isPaste, Pasted, type Selection } from './components/composer/pasted'
-export type { Entity } from './protocol/messages'
+export { attribute, ELEMENTS, parseMarkdown, safeLink, sameDestination, type Token } from './components/prose/markdown'
+export type { Entity, RowFile } from './protocol/messages'
 export { startOfDay } from './sync/clock'
 export { MemoryRunner } from './protocol/memory'
 export { PushTransport, type Delay, type PushLink, type TopicRead } from './protocol/push'
 export { parseRoute, routeUrl, type Route, type Screen } from './route/route'
 export type { Changes, Page, Topic } from './protocol/messages'
-export type { Write } from './protocol/transport'
+export type { Limits, Write } from './protocol/transport'
 export type { Refusal } from './store/store'
 export { Navigator, type Win } from './shell/navigator'
 export { Shell, type PaneAt, type ShellProps } from './shell/Shell'

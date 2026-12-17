@@ -16,6 +16,11 @@
 /// turn nobody typed, and `rest()` ends it. A Stop is refused while
 /// `window.__pane.refuseStop` holds the runner's word.
 /// `?late` holds the Agents list's first answer until `window.__pane.read()`.
+/// `rich` is a reply in Markdown, calls with a detail behind them, and what an
+/// agent sent (ov-1895); `window.__pane.hold` keeps a file's bytes back until
+/// `release()`, `failFile` refuses them. `?keep` keeps what the frame and the
+/// composer remember in localStorage, as the app does. A message is refused with
+/// the runner's word in `window.__pane.refuseSay`.
 ///
 /// The words are the core's (crates/client glacier_shell.rs and
 /// glacier_thread.rs), copied here as the frame's harness copies them; the
@@ -23,21 +28,13 @@
 
 import { useCallback, useMemo, type ReactNode } from 'react'
 
-import { Board, MemoryRunner, mountGlacierShell, Orchestrator, type Entity, type PaneAt, type Refusal, type ShellWords, type ThreadWords } from '../../src/client/glacier/app'
+import { Board, MemoryRunner, mountGlacierShell, Orchestrator, type Entity, type PaneAt, type Refusal, type ShellWords } from '../../src/client/glacier/app'
 import { useGlacier, useSelector } from '../../src/client/glacier/select/hooks'
 import { sendFailure } from '../../src/client/chat-copy'
 import { Button } from '../../src/client/ui'
+import { THREAD_WORDS } from './thread-words'
 
-const thread: ThreadWords = {
-  thread: 'Conversation with the orchestrator', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop',
-  older: 'Earlier messages', reply: 'Reply…', openOnNeeds: 'Open on Needs you', openLanding: 'Open on Landings',
-  notSent: 'Not sent. The words are still in the box.', noOrchestrator: 'The orchestrator starts with this workspace\'s first ticket.',
-  firstRun: {
-    intro: 'I\'m the orchestrator for this workspace. I plan tickets, start an agent on each, and land their work on main when the gate passes.',
-    prompt: 'Ask me anything, or start with one of these.',
-    asks: ['Plan this week from the open tickets', 'Write a ticket from an idea', 'What landed on main this week?'],
-  },
-}
+const thread = THREAD_WORDS
 
 const words: ShellWords = {
   sidebar: 'Workspace', page: 'Page', pane: 'Orchestrator', skip: 'Skip to the page',
@@ -105,6 +102,44 @@ const rows: Entity<'row'>[] = [
     row('tool', 'Reading the gate log for ov-1744', at(9, 31), { state: 'run' }),
   ] : []),
 ]
+/// What an agent writes and sends (ov-1895), as glacier_thread.rs `page` makes it of the runner's rows.
+const REPLY = `## Gate results
+
+ov-1736 **failed** and ov-1748 *landed*. The log is in \`gate/1736.log\`, and the run is [on GitHub](https://github.com/example/runs/1 "The run").
+
+| Ticket | State | Minutes |
+| --- | :---: | ---: |
+| ov-1736 | failed | 31 |
+| ov-1748 | landed | 12 |
+
+1. Retry it when studio is quiet
+2. Read [the script](file:///work/retry.sh) first, not [this](javascript:alert(1))
+
+\`\`\`sh
+farcooler gate retry ov-1736 --after ov-1744
+\`\`\`
+
+<script>alert(1)</script>
+
+The graph:
+
+![Load overnight](/work/load.png) ![Not sent](https://example.com/track.png)`
+const file = (index: number, name: string, mime: string, size: string, extra: object = {}) =>
+  ({ from: 'file', row: 'sent', index, name, mime, size, image: mime.startsWith('image/'), auto: true, fetchable: true, ...extra })
+if (state === 'rich') {
+  ord = 0
+  rows.splice(0, rows.length, ...[
+    row('turn', 'What is in this picture?', at(9, 10), { files: [{ from: 'image', row: 'asked', index: 0, name: 'Attached image 1', mime: 'image/png', size: '', image: true, auto: true, fetchable: true }] }),
+    row('tool', 'List the gate logs', at(9, 11), { state: 'done', detail: { name: 'Bash', input: 'ls gate', result: Array.from({ length: 60 }, (_, i) => `${1700 + i}.log`).join('\n') } }),
+    row('tool', 'retry.rs', at(9, 11), { state: 'done', detail: { name: 'Edit', diff: [['-let limit = 30;', '+let limit = 90;', ' run(limit)']] } }),
+    row('tool', 'Nothing behind this one', at(9, 11), { state: 'done' }),
+    row('files' as Entity<'row'>['kind'], 'The load overnight, and the log.', at(9, 12), { files: [
+      file(0, 'load.png', 'image/png', '48 KB'), file(1, 'huge.png', 'image/png', '9 MB', { auto: false }),
+      file(2, '1736.log', 'text/plain', '12 KB'), file(3, 'core.dump', 'application/octet-stream', '2 GB', { fetchable: false }),
+    ] }),
+    row('prose', REPLY, at(9, 13), { files: [file(0, 'load.png', 'image/png', '48 KB', { src: '/work/load.png' })] }),
+  ] as Entity<'row'>[])
+}
 // A long thread, oldest first: the newest page comes with the topic, the rest is history paged in.
 const long = Number(query.get('rows') ?? 0)
 const history: Entity<'row'>[] = []
@@ -140,6 +175,31 @@ const landings: Entity<'landing'>[] = has('landing') ? [
 ] : []
 
 const runner = new MemoryRunner()
+/// A drawn graph, so a picture has a size and something to see.
+async function graph(width: number, height: number): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(width, height)
+  const pen = canvas.getContext('2d')!
+  pen.fillStyle = '#f4f1ea'
+  pen.fillRect(0, 0, width, height)
+  pen.fillStyle = '#3f6fb5'
+  for (let i = 0; i < 24; i++) pen.fillRect(width * (0.04 + i * 0.039), height * 0.9, width * 0.025, -height * (0.15 + 0.6 * Math.abs(Math.sin(i * 0.4))))
+  return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())
+}
+if (state === 'rich') {
+  const { files } = runner
+  if (files) {
+    files.set('image asked#0', await graph(320, 200))
+    files.set('file sent#0', await graph(640, 360))
+    files.set('file sent#1', await graph(1600, 1200))
+    files.set('file sent#2', new TextEncoder().encode('<script>alert(1)</script>'))
+    let go = (): void => {}
+    runner.onFile = async () => {
+      if (window.__pane.hold) await new Promise<void>(done => { const was = go; go = () => { was(); done() } })
+      if (window.__pane.failFile) throw new Error('refused')
+    }
+    queueMicrotask(() => { window.__pane.release = () => { window.__pane.hold = false; go() } })
+  }
+}
 runner.push({ kind: 'board', workspace: 'w' }, {
   group: { put: [{ id: 'doing', v: 1, title: 'In progress', tab: 'active', tabTitle: 'Active', order: 0 }] },
   ticket: { put: [1743, 1744, 1747, 1751].map((n, i) => ({ id: `ov-${n}`, v: 1, key: `ov-${n}`, title: `Ticket ${n}`, group: 'doing', since: now - i * 9 * min, rank: i })) },
@@ -186,6 +246,7 @@ runner.onWrite = async write => {
     runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
   }
   if (write.action === 'say' && window.__pane.refuse) throw new Error('closed')
+  if (write.action === 'say' && window.__pane.refuseSay) throw Object.assign(new Error('refused'), { code: 'conflict', what: window.__pane.refuseSay })
   if (write.action === 'stop' && window.__pane.refuseStop) throw new Error(String(window.__pane.refuseStop))
   return null
 }
@@ -245,7 +306,7 @@ const mounted = mountGlacierShell(host, runner, {
   pane: (_mode, where) => <Pane at={where} />,
   onWorkspace: () => {},
   onSettings: () => {},
-}, { storage: null })
+}, { storage: query.has('keep') ? localStorage : null })
 
 declare global {
   interface Window { __pane: { ready: boolean; refuse: boolean; refuseAnswer: string; [key: string]: unknown } }
@@ -254,6 +315,10 @@ let steps = 0
 window.__pane = {
   ready: true, refuse: false, refuseAnswer: '', runner, store: mounted.store, nav: mounted.nav,
   writes: () => runner.writes,
+  fetched: () => runner.fetched,
+  /// Each `say`'s files as `name mime image bytes`, which a write can't carry out of the page.
+  sent: () => runner.writes.flatMap(write => write.action === 'say' ? [(write.files ?? []).map(f => `${f.name} ${f.mime} ${f.image} ${f.data.length}`)] : []),
+  takes: (limits: Partial<typeof runner.takes>) => { runner.takes = { ...runner.takes, ...limits } },
   /// Switch to another workspace, as the sidebar's switcher does.
   go(workspace: string) {
     mounted.update({ workspace })
@@ -287,6 +352,10 @@ window.__pane = {
     runner.push({ kind: 'agents', workspace: 'w' }, { agent: { put: [{ ...builder, v: builder.v + steps, progress, line }] } })
   },
   /// A new row at the bottom of the thread.
+  /// A call at the bottom of the thread, with a long answer behind it.
+  call(result: string) {
+    runner.push({ kind: 'thread', terminal: SEAT }, { row: { put: [{ id: `new${ord}`, v: 1, thread: SEAT, ord: ord++, kind: 'tool', text: 'Read a long file', state: 'done', detail: { name: 'Read', result }, at: now }] } })
+  },
   append(text: string) {
     runner.push({ kind: 'thread', terminal: SEAT }, { row: { put: [{ id: `new${ord}`, v: 1, thread: SEAT, ord: ord++, kind: 'prose', text, at: now }] } })
   },

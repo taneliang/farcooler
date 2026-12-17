@@ -28,6 +28,7 @@
 
 import type { Changes, Entity, Kind } from '../protocol/messages'
 import { KINDS, scopeOf } from '../protocol/messages'
+import type { Attachment } from '../protocol/transport'
 
 export interface Collection<E> {
   readonly byId: ReadonlyMap<string, E>
@@ -49,8 +50,14 @@ export interface Draft {
   /// What of `text` was pasted, as ranges of it (ov-1739).
   readonly pasted: readonly { readonly start: number; readonly end: number }[]
   readonly sending: boolean
-  /// The last send was refused.
+  /// The last send was refused, and the word it was refused with.
   readonly notSent: boolean
+  readonly why?: string
+  /// The files waiting to go with the message (ov-1895). Held in memory
+  /// alone: a reload keeps the words, not these.
+  readonly files?: readonly Attachment[]
+  /// Why the last file wasn't attached, as a word; null once that is past.
+  readonly notAttached?: string | null
   /// The last Stop failed: the runner's word, and the turn it was to stop.
   readonly notStopped?: { readonly word: string; readonly turn: string | null } | null
 }
@@ -93,6 +100,9 @@ export interface UiState {
   /// The restarts and starts asked for (ov-1896), by terminal or workspace id:
   /// on its way, or why the runner refused it.
   readonly launches: Readonly<Record<string, Launch>>
+  /// The thread's calls opened to their detail, by row id: a row scrolled
+  /// out of the DOM and back is as it was left.
+  readonly opened: Readonly<Record<string, true>>
 }
 
 export interface Refusal {
@@ -123,7 +133,7 @@ export function initialState(): State {
   for (const kind of KINDS) server[kind] = { byId: new Map() }
   return {
     server: server as ServerState,
-    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, launches: {} },
+    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, launches: {}, opened: {} },
     topics: {},
   }
 }

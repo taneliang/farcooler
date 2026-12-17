@@ -1,0 +1,62 @@
+/// The one Markdown parser (ov-1895): the thread's prose and the old chat
+/// (chat-text.ts) read the same tokens by the same rules. markdown-it only
+/// parses; its HTML renderer is never used, so nothing an agent wrote is ever
+/// markup of ours.
+
+import MarkdownIt, { type Token } from 'markdown-it'
+
+export type { Token }
+
+// HTML tokens let raw blocks, script bodies included, be shown as written.
+function parser(): ReturnType<typeof MarkdownIt> {
+  const markdown = MarkdownIt({ html: true })
+  // markdown-it drops a `file:` destination before it is a token. Let it be one,
+  // so an image the agent names that way can be matched with what it sent. No
+  // `file:` URL is ever put on the page: a link passes `safeLink`, and an image
+  // is only ever drawn from the runner's bytes.
+  const allowed = markdown.validateLink.bind(markdown)
+  markdown.validateLink = url => /^file:/i.test(url) || allowed(url)
+  return markdown
+}
+
+const markdown = Object.freeze(parser())
+
+export const parseMarkdown = (text: string): Token[] => markdown.parse(text, {})
+
+const unescaped = (text: string): string => {
+  try {
+    return decodeURI(text)
+  } catch {
+    return text
+  }
+}
+
+/// Whether two destinations are one: markdown-it percent-encodes what it reads.
+export const sameDestination = (a: string, b: string): boolean => unescaped(a) === unescaped(b)
+
+/// A link's address, when it is one a page may open. The browser's URL parser
+/// reads it before its scheme is checked, and a relative one has no base in a
+/// transcript from a runner.
+export function safeLink(href: string | null): URL | null {
+  if (href === null) return null
+  try {
+    const url = new URL(href)
+    return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? url : null
+  } catch {
+    return null
+  }
+}
+
+/// A token's attribute as text: markdown-it types one as a number or text.
+export const attribute = (token: Token, name: string): string | null => {
+  const held = token.attrGet(name)
+  return held === null ? null : String(held)
+}
+
+/// The element each block and mark is. A link, a heading, a table and a cell
+/// carry more, and are the renderer's.
+export const ELEMENTS = Object.freeze({
+  paragraph_open: 'p', blockquote_open: 'blockquote', bullet_list_open: 'ul', ordered_list_open: 'ol', list_item_open: 'li',
+  strong_open: 'strong', em_open: 'em', s_open: 's', table_open: 'table', thead_open: 'thead', tbody_open: 'tbody',
+  tr_open: 'tr', th_open: 'th', td_open: 'td',
+} as const)

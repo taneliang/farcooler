@@ -7,20 +7,39 @@
 
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 
-import type { Sends, Topic } from '../protocol/messages'
+import type { RowFile, Sends, Topic } from '../protocol/messages'
+import type { Attachment } from '../protocol/transport'
 import type { Draft, State, Store } from '../store/store'
+
+/// A picture a thread draws: its bytes, and its own size once it has been drawn.
+export interface Picture {
+  readonly blob: Blob
+  size?: { width: number; height: number }
+}
 
 /// What every Glacier screen reads and calls, given once at the root.
 /// Typed by shape, so this layer needs nothing from the sync layer's code.
 export interface Glacier {
   store: Store
-  sync: { want(topic: Topic): () => void; older(topic: Topic): Promise<void> }
+  sync: {
+    want(topic: Topic): () => void
+    older(topic: Topic): Promise<void>
+    readonly files: {
+      held(terminal: string, file: RowFile): Picture | null
+      picture(terminal: string, file: RowFile, gone: AbortSignal): Promise<Picture>
+      download(terminal: string, file: RowFile): Promise<Blob>
+      forget(terminal: string, file: RowFile): void
+    }
+  }
   /// What moves with the time: `listener` once a minute, until the returned function is called.
   clock: { readonly onMinute: (listener: () => void) => () => void }
   actions: {
     answer(need: string, press: Sends): Promise<boolean>
     retry(ticket: string): Promise<boolean>
-    say(terminal: string, text: string, pasted?: readonly string[]): Promise<boolean>
+    say(terminal: string, text: string, pasted?: readonly string[], files?: readonly Attachment[]): Promise<string | null>
+    attach(workspace: string, files: readonly File[]): Promise<void>
+    detach(workspace: string, id: number): void
+    open(row: string, on: boolean): void
     stop(terminal: string): Promise<string | null>
     restart(terminal: string): Promise<void>
     startOrchestrator(workspace: string, agent: string): Promise<void>

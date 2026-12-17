@@ -10,8 +10,9 @@
 /// retried), never a guess at what else the runner will do.
 
 import type { Changes, Entity, Sends } from '../protocol/messages'
-import type { Transport, Write } from '../protocol/transport'
+import type { Attachment, Transport, Write } from '../protocol/transport'
 import { NO_DRAFT, type Draft, type Store } from '../store/store'
+import { admit, readFiles } from './attach'
 
 export class Actions {
   constructor(private readonly store: Store, private readonly transport: Transport) {}
@@ -36,22 +37,40 @@ export class Actions {
     return this.send({ action: 'retry', ticket }, shown)
   }
 
-  /// Send `text` to the agent at `terminal` as the person's message, as
-  /// typed. Nothing is shown before the runner takes it: the message comes
-  /// back as the thread's own row, and until then the words stay in the box.
-  async say(terminal: string, text: string, pasted: readonly string[] = []): Promise<boolean> {
-    return this.plain({ action: 'say', terminal, text, pasted })
+  /// Send `text`, and `files` with it, to the agent at `terminal` as the
+  /// person's message, as typed. Nothing is shown before the runner takes it:
+  /// the message comes back as the thread's own row, and until then the words
+  /// stay in the box. Null once taken, else the word it was refused with.
+  say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = []): Promise<string | null> {
+    return this.plain({ action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}) })
+  }
+
+  /// Put `files` beside `workspace`'s message: each that the runner will take
+  /// waits there, and the first reason one didn't is said.
+  async attach(workspace: string, files: readonly File[]): Promise<void> {
+    if (!files.length) return
+    const { read, unreadable } = await readFiles(files)
+    const held = this.store.read().ui.drafts[workspace]?.files ?? []
+    const { files: next, refused } = admit(held, read, this.transport.limits?.() ?? null)
+    this.draft(workspace, { files: next, notAttached: refused ?? (unreadable ? 'unreadable' : null), notSent: false })
+  }
+
+  /// Take a waiting file out of `workspace`'s message.
+  detach(workspace: string, id: number): void {
+    const held = this.store.read().ui.drafts[workspace]?.files ?? []
+    this.draft(workspace, { files: held.filter(file => file.id !== id), notAttached: null, notSent: false })
+  }
+
+  /// Open a thread's row to its detail, or close it again.
+  open(row: string, on: boolean): void {
+    const { [row]: _, ...others } = this.store.read().ui.opened
+    this.store.ui({ opened: on ? { ...others, [row]: true } : others })
   }
 
   /// Stop the turn the agent at `terminal` is on. Null once the runner took
   /// it, else the word it failed with, for the caller to say.
-  async stop(terminal: string): Promise<string | null> {
-    try {
-      await this.transport.write({ action: 'stop', terminal })
-      return null
-    } catch (error) {
-      return error instanceof Error ? error.message : String(error)
-    }
+  stop(terminal: string): Promise<string | null> {
+    return this.plain({ action: 'stop', terminal })
   }
 
   /// Restart the stopped terminal (ov-1896).
@@ -131,13 +150,14 @@ export class Actions {
   }
 
   /// A write with nothing to show before the runner answers. A refusal is
-  /// the caller's to show: the composer keeps the words and says so.
-  private async plain(write: Write): Promise<boolean> {
+  /// the caller's to show: the runner's own word for it, else the failure's.
+  private async plain(write: Write): Promise<string | null> {
     try {
       await this.transport.write(write)
-      return true
-    } catch {
-      return false
+      return null
+    } catch (error) {
+      const { what } = error as { what?: string }
+      return (write.action === 'say' && what) || (error instanceof Error ? error.message : String(error))
     }
   }
 

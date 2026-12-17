@@ -12,19 +12,24 @@
 /// landings), through selectors; what it sends goes through actions. The
 /// words are the core's (`ThreadWords`).
 ///
+/// Files chosen, pasted or dropped anywhere on the pane wait above the box and
+/// go with the message (ov-1895); a message can be files alone.
+///
 /// Everything it draws and writes to is `workspace`'s. What is typed is the
 /// store's, by workspace, not the component's: folding the pane unmounts it.
 
-import { useCallback, useMemo, useRef, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Button, IconButton } from '../../ui'
 import { isPaste, Pasted, type Selection } from '../components/composer/pasted'
 import type { ThreadWords } from '../components/composer/words'
 import type { Entity } from '../protocol/messages'
+import type { Attachment } from '../protocol/transport'
 import type { Refusal } from '../store/store'
 import { useGlacier, useSelector } from '../select/hooks'
 import { seatOf } from '../select/agents'
 import { draftOf, orchestratorTerminal, sameThread, threadView } from '../select/thread'
+import { useBlobUrl } from './Files'
 import { Seat } from './Seat'
 import { Thread } from './Thread'
 
@@ -70,20 +75,21 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
 
   const reply = useCallback(() => box.current?.focus(), [])
 
-  const send = async (text: string, pasted: readonly string[]): Promise<void> => {
-    if (!live || held().sending || !text.trim()) return
-    actions.draft(workspace, { sending: true, notSent: false })
+  const send = async (text: string, pasted: readonly string[], files: readonly Attachment[] = []): Promise<void> => {
+    if (!live || held().sending || (!text.trim() && !files.length)) return
+    actions.draft(workspace, { sending: true, notSent: false, notAttached: null })
     // The words go as typed (ov-1739): nothing trimmed or rewrapped, and what was pasted said so.
-    const ok = await actions.say(live, text, pasted)
+    const why = await actions.say(live, text, pasted, files)
     // The pane may be folded or on another workspace by now: what follows is the store's, not this box's.
-    const now = held().text
-    if (!ok) return actions.draft(workspace, { sending: false, notSent: true, ...(now ? {} : { text }) })
-    actions.draft(workspace, now === text ? { text: '', pasted: [], sending: false } : { sending: false })
+    const { text: now, files: waiting } = held()
+    if (why !== null) return actions.draft(workspace, { sending: false, notSent: true, why, ...(now ? {} : { text }) })
+    // Words typed and files attached while it was going wait for the next message.
+    actions.draft(workspace, { sending: false, files: waiting?.filter(file => !files.includes(file)), ...(now === text ? { text: '', pasted: [] } : {}) })
   }
   const submit = (event?: FormEvent): void => {
     event?.preventDefault()
     const now = held()
-    void send(now.text, new Pasted(now.text, now.pasted).standing())
+    void send(now.text, new Pasted(now.text, now.pasted).standing(), now.files)
   }
   const stop = async (): Promise<void> => {
     if (!terminal) return
@@ -120,12 +126,43 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
     }
   }
 
+  const attach = (files: FileList | null): void => void actions.attach(workspace, [...files ?? []])
+  const onPaste = (event: ClipboardEvent): void => {
+    remember()
+    const files = event.clipboardData?.files
+    if (!files?.length) return
+    event.preventDefault()
+    attach(files)
+  }
+  // Files held over any part of the pane. Moving between its parts leaves one after entering the next, so it counts.
+  const over = useRef(0)
+  const [dropping, setDropping] = useState(false)
+  const onDrag = (event: DragEvent, by: 0 | 1 | -1): void => {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    over.current += by
+    if (by) setDropping(over.current > 0)
+  }
+  const onDropFiles = (event: DragEvent): void => {
+    over.current = 0
+    setDropping(false)
+    if (!event.dataTransfer.files.length) return
+    event.preventDefault()
+    attach(event.dataTransfer.files)
+  }
+
+  const files = draft.files ?? []
+  // The core words a slash command that can't carry files apart from too many of them, under the same refusal.
+  const why = draft.why ?? ''
+  const said = draft.notSent ? (draft.text.trimStart().startsWith('/') && words.refused[`${why}:command`] || words.refused[why]) ?? words.notSent : draft.notAttached && (words.refused[draft.notAttached] ?? words.notSent)
   // Send becomes Stop while the orchestrator works and the box is empty; a message typed meanwhile still sends, and waits its turn.
-  const stopping = !seat && view.working && !draft.text.trim()
+  const empty = !draft.text.trim() && !files.length
+  const stopping = !seat && view.working && empty
   const firstRun = view.empty && !opening && seat?.state !== 'ended'
   const notStopped = !seat && view.working && draft.notStopped?.turn === view.turn && props.notStopped?.(draft.notStopped.word)
   return (
-    <div className="g-orch" data-working={view.working || undefined} data-first-run={firstRun || undefined}>
+    <div className="g-orch" data-working={view.working || undefined} data-first-run={firstRun || undefined}
+      onDragEnter={event => onDrag(event, 1)} onDragOver={event => onDrag(event, 0)} onDragLeave={event => onDrag(event, -1)} onDrop={onDropFiles}>
       {firstRun ? (
         <div className="g-first">
           <p>{words.firstRun.intro}</p>
@@ -144,15 +181,45 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
       {seat && !opening && <Seat seat={seat} workspace={workspace} />}
       {!seat && view.doing && <p className="g-doing" role="status">{view.doing}…</p>}
       <form className="g-composer" onSubmit={submit} aria-label={words.composer}>
+        {files.length > 0 && <ul className="g-attached" aria-label={words.attached}>
+          {files.map(file => <Waiting key={file.id} file={file} remove={words.remove.replace('{name}', file.name)} onRemove={() => actions.detach(workspace, file.id)} />)}
+        </ul>}
         <textarea ref={box} data-composer rows={1} value={draft.text} placeholder={words.composer} aria-label={words.composer}
-          enterKeyHint="send" onChange={onChange} onKeyDown={onKey} onSelect={remember} onPaste={remember} onDrop={remember} />
+          enterKeyHint="send" onChange={onChange} onKeyDown={onKey} onSelect={remember} onPaste={onPaste} onDrop={remember} />
+        <Attach label={words.attach} onFiles={attach} />
         {stopping
           ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={() => void stop()} />
           : <IconButton icon="arrow-up" label={words.send} className="g-send" type="submit" loading={draft.sending}
-            disabled={!live || !draft.text.trim()} />}
+            disabled={!live || empty} />}
       </form>
-      {draft.notSent && <p className="g-not-sent" role="alert">{words.notSent}</p>}
+      {said && <p className="g-not-sent" role="alert">{said}</p>}
       {notStopped && <p className="g-not-sent" role="alert">{notStopped}</p>}
+      {dropping && <p className="g-drop" aria-hidden>{words.drop}</p>}
     </div>
+  )
+}
+
+/// The paperclip, and the browser's own chooser behind it.
+function Attach({ label, onFiles }: { label: string; onFiles(files: FileList | null): void }): ReactNode {
+  const chooser = useRef<HTMLInputElement>(null)
+  return <>
+    <IconButton icon="paperclip" label={label} className="g-attach" onClick={() => chooser.current?.click()} />
+    <input ref={chooser} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={event => {
+      onFiles(event.target.files)
+      // So the same file can be chosen again after it was taken out.
+      event.target.value = ''
+    }} />
+  </>
+}
+
+/// A file waiting to go: its picture, or its name, and a button to take it out.
+function Waiting({ file, remove, onRemove }: { file: Attachment; remove: string; onRemove(): void }): ReactNode {
+  const blob = useMemo(() => file.image ? new Blob([file.data as BlobPart], { type: file.mime }) : null, [file])
+  const url = useBlobUrl(blob)
+  return (
+    <li className="g-waiting" data-image={file.image || undefined} title={file.name}>
+      {url ? <img src={url} alt={file.name} /> : <span className="g-waiting-name">{file.name}</span>}
+      <IconButton icon="x" label={remove} onClick={onRemove} />
+    </li>
   )
 }

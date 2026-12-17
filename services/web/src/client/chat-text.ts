@@ -1,54 +1,14 @@
-import MarkdownIt, { type Token } from 'markdown-it'
+import { attribute, ELEMENTS, parseMarkdown, safeLink, sameDestination, type Token } from './glacier/app'
 
-// HTML tokens let us preserve raw blocks, including script bodies, verbatim.
-// Only this DOM renderer sees the tokens. It never uses markdown-it's HTML renderer.
-const markdown = MarkdownIt({ html: true })
-
-// markdown-it drops a `file:` destination before it is a token. Let it be one,
-// so an image the agent names that way can be matched with what it sent. No
-// `file:` URL is ever put on the page: a link passes `safeLink`, and an image
-// is only ever drawn from the runner's bytes.
-const allowed = markdown.validateLink.bind(markdown)
-markdown.validateLink = url => /^file:/i.test(url) || allowed(url)
+export { sameDestination }
 
 /// The element for an image whose destination is `src`, or null to leave its
 /// alt text.
 export type ImageFor = (src: string, alt: string) => HTMLElement | null
 
-const unescaped = (text: string) => {
-  try {
-    return decodeURI(text)
-  } catch {
-    return text
-  }
-}
-
-/// Whether two destinations are one: markdown-it percent-encodes what it reads.
-export const sameDestination = (a: string, b: string) => unescaped(a) === unescaped(b)
-
-const tags = new Map<string, keyof HTMLElementTagNameMap>([
-  ['paragraph_open', 'p'], ['blockquote_open', 'blockquote'],
-  ['bullet_list_open', 'ul'], ['ordered_list_open', 'ol'], ['list_item_open', 'li'],
-  ['strong_open', 'strong'], ['em_open', 'em'], ['s_open', 's'],
-  ['table_open', 'table'], ['thead_open', 'thead'], ['tbody_open', 'tbody'],
-  ['tr_open', 'tr'], ['th_open', 'th'], ['td_open', 'td'],
-])
-
-function safeLink(href: string): URL | null {
-  // Use the browser's URL parser before checking the scheme. Relative links
-  // have no document base in a transcript from a runner.
-  try {
-    const url = new URL(href)
-    return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? url : null
-  } catch {
-    return null
-  }
-}
-
 function openElement(token: Token): HTMLElement {
   if (token.type === 'link_open') {
-    const href = token.attrGet('href')
-    const url = typeof href === 'string' ? safeLink(href) : null
+    const url = safeLink(attribute(token, 'href'))
     if (!url) return document.createElement('span')
     const link = document.createElement('a')
     link.href = url.href
@@ -65,7 +25,7 @@ function openElement(token: Token): HTMLElement {
     return heading
   }
 
-  const tag = tags.get(token.type)
+  const tag = Object.hasOwn(ELEMENTS, token.type) ? ELEMENTS[token.type as keyof typeof ELEMENTS] : undefined
   const node = document.createElement(tag ?? 'div')
   if (node instanceof HTMLOListElement) {
     const start = token.attrGet('start')
@@ -154,6 +114,6 @@ function appendTokens(parent: HTMLElement, tokens: readonly Token[], imageFor?: 
 export function prose(text: string, imageFor?: ImageFor): HTMLElement {
   const box = document.createElement('div')
   box.className = 'prose'
-  appendTokens(box, markdown.parse(text, {}), imageFor)
+  appendTokens(box, parseMarkdown(text), imageFor)
   return box
 }

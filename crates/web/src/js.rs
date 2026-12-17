@@ -801,24 +801,21 @@ impl WebRunner {
         self.0.compose(id, &text, &pasted).await.map_err(web_failure)
     }
 
-    /// Send `text` and `images` to an agent as the person's message. `images`
-    /// is an array of `{mime, data}`, `data` a `Uint8Array`. True when the
+    /// Send `text` and `images` to an agent as the person's message, with
+    /// `files` of any kind beside them. `images` is an array of `{mime, data}`
+    /// and `files` of `{name, data}`, `data` a `Uint8Array`. True when the
     /// agent was busy and it waits in its queue. A refusal for size rejects
-    /// with `refused` and `what` of `image_too_large` or `images_too_large`.
+    /// with `refused` and `what` of `image_too_large`, `images_too_large`,
+    /// `file_too_large` or `files_too_large`.
     #[wasm_bindgen(js_name = composeImages)]
-    pub async fn compose_images(&self, terminal: String, text: String, images: js_sys::Array, pasted: Vec<String>) -> Result<bool, JsValue> {
+    pub async fn compose_images(&self, terminal: String, text: String, images: js_sys::Array, pasted: Vec<String>, files: Option<js_sys::Array>) -> Result<bool, JsValue> {
         let id = Uuid::parse_str(&terminal).map_err(|e| failure("protocol", &e.to_string()))?;
-        let mut parsed = Vec::with_capacity(images.length() as usize);
-        for image in images.iter() {
-            let mime = Reflect::get(&image, &"mime".into()).ok().and_then(|m| m.as_string());
-            let data = Reflect::get(&image, &"data".into()).ok().filter(|d| d.is_instance_of::<Uint8Array>());
-            let (Some(mime), Some(data)) = (mime, data) else { return Err(failure("protocol", "an image is {mime, data}")) };
-            parsed.push((mime, Uint8Array::from(data).to_vec()));
-        }
-        self.0.compose_images(id, &text, &parsed, &pasted).await.map_err(web_failure)
+        let images = attachments(&images, "mime")?;
+        let files = files.map_or(Ok(Vec::new()), |files| attachments(&files, "name"))?;
+        self.0.compose_with_files(id, &text, &images, &files, &pasted).await.map_err(web_failure)
     }
 
-    /// What the composer may send, as JSON: `{images, each, total}`.
+    /// What the composer may send, as JSON: `{images, files, each, total}`.
     #[wasm_bindgen(js_name = composeLimits)]
     pub fn compose_limits(&self) -> String {
         serde_json::to_string(&self.0.compose_limits()).unwrap_or_default()
@@ -905,6 +902,19 @@ pub fn work_failure(word: &str, code: &str, what: &str) -> String {
     farcooler_client::work_view::failure(word, code, what).into()
 }
 
+
+/// The composer's images or files: an array of `{<named>, data}`, `data` a
+/// `Uint8Array`, with `named` the MIME type's key or the name's.
+fn attachments(items: &js_sys::Array, named: &str) -> Result<Vec<(String, Vec<u8>)>, JsValue> {
+    let mut parsed = Vec::with_capacity(items.length() as usize);
+    for item in items.iter() {
+        let name = Reflect::get(&item, &named.into()).ok().and_then(|m| m.as_string());
+        let data = Reflect::get(&item, &"data".into()).ok().filter(|d| d.is_instance_of::<Uint8Array>());
+        let (Some(name), Some(data)) = (name, data) else { return Err(failure("protocol", "an attachment is {mime or name, data}")) };
+        parsed.push((name, Uint8Array::from(data).to_vec()));
+    }
+    Ok(parsed)
+}
 
 fn board_id(id: &str) -> Result<Uuid, JsValue> {
     Uuid::parse_str(id).map_err(|e| failure("protocol", &e.to_string()))

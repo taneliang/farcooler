@@ -47,7 +47,8 @@ export const LAYERS = Object.freeze({
   sync: { values: ['protocol', 'store'], types: [], packages: [] },
   select: { values: ['protocol', 'store'], types: [], packages: ['react'] },
   route: { values: [], types: [], packages: [] },
-  components: { values: [], types: [], packages: ['react'] },
+  /// markdown-it only parses (components/prose): what is drawn is React's.
+  components: { values: [], types: [], packages: ['react', 'markdown-it'] },
   screens: { values: ['select', 'components', 'route'], types: ['store', 'protocol', 'sync'], packages: ['react'] },
   /// The frame (ov-1742): the sidebar, the panel, the pane's modes, the tab
   /// bar, the keyboard map, navigation. It reads through selectors and

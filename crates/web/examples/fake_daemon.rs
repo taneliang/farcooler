@@ -42,6 +42,12 @@
 //! and it runs from then on; `stu-9`'s is refused. With `seat-gone` there is no orchestrator until
 //! `workspace.start_orchestrator`, which writes the harness to `started`.
 //!
+//! **Files** (ov-1895): a file called `uploads` beside the typed log makes it a
+//! runner that takes files uploaded first (`terminal.paste_file`), each logged
+//! in `images` or, by name, in `files` when a compose names it; and the
+//! conversation gains a call, two files the agent sent, and a reply in Markdown
+//! that names one of them.
+//!
 //! **A busy runner** (ov-1513): a file called `slow` beside the typed log holds
 //! a number of milliseconds each `daemon.version` waits before it is answered,
 //! with everything behind it, as on a runner that queues its probe.
@@ -372,10 +378,28 @@ fn pane(typed_log: &Path, n: u8, out: Arc<Mutex<std::io::Stdout>>) {
     });
 }
 
-fn chat_page() -> farcooler_protocol::v1::AgentRowPage {
+/// What the conversation gains with `uploads`: a call with its detail, a send
+/// of a picture and a log, and a reply that shows the picture.
+const CALL: &str = r#"{"ord":2,"rev":2,"id":"tool:1","turn":"turn:a","provisional":false,"kind":{"Tool":{"name":"Bash","status":"Done","summary":"Render the invoice","input":"render invoice.png","result":"wrote invoice.png","diff":[]}}}"#;
+const SENT: &str = r#"{"ord":3,"rev":2,"id":"tool:2","turn":"turn:a","provisional":false,"kind":{"Tool":{"name":"SendUserFile","status":"Done","summary":"invoice.png","diff":[],"sent":{"caption":"The first page, and its log.","files":[
+  {"name":"invoice.png","mime":"image/png","size":70,"size_words":"70 bytes","image":true,"auto":true,"fetchable":true},
+  {"name":"invoice.log","mime":"text/plain","size":18,"size_words":"18 bytes","image":false,"auto":false,"fetchable":true}]}}}}"#;
+const REPLY: &str = r#"{"ord":4,"rev":2,"id":"prose:2","turn":"turn:a","provisional":false,"kind":{"Prose":{"text":"It has **two** pages:\n\n![First page](/work/invoice.png)","conclusion":false,"at_ms":null,"images":[
+  {"src":"/work/invoice.png","row":"tool:2","index":0,"name":"invoice.png","mime":"image/png","size":70,"size_words":"70 bytes","image":true,"auto":true,"fetchable":true}]}}}"#;
+/// The sent picture: one pixel.
+const PIXEL: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc, 0xcf, 0xc0, 0x50, 0x0f, 0, 4, 0x85, 1, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+fn chat_page(files: bool) -> farcooler_protocol::v1::AgentRowPage {
     use farcooler_protocol::v1::{AgentRow, AgentRowPage};
     let row = |id: &str, ord: u64, rev: u64, json: &str| AgentRow { id: id.into(), ord, rev, row_json: json.into() };
-    AgentRowPage { epoch: EPOCH, rev: 2, rows: vec![row("turn:a", 0, 1, TURN), row("prose:1", 1, 2, PROSE)], ..Default::default() }
+    let mut rows = vec![row("turn:a", 0, 1, TURN), row("prose:1", 1, 2, PROSE)];
+    if files {
+        rows.extend([row("tool:1", 2, 2, CALL), row("tool:2", 3, 2, SENT), row("prose:2", 4, 2, REPLY)]);
+    }
+    AgentRowPage { epoch: EPOCH, rev: 2, rows, ..Default::default() }
 }
 
 fn chat_nothing_new() -> farcooler_protocol::v1::AgentRowChanges {
@@ -389,6 +413,8 @@ fn main() {
     let mut stdin = std::io::stdin().lock();
     let mut buf = BytesMut::new();
     let mut chunk = [0u8; 1 << 14];
+    // Each whole file uploaded for a compose to name, by its transfer: its type and size.
+    let mut staged = std::collections::HashMap::new();
     let mut mine = None;
     loop {
         let Some(env) = framing::decode(&mut buf).expect("a frame") else {
@@ -417,7 +443,15 @@ fn main() {
                         capability::AGENT_COMPOSE.to_string(),
                         capability::COMPOSE.to_string(),
                         capability::CHANGES.to_string(),
-                    ],
+                    ]
+                    .into_iter()
+                    .chain(
+                        [capability::AGENT_FILES, capability::COMPOSE_UPLOAD, capability::COMPOSE_FILES]
+                            .into_iter()
+                            .filter(|_| typed_log.with_file_name("uploads").exists())
+                            .map(str::to_string),
+                    )
+                    .collect(),
                     ..Default::default()
                 }))]
             }
@@ -667,7 +701,20 @@ fn main() {
                     writeln!(log, "{} {}", n.kind, n.body).unwrap();
                     vec![support::answer(&req, result::Value::TaskNote(Default::default()))]
                 }
-                ("agent.rows", _) => vec![support::answer(&req, result::Value::AgentRowPage(chat_page()))],
+                ("agent.rows", _) => vec![support::answer(&req, result::Value::AgentRowPage(chat_page(typed_log.with_file_name("uploads").exists())))],
+                ("agent.file", Some(request::Payload::AgentFile(asked))) => {
+                    let bytes = if asked.index == 0 { PIXEL } else { b"wrote invoice.png\n" };
+                    vec![support::answer(&req, result::Value::AgentFile(support::file_piece(bytes, asked.offset)))]
+                }
+                ("terminal.paste_file", Some(request::Payload::TerminalFilePut(put))) => {
+                    let stored = put.offset + put.chunk.len() as u64;
+                    let whole = stored == put.total_size;
+                    if whole {
+                        staged.insert(put.transfer_id, (put.mime, stored));
+                    }
+                    let path = whole.then(|| "/fake/staged".to_string());
+                    vec![support::answer(&req, result::Value::TerminalFilePut(farcooler_protocol::v1::TerminalFilePutResult { stored, path }))]
+                }
                 ("agent.rows_follow", _) => {
                     // Held a moment, off this loop: the control session must
                     // go on answering keystrokes while a conversation waits.
@@ -687,6 +734,14 @@ fn main() {
                         match block.content {
                             Some(Content::Text(t)) => text = t,
                             Some(Content::Image(i)) => writeln!(images, "{} {}", i.mime_type, i.data.len()).unwrap(),
+                            Some(Content::StagedImage(id)) => {
+                                let (mime, size) = &staged[&id];
+                                writeln!(images, "{mime} {size}").unwrap();
+                            }
+                            Some(Content::StagedFile(file)) => {
+                                let mut files = std::fs::OpenOptions::new().create(true).append(true).open(typed_log.with_file_name("files")).unwrap();
+                                writeln!(files, "{} {}", file.name, staged[&file.transfer_id].1).unwrap();
+                            }
                             _ => {}
                         }
                     }

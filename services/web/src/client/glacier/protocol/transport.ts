@@ -6,7 +6,7 @@
 /// Nothing above the sync layer imports this file: screens never call the
 /// runner, they read the store and call actions.
 
-import type { Message, Page, Sends, Topic } from './messages'
+import type { Message, Page, RowFile, Sends, Topic } from './messages'
 
 export interface Transport {
   /// Start telling `deliver` about `topic`, from `cursor` when the caller
@@ -18,6 +18,30 @@ export interface Transport {
   /// A write: answer, approve, retry, move. Resolves with what the runner
   /// says changed, which the store applies as the write's own truth.
   write(action: Write): Promise<Message | null>
+  /// The bytes of a file a thread's row draws (ov-1895).
+  file?(terminal: string, file: RowFile): Promise<Uint8Array>
+  /// What the runner takes beside a message, or null when it can't say.
+  limits?(): Limits | null
+}
+
+/// What a runner takes beside a message (`WebRunner.composeLimits`).
+export interface Limits {
+  readonly images: boolean
+  readonly files: boolean
+  /// The most bytes in one, and in all of a message's images or of its files.
+  readonly each: number
+  readonly total: number
+}
+
+/// A file waiting in the composer, or sent with its message. An `image` goes
+/// into the agent's box as one; anything else is put on the runner, and the
+/// agent is given its path.
+export interface Attachment {
+  readonly id: number
+  readonly name: string
+  readonly mime: string
+  readonly image: boolean
+  readonly data: Uint8Array
 }
 
 export type Write =
@@ -29,7 +53,8 @@ export type Write =
   | { action: 'move'; ticket: string; status: string }
   /// A message to an agent, as the person typed it (ov-1739): `pasted` is
   /// what of `text` they pasted, which the runner puts in as a paste.
-  | { action: 'say'; terminal: string; text: string; pasted: readonly string[] }
+  /// `files` is what they attached, when they did.
+  | { action: 'say'; terminal: string; text: string; pasted: readonly string[]; files?: readonly Attachment[] }
   /// Stop the turn the agent is on.
   | { action: 'stop'; terminal: string }
   /// Bring back a terminal that failed, exited or was lost.

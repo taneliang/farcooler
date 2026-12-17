@@ -11,6 +11,7 @@ import type { Changes, Message, Topic } from '../protocol/messages'
 import { scopeOf, topicKey } from '../protocol/messages'
 import type { Transport } from '../protocol/transport'
 import type { Store } from '../store/store'
+import { Files } from './files'
 
 interface Open {
   readonly topic: Topic
@@ -44,9 +45,12 @@ export class Sync {
   /// Another board's say nothing of it: a ticket that left there may be here.
   private readonly reads = new Map<Set<string>, string>()
   private readonly linger: number
+  /// The files the threads draw, over the same transport (ov-1895).
+  readonly files: Files
 
   constructor(private readonly store: Store, private readonly transport: Transport, options: SyncOptions = {}) {
     this.linger = options.linger ?? 30_000
+    this.files = new Files(transport)
   }
 
   /// Read `topic` until the returned function is called.
@@ -117,6 +121,7 @@ export class Sync {
     }
     this.open.clear()
     this.reads.clear()
+    this.files.dispose()
   }
 
   private connect(key: string, open: Open, cursor: string | null): void {

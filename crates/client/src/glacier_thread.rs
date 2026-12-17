@@ -7,9 +7,15 @@
 //!
 //! - `turn`: the person's message, as typed. `working` is set on the newest
 //!   turn while the orchestrator is on it, which is what turns Send into Stop.
-//! - `prose`: what the orchestrator said.
+//! - `prose`: what the orchestrator said, in Markdown.
 //! - `tool`: one line for a call or a subagent, `state` run, done or fail:
-//!   the newest one in a working turn is the pane's faint last line.
+//!   the newest one in a working turn is the pane's faint last line. A call
+//!   with something to show carries `detail`: what it was called with, an
+//!   edit's lines, and what it answered (ov-1895).
+//! - `files`: what the orchestrator sent (`SendUserFile`), with its caption.
+//! - `files` on a row: the files it draws, each named by the row and the place
+//!   that `agent.file` or `agent.image` takes: a send's, a message's own
+//!   images, and the images a reply's Markdown names (with `src`).
 //! - `at`: when it happened, where the row says, so the pane can place a
 //!   landing among the rows.
 //! - `notice`: anything nobody typed (a compaction, a held message, an ask
@@ -26,9 +32,39 @@
 
 use serde_json::{Value, json};
 
-/// The pane's words. `{n}`, `{who}` and `{key}` mark where values go.
+use crate::conversation_words::{self, Words};
+use crate::plan_view::words::{Style, capitalize};
+
+/// What the composer says for each word a message or a file is refused with:
+/// the conversation's own sentences, and the two only this composer needs.
+fn refusals(said: &Words) -> Value {
+    let mut out = json!({
+        "unreadable": "That file couldn’t be read, so it wasn’t attached.",
+        "runner_too_old": "This runner needs a newer Far Cooler to take that. Update it, then try again.",
+    });
+    for (word, issue) in &said.send {
+        if let (false, Some(text)) = (word.is_empty(), &issue.text) {
+            out[*word] = json!(capitalize(text));
+        }
+    }
+    out
+}
+
+/// The pane's words. `{n}`, `{who}`, `{name}`, `{size}` and `{key}` mark where values go.
 pub fn words() -> Value {
+    let said = conversation_words::words(Style::Material, "the orchestrator");
+    let phrase = |name: &str| Style::Material.from_title(said.phrases.get(name).map_or("", String::as_str));
     json!({
+        "attach": "Attach files",
+        "attached": "Files to send",
+        "remove": "Remove {name}",
+        "drop": "Drop files to attach",
+        "refused": refusals(&said),
+        "files": {
+            "download": phrase("file_download"), "tooLarge": phrase("file_too_large"), "failed": said.phrases.get("file_failed"),
+            "retry": phrase("file_retry"), "load": phrase("image_load"), "loading": phrase("image_loading"),
+            "open": phrase("image_open"), "actual": phrase("image_actual"), "fit": phrase("image_fit"), "close": phrase("image_close"),
+        },
         "thread": "Conversation with the orchestrator",
         "composer": "Message the orchestrator",
         "send": "Send", "stop": "Stop",
@@ -108,17 +144,17 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
             let nobody = body["notice"].as_bool().unwrap_or(false) || !body["harness"].is_null();
             let working = body["outcome"].is_null() && body["activity"].as_str() == Some("Busy");
             let kind = if typed && !nobody { "turn" } else { "notice" };
-            (kind, text("prompt"), json!({ "working": working, "turn": kind == "notice" }))
+            (kind, text("prompt"), json!({ "working": working, "turn": kind == "notice", "files": pictures(&body["images"], id) }))
         }
-        "Prose" => ("prose", text("text"), json!({})),
+        "Prose" => ("prose", text("text"), json!({ "files": sent(&body["images"], id) })),
+        "Tool" if !body["sent"].is_null() => {
+            let caption = body["sent"]["caption"].as_str().unwrap_or_default().to_string();
+            ("files", caption, json!({ "files": sent(&body["sent"]["files"], id) }))
+        }
         "Tool" => {
-            if !body["sent"].is_null() {
-                ("notice", format!("Sent {}", text("summary")).trim().to_string(), json!({}))
-            } else {
-                let summary = text("summary");
-                let line = if summary.is_empty() { text("name") } else { summary };
-                ("tool", line, json!({ "state": state(body["status"].as_str()) }))
-            }
+            let summary = text("summary");
+            let line = if summary.is_empty() { text("name") } else { summary };
+            ("tool", line, json!({ "state": state(body["status"].as_str()), "detail": detail(body) }))
         }
         "Subagent" => {
             let line = [text("type_words"), text("description")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
@@ -139,7 +175,7 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
         "Gap" => ("notice", "Part of this conversation couldn't be read.".to_string(), json!({})),
         _ => return None,
     };
-    if words.trim().is_empty() && kind != "turn" && extra["turn"] != true {
+    if words.trim().is_empty() && kind != "turn" && extra["turn"] != true && extra["files"].is_null() {
         return None;
     }
     let mut out = json!({ "id": id, "thread": thread, "ord": ord, "kind": kind, "text": words });
@@ -148,9 +184,76 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
         out["at"] = json!(at);
     }
     for (key, value) in extra.as_object().into_iter().flatten() {
-        if value != &json!(false) { out[key] = value.clone() }
+        if value != &json!(false) && !value.is_null() { out[key] = value.clone() }
     }
     Some(crate::glacier_shell::entity(out))
+}
+
+/// What a call's line opens to, or null when there is nothing behind it: its
+/// name, its input, an edit's lines and its answer, as the runner cut them.
+fn detail(tool: &Value) -> Value {
+    let mut out = json!({});
+    for key in ["input", "result"] {
+        if let Some(text) = tool[key].as_str().filter(|text| !text.is_empty()) {
+            out[key] = json!(text);
+        }
+    }
+    let hunks: Vec<&Value> = tool["diff"].as_array().into_iter().flatten().map(|hunk| &hunk["lines"]).collect();
+    if !hunks.is_empty() {
+        out["diff"] = json!(hunks);
+    }
+    if out.as_object().is_some_and(|o| o.is_empty()) {
+        return Value::Null;
+    }
+    out["name"] = tool["name"].clone();
+    out
+}
+
+/// The files of a send, or the sent images a reply's Markdown names, or null
+/// for none. A reply's carry `src` and the row that sent them; a send's are on
+/// `row` itself, by their place.
+fn sent(files: &Value, row: &str) -> Value {
+    let files: Vec<Value> = files
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(at, file)| {
+            let flag = |key: &str| file[key].as_bool().unwrap_or(false);
+            let mut out = json!({
+                "from": "file", "row": file["row"].as_str().unwrap_or(row), "index": file["index"].as_u64().unwrap_or(at as u64),
+                "name": file["name"], "mime": file["mime"], "size": file["size_words"],
+                "image": flag("image"), "auto": flag("auto"), "fetchable": flag("fetchable"),
+            });
+            if let Some(src) = file["src"].as_str() {
+                out["src"] = json!(src);
+            }
+            out
+        })
+        .collect();
+    if files.is_empty() { Value::Null } else { json!(files) }
+}
+
+/// The images a person's message carried, or null for none.
+fn pictures(images: &Value, row: &str) -> Value {
+    if images.as_array().is_none_or(Vec::is_empty) {
+        return Value::Null;
+    }
+    let said = conversation_words::words(Style::Material, "").phrases;
+    let name = said.get("image_attached").map_or("", String::as_str);
+    let files: Vec<Value> = images
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(at, image)| {
+            json!({
+                "from": "image", "row": row, "index": at, "name": name.replace("{n}", &(at + 1).to_string()), "mime": image["mime"],
+                "size": "", "image": true, "auto": true, "fetchable": true,
+            })
+        })
+        .collect();
+    json!(files)
 }
 
 fn state(status: Option<&str>) -> &'static str {
@@ -267,6 +370,56 @@ mod tests {
             row(0, "ask:1", json!({ "Ask": { "kind": "Question", "text": "Run it?", "answered": false } })),
         ] }), "s");
         assert_eq!(out["changes"]["row"]["put"][0]["text"], "Asked: Run it?");
+    }
+
+    /// A call opens to what it was called with and what it answered (ov-1895).
+    #[test]
+    fn a_call_carries_its_detail_and_one_with_nothing_behind_it_does_not() {
+        let out = page(&json!({ "epoch": 1, "rev": 1, "rows": [
+            row(0, "t:1", json!({ "Tool": { "name": "Bash", "summary": "List", "status": "Done", "input": "command: ls", "result": "a\nb", "diff": [] } })),
+            row(1, "t:2", json!({ "Tool": { "name": "Edit", "summary": "x.rs", "status": "Done", "diff": [{ "lines": ["-a", "+b"] }] } })),
+            row(2, "t:3", json!({ "Tool": { "name": "Read", "summary": "y", "status": "Running", "diff": [] } })),
+        ] }), "s");
+        let put = out["changes"]["row"]["put"].as_array().unwrap();
+        assert_eq!(put[0]["detail"], json!({ "name": "Bash", "input": "command: ls", "result": "a\nb" }));
+        assert_eq!(put[1]["detail"], json!({ "name": "Edit", "diff": [["-a", "+b"]] }));
+        assert!(put[2].get("detail").is_none());
+    }
+
+    /// Files name the row and place the runner is asked for, whoever drew them.
+    #[test]
+    fn files_are_named_by_the_row_that_holds_them() {
+        let file = |name: &str| json!({ "name": name, "mime": "image/png", "size": 9, "size_words": "9 bytes", "image": true, "auto": true, "fetchable": true });
+        let mut named = file("a.png");
+        named["src"] = json!("/w/a.png");
+        named["row"] = json!("tool:send");
+        named["index"] = json!(1);
+        let out = page(&json!({ "epoch": 1, "rev": 1, "rows": [
+            row(0, "turn:a", json!({ "Turn": { "prompt": "", "origin": "Typed", "outcome": "Finished", "images": [{ "mime": "image/png" }, { "mime": "image/jpeg" }] } })),
+            row(1, "tool:send", json!({ "Tool": { "name": "SendUserFile", "summary": "x", "status": "Done", "sent": { "files": [file("b.png"), file("a.png")] } } })),
+            row(2, "prose:a", json!({ "Prose": { "text": "![a](/w/a.png)", "images": [named] } })),
+            row(3, "prose:b", json!({ "Prose": { "text": "None." } })),
+        ] }), "s");
+        let put = out["changes"]["row"]["put"].as_array().unwrap();
+        assert_eq!((&put[0]["files"][1]["from"], &put[0]["files"][1]["index"], &put[0]["files"][1]["name"]), (&json!("image"), &json!(1), &json!("Attached image 2")));
+        // A send with no caption is still a row: its files are what it says.
+        assert_eq!((&put[1]["kind"], &put[1]["text"]), (&json!("files"), &json!("")));
+        assert_eq!((&put[1]["files"][1]["row"], &put[1]["files"][1]["index"]), (&json!("tool:send"), &json!(1)));
+        assert_eq!((&put[2]["files"][0]["row"], &put[2]["files"][0]["index"], &put[2]["files"][0]["src"]), (&json!("tool:send"), &json!(1), &json!("/w/a.png")));
+        assert!(put[3].get("files").is_none());
+    }
+
+    /// The composer's refusals are the conversation's, plus its own two.
+    #[test]
+    fn every_word_a_file_is_refused_with_has_a_sentence() {
+        let words = words();
+        for word in ["image_too_large", "images_too_large", "images", "file_too_large", "files_too_large", "files", "file", "image", "unreadable", "runner_too_old"] {
+            assert!(words["refused"][word].as_str().is_some_and(|s| s.ends_with('.')), "{word}");
+        }
+        for (name, text) in words["files"].as_object().unwrap() {
+            assert!(text.as_str().is_some_and(|t| !t.is_empty()), "{name}");
+        }
+        assert_eq!(words["files"]["retry"], "Try again");
     }
 
     #[test]

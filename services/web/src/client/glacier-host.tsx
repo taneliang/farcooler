@@ -76,6 +76,8 @@ function silent(): ShellWords {
     count: none,
     thread: {
       thread: '', composer: '', send: '', stop: '', older: '', reply: '', openOnNeeds: '', openLanding: '', notSent: '', noOrchestrator: '',
+      attach: '', attached: '', remove: '', drop: '', refused: {},
+      files: { download: '', tooLarge: '', failed: '', retry: '', load: '', loading: '', open: '', actual: '', fit: '', close: '' },
       firstRun: { intro: '', prompt: '', asks: [] },
     } satisfies ThreadWords,
     needs: {

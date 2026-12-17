@@ -282,7 +282,20 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       const rows = entries.filter(entry => entry.target.isConnected)
         .map(entry => [entry.target as HTMLElement, entry.borderBoxSize?.[0]?.blockSize ?? (entry.target as HTMLElement).offsetHeight] as const)
         .filter(([, px]) => px > 0)
-      if ((place(node, rows) || height !== view.current.height) && look(node, height) !== 'whole') redraw()
+      // A row opened in a list that keeps to its bottom: what it shows comes up into view, but its own line never goes
+      // past the top, or what was pressed would be gone and the end of what it opened would be all there is.
+      const top = node.scrollTop
+      const opened = stuck.current ? rows.find(([row, px]) => {
+        const index = Number(row.dataset.index)
+        return px > extent.heightOf(index) && extent.offsetOf(index) >= top && row.querySelector('[aria-expanded="true"]')
+      }) : undefined
+      const moved = place(node, rows)
+      const at = opened ? extent.offsetOf(Number(opened[0].dataset.index)) : Infinity
+      if (at < extent.total - height) {
+        stuck.current = false
+        node.scrollTop = at
+      }
+      if ((moved || height !== view.current.height) && look(node, height) !== 'whole') redraw()
     })
   }, [rowHeight, place, look])
   useLayoutEffect(() => () => observer?.disconnect(), [observer])
@@ -311,6 +324,12 @@ export function VirtualList(props: VirtualListProps): ReactNode {
     if (event.metaKey || event.ctrlKey || event.altKey || !count) return
     // A field in a row takes its own keys: a J typed there is a letter.
     if ((event.target as HTMLElement).closest('textarea, input')) return
+    // Enter on a link or a button of the active row presses it: it is the row's own tab stop.
+    const pressed = (event.target as HTMLElement).closest('a, button')?.closest<HTMLElement>('[data-index]')
+    if (event.key === 'Enter' && pressed && Number(pressed.dataset.index) === active) {
+      if (event.repeat) event.preventDefault()
+      return
+    }
     if (event.key === 'Enter' && active >= 0) {
       // Once for a held key: the Enter that pressed a button or sent a reply may still be down.
       if (!event.repeat) props.onOpen?.(active)

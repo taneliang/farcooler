@@ -18,9 +18,9 @@
 /// event comes a quarter second later (daemon watch.rs), and until a read of
 /// Needs you that began after the runner took it, the list may still hold it.
 
-import type { Changes, Kind, Message, Page, Topic } from './messages'
+import type { Changes, Kind, Message, Page, RowFile, Topic } from './messages'
 import { topicKey } from './messages'
-import type { Transport, Write } from './transport'
+import type { Limits, Transport, Write } from './transport'
 
 /// What a `PushLink`'s subscription says, as crates/client's `event_json`
 /// writes it: the runner's `Event`, named by its field, with the ids that say
@@ -62,6 +62,9 @@ export interface PushLink {
   /// The whole topic again from what the link already holds, asking the
   /// runner nothing, or null when it holds nothing to say it from.
   local?(topic: Topic): TopicRead | null
+  /// `Transport.file` and `Transport.limits`, on this connection.
+  file?(terminal: string, file: RowFile): Promise<Uint8Array>
+  limits?(): Limits | null
 }
 
 /// The one timer this needs, from outside: a failed read is tried again.
@@ -185,6 +188,14 @@ export class PushTransport implements Transport {
     this.readNeeds()
     // The write's own truth: the item is gone.
     return { type: 'delta', topic: 'needs', from: '', cursor: '', changes: { need: { drop: [need] } } }
+  }
+
+  file(terminal: string, file: RowFile): Promise<Uint8Array> {
+    return this.link?.file?.(terminal, file) ?? Promise.reject(new Error('closed'))
+  }
+
+  limits(): Limits | null {
+    return this.link?.limits?.() ?? null
   }
 
   private readNeeds(): void {

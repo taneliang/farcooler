@@ -63,6 +63,12 @@ async fn images_go_with_the_message_and_the_limits_are_the_runners() {
             let refused = runner.compose_images(TERMINAL, "too big", &[("image/png".into(), big)], &[]).await.unwrap_err();
             assert_eq!(refused.refusal().map(|(_, what)| what), Some("images_too_large"));
             assert_eq!(seen.composed.lock().await.len(), 1, "nothing went");
+
+            // Any other file needs a runner that takes one: this one says it doesn't, and is sent nothing (ov-1895).
+            assert!(!limits.files, "no compose_files");
+            let refused = runner.compose_with_files(TERMINAL, "read it", &[], &[("notes.md".into(), b"# Notes".to_vec())], &[]).await.unwrap_err();
+            assert_eq!(refused.word(), "runner_too_old");
+            assert_eq!(seen.composed.lock().await.len(), 1, "nothing went");
         })
         .await;
 }

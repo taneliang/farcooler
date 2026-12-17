@@ -102,6 +102,15 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 .ui-dialog-foot { display: flex; justify-content: flex-end; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-1); }
 .ui-dialog-foot .ui-button { border-radius: var(--r-lg); }
 
+/* The picture viewer: the window's size, the picture fitted to it or at its own size. */
+.ui-viewer { position: fixed; z-index: 21; inset: var(--sp-2); box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
+.ui-viewer-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); }
+.ui-viewer-name { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; font-weight: var(--w-strong); }
+.ui-viewer-stage { flex: 1; min-height: 0; display: flex; padding: 0 var(--sp-2) var(--sp-2); overflow: auto; }
+.ui-viewer-stage:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.ui-viewer-stage img { max-width: 100%; max-height: 100%; margin: auto; cursor: zoom-in; }
+.ui-viewer[data-full] .ui-viewer-stage img { max-width: none; max-height: none; cursor: zoom-out; }
+
 /* Command palette. Items sit 8px inside a 12px corner: radius 4. */
 .ui-palette { position: fixed; z-index: 21; top: var(--palette-top); left: 50%; transform: translateX(-50%); box-sizing: border-box; display: flex; flex-direction: column; width: min(var(--palette-w), calc(100vw - var(--sp-4))); max-height: calc(100dvh - 2 * var(--palette-top)); overflow: hidden; border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); outline: 0; }
 .ui-palette-search { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--page-head-h); padding: 0 var(--sp-4); border-bottom: var(--hairline) solid var(--border); color: var(--text-faint); }

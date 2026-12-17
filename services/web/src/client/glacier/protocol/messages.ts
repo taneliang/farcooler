@@ -79,10 +79,16 @@ export interface Entities {
     /// Its place, never renumbered: the history cursor.
     ord: number
     /// How it is drawn; the words are the core's. `turn` is the person's
-    /// message, `prose` the agent's, `tool` one line for a call, `notice`
-    /// anything nobody typed.
-    kind: 'turn' | 'prose' | 'tool' | 'ask' | 'notice'
+    /// message, `prose` the agent's (Markdown), `tool` one line for a call,
+    /// `files` what the agent sent, with `text` its caption, `notice` anything
+    /// nobody typed.
+    kind: 'turn' | 'prose' | 'tool' | 'files' | 'ask' | 'notice'
     text: string
+    /// What a tool's line opens to (ov-1895); none when there is nothing to show.
+    detail?: RowDetail
+    /// The files the row draws: a send's, a message's own images, or the
+    /// images a reply's Markdown names (each with the `src` it names).
+    files?: readonly RowFile[]
     /// The newest turn, while the agent is on it: Send becomes Stop.
     working?: boolean
     /// A `notice` that is a turn nobody typed: it starts and ends the agent's
@@ -223,6 +229,35 @@ export interface Entities {
     /// Set only by an optimistic layer.
     pending?: string
   }
+}
+
+/// What a call was called with, the lines an edit changed, and what it
+/// answered, as the runner cut them.
+export interface RowDetail {
+  name: string
+  input?: string
+  diff?: readonly (readonly string[])[]
+  result?: string
+}
+
+/// One file of a thread's row: what the runner is asked for (a send's file, or
+/// a message's image, by its row and place, never a path), and how the runner
+/// says to draw it.
+export interface RowFile {
+  from: 'file' | 'image'
+  row: string
+  index: number
+  name: string
+  mime: string
+  /// Its size in words, "48 KB"; empty when the runner doesn't say.
+  size: string
+  /// A picture to draw, and whether to draw it before it is asked for.
+  image: boolean
+  auto: boolean
+  /// Small enough to fetch at all.
+  fetchable: boolean
+  /// The destination a reply's Markdown names it by.
+  src?: string
 }
 
 /// One of an item's answers: its words and what pressing it sends.

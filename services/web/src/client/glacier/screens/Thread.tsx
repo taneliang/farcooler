@@ -11,14 +11,18 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { Button, Icon, StatusGlyph } from '../../ui'
+import { Viewer } from '../../ui/viewer'
 import type { ThreadWords } from '../components/composer/words'
 import { VirtualList } from '../components/list/VirtualList'
+import { sameDestination } from '../components/prose/markdown'
+import { Prose } from '../components/prose/Prose'
 import { agentOf, glyphOf } from '../select/agents'
 import { rowOf } from '../select/board'
 import { sameThread, threadView, landingOf, needOf, primaryQuestion, refusalOf, sent, type ThreadView } from '../select/thread'
 import { useGlacier, useSelector, useTopic } from '../select/hooks'
 import type { Refusal, State } from '../store/store'
-import type { Entity } from '../protocol/messages'
+import type { Entity, RowDetail } from '../protocol/messages'
+import { Picture, RowFiles, useBlobUrl, type Viewing } from './Files'
 
 export interface ThreadProps {
   /// The orchestrator's terminal, or null before there is one.
@@ -49,7 +53,11 @@ export interface ThreadProps {
 
 /// The callbacks every line shares, held still so a line renders only for its own entity.
 interface Lines {
+  terminal: string | null
   words?: ThreadWords
+  /// Open or close a call's detail, and make its line the active one.
+  onToggle(row: string): void
+  onView(viewing: Viewing): void
   openOnNeeds(need: Entity<'need'>): boolean
   workspace?: string
   pagePrimary: boolean
@@ -75,8 +83,16 @@ export function Thread(props: ThreadProps): ReactNode {
   const activeKey = useSelector(state => state.ui.active[list] ?? null)
   const { lines } = view
   const keyOf = useCallback((i: number) => lines[i], [lines])
+  const [viewing, setViewing] = useState<Viewing | null>(null)
+  const onToggle = useCallback((id: string) => {
+    actions.activate(list, id)
+    actions.open(id, !store.read().ui.opened[id])
+  }, [actions, store, list])
   const shared: Lines = useMemo(() => ({
+    terminal,
     words: props.words,
+    onToggle,
+    onView: setViewing,
     openOnNeeds: props.openOnNeeds ?? (() => false),
     workspace: props.workspace,
     pagePrimary: props.pagePrimary ?? false,
@@ -87,11 +103,11 @@ export function Thread(props: ThreadProps): ReactNode {
     onReply: props.onReply ?? none,
     notTaken: props.notTaken ?? (() => ''),
     age: props.age ?? (() => ''),
-  }), [props.words, props.openOnNeeds, props.workspace, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.notTaken, props.age])
+  }), [terminal, onToggle, props.words, props.openOnNeeds, props.workspace, props.pagePrimary, props.onPrimary, props.onOpenNeeds, props.onOpenLanding, props.onOpenAgent, props.onReply, props.notTaken, props.age])
   const row = useCallback((i: number, isActive: boolean) => <Line line={lines[i]} active={isActive} shared={shared} />, [lines, shared])
   const onNearStart = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
-  // Enter on a line opens what it names: an agent's ticket, a landing, a question open on Needs you. A question's
-  // own buttons are the active line's tab stops instead (the thread is one stop; J / K move between lines).
+  // Enter on a line opens what it names: an agent's ticket, a landing, a question open on Needs you, a call's own
+  // detail. A question's buttons, a file's and a reply's links are the active line's tab stops instead (the thread is one stop; J / K move between lines).
   const onOpen = useCallback((i: number) => {
     const line = lines[i]
     const id = line.slice(line.indexOf(':') + 1)
@@ -105,9 +121,9 @@ export function Thread(props: ThreadProps): ReactNode {
     } else if (line.startsWith('need:')) {
       const need = needOf(id)(state)
       if (need && shared.openOnNeeds(need)) shared.onOpenNeeds(need)
-    }
+    } else if (rowOf(line)(state)?.detail) shared.onToggle(line)
   }, [lines, store, shared])
-  return (
+  return <>
     <VirtualList
       label={props.label}
       idPrefix="g-thread"
@@ -123,7 +139,14 @@ export function Thread(props: ThreadProps): ReactNode {
       onNearStart={onNearStart}
       onOpen={onOpen}
     />
-  )
+    {/* Beside the list, so a row that scrolls away as the agent goes on doesn't take its picture with it. */}
+    {viewing && props.words && <View {...viewing} words={props.words.files} onClose={() => setViewing(null)} />}
+  </>
+}
+
+function View({ blob, ...rest }: Viewing & { words: ThreadWords['files']; onClose(): void }): ReactNode {
+  const url = useBlobUrl(blob)
+  return url && <Viewer src={url} {...rest} />
 }
 
 const Line = memo(function Line(props: { line: string; active: boolean; shared: Lines }): ReactNode {
@@ -134,18 +157,57 @@ const Line = memo(function Line(props: { line: string; active: boolean; shared: 
   if (prefix === 'agent') return <AgentLine id={id} active={active} shared={shared} />
   if (prefix === 'need') return <Question id={id} active={active} shared={shared} />
   if (prefix === 'landing') return <LandingLine id={id} active={active} shared={shared} />
-  return <Row id={line} active={active} />
+  return <Row id={line} active={active} shared={shared} />
 })
 
-function Row(props: { id: string; active: boolean }): ReactNode {
+function Row(props: { id: string; active: boolean; shared: Lines }): ReactNode {
+  const { terminal, words, onView } = props.shared
   const select = useMemo(() => rowOf(props.id), [props.id])
   const row = useSelector(select)
+  // The active line's links, buttons and scrolling boxes are the tab stops after the thread.
+  const stop = props.active ? 0 : -1
+  const files = row?.files
+  const drawn = useMemo(() => terminal && words ? { terminal, words: words.files, stop, onView } as const : null, [terminal, words, stop, onView])
+  // A reply's picture is the file the agent sent under that name, and nothing else: no address it wrote is ever loaded.
+  const image = useCallback((src: string, alt: string) => {
+    const file = files?.find(held => held.src !== undefined && sameDestination(held.src, src))
+    return file && drawn ? <Picture {...drawn} file={file} alt={alt} /> : null
+  }, [files, drawn])
   if (!row) return null
+  if (row.kind === 'tool' && row.detail) return <Call id={props.id} text={row.text} state={row.state} detail={row.detail} active={props.active} onToggle={props.shared.onToggle} />
+  const prose = row.kind === 'prose'
   return (
     <div className="g-thread-row" data-kind={row.kind} data-state={row.state} data-active={props.active}>
       {row.kind === 'tool' && <span className="g-tool-mark" data-state={row.state} aria-hidden />}
-      <span className="g-row-text">{row.text}</span>
+      {prose ? <Prose text={row.text} stop={stop} image={image} /> : row.text && <span className="g-row-text">{row.text}</span>}
+      {!prose && files && drawn && <RowFiles {...drawn} files={files} />}
       {row.note && <span className="g-row-note">{row.note}</span>}
+    </div>
+  )
+}
+
+/// A call with something behind its line (ov-1895): a press, or Enter, opens
+/// what it was called with, what it changed and what it answered, as the old
+/// chat's did. Which are open is the store's, so a line scrolled away comes
+/// back as it was left.
+function Call(props: { id: string; text: string; state?: string; detail: RowDetail; active: boolean; onToggle(row: string): void }): ReactNode {
+  const { id, detail, active } = props
+  const open = useSelector(useCallback(state => state.ui.opened[id] === true, [id]))
+  const stop = active ? 0 : -1
+  return (
+    <div className="g-thread-row g-call" data-kind="tool" data-state={props.state} data-active={active}>
+      <button type="button" className="g-call-line" tabIndex={-1} aria-expanded={open} onClick={() => props.onToggle(id)}>
+        <span className="g-tool-mark" data-state={props.state} aria-hidden />
+        <span className="g-row-text">{props.text}</span>
+        <Icon of="chevron-down" />
+      </button>
+      {open && <div className="g-detail">
+        <span className="g-detail-name">{detail.name}</span>
+        {detail.input && <pre tabIndex={stop}>{detail.input}</pre>}
+        {detail.diff?.map((lines, at) => <pre key={at} className="g-diff" tabIndex={stop}>{lines.map((line, i) =>
+          <span key={i} data-side={line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : undefined}>{line}{'\n'}</span>)}</pre>)}
+        {detail.result && <pre tabIndex={stop}>{detail.result}</pre>}
+      </div>}
     </div>
   )
 }

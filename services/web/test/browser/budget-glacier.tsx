@@ -7,12 +7,13 @@
 import { memo, useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 
-import { Board, MemoryRunner, mountGlacier, Orchestrator, type ThreadWords } from '../../src/client/glacier/app'
+import { Board, MemoryRunner, mountGlacier, Orchestrator } from '../../src/client/glacier/app'
 import { VirtualList } from '../../src/client/glacier/components/list/VirtualList'
 import { boardLines, groupOf, ticketOf } from '../../src/client/glacier/select/board'
 import { useGlacier, useSelector, useTopic } from '../../src/client/glacier/select/hooks'
 import type { Entity } from '../../src/client/glacier/protocol/messages'
 import { budgetPage, type Fixture } from './budget-page'
+import { THREAD_WORDS } from './thread-words'
 
 /// The Board's words, as the core's `glacierBoardWords` says them.
 const BOARD_WORDS = { label: 'Tickets', tabs: 'Show', loading: 'Loading tickets', empty: {} }
@@ -96,18 +97,13 @@ runner.push(threadTopic, { row: { put: rows.slice(-200) } })
 const agentsTopic = { kind: 'agents', workspace } as const
 runner.push(agentsTopic, { agent: { put: [{ id: 'orch', v: 1, terminal, label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true }] } })
 
-const threadWords: ThreadWords = {
-  thread: 'Conversation with the orchestrator', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', older: 'Earlier messages',
-  reply: 'Reply…', openOnNeeds: 'Open on Needs you', openLanding: 'Open on Landings', notSent: 'Not sent.', noOrchestrator: '',
-  firstRun: { intro: '', prompt: '', asks: [] },
-}
 const never = () => false
 const nothing = () => {}
 /// The orchestrator pane as the app draws it, with the frame's part (the Agents list's topic) beside it. Until `open` the
 /// list isn't read, so the pane is there with its composer and no thread, as it is when the app starts.
 function Pane(props: { open: boolean }): ReactNode {
   useTopic(props.open ? agentsTopic : null)
-  return <section className="g-orch-host"><Orchestrator workspace={workspace} words={threadWords} label="Orchestrator" openOnNeeds={never} onOpenNeeds={nothing}
+  return <section className="g-orch-host"><Orchestrator workspace={workspace} words={THREAD_WORDS} label="Orchestrator" openOnNeeds={never} onOpenNeeds={nothing}
     onOpenLanding={nothing} onOpenAgent={nothing} age={() => ''} /></section>
 }
 

@@ -25,12 +25,14 @@
 ///   scrolls up. The core projects them (`glacierRows`). Nothing re-reads the
 ///   transcript: a page is read only when the runner can't say what changed.
 /// - The pane's writes: a message as typed (`compose`, with what was pasted,
-///   ov-1739) and Stop (`interrupt`).
+///   ov-1739; `composeImages` when files go with it, ov-1895) and Stop
+///   (`interrupt`). The files a thread draws are read by their row and place
+///   (`agentFile`, `agentImage`).
 ///
 /// Landings wait on the runner's `landing.list` (ov-1765): their topic reads
 /// as empty, and nothing here polls.
 
-import type { PushLink, Topic, TopicRead, Write } from './glacier/app'
+import type { Limits, PushLink, Topic, TopicRead, Write } from './glacier/app'
 import { eventFeed } from './runner-events'
 import { BoardLink, type BoardCore, type BoardRunner } from './glacier-board-link'
 
@@ -44,6 +46,12 @@ export interface LinkedRunner extends BoardRunner {
   agentRowsFollow?(terminal: string, epoch: number, afterRev: number, waitMs: number): Promise<string>
   /// `pasted` is what of `text` the person pasted; a runner before ov-1739 takes the two arguments.
   compose?(terminal: string, text: string, pasted: string[]): Promise<boolean>
+  /// `compose` with images and files beside the words, and what it takes of them (ov-1895).
+  composeImages?(terminal: string, text: string, images: { mime: string; data: Uint8Array }[], pasted: string[], files?: { name: string; data: Uint8Array }[]): Promise<boolean>
+  composeLimits?(): string
+  /// The bytes of a file the agent sent, and of an image on a message, by their row and place.
+  agentFile?(terminal: string, row: string, index: number): Promise<Uint8Array>
+  agentImage?(terminal: string, row: string, index: number): Promise<Uint8Array>
   interrupt?(terminal: string): Promise<void>
   answer?(terminal: string, ask: string, option: string): Promise<void>
   answerDecision?(task: string, body: string): Promise<void>
@@ -108,6 +116,14 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     restart: write => launch({ action: 'restart', terminal: write.terminal }),
     start: write => launch({ action: 'start_orchestrator', workspace: write.workspace, harness: write.agent }),
     say: async write => {
+      const { files = [] } = write
+      if (files.length) {
+        if (!runner.composeImages) return undefined
+        const images = files.filter(file => file.image).map(({ mime, data }) => ({ mime, data }))
+        const others = files.filter(file => !file.image).map(({ name: called, data }) => ({ name: called, data }))
+        await runner.composeImages(write.terminal, write.text, images, [...write.pasted], others)
+        return true
+      }
       if (!runner.compose) return undefined
       await runner.compose(write.terminal, write.text, [...write.pasted])
       return true
@@ -178,6 +194,12 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       const page = await rows(topic.terminal, Number(before), OLDER_ROWS)
       return { changes: page.changes, more: page.more ?? null }
     },
+    async file(terminal, file) {
+      const read = file.from === 'image' ? runner.agentImage : runner.agentFile
+      if (!read) throw new Error('unsupported')
+      return read.call(runner, terminal, file.row, file.index)
+    },
+    limits: () => (runner.composeLimits ? JSON.parse(runner.composeLimits()) as Limits : null),
     async write(action) {
       const done = await writes[action.action]?.(action as never)
       if (done === undefined) throw new Error('unsupported')

@@ -68,7 +68,22 @@ impl Runner {
     /// box too, as the apps' composers send them. The session refuses images
     /// past the limits (`compose_limits`) before anything is sent.
     pub async fn compose_images(&self, terminal: Uuid, text: &str, images: &[(String, Vec<u8>)], pasted: &[String]) -> Result<bool, WebError> {
-        Ok(self.session.compose_marked(terminal, text, images, &[], Some(pasted)).await?)
+        self.compose_with_files(terminal, text, images, &[], pasted).await
+    }
+
+    /// `compose_images`, with `files` (a name and bytes, any kind) too
+    /// (ov-1895): each uploaded first, and its path on the runner typed
+    /// before the text. Refused, with nothing sent, by a runner without
+    /// `compose_files`.
+    pub async fn compose_with_files(
+        &self,
+        terminal: Uuid,
+        text: &str,
+        images: &[(String, Vec<u8>)],
+        files: &[(String, Vec<u8>)],
+        pasted: &[String],
+    ) -> Result<bool, WebError> {
+        Ok(self.session.compose_marked(terminal, text, images, files, Some(pasted)).await?)
     }
 
     /// What the runner takes from the composer: whether it takes images at
@@ -77,10 +92,11 @@ impl Runner {
     /// limits are the paste's and the upload's); an older one carries them
     /// inside the request.
     pub fn compose_limits(&self) -> ComposeLimits {
-        use farcooler_protocol::capability::{COMPOSE, COMPOSE_UPLOAD};
+        use farcooler_protocol::capability::{COMPOSE, COMPOSE_FILES, COMPOSE_UPLOAD};
         let upload = self.session.can(COMPOSE_UPLOAD);
         ComposeLimits {
             images: self.session.can(COMPOSE),
+            files: upload && self.session.can(COMPOSE_FILES),
             each: if upload { farcooler_protocol::MAX_PASTE_FILE_BYTES } else { farcooler_protocol::MAX_COMPOSE_IMAGE_BYTES as u64 },
             total: if upload { farcooler_protocol::MAX_COMPOSE_UPLOAD_BYTES as u64 } else { farcooler_protocol::MAX_COMPOSE_IMAGE_BYTES as u64 },
         }
@@ -97,8 +113,10 @@ impl Runner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ComposeLimits {
     pub images: bool,
-    /// The most bytes in one image.
+    /// Whether it takes a file that isn't an image.
+    pub files: bool,
+    /// The most bytes in one image, or one file.
     pub each: u64,
-    /// The most bytes in all of a message's images together.
+    /// The most bytes in all of a message's images together, and again in all its files.
     pub total: u64,
 }

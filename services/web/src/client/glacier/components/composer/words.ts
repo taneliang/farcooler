@@ -19,6 +19,29 @@ export interface ThreadWords {
   openLanding: string
   /// The composer couldn't send: the words stay in the box.
   notSent: string
+  /// Attaching files (ov-1895): the button, the list of what waits, a waiting
+  /// file's own button ("Remove {name}"), and the pane while files are held over it.
+  attach: string
+  attached: string
+  remove: string
+  drop: string
+  /// Why a message or a file wasn't taken, by the runner's word for it; a word not here is `notSent`.
+  refused: Readonly<Record<string, string>>
+  /// What a file in the thread says and offers.
+  files: {
+    download: string
+    tooLarge: string
+    failed: string
+    retry: string
+    /// "Load image ({size})".
+    load: string
+    loading: string
+    /// "Open {name}".
+    open: string
+    actual: string
+    fit: string
+    close: string
+  }
   /// No orchestrator yet to send to.
   noOrchestrator: string
   /// First run: what the orchestrator does, and three asks.

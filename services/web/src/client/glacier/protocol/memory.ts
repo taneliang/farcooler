@@ -4,9 +4,9 @@
 /// reference for what a real runner's push adapter must do. Bytes are
 /// counted as the JSON each message would be on the wire.
 
-import type { Changes, Kind, Message, Page, Topic } from './messages'
+import type { Changes, Kind, Message, Page, RowFile, Topic } from './messages'
 import { topicKey } from './messages'
-import type { Metered, Transport, Write } from './transport'
+import type { Limits, Metered, Transport, Write } from './transport'
 
 interface Held {
   cursor: number
@@ -87,6 +87,25 @@ export class MemoryRunner implements Transport, Metered {
     }
     this.bytesIn += JSON.stringify(page).length
     return page
+  }
+
+  /// The bytes `file` answers with, by `from row#index`; `fetched` is each one asked for.
+  readonly files = new Map<string, Uint8Array>()
+  readonly fetched: string[] = []
+  onFile: (key: string) => Promise<void> = async () => {}
+
+  async file(_terminal: string, file: RowFile): Promise<Uint8Array> {
+    const key = `${file.from} ${file.row}#${file.index}`
+    this.fetched.push(key)
+    await this.onFile(key)
+    const bytes = this.files.get(key)
+    if (!bytes) throw new Error('refused')
+    return bytes
+  }
+
+  takes: Limits = { images: true, files: true, each: 16 * 1024 * 1024, total: 50 * 1024 * 1024 }
+  limits(): Limits {
+    return this.takes
   }
 
   async write(write: Write): Promise<Message | null> {
