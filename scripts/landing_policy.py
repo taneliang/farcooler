@@ -642,11 +642,16 @@ def web_test_selection(repo, changes, load_module):
         + ("all run" if needs else "run only if related"))
 
 
+# The stories' check (ov-1919) narrows by the same selection: only the story files whose bundle reads a related path.
+STORIES_CHECK = "node test/browser/stories-check.mjs"
+
+
 def select_web_tests(steps, repo, changes, load_module):
-    """Hand the landing plan's web `npm test` the change to narrow its vitest runs by; says what it chose."""
+    """Hand the landing plan's web `npm test` and stories check the change to narrow by; says what it chose."""
     selection, why = web_test_selection(repo, changes, load_module)
     for step in steps:
-        if not step.skip and step.cwd and step.cwd.rstrip("/") == "services/web" and is_web_npm_test(step.run):
+        if not step.skip and step.cwd and step.cwd.rstrip("/") == "services/web" \
+                and (is_web_npm_test(step.run) or step.run.strip().startswith(STORIES_CHECK)):
             if selection is not None:
                 step.env = {**step.env, WEB_TESTS_ENV: json.dumps(selection)}
     return f"web vitest: {'the whole suite: ' if selection is None else ''}{why} (ov-1862)"

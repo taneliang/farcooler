@@ -1024,7 +1024,7 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertFalse([s for s in families["web-walks"] if "walk-reconnect.mjs daemon" in s.run])
             self.assertEqual(len([s for s in families["web-walks"] if ".mjs daemon" in s.run]), 4)
             self.assertEqual([re.search(r"browser/([\w-]+)", s.run)[1] for s in families["web-glacier"]],
-                             ["budget-check", "layout-check", "walk-needs-you"])
+                             ["budget-check", "layout-check", "walk-needs-you", "stories-check"])
             self.assertTrue(any("perf-compare.mjs --self-test" in s.run for s in families["web-tests"]))
             module, = [s for s in plan if "test-module.sh" in s.run]
             self.assertIn(module, families["web-bundles"], "what the checks load is built before they start")
@@ -1683,8 +1683,10 @@ class LandingNarrowingTests(unittest.TestCase):
         self.assertFalse(any(policy.WEB_TESTS_ENV in s.env for s in steps), "CI's steps set nothing")
         policy.select_web_tests(steps, ROOT, [("M", "services/web/src/client/plan-list.ts")], lane.load_module)
         carried = [s for s in steps if policy.WEB_TESTS_ENV in s.env]
-        self.assertEqual([s.cwd for s in carried], ["services/web"])
+        self.assertEqual([s.cwd for s in carried], ["services/web", "services/web"])
         self.assertIn("--suite web -- npm test", carried[0].run)
+        # The stories' check takes the same selection, and narrows to the story files that read it (ov-1919).
+        self.assertTrue(carried[1].run.strip().startswith(policy.STORIES_CHECK))
 
     def test_apple_check_runs_for_apple_facing_files_alone(self):
         with tempfile.TemporaryDirectory() as tmp:

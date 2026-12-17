@@ -93,6 +93,41 @@ reply that lands while its pane is away.
 typing and watching, at 320, 768 and 1280 px with long titles. Which words are
 keys is the core's (`crates/client/src/ticket_keys.rs`).
 
+## Stories
+
+Each component of `src/client/ui/`, and each of Glacier's sheets and dialogs, has stories in `test/stories/`
+(ov-1919): one file per component, one export per state (empty, long text, many items, loading, error, disabled,
+focus, open). They are Component Story Format 3, the format Storybook reads. `test/browser/stories-check.mjs`
+draws every story at 390, 768, 1024 and 1280 px, light and dark, in Chromium under the shell's own CSP, and:
+
+- compares it with its picture in `test/stories/shots/`;
+- runs axe on it, failing on anything serious or critical;
+- fails on anything cut off: the page or a dialog scrolling sideways, something past a dialog's edge, an open list
+  outside the window or cut off by its dialog. A story drawn over the window (`window: true`) is laid out in
+  WebKit too: the runner sheet of ov-1919 was cut off in Safari alone;
+- walks a story with `keys` by keyboard: Enter opens it, focus goes in (and Tab stays in a dialog), Escape closes it
+  and focus comes back.
+
+```sh
+node test/browser/stories-check.mjs                          # every story, about 3 minutes
+node test/browser/stories-check.mjs --only select            # one file's, or --only select/Open for one story
+node test/browser/stories-check.mjs --update                 # accept the pictures as they are now
+node test/browser/stories-check.mjs --serve 6006             # browse them at http://localhost:6006
+```
+
+**Accepting a change.** A picture that differs fails, and is written with a copy marking what moved under `--out`
+(by default `$TMPDIR/stories-check`; CI keeps it as the `stories-pictures` artifact). Look at it; if the change is
+meant, run with `--update` (and `--only` for just those) and commit the pictures. `--update` also deletes pictures
+whose story is gone. Pictures are drawn with DejaVu alone (`fonts-dejavu-core`), so they are the same on any Linux;
+on a Mac the check runs everything but the pictures.
+
+A new story file goes in the check's `FILES`, which the check holds to the folder. A failure found and filed rather
+than fixed goes in its `KNOWN`, with the ticket. The landing check runs only the story files whose bundle reads a
+changed path (all of them for a stylesheet, `index.html` or the stories' own setup); CI runs them all. Storybook
+itself was measured and not taken: its preview page has inline scripts, so no story could run under the shell's
+CSP, and its test runner wants a vitest this package can't take (the commit that added the check has the numbers).
+Nothing under `src/` may import a story; the check fails if one does.
+
 ## The Engine view
 
 `engine-view.ts` draws the page the shared core makes

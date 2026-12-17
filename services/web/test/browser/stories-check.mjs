@@ -213,6 +213,7 @@ async function check() {
   const failures = []
   const drawn = new Set()
   const met = new Set()
+  const retried = []
 
   // Every (file, story, theme, width), and the keyboard walks.
   const jobs = []
@@ -237,7 +238,7 @@ async function check() {
   }
 
   for (const job of jobs) if (!job.walk && !job.engine) drawn.add(join(SHOTS, stem(job.file), `${job.name}.${job.theme}.${job.width}.png`))
-  const run = async job => {
+  const run = async (job, attempt = 1) => {
     const id = `${stem(job.file)}/${job.name} ${job.theme} ${job.width}${job.walk ? ' keyboard' : ''}${job.engine ? ` ${job.engine}` : ''}`
     const context = await (job.engine ? safari : browser).newContext({ viewport: { width: job.width, height: SIZES[job.width] }, colorScheme: job.theme, reducedMotion: 'reduce' })
     await context.route(`${origin}/**`, async route => route.fulfill(await respond(new URL(route.request().url()).pathname, job.file)))
@@ -248,6 +249,7 @@ async function check() {
     page.on('pageerror', e => errors.push(e.message))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     const problems = []
+    let retry = false
     try {
       await page.goto(`${origin}/?story=${job.name}`)
       await page.locator('body[data-ready]').waitFor()
@@ -279,9 +281,15 @@ async function check() {
       problems.push(...errors.map(error => `the page said: ${error}`))
       if (problems.length) throw new Error(problems.join('\n    '))
     } catch (e) {
-      if (e) failures.push(`${id}:\n    ${e.message}`)
+      // A page that timed out on a loaded machine is tried once more in a fresh window; a defect times out twice.
+      if (e?.name === 'TimeoutError' && attempt === 1) retry = true
+      else if (e) failures.push(`${id}:\n    ${e.message}`)
     } finally {
       await context.close()
+    }
+    if (retry) {
+      retried.push(id)
+      await run(job, 2)
     }
   }
 
@@ -358,6 +366,7 @@ async function check() {
   rmSync(fonts, { recursive: true, force: true })
   const views = jobs.filter(j => !j.walk).length
   for (const line of met) console.log(`stories-check: known: ${line}`)
+  for (const id of retried) console.log(`stories-check: timed out once and was tried again: ${id}`)
   if (failures.length) {
     console.error(failures.map(f => `FAIL ${f}`).join('\n'))
     console.error(`stories-check: ${failures.length} of ${jobs.length} failed${existsSync(out) ? `; pictures in ${out}` : ''}`)
