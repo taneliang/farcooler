@@ -18,6 +18,7 @@
 /// - **The granted runners**, each with the host key every connection pins.
 
 import type { Assertion } from './pins'
+import { type Ask, asking } from './passkey-ask'
 import { noting } from './passkey-errors'
 import { type Prf, prfExtension, prfOf } from './vault'
 
@@ -211,17 +212,18 @@ export interface Signed {
 /// touch. Throws `declined` when the person or the browser said no.
 ///
 /// The same touch asks for the passkey's PRF output (ov-779), so keeping the
-/// sealed copy current costs nothing extra.
+/// sealed copy current costs nothing extra. A prompt that was refused is asked
+/// again without it (passkey-ask.ts, ov-1903).
 export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint8Array): Promise<Signed> {
   try {
-    const credential = (await noting('uv discouraged, PRF', () => navigator.credentials.get({
+    const credential = (await asking(ask => navigator.credentials.get({
       publicKey: {
         challenge: challenge as Uint8Array<ArrayBuffer>,
         rpId,
         allowCredentials: [{ type: 'public-key', id: passkey.id as Uint8Array<ArrayBuffer> }],
-        userVerification: 'discouraged',
+        userVerification: ask.userVerification,
         timeout: 120_000,
-        extensions: prfExtension(),
+        ...(ask.prf && { extensions: prfExtension() }),
       },
     }))) as PublicKeyCredential
     const response = credential.response as AuthenticatorAssertionResponse
@@ -235,21 +237,23 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
 /// statements (vault.ts `restore`), with its PRF output: one touch. `ids` are
 /// the passkeys the account has those for, so the browser offers only those; `uv` asks for
 /// verification, for a copy sealed with it. Call it from a click (Safari).
-/// Throws `declined` or `failed`.
-export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean): Promise<Asked> {
+/// `signature` says a signature is enough, so a refused prompt may be asked
+/// again without PRF. Throws `declined` or `failed`.
+export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean, signature = false): Promise<Asked> {
   const challenge = bytes(32)
+  const get = (ask: Ask) => navigator.credentials.get({
+    publicKey: {
+      challenge,
+      rpId,
+      allowCredentials: ids.map(id => ({ type: 'public-key' as const, id: id as Uint8Array<ArrayBuffer> })),
+      userVerification: uv ? 'required' : ask.userVerification,
+      timeout: 120_000,
+      ...(ask.prf && { extensions: prfExtension() }),
+    },
+  })
   let credential: PublicKeyCredential
   try {
-    credential = (await noting(`uv ${uv ? 'required' : 'discouraged'}, PRF`, () => navigator.credentials.get({
-      publicKey: {
-        challenge,
-        rpId,
-        allowCredentials: ids.map(id => ({ type: 'public-key' as const, id: id as Uint8Array<ArrayBuffer> })),
-        userVerification: uv ? 'required' : 'discouraged',
-        timeout: 120_000,
-        extensions: prfExtension(),
-      },
-    }))) as PublicKeyCredential
+    credential = (await (signature && !uv ? asking(get) : noting(`uv ${uv ? 'required' : 'discouraged'}, PRF`, () => get({ prf: true, userVerification: 'discouraged' })))) as PublicKeyCredential
   } catch (e) {
     throw new Error(declined(e) ? 'declined' : 'failed')
   }

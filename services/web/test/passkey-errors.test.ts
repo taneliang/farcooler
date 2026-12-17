@@ -37,7 +37,7 @@ describe('a refused passkey prompt', () => {
   it('says so when the browser gave no message, as iOS does for a cancelled sheet', async () => {
     browser(() => Promise.reject(new DOMException('', 'NotAllowedError')), false)
     await expect(sign()).rejects.toThrow('declined')
-    expect(passkeyDetails()).toContain('NotAllowedError: (no message) [0.0 s, uv discouraged, PRF, with no recent tap]')
+    expect(passkeyDetails()).toMatch(/^NotAllowedError: \(no message\) \[0\.0 s, uv discouraged.*, with no recent tap\]$/)
   })
 
   it('keeps each one, of any kind of prompt, until a passkey answers', async () => {

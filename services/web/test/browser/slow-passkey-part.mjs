@@ -12,6 +12,9 @@
 //   late       the person unlocks their passkey manager, and it answers late
 //   dismissed  the prompt is closed late, and Use Passkey is clicked after it
 //
+// And one that fails every prompt asking for PRF (ov-1903): the page shows the
+// browser's own error, and Use Passkey asks without it.
+//
 // The prompt is `softPasskey` with `needsClick`, the strictest rule a WebKit
 // has had: no prompt without a click in the last 5 s.
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -58,7 +61,7 @@ async function connectSlowly(context, name, hold, then) {
   page.on('pageerror', e => failures.push(`${name}: page error: ${e.message}`))
   await page.goto(origin)
   await statusSays(page, 'Connect to')
-  await page.evaluate(hold => (globalThis.__holds = [hold]), hold)
+  await page.evaluate(hold => hold ? (globalThis.__holds = [hold]) : (globalThis.__tripsOnPrf = true), hold)
   await page.click('#status-action')
   try {
     await then(page)
@@ -93,6 +96,18 @@ try {
         await context.addInitScript(alone)
       }
       await connectSlowly(context, `${engine} dismissed`, { ms: LATE_MS, dismiss: true }, useWhenAsked)
+      // What the last one left out of its prompt is kept for a week.
+      const clear = await context.newPage()
+      await clear.goto(origin)
+      await clear.evaluate(() => localStorage.removeItem('fc-passkey-ask'))
+      await clear.close()
+      await connectSlowly(context, `${engine} trips on PRF`, null, async page => {
+        await statusSays(page, 'Select Use Passkey')
+        const details = await page.locator('#status .passkey-details').innerText()
+        console.log(`${engine} trips on PRF: ${details.replace(/\s+/g, ' ')}`)
+        if (!/NotAllowedError: \(no message\) \[.*PRF/.test(details)) failures.push(`${engine}: Details says "${details}"`)
+        await page.click('#status-action')
+      })
     } finally {
       await browser.close()
     }

@@ -191,7 +191,7 @@ function restoreScreen(session: Session, migrated: boolean, notice = ''): void {
 /// PRF, or from the pins it signed without (vault.ts `restore`).
 async function restoreWith(session: Session, migrated: boolean): Promise<void> {
   const done = await restore(
-    { ask: (ids, uv) => askForCopy(rpId(), ids, uv) },
+    { ask: (ids, uv) => askForCopy(rpId(), ids, uv, session.vaults.every(v => session.pins.some(p => p.credential === v.credential))) },
     session.device.account,
     session.user,
     session.vaults,

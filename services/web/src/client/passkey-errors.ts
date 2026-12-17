@@ -33,6 +33,8 @@ function line(r: Refusal): string {
   return `${r.name}: ${r.message || '(no message)'} [${(r.ms / 1000).toFixed(1)} s, ${r.asked}${tap}${r.visible ? '' : ', page hidden'}]`
 }
 
+export const lastRefusal = (): Refusal | undefined => refusals.at(-1)
+
 /// Every refusal kept, one to a line, or empty.
 export const passkeyDetails = (): string => refusals.map(line).join('\n')
 

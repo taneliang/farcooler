@@ -217,6 +217,9 @@ export async function enroll(page, { sshd, rtc, me }) {
 ///
 /// `__holds`, set on the page, is how the next prompts go (ov-1900): each is
 /// answered after `ms`, or then dismissed.
+///
+/// `__tripsOnPrf`, set on the page, makes it a passkey manager that fails each
+/// prompt asking for PRF, a moment after the person picks the passkey (ov-1903).
 export function softPasskey({ spki, pkcs8, id, origin, rpId, needsClick = false }) {
   const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   globalThis.__touches = 0
@@ -261,6 +264,10 @@ export function softPasskey({ spki, pkcs8, id, origin, rpId, needsClick = false 
         const held = globalThis.__holds?.shift()
         if (held) await new Promise(done => setTimeout(done, held.ms))
         if (held?.dismiss) throw new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError')
+        if (globalThis.__tripsOnPrf && options.publicKey.extensions?.prf) {
+          await new Promise(done => setTimeout(done, 200))
+          throw new DOMException('', 'NotAllowedError')
+        }
         globalThis.__touches++
         const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)))
         const authenticatorData = new Uint8Array(37)
