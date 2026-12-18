@@ -65,6 +65,9 @@ for (const platform of PLATFORMS) {
   if (!same) {
     for (const change of diffFingerprints(before[platform], head[platform])) {
       const source = change.addedSource ?? change.removedSource ?? change.afterSource ?? change.source ?? {}
+      // A prebuilt android/ or ios/ is listed with no hash (.fingerprintignore
+      // empties it): present on one side only, it moves nothing, so say nothing.
+      if (source.hash === null) continue
       lines.push(`  - ${change.op}: ${source.type ?? ''} ${source.filePath ?? source.id ?? ''}`.trimEnd())
     }
   }
