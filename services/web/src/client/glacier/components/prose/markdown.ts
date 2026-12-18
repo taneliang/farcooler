@@ -64,7 +64,9 @@ export function hostNote(url: URL, text: string | null): string | null {
   if (text !== null) {
     const words = text.trim()
     try {
-      if (new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(words) ? words : `https://${words}`).host === url.host && !/\s/.test(words) && /^[\x00-\x7f]*$/.test(words)) return null
+      const claimed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(words) ? words : `https://${words}`)
+      // Userinfo (`app.farcooler.com@evil.example`) puts a host first in the words that the link does not open.
+      if (claimed.host === url.host && !claimed.username && !claimed.password && !words.includes('@') && !/\s/.test(words) && /^[\x00-\x7f]*$/.test(words)) return null
     } catch {
       // Not an address: the host is worth showing.
     }

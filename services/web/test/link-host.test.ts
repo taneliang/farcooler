@@ -33,6 +33,11 @@ describe('the host a link opens', () => {
     expect(noteFor('[app.farcooler.com is here](https://evil.example/)')).toBe('evil.example')
   })
 
+  it('is shown when the words carry userinfo that hides the real host', () => {
+    expect(noteFor('[app.farcooler.com@evil.example/approve](https://app.farcooler.com@evil.example/approve)')).toBe('evil.example')
+    expect(noteFor('[https://app.farcooler.com:x@evil.example/](https://app.farcooler.com:x@evil.example/)')).toBe('evil.example')
+  })
+
   it('is left out when the words are an address on that host, and for mail', () => {
     expect(noteFor('[app.farcooler.com/approve](https://app.farcooler.com/approve)')).toBeNull()
     expect(noteFor('[https://example.com/a](https://example.com/a)')).toBeNull()
