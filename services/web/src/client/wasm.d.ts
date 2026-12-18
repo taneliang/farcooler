@@ -160,7 +160,6 @@ declare module 'fc-web' {
   export function glacierPlanWords(): string
   export function glacierAge(at: number, now: number): string
   export function runnerHealth(runner: string, connection: string): string
-  export function needsAttention(count: number): string | undefined
   export function needsYouView(request: string): string
   export function workView(inventory: string, selection: string): string
   export function reviewFailure(word: string, code: string, what: string): string

@@ -238,9 +238,7 @@ real Cloudflare over TLS on 443. FILE holds short-lived credentials from
 `generate-ice-servers`. CI doesn't run it, and `--engines none` runs it alone
 (ov-1558).
 
-`test/browser/stun-probe.mjs` checks that Chromium and Firefox get a
-server-reflexive candidate from each STUN URL the relay hands out, and none from
-a port nothing answers on. Playwright's WebKit gets none from any STUN server,
+Playwright's WebKit gets no server-reflexive candidate from any STUN server,
 so the WebKit walks always relay (ov-1558).
 
 Playwright's Linux WebKit, which CI runs, is built without WebAuthn. The walks'

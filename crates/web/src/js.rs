@@ -1086,7 +1086,3 @@ pub fn runner_health(runner: &str, connection: &str) -> Result<String, JsValue> 
         .map_err(|e| failure("protocol", &e.to_string()))
 }
 
-#[wasm_bindgen(js_name = needsAttention)]
-pub fn needs_attention(count: usize) -> Option<String> {
-    farcooler_client::workday::attention(count)
-}
