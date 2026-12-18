@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ov-1185: exercise local scheduling and real Cargo failure propagation offline."""
 import argparse
+import concurrent.futures
 import contextlib
 import copy
 from concurrent.futures import ThreadPoolExecutor
@@ -1629,6 +1630,34 @@ class ParallelSelfTests(unittest.TestCase):
                     self.assertEqual(gate_self_tests.run_parts(parts), 7)
                 self.assertEqual(mark.exists(), after)
             self.assertIn("planted", out.getvalue())
+
+    def test_a_part_still_queued_at_a_failure_still_runs(self):
+        # Under load a part can still be queued when the first fails; leaving a map there cancelled it.
+        with tempfile.TemporaryDirectory() as t:
+            slots = gate_self_tests.make_slots(Path(t) / "slots")
+            mark = Path(t) / "ran"
+            parts = [("bad", ["sh", "-c", "exit 7"]), ("good", ["touch", str(mark)])]
+
+            class Lazy(concurrent.futures.Executor):
+                """Starts a part only when its result is asked for: a worker that has not yet picked it up."""
+                def __init__(self, _workers):
+                    pass
+
+                def submit(self, fn, *args):
+                    future = concurrent.futures.Future()
+                    asked = future.result
+
+                    def result(timeout=None):
+                        if future.set_running_or_notify_cancel():
+                            future.set_result(fn(*args))
+                        return asked(timeout)
+                    future.result = result
+                    return future
+            with patch.dict(os.environ, {gate_self_tests.SLOTS_ENV: str(slots)}), \
+                    patch.object(gate_self_tests, "ThreadPoolExecutor", Lazy), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(gate_self_tests.run_parts(parts), 7)
+            self.assertTrue(mark.exists())
 
     def test_a_stopped_gate_starts_no_waiting_self_test(self):
         with tempfile.TemporaryDirectory() as t:

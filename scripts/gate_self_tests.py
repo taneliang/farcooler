@@ -104,8 +104,10 @@ def run_parts(parts):
             out.seek(0)
             print(f"== {name}: exit {code}, {time.monotonic() - started:.1f} s\n{out.read()}", flush=True)
             return code
+    # Every result is taken: a map left at the first failure cancels the parts not yet started.
     with ThreadPoolExecutor(len(parts)) as pool:
-        return next((code for code in pool.map(one, parts) if code), 0)
+        codes = [f.result() for f in [pool.submit(one, part) for part in parts]]
+    return next((code for code in codes if code), 0)
 
 
 def take(plans, chosen, folder):
