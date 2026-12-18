@@ -249,12 +249,22 @@ impl Exec {
         receipt.seal = Some(Self::verdict_seal(&key, &receipt));
         let path = self.provider_path(binding);
         let bytes = serde_json::to_vec(&receipt).map_err(|e| e.to_string())?;
-        match durable(&path, &bytes) {
-            Ok(()) => Ok(path),
-            Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists =>
-                Err("A verdict is already recorded for this review. The first one stands.".into()),
-            Err(error) => Err(format!("The verdict couldn't be written: {error}")),
+        for _ in 0..2 {
+            match durable(&path, &bytes) {
+                Ok(()) => return Ok(path),
+                Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let sealed = self.bytes(&path).ok()
+                        .and_then(|raw| serde_json::from_slice::<CodingReviewReceipt>(&raw).ok())
+                        .is_some_and(|earlier| self.sealed_verdict(binding, &earlier));
+                    if sealed { return Err("A verdict is already recorded for this review. The first one stands.".into()); }
+                    // Something other than the step wrote there: it's no verdict, and it doesn't stand in the way of one.
+                    tracing::warn!(effect = %binding.effect.id, "an unsealed review receipt was replaced by the reviewer's verdict");
+                    std::fs::remove_file(&path).map_err(|e| format!("The verdict couldn't be written: {e}"))?;
+                }
+                Err(error) => return Err(format!("The verdict couldn't be written: {error}")),
+            }
         }
+        Err("The verdict couldn't be written: its file kept coming back.".into())
     }
     /// The Run gate's ledger of what it changed in a named tree (ov-979). Kept per tree, so the gate that runs
     /// again after a crash, a new effect, finds what the dead one left.

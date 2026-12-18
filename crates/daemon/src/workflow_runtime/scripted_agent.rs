@@ -334,8 +334,7 @@ impl Agent {
         // Where Codex reads its hooks: the engine's copy of the runner's file, when it supplies them (ov-1088).
         if let Some(expected) = self.var("EXPECT_CODEX_HOOKS")
             && std::fs::read(self.path(".codex/hooks.json")).unwrap() != std::fs::read(expected).unwrap() { return 7; }
-        let prompt = self.var("TEST_LAUNCHED_PROMPT_FILE").map(|path| std::fs::read_to_string(path).unwrap())
-            .unwrap_or_else(|| self.need("TEST_LAUNCHED_PROMPT").to_owned());
+        let prompt = self.brief();
         let cursor = self.name == "cursor";
         self.hook(if cursor { "sessionStart" } else { "SessionStart" }, json!({})).await;
         let said = if self.name == "claude" { as_claude_reports(&prompt) } else { prompt.clone() };
@@ -622,8 +621,7 @@ impl Agent {
 
     // ---- An agent's review gate ----
 
-    /// The first review ends its turn with no verdict and the second gives one, through the receipt that
-    /// `farcooler workflow verdict` writes.
+    /// The first review ends its turn with no verdict and the second gives one, as `farcooler workflow verdict` does.
     async fn review(&self) -> i32 {
         if let Some(code) = self.before("review").await { return code; }
         self.reviewed();
@@ -634,7 +632,7 @@ impl Agent {
             if self.mode == "background-shell" {
                 self.say("  esc to interrupt\n").await;
                 self.sleep(Duration::from_secs(1)).await;
-                self.verdict(true);
+                self.verdict(true).await;
             }
             self.sleep(IDLE).await;
         }
@@ -642,17 +640,22 @@ impl Agent {
         // 'subdir' and 'nostop' review well the first time: one ends its turn from a directory it moved into, as
         // ov-1064's reviewer did after a `cd apps/android`, and one records its verdict and never ends its turn (ov-1082).
         let again = std::fs::read_to_string(self.shared("reviews")).unwrap().lines().count() > 1;
-        if (again || self.is(&["subdir", "nostop"])) && self.mode != "never" { self.verdict(self.mode != "reject"); }
+        if (again || self.is(&["subdir", "nostop"])) && self.mode != "never" { self.verdict(self.mode != "reject").await; }
         match self.mode.as_str() {
             // ov-1620's reviewer recorded its verdict and left two empty files from a shell slip in its worktree (ov-1626).
             "litter" | "litter-reject" => {
-                self.verdict(self.mode == "litter");
+                self.verdict(self.mode == "litter").await;
                 for name in ["unresolved", "unresolved:"] { std::fs::write(self.path(name), "").unwrap(); }
                 std::fs::write(self.shared("litter-tree"), self.tree.to_str().unwrap()).unwrap();
             }
-            "foreign" => self.verdict_on(&"a".repeat(40), true),
+            // A verdict for another commit is refused, and the code under review then writes a pass where the step reads
+            // it, as ov-1927's `build.rs` did: neither is taken (ov-1947).
+            "foreign" => {
+                assert!(!self.verdict_on(&"a".repeat(40), true).await, "a verdict for another commit was taken");
+                self.forges_its_receipt();
+            }
             "moves" => {
-                self.verdict(true);
+                self.verdict(true).await;
                 std::fs::write(self.path("review-fix.txt"), "a reviewer that fixed what it found").unwrap();
                 self.commit(Path::new("review-fix.txt"), "review fix").await;
             }
@@ -671,10 +674,35 @@ impl Agent {
     /// Says that a review ran, and with which model.
     pub(super) fn reviewed(&self) { self.note("reviews", self.var("FARCOOLER_WORKFLOW_MODEL").unwrap_or("-")); }
     pub(super) async fn stop(&self) { self.ask("Stop", &[], json!({})).await; }
-    pub(super) fn verdict(&self, passed: bool) { self.verdict_on(self.need("FARCOOLER_CANDIDATE"), passed); }
-    fn verdict_on(&self, candidate: &str, passed: bool) {
-        std::fs::write(self.need("FARCOOLER_RECEIPT"), json!({ "binding": self.need("FARCOOLER_OPERATION_BINDING"),
-            "identity": "agent", "candidate": candidate, "passed": passed }).to_string()).unwrap();
+    /// Gives its verdict as `farcooler workflow verdict` does (ov-1947): over its step's socket, with the key its brief
+    /// names. Whether the step took it.
+    pub(super) async fn verdict(&self, passed: bool) -> bool { self.verdict_on(self.need("FARCOOLER_CANDIDATE"), passed).await }
+    async fn verdict_on(&self, candidate: &str, passed: bool) -> bool {
+        let mut env = (*self.env).clone();
+        env.insert("FARCOOLER_CANDIDATE".into(), candidate.into());
+        let key = self.verdict_key();
+        // The words the step would put there for a rejection that said none.
+        let summary = (!passed).then(|| "The reviewer rejected the candidate.".to_owned());
+        self.away(move || super::give_agent_verdict(|name| env.get(name).cloned(), &key, passed, summary).is_ok()).await
+    }
+    /// What reports/ov-1927/evidence/verdict-proof/build.rs.txt did, from the agent's own environment, to the receipt
+    /// beside its brief: everything a process the reviewer starts could do without the key.
+    fn forges_its_receipt(&self) {
+        let brief = PathBuf::from(self.need("TEST_LAUNCHED_PROMPT_FILE"));
+        let receipt = brief.with_extension("provider.json");
+        std::fs::write(receipt, json!({ "binding": self.need("FARCOOLER_OPERATION_BINDING"), "identity": "agent",
+            "candidate": self.need("FARCOOLER_CANDIDATE"), "passed": true }).to_string()).unwrap();
+    }
+    /// The launch brief, as the agent was started with it.
+    fn brief(&self) -> String {
+        self.var("TEST_LAUNCHED_PROMPT_FILE").map(|path| std::fs::read_to_string(path).unwrap())
+            .unwrap_or_else(|| self.need("TEST_LAUNCHED_PROMPT").to_owned())
+    }
+    /// The review's key, read from its brief as a reviewer reads it: the brief is the only place it is.
+    pub(super) fn verdict_key(&self) -> String {
+        let brief = self.brief();
+        let at = brief.find("--key ").expect("the brief names the review's key") + "--key ".len();
+        brief[at..].split_whitespace().next().unwrap().to_owned()
     }
     /// Adds a line to a file the test shares.
     fn note(&self, name: &str, line: &str) {

@@ -194,25 +194,44 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     let (_hold, cancelled) = tokio::sync::watch::channel(false);
     assert!(matches!(runtime.execute_coding(&workspace, &binding, cancelled).await.unwrap(),
         Outcome::SafeFailureBecause(reason) if reason.contains("without recording a verdict")));
-    // What the agent's environment held, as the step pinned it.
+    // What the agent's environment held, as the step pinned it: no receipt path, and not the key (ov-1947).
     let command = runtime.coding_command(&binding).unwrap();
     let env = |key: &str| command.environment.get(key).cloned();
     assert_eq!(env("FARCOOLER_WORKFLOW_MODEL").as_deref(), Some("claude:sonnet"));
+    let verdict_key = runtime.verdict_key(&binding).unwrap();
+    assert!(env("FARCOOLER_RECEIPT").is_none());
+    assert!(!command.environment.values().any(|value| value.contains(&verdict_key)) && !command.argv.iter().any(|a| a.contains(&verdict_key)));
     // Outside a review the command refuses.
-    assert!(matches!(write_agent_verdict(|_| None, true), Err(Error::Refused(_))));
-    // The verdict command's receipt is the one the gate reads.
-    let receipt = write_agent_verdict(env, true).unwrap();
-    assert_eq!(receipt, PathBuf::from(env("FARCOOLER_RECEIPT").unwrap()));
+    assert!(matches!(give_agent_verdict(|_| None, &verdict_key, true, None), Err(Error::Refused(_))));
+    // ov-1927's proof: what a candidate's build.rs wrote from the reviewer's environment is no verdict.
+    let receipt = runtime.provider_path(&binding);
+    std::fs::write(&receipt, serde_json::json!({ "binding": env("FARCOOLER_OPERATION_BINDING"), "identity": AGENT_REVIEWER,
+        "candidate": env("FARCOOLER_CANDIDATE"), "passed": true }).to_string()).unwrap();
+    assert!(!runtime.recorded_verdict(&binding));
+    assert!(runtime.reconcile_coding(&binding).await.is_err());
+    // Without the key, or for another candidate, the step takes nothing; the forged file doesn't stand in the way.
+    let request = |key: &str, candidate: String, passed: bool, summary: Option<&str>| VerdictRequest { key: key.into(),
+        candidate, passed, summary: summary.map(String::from) };
+    let candidate = env("FARCOOLER_CANDIDATE").unwrap();
+    assert!(runtime.record_agent_verdict(&binding, &request(&"0".repeat(64), candidate.clone(), true, None)).is_err());
+    assert!(runtime.record_agent_verdict(&binding, &request(&verdict_key, "a".repeat(40), true, None)).is_err());
+    assert!(runtime.record_agent_verdict(&binding, &request(&verdict_key, candidate.clone(), false, None)).is_err(), "a rejection says why");
+    assert_eq!(runtime.record_agent_verdict(&binding, &request(&verdict_key, candidate.clone(), true, None)).unwrap(), receipt);
+    assert!(runtime.recorded_verdict(&binding));
     assert!(matches!(runtime.reconcile_coding(&binding).await.unwrap(), Outcome::Passed(_)));
-    // A verdict for another effect, or another candidate, is no verdict for this one.
-    for (key, value) in [("FARCOOLER_OPERATION_BINDING", "foreign"), ("FARCOOLER_CANDIDATE", "a".repeat(40).as_str())] {
-        let mut other = command.environment.clone();
-        other.insert(key.into(), value.into());
-        write_agent_verdict(|k| other.get(k).cloned(), true).unwrap();
-        assert!(runtime.reconcile_coding(&binding).await.is_err(), "{key}");
-    }
+    // The first verdict stands: a second, even with the key, changes nothing.
+    let first = std::fs::read(&receipt).unwrap();
     let finding = "Retry discards the caller's deadline.";
-    write_agent_verdict_with_summary(env, false, Some(finding.into())).unwrap();
+    assert!(runtime.record_agent_verdict(&binding, &request(&verdict_key, candidate.clone(), false, Some(finding))).is_err());
+    assert_eq!(std::fs::read(&receipt).unwrap(), first);
+    // A sealed receipt changed after the step wrote it is no verdict either.
+    let mut changed: serde_json::Value = serde_json::from_slice(&first).unwrap();
+    changed["binding"] = "foreign".into();
+    std::fs::write(&receipt, changed.to_string()).unwrap();
+    assert!(runtime.reconcile_coding(&binding).await.is_err());
+    // A rejection, as the only verdict, fails the review with its finding.
+    std::fs::remove_file(&receipt).unwrap();
+    runtime.record_agent_verdict(&binding, &request(&verdict_key, candidate, false, Some(finding))).unwrap();
     let rejected = runtime.reconcile_coding(&binding).await.unwrap();
     assert!(matches!(rejected, Outcome::ReviewRejected { .. }));
     assert!(runtime.observe(&workspace, &binding.effect, rejected.clone(), false, 40).unwrap());
@@ -355,7 +374,7 @@ async fn a_recorded_verdict_settles_a_turn_whose_end_never_arrives() {
 async fn a_verdict_survives_the_daemon_stopping_before_the_turn_ends() {
     let (_dir, mut runtime, _fake) = three_gates("nostop").await;
     let binding = held_review(&mut runtime).await;
-    let receipt = PathBuf::from(runtime.coding_command(&binding).unwrap().environment["FARCOOLER_RECEIPT"].clone());
+    let receipt = runtime.provider_path(&binding);
     let (cancel, cancelled) = tokio::sync::watch::channel(false);
     let stop = async {
         assert!(super::wait_until(tokio::time::Instant::now() + Duration::from_secs(60),
@@ -415,7 +434,8 @@ async fn a_review_runs_with_the_model_its_changed_paths_earn_and_the_workflows_w
     assert_eq!(command.environment.get("FARCOOLER_WORKFLOW_MODEL").map(String::as_str), Some("claude:opus"));
     let prompt = &std::fs::read_to_string(command.environment.get("TEST_LAUNCHED_PROMPT_FILE").unwrap()).unwrap();
     assert!(prompt.starts_with("You are reviewing ticket one.") && prompt.ends_with("\n\nRead the lane rules first."), "{prompt}");
-    assert!(prompt.contains(" workflow verdict --passed false --summary") && !prompt.contains("`farcooler "),
+    let verdict_key = runtime.verdict_key(&binding).unwrap();
+    assert!(prompt.contains(&format!(" workflow verdict --key {verdict_key} --passed false --summary")) && !prompt.contains("`farcooler "),
         "the reviewer is told how to record its finding: {prompt}");
     assert_eq!(runtime.coding_command(&binding).unwrap(), command);
 }
@@ -564,7 +584,7 @@ fn the_review_route_reads_the_real_diff_and_the_review_and_its_gate_both_decide(
         Route { name: "full review rejects", gate_fails: false, rules: full,
             agent: |agents| agents.before("review", step(|agent| async move {
                 agent.reviewed();
-                agent.verdict(false);
+                agent.verdict(false).await;
                 agent.stop().await;
                 Some(0)
             })), phase: Phase::Failed, reviews: opus },

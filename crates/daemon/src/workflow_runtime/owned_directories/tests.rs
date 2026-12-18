@@ -93,7 +93,7 @@ async fn native_codex_build_review_and_landing_release_owned_output() {
     let kind = StageKind::Review(Reviewer::Agent);
     let mut operation = runtime.coding.as_ref().unwrap().operation("coding-review/v1", AGENT_REVIEWER);
     operation.arguments.push(crate::review_agent::ReviewOptions {
-        prompt: Some(format!("Verify only src/main.rs changed, replacing before with after. Run cargo test --offline, then record your verdict with {} workflow verdict --passed true (or use --passed false and a summary of any findings). Do not access credentials, other projects, or external tools.", quote(cli.to_str().unwrap()))),
+        prompt: Some(format!("Verify only src/main.rs changed, replacing before with after. Run cargo test --offline, then record your verdict with {} workflow verdict and the key your brief gives (--passed true, or --passed false and a summary of any findings). Do not access credentials, other projects, or external tools.", quote(cli.to_str().unwrap()))),
         ..Default::default()
     }.argument());
     definition.stages.insert(3, Stage { id: "agent-review".into(), kind, progression: Progression::Automatic,
