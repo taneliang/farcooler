@@ -683,3 +683,12 @@ binary wasn't built yet. With it built, they pass on a rerun, along with `ov_130
 fail for this session's own reason: `people::tests::a_caller_detached_under_a_claude_neither_removes_nor_assigns`,
 `seat_tests::outside_the_runner_an_agent_is_still_an_agent`, and `a_cutover_survives_every_crash::a_person_takes_a_real_runner_from_prepare_to_ordinary_service`.
 Each reads the calling process's ancestry, which here runs under `claude`. None touches the review path.
+
+## Rebase onto fbc7ade01 (ov-1921's screenshots)
+
+ov-1921 landed `workflow verdict --shot FILE`, which kept PNGs beside the receipt from the CLI's own process. Here a
+verdict is taken from the reviewer's tool call and the CLI records nothing, so the step now reads `--shot` from that
+call too (a relative path from the call's `cwd`) and keeps the pictures beside the receipt it writes, before the
+receipt, and only when no verdict is recorded yet: a refused second verdict can't replace the first one's pictures.
+The design review test gives its rejection and screenshot as a reviewer's tool call. Intermediate rebased commits
+took ov-1947's side of the verdict API; this commit brings the screenshots back on top.

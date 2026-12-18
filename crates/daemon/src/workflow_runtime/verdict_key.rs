@@ -77,9 +77,10 @@ impl Exec {
     }
 
     /// Record the reviewer's verdict, given with the review's key. The first verdict stands: a later one, from the
-    /// reviewer or anything else, is refused and changes nothing. Says why not in words for the reviewer.
-    pub(super) fn record_agent_verdict(&self, binding: &Binding, key: &str, passed: bool, summary: Option<String>)
-        -> std::result::Result<PathBuf, String> {
+    /// reviewer or anything else, is refused and changes nothing. Says why not in words for the reviewer. `shots` are
+    /// kept beside the receipt first, and the summary ends with where (ov-1921): a verdict never names pictures it lost.
+    pub(super) fn record_agent_verdict(&self, binding: &Binding, key: &str, passed: bool, summary: Option<String>,
+        shots: &[PathBuf]) -> std::result::Result<PathBuf, String> {
         if !Self::is_agent_review(binding) { return Err("This step isn't an agent's review.".into()); }
         let held = self.verdict_key_digest(binding).ok_or("This review has given no key yet, so it takes no verdict.")?;
         if Self::held(key) != held {
@@ -87,11 +88,23 @@ impl Exec {
         }
         let candidate = binding.effect.candidate.clone().ok_or("This review has no candidate.")?;
         verdict_words(passed, summary.as_deref())?;
+        let path = self.provider_path(binding);
+        // Checked before the pictures are kept too, so a refused verdict never replaces the first one's.
+        if self.recorded_verdict(binding) { return Err("A verdict is already recorded for this review. The first one stands.".into()); }
+        let summary = match super::verdict_shots::keep(&path, shots).map_err(|e| e.to_string())? {
+            Some(line) => {
+                let text = summary.map_or(line.clone(), |s| format!("{s}\n\n{line}"));
+                if !farcooler_workflow::valid_rework_reason(&text) {
+                    return Err("The summary and the screenshots' folder must fit within 4096 bytes: shorten the summary.".into());
+                }
+                Some(text)
+            }
+            None => summary,
+        };
         let base = self.review_base(binding).ok().flatten().unwrap_or_else(|| binding.base.clone());
         let mut receipt = CodingReviewReceipt { binding: digest(binding), identity: AGENT_REVIEWER.into(), candidate,
             passed, summary, base: Some(base).filter(|b| super::coding::sha(b)), seal: None };
         receipt.seal = Some(Self::verdict_seal(&held, &receipt));
-        let path = self.provider_path(binding);
         let bytes = serde_json::to_vec(&receipt).map_err(|e| e.to_string())?;
         for _ in 0..2 {
             match durable(&path, &bytes) {
@@ -143,8 +156,9 @@ impl Exec {
                 let mut texts = Vec::new();
                 strings(line.payload.get("tool_input")?, &mut texts);
                 let named = texts.iter().find(|text| hex_runs(text).any(|run| Self::held(run) == held))?;
-                let answer = match parse_verdict(named) {
-                    Ok((key, passed, summary)) => match self.record_agent_verdict(binding, &key, passed, summary) {
+                let cwd = line.payload.get("cwd").and_then(|c| c.as_str()).map(Path::new).filter(|c| c.is_absolute());
+                let answer = match parse_verdict(named).and_then(|verdict| verdict.shots_from(cwd)) {
+                    Ok(Verdict { key, passed, summary, shots }) => match self.record_agent_verdict(binding, &key, passed, summary, &shots) {
                         Ok(_) => {
                             tracing::info!(effect = %binding.effect.id, passed, "the reviewer's verdict was recorded");
                             format!("Your verdict is recorded: {}. The step took it from this tool call, which it \
@@ -189,21 +203,41 @@ fn hex_runs(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_ascii_hexdigit()).filter(|run| run.len() == KEY_LEN)
 }
 
-/// `farcooler workflow verdict --key K --passed B [--summary S]`, alone: the key, the verdict and its words.
-fn parse_verdict(command: &str) -> std::result::Result<(String, bool, Option<String>), String> {
+/// A verdict as its tool call gave it.
+#[derive(Debug, PartialEq)]
+struct Verdict { key: String, passed: bool, summary: Option<String>, shots: Vec<PathBuf> }
+impl Verdict {
+    /// Its screenshots' paths, a relative one read from where the tool call ran.
+    fn shots_from(mut self, cwd: Option<&Path>) -> std::result::Result<Self, String> {
+        for shot in &mut self.shots {
+            if shot.is_relative() {
+                *shot = cwd.ok_or(format!("Name {} by its full path.", shot.display()))?.join(&*shot);
+            }
+        }
+        Ok(self)
+    }
+}
+
+/// `farcooler workflow verdict --key K --passed B [--summary S] [--shot FILE]...`, alone: the key, the verdict, its
+/// words and its pictures.
+fn parse_verdict(command: &str) -> std::result::Result<Verdict, String> {
     let words = shlex::split(command).ok_or("Its quoting doesn't close.")?;
     let program = words.first().and_then(|w| Path::new(w).file_name()).and_then(|n| n.to_str()).unwrap_or("");
     if !program.starts_with("farcooler") || words.get(1).map(String::as_str) != Some("workflow")
         || words.get(2).map(String::as_str) != Some("verdict") {
         return Err("It isn't the verdict command alone.".into());
     }
-    let (mut key, mut passed, mut summary) = (None, None, None);
+    let (mut key, mut passed, mut summary, mut shots) = (None, None, None, Vec::new());
     let mut rest = words[3..].iter();
     while let Some(word) = rest.next() {
         let (flag, value) = match word.split_once('=') {
             Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_string())),
             _ => (word.as_str(), None),
         };
+        if flag == "--shot" {
+            shots.push(PathBuf::from(match value { Some(value) => value, None => rest.next().ok_or("--shot needs a value.")?.clone() }));
+            continue;
+        }
         let slot = match flag {
             "--key" => &mut key,
             "--passed" => &mut passed,
@@ -218,7 +252,7 @@ fn parse_verdict(command: &str) -> std::result::Result<(String, bool, Option<Str
         Some("false") => false,
         _ => return Err("--passed must be true or false.".into()),
     };
-    Ok((key.ok_or("--key is missing.")?, passed, summary))
+    Ok(Verdict { key: key.ok_or("--key is missing.")?, passed, summary, shots })
 }
 
 #[cfg(test)]
@@ -228,9 +262,16 @@ mod tests {
     #[test]
     fn a_verdict_command_is_read_as_its_flags_and_nothing_else() {
         let key = "ab".repeat(32);
-        assert_eq!(parse_verdict(&format!("farcooler workflow verdict --key {key} --passed true")).unwrap(), (key.clone(), true, None));
+        let verdict = |passed, summary: Option<&str>, shots: &[&str]| Verdict { key: key.clone(), passed,
+            summary: summary.map(String::from), shots: shots.iter().map(PathBuf::from).collect() };
+        assert_eq!(parse_verdict(&format!("farcooler workflow verdict --key {key} --passed true")).unwrap(), verdict(true, None, &[]));
         assert_eq!(parse_verdict(&format!("/x/farcooler-canary workflow verdict --passed=false --key={key} --summary 'It drops a \"deadline\"; fix it'")).unwrap(),
-            (key.clone(), false, Some("It drops a \"deadline\"; fix it".into())));
+            verdict(false, Some("It drops a \"deadline\"; fix it"), &[]));
+        // Screenshots repeat, and a relative one is read from where the call ran (ov-1921).
+        let shots = parse_verdict(&format!("farcooler workflow verdict --key {key} --passed false --summary cut --shot /s/a.png --shot=b.png")).unwrap();
+        assert_eq!(shots, verdict(false, Some("cut"), &["/s/a.png", "b.png"]));
+        assert!(parse_verdict(&format!("farcooler workflow verdict --key {key} --passed true --shot b.png")).unwrap().shots_from(None).is_err());
+        assert_eq!(shots.shots_from(Some(Path::new("/w"))).unwrap().shots, [PathBuf::from("/s/a.png"), PathBuf::from("/w/b.png")]);
         for bad in [format!("farcooler workflow verdict --key {key} --passed true && echo done"),
             format!("echo {key}"), format!("farcooler workflow verdict --key {key} --passed maybe"),
             format!("farcooler workflow verdict --key {key} --passed true --passed false"),

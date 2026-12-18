@@ -722,9 +722,15 @@ impl Agent {
     /// Gives its verdict as a reviewer does (ov-1947): a tool call naming `farcooler workflow verdict` and the key its
     /// step gave it, which the step reads from the call's hook and stops. Whether the step took it.
     pub(super) async fn verdict(&self, passed: bool) -> bool {
+        self.verdict_with(passed, (!passed).then_some("The reviewer rejected the candidate."), &[]).await
+    }
+    /// As `verdict`, with its own finding and screenshots (ov-1921).
+    pub(super) async fn verdict_with(&self, passed: bool, summary: Option<&str>, shots: &[PathBuf]) -> bool {
         let key = self.tool_key().await;
-        let summary = if passed { String::new() } else { " --summary 'The reviewer rejected the candidate.'".into() };
-        let reply = self.tool_call(&format!("farcooler workflow verdict --key {key} --passed {passed}{summary}")).await;
+        let quote = |text: &str| shlex::try_quote(text).expect("quotable").into_owned();
+        let summary = summary.map_or(String::new(), |text| format!(" --summary {}", quote(text)));
+        let shots: String = shots.iter().map(|shot| format!(" --shot {}", quote(&shot.to_string_lossy()))).collect();
+        let reply = self.tool_call(&format!("farcooler workflow verdict --key {key} --passed {passed}{summary}{shots}")).await;
         let message = reply["decision"]["message"].as_str().unwrap_or_default().to_owned();
         assert_eq!(reply["decision"]["behavior"], "deny", "the verdict's call ran: {reply}");
         message.starts_with("Your verdict is recorded")

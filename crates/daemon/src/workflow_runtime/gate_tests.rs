@@ -294,7 +294,7 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     let verdict = |key: &str, rest: &str| tool(&format!("farcooler workflow verdict --key {key} {rest}"));
     let message = |reply: serde_json::Value| { assert_eq!(reply["decision"]["behavior"], "deny", "{reply}");
         reply["decision"]["message"].as_str().unwrap().to_owned() };
-    assert!(runtime.record_agent_verdict(&binding, &"0".repeat(64), true, None).is_err());
+    assert!(runtime.record_agent_verdict(&binding, &"0".repeat(64), true, None, &[]).is_err());
     assert!(runtime.review_tool_reply(&binding, &verdict(&"0".repeat(64), "--passed true"), true).is_none());
     // A call naming the key is stopped, so the key never reaches a process, and records nothing unless it is the
     // verdict command alone, with words a rejection needs.
@@ -325,7 +325,7 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     assert!(runtime.reconcile_coding(&binding).await.is_err());
     // A rejection, as the only verdict, fails the review with its finding.
     std::fs::remove_file(&receipt).unwrap();
-    runtime.record_agent_verdict(&binding, &verdict_key, false, Some(finding.into())).unwrap();
+    runtime.record_agent_verdict(&binding, &verdict_key, false, Some(finding.into()), &[]).unwrap();
     let rejected = runtime.reconcile_coding(&binding).await.unwrap();
     assert!(matches!(rejected, Outcome::ReviewRejected { .. }));
     assert!(runtime.observe(&workspace, &binding.effect, rejected.clone(), false, 40).unwrap());

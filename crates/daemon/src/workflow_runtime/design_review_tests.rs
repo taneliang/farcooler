@@ -113,9 +113,8 @@ async fn a_design_rejection_keeps_its_screenshots_and_sends_the_ticket_back_to_b
             && prompt.contains("390, 768, 1024 and 1280") && prompt.contains("ov-1751") && prompt.contains("--shot FILE"), "{prompt}");
         let shot = agent.shared("plan.390.dark.png");
         std::fs::write(&shot, b"\x89PNG\r\n\x1a\npixels").unwrap();
-        let env = |key: &str| agent.var(key).map(String::from);
         let finding = "Plan, 390 dark: the Next line is cut off at the right edge; ov-1751 wraps it. plan.390.dark.png";
-        super::write_agent_verdict_with_shots(env, false, Some(finding.into()), &[shot]).unwrap();
+        assert!(agent.verdict_with(false, Some(finding), &[shot]).await, "the design verdict wasn't taken");
         std::fs::write(agent.shared("sent-back"), "").unwrap();
         agent.stop().await;
         Some(0)
