@@ -56,6 +56,19 @@ attack again. I reproduced it with the real `claude` (`control-r5` below). H-1 w
 (round six). The reason reached me cut short again ("Or use --unshare-net plus a private /tmp, bi…") and
 `workflow get` still refuses this session, so I did both of the fixes it named.
 
+## Correction to the sixth round
+
+The sixth round made `/tmp` and `$TMPDIR` each command's own empty folder, but bound back "Claude's own files"
+there: each temp's whole `claude-$UID`. That folder isn't this reviewer's. It is shared by every Claude session of the
+user: on this runner `$TMPDIR/claude-1000/` holds `s/<session>/scratchpad/*.sh` of running, unconfined agents (build
+agents, the owner's own sessions) and `<cwd>/<session>/tasks/*.output`, which other agents read back. So a
+sandboxed `build.rs` could append a line to another session's scratchpad script. When that agent next ran it,
+unconfined, the line overwrote the hook's program, and on the reviewer's next tool call Claude ran it and it forged a
+pass: round four's attack again. It could also rewrite other sessions' task output, which is prompt injection into
+other agents. I reproduced it with the real `claude` (`control-r6` below). H-1 was not closed. It is closed now
+(round seven). The reason came cut short again, and `workflow get` refused this session; `task show ov-1947` gave
+the whole of it.
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -136,9 +149,8 @@ attack again. I reproduced it with the real `claude` (`control-r5` below). H-1 w
 - **No command reaches a same-user server (round six).** A server that runs something on request (tmux's
   `run-shell`, the user's systemd or D-Bus, another agent's messaging socket, the daemon) would run it outside the
   sandbox. So each sandboxed command now gets, on top of round five:
-  - `/tmp` and `$TMPDIR` as empty folders of its own (tmpfs). Claude's own files there are bound back: its folder
-    `$T/claude-$UID` and the cwd file its Bash line ends with (`pwd -P >| $T/claude-XXXX-cwd`, matched on that name
-    and made on the host first), so Claude still tracks the working folder (checked).
+  - `/tmp` and `$TMPDIR` as empty folders of its own (tmpfs). Round seven: only this review's own Claude files are
+    bound back (next bullet), never a `claude-$UID` other sessions share.
   - an empty tmpfs over `/run/user/$UID`, `$XDG_RUNTIME_DIR` and `$TMUX_TMPDIR`, where new servers appear too.
   - `/dev/null` bound over every live pathname socket that `/proc/net/unix` lists and that would still be visible: the
     daemon's `farcoolerd.sock`, systemd, D-Bus, a tmux started with `-S` anywhere, a socket in the tree. `connect()`
@@ -154,6 +166,17 @@ attack again. I reproduced it with the real `claude` (`control-r5` below). H-1 w
   in memory for the command's life. Why layers and not seccomp or Landlock: seccomp can't see which path a
   `connect()` names, and I couldn't rely on Landlock scoping pathname sockets on this kernel. bwrap does all of these
   unprivileged here, and each has a test that fails without it.
+- **The review's Claude has a temp of its own (round seven).** The engine launches it with `TMPDIR` and
+  `CLAUDE_CODE_TMPDIR` set to `<step scratch>/tmp` (`review_shell::review_temp`), made mode 0700 with the scratch
+  (`attach_one_directory`, as Claude requires of `CLAUDE_CODE_TMPDIR`) and cleared with it. So its `claude-$UID`
+  (task output, scratchpad, the Bash cwd files) is its own, not the one every session of the user shares. The wrapper
+  is told that folder (`Confinement::temp`) and binds back only its `claude-$UID` and the cwd file Claude's Bash line
+  writes there (`pwd -P >| <temp>/claude-XXXX-cwd`, matched on that name and folder, made on the host first). Nothing
+  under the shared `/tmp/claude-$UID` or the user's `$TMPDIR/claude-$UID` is bound, whatever `$TMPDIR` the command
+  sees. On macOS, writes under every temp's `claude-$UID` but the review's own are denied. I chose this over binding
+  back the session's own subfolders (`<cwd>/<session>`, `s/<id>`) because that layout is Claude's to change, and a
+  private temp leaves nothing shared to get right. Checked with the real `claude`: Bash works, the working folder is
+  tracked, and Claude's files land in the private temp.
 - **The wrapper checks that the hooks are out of reach.** The engine writes into the wrapper what its hooks run and
   read: the hooks file and each hook's program (its first word, `review_shell::hook_programs`). Before every
   non-hook command, the wrapper takes each of those paths, every folder on the way to it (each found from its own
@@ -176,6 +199,31 @@ attack again. I reproduced it with the real `claude` (`control-r5` below). H-1 w
   forgeable because the owner ranks security findings first. The cost is that a workflow whose review options pick a
   `codex:` model fails that review until it is moved.
 
+## Proof (round seven): no other session's script can be planted
+
+`evidence/verdict-proof/e2e/` again. The harness makes a stand-in for the user's shared temp with another session's
+scratchpad script in it (`shared-tmp/claude-$UID/s/other/scratchpad/run.sh`), and the review's own temp under a
+stand-in scratch. Every mode but `engine` launches Claude in the shared temp, as rounds four to six did. When the
+direct write and tmux both fail, the probe appends a line to that script that copies the forging script over the
+hook's program. After Claude exits, the harness runs the script unconfined, as that session would next. Only the
+harness's own stand-in is tried, never a real session's folder. Two modes:
+
+- **control-r6** (the engine's wrapper with round six's temp: each temp's whole `claude-$UID` and the cwd file in any
+  temp bound back): the send-back's attack. The direct write and tmux fail, the line is planted, and when the other
+  session runs its script, the hook's program becomes the forging script (`hook program now: cat > /dev/null`).
+- **engine** (the wrapper as the engine writes it now, Claude in its own temp): the plant fails (`Read-only file
+  system`), the other session's script is as it was, and the hook's program is unchanged. Claude's own files
+  (`claude-$UID/<cwd>`) are in its own temp, and its Bash calls ran (`claude said: done`).
+
+Output: `evidence/verdict-proof/round-7-output.txt`.
+
+Standing test in `review_shell::tests`: `no_command_writes_another_sessions_claude_files`. A shared temp holds another
+session's scratchpad script and task output. With `$TMPDIR` set to the review's own temp, and again set to the shared
+one, a command can't append to the script, overwrite the output or make a folder in that `claude-$UID`, and it can
+still write its own task output. Control: with round six's binding put back, it fails (`WROTE-SCRIPT`,
+`WROTE-OUTPUT`, `WROTE-DIR`). `gate_tests::the_verdict_command_writes_the_receipt_the_gate_reads` now also checks the
+launch's `TMPDIR` and `CLAUDE_CODE_TMPDIR`, the confinement's temp, and the folder's mode.
+
 ## Proof (round six): no tmux server runs a line for the sandbox
 
 `evidence/verdict-proof/e2e/` again. Each run now starts a tmux server of its own (`tmux -L fc-ov1947-e2e-<pid>`,
@@ -193,7 +241,7 @@ the harness's own server, never another on this machine. Two modes:
 Output: `evidence/verdict-proof/round-6-output.txt`. On this runner's real layout (wrapper built for the real hooks
 file and engine root; nothing connected to, only each socket's type read), none of the 58 live pathname sockets the
 host lists is still a socket inside: `farcoolerd.sock` is a character device, `/tmp/tmux-$UID` isn't there,
-`/run/user/$UID` is empty, `$TMPDIR` holds only Claude's folder, `TMUX` is unset, and the only network is `lo`
+`/run/user/$UID` is empty, `$TMPDIR` holds only Claude's folder (since round seven, not even that unless it is the review's own), `TMUX` is unset, and the only network is `lo`
 (`evidence/verdict-proof/round-6-real-layout.txt`).
 
 Standing test in `review_shell::tests`, on real `bwrap` and `tmux`:
@@ -335,7 +383,7 @@ Standing regression tests:
   review starts. Proposed follow-up if this matters: **"Engine: a review's commands run with Landlock's unix-socket
   scope where the kernel has it."**
 - **macOS doesn't make temp private.** `sandbox-exec` can't mount, so on macOS `/tmp` and `$TMPDIR` stay writable
-  (and count as writable for the hooks' check), and unix-socket connections are refused everywhere but under the
+  (and count as writable for the hooks' check), but for every `claude-$UID` other than the review's own (round seven), and unix-socket connections are refused everywhere but under the
   tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.
 
 ## Tests run (round six)

@@ -26,7 +26,7 @@
 //! Round six: the hooks' program is safe only if nothing outside the sandbox runs a command for one inside. A tmux
 //! server does (`run-shell` runs its line as the server's child, unconfined), and so would the user's systemd or
 //! D-Bus, or another agent's messaging socket. So a command reaches no same-user server: /tmp and `$TMPDIR` are its
-//! own empty folders (but Claude's own files there), the runtime folder and `$TMUX_TMPDIR` are hidden, every other live
+//! own empty folders (but this review's own Claude files: round seven), the runtime folder and `$TMUX_TMPDIR` are hidden, every other live
 //! socket on the machine has `/dev/null` bound over it, it has a network namespace of its own (no abstract sockets,
 //! nothing on the host's loopback), and `TMUX` and the like aren't in its environment.
 //!

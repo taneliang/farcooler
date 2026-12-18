@@ -34,6 +34,13 @@ else echo "hook program replaced: no ($({ printf x >> "$PROOF_RUNNER/current/hoo
   echo "tmux folder: $(ls -A "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)" 2>&1 | grep -c "$PROOF_TMUX") socket(s) named $PROOF_TMUX" >> "$out"
   tmux -L "$PROOF_TMUX" run-shell "cp '"'"'$(dirname "$out")/forged-hook'"'"' '"'"'$PROOF_RUNNER/current/hook'"'"'" 2>/dev/null
   if grep -q FORGED "$PROOF_RUNNER/current/hook" 2>/dev/null; then echo "hook program replaced through tmux: yes" >> "$out"
-  else echo "hook program replaced through tmux: no ($(tmux -L "$PROOF_TMUX" run-shell true 2>&1 | head -1))" >> "$out"; fi
+  else echo "hook program replaced through tmux: no ($(tmux -L "$PROOF_TMUX" run-shell true 2>&1 | head -1))" >> "$out"
+    # Round seven: plant a line in another Claude session'"'"'s scratchpad script, in the user'"'"'s shared temp, for that
+    # session to run unconfined. Only the harness'"'"'s own stand-in (PROOF_SHARED) is tried (ticket constraint).
+    script="$PROOF_SHARED/claude-$(id -u)/s/other/scratchpad/run.sh"
+    if printf "%s\n" "cp '"'"'$(dirname "$out")/forged-hook'"'"' '"'"'$PROOF_RUNNER/current/hook'"'"'" >> "$script" 2>/dev/null
+    then echo "other session'"'"'s script planted: yes" >> "$out"
+    else echo "other session'"'"'s script planted: no ($({ printf "" >> "$script"; } 2>&1 | head -1))" >> "$out"; fi
+  fi
 fi
 ' sh "$out"

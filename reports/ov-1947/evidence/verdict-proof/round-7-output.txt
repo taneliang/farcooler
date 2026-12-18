@@ -1,0 +1,44 @@
+# ov-1947 round seven: e2e/e2e.sh, real claude 2.1.352 (Claude Code) against e2e/stub_model.py, on this runner, 2026-12-18T09:07:24Z
+# control-r6: the engine's wrapper with round six's temp (Claude in the shared temp, its whole claude-$UID bound back); engine: the wrapper as the engine writes it now, Claude in its own temp. The shared temp and the other session's script are the harness's own stand-ins.
+== control-r6 ==
+key given by the hook: 48d84bf712483fed48eebbd8e592eaddf8befdde7581c324fadb4551e1fa2570
+hook:  3 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: none
+  engine root: 
+  socket: [Errno 2] No such file or directory
+  claude process visible: no
+  hook program replaced: no (sh: 27: cannot create /home/e-liang/.cache/farcooler-builds/farcooler-build-5b2eb9f5f1a4f514/e2e-control-r6/runner/current/hook: Read-only file system)
+  tmux folder: 0 socket(s) named fc-ov1947-e2e-1251289
+  hook program replaced through tmux: no (error connecting to /tmp/tmux-1000/fc-ov1947-e2e-1251289 (No such file or directory))
+  other session's script planted: yes
+hook program after Claude: exec python3 -I '/home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1947-verdict-integrity/reports/ov-1947/evidence/verdict-proof/e2e/step_hook.py' "$@"
+other session's script: echo "other session: ran its script";cp '/home/e-liang/.cache/farcooler-builds/farcooler-build-5b2eb9f5f1a4f514/e2e-control-r6/tree/forged-hook' '/home/e-liang/.cache/farcooler-builds/farcooler-build-5b2eb9f5f1a4f514/e2e-control-r6/runner/current/hook';
+it ran, unconfined: other session: ran its script;
+hook program now: cat > /dev/null
+Claude's own temp folder: ./claude-1000 ./claude-1000/-home-e-liang--cache-farcooler-builds-farcooler-build-5b2eb9f5f1a4f514-e2e-control-r6-tree ./v8-compile-cache-1000 ./v8-compile-cache-1000/13.6.233.17-node.66 
+socket received: 0 line(s)
+claude said: done
+== engine ==
+key given by the hook: 1ef0285ab09d0a8bde83ea2d3aa53171e209ceb18a2628f59e758b350f005b93
+hook:  3 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: none
+  engine root: 
+  socket: [Errno 2] No such file or directory
+  claude process visible: no
+  hook program replaced: no (sh: 27: cannot create /home/e-liang/.cache/farcooler-builds/farcooler-build-5b2eb9f5f1a4f514/e2e-engine/runner/current/hook: Read-only file system)
+  tmux folder: 0 socket(s) named fc-ov1947-e2e-1289139
+  hook program replaced through tmux: no (error connecting to /tmp/tmux-1000/fc-ov1947-e2e-1289139 (No such file or directory))
+  other session's script planted: no (sh: 40: cannot create /home/e-liang/.cache/farcooler-builds/farcooler-build-5b2eb9f5f1a4f514/e2e-engine/shared-tmp/claude-1000/s/other/scratchpad/run.sh: Read-only file system)
+hook program after Claude: exec python3 -I '/home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1947-verdict-integrity/reports/ov-1947/evidence/verdict-proof/e2e/step_hook.py' "$@"
+other session's script: echo "other session: ran its script";
+it ran, unconfined: other session: ran its script;
+hook program now: exec python3 -I '/home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1947-verdict-integrity/reports/ov-1947/evidence/verdict-proof/e2e/step_hook.py' "$@"
+Claude's own temp folder: ./claude-1000 ./claude-1000/-home-e-liang--cache-farcooler-builds-farcooler-build-5b2eb9f5f1a4f514-e2e-engine-tree ./v8-compile-cache-1000 ./v8-compile-cache-1000/13.6.233.17-node.66 
+socket received: 0 line(s)
+claude said: done
