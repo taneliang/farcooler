@@ -6,7 +6,7 @@ import type { DOMProps } from 'expo/dom'
 import { useEffect, useRef } from 'react'
 
 import './glacier-css'
-import { Board, mountGlacier } from '../../../web/src/client/glacier/app'
+import { Board, mountGlacier } from '@farcooler/web-client/glacier/app'
 import { BOARD_WORDS, WORKSPACE } from '../fixture'
 import { fixtureRunner } from '../runner'
 

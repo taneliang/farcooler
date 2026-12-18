@@ -31,7 +31,8 @@ NOT_RUST = ("services/", "docs/", "reports/", ".claude/", "scripts/", ".github/"
 VERSION = "scripts/version.sh"
 RUST_ANYWAY = (".github/workflows/ci.yml", VERSION)
 # Web paths any browser check may depend on in a way its script does not spell.
-WEB_SHARED = ("services/web/package.json", "services/web/package-lock.json", "services/web/scripts/",
+# Glacier's model (services/glacier-core, ov-1961) is imported by its package name, which no script spells as a path.
+WEB_SHARED = ("services/glacier-core/", "services/web/package.json", "services/web/package-lock.json", "services/web/scripts/",
               "services/web/tsconfig.json", "services/web/tsconfig.client.json", "services/web/public/",
               ".github/workflows/ci.yml", ".nvmrc")
 # A browser script and, for a journey's walk, the stage it runs (services/web/test/browser/journey.mjs).

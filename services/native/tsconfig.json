@@ -5,6 +5,12 @@
     "noEmit": true,
     "skipLibCheck": true,
     "paths": {
+      "@farcooler/glacier-core/*": [
+        "../glacier-core/src/*"
+      ],
+      "@farcooler/web-client/*": [
+        "../web/src/client/*"
+      ],
       "react": [
         "./node_modules/@types/react"
       ],

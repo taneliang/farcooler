@@ -13,9 +13,9 @@ name: Native
 on:
   push:
     branches: [main]
-    paths: ['services/native/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
+    paths: ['services/native/**', 'services/glacier-core/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
   pull_request:
-    paths: ['services/native/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
+    paths: ['services/native/**', 'services/glacier-core/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
   workflow_dispatch:
 
 # The repository's one background Mac (scripts/ci-macos-capacity.py): the

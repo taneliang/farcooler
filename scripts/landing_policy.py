@@ -559,7 +559,7 @@ WEB_TESTS_ALL = (
     ".nvmrc", ".github/workflows/ci.yml",
 )
 # Files vitest's import graph can relate to a test.
-WEB_TESTS_GRAPH = ("services/web/src/", "services/web/test/", "services/common/", "test/fixtures/",
+WEB_TESTS_GRAPH = ("services/web/src/", "services/web/test/", "services/common/", "services/glacier-core/", "test/fixtures/",
                    "services/relay/test/fixtures/", "crates/client/src/testdata/")
 # No web test imports or runs these, `?raw` imports aside (web_raw_importers).
 WEB_TESTS_NEVER = ("docs/", "reports/", ".claude/", ".config/", ".github/", "services/native/", "services/relay/",
@@ -683,7 +683,7 @@ def web_unreached(repo, changes, load_module):
     if selection != {"related": [], "needs": False}:
         return False
     for _, path in changes:
-        if path.startswith(("services/web/", "services/common/", "crates/web/", "proto/", "test/")):
+        if path.startswith(("services/web/", "services/glacier-core/", "services/common/", "crates/web/", "proto/", "test/")):
             return False
         if path.startswith(("scripts/", ".github/")):
             users = SCRIPT_USERS.get(path)
@@ -748,7 +748,7 @@ def select_clippy(steps, metadata, names, unplaced):
 # What the walks on a fake daemon and on real runners cover (ov-1508, ov-1530): a change under one of these
 # can break a walk, so the gate runs them. ov-1470 and ov-1485 each passed their
 # gate, landed together, and broke the workday walk only on main.
-WALK_PATHS = ("services/web/", "crates/web/", "crates/client/")
+WALK_PATHS = ("services/web/", "services/glacier-core/", "crates/web/", "crates/client/")
 NO_WALK = "browser walks: nothing under " + ", ".join(WALK_PATHS) + " changed; left to CI"
 # The landing check never runs them (ov-1856): CI runs them on the landing branch and on every push
 # to main, and a red main gets a red-main fix that jumps the queue (docs/landing-check.md).

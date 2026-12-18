@@ -36,7 +36,9 @@ one stylesheet, both served from `/a/` under the strict CSP.
   `app.webmanifest`.
 - **Glacier.** New screens are written in `src/client/glacier/`, to
   [`src/client/ARCHITECTURE.md`](src/client/ARCHITECTURE.md): one store,
-  one subscription layer, selectors, and one virtual list (ov-1754).
+  one subscription layer, selectors, and one virtual list (ov-1754). Its
+  model (protocol, store, sync, select) is `services/glacier-core`, shared with
+  `services/native` and imported as `@farcooler/glacier-core/...` (ov-1961).
   `scripts/glacier-lint.mjs` checks its import layers and that no module
   gains module-level state or a `setInterval`.
 

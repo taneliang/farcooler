@@ -6,7 +6,9 @@ Today the client is written in two styles. One is a small React shell (`shell/`)
 
 ## Layers
 
-All the code is in `glacier/`. Each directory there is one layer. A module may import only from the layers its row allows.
+The code is in `glacier/` and, for the model, in `services/glacier-core/src/` (ov-1961). Each directory there is one layer. A module may import only from the layers its row allows.
+
+The model is the four layers that touch no screen: `protocol/`, `store/`, `sync/` and `select/`. They live in `services/glacier-core`, a package of its own with no DOM (nothing but `globalThis.document?` guarded for a visibility event) and no `react-dom`, so `services/web` and `services/native` import the same files. Both name them `@farcooler/glacier-core/<layer>/<file>`. That name is mapped by `tsconfig.json`'s `paths` (tsc, esbuild), `scripts/glacier-core.mjs` (the build and vitest) and `services/native/metro.config.js`. The core has no `node_modules`: its `react` is the host app's, so there is one React. `glacier-lint` checks its layers and its imports like the rest, and fails on an import of anything outside `services/glacier-core`. The web layers below it import it by that name, never by a relative path.
 
 | Layer | What it holds | Values from | Types also from | Packages |
 |---|---|---|---|---|
@@ -22,7 +24,7 @@ All the code is in `glacier/`. Each directory there is one layer. A module may i
 
 Two more rules:
 
-- The rest of the client may import only `glacier/app.tsx`.
+- The rest of the client may import only `glacier/app.tsx`, and not the model by its package name either.
 - Nothing in `glacier/` imports the rest of the client, with one exception: the `shell`, `screens` and `app` layers draw with the design system, `src/client/ui` (ov-1741), which holds no state and imports nothing else of the client. Anything else it needs from there is moved into a layer.
 
 A screen never calls the runner. It never reads `Store` except through a selector. It gets `sync` and `actions` from `useGlacier()`, so it names their types and never imports their code.

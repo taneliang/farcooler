@@ -9,7 +9,7 @@
 //
 // Exit 0 either way: the answer is the output (and `native=true|false` on
 // GITHUB_OUTPUT when set), not a failure. Glacier's own code is JavaScript,
-// so a change confined to services/web/src never needs a native build.
+// so a change confined to services/web/src or services/glacier-core never needs a native build.
 
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'

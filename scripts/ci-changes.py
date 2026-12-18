@@ -77,6 +77,8 @@ SITE_ONLY = [
     # (ov-764): TypeScript Workers that no app job builds or tests. Its wasm
     # crates, when they come, live under crates/ and stay code.
     r"services/web/.+",
+    # Glacier's model, which services/web and services/native import (ov-1961).
+    r"services/glacier-core/.+",
     r"services/common/.+",
     r"\.github/workflows/web\.yml",
     r"\.github/workflows/site\.yml",
@@ -110,7 +112,7 @@ NARROW = [
     (r"services/relay/test/fixtures/.+", {"relay", "rust", "web"}),
     (r"services/relay/.+", {"relay"}),
     (r"services/common/.+", {"web", "relay"}),
-    (r"services/web/.+|\.github/workflows/web\.yml", {"web"}),
+    (r"services/web/.+|services/glacier-core/.+|\.github/workflows/web\.yml", {"web"}),
     (r"crates/cli/.+", {"rust"}),
     (r"crates/web/.+", {"rust", "web"}),
     (r"test/live_agents\.rs|\.config/.+", {"rust"}),
@@ -276,6 +278,7 @@ def self_test():
     SAMPLES = [
         "services/site/src/index.ts",
         "services/web/src/index.ts",
+        "services/glacier-core/src/store/store.ts",
         "services/common/session.ts",
         ".github/workflows/web.yml",
         "docs/releasing.md",
@@ -308,7 +311,7 @@ def self_test():
         "crates/daemon/assets/manager/SKILL.md", "crates/daemon/src/git.rs",
         "Cargo.toml", "Cargo.lock", "proto/farcooler.proto", "test/fixtures/a.json",
         "services/relay/src/lib.rs", "services/site-x/a.ts", "services/sitemap/a.ts", "services/site",
-        "services/web", "services/webx/a.ts", "crates/web/src/lib.rs", ".github/workflows/web.ymlx",
+        "services/web", "services/webx/a.ts", "services/glacier-core", "services/glacier-corex/a.ts", "crates/web/src/lib.rs", ".github/workflows/web.ymlx",
         "docs", "docsx/a.md", "mydocs/a.md", "scripts/docs/x.py", "scripts/copy-lint.py",
         "reports", "reports-extra/a.md", ".claude/agent/reports", ".claude/agent/reports-extra/a.md",
         ".claude/agent/reports", ".claude/agent/reportsx/a.md", ".claude/agent/rules.md",
@@ -333,6 +336,7 @@ def self_test():
         ("session code relay imports", ["services/common/visitor.ts"], {"web", "relay"}),
         ("a relay change", ["services/relay/src/lib.rs"], {"relay"}),
         ("a web worker change", ["services/web/src/index.ts"], {"web"}),
+        ("Glacier's shared model", ["services/glacier-core/src/store/store.ts"], {"web"}),
         ("a docs-only change", ["docs/a.md", "README.md"], set()),
         ("a report-only change", ["reports/ov-1157/landing-rca.md", ".claude/agent/reports/ov-1157/landing-rca.md"], set()),
         ("a wire change", ["proto/farcooler.proto"], ALL),

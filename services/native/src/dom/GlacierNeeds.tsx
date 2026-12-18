@@ -8,7 +8,7 @@ import type { DOMProps } from 'expo/dom'
 import { useEffect, useRef } from 'react'
 
 import './glacier-css'
-import { mountGlacier, Needs } from '../../../web/src/client/glacier/app'
+import { mountGlacier, Needs } from '@farcooler/web-client/glacier/app'
 import { NEEDS_WORDS } from '../fixture'
 import { fixtureRunner } from '../runner'
 
