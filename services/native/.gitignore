@@ -6,3 +6,4 @@ node_modules/
 .expo/
 # What `npm run updates:publish` stores for the local updates server.
 local/store/
+modules/*/android/build/

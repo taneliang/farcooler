@@ -3,3 +3,5 @@
 # make a machine that has prebuilt disagree with CI, which has not (ov-1945).
 android/**/*
 ios/**/*
+modules/*/android/build/**/*
+modules/*/android/.cxx/**/*
