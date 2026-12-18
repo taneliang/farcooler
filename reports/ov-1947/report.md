@@ -104,6 +104,39 @@ the reason, the check never starts, the hooks file is unchanged, and no reviewer
 taken out, the check runs and rewrites the hooks file, and the review passes to the landing group (the test fails at
 its first assertion, phase `WaitingJoin`).
 
+## Correction to the eighth round
+
+Round six's socket masking had a race that made a reviewer's commands fail when the runner was busy. The wrapper
+read `/proc/net/unix`, checked each path was a socket, and passed `--ro-bind /dev/null <socket>` to `bwrap`. If a
+socket was unlinked between that read and bwrap's mounts, bwrap couldn't make the mount point on the read-only root
+and stopped before the command ran. It failed with `Can't create file at <sock>: Read-only file system` or
+`Can't bind mount ... Unable to find ... in mount table`. That happens under ordinary load: other lanes' tests bind and
+unlink sockets in their build folders, and Claude sessions add and remove `cc-socks`. It failed closed, so it wasn't a
+hole, but a review's `cargo test` could fail for reasons that had nothing to do with the candidate. The send-back
+reproduced it (77 of 100 commands ran while one process churned a socket) and saw
+`no_command_writes_another_sessions_claude_files` fail under load. Round eight's report also said "See the end of
+this report" for its tests, and the end didn't have them. Both are fixed now (round nine). `workflow get` refused this
+session again; `task show ov-1947` gave the whole reason.
+
+**What round nine does.** The masking can't avoid the race: bwrap has to make a missing mount point, and none of its
+bind forms tolerates a destination that has gone. So the wrapper retries, and it retries only when the command
+certainly never started. A retry has to know that, or a command could run twice. bwrap's `--info-fd` and
+`--json-status-fd` report the child's pid before the mounts are made, so they can't tell setup failure from a
+command's own failure. Instead the command's first line, which runs inside after every mount is made, writes a marker
+to fd 3. That is a pipe that only bwrap's setup (its stderr) and that line write. The line then closes it and gives
+the command the real stderr; stdout goes straight through. If there is no marker, the command never ran: the wrapper
+reads `/proc/net/unix` again and runs bwrap again, up to 20 tries, then refuses with what bwrap said (exit 126). If
+the marker is there, the bwrap exit code is the command's, and the command never runs again. bwrap's setup errors
+from a failed try aren't shown. The wrapper used to `exec` bwrap; now bwrap is its child, so it runs under
+`setpriv --pdeathsig KILL` (util-linux, when present) and dies with the wrapper. `--die-with-parent` then takes the
+command too, as before. I checked by hand: killing the wrapper leaves no process of the command's behind.
+
+Standing test: `review_shell::tests::a_socket_that_comes_and_goes_stops_no_command`. A thread binds and unlinks
+sockets (eight names, each about 300 µs) in a folder the command can see, while 60 commands run through the wrapper.
+Each must exit with its own code (3), with its stderr reaching the caller and no `bwrap:` line, and the tree's count
+file must show each command ran exactly once. Control: with the bound at one try (round eight's behaviour), it fails:
+8 or more of the 60 are refused with bwrap's `Can't create file` and `Can't bind mount` errors.
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -190,6 +223,8 @@ its first assertion, phase `WaitingJoin`).
   - `/dev/null` bound over every live pathname socket that `/proc/net/unix` lists and that would still be visible: the
     daemon's `farcoolerd.sock`, systemd, D-Bus, a tmux started with `-S` anywhere, a socket in the tree. `connect()`
     then finds a character device, not a socket. If `/proc/net/unix` can't be read, every command is refused.
+    Round nine: a socket that goes away before bwrap mounts over it no longer stops the command; bwrap is tried
+    again with a fresh list, and only while the command hasn't started (see the eighth round's correction).
   - `--unshare-net`: a network namespace with only its own loopback, so no abstract socket (the user's D-Bus and
     others) and nothing listening on the host's loopback.
   - `TMUX`, `TMUX_PANE`, `STY`, `SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` and
