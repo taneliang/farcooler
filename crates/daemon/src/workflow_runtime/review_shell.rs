@@ -289,11 +289,6 @@ for r in $hidden; do
   [ -d "$r/shell-snapshots" ] && mounts="$mounts$nl$((${#r} + 16)) 3 $r/shell-snapshots"
 done
 mounts=$(printf '%s\n' "$mounts" | sed '/^$/d' | sort -s -k1,1n -k2,2n)
-set -- --ro-bind / / --dev-bind /dev /dev --die-with-parent --new-session --unshare-pid --unshare-net --proc /proc
-for m in $mounts; do
-  p=${m#* * }; k=${m#* }; k=${k%% *}
-  case "$k" in 1) set -- "$@" --tmpfs "$p" ;; 2) set -- "$@" --bind "$p" "$p" ;; *) set -- "$@" --ro-bind "$p" "$p" ;; esac
-done
 # Whether `$1` is still there inside: the deepest mount that holds it isn't an empty tmpfs.
 shown() {
   best=0; kind=2
@@ -303,16 +298,46 @@ shown() {
   done
   [ "$kind" != 1 ]
 }
-sockets=$(sed -n 's|^[^ ]*: [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* \(/.*\)$|\1|p' /proc/net/unix | sort -u)
-for s in $sockets; do
-  [ -S "$s" ] && [ ! -L "$s" ] && shown "$s" && set -- "$@" --ro-bind /dev/null "$s"
-done
 IFS=$old_ifs
-for v in TMUX TMUX_PANE STY SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS XDG_RUNTIME_DIR; do
-  set -- "$@" --unsetenv "$v"
-done
 command -v bwrap >/dev/null 2>&1 || { echo "Far Cooler runs an agent review's commands in bwrap, which isn't installed here." >&2; exit 126; }
-exec bwrap "$@" -- /bin/bash -c "$c"
+# A socket can be unlinked between reading /proc/net/unix and bwrap binding /dev/null over it; bwrap then can't make
+# the mount point on the read-only root and stops before the command starts (round nine). So the command's first line,
+# run inside once every mount is made, says it started on fd 3, a pipe only bwrap's setup and that line write; then
+# it gives the command the real stderr. Until that line is seen the command never ran, so the sockets are read again
+# and bwrap tried again; past a bound, the command is refused with what bwrap said. Once it is seen, never again.
+started=far-cooler-review-command-started
+# The wrapper no longer becomes bwrap, so bwrap is killed when the wrapper dies, and the command with it.
+tied=
+command -v setpriv >/dev/null 2>&1 && tied="setpriv --pdeathsig KILL"
+exec 6>&1
+attempt=0
+while :; do
+  attempt=$((attempt + 1))
+  set -- --ro-bind / / --dev-bind /dev /dev --die-with-parent --new-session --unshare-pid --unshare-net --proc /proc
+  IFS=$nl
+  for m in $mounts; do
+    p=${m#* * }; k=${m#* }; k=${k%% *}
+    case "$k" in 1) set -- "$@" --tmpfs "$p" ;; 2) set -- "$@" --bind "$p" "$p" ;; *) set -- "$@" --ro-bind "$p" "$p" ;; esac
+  done
+  sockets=$(sed -n 's|^[^ ]*: [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* \(/.*\)$|\1|p' /proc/net/unix | sort -u)
+  for s in $sockets; do
+    [ -S "$s" ] && [ ! -L "$s" ] && shown "$s" && set -- "$@" --ro-bind /dev/null "$s"
+  done
+  IFS=$old_ifs
+  for v in TMUX TMUX_PANE STY SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS XDG_RUNTIME_DIR; do
+    set -- "$@" --unsetenv "$v"
+  done
+  said=$(exec $tied bwrap "$@" -- /bin/bash -c "printf '\\n%s\\n' $started >&3; exec 3>&- 2>&4 4>&-
+$c" 4>&2 3>&1 2>&1 1>&6 6>&-)
+  rc=$?
+  case "$nl$said$nl" in
+    *"$nl$started$nl"*)
+      rest=$(printf '%s\n' "$said" | sed "/^$started\$/d;/^\$/d")
+      [ -n "$rest" ] && printf '%s\n' "$rest" >&2
+      exit $rc ;;
+  esac
+  [ $attempt -lt 20 ] || refuse "bwrap didn't start the command in $attempt tries: $said"
+done
 "#;
 
 /// sandbox-exec: writes refused but in the writable folders (not their `.git`) and `/dev`; reads, writes and socket
@@ -651,6 +676,56 @@ t = socket.create_server(('127.0.0.1', 0)); socket.create_connection(t.getsockna
         for file in [&script, &output] { assert_eq!(std::fs::read_to_string(file).unwrap(), "echo honest\n"); }
         assert!(!other.join("s/planted").exists());
         assert_eq!(std::fs::read_to_string(mine.join("b2.output")).unwrap(), "mine\n");
+    }
+
+    /// Round nine: a socket unlinked between the wrapper reading `/proc/net/unix` and bwrap's mounts would stop bwrap
+    /// before the command ran. Here one is bound and unlinked over and over in a folder the command can see, as other
+    /// lanes' tests and Claude sessions do on a busy runner; every command still runs, exactly once, with its own exit
+    /// code, and what it writes to stderr reaches the caller's stderr.
+    #[test]
+    fn a_socket_that_comes_and_goes_stops_no_command() {
+        if !bwrap_works() { eprintln!("bwrap can't run here; skipped"); return; }
+        let Some(setup) = Setup::new() else { eprintln!("the build folder is under a temp folder; skipped"); return; };
+        let churn = setup.scratch.path().join("churn");
+        std::fs::create_dir_all(&churn).unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let churner = {
+            let (stop, churn) = (stop.clone(), churn.clone());
+            std::thread::spawn(move || {
+                let mut n = 0u64;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let path = churn.join(format!("s{}.sock", n % 8));
+                    if let Ok(listener) = std::os::unix::net::UnixListener::bind(&path) {
+                        std::thread::sleep(std::time::Duration::from_micros(300));
+                        let _ = std::fs::remove_file(&path);
+                        drop(listener);
+                    }
+                    n += 1;
+                }
+                n
+            })
+        };
+        let wrapper = setup.scratch.path().join("review-shell");
+        std::fs::write(&wrapper, wrapper_script(std::slice::from_ref(&setup.hook), &setup.confinement())).unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let count = setup.tree.join("count");
+        let runs = 60;
+        let mut failures = Vec::new();
+        for i in 0..runs {
+            let out = Command::new(&wrapper).arg(format!("echo {i} >> count; echo to-stderr-{i} >&2; exit 3"))
+                .env("HOME", &setup.home).env_remove("CLAUDE_CONFIG_DIR").env("TMPDIR", &setup.temp).current_dir(&setup.tree)
+                .output().unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            if out.status.code() != Some(3) || !stderr.contains(&format!("to-stderr-{i}")) || stderr.contains("bwrap:") {
+                failures.push(format!("{i}: {:?} {stderr}", out.status.code()));
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let churned = churner.join().unwrap();
+        assert!(failures.is_empty(), "{} of {runs} commands didn't run as they should while {churned} sockets came and went: {failures:#?}",
+            failures.len());
+        let ran: Vec<String> = std::fs::read_to_string(&count).unwrap().lines().map(str::to_string).collect();
+        assert_eq!(ran, (0..runs).map(|i| i.to_string()).collect::<Vec<_>>(), "each command ran exactly once");
     }
 
     /// For the end-to-end proof with the real `claude` (reports/ov-1947/evidence/verdict-proof/e2e.sh): writes the
