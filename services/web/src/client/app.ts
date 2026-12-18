@@ -37,8 +37,9 @@ import { optionLabel, type Space } from './scope'
 import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
 import { openChanges } from './changes-view'
 import { saveSpace, savedSpace } from './space-picker'
-import { forgetPlace, placeToReopen, rememberPlace } from './last-place'
-import { moveUrl, URL_MOVED } from './url-moves'
+import { forgetPlace, keepPlaceWith, placeToReopen, restoredPage } from './last-place'
+import { listCopies, passkeyDevices } from './account-copies'
+import { moveUrl } from './url-moves'
 import { frame } from './glacier-host'
 import { keepCopy } from './keep-copy'
 import { shell } from './shell/store'
@@ -223,20 +224,6 @@ async function restoreWith(session: Session, migrated: boolean): Promise<void> {
   if (session.vault) void keepCopy(session, true).catch(e => console.error('sealed-copy', e))
   if (device.runners?.length) void work(session)
   else void firstScreen(session)
-}
-
-/// How many of `devices` (`directory/me`'s) are web passkeys still on the
-/// account: an sk-ecdsa Key A, which only a passkey has here.
-function passkeyDevices(devices: unknown): number {
-  if (!Array.isArray(devices)) return 0
-  return devices.filter(d => typeof d?.keyA === 'string' && d.keyA.startsWith('sk-ecdsa-sha2-nistp256@openssh.com ') && d.state !== 'revoked').length
-}
-
-/// The account's sealed copies, or none when the relay has none or can't say.
-async function listCopies(): Promise<Vault[]> {
-  const answer = await relayRaw('web/vault').catch(() => null)
-  const vaults = answer?.status === 200 ? answer.body?.vaults : null
-  return Array.isArray(vaults) ? vaults.filter(v => typeof v?.credential === 'string' && typeof v?.sealed === 'string' && typeof v?.uv === 'boolean') : []
 }
 
 // MARK: The passkey
@@ -495,12 +482,6 @@ function stopNeeds(): void {
   document.title = pageTitle(0)
   shell.reset()
   installShellHandlers()
-}
-
-/// A reload, or a step back or forward to this page, is the page reopened (ov-1930).
-function restoredPage(): boolean {
-  const type = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type
-  return type === 'reload' || type === 'back_forward'
 }
 
 /// The start screen, or straight to the runner when a tab here is signed in to
@@ -1318,14 +1299,7 @@ function signOutForgets(session: () => Session | null): void {
 }
 
 /// The runner in front, kept with the address each time either changes (ov-1930).
-let placed: { account: string; runner: string } | null = null
-const keepHere = () => placed && !isSigningOut() && rememberPlace(localStorage, placed.account, placed.runner, links.here())
-window.addEventListener(URL_MOVED, keepHere)
-window.addEventListener('popstate', keepHere)
-function keepPlace(account: string, runner: string): void {
-  placed = { account, runner }
-  keepHere()
-}
+const keepPlace = keepPlaceWith(localStorage, () => isSigningOut(), () => links.here())
 
 /// The session boot made, for Sign Out.
 let signedIn: Session | null = null
@@ -1487,7 +1461,7 @@ async function start(watch: StartWatch): Promise<void> {
   // Nothing kept here, as after the browser cleared this site's storage: the
   // account's sealed copies, if it has any, bring it back with one touch.
   // And its pin statements: the way back for a passkey without PRF (ov-1597).
-  const [vaults, pins] = device.passkey ? [[], []] : await Promise.all([listCopies(), listPins(relayRaw).then(p => p ?? [])])
+  const [vaults, pins] = device.passkey ? [[], []] : await Promise.all([listCopies(relayRaw), listPins(relayRaw).then(p => p ?? [])])
   // The prompt names the account's other passkeys too (other-passkeys.ts).
   setAlsoAllowed({ passkeys: device.passkey ? admittedOthers((await listPins(relayRaw)) ?? [], me?.devices, device.passkey, keyLineOf2) : [] })
   session.vaults = vaults

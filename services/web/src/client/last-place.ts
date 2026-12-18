@@ -4,6 +4,8 @@
 /// never a secret: the way back in is the shared connection, or one passkey
 /// prompt with no click (a session key, ov-1899, would make it no touch).
 
+import { URL_MOVED } from './url-moves'
+
 const KEY = 'fc-last-place'
 
 export interface Place {
@@ -48,4 +50,23 @@ export function placeToReopen(store: Store, account: string, here: URL, usable: 
   if (!usable(place.runner)) return null
   const back = new URL(place.href, here.origin)
   return back.origin === here.origin && back.searchParams.get('runner') === place.runner ? back : null
+}
+
+/// A reload, or a step back or forward to this page, is the page reopened (ov-1930).
+export function restoredPage(): boolean {
+  const type = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type
+  return type === 'reload' || type === 'back_forward'
+}
+
+/// Keeps the runner in front with the address each time either changes; the
+/// returned function names the runner once connected.
+export function keepPlaceWith(store: Store, signingOut: () => boolean, here: () => URL): (account: string, runner: string) => void {
+  let placed: { account: string; runner: string } | null = null
+  const keep = () => placed && !signingOut() && rememberPlace(store, placed.account, placed.runner, here())
+  window.addEventListener(URL_MOVED, keep)
+  window.addEventListener('popstate', keep)
+  return (account, runner) => {
+    placed = { account, runner }
+    keep()
+  }
 }
