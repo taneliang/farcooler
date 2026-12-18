@@ -30,7 +30,8 @@ import init, { accountChangeData, accountChangeProof, accountView, cliName, conn
 
 import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, keyStore, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
-import { Fleet, type RunnerDeps } from './fleet'
+import { Fleet } from './fleet'
+import { depsOf } from './runner-deps'
 import { type BoardView, pageTitle } from './needs'
 import { PlanList } from './plan-list'
 import { optionLabel, type Space } from './scope'
@@ -420,7 +421,6 @@ function followFrame(screen: string, ticket: string | null, tab: string | null, 
   if (screen === 'needs' || screen === 'plan') navigation.navigate({ space, page: screen, tab: screen }, false, true)
   else if (screen === 'board') navigation.navigate({ space, page: 'board', tab: 'board', boardTask: ticket ?? undefined, boardTab: tab ?? undefined, boardAgent: agent ?? undefined }, false, true)
 }
-
 
 /// The workspaces of the runner in front, the one showing, and the last view
 /// the board gave (so a pick redraws without waiting for a poll).
@@ -1160,22 +1160,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     void refreshRuntimeHealth()
     void screen?.refresh()
   }, POLL_MS)
-}
-
-/// What reads and answers for the runner `rec` is connected to.
-function depsOf(rec: Reconnector<WebRunner, RunnerConn>): RunnerDeps {
-  const live = (): WebRunner => {
-    const current = rec.current
-    if (!current) throw new Error('closed')
-    return current
-  }
-  return {
-    list: async () => await live().needsYou(),
-    ask: async (terminal, ask, option) => await live().answer(terminal, ask, option),
-    decide: async (task, body) => await live().answerDecision(task, body),
-    task: async id => await live().task(id),
-    note: async (id, body) => await live().addNote(id, body),
-  }
 }
 
 /// Passkey touches are asked one at a time: the connections to the runners
