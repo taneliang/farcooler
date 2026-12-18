@@ -18,6 +18,8 @@ export interface DeviceRow {
   clientId: string
   label: string
   here: boolean
+  /// The runners that admit it, when the sheet lists more than the front one.
+  runners?: string[]
 }
 
 /// One browser's session key on a runner (crates/web `session_key::Row`).
@@ -119,7 +121,8 @@ export class DevicesSheet {
   private async list(): Promise<void> {
     const mine = this.generation
     const list = this.$('devices-list')
-    const front = this.deps.runners()[0]
+    const all = this.deps.runners()
+    const front = all[0]
     if (!front) {
       list.replaceChildren()
       this.say(say({ say: 'no_runner_to_list' }))
@@ -127,7 +130,18 @@ export class DevicesSheet {
     }
     let rows: DeviceRow[]
     try {
-      rows = await front.devices()
+      // Every connected runner's list, each device once with the runners that
+      // admit it, so a stale passkey is seen on every runner it opens (ov-1911).
+      const merged = new Map<string, DeviceRow>()
+      for (const runner of all) {
+        const mine = runner === front ? await runner.devices() : await runner.devices().catch(() => [])
+        for (const row of mine) {
+          const held = merged.get(row.clientId)
+          if (held) held.runners?.push(runner.grant.label)
+          else merged.set(row.clientId, { ...row, runners: [runner.grant.label] })
+        }
+      }
+      rows = [...merged.values()]
     } catch (error) {
       if (mine === this.generation) this.say(this.deps.failure(error as Error, front.grant.label))
       return
@@ -139,6 +153,11 @@ export class DevicesSheet {
         const name = document.createElement('span')
         name.textContent = row.here ? say({ say: 'this_browser_row', label: row.label }) : row.label
         item.append(name)
+        if (row.runners && all.length > 1) {
+          const where = document.createElement('small')
+          where.textContent = ` · ${row.runners.join(', ')}`
+          item.append(where)
+        }
         if (!row.here) {
           const button = document.createElement('button')
           button.type = 'button'

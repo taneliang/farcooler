@@ -19,7 +19,7 @@
 ///   code can still be answered.
 /// - **The granted runners**, each with the host key every connection pins.
 
-import type { Assertion } from './pins'
+import { type Assertion, verifyAssertion } from './pins'
 import { type Ask, asking } from './passkey-ask'
 import { noting } from './passkey-errors'
 import type { KeyStore, SessionKey } from './session-key'
@@ -248,8 +248,15 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
   // Another of the account's passkeys answered: the SSH key offered was this
   // one's, so this signature can't log in (other-passkeys.ts, ov-1911).
   const other = answeredBy(credential.rawId, passkey)
-  if (other) throw new SwitchedPasskey(other)
   const response = credential.response as AuthenticatorAssertionResponse
+  if (other) {
+    // The relay named that key; only the passkey itself can sign this
+    // challenge, which the relay never saw. A key it can't verify is refused,
+    // never adopted.
+    const signed = { authenticatorData: new Uint8Array(response.authenticatorData), clientDataJSON: new Uint8Array(response.clientDataJSON), signature: new Uint8Array(response.signature) }
+    if (!(await verifyAssertion(other.spki, rpId, challenge, signed))) throw new Error('failed')
+    throw new SwitchedPasskey(other)
+  }
   return { authenticatorData: response.authenticatorData, clientDataJSON: response.clientDataJSON, signature: response.signature, prf: prfOf(credential) }
 }
 

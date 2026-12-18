@@ -201,7 +201,10 @@ fn device(d: &Value, here: Option<&str>, now: i64, web_left: bool, last: bool) -
         }
         (false, false) => "It won’t open your runners any more, and any connection it has open now ends.",
     };
-    let detail = format!("{kind} · {}", seen(at(d), now, "Not seen yet"));
+    // The key's fingerprint, first characters, as the runner's own list names
+    // the same passkey (`ssh-keygen -lf`), so a stale one can be matched (ov-1911).
+    let key = d.get("fingerprint").and_then(Value::as_str).and_then(|f| f.strip_prefix("SHA256:")).map(|f| format!(" · {}", f.chars().take(8).collect::<String>())).unwrap_or_default();
+    let detail = format!("{kind} · {}{key}", seen(at(d), now, "Not seen yet"));
     let is_app = matches!(d.get("kind").and_then(Value::as_str), Some("mac" | "phone"));
     let why = (is_app && !web_left)
         .then(|| "No browser is on this account, so removing an app would leave nothing to sign in with. Add a browser first.".to_string());
@@ -298,9 +301,9 @@ mod tests {
     fn each_row_names_its_kind_and_when_it_was_last_seen() {
         let v = view(&sample(), Some("SHA256:here"), NOW);
         let devices = rows(&v, 0);
-        assert_eq!(devices[0]["detail"], "Browser · Seen just now");
+        assert_eq!(devices[0]["detail"], "Browser · Seen just now · here");
         assert_eq!(devices[0]["badge"], "This browser");
-        assert_eq!(devices[1]["detail"], "Phone app · Not seen yet");
+        assert_eq!(devices[1]["detail"], "Phone app · Not seen yet · other");
         assert_eq!(devices[1]["badge"], Value::Null);
         assert_eq!(rows(&v, 1)[0]["detail"], "iPhone, iPad or Mac app · Seen 3 hours ago");
         let runners = rows(&v, 2);

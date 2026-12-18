@@ -32,9 +32,15 @@ skips that filter.
   `passkey_switched` ("Connect again"). This browser adopts the passkey that answered and keeps the old one named.
   The next Connect is one touch with the same security, and the first sheet then shows a passkey iOS has.
 - `joinRunner` read the passkey once per page; it now reads it at each sign-in, so Reconnect uses the adopted one.
-- Settings: Account already lists each passkey device with kind and "Seen N ago" and a Remove button
-  (`account_view.rs` `device`, relay `last_seen_at`). That list is per account, not per runner; the per-runner
-  list stays in the Devices sheet. I did not add a per-runner "last used", since runners record no sign-in time.
+- A relay-named key is never adopted on its word: when another passkey answers, its signature over this page's own
+  challenge is verified against the key the pin names (`verifyAssertion`), else the sign-in fails as before. A test
+  has the relay pair a real credential id with a key it holds; it is refused.
+- Settings, Account: each passkey device row now ends with the first 8 characters of its key fingerprint, beside
+  "Seen N ago" (the relay's last use). These are the same 8 characters in the fence's names
+  (`farcooler-Chrome-on-Mac-lPwZhm4N`).
+- Devices sheet: lists every connected runner's devices, each once with the runners that admit it.
+- Not added: a per-runner "last used". Runners record no sign-in time per passkey. Follow-up to file: runner records
+  last sign-in per client id and `client.list` returns it.
 
 ## Test
 
@@ -44,15 +50,18 @@ web suite passes (63 files, 739 tests).
 
 ## Which 1Password entry to keep
 
-Keep the one that answers last in the steps below (the one Settings marks "This browser" once adopted). Remove the
-other Far Cooler entries only after Settings no longer lists their devices; remove the stale devices first via
-Account, then delete the entries in 1Password.
+The rule: tap Connect once (twice if it says "another of your passkeys"). Then open Account; the row badged
+"This browser" shows a fingerprint (8 characters) and that passkey is the entry to keep: it is the one 1Password
+answered with. Of the four fence fingerprints (`lPwZhm4N`, `vZHVVqjM`, `s6rn2NC6`, `dEpQK5Gn`) the owner reads
+which is "This browser" in the page; I cannot name it from here, as only the iPhone's answer says. Every other row
+is a stale device: Remove it (its "Seen" time shows the unused ones), then delete the other Far Cooler entries in
+1Password. If 1Password shows creation dates, the entry made most recently by the last onboarding is usually it, but the page's badge decides.
 
 ## What the owner taps
 
 1. Open the canary page on the iPhone and tap Connect. The first sheet should now list a Far Cooler passkey.
 2. If the page says "Your device answered with another of your Far Cooler passkeys", tap Connect once more. That is
    the one-time switch.
-3. Open Account (Settings) and note which device is "This browser". Remove the stale devices there, then delete the
-   matching 1Password entries.
+3. Open Account (Settings); the "This browser" row's fingerprint is the entry to keep. Remove the other rows, then
+   delete the other 1Password entries.
 4. If the sheet still says "no passkeys saved", send the Details text: it names the ids.
