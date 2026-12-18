@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The spike's Android walk (ov-1945), on one booted emulator with the local
+# test setup (local/server.mjs) on :8787:
+#
+#   1. install the release APK and let it post notifications
+#   2. screenshot Needs you natively, then Glacier's Needs you and Board in DOM components
+#   3. run the device checks (session key, push, update, passkey) and screenshot
+#      them and the notification shade
+#   4. the over-the-air check: change only src/build-note.ts, publish it, and
+#      relaunch until the installed build runs it
+#
+#   scripts/android-walk.sh <apk> <shots dir>
+#
+# Each wait is on the local test setup's log, not the clock: the emulator may
+# be running in software (no KVM), where everything is slow.
+set -euo pipefail
+apk=$1
+shots=$2
+here=$(cd "$(dirname "$0")/.." && pwd)
+pkg=dev.farcooler.spike
+mkdir -p "$shots"
+
+log() { curl -s localhost:8787/log; }
+# Wait for the n-th log entry whose `what` is $1 (n defaults to 1).
+want() {
+  local what=$1 n=${2:-1} until=$(( $(date +%s) + ${3:-600} ))
+  while [ "$(log | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(l.filter(e=>e.what===process.argv[1]).length)' "$what")" -lt "$n" ]; do
+    [ "$(date +%s)" -gt "$until" ] && { echo "no '$what' #$n in time" >&2; return 1; }
+    sleep 5
+  done
+}
+count() { log | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(l.filter(e=>e.what===process.argv[1]).length)' "$1"; }
+shot() { adb exec-out screencap -p > "$shots/$1.png"; echo "shot $1"; }
+open() { adb shell am start -W -a android.intent.action.VIEW -d "$1" $pkg >/dev/null; }
+
+adb install -r "$apk"
+adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
+
+launched=$(count launched)
+open 'farcooler-spike://needs'
+sleep 30
+shot android-native-needs
+open 'farcooler-spike://web-needs'
+sleep 60
+shot android-dom-needs
+open 'farcooler-spike://web-board'
+sleep 60
+shot android-dom-board
+
+open 'farcooler-spike://device?run=1'
+want 'device: passkey' 1 900
+shot android-device
+adb shell cmd statusbar expand-notifications
+sleep 8
+shot android-push
+adb shell cmd statusbar collapse
+
+# The over-the-air check.
+before=$(count launched)
+sed -i.bak "s/^export const BUILD_NOTE = .*/export const BUILD_NOTE = 'Spike build: JavaScript from the updates server'/" "$here/src/build-note.ts"
+node "$here/local/publish.mjs" --platform android --message 'JS-only change' | tee "$shots/publish.json"
+mv "$here/src/build-note.ts.bak" "$here/src/build-note.ts"
+# Launch 1 downloads the update (checkAutomatically ON_LOAD); launch 2 runs it.
+for i in 1 2; do
+  adb shell am force-stop $pkg
+  open 'farcooler-spike://device'
+  want launched $(( before + i )) 600
+  sleep 20
+done
+shot android-ota
+log > "$shots/local-log.json"
+echo walked
