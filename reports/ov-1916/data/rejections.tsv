@@ -1,0 +1,137 @@
+time_pst	tickets	suite	class	failed_job_log	first_failure	repair_commit
+2026-12-03T11:31	ov-1557,ov-1518,ov-1606,ov-1617,ov-1612	wire	rule	-	(log on the old Mac runner, gone) ./scripts/shared-core-lint.py	5af36f7b8 ov-1612: Connect a Runner's words come from crates/client, not the web page
+2026-12-03T11:41	ov-1557,ov-1518,ov-1606,ov-1617	wire	tooling	-	(log on the old Mac runner, gone) HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test	9589306e5 ov-1518: The soak report knows which links were open before the window
+2026-12-03T15:34	ov-1606,ov-1621,ov-1623,ov-1622	wire	rule	-	(log on the old Mac runner, gone) ./scripts/file-size-budget.py --self-test ...	1d93299a9 ov-1621: Split workflow_runtime.rs and app.ts back under the line budget
+2026-12-03T16:54	ov-1623,ov-1622	wire	rule	-	(log on the old Mac runner, gone) ./scripts/shared-core-lint.py	caa848e25 ov-1623: The front link's notice narrows a failed view by its word, not the wire word
+2026-12-03T17:39	ov-1621	wire	rule	-	(log on the old Mac runner, gone) ./scripts/actionlint.sh	b97f1be9a ov-1621: The tunnel architecture check reads file's output without a pipe
+2026-12-03T18:43	ov-1621	walk	tooling	-	"(log on the old Mac runner, gone) node test/browser/connect-capture.mjs ""$RUNNER_TEMP/connect-shots"""	665143d8f ov-1621: The local gate runs the connect walk as a web walk, on the walks' farcooler
+2026-12-03T19:54	ov-1627	wire	tooling	-	(log on the old Mac runner, gone) python3 scripts/macos-rust-tests.py --self-test --check	d7a97ac93 ov-1627: The per-push macOS Rust selection covers boot_session
+2026-12-03T20:20	ov-1518	wire	rule	-	(log on the old Mac runner, gone) ./scripts/actionlint.sh	-
+2026-12-03T20:21	ov-1627,ov-1621	wire	rule	-	(log on the old Mac runner, gone) ./scripts/daemon-layers.py --self-test ...	6a0fe3690 ov-1627: The daemon layer table claims boot_session
+2026-12-03T22:26	ov-1629	wire	tooling	-	(log on the old Mac runner, gone) HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test	2a6433129 ov-1629: The lane gate knows the web bundle script builds the stable assets
+2026-12-04T02:12	ov-1633	wire	tooling	-	(log on the old Mac runner, gone) python3 scripts/macos-rust-tests.py --self-test --check	889789808 ov-1633: The per-push macOS Rust selection covers session_agent
+2026-12-04T11:44	ov-1613	walk	update	-	"(log on the old Mac runner, gone) node test/browser/csp-check.mjs --fake-daemon ""${CARGO_TARGET_DIR:-../../crates/"	a9f4fafc7 ov-1613: csp-check rebinds to Q now that J is Tickets on Screen's
+2026-12-04T13:13	ov-1609	other	flake	-	(log on the old Mac runner, gone) cargo build --workspace --bins ...	758820c17 ov-1609: The Focus navigator test waits for the motion to be drawn
+2026-12-04T19:59	ov-1471	wire	tooling	-	(log on the old Mac runner, gone) HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test	992fd4891 ov-1471: review scripts/local-web.sh in the landing script map
+2026-12-04T22:05	ov-1640	walk	flake	-	"(log on the old Mac runner, gone) TMPDIR=""$RUNNER_TEMP"" node test/browser/local-workday.mjs \ ..."	-
+2026-12-04T22:34	ov-1640	walk	flake	-	"(log on the old Mac runner, gone) TMPDIR=""$RUNNER_TEMP"" node test/browser/local-workday.mjs \ ..."	-
+2026-12-04T23:02	ov-1640	walk	flake	-	"(log on the old Mac runner, gone) TMPDIR=""$RUNNER_TEMP"" node test/browser/local-workday.mjs \ ..."	-
+2026-12-05T17:58	ov-1538,ov-1671	wire	rule	-	(log on the old Mac runner, gone) ./scripts/daemon-layers.py --self-test ...	355e22ba4 ov-1538: The report counts the actionlint Go build as a stated exception
+2026-12-05T17:59	ov-1538	wire	rule	-	(log on the old Mac runner, gone) ./scripts/daemon-layers.py --self-test ...	355e22ba4 ov-1538: The report counts the actionlint Go build as a stated exception
+2026-12-05T20:25	ov-1538	other	rule	-	(log on the old Mac runner, gone) ./scripts/test-floor-check.py --no-drop --base 2959135ade343c1327409e1571e91ee99	-
+2026-12-05T20:43	ov-1674	wire	tooling	-	(log on the old Mac runner, gone) python3 scripts/macos-rust-tests.py --self-test --check	d04840a92 ov-1674: Mac CI selects the update-wait test; shutdown sits in composition
+2026-12-05T20:49	ov-1538	other	rule	-	(log on the old Mac runner, gone) ./scripts/test-floor-check.py --no-drop --base 2959135ade343c1327409e1571e91ee99	-
+2026-12-05T21:07	ov-1538	other	rule	-	(log on the old Mac runner, gone) ./scripts/test-floor-check.py --no-drop --base 2959135ade343c1327409e1571e91ee99	4503e9a1d ov-1538: Rebase onto 4fe3cc216; the Linux runner ships no tunnel helper
+2026-12-05T22:21	ov-1678	wire	rule	-	(log on the old Mac runner, gone) ./scripts/file-size-budget.py --self-test ...	13fc96f95 ov-1678: Move the person-pass helpers out of the reducer
+2026-12-05T23:12	ov-1662	wire	rule	-	(log on the old Mac runner, gone) ./scripts/daemon-layers.py --self-test ...	8180d9f1f ov-1662: machine_limits imports by plain path, not a super::* glob
+2026-12-06T00:23	ov-1660	wire	tooling	-	(log on the old Mac runner, gone) ./scripts/proto-lint.py --self-test	2b1a84253 ov-1660: Teach the canary gate lint the split runner jobs
+2026-12-06T02:49	ov-1663	wire	tooling	-	(log on the old Mac runner, gone) HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test	ec43fc605 ov-1663: Map canary-gate.py in the landing policy
+2026-12-06T04:14	ov-1653	compile	rule	-	(log on the old Mac runner, gone) npx tsc --noEmit -p tsconfig.client.json	d7742f455 ov-1653: Web: the local wire answers the reconnector too
+2026-12-06T04:49	ov-1653	walk	testbug	-	(log on the old Mac runner, gone) cargo test --workspace --doc	dd4b22926 ov-1653: Web: the local walk sees the page come back after a core restart
+2026-12-06T05:00	ov-1659	compile	rule	-	(log on the old Mac runner, gone) python3 scripts/gate-test-fixture-test.py	4fe3cc216 ov-1659: Import ClientError again where the move's dry run uses it
+2026-12-06T08:05	ov-1547,ov-1685	rust	tooling	-	"(log on the old Mac runner, gone) export CARGO_TARGET_DIR=""${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"	-
+2026-12-06T08:28	ov-1547	rust	tooling	-	"(log on the old Mac runner, gone) export CARGO_TARGET_DIR=""${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"	65b274d09 ov-1547: The leak check counts SwiftPM's scratch as a build tool's again
+2026-12-06T09:56	ov-1547,ov-1679	wire	rule	-	(log on the old Mac runner, gone) ./scripts/daemon-layers.py --self-test ...	89990a257 ov-1547: Rebased onto 7826a6e47; CONTRIBUTING keeps the Mac app section deleted
+2026-12-06T10:30	ov-1538	other	rule	-	"(log on the old Mac runner, gone) export CARGO_TARGET_DIR=""${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/target}/web-walks"	2c7bb1868 ov-1538: Lower the client's export floor to the 17 it now has
+2026-12-06T22:34	ov-1700	rust	flake	rust	farcooler-cli::plan_large_board a_large_board_loads_in_plan_overview_and_detail_commands	c29984af7 ov-1700: Fix the landing gate's leftovers from slow large boards and phone reps
+2026-12-06T22:36	ov-1707	wire	rule	wire		-
+2026-12-06T23:16	ov-1702	rust	flake	rust	farcooler-cli::plan_large_board a_large_board_loads_in_plan_overview_and_detail_commands	249b9dc2a ov-1702: Large-board tests stop flushing every seeded row
+2026-12-06T23:17	ov-1697	wire	rule	wire		54fb422b4 ov-1697: Move the stand-in helpers out of answer_wake/tests.rs
+2026-12-07T09:09	ov-1700	walk	flake	web		1486da66d ov-1700: Record why the second landing gate failed: host load, not the change
+2026-12-07T12:11	ov-1722	other	flake	-	(log on the old Mac runner, gone) 	855d2630a ov-1722: Record why the landing gate failed: no disk space, not a check
+2026-12-07T13:35	ov-1722	other	flake	-	(log on the old Mac runner, gone) 	bbba954a6 ov-1722: Confirm the second gate failure: /tmp refused the queue ticket
+2026-12-07T15:27	ov-1733	rust	testbug	rust	farcooler-daemon workflow_runtime::coding_landing_head_tests::waiting_ticket_queues_a_signed_candidate_unchanged_after_main_moves	e45ceee91 ov-1733: Tests: the signed-candidate test signs in its own temp folder
+2026-12-07T18:57	ov-1725	relay	flake	relay	farcooler runner connect (ov-1612) > holds an address to its day when wrong codes from many accounts come at once 5604ms	017ac2af1 ov-1725: Give the slow connect test its own limit so the landing gate passes
+2026-12-07T20:30	ov-1725	wire	flake	wire	FAIL: test_normal_self_test (__main__.SelfTestLifetime.test_normal_self_test)	2b058724e ov-1725: Give the gate's own fixtures 60 s to start
+2026-12-07T21:32	ov-1725	wire	flake	wire	FAIL: test_self_test_with_one_gib_free (__main__.FixtureTests.test_self_test_with_one_gib_free)	a59b27324 ov-1725: Give relay tests 30 s so the landing gate passes under load
+2026-12-07T21:47	ov-1705	wire	tooling	wire	FAIL: test_every_input_is_mapped (__main__.ReaderMapTests.test_every_input_is_mapped)	770b446d0 ov-1705: Keep the Chrome prompt fixture where the test selection can map it
+2026-12-08T05:29	ov-1738,ov-1748	wire	tooling	wire		e4785ee74 ov-1738: Select the sweep's tests on macOS, and hold a folder from a process macOS will show
+2026-12-08T07:15	ov-1738	rust	flake	rust	farcooler-daemon task_ops::tests::a_long_board_lists_within_the_frame_cap	a3198ce74 ov-1738: Give the long-board test the gate's ten minutes
+2026-12-08T14:30	ov-1741	wire	flake	wire	FAIL: test_normal_self_test (__main__.SelfTestLifetime.test_normal_self_test)	c82fde8c6 ov-1741: Start the leak-description test's child before describing it
+2026-12-08T16:51	ov-1741	webunit	rule	web		fb062abf2 ov-1741: Hold no module state in the design system's files
+2026-12-08T23:20	ov-1765	wire	rule	wire		-
+2026-12-08T23:20	ov-1766	wire	rule	wire		a7f88db37 ov-1766: Drop the unused events binding in the 500-note test; note on TASK_PART_NOTES that updated_a
+2026-12-08T23:36	ov-1765	wire	rule	wire		09aad58d2 ov-1765: Send a landing step's not-yet-started progress as 'unstarted'
+2026-12-08T23:54	ov-1765	wire	rule	wire		1c56cc313 ov-1765: Keep commits to the tickets a landing draws; test landing_changed announce
+2026-12-09T00:21	ov-1769	wire	rule	wire		c1893e5c1 ov-1769: Register the auto mode answer modules in the engine layer
+2026-12-09T00:53	ov-1769	compile	rule	rust	error: this expression creates a reference which is immediately dereferenced by the compiler	74baf8c5b ov-1769: Pass the stuck-test directory without a needless borrow
+2026-12-09T02:16	ov-1766	rust	flake	rust	farcooler-client session::workflow::tests::socket::workflow_session_socket_effectful_approval_retry_does_not_reexecute	-
+2026-12-09T02:17	ov-1769,ov-1742	wire	rule	wire		70797be88 ov-1742: First run reaches the app: a workspace with no orchestrator gets the pane taking over; shel
+2026-12-09T03:13	ov-1765	wire	rule	wire		ce1c489cb ov-1765: Keep landing_pb off the composition layer
+2026-12-09T03:32	ov-1766	wire	flake	wire	FAIL: test_idle_step_fails_but_output_and_child_cpu_keep_a_step_alive (__main__.LandingTimeoutTests.test_idle_step_fails_but_output_and_child_cpu	e25d5d8fc ov-1766: Give the idle-step landing test more headroom (2s idle window, 5s CPU child) so a loaded ga
+2026-12-09T04:12	ov-1742	relay	flake	relay	/v1/notify and Live Activities > with several agents on one card > drops rows rather than starting a card APNs would refuse 6613ms	-
+2026-12-09T04:12	ov-1768,ov-1765	wire	rule	wire		3ccd0579d ov-1768: Mark the /tmp stand-in assertion message tmp-exempt so the leak lint passes
+2026-12-09T04:42	ov-1765	rust	bug	rust	farcooler-daemon people::tests::a_rep_may_call_only_what_is_listed	50d168f04 ov-1765: Read landings off the caller, in one pass, without a per-landing event scan
+2026-12-09T05:02	ov-1742	relay	flake	relay	migrations > never remove or change a table, column or index 6650ms	-
+2026-12-09T05:28	ov-1768	wire	tooling	wire	FAIL: test_every_input_is_mapped (__main__.ReaderMapTests.test_every_input_is_mapped)	5a60fadbe ov-1768: Map scripts/gate_disk.py to the daemon in rust-select READERS and name the file, not the fo
+2026-12-09T05:50	ov-1742	walk	update	web	FAIL a split closed and reopened keeps its message box usable at 1280 - the box is 0px tall; one line is 32px	8195644e9 ov-1742: Merge main as it was at the run's start
+2026-12-09T06:51	ov-1742	walk	flake	web	FAIL thread: first row, cold (ms): 555 (budget 250)	-
+2026-12-09T07:38	ov-1742	walk	update	web	FAIL a split closed and reopened keeps its message box usable at 1280 - the box is 0px tall; one line is 32px	a7edee7ac ov-1742: split-check opens the overlay sheet to reach the orchestrator's box on desktop
+2026-12-09T08:15	ov-1742,ov-1764	wire	rule	wire		0bc8d1ea8 ov-1764: Name the plan-moved test's imports instead of a glob the engine layer counts
+2026-12-09T08:39	ov-1742	walk	bug	web	the walk stopped: page.waitForSelector: Timeout 120000ms exceeded. at connect (/home/e-liang/.local/share/farcoolercanary/workflow/tree-wf1-42b185e17fa4813718	4bbfaa3c7 ov-1742: First run does not take over while the old Terminals page is up, so csp-check's connect rea
+2026-12-09T09:17	ov-1742	walk	bug	web	the walk stopped: page.click: Timeout 30000ms exceeded. at /home/e-liang/.local/share/farcoolercanary/workflow/tree-wf1-4a78ab7d063a98ba62dc0706a93357cd459110	5f8b11889 ov-1742: First run is a workspace with no orchestrator and no terminals, so a workspace with termina
+2026-12-09T09:37	ov-1764	wire	rule	web		5b1560b34 ov-1764: The plan-render harness's mock runner takes subscribe, which the plan tab's event feed now 
+2026-12-09T10:13	ov-1764	walk	update	web		5b1560b34 ov-1764: The plan-render harness's mock runner takes subscribe, which the plan tab's event feed now 
+2026-12-09T10:55	ov-1764	walk	update	web	the walk stopped: locator.waitFor: Timeout 30000ms exceeded. at remoteWorkday (/home/e-liang/.local/share/farcoolercanary/workflow/tree-wf1-80054d6586842bf7d2	fe39139bb ov-1764: The workday runner's landing fixture announces its direct state writes, so an open Plan tab
+2026-12-09T17:54	ov-1743	wire	flake	wire	FAIL: test_idle_step_fails_but_output_and_child_cpu_keep_a_step_alive (__main__.LandingTimeoutTests.test_idle_step_fails_but_output_and_child_cpu	177fcf70f ov-1743: The idle guard reads CPU from /proc on Linux, so a busy child on a loaded machine is not fa
+2026-12-09T18:21	ov-1775	rust	flake	rust	farcooler-client ffi::rows_phone_tests::a_runner_offers_rows_with_no_setting	4d5c0b69c ov-1775: Give the 1,761-task summary test the gate's long timeout, as ov-1700/ov-1738 did for the ot
+2026-12-09T19:00	ov-1743	walk	update	web	FAILED every ticket of a 340-ticket board shows with its step and state at 1280: locator.waitFor: Timeout	a77e27d93 ov-1743: shell-check holds the pane slot to the orchestrator, and the old side leaf to a split
+2026-12-09T20:51	ov-1743	walk	update	web	FAIL a split closed and reopened keeps its message box usable at 1280 - the box is 0px tall; one line is 32px	cc157e438 ov-1743: split-check's harness tells the frame a split is open, as app.ts does
+2026-12-09T21:49	ov-1771	rust	flake	rust	farcooler-client ffi::rows_phone_tests::an_app_pages_follows_and_pages_again_after_a_restart	7f53ce356 ov-1771: Let the idle cases fail within 15s, not 6s, so a loaded host's slow sampling is not a test 
+2026-12-09T23:33	ov-1743	walk	flake	web		-
+2026-12-10T00:38	ov-1771	rust	flake	rust	farcooler-cli::a_remote_runner_is_reached_over_plain_ssh runner_install_puts_a_working_runner_on_a_bare_host_over_plain_ssh	2c1ae6eb2 ov-1771: Make the progress case outlast the 2s idle window
+2026-12-10T02:22	ov-1756,ov-1771	walk	update	web	the walk stopped: locator.waitFor: Timeout 30000ms exceeded. at workstationWalk (/home/e-liang/.local/share/farcoolercanary/workflow/tree-wf1-73aa91429ddec6af	-
+2026-12-10T02:48	ov-1756	walk	update	web	the walk stopped: locator.waitFor: Timeout 30000ms exceeded. at workstationWalk (/home/e-liang/.local/share/farcoolercanary/workflow/tree-wf1-73aa91429ddec6af	92191ddd4 ov-1756: Fix round 2: csp-check's walk finds the ticket on the new Board
+2026-12-10T03:39	ov-1755	compile	rule	rust	error: consider using `sort_by_key`	13452634c ov-1755: glacier_shell sorts Needs you rows with sort_by_key (clippy unnecessary_sort_by failed the 
+2026-12-10T04:33	ov-1756	wire	flake	wire	FAIL: test_hung_fetch_is_attempted_twice_and_fails_the_step (__main__.LandingTimeoutTests.test_hung_fetch_is_attempted_twice_and_fails_the_step)	1eb1e2141 ov-1756: Fix round 3: the gate's two host-load flakes, neither in the Board's change
+2026-12-10T05:39	ov-1755	walk	update	web		db12dbe70 ov-1755: plan-render-check expects the Plan's facts without the Needs you/Stuck counts
+2026-12-10T06:05	ov-1765	wire	flake	wire	FAIL: test_hung_fetch_is_attempted_twice_and_fails_the_step (__main__.LandingTimeoutTests.test_hung_fetch_is_attempted_twice_and_fails_the_step)	b4f5084e5 ov-1765: Repair the gate: the hung-fetch test allows 15s, not 4s, on a loaded host
+2026-12-10T07:12	ov-1779	relay	flake	relay	/v1/notify and Live Activities > with several agents on one card > drops rows rather than starting a card APNs would refuse 28150ms	cf4e87174 ov-1779: Excuse what any FLAKY test left in its own folder, failed or timed out, as on Dec 9
+2026-12-10T07:58	ov-1755	rust	flake	rust	farcooler-daemon yielding::tests::a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause	-
+2026-12-10T08:36	ov-1756	walk	flake	web		470b4074e ov-1756: Round 4: every check run again after the workflow change; the report notes rounds 2 to 4
+2026-12-10T13:25	ov-1777	relay	flake	relay	migrations > never remove or change a table, column or index 6219ms	b462d033a ov-1777: Repair the gate: list the new auto mode capture in the capture table
+2026-12-10T13:57	ov-1785	walk	flake	web	FAIL board: first row, cold (ms): 1181 (budget 250)	65c300133 ov-1785: Repair the gate: the budget check gates the cold first row on its main-thread CPU and repor
+2026-12-10T14:24	ov-1778	relay	flake	relay	farcooler runner connect (ov-1612) > holds an address to its misses in a day, whichever accounts it uses 7778ms	c2160127c ov-1778: the landing gate's relay failure was the loaded host, not this branch; relay passes here
+2026-12-10T14:52	ov-1781	walk	flake	web		-
+2026-12-10T18:24	ov-1778	relay	flake	relay	/v1/notify and Live Activities > asks on the card > an ask notice for a row that is not blocked changes nothing 6419ms	13e6b5856 ov-1778: browser checks rerun on this branch merged with main at 4d1fe4ed4, against a fresh wasm/dis
+2026-12-10T18:51	ov-1777,ov-1781,ov-1786	walk	flake	web		-
+2026-12-10T19:17	ov-1777,ov-1781	walk	flake	web		-
+2026-12-10T20:35	ov-1781	walk	update	web	FAILED every ticket of a 340-ticket board shows with its step and state at 320: AssertionError [ERR_ASSERT	bf31a96d8 ov-1781: Report every listed browser check and walk, run at 1f4ba4b26
+2026-12-11T06:55	ov-1776	compile	rule	rust	error: function `low_disk` is never used	f2b3b418d ov-1776: Keep the plain low_disk wording for tests only, so the lint gate passes
+2026-12-11T09:00	ov-1770	rust	flake	rust	farcooler-client ffi::rows_phone_tests::a_runner_offers_rows_with_no_setting	579de1f14 ov-1770: The gate-hold timing test bounds what the hand pause adds, not the whole sum, so a loaded m
+2026-12-11T09:46	ov-1776	rust	flake	rust	farcooler-client ffi::rows_phone_tests::an_app_pages_follows_and_pages_again_after_a_restart	-
+2026-12-11T09:58	ov-1773	wire	tooling	wire	FAIL: test_every_script_and_workflow_has_reviewed_users_or_explicit_full (__main__.LandingTests.test_every_script_and_workflow_has_reviewed_users	9ea71e4f5 ov-1773: Register perf.yml in the landing script map
+2026-12-11T12:29	ov-1776	relay	flake	relay	a task notice and the lock screen's card > moves the card only when the count it carries changed 12176ms	36fcb07fb ov-1776: Show on carson that admission holds a build back and the disk stays above the floor
+2026-12-11T12:58	ov-1807,ov-1770	rust	flake	rust	farcooler-client ffi::rows_phone_tests::a_runner_offers_rows_with_no_setting	-
+2026-12-11T13:28	ov-1807	walk	update	web	FAIL start an agent with the Mac app’s choices of agent, model and worktree locator.waitFor: Timeout 5000ms exceeded.	b26427961 ov-1807: a test red on main too passes the leak checks, and the limit of 5 is the whole gate's
+2026-12-12T01:16	ov-1817	wire	tooling	wire	FAIL: test_round_runs_ci_build_and_shard_commands (__main__.SoakTests.test_round_runs_ci_build_and_shard_commands) (start='      - run: rustup')	56eaae119 ov-1817: Run the seed self-test in the Mac Rust job, outside the steps the soak round copies
+2026-12-12T02:15	ov-1816	wire	rule	wire		c78bd23c3 ov-1816: The report says why the released-hold test is red on macOS, and the gate-stop test no longe
+2026-12-12T13:57	ov-1776	rust	testbug	rust	farcooler-daemon engine_stuck::tests::a_build_on_the_trust_question_is_listed_with_it_before_any_hook	01d5365c2 ov-1776: Let the in-use test's own cargo runner hold under the gate's leak check
+2026-12-12T15:01	ov-1805	relay	flake	relay	migrations > never remove or change a table, column or index 7334ms	550b4351a ov-1805: relay: keep the pool's storage connection open, so a test past 5 s can pop
+2026-12-13T10:31	ov-1801	wire	tooling	wire	FAIL: test_every_input_is_mapped (__main__.ReaderMapTests.test_every_input_is_mapped)	17416961a ov-1801: the section 6 proof, run on GitHub
+2026-12-13T10:47	ov-1844	wire	tooling	wire	FAILED (errors=1)	eae12f350 ov-1844: the proof runs one at a time, seven runners wide, inside the job budget
+2026-12-13T15:24	ov-1846	wire	tooling	wire		a53b87fd5 ov-1846: select yielding::heavy_queue in the macOS Rust tests
+2026-12-14T05:01	ov-1719	wire	rule	doc		681df3d7d ov-1719: host_name sits below computer_name, so each keeps its own doc comment
+2026-12-14T05:29	ov-1719	walk	bug	web		99d768f8e ov-1719: the deferred runner's note says Select Connect again
+2026-12-14T20:33	ov-1860	wire	rule	wire		03993f378 ov-1860: split two files over the size budget
+2026-12-14T21:29	ov-1860	rust	update	rust	farcooler-daemon workflow_runtime::machine_limits::tests::a_build_step_runs_nextest_with_its_build_jobs	23c7ead2e ov-1860: run ov-1857's nextest cap test through the command-runner seam
+2026-12-14T22:29	ov-1858	rust	testbug	rust	farcooler-daemon tmux_runner::contract::a_steps_launch_takes_only_its_holds_ready	21361772a ov-1858: report: the landing gate's failure and its fix
+2026-12-16T00:54	ov-1879	wire	rule	wire		bcc4ba447 ov-1879: move Exec's clock methods to effect_clock.rs, to meet the file size budget
+2026-12-16T07:27	ov-1882	wire	tooling	wire		5cd308e89 ov-1882: drop the deleted delivery script from rust-select's reader map
+2026-12-16T08:05	ov-1882	wire	tooling	self	FAIL: test_map_is_current (__main__.ReaderMapTests.test_map_is_current) (entry='crates/daemon/src/workflow_runtime/coding_native_delivery_test.pl	2d75b4ab9 ov-1882: report: the second proof holds, and the rebase onto dd16a62ad
+2026-12-16T10:29	ov-1885	wire	tooling	wire		de39a02d1 ov-1885: the held-ask fixture test waits for its hook before its directory goes
+2026-12-16T18:25	ov-1894	wire	rule	wire		0cee09c36 ov-1894: give BOX its doc comment back in the fake daemon
+2026-12-16T23:18	ov-1757	walk	update	web	walk-ticket: engine FAILED in 68.0 s	fdc2cdd89 ov-1757: the Engine view's walk no longer hides the Board element this ticket removed
+2026-12-17T11:11	ov-1903	wire	rule	wire		51f3083fb ov-1903: report: the walk rerun after the landing gate's repairs
+2026-12-17T15:42	ov-1908	wire	tooling	self	FAIL: test_normal_self_test (__main__.SelfTestLifetime.test_normal_self_test)	52d99fe36 ov-1908: gate: the relay's push walk reads the web's service worker
+2026-12-17T16:25	ov-1919	wire	tooling	self	FAIL: test_normal_self_test (__main__.SelfTestLifetime.test_normal_self_test)	-
+2026-12-17T16:29	ov-1942	wire	tooling	self	FAIL: test_normal_self_test (__main__.SelfTestLifetime.test_normal_self_test)	dd0f3af5c ov-1942: register the secrets lint with the landing policy
+2026-12-17T16:32	ov-1899	wire	tooling	self	FAIL: test_normal_self_test (__main__.SelfTestLifetime.test_normal_self_test)	492d0464d ov-1899: report: rebased onto main's landing-policy fix, and what ran on that build
+2026-12-17T19:05	ov-1914,ov-1907,ov-1956	walk	update	web	stories-check: known: toast/Failed: axe aria-hidden-focus, filed as ov-1928	-
+2026-12-17T19:11	ov-1914,ov-1907	walk	update	web	stories-check: the change reaches 17 of 17 story files: button, field, select, menu, list, tabs, dialog, palette, t	-
+2026-12-17T19:22	ov-1956,ov-1907,ov-1954	walk	update	web	stories-check: known: toast/Failed: axe aria-hidden-focus, filed as ov-1928	-
+2026-12-17T19:29	ov-1956,ov-1907	walk	update	web	stories-check: known: toast/Failed: axe aria-hidden-focus, filed as ov-1928	-
+2026-12-17T20:04	ov-1954,ov-1907,ov-1910	walk	update	web	stories-check: the change reaches 17 of 17 story files: button, field, select, menu, list, tabs, dialog, palette, t	-
+2026-12-17T20:10	ov-1954,ov-1907	walk	update	web	stories-check: the change reaches 17 of 17 story files: button, field, select, menu, list, tabs, dialog, palette, t	-
+2026-12-17T20:20	ov-1910,ov-1907	walk	update	web	stories-check: the change reaches 17 of 17 story files: button, field, select, menu, list, tabs, dialog, palette, t	-
+2026-12-17T20:27	ov-1907	walk	update	web	stories-check: the change reaches 17 of 17 story files: button, field, select, menu, list, tabs, dialog, palette, t	40ac000a8 ov-1907: accept the runner-sheet story pictures; the sheet's link now reads Add a New Runner
