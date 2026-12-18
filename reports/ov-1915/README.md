@@ -44,7 +44,6 @@ The branch was pushed with a draft PR (#23, `pull_request` runs the same ci.yml;
 | job | runs | queue min | run min | ends at min |
 |--|--|--|--|--|
 | Web | 5 | 0.1 | 0.1 | 12.9 |
-| Web deploy request | 5 | 0.0 | -0.0 | 12.9 |
 | (whole run) | 5 | 0.0 | 12.9 | 12.9 |
 | Web workday walks | 5 | 0.1 | 8.3 | 12.6 |
 | Web walks on a fake daemon (device-sleep) | 5 | 0.2 | 7.3 | 11.8 |
@@ -70,9 +69,16 @@ Whole run, minutes: 13.0, 12.6, 13.2, 12.3 and 13.5 (before: 20.6 mean of 10).
 
 **Main's CI is not under 8 minutes. It is about 12.9 min, down from 20.6 (the before table's mean).** The acceptance's first number is not met; the next section is why, from these same runs, and what it takes.
 
-What did land, measured: main's CI is about 7.7 minutes shorter (20.6 to 12.9), and the walks are two shards of 7.1-7.3 min instead of one job of 12.4. The deploy request (`web-deploy`) is skipped on a pull request, so its row above is the skipped job; on main it starts when `Web` and `Wire compatibility` have passed. `Web` ends at 12.9, the same minute as the run, so the early start gains nothing today: it pays when the Rust half outlasts the web jobs, as it did before (the old run ended 0.8 min after `Web`). What moves the deploy is the walks' shards.
+What did land, measured: main's CI is about 7.7 minutes shorter (20.6 to 12.9), and the walks are two shards of 7.1-7.3 min instead of one job of 12.4. The deploy request (`web-deploy`) is skipped on a pull request, so it has no row in the table above (an earlier version showed its skipped job as `-0.0`); on main it starts when `Web` and `Wire compatibility` have passed. `Web` ends at 12.9, the same minute as the run, so the early start gains nothing today: it pays when the Rust half outlasts the web jobs, as it did before (the old run ended 0.8 min after `Web`). What moves the deploy is the walks' shards.
 
 The two red attempts are flakes of walks this ticket did not touch, one in each shard half: attempt 3, `walk-ticket.mjs runner` part `workday` ("build-box dropped the connection while Far Cooler was signing in", Web workday walks); attempt 6, `walk-device.mjs daemon` part `enroll` ("Can't connect to studio", Web walks on a fake daemon (device-sleep)). Main's own last 40 CI runs: 4 failed, 36 green; here 2 of 7. Both parts were already in those jobs before the shards, with the same sshd and daemon, and the other five runs passed them. I did not touch them; they are for the flake tally.
+
+## Status of the acceptance, and the decision this ticket cannot make
+
+- **Under 8 minutes: not met, and not reachable inside this ticket.** Measured 12.9 min (20.6 before). The gap is capacity, not walk length: it needs about 21 concurrent ci.yml jobs against the 11 the account's 20-job budget allows, or less work (PROOF_SLOTS, the Mac lane), which ov-1723 and ov-1864 decided. That is the owner's call.
+- **Follow-up for the owner:** `reports/ov-1915/follow-up-ci-capacity.md` is the ticket with the capacity proposal (give ci.yml about 10 more slots, or cut the proof reservation), the measured numbers, and a re-measure plan of 5 runs under 8 min. This sandbox has no ticket-filing command, so the ticket is the file, to be filed as it stands.
+- **Needed from the owner, either:** (a) land that capacity change, then re-measure 5 runs under 8 min; or (b) narrow this ticket's acceptance to the 12.9 min result.
+- **A main-push run showing the dispatch fire before CI completes is not recorded.** `web-deploy` runs only on a push to main, and this branch is not on main (its runs are pull-request runs, where the job is skipped). The `web-deploy-gate.py` self-test (17/17) covers the early pass; the first main run after landing is the record, and `scripts/ci-job-table.py --run ID` shows `Web deploy request` starting before the run's last job ends.
 
 ## Why this is not 8 minutes, from the runs above
 
