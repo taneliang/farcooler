@@ -131,7 +131,7 @@ jobs:
       # different artifacts — and without this a promoted commit
       # reports `stable` forever, including to anyone rebuilding the preview.
       tag: ${{ needs.tag.outputs.tag }}
-    secrets: inherit
+    # No `secrets:`: release.yml reads none, so it is passed none (ov-1942).
 
   # This channel's relay moves with this channel.
   #

@@ -176,6 +176,10 @@ jobs:
       - run: ./scripts/landing-timing.py --self-test
       - run: ./scripts/ci-changes.py --self-test
       - run: python3 ./scripts/ci-concurrency-test.py
+      # Every job reading a secret names its environment, release or deploy, and
+      # nothing a branch push starts reaches one (ov-1942). The self-test lints
+      # the real workflows too.
+      - run: ./scripts/ci-secrets-lint.py --self-test
       - run: python3 scripts/ci-runner-retry-test.py
       - run: python3 scripts/macos-rust-soak-test.py
       - run: python3 scripts/web-link-soak-test.py

@@ -136,6 +136,10 @@ jobs:
     name: Standalone Mac runner
     runs-on: xcode-27
     timeout-minutes: 45
+    # The signing certificate, Apple's notary login and the Sparkle key live in
+    # the `release` environment, limited to main and release tags (ov-1942):
+    # a pushed branch cannot read them. scripts/ci-secrets-lint.py holds this.
+    environment: release
     # Independent of the Linux build: each platform publishes its own lines of
     # the one signed manifest (ov-1660). A failed need skips this job; there is
     # no status function here.
@@ -261,6 +265,9 @@ jobs:
     timeout-minutes: 15
     needs: [plan, gate, linux]
     if: ${{ needs.gate.outputs.publish == 'true' }}
+    # `release`, not `deploy`: it signs with the Sparkle key as well as
+    # writing to R2 (ov-1942).
+    environment: release
     # Both runner jobs read, merge into and replace the one signed manifest at
     # arm64/latest. One at a time, or the later write drops the earlier lines.
     concurrency:
@@ -339,6 +346,8 @@ jobs:
     # therefore holds the Mac line back; a Mac failure never holds Linux back.
     needs: [plan, gate, mac-runner, publish-linux]
     if: ${{ needs.gate.outputs.publish == 'true' }}
+    # `release`, as publish-linux: the Sparkle key and R2 (ov-1942).
+    environment: release
     # The manifest's own queue, shared with publish-linux, so no two writes of
     # arm64/latest ever overlap, across commits as well as within one. This
     # job holds a Mac only for the minutes packaging takes, so it stays out of

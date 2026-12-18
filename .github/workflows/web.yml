@@ -131,6 +131,9 @@ jobs:
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The Cloudflare secrets live in the `deploy` environment, limited to main
+    # and release tags (ov-1942). scripts/ci-secrets-lint.py holds this.
+    environment: deploy
     # One deploy at a time, never cancelled halfway. Every waiting one is kept:
     # an older commit's CI can finish last, and must not push the newest one's
     # deploy out of the queue. Each checks it is still the newest when it starts.
