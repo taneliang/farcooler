@@ -531,6 +531,10 @@ async function work(session: Session, alone = false): Promise<void> {
 
   const shared = alone || added ? null : await joinShown(session.dialer.join(target), () => connecting(target.label))
   if (shared) return await connectTo(session, target, shared)
+  // A reopen goes in with no click: the passkey asked for once, and a browser
+  // that won't prompt without one takes the one-line failure and the chooser
+  // (ov-1930), never the Connect screen or a second ask.
+  if (back) return await connectTo(session, target, undefined, true)
 
   // A session key opens it with no prompt, so nothing to click for (ov-1899).
   if (!added && await session.keys.live(session, target.id)) return void connectTo(session, target)
@@ -635,7 +639,7 @@ let link: Reconnector<WebRunner, RunnerConn> | null = null
 /// What the page says about that connection (front-link.ts).
 const front = new FrontLink({ screenUp: () => !!panes, showWork: () => show('work'), reconnect: () => void link?.reconnect() })
 
-async function connectTo(session: Session, target: Granted, shared?: RunnerConn): Promise<void> {
+async function connectTo(session: Session, target: Granted, shared?: RunnerConn, quiet = false): Promise<void> {
   // The page has one link to the runner in front: one still open is let go,
   // and the runner is told it was replaced, not left to find it silent.
   link?.stop('replaced')
@@ -739,7 +743,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
   let linkedTerminal: string | undefined
   try {
     const why = front.opening()
-    const runner = shared ? await reconnector.open(shared, why, true) : (await session.dialer.open(target, conn => reconnector.open(conn, why), () => connecting(target.label, askedAgain(target.label)))).value
+    const runner = shared ? await reconnector.open(shared, why, true) : (await session.dialer.open(target, conn => reconnector.open(conn, why, quiet), () => connecting(target.label, askedAgain(target.label)))).value
     inventory = await runner.work_inventory()
     const params = await links.open(target.id, inventory, runner)
     linkedSpace = params.get('workspace')

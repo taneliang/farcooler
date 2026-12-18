@@ -1,7 +1,8 @@
 /// Where this browser was last (ov-1930): the runner, and the page and ticket
 /// that were open on it, so reopening Far Cooler goes straight back instead of
 /// to the runner chooser. Only an address is kept, in this site's storage and
-/// never a secret: the way back in is ov-1899's session key, or the passkey.
+/// never a secret: the way back in is the shared connection, or one passkey
+/// prompt with no click (a session key, ov-1899, would make it no touch).
 
 const KEY = 'fc-last-place'
 

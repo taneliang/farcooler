@@ -95,6 +95,22 @@ await appWalk(async () => {
   await page.waitForFunction(re => [...document.querySelectorAll('body *')].some(e => !e.children.length && new RegExp(re).test(e.textContent.trim())), CONNECTED.source, { timeout: 15_000 }).catch(() => failures.push('the page never said it is connected directly'))
   await shoot(page, 'shared-after-reloads')
 
+  // Reopening goes back to where this browser was (ov-1930): a reload, and a
+  // cold reopen at the bare address, land on the runner and on the page and
+  // ticket that were open, with no chooser and no touch.
+  const here = u => new URL(u).pathname + new URL(u).search + new URL(u).hash
+  const reopens = async (what, go) => {
+    const want = here(page.url())
+    if (!new URL(page.url()).searchParams.get('runner')) failures.push(`${what}: the page names no runner before it is reopened`)
+    await costs(what, async () => {
+      await go()
+      return await arrive(page)
+    })
+    if (here(page.url()) !== want) failures.push(`${what} landed on ${here(page.url())}, not ${want}`)
+  }
+  await reopens('a reload at the last place', () => page.reload())
+  await reopens('a cold reopen at the bare address', () => page.goto(origin))
+
   // Every way back, for the report. What isn't asserted says what it costs.
   await costs('the network going and coming back', async () => {
     await context.setOffline(true)
@@ -215,11 +231,31 @@ await appWalk(async () => {
     await listed.waitFor({ timeout: 30_000 })
     return asked
   })
+  // Choosing another runner changes where the next reopen lands.
+  const first = new URL(page.url()).searchParams.get('runner')
+  await costs('choosing the second runner', async () => {
+    await page.goto(`${origin}/?runner=r2`)
+    return await arrive(page).catch(() => true)
+  }, { free: false })
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('runner') === 'r2', null, { timeout: 30_000 }).catch(() => failures.push('choosing the second runner did not open it'))
+  await page.goto(origin)
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('runner') === 'r2', null, { timeout: 30_000 }).catch(() => failures.push(`a reopen after choosing the second runner did not return to it, but to ${first}`))
+  await arrive(page).catch(() => {})
+  await page.goto(`${origin}/?runner=${first}`)
+  await arrive(page).catch(() => {})
+  await page.goto(origin)
+  await page.waitForFunction(id => new URL(location.href).searchParams.get('runner') === id, first, { timeout: 30_000 }).catch(() => failures.push('choosing the first runner again did not make it the one reopened'))
+  await arrive(page).catch(() => {})
   await open()
 
-  // Sign Out in one tab ends the login for both.
+  // Sign Out in one tab ends the login for both, and forgets the last place.
   await page.evaluate(() => document.querySelector('form[action="/sign-out"]').requestSubmit())
   const until = Date.now() + 10_000
   while (runner.sockets.size + behind.sockets.size && Date.now() < until) await new Promise(r => setTimeout(r, 100))
   if (runner.sockets.size + behind.sockets.size) failures.push('a tab’s connection outlived Sign Out in another')
+  await new Promise(r => setTimeout(r, 1_000))
+  if (await page.evaluate(() => localStorage.getItem('fc-last-place')) !== null) failures.push('Sign Out left the last place remembered')
+  await page.goto(origin)
+  await new Promise(r => setTimeout(r, 2_000))
+  if (new URL(page.url()).searchParams.get('runner')) failures.push('a reopen after Sign Out went to a runner, not the chooser')
 })

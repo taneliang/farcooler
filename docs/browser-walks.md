@@ -51,7 +51,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | | | daemon: `enroll` | csp-check: the passkey, enrollment, reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
 | | | runner: `revoke` | csp-check `--join`, steps 3 to 5. Also session keys (ov-1899): no touch for a reload or a new connection, one for an expired or revoked key |
 | Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |
-| | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; five tabs with a split, and two on a runner that allows two channels, all work; Sign Out ends it for all |
+| | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; five tabs with a split, and two on a runner that allows two channels, all work; Sign Out ends it for all. Reopening (ov-1930): a reload and a cold reopen at `/` land on the last runner, page and ticket with no touch, choosing another runner moves where the next reopen lands, and after Sign Out a reopen shows the chooser |
 | | | engines: `paths` | rtc-walk |
 | | | engines: `slow-passkey` | New (ov-1900): a passkey that answers after sshd's `LoginGraceTime` ran out is asked again on a new login, and the page connects. One that fails every prompt asking for PRF shows its error under Details, and Use Passkey asks without it (ov-1903) |
 | | | runner: `idle`, `restart` | idle-check; local-workday's daemon restart |
