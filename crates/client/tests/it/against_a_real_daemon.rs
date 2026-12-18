@@ -1377,8 +1377,12 @@ async fn a_decision_answered_from_a_phone_leaves_needs_you() {
     assert_eq!(row(&lane.id)["open_tasks"][0]["key"], task.key, "{}", row(&lane.id));
     assert_eq!(row(&plain.id)["open_tasks"], serde_json::json!([]));
 
-    // Into Needs Decision as an agent puts it there: the move, then the
-    // question. A question alone moves nothing.
+    // Into Needs Decision as an agent puts it there (ov-1977): the question with its wait line (reason,
+    // decider, choices), then the move, which the wait line lets through. A move alone is refused.
+    let mut question = task_note_append(task_id, TaskNoteKind::Question, "Postgres or SQLite?");
+    question.extra_json = serde_json::json!({ "decider": "owner", "options": ["Postgres", "SQLite"] }).to_string();
+    let asked = session.task_note(question).await.expect("a question");
+    assert_eq!((asked["kind"].as_str(), asked["actor"].as_str()), (Some("question"), Some("user")));
     let mut decide = farcooler_transport::request("task.set_status");
     decide.target_resource_id = Some(task.id.clone());
     decide.payload = Some(Payload::TaskSetStatus(farcooler_protocol::v1::TaskSetStatus {
@@ -1387,11 +1391,6 @@ async fn a_decision_answered_from_a_phone_leaves_needs_you() {
         actor: "manager".into(),
     }));
     raw.call(decide).await.expect("task.set_status");
-    let asked = session
-        .task_note(task_note_append(task_id, TaskNoteKind::Question, "Postgres or SQLite?"))
-        .await
-        .expect("a question");
-    assert_eq!((asked["kind"].as_str(), asked["actor"].as_str()), (Some("question"), Some("user")));
 
     let decision = format!("decision:{task_id}");
     let listed = session.needs_you().await.expect("needs_you");
@@ -1402,7 +1401,7 @@ async fn a_decision_answered_from_a_phone_leaves_needs_you() {
         .find(|i| i["id"] == decision.as_str())
         .unwrap_or_else(|| panic!("no decision item: {listed}"));
     assert_eq!(item["kind"], "decision");
-    assert_eq!(item["question"], "Postgres or SQLite?");
+    assert_eq!(item["question"], "Postgres or SQLite? · owner decides: Postgres or SQLite");
     assert_eq!(item["task"]["key"], task.key);
     assert_eq!(item["workspace_id"], uuid_of(&billing.id).to_string());
 
