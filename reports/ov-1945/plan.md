@@ -72,9 +72,12 @@ services/web/src/client/glacier.
 
 ## Phase 4: desktop
 
-21. **macOS** once react-native-macos reaches Expo's React Native (Expo SDK 58
-    says it returns at react-native-macos 0.86); until then the Electron
-    wrapper stays.
+21. **macOS, through the iOS build.** Turn on "Designed for iPad" on Mac,
+    then a Mac Catalyst target (Podfile flag, the device module's anchor as
+    the window), built on a macOS runner with
+    one screenshot. react-native-macos comes back only when its release
+    reaches the app's React Native: it is at 0.83 against our 0.88, and
+    Expo has no macOS template.
 22. **Windows (later)**: react-native-windows, with the device module's three
     functions implemented on webauthn.h, NCrypt's Platform Crypto Provider and
     App Notifications; updates through our own server and a small native
