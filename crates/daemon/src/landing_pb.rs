@@ -118,8 +118,8 @@ pub(crate) fn pb_landing_entry(e: &farcooler_store::workflow_overlay::LandingEnt
                 P::Pending => pb::LandingStepProgress::Pending,
             }) as i32,
         }).collect(),
-        commits: e.commits.iter().map(|(task, key, sha, title)| pb::LandingCommit {
-            task_id: id_bytes(*task), key: key.clone(), sha: sha.clone(), title: title.clone(),
+        commits: e.commits.iter().map(|(task, key, sha, title, rounds)| pb::LandingCommit {
+            task_id: id_bytes(*task), key: key.clone(), sha: sha.clone(), title: title.clone(), review_rounds: *rounds,
         }).collect(),
     }
 }

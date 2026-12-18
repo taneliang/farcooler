@@ -146,6 +146,12 @@ fn reason(entry: &Value) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
+/// How many times a ticket's reviews requested changes, in words (ov-1978): "1 review round", "3 review rounds".
+/// None for a ticket no review sent back.
+fn rounds(n: u64) -> Option<String> {
+    (n > 0).then(|| format!("{n} review round{}", if n == 1 { "" } else { "s" }))
+}
+
 /// The tickets' keys, as a sentence names them: "ov-1", "ov-1 and ov-2", "4 tickets".
 pub(crate) fn named(keys: &[&str]) -> String {
     match keys {
@@ -171,7 +177,9 @@ fn entities(entry: &Value, workspace: &str, today: &str) -> Option<Entities> {
         let title = c["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(key);
         // Seven characters, as git shortens one.
         let sha: String = c["sha"].as_str().unwrap_or_default().chars().take(7).collect();
-        json!({ "task": c["task"], "key": key, "title": title, "sha": sha })
+        let mut commit = json!({ "task": c["task"], "key": key, "title": title, "sha": sha });
+        if let Some(rounds) = rounds(c["review_rounds"].as_u64().unwrap_or(0)) { commit["rounds"] = json!(rounds) }
+        commit
     }).collect();
     let keys: Vec<&str> = commits.iter().filter_map(|c| c["key"].as_str()).filter(|k| !k.is_empty()).collect();
     let summary = entry["summary"].as_str().filter(|s| !s.is_empty());
@@ -207,6 +215,8 @@ fn entities(entry: &Value, workspace: &str, today: &str) -> Option<Entities> {
         "commits": commits, "since": since,
     });
     if keys.len() > 1 { row["meta"] = json!(format!("{} tickets", keys.len())) }
+    // One ticket's rounds are the row's; several tickets' are each on its commit, as the row opens (ov-1978).
+    else if let [one] = commits.as_slice() && let Some(rounds) = one["rounds"].as_str() { row["meta"] = json!(rounds) }
     if let Some(note) = &note { row["note"] = json!(note) }
     if place == Place::Gate {
         let done = steps.iter().filter(|s| s["glyph"] == "done").count();

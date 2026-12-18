@@ -111,7 +111,8 @@ pub(crate) fn fire(item: &mut Item, id: &str, input: &Input, point: HookPoint,
     let allowed: Vec<&str> = match point {
         HookPoint::RunFails => {
             let mut moves = vec!["leave"];
-            if item.group_of.is_none() && item.review_limit_failure().is_none() {
+            // A run stopped for a re-scope (ov-1978) is restarted by a person's rescope, never by a rule's retry or send-back.
+            if item.group_of.is_none() && item.review_limit_failure().is_none() && item.rescope_wait().is_none() {
                 if item.retries < item.definition.execution_limits().retries || item.refused_launch == Some(item.fence) {
                     moves.push("retry");
                 }

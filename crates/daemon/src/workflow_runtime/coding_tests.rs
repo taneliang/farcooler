@@ -90,13 +90,17 @@ async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
     use farcooler_protocol::workflow_commands::{Action, Mutation};
     use farcooler_store::models::{Actor, NoteKind};
 
-    const LIMIT: u8 = 3;
+    // One send-back at the gate: its second rejection fails at the limit, and a retry restarts it. The third, on the
+    // restarted run, is the third review round, which stops it for a re-scope (ov-1978).
+    const LIMIT: u8 = 1;
 
-    async fn reject_to_limit(runtime: &mut Runtime, workspace: &str, key: &str, principal: Option<&str>) -> State {
+    /// Reject the reviews `rounds` numbers, in a row; a dispatch reviewer rejects on its own until the run stops.
+    async fn reject(runtime: &mut Runtime, workspace: &str, key: &str, principal: Option<&str>, rounds: std::ops::Range<u8>) -> State {
         let Some(principal) = principal else {
             return finish(runtime, workspace).await;
         };
-        for round in 0..=LIMIT {
+        let last = rounds.end - 1;
+        for round in rounds.clone() {
             let start = 2 + i64::from(round) * 10;
             for now in start..start + 10 {
                 runtime.pump(now).await.unwrap();
@@ -107,7 +111,7 @@ async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
             let state = runtime.state(workspace).unwrap().unwrap();
             let item = &state.items[key];
             assert_eq!(item.phase, Phase::WaitingReview, "{:?}", item.failed_reason());
-            assert_eq!(item.iteration, round);
+            assert_eq!(item.iteration, round - rounds.start);
             let rejection = Action::Review {
                 mutation: Mutation {
                     id: format!("reject-{}-{round}", item.run),
@@ -124,7 +128,7 @@ async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
             };
             let reply = runtime.wire_command(workspace, principal, rejection.clone()).unwrap();
             assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
-            if round == LIMIT {
+            if round == last {
                 assert_eq!(runtime.wire_command(workspace, principal, rejection).unwrap(), reply);
             }
         }
@@ -183,23 +187,24 @@ async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
         enqueue(&mut runtime, &workspace, key, definition);
     }
 
-    let failed = reject_to_limit(&mut runtime, &workspace, key, principal).await;
+    let failed = reject(&mut runtime, &workspace, key, principal, 0..LIMIT + 1).await;
     let item = &failed.items[key];
     assert_eq!(item.phase, Phase::Failed);
     assert_eq!(item.back_edges[&gate], LIMIT);
     let get = runtime.wire_command(&workspace, "owner", Action::Get).unwrap();
     let reason = get["state"]["items"][key]["reason"].as_str().unwrap();
-    assert!(reason.starts_with(&format!("{gate}:")) && reason.contains("send-back limit of 3"), "{reason}");
+    assert!(reason.starts_with(&format!("{gate}:")) && reason.contains("send-back limit of 1"), "{reason}");
     assert_eq!(item.failed_reason().as_deref(), Some(reason));
     assert!(item.failure.is_some(), "{item:?}");
     let notes = runtime.store.notes_for(card.id, Some(NoteKind::Finding)).unwrap();
-    assert_eq!(notes.len(), if principal.is_some() { 1 } else { 4 }, "{notes:?}");
-    let finding = "Finding at review round 3";
+    // Every rejection's finding is on the ticket, a person's as a dispatch reviewer's: each is a review round.
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    let finding = "Finding at review round 1";
     assert!(notes.iter().any(|note| note.body == finding && note.extra["run"] == item.run
         && (principal.is_none() || note.extra["receipt"] == item.last_evidence.as_ref().unwrap().receipt)), "{notes:?}");
     let notes = runtime.store.notes_for(card.id, Some(NoteKind::Decision)).unwrap();
     assert!(notes.iter().any(|note| note.body.starts_with(&format!("{gate}:"))
-        && note.body.contains("send-back limit of 3")), "{notes:?}");
+        && note.body.contains("send-back limit of 1")), "{notes:?}");
 
     let outbox = || runtime.store.workflow_outbox(&workspace).unwrap();
     let effects = outbox();
@@ -226,13 +231,45 @@ async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
     assert_eq!(runtime.effect_tree(&workspace, &effect), checkout);
     assert!(Exec::briefed("", &effect, restarted.iteration).contains(finding));
 
-    let failed_again = reject_to_limit(&mut runtime, &workspace, key, principal).await;
-    let next = &failed_again.items[key];
-    assert_eq!(next.phase, Phase::Failed);
-    assert_eq!(next.back_edges[&gate], LIMIT);
-    let new_head = next.candidate.as_deref().unwrap();
+    assert_eq!(restarted.review_rounds, 2, "a retry keeps the rounds");
+
+    // The third "changes requested" stops it at the review, its line naming the open item, not sent back again.
+    let stopped_state = reject(&mut runtime, &workspace, key, principal, 2..3).await;
+    let stopped = &stopped_state.items[key];
+    assert_eq!(stopped.phase, Phase::Failed);
+    assert_eq!((stopped.definition.stages[stopped.stage].id.as_str(), stopped.review_rounds), (gate.as_str(), 3));
+    let new_head = stopped.candidate.as_deref().unwrap();
     assert_ne!(new_head, head);
     adapters::git(&checkout, &["merge-base", "--is-ancestor", &head, new_head]).await.unwrap();
+    let findings = runtime.store.notes_for(card.id, Some(NoteKind::Finding)).unwrap();
+    assert_eq!(findings.len(), 3, "{findings:?}");
+    assert_eq!(runtime.store.review_rounds(card.id).unwrap(), 3);
+    let open = findings.last().unwrap().body.clone();
+    let get = runtime.wire_command(&workspace, "owner", Action::Get).unwrap();
+    let line = get["state"]["items"][key]["reason"].as_str().unwrap();
+    assert!(line.starts_with(&format!("{gate}: Waiting for a re-scope:")) && line.contains(&format!("Open items: (1) {open}.")), "{line}");
+    let decisions = runtime.store.notes_for(card.id, Some(NoteKind::Decision)).unwrap();
+    assert!(decisions.iter().any(|note| note.body.starts_with(farcooler_workflow::RESCOPE_WAIT)), "{decisions:?}");
+
+    // A retry would only send it round again: refused. The rescope restarts its build in the same tree, with a
+    // fresh agent told the open item, now in the ticket's acceptance.
+    let mutation = |id: &str, state: &State| Mutation { id: id.into(), revision: state.revision, epoch: state.epoch, sequence: state.revision + 1 };
+    let again = runtime.wire_command(&workspace, "owner", Action::Retry { mutation: mutation("retry-loop", &stopped_state),
+        item: key.clone(), run: stopped.run.clone(), pin: stopped.pin.clone() }).unwrap();
+    assert!(again.pointer("/receipt/result/Err/TicketControl").and_then(|w| w.as_str()).is_some_and(|w| w.contains("workflow rescope")), "{again}");
+    let state = runtime.state(&workspace).unwrap().unwrap();
+    let rescope = runtime.wire_command(&workspace, "owner", Action::Rescope { mutation: mutation("rescope", &state),
+        item: key.clone(), run: stopped.run.clone(), pin: stopped.pin.clone(), split: false }).unwrap();
+    assert!(rescope.pointer("/receipt/result/Ok").is_some(), "{rescope}");
+    let acceptance = runtime.store.get_task(card.id).unwrap().acceptance;
+    assert!(acceptance.iter().any(|line| line.text == open && !line.met), "{acceptance:?}");
+    let state = runtime.state(&workspace).unwrap().unwrap();
+    assert_eq!(state.items[key].review_rounds, 0);
+    let effect = runtime.store.workflow_outbox(&workspace).unwrap().into_iter().find(|stored| stored.active).unwrap().effect;
+    assert_eq!(effect.kind, EffectKind::Execute(StageKind::Build));
+    assert_eq!(runtime.effect_tree(&workspace, &effect), checkout);
+    let brief = Exec::briefed("", &effect, state.items[key].iteration);
+    assert!(brief.contains("fresh agent") && brief.contains(&format!("- {open}")), "{brief}");
 }
 
 #[tokio::test]

@@ -207,6 +207,11 @@ pub struct Item {
     /// run comes back to that step with the same candidate, the pass carries forward instead of asking again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub passes: BTreeMap<String, PersonPass>,
+    /// Changes requested by this run's reviews since it last took on a new scope (ov-1978). A Retry at a gate's
+    /// send-back limit keeps the count, so the loop it made can't go on: at `RESCOPE_AFTER_ROUNDS` the run stops at
+    /// the review until a rescope (or a move to another model) clears it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub review_rounds: u8,
 }
 /// A person's pass at a review step: who gave it, at which revision, for what evidence, and, once the run has
 /// gone back to before that step, why it went back.
@@ -392,9 +397,24 @@ impl Item {
         (has_cause(&failure) || has_cause(&previous)).then_some(failure)
     }
 
+    /// A run its reviews sent back `RESCOPE_AFTER_ROUNDS` times, stopped at the review until it is re-scoped
+    /// (ov-1978): the wait line it reads, open items included. Retry is refused here; `Rescope` or a move to
+    /// another model restarts it.
+    pub fn rescope_wait(&self) -> Option<&str> {
+        if self.phase != Phase::Failed || self.review_rounds < RESCOPE_AFTER_ROUNDS || self.group_of.is_some() { return None; }
+        if !matches!(self.definition.stages.get(self.stage)?.kind, StageKind::Review(_)) { return None; }
+        self.failure.as_deref().filter(|failure| failure.starts_with(RESCOPE_WAIT))
+    }
+
+    /// What the last review asked for, one item a line, from the brief it left for the build (ov-1978). Bullets and
+    /// numbers are dropped; a finding in one paragraph is one item.
+    pub fn open_items(&self) -> Vec<String> {
+        open_items_of(self.brief.as_deref().unwrap_or_default())
+    }
+
     pub fn review_restart_stage(&self) -> Option<usize> {
         if !self.can_start() { return None; }
-        self.review_limit_failure()?;
+        if self.rescope_wait().is_none() { self.review_limit_failure()?; }
         let target = self.review_return_target()?;
         let mut builds = self.definition.stages[..self.stage].iter().enumerate().rev()
             .take_while(|(_, stage)| !crate::lands(&stage.kind))
@@ -500,6 +520,83 @@ impl Item {
 
 pub(crate) fn back_edge_failure(label: &str, limit: u8) -> String {
     format!("The step returned {label} and its back-edge limit of {limit} was reached.")
+}
+
+/// Reviews that may send a run back before it stops for a re-scope (ov-1978): the third "changes requested" stops it.
+pub const RESCOPE_AFTER_ROUNDS: u8 = 3;
+/// How a run stopped for a re-scope reads, first.
+pub const RESCOPE_WAIT: &str = "Waiting for a re-scope:";
+/// The most open items a wait line or an acceptance takes from one finding.
+pub const MAX_OPEN_ITEMS: usize = 12;
+/// The most of one open item kept, in bytes.
+const MAX_OPEN_ITEM_BYTES: usize = 400;
+
+pub fn open_items_of(finding: &str) -> Vec<String> {
+    let lines: Vec<&str> = finding.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    // A heading line ("Changes needed:") that only introduces a list is not an item.
+    let listed = lines.iter().filter(|l| bullet(l).is_some()).count();
+    lines.into_iter()
+        .filter_map(|line| match bullet(line) {
+            Some(rest) => Some(rest),
+            None if listed > 0 && line.ends_with(':') => None,
+            None => Some(line),
+        })
+        .map(|item| {
+            let item = item.split_whitespace().collect::<Vec<_>>().join(" ");
+            if item.len() <= MAX_OPEN_ITEM_BYTES { return item; }
+            let mut end = MAX_OPEN_ITEM_BYTES;
+            while !item.is_char_boundary(end) { end -= 1; }
+            format!("{}…", &item[..end])
+        })
+        .filter(|item| !item.is_empty())
+        .take(MAX_OPEN_ITEMS)
+        .collect()
+}
+
+/// The text of a list line, without its bullet or number: "- x", "* x", "• x", "1. x", "2) x".
+fn bullet(line: &str) -> Option<&str> {
+    for mark in ["- ", "* ", "• ", "– "] {
+        if let Some(rest) = line.strip_prefix(mark) { return Some(rest.trim()); }
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || digits > 3 { return None; }
+    let rest = &line[digits..];
+    rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")).map(str::trim)
+}
+
+/// The wait line of a run stopped for a re-scope: how many reviews sent it back, its open items, and the verbs that
+/// restart it. Items past what a reason holds are counted, not said.
+pub(crate) fn rescope_cause(item: &str, rounds: u8, open: &[String]) -> String {
+    fitted(open, |items| {
+        let items = if items.is_empty() { "none written; read the ticket's newest findings".to_owned() } else { items.join(" ") };
+        format!("{RESCOPE_WAIT} reviews requested changes {rounds} times, so it is not sent back again. Open items: {items}. \
+            Restart it with `farcooler workflow rescope <workspace> {item}` (add --split to narrow it to the open items), \
+            or move it to a stronger model with `farcooler workflow model`.")
+    }, |n, text| format!("({n}) {text}"))
+}
+
+/// What the fresh agent of a re-scoped run is told (ov-1978): why it was re-scoped, and the open items now in its
+/// acceptance. Items past what a brief holds are counted, not said: the ticket's acceptance has them all.
+pub fn rescope_brief(rounds: u8, open: &[String], split: bool) -> String {
+    let narrowed = if split { ", and its acceptance is narrowed to them (the lines it had are in a note on the ticket)" } else { "" };
+    fitted(open, |items| {
+        let items = if items.is_empty() { "Read the ticket's newest findings for them.".to_owned() } else { items.join("\n") };
+        format!("Re-scoped after its reviews requested changes {rounds} times. You are a fresh agent on the same branch. \
+            The open items the last review named are now in the ticket's acceptance{narrowed}. Close each of them, keep \
+            what is right, run the checks your change reaches, and commit:\n{items}")
+    }, |_, text| format!("- {text}"))
+}
+
+/// `say` of as many of `open` as fit in a reason, each written by `item`, with how many more were left out.
+fn fitted(open: &[String], say: impl Fn(&[String]) -> String, item: impl Fn(usize, &str) -> String) -> String {
+    let all: Vec<String> = open.iter().enumerate().map(|(n, text)| item(n + 1, text)).collect();
+    for kept in (0..=all.len()).rev() {
+        let mut items = all[..kept].to_vec();
+        if kept < all.len() { items.push(format!("(and {} more on the ticket)", all.len() - kept)); }
+        let text = say(&items);
+        if text.len() <= MAX_REWORK_REASON_BYTES { return text; }
+    }
+    say(&[])
 }
 
 pub(crate) fn review_limit_cause(limit: u8) -> String {
@@ -700,6 +797,9 @@ pub enum Command {
     MainGreen { item: String, sha: String },
     /// Rebuild after an exhausted review, on the same checkout with fresh gate and step retry allowances.
     RestartReview { item: String },
+    /// Restart a run stopped for a re-scope (ov-1978) at its build, in the same worktree and branch, with a fresh agent
+    /// told `brief`: the open items it now has as acceptance. Its review rounds and the gate's allowance start again.
+    Rescope { item: String, brief: String },
     /// The orchestrator queues a ticket waiting at its `Join` step into the open group.
     Queue { item: String },
     /// Record why a landing preflight could not finish for a waiting ticket.
@@ -902,3 +1002,8 @@ mod rebase_brief_tests {
         assert!(brief.starts_with("Rebase ") && brief.contains(super::REBASE_NOT_MERGE) && brief.ends_with("[\"shared.txt\"]"), "{brief}");
     }
 }
+
+/// Why a run stopped for a re-scope refuses Retry (ov-1978).
+pub const RESCOPE_NOT_RETRY: &str = "Reviews requested changes on this run three times, so a retry would only send it round again. \
+    Run `farcooler workflow rescope <workspace> <key>` to restart it with the open items as its acceptance (--split narrows it \
+    to them), or `farcooler workflow model` to move it to a stronger model.";

@@ -18,6 +18,8 @@ pub(super) fn spend_retry(item: &mut Item) -> Result<(), Refusal> {
 /// retries fresh.
 pub(super) fn back_to_build(item: &mut Item) -> Result<(), Refusal> {
     let build = item.review_restart_stage().ok_or(Refusal::Phase)?;
+    // A new scope or a new model is a new approach: its reviews count from none (ov-1978). A Retry keeps them.
+    if item.rescope_wait().is_some() { item.review_rounds = 0; }
     let prior = item.last_run();
     item.history.push(prior);
     let spent = if item.definition.schema == 2 {

@@ -308,7 +308,7 @@ pub fn seed_landing_groups(store: &crate::Store, workspace: Uuid, n: usize) -> V
             members: vec![Member { item: task.key.clone(), candidate: format!("cand-{i}") }],
             handed: vec![], since_ms: 100 + i as i64, wait_since: None,
             group_of: Some(GroupOf { name: "landing".into(), pin: "pin".into() }), grouped_in: None, models: BTreeMap::new(), moved: Default::default(), resume_after_stop: false, held_from: None, startup_relaunched: false, resumed: false, tree: None,
-            sent_back: vec![], fold_returned: None, brief: None, follows: None, followers: vec![], passes: Default::default() };
+            sent_back: vec![], fold_returned: None, brief: None, follows: None, followers: vec![], passes: Default::default(), review_rounds: 0 };
         state.items.insert(format!("group-{i:03}"), item);
     }
     let conn = board.conn;

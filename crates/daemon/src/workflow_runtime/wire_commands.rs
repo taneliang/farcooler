@@ -386,7 +386,7 @@ impl Runtime {
         let mutation = match &action {
             Action::PublicationGrant { mutation, .. } | Action::Rollback { mutation, .. } | Action::Publish { mutation, .. } | Action::Enqueue { mutation, .. }
             | Action::Review { mutation, .. } | Action::Approve { mutation, .. } | Action::Cancel { mutation, .. } | Action::Decline { mutation, .. } | Action::Retry { mutation, .. }
-            | Action::Hold { mutation, .. } | Action::ResumeTicket { mutation, .. } | Action::SetRedMainFix { mutation, .. }
+            | Action::Rescope { mutation, .. } | Action::Hold { mutation, .. } | Action::ResumeTicket { mutation, .. } | Action::SetRedMainFix { mutation, .. }
             | Action::ResolveCancellation { mutation, .. } | Action::Queue { mutation, .. } | Action::Leave { mutation, .. } | Action::Settle { mutation, .. } | Action::Resolve { mutation, .. }
             | Action::Track { mutation, .. } | Action::Move { mutation, .. } | Action::Start { mutation, .. }
             | Action::SendBack { mutation, .. } | Action::SetModel { mutation, .. } | Action::Close { mutation, .. } | Action::Reopen { mutation, .. } | Action::Landed { mutation, .. } => mutation,
@@ -536,6 +536,11 @@ impl Runtime {
                                 Write::Refuse(Refusal::TicketControl(reason)))?;
                             return Ok(command_reply(receipt));
                         }
+                        if state.items[item].rescope_wait().is_some() {
+                            let receipt = self.store.workflow_wire_write_by(workspace, &id, &payload, actor,
+                                Write::Refuse(Refusal::TicketControl(farcooler_workflow::RESCOPE_NOT_RETRY.into())))?;
+                            return Ok(command_reply(receipt));
+                        }
                         // Keep ordinary Retry events replayable with their original meaning.
                         let command = if state.items[item].review_restart_stage().is_some() {
                             Command::RestartReview { item: item.clone() }
@@ -625,6 +630,25 @@ impl Runtime {
                             self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Evidence))?
                         } else {
                             let input = input(Command::Close { item:item.clone(),resolution:resolution.clone() },Grant::Controller);
+                            self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
+                        }
+                    }
+                }
+                Action::Rescope { item, run, pin, split, .. } => {
+                    match state.items.get(item).filter(|i| &i.run == run && &i.pin == pin) {
+                        None => self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Stale))?,
+                        Some(current) if current.rescope_wait().is_none() => {
+                            let why = "This run isn't waiting for a re-scope: that is a run its reviews sent back three times. Use `farcooler workflow retry` or `send-back` instead.";
+                            self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::TicketControl(why.into())))?
+                        }
+                        Some(current) => {
+                            // The card first: the fresh agent's brief is pinned from it when its build launches (ov-1978).
+                            let open = current.open_items();
+                            if let Some(task) = self.store.workflow_item_task(workspace, item)? {
+                                self.store.rescope_acceptance(task, current.review_rounds, &open, *split).map_err(Error::Domain)?;
+                            }
+                            let brief = farcooler_workflow::rescope_brief(current.review_rounds, &open, *split);
+                            let input = input(Command::Rescope { item:item.clone(),brief },Grant::Controller);
                             self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
                         }
                     }

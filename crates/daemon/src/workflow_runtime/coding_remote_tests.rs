@@ -864,7 +864,8 @@ async fn workflow_start_reuses_a_failed_tickets_branch_with_a_new_model() {
     assert!(refusal.starts_with("gate-0:") && refusal.contains("back-edge limit of 2") && refusal.contains("wire:owner:deny"), "{denied}");
     let get = runtime.wire_command(&board, "owner", Action::Get).unwrap();
     let failure = get["state"]["items"][key]["reason"].as_str().unwrap();
-    assert!(failure.starts_with("gate-0:") && failure.contains("rejected") && failure.contains("receipt"), "{get}");
+    // The third rejection is the third review round: the run waits for a re-scope (ov-1978).
+    assert!(failure.starts_with("gate-0: Waiting for a re-scope:") && failure.contains("receipt"), "{get}");
     assert_eq!(get["state"]["items"][key]["send_back_refused"], refusal);
     let head = adapters::git(Path::new(&tree.path), &["rev-parse", "HEAD"]).await.unwrap();
     let again = start(&failed, "restart", "claude:sonnet", true);

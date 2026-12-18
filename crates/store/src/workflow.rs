@@ -547,7 +547,7 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
             .query_map([],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let target=match &input.command {
             Command::Enqueue {resource,..} | Command::Start {resource,..} | Command::Reopen {resource,..} => Some(resource.as_str()),
-            Command::Approve {item,..}|Command::Review {item,..}|Command::Observe {item,..}|Command::Cancel {item,..}|Command::Hold {item}|Command::ResumeTicket {item}|Command::SetRedMainFix {item,..}|Command::MainGreen {item,..}|Command::Retry {item}|Command::RestartReview {item}|Command::Queue {item}|Command::Leave {item}|Command::Move {item,..}|Command::Resolve {item,..}
+            Command::Approve {item,..}|Command::Review {item,..}|Command::Observe {item,..}|Command::Cancel {item,..}|Command::Hold {item}|Command::ResumeTicket {item}|Command::SetRedMainFix {item,..}|Command::MainGreen {item,..}|Command::Retry {item}|Command::RestartReview {item}|Command::Rescope {item,..}|Command::Queue {item}|Command::Leave {item}|Command::Move {item,..}|Command::Resolve {item,..}
                 |Command::Decide {item,..}|Command::SendBack {item,..}|Command::SetModel {item,..}|Command::Close {item,..}|Command::Land {item,..}
                 |Command::RefreshJoin {item,..}|Command::RepinPending {item,..}|Command::CarryPass {item,..} => state.items.get(item).map(|i|i.resource.as_str()),
             Command::HoldQueue { .. } | Command::Advance | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } => None,
@@ -745,11 +745,12 @@ fn record_step_note(tx: &Transaction<'_>, before: &State, after: &State, input: 
     let previous = before.items.get(item);
     let next = after.items.get(item);
     let failure = previous.filter(|old| old.phase != Phase::Failed)
-        .and(next).and_then(|item| item.review_limit_failure());
+        .and(next).and_then(|item| item.review_limit_failure().or_else(|| item.rescope_wait().map(str::to_owned)));
     let step_note = match (outcome, &input.command) {
         (Some(Outcome::ReviewRejected { summary, receipt, .. }), _) =>
             Some((NoteKind::Finding, summary.as_str(), serde_json::json!({"run":run, "receipt":receipt}))),
-        (None, Command::Review { reason: Some(reason), evidence, .. }) if failure.is_some() =>
+        // Every reasoned rejection is a finding: the fix round reads it, and it is a review round (ov-1978).
+        (None, Command::Review { reason: Some(reason), evidence, .. }) =>
             Some((NoteKind::Finding, reason.as_str(), serde_json::json!({"run":run, "receipt":evidence.receipt}))),
         (Some(Outcome::Interrupted), _) if previous
             .is_some_and(|item| item.definition.stages[item.stage].kind.resumes_after_runner_restart()) =>

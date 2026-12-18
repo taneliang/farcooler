@@ -286,7 +286,7 @@ fn retries_are_bounded() {
     assert_eq!(step(&state, &retry(&state)), Err(Refusal::Limit));
 }
 #[test]
-fn a_review_limit_restart_renews_an_exhausted_step_retry_allowance() {
+fn a_rescope_renews_an_exhausted_step_retry_allowance() {
     let definition = routed();
     let build_attempts = definition.stages[1].max_attempts;
     let review_limit = definition.stages[3].limit;
@@ -308,13 +308,15 @@ fn a_review_limit_restart_renews_an_exhausted_step_retry_allowance() {
             assert_eq!(stage(&state), "stage-3");
             state = go(state.clone(), reject(&state));
         }
+        // The gate's third rejection is the run's third review round: it stops for a re-scope (ov-1978), which
+        // renews the step retries as the restart at the review limit did.
         let failed = &state.items["item"];
         assert_eq!(failed.phase, Phase::Failed);
         assert_eq!(failed.retries, retry_limit);
-        assert!(failed.review_limit_failure().is_some());
-        assert_eq!(step(&state, &retry(&state)), Err(Refusal::Limit));
+        assert!(failed.rescope_wait().is_some());
+        assert_eq!(step(&state, &retry(&state)), Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into())));
 
-        let restart = input(&state, Command::RestartReview { item: "item".into() }, Grant::Controller);
+        let restart = input(&state, Command::Rescope { item: "item".into(), brief: "Re-scoped.".into() }, Grant::Controller);
         state = go(state.clone(), restart);
         let restarted = &state.items["item"];
         assert_eq!(restarted.phase, Phase::Running);
@@ -378,4 +380,72 @@ fn published_limits_override_retries_back_edges_and_model_counts() {
         if attempt < 6 { state = go(state.clone(), retry(&state)); }
     }
     assert_eq!(step(&state, &retry(&state)), Err(Refusal::Limit));
+}
+
+/// ov-1978: the third "changes requested" stops the run at its review, its line listing the open items, instead of
+/// sending it back again. Retry is refused there; a rescope restarts its build in the same tree with a fresh brief,
+/// and its rounds count from none. A restart at the review limit no longer resets the count.
+#[test]
+fn the_third_changes_requested_stops_for_a_rescope_and_a_rescope_restarts_the_build() {
+    let mut definition = routed();
+    definition.stages[3].limit = 1;
+    let mut state = to_check(start(definition));
+    let changes = |state: &State| {
+        let item = &state.items["item"];
+        observe(state, Outcome::ReviewRejected { evidence: evidence(item),
+            summary: "Changes needed:\n- Bound the retry loop\n2. Add a test for the third round".into(), receipt: "review-receipt".into() })
+    };
+    // Round 1 goes back to the build; round 2 spends the gate's one send-back and fails at its limit.
+    state = go(state.clone(), pass(&state));
+    assert_eq!(stage(&state), "stage-3");
+    state = go(state.clone(), changes(&state));
+    assert_eq!((stage(&state), state.items["item"].review_rounds), ("stage-1".into(), 1));
+    state = to_check(state);
+    state = go(state.clone(), pass(&state));
+    state = go(state.clone(), changes(&state));
+    assert!(state.items["item"].review_limit_failure().is_some());
+    // The restart at the limit keeps the rounds: the third stops it, whatever allowance the gate has left.
+    state = go(state.clone(), input(&state, Command::RestartReview { item: "item".into() }, Grant::Controller));
+    assert_eq!(state.items["item"].review_rounds, 2);
+    state = to_check(state);
+    state = go(state.clone(), pass(&state));
+    state = go(state.clone(), changes(&state));
+
+    let stopped = &state.items["item"];
+    assert_eq!((stopped.phase.clone(), stage(&state), stopped.review_rounds), (Phase::Failed, "stage-3".into(), 3));
+    let wait = stopped.rescope_wait().expect("waiting for a re-scope");
+    assert!(wait.starts_with(RESCOPE_WAIT), "{wait}");
+    assert!(wait.contains("Open items: (1) Bound the retry loop (2) Add a test for the third round."), "{wait}");
+    assert!(stopped.failed_reason().unwrap().starts_with("stage-3: Waiting for a re-scope:"), "{:?}", stopped.reason);
+    assert_eq!(stopped.open_items(), ["Bound the retry loop", "Add a test for the third round"]);
+
+    // The loop is over: neither retry restarts it.
+    let refused = Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
+    assert_eq!(step(&state, &retry(&state)), refused);
+    assert_eq!(step(&state, &input(&state, Command::RestartReview { item: "item".into() }, Grant::Controller)), refused);
+
+    let brief = rescope_brief(3, &stopped.open_items(), false);
+    assert!(brief.contains("fresh agent") && brief.contains("- Bound the retry loop"), "{brief}");
+    let rescope = input(&state, Command::Rescope { item: "item".into(), brief: brief.clone() }, Grant::Controller);
+    let mut other = rescope.clone(); other.grant = Grant::Decision { principal: "owner".into() };
+    assert_eq!(step(&state, &other), Err(Refusal::Unauthorized));
+    let transition = step(&state, &rescope).unwrap();
+    let restarted = &transition.state.items["item"];
+    assert_eq!((restarted.phase.clone(), stage(&transition.state)), (Phase::Running, "stage-1".into()));
+    assert_eq!((restarted.review_rounds, restarted.retries, restarted.back_edges.get("stage-3")), (0, 0, None));
+    assert_eq!(restarted.brief.as_deref(), Some(brief.as_str()));
+    assert_eq!(transition.effects.iter().map(|e| e.brief.as_deref()).collect::<Vec<_>>(), [Some(brief.as_str())]);
+    // A run that isn't waiting for one takes no rescope.
+    assert_eq!(step(&transition.state, &input(&transition.state, Command::Rescope { item: "item".into(), brief }, Grant::Controller)),
+        Err(Refusal::Phase));
+}
+
+#[test]
+fn open_items_are_the_findings_lines_without_bullets_and_fit_a_reason() {
+    assert_eq!(open_items_of("One paragraph that\nwraps."), ["One paragraph that", "wraps."]);
+    assert_eq!(open_items_of("Fix these:\n* a\n3) b\n\n- c"), ["a", "b", "c"]);
+    assert_eq!(open_items_of("Fix the race."), ["Fix the race."]);
+    let long: Vec<String> = (0..MAX_OPEN_ITEMS).map(|n| format!("{n} {}", "x".repeat(390))).collect();
+    let brief = rescope_brief(3, &long, true);
+    assert!(valid_rework_reason(&brief) && brief.contains("more on the ticket)"), "{}", brief.len());
 }

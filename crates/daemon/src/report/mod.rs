@@ -45,7 +45,7 @@ pub use gather::{Narrowing, gather};
 pub use serve::serve;
 
 pub use farcooler_daemon_contracts::report::{Acceptance, Decisions, Group, NOTABLE_LIMIT, NeedsYou, Notable, NotableTask,
-    NotableWait, Report, SCHEMA, Scope, Spread, StatusTime, Tally, Usage};
+    NotableWait, REVIEW_LOOP_ROUNDS, Report, SCHEMA, Scope, Spread, StatusTime, Tally, Usage};
 
 /// One task, as `compute` reads it.
 #[derive(Debug, Clone)]

@@ -142,7 +142,7 @@ pub(super) fn decide(state: &State, input: &Input) -> Result<Transition, Refusal
     if let Some(item) = fallback.state.items.get_mut(id) {
         let reason = "The rule did not return a legal decision; its fallback was applied.".to_string();
         item.hook_refused = Some(reason.clone());
-        if item.review_limit_failure().is_none() { item.failure = Some(reason); }
+        if item.review_limit_failure().is_none() && item.rescope_wait().is_none() { item.failure = Some(reason); }
     }
     Ok(fallback)
 }

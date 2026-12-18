@@ -146,7 +146,7 @@ export interface Entities {
     /// Its first ticket's key, and its tickets' titles.
     key: string
     title: string
-    /// How many tickets it carries, in words, when more than one.
+    /// How many tickets it carries, in words, when more than one; a lone ticket's review rounds, when it had any.
     meta?: string
     /// Why it waits or failed, or what CI said of one that landed.
     note?: string
@@ -155,7 +155,8 @@ export interface Entities {
     since: number
     /// The gate card's steps, in order; `now` is the one it is at.
     steps?: readonly { title: string; glyph: 'todo' | 'run' | 'done' | 'fail'; now: boolean }[]
-    commits: readonly { task: string; key: string; title: string; sha: string }[]
+    /// Each ticket's commit; `rounds` is how many times its reviews requested changes, in words (ov-1978).
+    commits: readonly { task: string; key: string; title: string; sha: string; rounds?: string }[]
     /// Its failed tickets can be run again, and its ⋯ menu may hold repairs.
     retry?: boolean
     repairs?: boolean

@@ -585,7 +585,7 @@ pub fn landing_entry_json(e: &pb::LandingEntry) -> Value {
         "id": s.id, "kind": s.kind, "progress": step_progress_word(s.progress),
     })).collect::<Vec<_>>());
     record["commits"] = json!(e.commits.iter().map(|c| json!({
-        "task": id_text(&c.task_id), "key": c.key, "sha": c.sha, "title": c.title,
+        "task": id_text(&c.task_id), "key": c.key, "sha": c.sha, "title": c.title, "review_rounds": c.review_rounds,
     })).collect::<Vec<_>>());
     record
 }

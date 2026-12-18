@@ -204,6 +204,7 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
             <button type="button" className="g-commit" key={commit.task} tabIndex={stop} title={words.openChanges} onClick={() => shared.onChanges(commit)}>
               <code>{commit.sha}</code>
               <span className="g-commit-title">{commits.length > 1 ? `${commit.key} ${commit.title}` : commit.title}</span>
+              {commits.length > 1 && commit.rounds && <span className="g-landing-meta">{commit.rounds}</span>}
             </button>
           ))}
           {commits.length === 1 && <div className="g-landing-acts"><Button tabIndex={stop} onClick={() => shared.onChanges(commits[0])}>{words.openChanges}</Button></div>}

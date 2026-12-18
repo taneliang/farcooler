@@ -454,7 +454,8 @@ fn workflow_reasoned_rework_bounds_budget_and_legacy_bytes() {
     assert_eq!(item.iteration, 2);
     assert_eq!(item.rework_history.len(), 2);
     assert_eq!(item.brief.as_deref(), Some("Last finding"));
-    assert!(item.review_limit_failure().unwrap().contains("send-back limit of 2"));
+    // The third rejection is the third review round: it stops for a re-scope, naming the finding (ov-1978).
+    assert!(item.rescope_wait().unwrap().contains("Open items: (1) Last finding."));
     assert!(exhausted.effects.is_empty());
     let original = human_review();
     let mut old = reasoned_review(&original, "unused");

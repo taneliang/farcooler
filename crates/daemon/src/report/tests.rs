@@ -442,3 +442,22 @@ fn canceled_then_restored_is_read_as_done_then_reopened_is() {
     let t = compute(&inputs, Period { since: 100 * H, until: 125 * H }, NOW).totals;
     assert_eq!((t.canceled, t.reopened), (1, 0));
 }
+
+/// ov-1978: a ticket whose reviews requested changes three times or more in the period is a review loop, the
+/// before and after of the re-scope: `--since 14d`, and `--since 28d --until 14d`. Only the runner's review findings
+/// in the period count: one outside it, a person's finding, or the runner's cleanup note does not.
+#[test]
+fn review_loops_are_tickets_with_three_review_rounds_in_the_period() {
+    let round = json!({ "run": "r", "receipt": "x" });
+    let mut looped = task("ov-7", "Looped", 90);
+    for at in [110, 120, 130, 140] { looped.note(NoteKind::Finding, Actor::Runner, at, round.clone()); }
+    let mut edge = task("ov-8", "Two in the period", 90);
+    for at in [95, 150, 160] { edge.note(NoteKind::Finding, Actor::Runner, at, round.clone()); }
+    edge.note(NoteKind::Finding, Actor::User, 170, round.clone());
+    edge.note(NoteKind::Finding, Actor::Runner, 175, json!({ "builder_cleanup": "e" }));
+    let mut three = task("ov-9", "Three", 90);
+    for at in [101, 102, 103] { three.note(NoteKind::Finding, Actor::Runner, at, round.clone()); }
+    let inputs = Inputs { tasks: vec![looped.facts, edge.facts, three.facts], ..Inputs::default() };
+    let loops = compute(&inputs, PERIOD, NOW).notable.review_loops;
+    assert_eq!(loops.iter().map(|t| (t.key.as_str(), t.count)).collect::<Vec<_>>(), [("ov-7", Some(4)), ("ov-9", Some(3))]);
+}

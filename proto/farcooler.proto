@@ -6594,6 +6594,9 @@ message LandingCommit {
   // The ticket's title (ov-1759); empty when the ticket has left the board, and
   // from a runner without it.
   string title = 4;
+  // How many times its reviews requested changes, over all its runs (ov-1978):
+  // the review findings the runner recorded on it. 0 from a runner without it.
+  uint32 review_rounds = 5;
 }
 
 // `Event.landing_changed`. A landing that left the board (a cancelled group, or

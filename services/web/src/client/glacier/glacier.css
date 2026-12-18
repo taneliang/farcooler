@@ -104,6 +104,8 @@
 :is(button.g-landing-line, button.g-commit):hover:not(:disabled) { background: none; }
 .g-commit code { font-family: var(--font-mono); font-size: var(--fs-mono); }
 .g-commit-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A commit of a landing with several tickets says its review rounds after its title (ov-1978). */
+.g-commit:has(.g-landing-meta) { grid-template-columns: var(--id-w) minmax(0, 1fr) auto; }
 .g-landing-acts { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .g-landings[data-phone] { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
 .g-landings[data-phone] .g-landing-line .g-key { display: none; }

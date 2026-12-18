@@ -136,3 +136,22 @@ fn bad_input_is_nothing() {
     assert_eq!(landings_json("nope"), r#"{"changes":{}}"#);
     assert_eq!(project(vec![json!({}), json!({ "id": "", "phase": "landed" })])["landingRow"]["put"], json!([]));
 }
+
+/// ov-1978: a ticket's review rounds are on its commit; a landing of one ticket says them on its row.
+#[test]
+fn a_tickets_review_rounds_are_on_its_commit_and_a_lone_tickets_row() {
+    let mut one = entry("a", "landed", "landed");
+    one["commits"][0]["review_rounds"] = json!(3);
+    let lone = row(one);
+    assert_eq!((lone["meta"].as_str(), lone["commits"][0]["rounds"].as_str()), (Some("3 review rounds"), Some("3 review rounds")));
+    let mut two = entry("b", "landed", "landed");
+    two["commits"] = json!([
+        { "task": "t1", "key": "ov-1", "sha": "0123456789abcdef", "title": "One", "review_rounds": 1 },
+        { "task": "t2", "key": "ov-2", "sha": "fedcba9876543210", "title": "Two", "review_rounds": 0 },
+    ]);
+    let pair = row(two);
+    assert_eq!(pair["meta"], "2 tickets");
+    assert_eq!((pair["commits"][0]["rounds"].as_str(), pair["commits"][1].get("rounds")), (Some("1 review round"), None));
+    let none = row(entry("c", "landed", "landed"));
+    assert!(none.get("meta").is_none() && none["commits"][0].get("rounds").is_none(), "{none}");
+}

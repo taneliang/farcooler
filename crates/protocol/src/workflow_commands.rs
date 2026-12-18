@@ -91,6 +91,11 @@ pub enum Action {
     /// Send a run back to its last build step, which starts again in the same worktree and is told `reason`
     /// (ov-968). Taken while the run waits (for a review, an approval or its landing group) or has failed.
     SendBack { mutation: Mutation, item: String, run: String, pin: String, reason: String },
+    /// Restart a run its reviews stopped after three "changes requested" (ov-1978): back to its build in the same
+    /// worktree and branch, with a fresh agent and the last review's open items in the ticket's acceptance. A
+    /// re-brief adds them to what it had; `split` narrows the acceptance to them. Rides `workflow.retry`: it is the
+    /// retry such a run takes.
+    Rescope { mutation: Mutation, item: String, run: String, pin: String, #[serde(default, skip_serializing_if = "is_false")] split: bool },
     /// Move a queued, failed or running ticket to another of its step's listed models, keeping its worktree
     /// (ov-1515). A running agent is stopped first. `step` left out is the one the run is at, or the build before it.
     SetModel { mutation: Mutation, item: String, run: String, pin: String, model: String,
@@ -127,7 +132,7 @@ impl Action {
             Self::Decline { .. } => "workflow.cancel",
             Self::ResolveCancellation { .. } => "workflow.resolve_cancellation",
             Self::Close { .. } => "workflow.close",
-            Self::Retry { .. } => "workflow.retry",
+            Self::Retry { .. } | Self::Rescope { .. } => "workflow.retry",
             Self::Hold { .. } => "workflow.hold",
             Self::ResumeTicket { .. } => "workflow.resume_ticket",
             Self::SetRedMainFix { .. } => "workflow.set_red_main_fix",

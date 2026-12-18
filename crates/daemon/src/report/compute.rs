@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashSet};
 use farcooler_store::models::{Actor, NoteKind, TaskStatus};
 
 use super::{
-    Group, Inputs, NOTABLE_LIMIT, Notable, NotableTask, NotableWait, Period, Report, SCHEMA, Spread, StatusTime, Tally, TaskFacts, Usage,
+    Group, Inputs, NOTABLE_LIMIT, Notable, REVIEW_LOOP_ROUNDS, NotableTask, NotableWait, Period, Report, SCHEMA, Spread, StatusTime, Tally, TaskFacts, Usage,
 };
 
 /// The statuses a task waits in, in board order. Done and Canceled end a
@@ -62,6 +62,8 @@ struct Reading<'a> {
     canceled_at: Option<i64>,
     reopened: u32,
     fix_rounds: u32,
+    /// Changes its reviews requested inside the period (ov-1978).
+    review_rounds: u32,
     spells: Vec<Spell>,
     questions: Vec<Question>,
     /// `Decision` notes inside the period.
@@ -165,6 +167,7 @@ fn read(facts: &TaskFacts, period: Period) -> Reading<'_> {
         canceled_at: None,
         reopened: 0,
         fix_rounds: 0,
+        review_rounds: 0,
         spells: vec![Spell { status: TaskStatus::Backlog, start: task.created_at, end: None }],
         questions: Vec::new(),
         recorded: 0,
@@ -220,6 +223,8 @@ fn read(facts: &TaskFacts, period: Period) -> Reading<'_> {
                 }
             }
             NoteKind::Decision if period.contains(note.at) => r.recorded += 1,
+            NoteKind::Finding if period.contains(note.at)
+                && farcooler_store::review_rounds::is_round(note.kind, &note.actor, &note.extra) => r.review_rounds += 1,
             _ => {}
         }
     }
@@ -434,5 +439,11 @@ fn notable(readings: &[&Reading], period: Period, horizon: i64) -> Notable {
             readings.iter().filter(|r| r.fix_rounds > 0).map(|r| named(r, None, Some(r.fix_rounds))).collect(),
         ),
         canceled: top(readings.iter().filter(|r| r.canceled_at.is_some()).map(|r| named(r, None, None)).collect()),
+        review_loops: {
+            let mut loops: Vec<NotableTask> = readings.iter().filter(|r| r.review_rounds >= REVIEW_LOOP_ROUNDS)
+                .map(|r| named(r, None, Some(r.review_rounds))).collect();
+            loops.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
+            loops
+        },
     }
 }

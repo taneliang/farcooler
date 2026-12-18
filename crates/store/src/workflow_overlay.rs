@@ -290,8 +290,8 @@ pub struct LandingEntry {
     pub view: crate::plan_read::LandingView,
     pub version: u64,
     pub steps: Vec<GroupStep>,
-    /// Each ticket's key, with the commit it joined with and its title.
-    pub commits: Vec<(Uuid, String, String, String)>,
+    /// Each ticket's key, with the commit it joined with, its title, and how many review rounds it took (ov-1978).
+    pub commits: Vec<(Uuid, String, String, String, u32)>,
 }
 
 /// Where `landing.list` stopped: the `since` and id of the last landing it returned.
@@ -304,8 +304,8 @@ fn parse_cursor(cursor: &str) -> Option<(i64, Uuid)> {
     Some((since.parse().ok()?, Uuid::parse_str(id).ok()?))
 }
 
-/// Each ticket a landing draws, by id, with its key and title.
-type TicketKeys = std::collections::HashMap<Uuid, (String, String)>;
+/// Each ticket a landing draws, by id, with its key, title and review rounds.
+type TicketKeys = std::collections::HashMap<Uuid, (String, String, u32)>;
 
 /// What one watcher pass found: every landing's fingerprint, and the entries that changed.
 pub type LandingChanges = (Vec<(Uuid, u64)>, Vec<LandingEntry>);
@@ -321,11 +321,12 @@ impl Store {
         let (ci, names) = {
             let conn = self.conn();
             let ci = crate::board_ci::ci_of(&conn, workspace)?;
-            let mut stmt = conn.prepare_cached("SELECT key, title, status FROM tasks WHERE id = ?1").map_err(map_err)?;
-            let mut names: std::collections::HashMap<Uuid, (String, String, String)> = std::collections::HashMap::new();
+            let mut stmt = conn.prepare_cached(&format!("SELECT key, title, status, ({}) FROM tasks WHERE id = ?1",
+                crate::review_rounds::ROUNDS_OF_TASK)).map_err(map_err)?;
+            let mut names: std::collections::HashMap<Uuid, (String, String, String, u32)> = std::collections::HashMap::new();
             for id in groups.iter().flat_map(|g| g.tickets.iter().chain(g.commits.iter().map(|(t, _)| t))) {
                 if names.contains_key(id) { continue; }
-                let row = stmt.query_row(params![crate::models::uuid_blob(*id)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+                let row = stmt.query_row(params![crate::models::uuid_blob(*id)], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, u32>(3)?)))
                     .optional().map_err(map_err)?;
                 if let Some(row) = row { names.insert(*id, row); }
             }
@@ -335,7 +336,7 @@ impl Store {
             let read = group.pushed_sha.as_deref().map(sha_subject).and_then(|s| ci.iter().find(|c| c.subject == s));
             let landing = group.landing(workspace, read);
             let summary = group.tickets.iter().filter_map(|t| names.get(t))
-                .map(|(_, title, _)| crate::plan_read::sentence(title)).collect::<Vec<_>>().join("; ");
+                .map(|(_, title, _, _)| crate::plan_read::sentence(title)).collect::<Vec<_>>().join("; ");
             let view = crate::plan_read::LandingView {
                 title: crate::landings::landing_title(&landing), landing, summary, spend: Default::default(),
                 phase: group.phase(read), phase_since: group.since, reason: group.reason.clone(),
@@ -345,18 +346,18 @@ impl Store {
         let closures = self.landing_closures_on(workspace)?;
         for (group, view) in &mut out {
             let done = !view.landing.tickets.is_empty() && view.landing.tickets.iter().all(|t| {
-                names.get(t).and_then(|(_, _, status)| TaskStatus::parse(status)).is_some_and(TaskStatus::is_closed)
+                names.get(t).and_then(|(_, _, status, _)| TaskStatus::parse(status)).is_some_and(TaskStatus::is_closed)
             });
             crate::landing_closures::settle(view, &closures, done, group.superseded);
         }
         out.sort_by_key(|e| std::cmp::Reverse((e.1.landing.state_since, e.1.landing.id)));
-        Ok((out, names.into_iter().map(|(id, (key, title, _))| (id, (key, title))).collect()))
+        Ok((out, names.into_iter().map(|(id, (key, title, _, rounds))| (id, (key, title, rounds))).collect()))
     }
 
     fn landing_entry_of(&self, keys: &TicketKeys, group: GroupLanding, view: crate::plan_read::LandingView) -> LandingEntry {
         let commits = group.commits.iter().map(|(task, sha)| {
-            let (key, title) = keys.get(task).cloned().unwrap_or_default();
-            (*task, key, sha.clone(), title)
+            let (key, title, rounds) = keys.get(task).cloned().unwrap_or_default();
+            (*task, key, sha.clone(), title, rounds)
         }).collect();
         // The base is the group's fence, not a scan of the workflow events for the group's name:
         // that scan cost tens of ms a landing on a board with a long history. A change the fence

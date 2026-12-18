@@ -110,6 +110,30 @@ the step starts again on the fallback and the ticket says so. Each ticket reache
 the limit once before it moves. If the fallback is at its limit too, the step
 fails. Without `fallbacks`, nothing changes models by itself.
 
+## A run its reviews keep sending back
+
+Each "changes requested" from a review gate is a review round. The third on a
+run stops it at that review instead of sending it back again: its line reads
+`Waiting for a re-scope:`, with the open items the last review named. Retry is
+refused there, since it would only send the run round again (ov-1978). Restart
+it one of two ways:
+
+```sh
+farcooler workflow rescope <workspace> <key>           # re-brief
+farcooler workflow rescope <workspace> <key> --split   # narrow it to the open items
+farcooler workflow model <workspace> <key> claude:opus # a stronger model
+```
+
+A rescope sends the run back to its build in the same worktree and branch,
+with a fresh agent, and puts the open items in the ticket's acceptance: a
+re-brief adds them to the lines it had, and a split replaces them, keeping the
+old lines in a decision note. Either way the run's rounds count from none
+again. A retry at a gate's send-back limit keeps the count.
+
+The Landings page shows each ticket's review rounds, and `farcooler report`
+lists the tickets whose reviews requested changes three times or more in its
+period: compare `--since 14d` with `--since 28d --until 14d`.
+
 ## A stalled build
 
 A native agent that prints nothing and uses next to no CPU (under 2% of one core)

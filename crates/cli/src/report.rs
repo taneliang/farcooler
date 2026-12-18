@@ -621,6 +621,11 @@ fn render(r: &Report, label: Option<&str>) -> String {
         n.most_fix_rounds.iter().map(|t| (t.key.clone(), t.title.clone(), plural(t.count.unwrap_or(1), "round", "rounds"))).collect(),
     );
     list("Canceled", n.canceled.iter().map(|t| (t.key.clone(), t.title.clone(), String::new())).collect());
+    list(
+        &format!("Reviews requested changes {}+ times ({})", farcooler_daemon_contracts::report::REVIEW_LOOP_ROUNDS,
+            plural(n.review_loops.len() as u32, "ticket", "tickets")),
+        n.review_loops.iter().map(|t| (t.key.clone(), t.title.clone(), plural(t.count.unwrap_or(1), "round", "rounds"))).collect(),
+    );
     if !notable.is_empty() {
         out.push(String::new());
         out.push("Notable".into());

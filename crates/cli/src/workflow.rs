@@ -115,6 +115,11 @@ pub enum WorkflowCmd {
     /// Retry a failed step within its published retry allowance. After the review send-back limit,
     /// rebuild in the existing checkout with the last finding and a fresh allowance at that gate.
     Retry { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    /// Restart a run its reviews stopped after three "changes requested" (its line reads "Waiting for a re-scope"),
+    /// where a retry would only send it round again. It goes back to its build in the same worktree and branch, with a
+    /// fresh agent, and the last review's open items join the ticket's acceptance. --split narrows the acceptance to
+    /// the open items instead, keeping the lines it had in a note. `workflow model` is the other way out: a stronger model.
+    Rescope { workspace:String,item:String,#[arg(long)] split:bool,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Mark or clear the ticket addressing a red landing target.
     #[command(name = "red-main-fix")]
     SetRedMainFix { workspace: String, item: String, setting: crate::workspaces::OnOff, #[command(flatten)] identity: RoutineIdentity },
@@ -276,6 +281,7 @@ impl WorkflowCmd {
             Self::Hold { workspace,item,run,pin,identity } => (workspace,Action::Hold { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::ResumeTicket { workspace,item,run,pin,identity } => (workspace,Action::ResumeTicket { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::Retry { workspace,item,run,pin,identity } => (workspace,Action::Retry { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
+            Self::Rescope { workspace,item,split,run,pin,identity } => (workspace,Action::Rescope { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")?,split }),
             Self::Pause { .. } | Self::Resume { .. } | Self::Answer { .. } => return Err("steering is a live step command".into()),
             Self::Resolve { workspace,item,run,pin,identity } => (workspace,Action::Resolve { mutation:identity.mutation(),item,run,pin }),
             Self::Watch { .. } => return Err("watch is a stream, not a command".into()),
@@ -292,7 +298,7 @@ impl WorkflowCmd {
             Self::Close { workspace, item, continues_under, .. } => (workspace, std::iter::once(item).chain(continues_under).collect()),
             Self::Logs { workspace, item } | Self::Enqueue { workspace, item, .. } | Self::Approve { workspace, item, .. }
             | Self::Review { workspace, item, .. } | Self::Rework { workspace, item, .. } | Self::Cancel { workspace, item, .. } | Self::Decline { workspace, item, .. }
-            | Self::ResolveCancellation { workspace, item, .. } | Self::Retry { workspace, item, .. } | Self::SetRedMainFix { workspace, item, .. }
+            | Self::ResolveCancellation { workspace, item, .. } | Self::Retry { workspace, item, .. } | Self::Rescope { workspace, item, .. } | Self::SetRedMainFix { workspace, item, .. }
             | Self::Hold { workspace, item, .. } | Self::ResumeTicket { workspace, item, .. } | Self::Resolve { workspace, item, .. }
             | Self::Queue { workspace, item, .. } | Self::Leave { workspace, item, .. } | Self::Settle { workspace, item, .. }
             | Self::Track { workspace, item, .. } | Self::Move { workspace, item, .. } | Self::SendBack { workspace, item, .. }
@@ -328,7 +334,7 @@ impl WorkflowCmd {
         match self {
             Self::Queue {item,run,pin,identity,..} | Self::Leave {item,run,pin,identity,..}
             | Self::Hold {item,run,pin,identity,..} | Self::ResumeTicket {item,run,pin,identity,..}
-            | Self::Retry {item,run,pin,identity,..} | Self::Cancel {item,run,pin,identity,..} | Self::Decline {item,run,pin,identity,..}
+            | Self::Retry {item,run,pin,identity,..} | Self::Rescope {item,run,pin,identity,..} | Self::Cancel {item,run,pin,identity,..} | Self::Decline {item,run,pin,identity,..}
             | Self::SendBack {item,run,pin,identity,..} | Self::Model {item,run,pin,identity,..} => Some((item,Some((run,pin)),None,identity)),
             Self::Start {item,run,pin,start_pin,identity,..} => Some((item,Some((run,pin)),Some(start_pin),identity)),
             Self::Track {item,identity,..} | Self::SetRedMainFix {item,identity,..} => Some((item,None,None,identity)),

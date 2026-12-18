@@ -270,7 +270,14 @@ pub struct Notable {
     pub most_fix_rounds: Vec<NotableTask>,
     /// Canceled in the period.
     pub canceled: Vec<NotableTask>,
+    /// Every ticket whose reviews requested changes at least `REVIEW_LOOP_ROUNDS` times in the period (ov-1978),
+    /// most first: the loop a re-scope ends. Absent from a runner before it.
+    #[serde(default)]
+    pub review_loops: Vec<NotableTask>,
 }
+
+/// Review rounds in one period that make a ticket a review loop (ov-1978).
+pub const REVIEW_LOOP_ROUNDS: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotableTask {
