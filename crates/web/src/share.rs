@@ -36,17 +36,16 @@ pub async fn carry(channel: farcooler_client::ssh::Streams, stream: impl AsyncRe
 /// How many more channels the runner takes on `connection`, up to `want`
 /// (ov-1898): sshd's `MaxSessions` is the runner's own setting, and it only
 /// shows it by refusing. Each is opened bare, so nothing runs for it, and is
-/// closed again. The runner has freed them all when this answers, since it
-/// closes its side of a channel as it frees it.
+/// closed again. The runner has freed them all when this answers: it handles
+/// our messages in order, so its answer to a ping sent after the closes comes
+/// after it freed each channel. (russh 0.65 forgets a channel it closed itself,
+/// so the runner's `Close` back never reaches `Channel::wait`; waiting for it,
+/// as russh 0.62 allowed, would hang.)
 pub async fn room(connection: &Connection, want: usize) -> usize {
     let opening = (0..want).map(|_| connection.channel_open_session());
     let open: Vec<_> = futures::future::join_all(opening).await.into_iter().flatten().collect();
     let free = open.len();
-    futures::future::join_all(open.into_iter().map(|mut channel| async move {
-        if channel.close().await.is_ok() {
-            while !matches!(channel.wait().await, None | Some(russh::ChannelMsg::Close)) {}
-        }
-    }))
-    .await;
+    futures::future::join_all(open.iter().map(|channel| channel.close())).await;
+    let _ = connection.send_ping().await;
     free
 }
