@@ -616,8 +616,13 @@ mod tests {
         assert_eq!(hook_commands(&settings), vec!["'/x/farcooler' hook --event PreToolUse".to_string(), "a 'b' \"c\"".into()]);
     }
 
+    /// What the tests bind below an [`outside_temp`] folder: its own name (`/rs-xxxxxx`, 10 bytes) and at most
+    /// `/home/.cache/fct/2/t` (20), with room to spare.
+    const SOCKET_ROOM: usize = 34;
+
     /// A folder for a test's files that is in none of the places the wrapper always lets a command write (`/tmp`,
-    /// `$TMPDIR`), or `None` where the build folder is in one.
+    /// `$TMPDIR`), or `None` where the build folder is in one. It is in the build folder or, where that is too long
+    /// for the sockets the tests bind below it (a gate's build folder can be), the nearest folder above it that isn't.
     fn outside_temp() -> Option<tempfile::TempDir> {
         let base = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from)
             .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
@@ -625,7 +630,8 @@ mod tests {
         let base = base.canonicalize().ok()?;
         let temp = [Some(PathBuf::from("/tmp")), std::env::var_os("TMPDIR").map(PathBuf::from)]; // tmp-exempt: the wrapper's own writable temp
         if temp.iter().flatten().filter_map(|t| t.canonicalize().ok()).any(|t| base.starts_with(t)) { return None; }
-        tempfile::Builder::new().prefix("rs-").tempdir_in(base).ok()
+        base.ancestors().filter(|a| a.as_os_str().len() + SOCKET_ROOM <= farcooler_core::scratch::SOCKET_PATH_MAX)
+            .find_map(|a| tempfile::Builder::new().prefix("rs-").tempdir_in(a).ok())
     }
 
     struct Setup { scratch: tempfile::TempDir, home: PathBuf, config: PathBuf, root: PathBuf, tree: PathBuf, temp: PathBuf,
