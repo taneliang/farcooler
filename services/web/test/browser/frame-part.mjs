@@ -233,7 +233,7 @@ await test('a phone by touch: More holds Plan, Agents, the runner and Settings; 
       await page.locator('.g-more').waitFor()
       await settled(page)
       const names = await page.locator('.g-more .ui-sidebar-label').allInnerTexts()
-      assert.deepEqual([names[0], names.at(-2), names.at(-1)], ['Plan', 'Runner', 'Settings'].map(n => n === 'Runner' ? names.at(-2) : n))
+      assert.deepEqual([names[0], names.at(-2), names.at(-1)], ['Plan', 'studio', 'Settings'])
       assert.ok(names.includes('Dead-hold test flake'), `the agents are listed, ${names}`)
       for (const row of await page.locator('.g-more .ui-sidebar-item').all()) assert.ok((await row.boundingBox()).height >= 44, 'touch rows')
       if (out) await page.screenshot({ path: `${out}/phone-more-touch-${colorScheme}-390.png` })
