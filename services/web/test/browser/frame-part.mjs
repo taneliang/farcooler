@@ -369,26 +369,30 @@ for (const [width, touch] of [[1280, false], [390, true]]) {
       const row = list?.querySelector('.v-row[aria-selected="true"]')
       return { list: ring(list), regions: [...document.querySelectorAll('[data-region]')].some(ring), row: ring(row), focused: document.activeElement === list }
     })
-    let cursorSet = false
     await key(page, 'g')
     await key(page, 'b')
     const after = await look()
     assert.equal(after.regions, false, 'no region has a ring')
     assert.equal(after.list, false, 'the list has no ring')
-    if (after.focused) {
-      await key(page, 'j')
-      cursorSet = true
-      assert.equal((await look()).row, true, 'the current row has the ring')
-    }
-    else assert.equal(width, 390, 'G then B leaves the list focused')
+    // Put the list in keyboard focus with a real cursor. A phone has no G-then-B focus hand-off (a touch tap focuses nothing), so tap a row first.
+    await page.locator('.g-page .v-row').first().click()
+    await key(page, 'j')
+    const on = await look()
+    assert.equal(on.focused, true, 'the list has keyboard focus after a click and J')
+    assert.equal(on.row, true, 'the current row has the ring while the list has the keyboard')
+    assert.equal(on.regions || on.list, false, 'no region or list ring while focused')
+    const fillOf = () => page.evaluate(() => {
+      const mark = document.querySelector('.g-page .v-list .v-row[aria-selected="true"] [data-active]:not([data-active="false"])')
+      return mark ? getComputedStyle(mark).backgroundColor : null
+    })
+    const clear = /^(rgba\(0, 0, 0, 0\)|transparent)$/
+    const lit = await fillOf()
+    assert.ok(lit !== null && !clear.test(lit), `the cursor fill shows while the list has focus: ${lit}`)
     await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
     const away = await look()
     assert.deepEqual([away.regions, away.list, away.row], [false, false, false], 'with focus elsewhere nothing is ringed')
-    const fill = await page.evaluate(() => {
-      const mark = document.querySelector('.g-page .v-list .v-row[aria-selected="true"] [data-active]')
-      return mark ? getComputedStyle(mark).backgroundColor : 'missing'
-    })
-    assert.ok((fill === 'missing' && !cursorSet) || /rgba\(0, 0, 0, 0\)|transparent/.test(fill), `no cursor fill with focus elsewhere: ${fill}`)
+    const gone = await fillOf()
+    assert.ok(gone !== null && clear.test(gone), `no cursor fill with focus elsewhere: ${gone}`)
   }))
 }
 
@@ -428,7 +432,8 @@ for (const [width, touch] of [[1280, false], [390, true]]) {
       const sel = list?.querySelector('.v-row[aria-selected="true"]')
       return { focused: document.activeElement === list, ring: !!sel && getComputedStyle(sel).outlineStyle !== 'none' }
     })
-    if (row.focused) assert.equal(row.ring, true, 'the current row has the ring while the list has the keyboard')
+    assert.equal(row.focused, true, 'the list has keyboard focus after J')
+    assert.equal(row.ring, true, 'the current row has the ring while the list has the keyboard')
   }))
 }
 
