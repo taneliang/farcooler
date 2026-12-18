@@ -212,7 +212,7 @@ jobs:
           cp "$RUNNER_TEMP"/mac-unsigned/farcooler* "$RUNNER_TEMP/mac-signing/release/"
 
       - name: Sign and notarise the runner binaries
-        shell: env -u BASH_ENV bash --noprofile --norc -eo pipefail {0}
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash -p --noprofile --norc -eo pipefail {0}
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -221,6 +221,12 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          # A step earlier in this job may have appended to GITHUB_PATH. Refuse a
+          # PATH that reaches into the workspace or the temp dir, where only
+          # code from this checkout or a download could have put a binary, and
+          # let the system's own tools win over anything else (ov-1949).
+          case ":$PATH:" in *":$RUNNER_TEMP"[:/]*|*":$GITHUB_WORKSPACE"[:/]*) echo "PATH reaches into the workspace or temp dir" >&2; exit 1 ;; esac
+          PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
           set -euo pipefail
           : "${MACOS_CERTIFICATE:?}" "${MACOS_SIGN_IDENTITY:?}"
           keychain="$RUNNER_TEMP/mac-runner.keychain"
@@ -402,10 +408,16 @@ jobs:
           node "$WRANGLER" r2 object get "farcooler-updates/canary/runner/arm64/latest" \
             --file "$RUNNER_TEMP/live-index" --remote
       - name: Sign and package the Linux runners
-        shell: env -u BASH_ENV bash --noprofile --norc -eo pipefail {0}
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash -p --noprofile --norc -eo pipefail {0}
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
+          # A step earlier in this job may have appended to GITHUB_PATH. Refuse a
+          # PATH that reaches into the workspace or the temp dir, where only
+          # code from this checkout or a download could have put a binary, and
+          # let the system's own tools win over anything else (ov-1949).
+          case ":$PATH:" in *":$RUNNER_TEMP"[:/]*|*":$GITHUB_WORKSPACE"[:/]*) echo "PATH reaches into the workspace or temp dir" >&2; exit 1 ;; esac
+          PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
           scripts/package-linux-runner.sh "$RUNNER_TEMP/linux-runners" \
             "$RUNNER_TEMP/live-index" "$RUNNER_TEMP/standalone-linux-runner"
       - name: Publish the Linux runners
@@ -492,10 +504,16 @@ jobs:
           node "$WRANGLER" r2 object get "farcooler-updates/canary/runner/arm64/latest" \
             --file "$RUNNER_TEMP/live-index" --remote
       - name: Sign and package the standalone Mac runner
-        shell: env -u BASH_ENV bash --noprofile --norc -eo pipefail {0}
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash -p --noprofile --norc -eo pipefail {0}
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
+          # A step earlier in this job may have appended to GITHUB_PATH. Refuse a
+          # PATH that reaches into the workspace or the temp dir, where only
+          # code from this checkout or a download could have put a binary, and
+          # let the system's own tools win over anything else (ov-1949).
+          case ":$PATH:" in *":$RUNNER_TEMP"[:/]*|*":$GITHUB_WORKSPACE"[:/]*) echo "PATH reaches into the workspace or temp dir" >&2; exit 1 ;; esac
+          PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
           # An artifact is a zip: it keeps no execute bit. The package script
           # verifies each binary's Developer ID signature before it archives it.
           chmod +x "$RUNNER_TEMP"/mac-binaries/farcooler*

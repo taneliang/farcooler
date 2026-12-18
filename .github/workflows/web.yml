@@ -127,21 +127,45 @@ jobs:
           include-hidden-files: true
           overwrite: true
           retention-days: 14
-      # The locked install, for `deploy`, which holds the Cloudflare token and so
-      # installs nothing itself (ov-1949, M-1). A tarball keeps the symlinks and
-      # execute bits a zip would drop.
-      - run: tar -cf "$RUNNER_TEMP/web-node-modules.tar" node_modules
+
+  # The tree `deploy` executes: `npm ci --ignore-scripts` from the lockfile at the
+  # commit being deployed, then nothing. No build, no test, no secret (ov-1949,
+  # M-1). `build` runs install scripts and the toolchain over its own
+  # node_modules, which is why only its built `dist` is handed over.
+  locked:
+    name: Locked install
+    needs: build
+    if: >-
+      !cancelled() &&
+      (needs.build.result == 'success' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+        working-directory: services/web
+      - run: tar -C services/web -cf "$RUNNER_TEMP/web-node-modules.tar" node_modules
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: web-node-modules-${{ github.sha }}
+          name: web-node-modules-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/web-node-modules.tar
           if-no-files-found: error
-          overwrite: true
-          retention-days: 14
+          retention-days: 1
 
   deploy:
     name: Deploy ${{ inputs.environment || 'canary' }}
-    needs: build
+    needs: [build, locked]
     # After its own build, when ci.yml's Web job asks for it, or when ci.yml passed a push
     # to this repository's main. Each asks the gate.
     if: >-
@@ -189,15 +213,11 @@ jobs:
         if: steps.gate.outputs.deploy == 'true'
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: services/web/package-lock.json
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: steps.gate.outputs.deploy == 'true'
         with:
-          name: web-node-modules-${{ env.SHA }}
+          name: web-node-modules-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/handoff
-          run-id: ${{ steps.gate.outputs.run_id }}
-          github-token: ${{ github.token }}
       - name: Unpack the locked install
         if: steps.gate.outputs.deploy == 'true'
         working-directory: services/web

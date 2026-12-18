@@ -10,6 +10,14 @@
      `npx --yes`, `npx <pkg>@<version>`, or `npm install -g`. Tools come from a
      lockfile (`npm ci`), never from the registry's newest.
 
+  4. A tree that is installed with scripts, or that ran tests, is never handed to
+     a job that holds a secret: a job that tars `node_modules` must install it
+     with `--ignore-scripts` and run nothing from the project; a job holding a
+     Cloudflare token or signing key must not install anything. The tree a
+     token-holding job executes comes from a job that only locks and installs.
+  5. A step that holds a signing secret runs in a shell that drops the loader and
+     startup-file variables and does not import functions (`bash -p`).
+
 `--self-test` runs the rules against small bad and good workflows.
 """
 import re
@@ -38,6 +46,7 @@ def check_doc(name, doc):
     for job_id, job in jobs.items():
         if not isinstance(job, dict):
             continue
+        problems += tree_problems(name, job_id, job)
         uses = job.get("uses")
         if isinstance(uses, str):
             problems += pin_problem(name, job_id, uses)
@@ -53,6 +62,37 @@ def check_doc(name, doc):
                     if rx.search(run):
                         problems.append(f"{where}: {why}")
     return problems
+
+
+SECRET = re.compile(r"secrets\.(CLOUDFLARE_API_TOKEN|CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD)")
+SIGNING = re.compile(r"secrets\.(CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD)")
+INSTALL = re.compile(r"\bnpm\s+(ci|install|i)\b|\bnpx\b|\byarn\b|\bpnpm\b")
+SCRIPTY = re.compile(r"\bnpm\s+(test|run|exec)\b|\bnpx\b|\./build\.sh|\bcargo\b")
+
+
+def tree_problems(name, job_id, job):
+    out = []
+    steps = [s for s in (job.get("steps") or []) if isinstance(s, dict)]
+    runs = [(s.get("run") or "") for s in steps]
+    holds = SECRET.search(str(job)) is not None
+    if holds:
+        for r in runs:
+            if INSTALL.search(r):
+                out.append(f"{name}: job {job_id} holds a secret and installs or fetches packages; install in a job without one and hand the tree over")
+    tars = any(re.search(r"\btar\b[^\n]*node_modules", r) for r in runs)
+    if tars:
+        for r in runs:
+            for line in r.splitlines():
+                if re.search(r"\bnpm\s+(ci|install|i)\b", line) and "--ignore-scripts" not in line:
+                    out.append(f"{name}: job {job_id} hands over node_modules but installs with scripts on")
+            if SCRIPTY.search(r):
+                out.append(f"{name}: job {job_id} hands over node_modules but also runs project code (`{SCRIPTY.search(r).group(0)}`)")
+    for i, step in enumerate(steps):
+        if SIGNING.search(str(step.get("env"))):
+            sh = str(step.get("shell") or "")
+            if not re.search(r"-u\s+BASH_ENV\b.*-u\s+LD_PRELOAD\b.*\bbash\s+-p\b", sh):
+                out.append(f"{name}: job {job_id}, step {i + 1}: a signing secret needs the scrubbed shell (env -u BASH_ENV -u LD_PRELOAD ... bash -p)")
+    return out
 
 
 def pin_problem(name, where, uses):
@@ -85,6 +125,22 @@ jobs:
       - run: echo "${{ steps.pick.outputs.tag }}"
   b:
     uses: owner/repo/.github/workflows/w.yml@main
+  c:
+    runs-on: x
+    steps:
+      - run: npm ci
+      - run: npm test
+      - run: tar -cf n.tar node_modules
+  d:
+    runs-on: x
+    steps:
+      - run: npm ci --ignore-scripts
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - run: ./sign.sh
+        shell: env -u BASH_ENV bash {0}
+        env:
+          K: ${{ secrets.CANARY_SPARKLE_KEY }}
 """
 GOOD = """
 jobs:
@@ -99,12 +155,24 @@ jobs:
       - run: node tools/wrangler.js deploy
   b:
     uses: ./.github/workflows/w.yml
+  c:
+    runs-on: x
+    steps:
+      - run: npm ci --ignore-scripts
+      - run: tar -cf n.tar node_modules
+  d:
+    runs-on: x
+    steps:
+      - run: ./sign.sh
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD /bin/bash -p {0}
+        env:
+          K: ${{ secrets.CANARY_SPARKLE_KEY }}
 """
 
 
 def self_test():
     bad = check_doc("bad", yaml.safe_load(BAD))
-    assert len(bad) == 8, bad
+    assert len(bad) == 8 + 4, bad
     assert check_doc("good", yaml.safe_load(GOOD)) == [], check_doc("good", yaml.safe_load(GOOD))
     print("ci-lock-check self-test ok")
 

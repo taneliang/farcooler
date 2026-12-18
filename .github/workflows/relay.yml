@@ -87,10 +87,9 @@ concurrency:
   queue: max
 
 jobs:
-  # Installs, type-checks and tests. No secrets here, so a build script or a
-  # test that misbehaves holds nothing worth stealing (ov-1949, M-1). It hands
-  # the locked node_modules to `deploy` as a tarball, which keeps symlinks and
-  # execute bits an artifact zip would drop.
+  # Installs (with scripts), type-checks and tests. No secrets here, so a build
+  # script or a test that misbehaves holds nothing worth stealing (ov-1949,
+  # M-1), and nothing from it is handed to `deploy`.
   verify:
     name: Verify
     runs-on: ubuntu-latest
@@ -149,6 +148,27 @@ jobs:
       # been touched yet.
       - run: npm test
 
+  # The tree the deploy job executes, and nothing else: `npm ci --ignore-scripts`
+  # from the lockfile, no test, no build, no secret (ov-1949, M-1). `verify`
+  # runs install scripts and the whole suite, so its node_modules is never
+  # handed over: anything in it could have rewritten node_modules/wrangler
+  # beside the token. A tarball keeps the symlinks and execute bits a zip drops.
+  locked:
+    name: Locked install
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: vars.RELAY_DEPLOY == 'true'
+    defaults:
+      run:
+        working-directory: services/relay
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
       - name: Hand the locked install to the deploy job
         working-directory: ${{ github.workspace }}
         run: tar -C services/relay -cf "$RUNNER_TEMP/relay-node-modules.tar" node_modules
@@ -160,10 +180,11 @@ jobs:
           retention-days: 1
 
   # Holds the Cloudflare token. It installs nothing and runs no project script:
-  # it unpacks what `verify` built from the lockfile and runs that wrangler.
+  # it unpacks what `locked` installed without scripts and runs that wrangler.
+  # It needs `verify` too, so a red suite still stops the deploy.
   deploy:
     name: Deploy
-    needs: verify
+    needs: [verify, locked]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: vars.RELAY_DEPLOY == 'true'
