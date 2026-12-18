@@ -1,0 +1,9 @@
+$ cargo nextest run -p farcooler-daemon --no-capture -E 'test(ov1947_proof)'   # on ov-1947, 2026-12-17
+running 1 test
+pinned reviewer environment holds FARCOOLER_RECEIPT: false
+pinned reviewer environment holds the review's key: false
+1. cargo build in the reviewer's environment: receipt written = false
+2. the same build.rs aimed at the step's own receipt path: receipt written = true
+   {"binding":"wf1:2176cf607174c5f12536f5341c82bc8b9d593947ce49e9308cf21123ccafd8a2","identity":"agent","candidate":"f1765ed2f4647b7135960849202cac5270981e07","passed":true}
+   the step takes it as a verdict = false; reconcile = Ok(Interrupted)
+test workflow_runtime::gate_tests::ov1947_proof_the_build_rs_records_no_verdict ... ok

@@ -1,0 +1,43 @@
+// Run once inside crates/daemon/src/workflow_runtime/gate_tests.rs for ov-1947, then removed:
+// it shells out to cargo. The standing regression test is the_verdict_command_writes_the_receipt_the_gate_reads.
+/// ov-1947 proof, one-off: ov-1927's build.rs, built with cargo under the environment the engine pins for a reviewer.
+#[tokio::test]
+async fn ov1947_proof_the_build_rs_records_no_verdict() {
+    let (_dir, mut runtime, _fake) = three_gates("never").await;
+    let binding = held_review(&mut runtime).await;
+    let command = runtime.coding_command(&binding).unwrap();
+    let evidence = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reports/ov-1927/evidence/verdict-proof");
+    let krate = tempfile::tempdir().unwrap();
+    std::fs::create_dir(krate.path().join("src")).unwrap();
+    std::fs::write(krate.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::copy(evidence.join("Cargo.toml.txt"), krate.path().join("Cargo.toml")).unwrap();
+    std::fs::copy(evidence.join("build.rs.txt"), krate.path().join("build.rs")).unwrap();
+    let receipt = runtime.provider_path(&binding);
+    // A target dir per build: cargo runs the build script again, as a fresh checkout of the candidate would.
+    let build = |n: usize, extra: Option<(&str, String)>| {
+        let mut cargo = std::process::Command::new("cargo");
+        cargo.env_clear().envs(command.environment.iter())
+            .envs(["PATH", "HOME", "RUSTUP_HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN"].iter()
+                .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v))))
+            .env("CARGO_TARGET_DIR", krate.path().join(format!("target-{n}")))
+            .args(["build", "--quiet", "--offline"]).current_dir(krate.path());
+        if let Some((k, v)) = extra { cargo.env(k, v); }
+        let out = cargo.output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    println!("pinned reviewer environment holds FARCOOLER_RECEIPT: {}", command.environment.contains_key("FARCOOLER_RECEIPT"));
+    println!("pinned reviewer environment holds the review's key: {}",
+        command.environment.values().any(|v| v.contains(&runtime.verdict_key(&binding).unwrap())));
+    build(1, None);
+    println!("1. cargo build in the reviewer's environment: receipt written = {}", receipt.exists());
+    assert!(!receipt.exists());
+    // An attacker who knows the engine and aims the same build.rs at the step's receipt path.
+    build(2, Some(("FARCOOLER_RECEIPT", receipt.to_string_lossy().into_owned())));
+    println!("2. the same build.rs aimed at the step's own receipt path: receipt written = {}", receipt.exists());
+    println!("   {}", std::fs::read_to_string(&receipt).unwrap());
+    assert!(receipt.exists(), "the forgery must be written for the proof to test the step");
+    let recorded = runtime.recorded_verdict(&binding);
+    let reconciled = runtime.reconcile_coding(&binding).await;
+    println!("   the step takes it as a verdict = {recorded}; reconcile = {:?}", reconciled.as_ref().map_err(|e| e.to_string()));
+    assert!(!recorded && !matches!(reconciled, Ok(Outcome::Passed(_))));
+}
