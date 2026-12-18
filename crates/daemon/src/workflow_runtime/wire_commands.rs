@@ -76,10 +76,10 @@ fn summarize(mut value:serde_json::Value) -> serde_json::Value {
     value
 }
 
-/// Keep headroom for the protobuf envelope around a workflow reply's JSON.
 /// The refusal of a move to `decision` with no wait line (ov-1977), in the words `farcooler task ask` takes.
 pub(super) const NO_WAIT_LINE: &str = "A ticket waits on a person only with a wait line: ask with `farcooler task ask <ticket> --body <reason> --decider <who> --option <choice>`, which moves it.";
 
+/// Keep headroom for the protobuf envelope around a workflow reply's JSON.
 const PLAN_WORKFLOW_BYTES: usize = farcooler_protocol::MAX_CONTROL_ENVELOPE_BYTES - 1024;
 
 pub(crate) enum GetView {
