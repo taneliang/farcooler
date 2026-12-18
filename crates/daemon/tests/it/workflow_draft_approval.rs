@@ -143,6 +143,11 @@ async fn a_draft_publishes_only_when_a_person_answers_approve() {
     assert_eq!(task.status, TaskStatus::NeedsDecision);
     let (ask, words) = asked(&host, card);
     assert_eq!(ask.extra["options"], serde_json::json!([words.clone(), "decline"]), "{:?}", ask.extra);
+    // ov-1977: its Needs you row reads the wait line: the headline, then that the owner decides, and between what.
+    let line = farcooler_store::wait_line::of_note(&ask).expect("the draft's question is a wait line").row_text();
+    let first = line.lines().next().unwrap();
+    assert!(first.ends_with(&format!(" · owner decides: {words} or decline")), "{first}");
+    assert!(!first.starts_with("To publish"), "{first}");
     // R-111, M2: every member reads a card, so no environment value is on it; the names are.
     assert!(ask.body.contains("`PATH=(hidden)`") && !ask.body.contains("/usr/bin:/bin"), "{}", ask.body);
     assert!(reply["draft"]["summary"].as_str().unwrap().contains("`PATH=(hidden)`") && !reply["draft"]["summary"].as_str().unwrap().contains("/usr/bin:/bin"), "{reply}");

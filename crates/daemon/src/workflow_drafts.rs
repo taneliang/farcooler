@@ -158,6 +158,8 @@ pub(crate) fn compose(headline: &str, summary: &str, code: &str) -> String {
 fn ask(svc: &Service, draft: &Draft, card: Uuid) -> Result<()> {
     let note = svc.store.add_note(card, NoteKind::Question, Actor::Manager, &question(draft),
         serde_json::json!({ EXTRA: { "id": draft.id, "digest": draft.digest },
+            // The owner decides (a maintainer may answer for them), so the card's wait line names who (ov-1977).
+            "decider": "owner",
             // One tap approves exactly this draft: the option's text is the answer, and it carries the code (ov-1073).
             "options": [format!("{APPROVE} {}", code(&draft.digest)), DECLINE] }))?;
     let _held = LOCK.lock().map_err(|_| DomainError::OperationFailed)?;
@@ -342,6 +344,8 @@ pub fn propose(svc: &Service, watcher: &crate::watch::Watcher, workspace: Uuid, 
     let title = card_title(&draft.definition.source);
     let card = svc.store.create_task(workspace, &title, Actor::Manager)?;
     ask(svc, &draft, card.id)?;
+    // The card stops for a person, so it carries its wait line like every other stop (ov-1977).
+    farcooler_store::wait_line::refuse_without(&svc.store, card.id, TaskStatus::NeedsDecision)?;
     let card = svc.store.set_task_status(card.id, TaskStatus::NeedsDecision, Actor::Manager)?;
     watcher.announce_task_changed(&card, None, Actor::Manager);
     watcher.announce_needs_you();
