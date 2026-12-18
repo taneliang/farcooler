@@ -251,6 +251,17 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     // (the review's own temp) says (round ten): the daemon's temp folder and every lane's build folders.
     assert_eq!(confinement.hidden, super::review_shell::engine_socket_folders(&runtime.build_base().unwrap()));
     assert!(confinement.hidden.contains(&std::env::temp_dir()) && !confinement.hidden.contains(&temp), "{:?}", confinement.hidden);
+    // In service mode the daemon's data folder, the root's parent, is hidden too (round eleven): the daemon binds its
+    // own socket and the hook socket there afresh on each restart, and a mask over the old one doesn't hold the new one.
+    assert!(runtime.data_root().is_none(), "outside service mode the root's parent is a caller's folder");
+    let settings_path = settings.path.clone();
+    runtime.exec.service_mode = true;
+    let served = runtime.review_confinement(&binding, Some(&settings_path), &hooks).unwrap();
+    runtime.exec.service_mode = false;
+    let data = engine_root.parent().unwrap().to_path_buf();
+    let more = if cfg!(target_os = "macos") { Vec::new() } else { vec![data.clone()] };
+    assert_eq!(served.hidden, [confinement.hidden.clone(), more].concat());
+    assert!(confinement.writable.iter().all(|w| !data.starts_with(w)), "no writable folder holds the data folder");
     for key in ["TMPDIR", "CLAUDE_CODE_TMPDIR"] { assert_eq!(env(key).map(PathBuf::from), Some(temp.clone()), "{key}"); }
     assert_eq!(std::fs::metadata(&temp).unwrap().permissions().mode() & 0o777, 0o700);
     assert!(super::review_shell::hook_programs(&hooks).iter().all(|p| confinement.protected.contains(p)));

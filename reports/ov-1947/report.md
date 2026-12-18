@@ -173,6 +173,39 @@ test would see the hole. `the_engines_socket_folders_are_the_daemons_not_the_com
 `gate_tests::the_verdict_command_writes_the_receipt_the_gate_reads` checks that the engine's launch passes that list
 to the wrapper, that it holds the daemon's temp folder, and that it doesn't hold the review's own temp.
 
+## Correction to the tenth round
+
+Round ten hid the engine's root, `Exec::root`, which in service mode is `<data folder>/workflow`
+(`workflow_service.rs`: `open_service(root_dir().join("workflow"))`). The daemon's own socket (`farcoolerd.sock`) and
+the shared hook socket (`h.sock`) are in the data folder itself (on this runner `~/.local/share/farcoolercanary/`),
+which wasn't hidden. They were only masked, with `/dev/null` bound over each. A mask doesn't outlive the socket.
+When the host unlinks a path that is a mount point in another mount namespace, the kernel detaches that mount there,
+so the socket the daemon binds again at the same path shows through. The send-back showed it on this runner with the
+wrapper's flags: the host closed, unlinked and re-bound the socket, and the process inside connected and its bytes
+were accepted. The daemon binds `farcoolerd.sock` again on every restart, and releases restart it several times a
+day. A long-running sandboxed test or `build.rs` that waits for the path to be a socket again reaches the daemon's
+API, seated in the review's pane (`SO_PEERCRED` gives the host pid). From there `message.send` to the orchestrator
+reaches an unconfined `bypassPermissions` agent. The rest of the reason was cut short, and `workflow get` refused this
+session (`scope denied: known caller required`), so this round follows the part I could read.
+
+**What round eleven does.** In service mode the data folder is hidden too (`Exec::data_root`, added to
+`Confinement::hidden`): an empty tmpfs inside, so whatever the daemon binds there later is out of reach. Mounts go
+parents first, so the tree under review (in `worktrees/`, under the data folder) is bound back writable as before.
+This also takes the rest of the data folder out of sight, not just out of write: the database, `runner-key`,
+`push.json`, the mailbox. Outside service mode the root's parent is whatever folder a caller chose, so it isn't
+hidden. On macOS nothing is added: its profile already refuses unix-socket connects outside the writable folders, and
+its deny would also cover the tree under the data folder.
+
+Standing tests: `review_shell::tests::a_daemon_socket_bound_again_while_a_command_runs_is_out_of_reach` binds
+`farcoolerd.sock` before a command starts. Once the command has said from inside that it started and found no socket,
+the test closes, unlinks and binds the socket again at the same path, as a restarting daemon does. In the hidden data
+folder the command never connects, the listener accepts nothing, the folder is empty inside (no `runner-key`), and
+the tree under it is still there and writable. The same socket in a folder that is only read-only is masked at the
+start, yet the command connects once it is bound again. That is the control in the same test: it is round ten's state
+for `farcoolerd.sock`, and it shows the test would see the hole. `gate_tests::the_verdict_command_writes_the_receipt_the_gate_reads`
+checks that a service-mode launch hides the root's parent on top of round ten's list, and that no writable folder
+holds it.
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -259,6 +292,8 @@ to the wrapper, that it holds the daemon's temp folder, and that it doesn't hold
     Round ten: and over the daemon's own temp folder, `TMUX_TMPDIR`, runtime folder and every lane's build folder,
     baked into the wrapper as the daemon sees them (`engine_socket_folders`). The command's `TMPDIR` is the review's
     own since round seven, so it no longer names where other agents bind their sockets.
+    Round eleven: and, in service mode, over the daemon's data folder, where `farcoolerd.sock` and `h.sock` are
+    bound again on each restart, and a mask over the old socket doesn't hold the new one.
   - `/dev/null` bound over every live pathname socket that `/proc/net/unix` lists and that would still be visible: the
     daemon's `farcoolerd.sock`, systemd, D-Bus, a tmux started with `-S` anywhere, a socket in the tree. `connect()`
     then finds a character device, not a socket. If `/proc/net/unix` can't be read, every command is refused.
@@ -491,12 +526,24 @@ Standing regression tests:
   every lane's build folder, as the daemon sees them, whatever the command's `TMPDIR` says. A server the engine doesn't
   start that binds a new socket later somewhere else (a user's own program in their home, say) would be reachable by a
   command still running. Every socket the engine and the agents it starts bind is in those folders: the agents'
-  `cc-socks`, pane fanouts, other lanes' test sockets, tmux. The daemon's and hooks' sockets under the engine root
-  exist before a review starts, and the root is hidden too. Proposed follow-up if this matters: **"Engine: a review's
+  `cc-socks`, pane fanouts, other lanes' test sockets, tmux. The daemon's and hooks' sockets
+  are in the daemon's data folder, which is hidden since round eleven. A mask holds only until its socket is unlinked:
+  a socket outside the hidden folders that is unlinked and bound again at the same path while a command runs (a user's
+  own server restarting, say) is reachable by that command. Proposed follow-up if this matters: **"Engine: a review's
   commands run with Landlock's unix-socket scope where the kernel has it."**
 - **macOS doesn't make temp private.** `sandbox-exec` can't mount, so on macOS `/tmp` and `$TMPDIR` stay writable
   (and count as writable for the hooks' check), but for every `claude-$UID` other than the review's own (round seven), and unix-socket connections are refused everywhere but under the
   tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.
+
+## Tests run (round eleven)
+
+`cargo nextest run -p farcooler-daemon --test-threads 4 --no-fail-fast -E 'test(review_shell) | test(gate_tests) | test(verdict)'`
+(load about 14 from other lanes): 47 run, 47 passed. That includes the new
+`a_daemon_socket_bound_again_while_a_command_runs_is_out_of_reach`, whose second case is the control. With the
+socket's folder only read-only, so the socket is only masked at the start, the command connects once the socket is
+bound again, and the listener accepts its bytes. That reproduces the send-back on this runner. In the hidden data
+folder the same sequence never connects. No e2e run with the real `claude` this round: the change is a path added to
+the hidden list, which the wrapper already handles, and the new test runs the real wrapper and bwrap.
 
 ## Tests run (round ten)
 

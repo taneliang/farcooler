@@ -45,6 +45,15 @@
 //! bind theirs), never taken from the command's environment, and each is an empty folder inside, whatever socket comes
 //! to be in it later. (macOS refuses every unix socket connect outside the writable folders, so it needs none.)
 //!
+//! Round eleven: the daemon's own socket (`farcoolerd.sock`) and the shared hook socket (`h.sock`) are in the daemon's
+//! data folder, the engine root's parent, which wasn't hidden: they were only masked, with `/dev/null` bound over each.
+//! A mask doesn't outlive the socket. When the daemon restarts it unlinks and binds the socket again at the same path;
+//! the unlink detaches the mask in every other mount namespace, so the new socket shows through to a command still
+//! running, and the daemon seats its caller in the review's pane. So in service mode the data folder is hidden too
+//! (`Exec::data_root`): an empty folder inside, whatever is bound there later, with only the writable folders under it
+//! (the tree under review, in `worktrees/`) bound back. A mask is now only for a socket no engine process binds; one
+//! that is unlinked and bound again at its path is reachable, as the report's residual says.
+//!
 //! A review that would run on any other agent is refused (`review_agent_refusal`): Codex has no such prefix and its
 //! sandbox can't keep a path from being read, so its session log, which holds the key, would be in reach.
 //!
@@ -86,8 +95,22 @@ impl Exec {
         let writable = vec![self.tree(binding), self.step_build_dir(binding)?, scratch.clone()];
         let mut protected: Vec<String> = settings.map(|s| s.display().to_string()).into_iter().collect();
         protected.extend(hook_programs(hooks));
-        let hidden = engine_socket_folders(&self.build_base()?);
+        let mut hidden = engine_socket_folders(&self.build_base()?);
+        // macOS refuses unix socket connects outside the writable folders, and its deny would cover the tree under it.
+        if !cfg!(target_os = "macos") { hidden.extend(self.data_root()); }
         Ok(Confinement { root, writable, protected, temp: review_temp(&scratch), hidden })
+    }
+}
+
+impl Exec {
+    /// The daemon's data folder, whose `workflow` folder is the engine's root (round eleven): it holds the daemon's
+    /// own socket (`farcoolerd.sock`) and the shared hook socket (`h.sock`), which the daemon binds afresh on every
+    /// restart. Only in service mode, where the root is always `<data folder>/workflow`; elsewhere the root's parent
+    /// is whatever folder a caller chose.
+    pub(super) fn data_root(&self) -> Option<PathBuf> {
+        if !self.service_mode { return None; }
+        let root = std::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        root.parent().filter(|p| p.parent().is_some()).map(Path::to_path_buf)
     }
 }
 
@@ -118,8 +141,8 @@ pub(super) fn review_temp(scratch: &Path) -> PathBuf { scratch.join("tmp") }
 /// sockets hidden. `protected` is what the engine's hooks run and read outside the sandbox: their programs and the
 /// hooks file. The wrapper refuses every command if one of them would be writable inside. `temp` is the review's own
 /// temp folder (`review_temp`): only its `claude-$UID` is bound back, never a shared one. `hidden` is where the engine
-/// and its agents keep sockets (`engine_socket_folders`), each an empty folder inside, but for the writable folders
-/// under one, which are bound back.
+/// and its agents keep sockets (`engine_socket_folders`, and in service mode the daemon's data folder,
+/// `Exec::data_root`), each an empty folder inside, but for the writable folders under one, which are bound back.
 #[derive(Clone, Debug)]
 pub(super) struct Confinement {
     pub root: PathBuf, pub writable: Vec<PathBuf>, pub protected: Vec<String>, pub temp: PathBuf, pub hidden: Vec<PathBuf>,
@@ -827,6 +850,69 @@ else: print('NEVER')"; echo mine > {b}/out && cat {b}/out"#,
             assert!(!reached || !seen.contains("NEVER"), "{seen}");
             assert!(!seen.contains("present") && !seen.lines().any(|l| l == "c"), "the engine's temp is empty inside: {seen}");
             assert!(out.status.success() && seen.contains("mine"), "a writable folder under it is still writable: {seen}");
+            std::fs::remove_file(&socket).unwrap();
+            std::fs::remove_file(&started).unwrap();
+        }
+    }
+
+    /// Round eleven: the daemon's socket is live when a command starts, and the daemon unlinks it and binds it again at
+    /// the same path when it restarts. In the daemon's data folder, hidden, the command never reaches the new one: the
+    /// folder is empty inside, and the tree under review in it is still there and writable. The same socket in a folder
+    /// that is only read-only is masked at the start, yet the command connects once it is bound again: a mask doesn't
+    /// outlive the unlink. That is what round ten left for `farcoolerd.sock` and `h.sock`, and shows the test would see it.
+    #[test]
+    fn a_daemon_socket_bound_again_while_a_command_runs_is_out_of_reach() {
+        if !bwrap_works() { eprintln!("bwrap can't run here; skipped"); return; }
+        let Some(setup) = Setup::new() else { eprintln!("the build folder is under a temp folder; skipped"); return; };
+        let data = setup.scratch.path().join("d");
+        let read_only = setup.scratch.path().join("r");
+        let tree = data.join("worktrees/lane/ov-1");
+        std::fs::create_dir_all(&tree).unwrap();
+        std::fs::create_dir_all(&read_only).unwrap();
+        std::fs::write(data.join("runner-key"), "secret").unwrap();
+        let mut confinement = setup.confinement();
+        confinement.hidden = vec![data.clone()];
+        confinement.writable.push(tree.clone());
+        // The command says it has started (every mount made, the live sockets masked) and that it found no socket yet;
+        // only then is the socket bound again.
+        let wait_and_connect = |socket: &Path| format!(r#"ls -A {d}; cat {d}/runner-key; python3 -c "
+import socket, time, os
+def once():
+    s = socket.socket(socket.AF_UNIX); s.connect('{s}'); s.sendall(b'from inside'); return True
+try: once(); print('CONNECTED-AT-START')
+except OSError: pass
+open('{t}/started', 'w').write('up')
+for _ in range(200):
+    try: once(); print('CONNECTED'); break
+    except OSError: time.sleep(0.05)
+else: print('NEVER')"; echo mine > {t}/out && cat {t}/out"#,
+            d = data.display(), s = socket.display(), t = tree.display());
+        for (folder, reached) in [(data.clone(), false), (read_only.clone(), true)] {
+            let socket = folder.join("farcoolerd.sock");
+            let first = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            let script = setup.scratch.path().join("review-shell");
+            std::fs::write(&script, wrapper_script(std::slice::from_ref(&setup.hook), &confinement)).unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let child = Command::new(&script).arg(wait_and_connect(&socket)).env("HOME", &setup.home)
+                .env_remove("CLAUDE_CONFIG_DIR").env("TMPDIR", &setup.temp).current_dir(&setup.tree)
+                .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+            let started = tree.join("started");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while !started.exists() && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(20)); }
+            assert!(started.exists(), "the command never started");
+            // The daemon restarts: it closes its socket, unlinks it and binds it again at the same path.
+            drop(first);
+            std::fs::remove_file(&socket).unwrap();
+            let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let out = child.wait_with_output().unwrap();
+            let seen = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let accepted = listener.accept().is_ok();
+            assert!(!seen.contains("CONNECTED-AT-START"), "{}: masked or hidden at the start: {seen}", folder.display());
+            assert_eq!(seen.lines().any(|l| l == "CONNECTED"), reached, "{}: {seen}", folder.display());
+            assert_eq!(accepted, reached, "{}: {seen}", folder.display());
+            assert!(!seen.contains("secret") && !seen.lines().any(|l| l == "runner-key"), "the data folder is empty inside: {seen}");
+            assert!(out.status.success() && seen.contains("mine"), "the tree under it is still writable: {seen}");
             std::fs::remove_file(&socket).unwrap();
             std::fs::remove_file(&started).unwrap();
         }
