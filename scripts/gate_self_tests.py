@@ -10,6 +10,9 @@ The limit is a folder of WORKERS files; a test holds a lock on one while it runs
 `lane-gate.py --self-test`, itself seven tests. That step holds no place: it passes the folder on in
 FC_SELF_TEST_SLOTS and each of the seven takes its own. Without the folder, as in CI and the plain gate, the
 seven run one after another, as they always have.
+
+CI's wire job names a folder for its three slow steps (ov-1966), so they run their parts side by side as a
+landing check runs them, one step after another: what is not there yet, run_parts makes.
 """
 import contextlib
 import copy
@@ -48,9 +51,9 @@ def commands():
     return {*landing_policy.SELF_TESTS, *landing_policy.LANDING_SELF_TESTS, landing_policy.QUARANTINE_TEST}
 
 
-def make_slots(folder):
+def make_slots(folder, exist_ok=False):
     folder = Path(folder)
-    folder.mkdir()
+    folder.mkdir(parents=exist_ok, exist_ok=exist_ok)
     for n in range(WORKERS):
         (folder / str(n)).touch()
     return folder
@@ -89,6 +92,7 @@ def run_parts(parts):
             if code := subprocess.call(argv):
                 return code
         return 0
+    make_slots(folder, exist_ok=True)  # CI's wire steps name a folder under RUNNER_TEMP, no step makes it (ov-1966)
     env = {k: v for k, v in os.environ.items() if k != SLOTS_ENV}
 
     def one(part):
@@ -120,6 +124,8 @@ def take(plans, chosen, folder):
         step = copy.copy(step)
         step.job, step.run = f"self-test-{name}", run + "\n"
         step.slots = None if whole else folder
+        # CI's own folder (ov-1966) is not this one: a step that takes a place passes none on.
+        step.env = {k: v for k, v in step.env.items() if k != SLOTS_ENV}
         if whole:
             step.env = {**step.env, SLOTS_ENV: str(folder), **({SCARCE_ENV: "1"} if run.startswith(LIFETIME) else {})}
         jobs[step.job] = [step]

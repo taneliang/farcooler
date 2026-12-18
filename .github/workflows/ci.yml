@@ -206,15 +206,25 @@ jobs:
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' landing-gate-test.py ') }}
       # Reproduce a gate launched by scripts/heavy: private test queues must
       # still lock even though the parent already holds the machine queue.
+      # This and the two after it run their parts side by side, four at a time,
+      # as a landing check does (ov-1876): one after another they were 464 s,
+      # most of this job (ov-1966). FC_SELF_TEST_SLOTS names the four places;
+      # scripts/gate_self_tests.py makes the folder.
       - run: HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' lane-gate.py ') }}
+        env:
+          FC_SELF_TEST_SLOTS: ${{ runner.temp }}/self-test-slots
       # The same self-test again under a TMPDIR too long for a Unix socket, as an
       # engine step's scratch directory can be. A test that binds its socket
       # under TMPDIR passes the run above and fails this one (ov-1519).
       - run: python3 scripts/gate-test-fixture-test.py
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' gate-test-fixture-test.py ') }}
+        env:
+          FC_SELF_TEST_SLOTS: ${{ runner.temp }}/self-test-slots
       - run: python3 scripts/lane-gate-lifetime-test.py
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' lane-gate-lifetime-test.py ') }}
+        env:
+          FC_SELF_TEST_SLOTS: ${{ runner.temp }}/self-test-slots
       - run: python3 scripts/gate-evidence-test.py
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' gate-evidence-test.py ') }}
       - run: python3 scripts/engine-gate-test.py
@@ -947,15 +957,102 @@ jobs:
           path: ${{ runner.temp }}/stories
           if-no-files-found: ignore
 
-  # The web client's two bundles, built once (ov-1654). The check jobs below
-  # download the canary build: dist/ for the walks that serve it, and the wasm
-  # module on its own for the checks that load it through WEB_WASM_DIR.
+  # The web client's canary bundle, built once (ov-1654). The check jobs below
+  # download it: dist/ for the walks that serve it, and the wasm module on its
+  # own for the checks that load it through WEB_WASM_DIR. Only what they read
+  # is built here, so they start as soon as it is (ov-1966): the stable bundle,
+  # which no check reads, is web-stable's.
   web-bundles:
     name: Web bundles
     runs-on: ubuntu-latest
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
-    # About 5 minutes (ov-1654); scripts/ci-job-time-check.py wants 25% over the slowest.
+    # About 2.5 minutes (ov-1966); scripts/ci-job-time-check.py wants 25% over the slowest.
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/web
+    env:
+      WASM_BINDGEN_VERSION: 0.2.129
+      WASM_BINDGEN_SHA256: 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e
+      BINARYEN_VERSION: version_133
+      BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # build.sh asks scripts/version.sh which channel the tree stamps,
+          # and that reads tags and the commit count.
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/web
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+      - name: Cache wasm-bindgen and wasm-opt
+        id: wasm-tools
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wasm-tools
+          key: wasm-tools-${{ env.WASM_BINDGEN_VERSION }}-${{ env.BINARYEN_VERSION }}-${{ env.WASM_BINDGEN_SHA256 }}-${{ env.BINARYEN_SHA256 }}
+      - name: Install wasm-bindgen and wasm-opt
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The cache holds the tarballs, re-hashed against the pins on every
+          # run, hit or miss, so a poisoned cache entry cannot supply a tool.
+          mkdir -p wasm-tools
+          if ! echo "$WASM_BINDGEN_SHA256  wasm-tools/wb.tgz" | shasum -a 256 -c - 2>/dev/null; then
+            "$GITHUB_WORKSPACE/scripts/gh-download.sh" wasm-bindgen/wasm-bindgen "$WASM_BINDGEN_VERSION" "wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl.tar.gz" wasm-tools/wb.tgz "$WASM_BINDGEN_SHA256"
+          fi
+          if ! echo "$BINARYEN_SHA256  wasm-tools/bn.tgz" | shasum -a 256 -c - 2>/dev/null; then
+            "$GITHUB_WORKSPACE/scripts/gh-download.sh" WebAssembly/binaryen "$BINARYEN_VERSION" "binaryen-$BINARYEN_VERSION-x86_64-linux.tar.gz" wasm-tools/bn.tgz "$BINARYEN_SHA256"
+          fi
+          tar xzf wasm-tools/wb.tgz -C wasm-tools
+          tar xzf wasm-tools/bn.tgz -C wasm-tools
+      - name: Point the build at the wasm tools
+        run: |
+          echo "WASM_BINDGEN=$RUNNER_TEMP/wasm-tools/wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl/wasm-bindgen" >> "$GITHUB_ENV"
+          echo "WASM_OPT=$RUNNER_TEMP/wasm-tools/binaryen-$BINARYEN_VERSION/bin/wasm-opt" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm-canary"
+      - run: WEB_WASM_DIR="$RUNNER_TEMP/wasm-canary" ./build.sh --channel canary --build "$GITHUB_SHA"
+      - run: node scripts/size-gate.mjs dist
+      - run: npx wrangler deploy --dry-run --env canary --outdir "$RUNNER_TEMP/web-build-canary"
+      # dist/ now holds the canary build, as it did for the checks when they
+      # ran in this job.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-canary-dist
+          path: services/web/dist
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-canary-wasm
+          path: ${{ runner.temp }}/wasm-canary
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
+
+  # The stable bundle (the one web.yml ships), its size gate and its deploy
+  # dry-run: out of web-bundles so the walks do not wait for it (ov-1966). It
+  # starts with the run, and the browser checks wait for it: that keeps the
+  # widest set of jobs CI runs at once at 11 (scripts/ci-macos-capacity.py),
+  # since it and the browser checks are never both running. The local gate
+  # runs it in the web-bundles family, before the canary build, as before.
+  web-stable:
+    name: Web stable bundle
+    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
+    # About 2.5 minutes warm (ov-1966); its first run builds the wasm
+    # dependencies cold.
     timeout-minutes: 15
     defaults:
       run:
@@ -1015,33 +1112,14 @@ jobs:
         run: ../../scripts/ci-web-bundle-and-browsers.sh --only bundle
       - run: node scripts/size-gate.mjs dist
       - run: npx wrangler deploy --dry-run --outdir /tmp/web-build
-      - run: ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm-canary"
-      - run: WEB_WASM_DIR="$RUNNER_TEMP/wasm-canary" ./build.sh --channel canary --build "$GITHUB_SHA"
-      - run: node scripts/size-gate.mjs dist
-      - run: npx wrangler deploy --dry-run --env canary --outdir "$RUNNER_TEMP/web-build-canary"
-      # dist/ now holds the canary build, as it did for the checks when they
-      # ran in this job.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-canary-dist
-          path: services/web/dist
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-canary-wasm
-          path: ${{ runner.temp }}/wasm-canary
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
 
   # The checks that load the canary wasm module, or serve the canary dist/
   # without a daemon, and the work and board actions over work_view_bin.
   web-browser-checks:
     name: Web browser checks
     runs-on: ubuntu-latest
-    needs: [changes, web-bundles]
+    # web-stable only so it never runs beside these (ov-1966): they read nothing it builds, and run when it fails.
+    needs: [changes, web-bundles, web-stable]
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' && needs.web-bundles.result == 'success' }}
     # Estimated 10 minutes with the dependency cache cold (ov-1654).
     timeout-minutes: 20
@@ -1305,7 +1383,7 @@ jobs:
   # Changes explicitly skipped Web, as it did for the original job.
   web:
     name: Web
-    needs: [changes, web-tests, web-bundles, web-browser-checks, web-walks, web-workday]
+    needs: [changes, web-tests, web-bundles, web-stable, web-browser-checks, web-walks, web-workday]
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1315,6 +1393,7 @@ jobs:
           RESULTS: >-
             web-tests=${{ needs.web-tests.result }}
             web-bundles=${{ needs.web-bundles.result }}
+            web-stable=${{ needs.web-stable.result }}
             web-browser-checks=${{ needs.web-browser-checks.result }}
             web-walks=${{ needs.web-walks.result }}
             web-workday=${{ needs.web-workday.result }}

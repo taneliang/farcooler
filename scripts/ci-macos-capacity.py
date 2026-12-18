@@ -182,7 +182,9 @@ def check(texts):
                 problems.append(f"{name}/{job} would wait for its own workflow's lock")
             if name in LANDING:
                 waits_for = {
-                    "ci.yml": {"site": {"rust-tests"}, "relay": {"rust-tests"}, "linux-runner": {"rust"}},
+                    "ci.yml": {"site": {"rust-tests"}, "relay": {"rust-tests"}, "linux-runner": {"rust"},
+                               # The stable bundle runs before them, not beside them (ov-1966).
+                               "web-browser-checks": {"web-stable"}},
                     MACOS: {},
                 }[name]
                 # ov-1861: every stage of Mac jobs is another wait for a
@@ -319,6 +321,8 @@ def main():
             ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("Linux runner overlaps clippy", "ci.yml", "needs: [changes, rust-build, rust]", "needs: [changes, rust-build]"),
+            ("the stable bundle beside the browser checks", "ci.yml", "needs: [changes, web-bundles, web-stable]",
+             "needs: [changes, web-bundles]"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
             ("concurrent soak controllers", SOAK, "group: macos-rust-soak", "group: other"),
             ("soak controller uses a Mac", SOAK, "runs-on: ubuntu-latest", "runs-on: macos-latest"),

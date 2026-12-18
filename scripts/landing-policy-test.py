@@ -1028,7 +1028,15 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertTrue(any("perf-compare.mjs --self-test" in s.run for s in families["web-tests"]))
             module, = [s for s in plan if "test-module.sh" in s.run]
             self.assertIn(module, families["web-bundles"], "what the checks load is built before they start")
-        self.assertEqual(sorted([*lane.WEB_CI_JOBS, "web-engine", "web-sleep", "web-glacier", "web-pages"]), sorted(policy.WEB_FAMILIES))
+            # CI's stable bundle job (ov-1966) is the bundles family's first steps: it writes the dist/ the canary build replaces.
+            stable = [s for s in plan if s.ci == "web-stable"]
+            self.assertTrue(stable and all(s in families["web-bundles"] for s in stable))
+            bundles = families["web-bundles"]
+            self.assertLess(max(bundles.index(s) for s in stable),
+                            min(bundles.index(s) for s in bundles if s.ci == "web-bundles"))
+            self.assertTrue(any("--only bundle" in s.run for s in stable))
+        self.assertEqual(sorted([*lane.WEB_CI_JOBS, "web-engine", "web-sleep", "web-glacier", "web-pages"]),
+                         sorted([*policy.WEB_FAMILIES, "web-stable"]))
 
     def fake_web(self):
         def step(ci, name, run="true\n", cwd="services/web"):

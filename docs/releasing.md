@@ -353,7 +353,7 @@ longer has, rather than check the baseline alone.
 | `wire` | that a client already in the field can still talk to this: the proto lint, its own self-tests, what `version.sh` answers, and that the four channels stay four WorkOS projects |
 | `rust` (Linux + macOS) | clippy at -D warnings and tests, against a real tmux — a fake one would agree with whatever this code believed |
 | `relay` | typecheck, `vitest` inside workerd against a real D1, and a `wrangler deploy --dry-run` |
-| `web-tests`, `web-bundles`, `web` | the web client's unit tests, its bundles and browser checks, and its deploy |
+| `web-tests`, `web-bundles`, `web-stable`, `web` | the web client's unit tests, its bundles and browser checks, and its deploy |
 
 GitHub Actions specifically because this repo is public: public repos get
 unlimited minutes on standard runners, macOS included. A private repo would burn

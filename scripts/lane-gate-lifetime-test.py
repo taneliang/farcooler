@@ -16,6 +16,7 @@ GATE = SCRIPTS / 'lane-gate.py'
 START_CEILING = 300
 EXIT_CEILING = 300
 REAP_CEILING = 120
+SLOTS_ENV = 'FC_SELF_TEST_SLOTS'  # gate_self_tests.SLOTS_ENV
 
 
 def processes():
@@ -59,6 +60,9 @@ class SelfTestLifetime(unittest.TestCase):
             env.pop('FC_SELF_TEST_PAUSE', None)
             if kill:
                 env['FC_SELF_TEST_PAUSE'] = '1'
+                # Side by side only for the normal run, as a landing check runs these cases (gate_self_tests.take):
+                # CI's step names places for all four (ov-1966).
+                env.pop(SLOTS_ENV, None)
             known = {}
             with log.open('w') as output:
                 owner = subprocess.Popen([sys.executable, str(GATE), '--self-test'], env=env,
@@ -128,6 +132,7 @@ class FixtureProcessGroups(unittest.TestCase):
             ready = Path(tmp) / 'ready'
             env = {**os.environ, 'FC_SELF_TEST_READY': str(ready), 'FC_SELF_TEST_PAUSE': '1',
                    'FC_SELF_TEST_FAIL': '1' if outcome == 'fail' else ''}
+            env.pop(SLOTS_ENV, None)  # as in a landing check: one after another (ov-1966)
             with tempfile.TemporaryFile(mode='w+') as log:
                 owner = subprocess.Popen([sys.executable, *args], env=env,
                                          stdout=log, stderr=subprocess.STDOUT,
