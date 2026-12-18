@@ -36,3 +36,21 @@ Calm web UI: ov-1928, ov-1929. Lean tests: ov-1967, ov-1969, ov-1986.
 
 Story and Next rewritten for every active theme so they name only open tickets; Web first and Linux dev box
 now say Done (no open cards once the closes above are applied).
+
+## Pass 2 (Dec 18): what was fixed, what still needs a writer
+
+Fixed: the Lean tests Next line no longer says "Fix ov-1960" (done), and Engineering health no longer lists
+ov-1984 (done).
+
+**Not fixed: the status writes.** This session again could not set statuses (the auto-mode classifier denied
+`task set --status`), so the board still shows the 16 unthemed open cards and the Web first and Linux dev box
+Done lines are true only once the list below is applied. Someone who may write needs to run, with
+`--actor manager`:
+
+    task set <id> --status cancelled   for: ov-1809 ov-1810 ov-1811 ov-1812 ov-1813 ov-1814 ov-1818 ov-1822
+        ov-1823 ov-1828 ov-1830 ov-1837 ov-1838 ov-1839 ov-1840 ov-1866 ov-1370 ov-1433 ov-1459 ov-1639
+        ov-1658 ov-1664 ov-1675 ov-1676 ov-1695 ov-1698 ov-1708 ov-1750 ov-1752 ov-1780
+    task set <id> --status done        for: ov-1177 ov-1696 ov-1706 ov-1761 ov-1792 ov-1795 ov-1797
+        ov-1798 ov-1799 ov-1800 ov-1802 ov-1803 ov-1804
+
+Then `plan` should show no "open cards without a theme" line, and Web first and Linux dev box have no open cards.
