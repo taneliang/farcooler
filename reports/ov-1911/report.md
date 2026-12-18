@@ -97,6 +97,15 @@ login; `vZHVVqjM` has one (Dec 15) and may be another browser's, so leave it unl
 - 1Password does not show a fingerprint, so a 1Password entry cannot be named from here. Remove 1Password entries
   only after the first sheet lists a passkey and the sign-in works, and keep the one you just used.
 
+## What is and is not delivered
+
+Acceptance 2 is **not met as written** for the first sheet. The page cannot read iOS's credential store, so on an
+iPhone whose store lacks every admitted id the first Connect still shows "no passkeys saved". What changed: the
+prompt names every admitted id (so it lists a passkey whenever iOS holds any of them), and after a refusal the person
+made (a tap, or a wait of a second or more) the next prompt names no ids and lists everything iOS holds. A refusal no
+one made (instant, with no tap, such as an automatic reconnect) leaves the next prompt naming the ids, so one touch is
+kept elsewhere. On the owner's phone the first Connect may therefore still need the back-out-and-Connect-again below.
+
 ## What the owner taps
 
 1. Open the canary page on the iPhone and tap Connect. If the sheet says "no passkeys saved", back out of it (don't

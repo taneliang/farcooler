@@ -21,7 +21,7 @@
 
 import { type Assertion, verifyAssertion } from './pins'
 import { type Ask, asking } from './passkey-ask'
-import { noting } from './passkey-errors'
+import { lastRefusal, noting } from './passkey-errors'
 import type { KeyStore, SessionKey } from './session-key'
 import { alsoAllowed, answeredBy, same, SwitchedPasskey } from './other-passkeys'
 import { type Prf, prfExtension, prfOf } from './vault'
@@ -245,7 +245,10 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
       },
     }))) as PublicKeyCredential
   } catch (e) {
-    if (declined(e)) alsoAllowed.open = true
+    // Only a refusal the person made opens the next prompt (the rule passkey-ask.ts uses): one with
+    // no tap behind it and no wait is the browser wanting a tap, and says nothing about what was asked.
+    const refusal = lastRefusal()
+    if (declined(e) && refusal && (refusal.tapped || refusal.ms >= 1000)) alsoAllowed.open = true
     throw new Error(declined(e) ? 'declined' : 'failed')
   }
   const unlisted = alsoAllowed.open && !!credential.rawId && !same(new Uint8Array(credential.rawId), passkey.id) && !answeredBy(credential.rawId, passkey)

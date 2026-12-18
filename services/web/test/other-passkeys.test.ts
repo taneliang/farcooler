@@ -46,6 +46,7 @@ let asked: Uint8Array[][]
 let answerWith: Uint8Array
 let forged: boolean
 let refuse: boolean
+let tapped: boolean
 let mod: typeof import('../src/client/other-passkeys')
 let device: typeof import('../src/client/device')
 
@@ -61,10 +62,11 @@ beforeEach(async () => {
   asked = []
   forged = false
   refuse = false
+  tapped = true
   answerWith = own.id
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
   vi.stubGlobal('navigator', {
-    userActivation: { isActive: true },
+    userActivation: { get isActive() { return tapped } },
     credentials: {
       get: async ({ publicKey: o }: { publicKey: PublicKeyCredentialRequestOptions }) => {
         asked.push((o.allowCredentials ?? []).map(c => new Uint8Array(c.id as ArrayBuffer)))
@@ -133,6 +135,17 @@ describe('the prompt a sign-in makes', () => {
     answerWith = own.id
     await device.assertWith(own, RP, new Uint8Array(1))
     expect(asked[1]).toEqual([own.id, newer.id])
+  })
+
+  it('a refusal nobody tapped (an instant, automatic one) leaves the next prompt naming the ids', async () => {
+    tapped = false
+    refuse = true
+    const refused = await device.assertWith(own, RP, new Uint8Array(1)).catch((e: Error) => e)
+    expect((refused as Error).message).toBe('declined')
+    refuse = false
+    asked.length = 0
+    await device.assertWith(own, RP, new Uint8Array(1))
+    expect(asked).toEqual([[own.id, newer.id]])
   })
 
   it('refuses an open prompt answered by a passkey the account does not admit', async () => {
