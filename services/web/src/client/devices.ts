@@ -31,6 +31,9 @@ export interface SessionKeyRow {
   fingerprint: string
   label: string
   expiresAt: number
+  /// When it was enrolled and last signed in, ms; 0 for none noted (ov-1944).
+  createdAt: number
+  lastUsedAt: number
   /// The key this browser holds.
   here: boolean
 }
@@ -210,7 +213,7 @@ export class DevicesSheet {
         const item = document.createElement('li')
         const name = document.createElement('span')
         const label = row.here ? say({ say: 'this_browser_row', label: row.label }) : row.label
-        name.textContent = say({ say: 'session_key_row', label, runner: runner.grant.label, expires_at: row.expiresAt, now: Date.now() })
+        name.textContent = say({ say: 'session_key_row', label, runner: runner.grant.label, created_at: row.createdAt, last_used_at: row.lastUsedAt, expires_at: row.expiresAt, now: Date.now() })
         const button = document.createElement('button')
         button.type = 'button'
         button.className = 'quiet'

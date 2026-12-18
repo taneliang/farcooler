@@ -191,6 +191,10 @@ struct SessionKey {
     #[serde(default)]
     label: String,
     expires_at: i64,
+    #[serde(default)]
+    created_at: i64,
+    #[serde(default)]
+    last_used_at: i64,
 }
 
 /// The devices in `client.list`'s answer, one row each (a Mac has two lines
@@ -216,7 +220,7 @@ pub fn session_keys(list: &str) -> Result<Vec<crate::session_key::Row>, serde_js
         .into_iter()
         .flat_map(|c| {
             let client_id = c.client_id;
-            c.session_keys.into_iter().map(move |k| crate::session_key::Row { client_id: client_id.clone(), fingerprint: k.fingerprint, label: shown(&k.label), expires_at: k.expires_at })
+            c.session_keys.into_iter().map(move |k| crate::session_key::Row { client_id: client_id.clone(), fingerprint: k.fingerprint, label: shown(&k.label), expires_at: k.expires_at, created_at: k.created_at, last_used_at: k.last_used_at })
         })
         .collect())
 }

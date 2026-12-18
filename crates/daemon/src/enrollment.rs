@@ -47,6 +47,9 @@ pub async fn list(svc: &Service) -> Result<ClientList> {
     let used = crate::client_last_used::all(svc.root_dir());
     for item in listed.items.iter_mut() {
         item.last_used_at = used.get(&item.client_id).copied().unwrap_or(0);
+        for key in item.session_keys.iter_mut() {
+            key.last_used_at = used.get(&crate::client_last_used::key_name(&item.client_id, &key.fingerprint)).copied().unwrap_or(0);
+        }
     }
     Ok(listed)
 }

@@ -54,7 +54,13 @@ fn word(fingerprint: &str) -> &str {
 }
 
 fn on_the_wire(key: &fence::SessionKey, label: &str) -> BrowserSessionKey {
-    BrowserSessionKey { fingerprint: key.fingerprint.clone(), expires_at: key.expires_at * 1000, label: label.to_string() }
+    BrowserSessionKey {
+        fingerprint: key.fingerprint.clone(),
+        expires_at: key.expires_at * 1000,
+        label: label.to_string(),
+        created_at: (key.expires_at - fence::SESSION_KEY_LIFE_SECS) * 1000,
+        last_used_at: 0,
+    }
 }
 
 fn has_passkey(entries: &[Entry], client_id: &str) -> bool {

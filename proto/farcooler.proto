@@ -3353,6 +3353,13 @@ message BrowserSessionKey {
   int64 expires_at = 2;
   // The line's comment, made from the browser's name.
   string label = 3;
+  // When it was enrolled, in milliseconds. A key lives a fixed seven days and
+  // is never extended, so this is its expiry less that (ov-1944).
+  int64 created_at = 4;
+  // When this key last opened a connection to this runner, in milliseconds; 0
+  // for never seen. Noted per key, as `last_used_at` is per device, and
+  // answered by `client.list` only (ov-1944).
+  int64 last_used_at = 5;
 }
 
 message ClientList { repeated EnrolledClient items = 1; }

@@ -31,7 +31,7 @@ export type Say =
   | { say: 'remove_label'; confirming: boolean; device: string }
   | { say: 'removing'; device: string; runner: string }
   | { say: 'removed'; device: string; done: string[]; failed: string[]; offline: string[] }
-  | { say: 'session_key_row'; label: string; runner: string; expires_at: number; now: number }
+  | { say: 'session_key_row'; label: string; runner: string; created_at: number; last_used_at: number; expires_at: number; now: number }
   | { say: 'revoke_label' | 'revoked'; device: string; runner: string }
   | { say: 'code_refused'; word: string }
   | { say: 'not_connected'; runners: string[] }

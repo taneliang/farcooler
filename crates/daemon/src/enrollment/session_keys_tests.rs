@@ -168,6 +168,34 @@ async fn a_passkey_login_enrolls_a_session_key_at_its_own_scope_for_seven_days()
     assert_eq!(rows[0].session_keys, vec![key]);
 }
 
+/// ov-1944: the list says when each key was made and when it last logged in,
+/// and a revoked key is refused on the next connection while its sibling and
+/// the passkey go on.
+#[tokio::test]
+async fn the_list_says_when_each_key_was_made_and_used_and_a_revoked_one_is_refused_next_time() {
+    let _offer = offering().await;
+    let r = browser().await;
+    let conn = r.conn(WEB);
+    let (a, b) = (enrolled(&r, &conn, 40, "").await, enrolled(&r, &conn, 41, "").await);
+    let week = 7 * 24 * 60 * 60 * 1000;
+    assert_eq!((a.created_at, b.created_at), (a.expires_at - week, b.expires_at - week));
+
+    // Only `a` has logged in.
+    let on_a = by_key(&r, &a);
+    let rows = web_row(&conn).await;
+    let listed = |fp: &str| rows[0].session_keys.iter().find(|k| k.fingerprint == fp).cloned().expect("listed");
+    assert!(listed(&a.fingerprint).last_used_at > 0);
+    assert_eq!(listed(&b.fingerprint).last_used_at, 0, "b never logged in");
+    assert_eq!(refusal(call(&on_a, list()).await), "(served)");
+
+    // Revoked on one browser: that key's next connection is refused, the other's isn't.
+    call(&conn, revoke(WEB, &a.fingerprint)).await.expect("revoked");
+    assert_ne!(refusal(call(&by_key(&r, &a), list()).await), "(served)");
+    assert_eq!(refusal(call(&by_key(&r, &b), list()).await), "(served)");
+    let rows = web_row(&conn).await;
+    assert_eq!(rows[0].session_keys.iter().map(|k| k.fingerprint.clone()).collect::<Vec<_>>(), vec![b.fingerprint.clone()]);
+}
+
 #[tokio::test]
 async fn a_session_key_enrolls_no_key_and_renews_none() {
     let _offer = offering().await;

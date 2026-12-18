@@ -83,6 +83,17 @@ pub enum ClientCmd {
         #[arg(long)]
         with_added: bool,
     },
+    /// End one browser's session key at once (ov-1944), leaving its passkey.
+    ///
+    /// `client list` shows each key under its device with its fingerprint. The
+    /// runner refuses the key on its next connection and closes the ones it
+    /// logged in. The browser asks for its passkey again.
+    RevokeKey {
+        /// The browser's device, as `client list` reports it.
+        client_id: String,
+        /// The session key, as `client list` prints it (`SHA256:…`).
+        fingerprint: String,
+    },
     /// The devices an app installed, told apart from web devices (ov-1573).
     ///
     /// A runner's `authorized_keys` records no device kind. What it does record
@@ -128,6 +139,10 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
             req("client.revoke"),
             request::Payload::ClientRevoke(pb::ClientRevoke { client_id: client_id.clone(), with_added: *with_added }),
         ),
+        ClientCmd::RevokeKey { client_id, fingerprint } => with(
+            req("client.revoke_session"),
+            request::Payload::ClientRevokeSession(pb::ClientRevokeSession { client_id: client_id.clone(), fingerprint: fingerprint.clone() }),
+        ),
     };
 
     let mut link = connect_to(runner).await?;
@@ -137,6 +152,9 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
     // somebody scan a code. The list arrives in the handshake, so asking is free.
     if !link.daemon_capabilities().iter().any(|c| c == farcooler_protocol::capability::ENROLLMENT) {
         return Err("that runner's Far Cooler is too old to manage device keys; update it".into());
+    }
+    if matches!(cmd, ClientCmd::RevokeKey { .. }) && !link.daemon_capabilities().iter().any(|c| c == farcooler_protocol::capability::SESSION_KEYS) {
+        return Err("that runner's Far Cooler doesn't offer session keys; update it".into());
     }
     let r = link.call(outbound).await?;
 
@@ -235,6 +253,17 @@ pub async fn client(runner: Option<&str>, cmd: ClientCmd, json: bool) -> Fallibl
                 println!("revoked {} ({})", d.label, d.client_id);
             }
             println!("Any shell those devices already had open stays open. Audit the runner.");
+        }
+
+        ClientCmd::RevokeKey { client_id, fingerprint } => {
+            let result::Value::ClientList(list) = expect_value(r.value)? else {
+                return Err(crate::daemon_link::UNREADABLE.into());
+            };
+            if json {
+                println!("{}", clients_json(&list.items));
+                return Ok(());
+            }
+            println!("revoked session key {fingerprint} of {client_id}; that browser asks for its passkey again");
         }
 
         ClientCmd::Revoke { client_id, .. } => {
@@ -400,7 +429,7 @@ fn client_json(c: &pb::EnrolledClient) -> serde_json::Value {
         // A browser's passkey line, so a web device (ov-1573).
         "passkey": c.passkey,
         // The session keys that browser logs in with between touches (ov-1899).
-        "sessionKeys": c.session_keys.iter().map(|k| serde_json::json!({ "fingerprint": k.fingerprint, "expiresAt": k.expires_at, "label": k.label })).collect::<Vec<_>>(),
+        "sessionKeys": c.session_keys.iter().map(|k| serde_json::json!({ "fingerprint": k.fingerprint, "expiresAt": k.expires_at, "label": k.label, "createdAt": k.created_at, "lastUsedAt": k.last_used_at })).collect::<Vec<_>>(),
     })
 }
 
@@ -421,12 +450,32 @@ fn print_client(c: &pb::EnrolledClient) {
     );
     println!("  {}  {}", c.fingerprint, c.account);
     for key in &c.session_keys {
-        println!("  session key {}, {}", key.fingerprint, time_left(key.expires_at, now_ms()));
+        let now = now_ms();
+        println!(
+            "  session key {}, created {}, last used {}, {}",
+            key.fingerprint,
+            ago(key.created_at, now),
+            ago(key.last_used_at, now),
+            time_left(key.expires_at, now)
+        );
     }
 }
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// How long since `at` (ms; 0 is none noted), in the largest whole unit.
+fn ago(at: i64, now: i64) -> String {
+    let minutes = (now - at).max(0) / 60_000;
+    let (n, unit) = match minutes {
+        _ if at <= 0 => return "never".into(),
+        0 => return "just now".into(),
+        1..=59 => (minutes, "minute"),
+        60..=1439 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
 }
 
 /// How long a browser's session key has, in the largest whole unit.
@@ -506,6 +555,16 @@ mod tests {
             session_keys: Vec::new(),
             last_used_at: 0,
         }
+    }
+
+    #[test]
+    fn a_session_key_says_how_long_ago() {
+        const MINUTE: i64 = 60_000;
+        assert_eq!(ago(0, 5 * MINUTE), "never");
+        assert_eq!(ago(5 * MINUTE, 5 * MINUTE), "just now");
+        assert_eq!(ago(MINUTE, 3 * MINUTE), "2 minutes ago");
+        assert_eq!(ago(MINUTE, 121 * MINUTE), "2 hours ago");
+        assert_eq!(ago(MINUTE, 1441 * MINUTE), "1 day ago");
     }
 
     #[test]

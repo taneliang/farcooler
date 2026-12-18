@@ -19,7 +19,7 @@ const ALG_PASSKEY_LOGIN: &str = "webauthn-login-es256";
 
 /// One session key, as `enrolled_client_json` lists it.
 pub(super) fn key_json(key: &pb::BrowserSessionKey) -> Value {
-    json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at, "label": key.label })
+    json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at, "label": key.label, "createdAt": key.created_at, "lastUsedAt": key.last_used_at })
 }
 
 impl Session {

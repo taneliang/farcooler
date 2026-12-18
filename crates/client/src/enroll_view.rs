@@ -74,7 +74,7 @@ pub enum Say {
     // The browsers' session keys, under Devices (ov-1899).
     SessionKeysDetail,
     /// Both times are in milliseconds.
-    SessionKeyRow { label: String, runner: String, expires_at: i64, now: i64 },
+    SessionKeyRow { label: String, runner: String, created_at: i64, last_used_at: i64, expires_at: i64, now: i64 },
     RevokeButton,
     RevokeLabel { device: String, runner: String },
     Revoked { device: String, runner: String },
@@ -193,7 +193,9 @@ pub fn words(say: Say) -> String {
         Say::SessionKeysDetail => {
             "After you touch your passkey, that browser opens the runner without it for 7 days. Revoke a key and the browser asks for its passkey again.".into()
         }
-        Say::SessionKeyRow { label, runner, expires_at, now } => format!("{label} on {runner}, {}", expires(expires_at, now)),
+        Say::SessionKeyRow { label, runner, created_at, last_used_at, expires_at, now } => {
+            format!("{label} on {runner}. Created {}, last used {}, {}", ago(created_at, now), ago(last_used_at, now), expires(expires_at, now))
+        }
         Say::RevokeButton => "Revoke".into(),
         Say::RevokeLabel { device, runner } => format!("Revoke {device} on {runner}"),
         Say::Revoked { device, runner } => format!("{device} needs its passkey to open {runner} again."),
@@ -318,6 +320,23 @@ fn expires(at: i64, now: i64) -> String {
     }
 }
 
+/// How long since `at` (ms; 0 is none noted), for a session key's row (ov-1944).
+fn ago(at: i64, now: i64) -> String {
+    if at <= 0 {
+        return "never".into();
+    }
+    let minutes = (now - at).max(0) / 60_000;
+    let unit = |n: i64, unit: &str| format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    match minutes {
+        0..2 => "just now".into(),
+        2..120 => unit(minutes, "minute"),
+        _ => match minutes / 60 {
+            hours @ ..48 => unit(hours, "hour"),
+            hours => unit(hours / 24, "day"),
+        },
+    }
+}
+
 /// Whether a runner answered the connect screen's check (ov-1873).
 fn runner_answers(answer: &str) -> &'static str {
     match answer {
@@ -381,11 +400,15 @@ mod tests {
     #[test]
     fn a_session_key_says_whose_it_is_where_and_for_how_long() {
         const MIN: i64 = 60_000;
-        let row = |left: i64| words(Say::SessionKeyRow { label: "Chrome on Mac".into(), runner: "studio".into(), expires_at: 5 * MIN + left, now: 5 * MIN });
-        assert_eq!(row(-MIN), "Chrome on Mac on studio, expires in less than a minute");
-        assert_eq!(row(MIN), "Chrome on Mac on studio, expires in 1 minute");
-        assert_eq!(row(90 * MIN), "Chrome on Mac on studio, expires in 1 hour");
-        assert_eq!(row(7 * 24 * 60 * MIN - 1), "Chrome on Mac on studio, expires in 6 days");
+        let row = |left: i64| {
+            words(Say::SessionKeyRow { label: "Chrome on Mac".into(), runner: "studio".into(), created_at: 5 * MIN, last_used_at: 0, expires_at: 5 * MIN + left, now: 5 * MIN })
+        };
+        assert_eq!(row(-MIN), "Chrome on Mac on studio. Created just now, last used never, expires in less than a minute");
+        assert_eq!(row(MIN), "Chrome on Mac on studio. Created just now, last used never, expires in 1 minute");
+        assert_eq!(row(90 * MIN), "Chrome on Mac on studio. Created just now, last used never, expires in 1 hour");
+        assert_eq!(row(7 * 24 * 60 * MIN - 1), "Chrome on Mac on studio. Created just now, last used never, expires in 6 days");
+        let aged = words(Say::SessionKeyRow { label: "Safari".into(), runner: "studio".into(), created_at: 10_000 * MIN - 50 * 60 * MIN, last_used_at: 10_000 * MIN - 90 * MIN, expires_at: 10_000 * MIN + 60 * MIN, now: 10_000 * MIN });
+        assert_eq!(aged, "Safari on studio. Created 2 days ago, last used 90 minutes ago, expires in 1 hour");
         assert_eq!(said(r#"{"say":"revoke_label","device":"Chrome on Mac","runner":"studio"}"#), "Revoke Chrome on Mac on studio");
         assert_eq!(said(r#"{"say":"revoked","device":"Chrome on Mac","runner":"studio"}"#), "Chrome on Mac needs its passkey to open studio again.");
     }

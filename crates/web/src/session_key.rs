@@ -101,6 +101,10 @@ pub struct Row {
     pub label: String,
     /// Milliseconds since the epoch.
     pub expires_at: i64,
+    /// When it was enrolled, ms; 0 from a runner that doesn't say (ov-1944).
+    pub created_at: i64,
+    /// When it last signed in, ms; 0 for none noted.
+    pub last_used_at: i64,
 }
 
 #[cfg(test)]

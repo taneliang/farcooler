@@ -334,7 +334,8 @@ impl Session {
     ///
     /// Marked first and the file read after, so a revoke on either side of the
     /// read is seen: it takes the line out, then closes what is marked.
-    pub(crate) fn logged_in_with(&self, word: &str, keys: &std::path::Path) {
+    /// Whether the key was live and the connection kept.
+    pub(crate) fn logged_in_with(&self, word: &str, keys: &std::path::Path) -> bool {
         if let Some(live) = self.sessions.live.lock().unwrap().get_mut(&self.id) {
             live.session_key = Some(word.to_string());
         }
@@ -347,7 +348,7 @@ impl Session {
         let Some(key) = farcooler_fence::live_session_key(&entries, device, word, now_secs()) else {
             tracing::warn!(device, "refused: a login with a session key that isn't on this runner, or has expired");
             self.close_quietly();
-            return;
+            return false;
         };
         let (gate, quiet) = (self.gate.clone(), self.quiet.clone());
         tokio::spawn(async move {
@@ -367,6 +368,7 @@ impl Session {
                 }
             }
         });
+        true
     }
 
     fn close_quietly(&self) {

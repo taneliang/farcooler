@@ -28,6 +28,19 @@ pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
+/// The name a session key's own use is noted under: its device's id and the
+/// key's fingerprint (ov-1944). A client id has no `#`, so it can't be a device's.
+pub fn key_name(client_id: &str, fingerprint: &str) -> String {
+    format!("{client_id}#{}", fingerprint.strip_prefix("SHA256:").unwrap_or(fingerprint))
+}
+
+/// A live session key's login (ov-1944), noted under [`key_name`].
+pub fn note_key(root: &Path, client_id: Option<&str>, word: &str) {
+    if let Some(id) = client_id {
+        note(root, &key_name(id, word), now());
+    }
+}
+
 /// `client_id` connected at `at`. Cheap when it was noted within the minute.
 pub fn note(root: &Path, client_id: &str, at: i64) {
     let mut noted = NOTED.lock().unwrap();
