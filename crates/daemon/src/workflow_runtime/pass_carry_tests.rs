@@ -127,7 +127,7 @@ async fn marker_lines_in_a_file_without_a_conflict_are_not_a_resolution() {
 // times and ov-1899 twice for changes a rebase left the same. Here `site/**` asks the owner and the rest pushes.
 
 const PAGE: &str = "title\nintro\nbody\nfooter\n";
-fn site_rules() -> Routes { Routes::rules(PathRules { default: "push".into(), rules: vec![("site/**".into(), "ask".into())] }) }
+fn site_rules() -> Routes { Routes::rules(PathRules { default: "push".into(), rules: vec![("site/**".into(), "ask".into())], labels: vec![] }) }
 
 /// main at `base`; the passed commit edits the routed page and the unrouted CI; main then changes the CI's runners.
 fn site_repo() -> Repo {
@@ -244,7 +244,7 @@ impl Pins for Fixture {
 /// A ticket push with the owner as `gate-1`, before the route, and again as `approve`, which `site/**` asks.
 fn gate_and_rules() -> Definition {
     let mut plan = Plan::new(Template::TicketPush, vec![Gate::Command(0), Gate::Person { principal: "owner".into() }]);
-    let rules = PathRules { default: "push".into(), rules: vec![("site/**".into(), "ask".into())] };
+    let rules = PathRules { default: "push".into(), rules: vec![("site/**".into(), "ask".into())], labels: vec![] };
     plan.paths = Some(PathRoutes { argument: rules.argument(), approver: Some("owner".into()) });
     let definition = templates::build(&plan, &Fixture).unwrap();
     for id in ["gate-0", "approve"] { assert!(definition.stages.iter().any(|s| s.id == id), "{id} in {definition:?}"); }
