@@ -37,6 +37,8 @@ import { optionLabel, type Space } from './scope'
 import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
 import { openChanges } from './changes-view'
 import { saveSpace, savedSpace } from './space-picker'
+import { forgetPlace, placeToReopen, rememberPlace } from './last-place'
+import { moveUrl, URL_MOVED } from './url-moves'
 import { frame } from './glacier-host'
 import { keepCopy } from './keep-copy'
 import { shell } from './shell/store'
@@ -500,6 +502,9 @@ function stopNeeds(): void {
 async function work(session: Session, alone = false): Promise<void> {
   const granted = session.device.runners ?? []
   const added = takeAdded()
+  // A reopened page with no runner named goes where this browser last was (ov-1930).
+  const back = added || alone || session.local ? null : placeToReopen(localStorage, session.device.account, links.here(), id => runners.some(r => r.id === id && r.why === ''))
+  if (back) moveUrl(history.state, back, false)
   if (!added && !await linkNames(session)) return
   const wanted = linkedRunner()
   const target = added
@@ -769,6 +774,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
   $('settings-devices').hidden = !!session.local
   const list = $('terminal-list')
   show('work')
+  keepPlace(session.device.account, target.id)
 
   stopNeeds()
   shell.set({
@@ -1292,13 +1298,23 @@ function signOutForgets(session: () => Session | null): void {
   isSigningOut = installSignOut(form, $<HTMLDialogElement>('sign-out'), {
     session,
     call: relayCopy,
-    forget: () => Promise.allSettled([forgetDevice(), stopWebPush(), signedIn?.sharing?.signOut()]),
+    forget: () => Promise.allSettled([forgetPlace(localStorage), forgetDevice(), stopWebPush(), signedIn?.sharing?.signOut()]),
     dropSecret,
     leaving: () => {
       link?.signingOut()
       for (const rec of others) rec.signingOut()
     },
   })
+}
+
+/// The runner in front, kept with the address each time either changes (ov-1930).
+let placed: { account: string; runner: string } | null = null
+const keepHere = () => placed && !isSigningOut() && rememberPlace(localStorage, placed.account, placed.runner, links.here())
+window.addEventListener(URL_MOVED, keepHere)
+window.addEventListener('popstate', keepHere)
+function keepPlace(account: string, runner: string): void {
+  placed = { account, runner }
+  keepHere()
 }
 
 /// The session boot made, for Sign Out.
