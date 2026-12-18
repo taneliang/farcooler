@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 
+import coreOutput from './fixtures/core-needs.json'
 import type { Changes, Entity } from '../src/client/glacier/protocol/messages'
 import { PushTransport, type PushLink, type TopicRead } from '../src/client/glacier/protocol/push'
 import { glyphOf, needCount, orchestratorUrgent } from '../src/client/glacier/select/agents'
@@ -145,19 +146,32 @@ describe('an answer', () => {
   })
 })
 
-describe('one count (ov-1933)', () => {
-  const ticket = (id: string, group: string): Entity<'ticket'> =>
-    ({ id, v: 1, key: id, title: id, group, since: 0, rank: 0, glyph: 'ask', detail: '' }) as Entity<'ticket'>
+// What the core says for a runner with a ticket ready for review, a review item and a question from the CLI:
+// glacier_shell.rs writes this file and fails if it drifts, so these read the core's output, not a copy.
+const core = coreOutput as unknown as { board: Changes; needs: Changes }
 
+describe('one count (ov-1933)', () => {
   it('is the same in the sidebar, the tab bar and the Board\'s Needs you group for a runner with a review-ready ticket', () => {
-    // The core files a ticket in review under Needs you (glacier_board.rs), and its review item counts (glacier_shell.rs).
-    const store = storeWith({
-      need: { put: [need('decision:wo-2', 0, 'yours', { ticket: 'wo-2' }), need('review:wo-4', 1, 'yours', { ticket: 'wo-4', title: 'Ready for review: Deploy' })] },
-      ticket: { put: [ticket('wo-2', 'needs'), ticket('wo-4', 'needs'), ticket('wo-5', 'progress')] },
-      group: { put: [{ id: 'needs', v: 1, title: 'Needs you', tab: 'active', tabTitle: 'Active', order: 0 }, { id: 'progress', v: 1, title: 'In progress', tab: 'active', tabTitle: 'Active', order: 1 }] },
-    })
+    const store = storeWith({ ...core.needs, ...core.board })
     const state = store.read()
+    const tickets = core.board.ticket?.put as Entity<'ticket'>[]
+    expect(tickets.find(t => t.id === 'wo-4')?.group, 'the core files a ticket in review under Needs you').toBe('needs')
     expect(needCount(state)).toBe(2)
-    expect(groupCounts(state, 'active', '').needs).toBe(needCount(state))
+    expect(groupCounts(state, 'active', 'w').needs).toBe(needCount(state))
+  })
+})
+
+describe('one question at a time (ov-1933)', () => {
+  const items = () => core.needs.need?.put as Entity<'need'>[]
+
+  it('says the question once: the row has its first line and the open body has the rest', () => {
+    const ask = items().find(n => n.id === 'decision:wo-1')!
+    expect(ask.title).toBe('Run the deployment checks?')
+    expect(ask.body).toBe('They take 4 minutes.')
+    expect(ask.body).not.toContain(ask.title)
+  })
+
+  it('names a question from the CLI by its ticket, not as an agent\'s', () => {
+    expect(items().find(n => n.id === 'decision:wo-1')?.who).toBe('wo-1 asks')
   })
 })

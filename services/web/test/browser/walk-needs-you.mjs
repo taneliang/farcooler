@@ -7,5 +7,6 @@ import { journey } from './journey.mjs'
 
 await journey({
   page: ['./needs-part.mjs'],
+  count: ['./count-part.mjs'],
   daemon: ['./runners-part.mjs'],
 }, part => import(part))
