@@ -361,12 +361,12 @@ await test('G then I, B, P, L goes to that screen without a reload; ⌘[ goes ba
   assert.equal((await route(page)).view, 'plan')
 }))
 
-for (const [width, touch] of [[1280, false], [390, true]]) {
+for (const [width, touch] of [[1280, false], [768, true], [390, true]]) {
   await test(`${width}: after G then B no ring wraps a region; the ring and fill sit on the current row while the list has the keyboard`, () => withPage({ width, height: width === 390 ? 844 : 800, touch }, async page => {
     const look = () => page.evaluate(() => {
       const ring = el => !!el && getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0
       const list = document.querySelector('.g-page .v-list')
-      const row = list?.querySelector('.v-row[aria-selected="true"]')
+      const row = list?.querySelector('.v-row[aria-selected="true"] [data-active]:not([data-active="false"])')
       return { list: ring(list), regions: [...document.querySelectorAll('[data-region]')].some(ring), row: ring(row), focused: document.activeElement === list }
     })
     await key(page, 'g')
@@ -396,7 +396,7 @@ for (const [width, touch] of [[1280, false], [390, true]]) {
   }))
 }
 
-for (const [width, touch] of [[1280, false], [390, true]]) {
+for (const [width, touch] of [[1280, false], [768, true], [390, true]]) {
   await test(`${width}: opening a terminal or clicking a row leaves no ring round a region; a lone pane has none, a split has the hairline`, () => withPage({ width, height: width === 390 ? 844 : 800, touch }, async page => {
     const rings = () => page.evaluate(() => {
       const ring = el => !!el && getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0
@@ -429,11 +429,14 @@ for (const [width, touch] of [[1280, false], [390, true]]) {
     await key(page, 'j')
     const row = await page.evaluate(() => {
       const list = document.querySelector('.g-page .v-list')
-      const sel = list?.querySelector('.v-row[aria-selected="true"]')
-      return { focused: document.activeElement === list, ring: !!sel && getComputedStyle(sel).outlineStyle !== 'none', radius: sel ? getComputedStyle(sel).borderTopLeftRadius : '' }
+      const sel = list?.querySelector('.v-row[aria-selected="true"] [data-active]:not([data-active="false"])')
+      const r = sel?.getBoundingClientRect()
+      const slot = sel?.closest('.v-row')?.getBoundingClientRect()
+      return { focused: document.activeElement === list, ring: !!sel && getComputedStyle(sel).outlineStyle !== 'none', radius: sel ? getComputedStyle(sel).borderTopLeftRadius : '', fill: sel ? getComputedStyle(sel).backgroundColor : '', h: r?.height ?? 0, slotH: slot?.height ?? 0 }
     })
     assert.equal(row.focused, true, 'the list has keyboard focus after J')
     assert.equal(row.ring, true, 'the current row has the ring while the list has the keyboard')
+    assert.ok(row.h >= row.slotH, `the ring and the fill share the row's own box (${row.h} px), not a shorter slot (${row.slotH} px)`)
     assert.equal(row.radius, '6px', 'the ring follows the row corners (--r-md), not a square box')
   }))
 }
