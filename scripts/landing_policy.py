@@ -64,6 +64,7 @@ SCRIPT_USERS = {
     'scripts/canary-plan.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/canary-shipped.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/ci-changes.py': None,  # Full: family classifier is imported by gate planning and canary-plan.
+    'scripts/ci-job-table.py': {'wire'},  # ci.yml wire runs its self-test; the table itself is a report over `gh`, never part of a build.
     'scripts/ci-concurrency-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/ci-secrets-lint.py': {'wire'},  # ci.yml wire runs its self-test, which lints the real workflows; lint-gate runs it before review. Leaf checker.
     'scripts/ci-test-bundle.py': {'wire'},  # ci.yml wire runs its self-test; only CI's Linux jobs pack and fetch with it, never the local gate.
