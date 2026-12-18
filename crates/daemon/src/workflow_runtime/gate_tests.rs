@@ -247,6 +247,10 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     // (round seven): the user's shared one holds other sessions' scripts.
     let temp = super::review_shell::review_temp(&runtime.step_scratch(&binding).unwrap());
     assert_eq!(confinement.temp, temp);
+    // Where the engine and its agents keep sockets is hidden as the daemon sees it, not as the command's `TMPDIR`
+    // (the review's own temp) says (round ten): the daemon's temp folder and every lane's build folders.
+    assert_eq!(confinement.hidden, super::review_shell::engine_socket_folders(&runtime.build_base().unwrap()));
+    assert!(confinement.hidden.contains(&std::env::temp_dir()) && !confinement.hidden.contains(&temp), "{:?}", confinement.hidden);
     for key in ["TMPDIR", "CLAUDE_CODE_TMPDIR"] { assert_eq!(env(key).map(PathBuf::from), Some(temp.clone()), "{key}"); }
     assert_eq!(std::fs::metadata(&temp).unwrap().permissions().mode() & 0o777, 0o700);
     assert!(super::review_shell::hook_programs(&hooks).iter().all(|p| confinement.protected.contains(p)));

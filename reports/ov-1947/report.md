@@ -137,6 +137,40 @@ Each must exit with its own code (3), with its stderr reaching the caller and no
 file must show each command ran exactly once. Control: with the bound at one try (round eight's behaviour), it fails:
 8 or more of the 60 are refused with bwrap's `Can't create file` and `Can't bind mount` errors.
 
+## Correction to the seventh round (found in round nine's review)
+
+Round seven undid part of round six. Round six hid the user's `TMPDIR` as an empty tmpfs, because another agent's
+messaging socket counts as a server that runs things outside the sandbox, and those sockets live there. Round seven
+launches the review's Claude with `TMPDIR=<scratch>/tmp`, and the wrapper took its temps from the command's own
+`$TMPDIR` (`for d in /tmp ${TMPDIR:-/tmp}`). So the daemon's real temp folder (on this runner `~/.cache/fc-tmp`, which
+every agent the engine starts inherits) was no longer hidden. It was only read-only, with the sockets live at the
+command's start masked. That folder is where every engine-launched Claude binds its messaging socket
+(`cc-socks/<pid>.sock`), and where the daemon binds pane fanouts (`fanout::socket_path` uses `temp_dir()`). Other lanes
+start agents all the time, so a long-running sandboxed test or `build.rs` could wait for a new `cc-socks/<pid>.sock`
+and connect to it. That puts text into an unconfined `bypassPermissions` agent, which can rewrite the hooks' program.
+The send-back showed the mechanism under the wrapper's bwrap flags: a socket bound in `~/.cache/fc-tmp` after the
+command started accepted a connection from inside. Round nine's residual ("the engine's own servers live in those
+folders") was wrong for production. The reason was cut short again, and `workflow get` refused this session, so this
+round follows the part I could read.
+
+**What round ten does.** Where the engine and its agents keep sockets is baked into the wrapper as the daemon sees
+it, and never taken from the command's environment (`review_shell::engine_socket_folders`, `Confinement::hidden`).
+That is the daemon's `std::env::temp_dir()` and `TMPDIR`, its `TMUX_TMPDIR` and `XDG_RUNTIME_DIR`, and `build_base`.
+`build_base` holds every lane's build folder, and other lanes' tests bind their sockets there. Each becomes an empty
+tmpfs inside, so a socket bound there later is out of reach as well as the ones live at the start. Mounts still go
+parents first, so this review's own build folder (under `build_base`) and scratch are bound back writable. This also
+takes every other session's `claude-$UID` under the engine's temp out of sight, not just out of write. macOS needs
+none of it: its profile already refuses every unix-socket connect outside the writable folders.
+
+Standing tests: `review_shell::tests::a_socket_bound_after_a_command_starts_in_the_engines_temp_is_out_of_reach`
+runs a command through the real wrapper that waits up to 5 s for a socket and connects to it. The socket is bound
+1.5 s after the command starts. In a baked hidden folder the command never connects, the listener accepts nothing,
+and the folder is empty inside, while a writable folder under it is still there and writable. The same wait in a folder
+that is only read-only (round seven's state) does connect. That is the control in the same test, and it shows the
+test would see the hole. `the_engines_socket_folders_are_the_daemons_not_the_commands` checks the list.
+`gate_tests::the_verdict_command_writes_the_receipt_the_gate_reads` checks that the engine's launch passes that list
+to the wrapper, that it holds the daemon's temp folder, and that it doesn't hold the review's own temp.
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -220,6 +254,9 @@ file must show each command ran exactly once. Control: with the bound at one try
   - `/tmp` and `$TMPDIR` as empty folders of its own (tmpfs). Round seven: only this review's own Claude files are
     bound back (next bullet), never a `claude-$UID` other sessions share.
   - an empty tmpfs over `/run/user/$UID`, `$XDG_RUNTIME_DIR` and `$TMUX_TMPDIR`, where new servers appear too.
+    Round ten: and over the daemon's own temp folder, `TMUX_TMPDIR`, runtime folder and every lane's build folder,
+    baked into the wrapper as the daemon sees them (`engine_socket_folders`). The command's `TMPDIR` is the review's
+    own since round seven, so it no longer names where other agents bind their sockets.
   - `/dev/null` bound over every live pathname socket that `/proc/net/unix` lists and that would still be visible: the
     daemon's `farcoolerd.sock`, systemd, D-Bus, a tmux started with `-S` anywhere, a socket in the tree. `connect()`
     then finds a character device, not a socket. If `/proc/net/unix` can't be read, every command is refused.
@@ -447,11 +484,14 @@ Standing regression tests:
   review's verdict being forged by what the reviewer runs. Confining build steps is a larger change. Proposed
   follow-up: **"Engine: a build step's processes can't write the runner's binaries or hooks."**
 - **A socket bound after the command starts, outside the hidden folders.** The masks cover each socket that
-  `/proc/net/unix` lists when the command starts. A server that binds a new socket later, somewhere other than `/tmp`,
-  `$TMPDIR`, the runtime folder, `$TMUX_TMPDIR`, Claude's folder or the engine root, would be reachable by a command
-  still running. The engine's own servers (tmux, the daemon, the hook sockets) live in those folders or exist before a
-  review starts. Proposed follow-up if this matters: **"Engine: a review's commands run with Landlock's unix-socket
-  scope where the kernel has it."**
+  `/proc/net/unix` lists when the command starts. The hidden folders are empty inside, so nothing bound in them later
+  can be reached either. Since round ten that includes the engine's real temp folder, runtime folder, `TMUX_TMPDIR` and
+  every lane's build folder, as the daemon sees them, whatever the command's `TMPDIR` says. A server the engine doesn't
+  start that binds a new socket later somewhere else (a user's own program in their home, say) would be reachable by a
+  command still running. Every socket the engine and the agents it starts bind is in those folders: the agents'
+  `cc-socks`, pane fanouts, other lanes' test sockets, tmux. The daemon's and hooks' sockets under the engine root
+  exist before a review starts, and the root is hidden too. Proposed follow-up if this matters: **"Engine: a review's
+  commands run with Landlock's unix-socket scope where the kernel has it."**
 - **macOS doesn't make temp private.** `sandbox-exec` can't mount, so on macOS `/tmp` and `$TMPDIR` stay writable
   (and count as writable for the hooks' check), but for every `claude-$UID` other than the review's own (round seven), and unix-socket connections are refused everywhere but under the
   tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.

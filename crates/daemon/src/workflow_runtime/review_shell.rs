@@ -35,6 +35,16 @@
 //! its own under the step's scratch (`TMPDIR` and `CLAUDE_CODE_TMPDIR`, `review_temp`), and only that folder's
 //! `claude-$UID` is bound back; nothing in the shared `/tmp/claude-$UID` or the user's `$TMPDIR/claude-$UID` is.
 //!
+//! Round ten: round seven gave the review's Claude its own `TMPDIR`, and the wrapper took its temps from the command's
+//! own `$TMPDIR`, so the engine's real temp folder (the daemon's, which its agents inherit) stopped being hidden: it was
+//! only read-only, with the sockets live at the command's start masked. That folder is where every Claude the engine
+//! starts binds its messaging socket (`cc-socks/<pid>.sock`) and where the daemon binds pane fanouts, and other lanes
+//! start agents all the time; a socket bound after the command started could be connected to from inside. So where the
+//! engine and its agents keep sockets is baked into the wrapper as the daemon sees it (`engine_socket_folders`: its
+//! temp folder, `TMUX_TMPDIR` and runtime folder, and the base of every lane's build folder, where other lanes' tests
+//! bind theirs), never taken from the command's environment, and each is an empty folder inside, whatever socket comes
+//! to be in it later. (macOS refuses every unix socket connect outside the writable folders, so it needs none.)
+//!
 //! A review that would run on any other agent is refused (`review_agent_refusal`): Codex has no such prefix and its
 //! sandbox can't keep a path from being read, so its session log, which holds the key, would be in reach.
 //!
@@ -76,8 +86,25 @@ impl Exec {
         let writable = vec![self.tree(binding), self.step_build_dir(binding)?, scratch.clone()];
         let mut protected: Vec<String> = settings.map(|s| s.display().to_string()).into_iter().collect();
         protected.extend(hook_programs(hooks));
-        Ok(Confinement { root, writable, protected, temp: review_temp(&scratch) })
+        let hidden = engine_socket_folders(&self.build_base()?);
+        Ok(Confinement { root, writable, protected, temp: review_temp(&scratch), hidden })
     }
+}
+
+/// Where the engine and the agents it starts keep sockets, as the daemon sees them (round ten): its temp folder
+/// (`std::env::temp_dir`, which every agent it starts inherits as `TMPDIR` but a review's own: Claude's `cc-socks`, the
+/// daemon's pane fanouts), `TMUX_TMPDIR` and the runtime folder (tmux, systemd, D-Bus), and `build_base`, under which
+/// every lane's build folder is and other lanes' tests bind theirs. Taken from the daemon, never from the command,
+/// whose `TMPDIR` is the review's own. Each is an empty folder inside the sandbox, so a socket bound there after a
+/// command starts is out of its reach too. Linux only: macOS refuses unix socket connects outside the writable folders.
+pub(super) fn engine_socket_folders(build_base: &Path) -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") { return Vec::new(); }
+    let mut folders = vec![std::env::temp_dir()];
+    for key in ["TMPDIR", "TMUX_TMPDIR", "XDG_RUNTIME_DIR"] {
+        folders.extend(std::env::var_os(key).map(PathBuf::from).filter(|p| p.is_absolute()));
+    }
+    folders.push(build_base.to_path_buf());
+    folders
 }
 
 /// The review's own temp folder (round seven): its Claude's `TMPDIR` and `CLAUDE_CODE_TMPDIR`, so its `claude-$UID`
@@ -90,9 +117,13 @@ pub(super) fn review_temp(scratch: &Path) -> PathBuf { scratch.join("tmp") }
 /// and `$TMPDIR` are otherwise the command's own), with `root`, Claude's config folder and where same-user servers keep
 /// sockets hidden. `protected` is what the engine's hooks run and read outside the sandbox: their programs and the
 /// hooks file. The wrapper refuses every command if one of them would be writable inside. `temp` is the review's own
-/// temp folder (`review_temp`): only its `claude-$UID` is bound back, never a shared one.
+/// temp folder (`review_temp`): only its `claude-$UID` is bound back, never a shared one. `hidden` is where the engine
+/// and its agents keep sockets (`engine_socket_folders`), each an empty folder inside, but for the writable folders
+/// under one, which are bound back.
 #[derive(Clone, Debug)]
-pub(super) struct Confinement { pub root: PathBuf, pub writable: Vec<PathBuf>, pub protected: Vec<String>, pub temp: PathBuf }
+pub(super) struct Confinement {
+    pub root: PathBuf, pub writable: Vec<PathBuf>, pub protected: Vec<String>, pub temp: PathBuf, pub hidden: Vec<PathBuf>,
+}
 
 /// The program each hook command runs: its first word, as the shell would split it.
 pub(super) fn hook_programs(hooks: &[String]) -> Vec<String> {
@@ -169,10 +200,11 @@ pub(super) fn wrapper_script(hooks: &[String], confinement: &Confinement) -> Str
     let root = quote(&confinement.root.display().to_string());
     let own_temp = quote(&confinement.temp.display().to_string());
     let writable: Vec<String> = confinement.writable.iter().map(|p| p.display().to_string()).collect();
-    let (writable, protected, unnamed) = match (lines(writable.iter().map(String::as_str)),
-        lines(confinement.protected.iter().map(String::as_str))) {
-        (Some(writable), Some(protected)) => (writable, protected, ""),
-        _ => ("''".into(), "''".into(), "refuse \"a path it names holds a newline\"\n"),
+    let hidden: Vec<String> = confinement.hidden.iter().map(|p| p.display().to_string()).collect();
+    let (writable, protected, hidden, unnamed) = match (lines(writable.iter().map(String::as_str)),
+        lines(confinement.protected.iter().map(String::as_str)), lines(hidden.iter().map(String::as_str))) {
+        (Some(writable), Some(protected), Some(hidden)) => (writable, protected, hidden, ""),
+        _ => ("''".into(), "''".into(), "''".into(), "refuse \"a path it names holds a newline\"\n"),
     };
     let confine = if cfg!(target_os = "macos") { MACOS_CONFINE } else { LINUX_CONFINE };
     // On macOS /tmp and $TMPDIR can't be made the command's own, so they stay writable, and the hooks' check counts them.
@@ -189,11 +221,13 @@ own_temp={own_temp}
 claude_dir=${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}
 nl='
 '
+old_ifs=$IFS
 refuse() {{ echo "Far Cooler can't confine this review: $1" >&2; exit 126; }}
 {unnamed}set -f
 shared_temps={shared}
 baked_writable={writable}
 baked_protected={protected}
+baked_hidden={hidden}
 real() {{ [ -d "$1" ] && (cd "$1" 2>/dev/null && pwd -P); }}
 # A path as the kernel finds it from its folder: the folder resolved, the last name as it is.
 placed() {{ d=$(real "$(dirname "$1")") || return 1; b=$(basename "$1"); [ "$d" = / ] && d=; printf '%s/%s' "$d" "$b"; }}
@@ -208,6 +242,17 @@ for d in "$HOME/.claude" "$claude_dir" "$hide_root" "/run/user/$uid" ${{XDG_RUNT
   case "$nl$hidden$nl" in *"$nl$r$nl"*) continue ;; esac
   hidden="$hidden$nl$r"
 done
+# Where the engine and its agents keep sockets, as the daemon sees them, whatever the command's own environment says
+# (round ten): its temp folder, where every Claude it starts binds its messaging socket, and the build folders' base.
+IFS=$nl
+for d in $baked_hidden; do
+  case "$d" in /*) ;; *) refuse "a folder to hide isn't a full path: $d" ;; esac
+  r=$(real "$d") || continue
+  [ "$r" = / ] && refuse "it would hide /"
+  case "$nl$hidden$nl" in *"$nl$r$nl"*) continue ;; esac
+  hidden="$hidden$nl$r"
+done
+IFS=$old_ifs
 # /tmp and $TMPDIR, where the user's tmux, the daemon and other agents keep sockets. On Linux each is a fresh folder
 # of the command's own, with only this review's own Claude files bound back (round seven): its own temp's claude-$uid
 # and the file its Bash line writes its working folder to there. Every other session's claude-$uid is out of reach.
@@ -436,7 +481,7 @@ mod tests {
         }
 
         fn confinement(&self) -> Confinement {
-            Confinement { root: self.root.clone(), writable: vec![self.tree.clone()], temp: self.temp.clone(),
+            Confinement { root: self.root.clone(), writable: vec![self.tree.clone()], temp: self.temp.clone(), hidden: Vec::new(),
                 protected: [self.settings.display().to_string()].into_iter().chain(hook_programs(std::slice::from_ref(&self.hook))).collect() }
         }
 
@@ -728,6 +773,68 @@ t = socket.create_server(('127.0.0.1', 0)); socket.create_connection(t.getsockna
         assert_eq!(ran, (0..runs).map(|i| i.to_string()).collect::<Vec<_>>(), "each command ran exactly once");
     }
 
+    /// Round ten: the review's Claude has a `TMPDIR` of its own, so the engine's real temp folder (where every Claude
+    /// it starts binds its messaging socket, and the daemon its pane fanouts) isn't the command's `$TMPDIR`. A command
+    /// that waits there for a socket bound after it started, as one another lane's new agent binds, never sees it: the
+    /// folder is baked into the wrapper and empty inside. The same wait in a folder that is only read-only does connect,
+    /// which is what round seven left and shows the test would see it. A writable folder under the engine's (a review's
+    /// own build folder under every lane's base) is still there and writable, and so are the review's own sockets.
+    #[test]
+    fn a_socket_bound_after_a_command_starts_in_the_engines_temp_is_out_of_reach() {
+        if !bwrap_works() { eprintln!("bwrap can't run here; skipped"); return; }
+        let Some(setup) = Setup::new() else { eprintln!("the build folder is under a temp folder; skipped"); return; };
+        let engine_temp = setup.scratch.path().join("t");
+        let read_only = setup.scratch.path().join("r");
+        let own_build = engine_temp.join("b/mine");
+        std::fs::create_dir_all(engine_temp.join("c")).unwrap();
+        std::fs::create_dir_all(&read_only).unwrap();
+        std::fs::create_dir_all(&own_build).unwrap();
+        std::fs::write(engine_temp.join("present"), "x").unwrap();
+        let mut confinement = setup.confinement();
+        confinement.hidden = vec![engine_temp.clone()];
+        confinement.writable.push(own_build.clone());
+        let wait_and_connect = |socket: &Path| format!(r#"ls -A {d}; python3 -c "
+import socket, time
+for _ in range(100):
+    try:
+        s = socket.socket(socket.AF_UNIX); s.connect('{s}'); s.sendall(b'from inside'); print('CONNECTED'); break
+    except OSError: time.sleep(0.05)
+else: print('NEVER')"; echo mine > {b}/out && cat {b}/out"#,
+            d = engine_temp.display(), s = socket.display(), b = own_build.display());
+        for (folder, reached) in [(engine_temp.join("c"), false), (read_only.clone(), true)] {
+            let socket = folder.join("4.sock");
+            let _ = std::fs::remove_file(&socket);
+            let script = setup.scratch.path().join("review-shell");
+            std::fs::write(&script, wrapper_script(std::slice::from_ref(&setup.hook), &confinement)).unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let child = Command::new(&script).arg(wait_and_connect(&socket)).env("HOME", &setup.home)
+                .env_remove("CLAUDE_CONFIG_DIR").env("TMPDIR", &setup.temp).current_dir(&setup.tree)
+                .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+            // Bound once the command has started, as another lane's new Claude binds its messaging socket.
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let out = child.wait_with_output().unwrap();
+            let seen = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let accepted = listener.accept().is_ok();
+            assert_eq!(seen.contains("CONNECTED"), reached, "{}: {seen}", folder.display());
+            assert_eq!(accepted, reached, "{}: {seen}", folder.display());
+            assert!(!reached || !seen.contains("NEVER"), "{seen}");
+            assert!(!seen.contains("present") && !seen.lines().any(|l| l == "c"), "the engine's temp is empty inside: {seen}");
+            assert!(out.status.success() && seen.contains("mine"), "a writable folder under it is still writable: {seen}");
+            std::fs::remove_file(&socket).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_engines_socket_folders_are_the_daemons_not_the_commands() {
+        let base = Path::new("/home/u/.cache/farcooler-builds");
+        let folders = engine_socket_folders(base);
+        assert_eq!(folders.first(), Some(&std::env::temp_dir()), "{folders:?}");
+        assert_eq!(folders.last().map(PathBuf::as_path), Some(base), "{folders:?}");
+        assert!(folders.iter().all(|f| f.is_absolute()), "{folders:?}");
+    }
+
     /// For the end-to-end proof with the real `claude` (reports/ov-1947/evidence/verdict-proof/e2e.sh): writes the
     /// wrapper the engine would for `PROOF_SETTINGS` and `PROOF_ROOT` to `PROOF_OUT`.
     #[test]
@@ -738,7 +845,8 @@ t = socket.create_server(('127.0.0.1', 0)); socket.create_connection(t.getsockna
         let hooks = hook_commands(&settings);
         let writable = std::env::var("PROOF_WRITABLE").map(|w| w.split(':').map(PathBuf::from).collect()).unwrap_or_default();
         let protected = [var("PROOF_SETTINGS")].into_iter().chain(hook_programs(&hooks)).collect();
-        let confinement = Confinement { root: PathBuf::from(var("PROOF_ROOT")), writable, protected, temp: PathBuf::from(var("PROOF_TEMP")) };
+        let hidden = std::env::var("PROOF_HIDDEN").map(|w| w.split(':').map(PathBuf::from).collect()).unwrap_or_default();
+        let confinement = Confinement { root: PathBuf::from(var("PROOF_ROOT")), writable, protected, temp: PathBuf::from(var("PROOF_TEMP")), hidden };
         std::fs::write(var("PROOF_OUT"), wrapper_script(&hooks, &confinement)).unwrap();
         std::fs::set_permissions(var("PROOF_OUT"), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
