@@ -37,7 +37,9 @@ pub(super) use crate::workflow_summary::HIDDEN;
 
 /// Runner-prepared inputs.
 #[derive(Default)]
-pub(super) struct Prepared { pub tree: Option<RunTree>, pub close_verified: bool, pub queue_hold: Option<String> }
+pub(super) struct Prepared { pub tree: Option<RunTree>, pub close_verified: bool, pub queue_hold: Option<String>,
+    /// The commit the remote was read for and found on the target, for a Failed run moved to done (ov-1958).
+    pub landed: Option<String> }
 
 fn command_reply(receipt: Receipt) -> serde_json::Value {
     let reason = match &receipt.result {
@@ -358,7 +360,7 @@ impl Runtime {
     pub(super) fn wire_command_with(&self, workspace: &str, principal: &str, deciders: &[String], actor: Option<&WorkflowActor>, action: Action,
         prepared: Prepared) -> Result<serde_json::Value>
     {
-        let Prepared { tree, close_verified, queue_hold } = prepared;
+        let Prepared { tree, close_verified, queue_hold, landed } = prepared;
         let payload = serde_json::to_string(&(principal, &action))?;
         if payload.len() > MAX_BYTES { return Err(Error::Refused("oversized command")); }
         // A proposal is filed and answered by the daemon before the engine is involved (`workflow_drafts`).
@@ -549,6 +551,14 @@ impl Runtime {
                 Action::Move { item, run, pin, to, .. } => {
                     if !state.items.get(item).is_some_and(|i| &i.run == run && &i.pin == pin) {
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Stale))?
+                    } else if let Some(sha) = self.move_landed_sha(workspace, item, run, pin, to)? {
+                        // A Failed run moved to done closes as landed (ov-1958), only with the commit the remote holds.
+                        if landed.as_deref() == Some(sha.as_str()) {
+                            let input = input(Command::Land { item:item.clone(),commit:sha },Grant::Controller);
+                            self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
+                        } else {
+                            self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Evidence))?
+                        }
                     } else {
                         let input = input(Command::Move { item:item.clone(),to:to.clone() },Grant::Controller);
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?

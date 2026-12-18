@@ -130,9 +130,20 @@ impl Runtime {
                     let queue_check = self.wire_queue_check(&admission.workspace(), &admission.principal(), &action).await?;
                     // The remote is read before anything is written: a commit it does not hold lands nothing.
                     // It is the last await, so the recheck below sees any authority lost while it was pending.
-                    let landed_refusal = if let farcooler_protocol::workflow_commands::Action::Landed { item, run, pin, sha, .. } = &*action {
-                        self.landed_check(&admission.workspace(), item, run, pin, sha).await?
-                    } else { None };
+                    // A Failed run moved to done closes as landed (ov-1958), so its commit is read for the same way.
+                    let (landed_refusal, landed) = match &*action {
+                        farcooler_protocol::workflow_commands::Action::Landed { item, run, pin, sha, .. } =>
+                            (self.landed_check(&admission.workspace(), item, run, pin, sha).await?, None),
+                        farcooler_protocol::workflow_commands::Action::Move { item, run, pin, to, .. } =>
+                            match self.move_landed_sha(&admission.workspace(), item, run, pin, to)? {
+                                Some(sha) => match self.landed_check(&admission.workspace(), item, run, pin, &sha).await? {
+                                    Some(why) => (Some(why), None),
+                                    None => (None, Some(sha)),
+                                },
+                                None => (None, None),
+                            },
+                        _ => (None, None),
+                    };
                     // No await separates final retained authority recheck from receipt/transaction.
                     admission.recheck().and_then(|()| admission.permits(&action))
                         .map_err(|_| Error::Refused("workflow caller authority changed"))?;
@@ -148,7 +159,7 @@ impl Runtime {
                     } else if let farcooler_protocol::workflow_commands::Action::Resolve { mutation, item, run, pin } = &*action {
                         self.resolve_wire(&admission.workspace(), item, run, pin, mutation.epoch).await?
                     } else {
-                        self.wire_command_with(&admission.workspace(), &admission.principal(), &deciders, Some(&admission.actor()), *action, wire_commands::Prepared { tree, close_verified, queue_hold })?
+                        self.wire_command_with(&admission.workspace(), &admission.principal(), &deciders, Some(&admission.actor()), *action, wire_commands::Prepared { tree, close_verified, queue_hold, landed })?
                     };
                     if get {
                         let epoch = result.pointer("/state/epoch").and_then(|v| v.as_u64()).unwrap_or(1);

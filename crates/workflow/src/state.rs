@@ -351,6 +351,14 @@ impl Item {
                 || self.phase == Phase::WaitingApproval && self.definition.is_ticket())
     }
 
+    /// The commit a run's group pushed to the target before the group failed (ov-1958): the run sits Failed at its
+    /// join, landed with red CI, and closes as landed once a main CI that includes the commit passes.
+    pub fn landed_red_ci(&self) -> Option<&str> {
+        let at_join = self.definition.stages.get(self.stage).is_some_and(|s| matches!(s.kind, StageKind::Join { .. }));
+        self.landed.as_deref().filter(|sha| self.phase == Phase::Failed && at_join && self.pending.is_none()
+            && self.group_of.is_none() && self.follows.is_none() && self.candidate.as_deref() == Some(*sha))
+    }
+
     fn review_return_target(&self) -> Option<&str> {
         if self.definition.schema == 2 {
             match self.definition.stages.get(self.stage)?.routes.get("rejected") {

@@ -39,6 +39,19 @@ impl Runtime {
         if let Some(change) = AFTER_LANDED_READ.lock().unwrap().remove(workspace) { change(); }
         Ok(if on_target { None } else { Some("The commit is not on the target branch on the remote.".to_string()) })
     }
+    /// The commit a `move --to done` closes a Failed run as landed with (ov-1958): the one its landing group pushed
+    /// before the group failed, or else, for a run failed at its join, the candidate the join took from its group (a run
+    /// that failed there before ov-1958 recorded no landed commit). `None` when the move is anything else, which the reducer
+    /// decides as before. The commit still has to be on the target on the remote: `landed_check` reads it first.
+    pub(super) fn move_landed_sha(&self, workspace: &str, item_id: &str, run: &str, pin: &str, to: &str) -> Result<Option<String>> {
+        if to != "done" { return Ok(None) }
+        let Some(state) = self.state(workspace)? else { return Ok(None) };
+        Ok(state.items.get(item_id)
+            .filter(|i| i.run == run && i.pin == pin && i.phase == Phase::Failed && !i.definition.is_ticket())
+            .and_then(|i| i.landed.clone().or_else(|| i.definition.stages.get(i.stage)
+                .filter(|s| matches!(s.kind, StageKind::Join { adopt: true, .. })).and(i.candidate.clone())))
+            .filter(|sha| sha_ok(sha)))
+    }
     /// A person's word on an uncertain push, believed only after the remote is read: `landed` needs the
     /// pushed commit on the target and `not landed` needs it absent. The word is written as the push's own
     /// settlement, replacing whatever settlement the crash left; the next sweep resolves the item from it,

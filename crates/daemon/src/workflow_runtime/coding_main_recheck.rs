@@ -49,6 +49,29 @@ impl Runtime {
         })))
     }
 
+    /// Close each run landed with red CI once a main CI that includes its commits passes (ov-1958). The group
+    /// pushed them, so they are on the target; only the store's verdicts are read, so this runs on every scan.
+    pub(in crate::workflow_runtime) fn close_landed_on_green(&self, workspaces: &[String], now_ms: i64) -> Result<usize> {
+        let mut closed = 0;
+        for workspace in workspaces {
+            let Some(state) = self.state(workspace)? else { continue };
+            let landed: Vec<(String, String)> = state.items.iter()
+                .filter_map(|(id, item)| item.landed_red_ci().map(|sha| (id.clone(), sha.to_owned()))).collect();
+            for (item, sha) in landed {
+                match self.store.workflow_green_since(workspace, &sha) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(error) => { tracing::warn!(%workspace, %item, %error, "could not read whether main went green"); continue; }
+                }
+                match self.internal(workspace, Command::Land { item: item.clone(), commit: sha }, Grant::Controller, now_ms)?.result {
+                    Ok(_) => closed += 1,
+                    Err(refusal) => tracing::warn!(%workspace, %item, ?refusal, "a run landed with red CI was not closed on a green main"),
+                }
+            }
+        }
+        Ok(closed)
+    }
+
     /// The red group's own CI wait, bound as it ran: its configuration names the provider and every workflow
     /// that has to pass. The group itself may have left live state.
     fn main_binding(&self, red: &RedMain, now_ms: i64) -> Result<Option<(Exec, Binding)>> {

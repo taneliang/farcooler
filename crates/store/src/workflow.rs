@@ -199,6 +199,11 @@ impl Store {
         landing_ci::red_mains(&self.conn())
     }
 
+    /// Whether a main CI including `sha`, which `workspace` pushed, has since passed (ov-1958).
+    pub fn workflow_green_since(&self, workspace: &str, sha: &str) -> Result<bool> {
+        landing_ci::green_since(&self.conn(), workspace, sha)
+    }
+
     /// Check the hold and the fix mark against the same snapshot before a push.
     pub fn workflow_landing_held(&self, workspace: &str, item: &str, resource: &str) -> Result<bool> {
         let mut conn = self.conn();

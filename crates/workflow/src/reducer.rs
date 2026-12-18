@@ -1032,6 +1032,15 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 if ticket.phase == Phase::Failed && let Some(reason) = &group_reason {
                     describe_failure(&mut ticket, &format!("Group {gid} failed at {reason}"), None);
                 }
+                // Its commits are on the target, so it is landed with red CI, never rejected (ov-1958): it
+                // closes once a main CI that includes them passes, or when a person moves it to done.
+                if label == "landed" && ticket.phase == Phase::Failed && ticket.candidate == group_pushed
+                    && let Some(sha) = &group_pushed {
+                    ticket.landed = Some(sha.clone());
+                    let short = sha.get(..12).unwrap_or(sha);
+                    describe_failure(&mut ticket, &format!("Its commits landed on the target in {short}; \
+                        it closes as landed once a main CI that includes them passes."), None);
+                }
             }
             next.items.insert(member.item, ticket);
         }

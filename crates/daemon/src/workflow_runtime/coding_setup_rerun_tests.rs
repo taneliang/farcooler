@@ -151,7 +151,8 @@ async fn a_real_test_failure_in_the_previous_ci_is_not_rerun_after_the_successor
     let (previous, gated, gated_on, state) = land(dir.path(), &mut runtime).await;
     assert_eq!(sends(dir.path()), 0, "nothing was rerun");
     assert_eq!(effects(&runtime, &previous, StageKind::RerunCi), 0);
-    assert!(PREVIOUS.iter().all(|m| phase_of(&state, m) == Some(Phase::Failed)), "2895's red CI fails 2895");
+    // 2895's red CI is not rerun, but 2924's green CI includes 2895's commits, so 2895 closes as landed (ov-1958).
+    assert!(PREVIOUS.iter().all(|m| phase_of(&state, m) == Some(Phase::Done)), "2924's green closes 2895 as landed");
     assert_eq!(effects(&runtime, &gated, StageKind::Run), 1);
     assert_eq!(push_fact(&runtime, &gated)["label"], "passed");
     assert_eq!(remote_head(&runtime).await, gated_on);

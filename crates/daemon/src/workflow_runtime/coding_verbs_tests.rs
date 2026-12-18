@@ -1090,7 +1090,8 @@ async fn two_gated_groups_push_while_the_first_ci_runs() {
         let remote = &runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository;
         adapters::git(remote, &["merge-base", "--is-ancestor", &first_sha, &second_sha]).await.unwrap();
         assert_eq!(candidate_of(&state, "two"), Some(second_sha.as_str()));
-        assert_eq!(phase_of(&state, "one"), Some(if red { Phase::Failed } else { Phase::Done }));
+        // A red first CI still lands `one`: its commits are on main, and the second push's green CI includes them (ov-1958).
+        assert_eq!(phase_of(&state, "one"), Some(Phase::Done));
         assert_eq!(candidate_of(&state, "one"), Some(first_sha.as_str()));
         if red {
             let failed = &state.items[&first_group];

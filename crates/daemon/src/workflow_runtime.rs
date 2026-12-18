@@ -517,6 +517,7 @@ impl Runtime {
                 // can leave this sweep open for several scans.
                 self.next_lease = self.service_mode.then_some(scan_at.saturating_add(1_000));
                 self.launch_ready(&current, scan_at, running, futures, &mut count).await?;
+                count += self.close_landed_on_green(&current, scan_at)?;
                 cleanup_requested |= count != before;
                 if main_look.is_none() && !stopping {
                     main_look = self.main_look(&current, scan_at)?;
@@ -834,6 +835,8 @@ mod send_back_tests;
 mod pass_carry_tests;
 #[cfg(test)]
 mod landed_tests;
+#[cfg(test)]
+mod landed_red_ci_tests;
 #[cfg(test)]
 mod fold_trees_tests;
 #[cfg(test)]
