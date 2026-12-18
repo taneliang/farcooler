@@ -499,7 +499,9 @@ fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
         TaskStatus::NeedsDecision => {
             let notes = inputs.notes.get(&task.id).map(Vec::as_slice).unwrap_or_default();
             let question = waiting_question(task, notes)?;
-            if question.is_none() && inputs.at_limit.contains(&task.id) { return None; }
+            // The provider's one item speaks for a run at its limit, and so for the engine's own wait line on it.
+            let engines = question.is_none_or(|q| q.extra.get("stop").is_some());
+            if engines && inputs.at_limit.contains(&task.id) { return None; }
             let hosts = inputs.remote_hosts.get(&task.repository_id).map(Vec::as_slice).unwrap_or_default();
             if let Some((note, thread)) = question.and_then(|q| Some((q, pr::thread_of(q, hosts)?))) {
                 return Some(pr::thread_signal(task, note, thread, hosts));
@@ -940,7 +942,11 @@ mod tests {
         let quiet = fleet.task(TaskStatus::NeedsDecision, 5 * MINUTE);
         let asked = fleet.task(TaskStatus::NeedsDecision, 5 * MINUTE);
         fleet.note(asked, NoteKind::Question, "Which PDF library?", serde_json::json!({}), 5 * MINUTE);
-        fleet.inputs.at_limit.extend([quiet, asked]);
+        // The engine's own wait line for the stop (ov-1977) is the provider item's to say.
+        let stopped = fleet.task(TaskStatus::NeedsDecision, 5 * MINUTE);
+        fleet.note(stopped, NoteKind::Question, "The run failed at build.",
+            serde_json::json!({ "decider": "owner", "options": ["Retry"], "stop": "run:1" }), 5 * MINUTE);
+        fleet.inputs.at_limit.extend([quiet, asked, stopped]);
         let items = fleet.items();
         assert_eq!(items.len(), 1, "{items:#?}");
         assert_eq!(items[0].question, "Which PDF library?");
@@ -1291,6 +1297,20 @@ mod tests {
         let items = fleet.items();
         assert_eq!(items[0].question, "Which PDF library? · owner decides: printpdf or typst\n\nAll three render our invoices.");
         assert_eq!(items[0].actions.len(), 2);
+    }
+
+    /// ov-1977: a run the engine stopped (failed, at a review limit or a join conflict) reads the wait line the
+    /// engine wrote for it, never a bare "Needs a decision".
+    #[test]
+    fn a_failed_runs_row_reads_the_engines_wait_line() {
+        let mut fleet = Fleet::new();
+        let task = fleet.task(TaskStatus::NeedsDecision, MINUTE);
+        fleet.note(task, NoteKind::Question, "The run failed at review and did not land: review limit reached.",
+            serde_json::json!({ "decider": "owner", "options": ["Retry", "Send back", "Decline"], "stop": "run:2:0:1:0:Failed" }), MINUTE);
+        let items = fleet.items();
+        assert_eq!(items[0].question,
+            "The run failed at review and did not land: review limit reached. · owner decides: Retry or Send back or Decline");
+        assert_eq!(items[0].actions.len(), 3);
     }
 
     #[test]

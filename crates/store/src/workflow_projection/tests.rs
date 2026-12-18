@@ -404,3 +404,52 @@ fn ov1179_a_publication_notice_is_informational_not_engine_work() {
     assert_eq!(store.get_task(notice).unwrap().status,TaskStatus::InReview);
     assert!(store.untracked_tickets(None).unwrap().is_empty(),"an informational publication notice must not advance the engine revision");
 }
+
+/// ov-1977: a run the engine stops for a person brings its card to Needs you with a wait line: the failure as the
+/// reason, the owner as the decider, and the choices. A failed run said nothing before (ov-1922, ov-1944).
+#[test]
+fn a_run_stopped_for_a_person_says_why_who_decides_and_the_choices() {
+    let open_line = |b: &Board| {
+        let notes = b.store.notes_for(b.task.id, Some(crate::models::NoteKind::Question)).unwrap();
+        (notes.len(), notes.last().and_then(crate::wait_line::of_note))
+    };
+    let b = board();
+    enqueue(&b, Definition::tracker("owner"));
+    assert_eq!(seen(&b), ("needs_decision".into(), Some("needs_you".into())));
+    let (asked, line) = open_line(&b);
+    let line = line.expect("an approval wait carries a wait line");
+    assert_eq!((asked, line.decider.as_str(), line.options.clone()), (1, "owner", vec!["Approve".to_string(), "Decline".into()]));
+    assert!(line.reason.contains("approval"), "{}", line.reason);
+
+    let b = board();
+    enqueue(&b, Definition::coding());
+    for n in 0..5 {
+        let state = b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
+        if state.items[&b.task.key].phase == Phase::Failed { break; }
+        let item = &state.items[&b.task.key];
+        let effect = item.pending.clone().expect("a stage is in flight");
+        let claim = b.store.workflow_claim_effect(&state.workspace, &effect, "fixture-runtime", state.revision, state.epoch, 1000, 2000).unwrap().unwrap();
+        assert!(b.store.workflow_admit_effect(&claim, 1001).unwrap());
+        let c = Command::Observe { item: b.task.key.clone(), effect: effect.clone(), run: item.run.clone(), fence: item.fence, outcome: Outcome::SafeFailure };
+        let grant = Grant::Operation { effect, run: item.run.clone(), fence: item.fence };
+        b.store.workflow_apply(&input(&b, &format!("fail-{n}"), state.revision, grant, c)).unwrap().result.unwrap();
+        // Until it fails, the run asks nobody anything.
+        let failed = b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap().items[&b.task.key].phase == Phase::Failed;
+        if !failed { assert_eq!(open_line(&b).0, 0); }
+    }
+    assert_eq!(seen(&b), ("needs_decision".into(), Some("needs_you".into())));
+    let (asked, line) = open_line(&b);
+    let line = line.expect("a failed run carries a wait line");
+    assert_eq!(asked, 1);
+    assert_eq!(line.decider, "owner");
+    assert_eq!(line.options, ["Retry", "Send back", "Decline"]);
+    assert!(line.reason.starts_with("The run failed at stage-0 and did not land: The operation failed"), "{}", line.reason);
+    // A command that leaves the stop as it was asks nothing again.
+    let state = b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
+    let conn = b.store.conn();
+    let tx = conn.unchecked_transaction().unwrap();
+    super::project(&tx, &b.ws.to_string(), &state, None).unwrap();
+    tx.commit().unwrap();
+    drop(conn);
+    assert_eq!(open_line(&b).0, 1, "one stop, one question");
+}

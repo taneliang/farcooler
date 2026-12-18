@@ -57,6 +57,38 @@ pub fn refuse_without(store: &crate::Store, task: uuid::Uuid, to: TaskStatus) ->
     }
 }
 
+/// The wait line of a run the engine stops for a person, and a key naming that one stop (ov-1977). The
+/// projection puts a run that failed, waits on an approval, is uncertain, or waits on a person's review in
+/// `needs_decision` (`workflow_projection::place`); a card that arrives there says why, from the run itself:
+/// the step it stopped at and the run's own reason. `None` for every other phase. The key changes when the
+/// run stops again (another step, attempt, retry or phase), so each stop is asked once.
+pub(crate) fn of_run(item: &farcooler_workflow::Item) -> Option<(WaitLine, String)> {
+    use farcooler_workflow::{Phase, Progression, Reviewer, StageKind};
+    let stage = item.definition.stages.get(item.stage);
+    let step = stage.map_or("its step", |s| s.id.as_str());
+    // The run's reason often starts with the step's name, which the line already says.
+    let why = item.reason.as_deref().map(str::trim)
+        .map(|r| r.strip_prefix(step).and_then(|r| r.strip_prefix(':')).map_or(r, str::trim)).filter(|r| !r.is_empty());
+    let with = |said: String| match why { Some(why) => format!("{said}: {why}"), None => format!("{said}.") };
+    let owner = || "owner".to_string();
+    let (reason, decider, options): (String, String, &[&str]) = match item.phase {
+        Phase::Failed => (with(format!("The run failed at {step} and did not land")), owner(), &["Retry", "Send back", "Decline"]),
+        Phase::Uncertain => (with(format!("The run is uncertain at {step}: what it did is unknown")), owner(), &["Resolve", "Cancel"]),
+        Phase::WaitingApproval => {
+            let principal = stage.and_then(|s| match &s.progression { Progression::AwaitApproval { principal } => Some(principal.clone()), _ => None });
+            (with(format!("The run waits for approval to start {step}")), principal.unwrap_or_else(owner), &["Approve", "Decline"])
+        }
+        Phase::WaitingReview => match stage.map(|s| &s.kind) {
+            Some(StageKind::Review(Reviewer::Person(person))) =>
+                (with(format!("The run waits for {person}'s review at {step}")), person.clone(), &["Accept", "Send back"]),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let key = format!("{}:{}:{}:{}:{}:{:?}", item.run, item.stage, item.iteration, item.attempt, item.retries, item.phase);
+    Some((WaitLine { reason, decider, options: options.iter().map(|o| o.to_string()).collect() }, key))
+}
+
 #[cfg(test)]
 #[path = "wait_line_tests.rs"]
 mod tests;

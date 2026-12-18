@@ -128,6 +128,7 @@ and wait for the next check-in. Inspect other refusals before retrying.
    Use `workflow hold <ws> <key>` to stop the run before landing. Once the ticket reads Held, use `workflow resume-ticket <ws> <key>` to continue it.
    Use `workflow red-main-fix <ws> <key> on` to let one ticket keep building during landing checks and move its landing ahead of waiting groups for the same target. Plan shows the mark. Use the same command with `off` to clear it.
    `workflow retry <ws> <key>` retries a failed step within its allowance. After the review limit, it rebuilds in the same checkout with the last finding and a fresh gate allowance.
+   A run the engine stops for a person (failed, uncertain, awaiting approval or a person's review) asks on its card itself: the run's reason, who decides, and the choices. An owner's answer there maps to a verb: Retry is `workflow retry`, Send back `workflow send-back`, Decline `workflow decline`, Approve `workflow approve`, Resolve `workflow resolve`.
    A provider at its limit fails the step with `usage limit until <time>`, unless the step has a fallback.
    `workflow model <ws> <key> <model>` moves a queued, failed or running ticket to another listed model, in the same worktree.
    A worktree step left `Uncertain`, or a cancel stuck behind one: `workflow resolve …`. The runner names anything that

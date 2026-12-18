@@ -10,6 +10,9 @@ const HELD: Duration = Duration::from_secs(60);
 /// And while nothing waits, so the plan doesn't go on calling a green main red.
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
+/// A run to close as landed: its item, its commit, and for a run no join marked, its run and pin.
+type Landed = (String, String, Option<(String, String)>);
+
 impl Runtime {
     /// The look that's due now, if any: the red mains it finds green. A pumped test runtime is always due.
     pub(in crate::workflow_runtime) fn main_look(&mut self, workspaces: &[String], now_ms: i64)
@@ -59,7 +62,7 @@ impl Runtime {
         let mut closed = 0;
         for workspace in workspaces {
             let Some(state) = self.state(workspace)? else { continue };
-            let landed: Vec<(String, String, Option<(String, String)>)> = state.items.iter().filter_map(|(id, item)| {
+            let landed: Vec<Landed> = state.items.iter().filter_map(|(id, item)| {
                 if let Some(sha) = item.landed_red_ci() { return Some((id.clone(), sha.to_owned(), None)) }
                 unmarked_landed(item).map(|sha| (id.clone(), sha.to_owned(), Some((item.run.clone(), item.pin.clone()))))
             }).collect();

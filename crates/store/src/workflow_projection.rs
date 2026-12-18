@@ -141,6 +141,8 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
         // A run closed as landed names its commit, which the line keeps (ov-1231).
         let landed = if stage == Stage::Landed { lead.unwrap_or(item).landed.clone().or_else(|| item.landed.clone()) } else { None };
         let note = if stage == Stage::Landed { item.landing_ci.as_ref().and_then(|ci| ci.note()) } else { None };
+        // A run that stops for a person says why, who decides and between what (ov-1977), before its card arrives.
+        if status == TaskStatus::NeedsDecision && !ticket { ask(tx, &task, lead.unwrap_or(item))?; }
         if differs { moves.push((task, status, stage, have, line, ticket, landed, note)); }
     }
     if moves.is_empty() { return Ok(Vec::new()); }
@@ -155,6 +157,18 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
     for sql in &saved { tx.execute_batch(sql)?; }
     written?;
     Ok(moved)
+}
+/// Write the wait line of the stop `item` made, unless the card's latest question is already that stop's.
+fn ask(tx: &Transaction<'_>, task: &[u8], item: &Item) -> Result<()> {
+    let Some((line, stop)) = crate::wait_line::of_run(item) else { return Ok(()) };
+    let asked: Option<Option<String>> = tx.query_row("SELECT json_extract(extra,'$.stop') FROM task_notes WHERE task_id=?1 AND kind=?2
+        ORDER BY at DESC, rowid DESC LIMIT 1", params![task, NoteKind::Question.as_str()], |r| r.get(0)).optional()?;
+    if asked.flatten().as_deref() == Some(stop.as_str()) { return Ok(()); }
+    let id = uuid::Uuid::from_slice(task).map_err(|e| WorkflowError::Board(e.to_string()))?;
+    let extra = serde_json::json!({ "decider": line.decider, "options": line.options, "stop": stop });
+    crate::tasks::insert_note(tx, id, NoteKind::Question, Actor::Runner, &line.reason, &extra, None)
+        .map_err(|e| WorkflowError::Board(e.to_string()))?;
+    Ok(())
 }
 /// What the daemon registers to hear of engine moves.
 pub type BoardListener = std::sync::Arc<dyn Fn(&[BoardMove]) + Send + Sync>;
