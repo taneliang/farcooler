@@ -13,7 +13,7 @@
 //! wildcard, so the compiler holds that side. Dispatch matches wire names and
 //! the compiler cannot.
 //!
-//! So `rpc.rs` is parsed (ov-171) and the patterns of the arms are read off the
+//! So `rpc.rs` and its family links are parsed (ov-171) and the patterns of the arms are read off the
 //! syntax tree: a name in a log line, a comment or a string argument is not an
 //! arm. The check was a scan of the source text for string literals, which
 //! counted all of those, so a method could be "dispatched" with its arm
@@ -25,7 +25,15 @@ use farcooler_protocol::method::Method;
 use syn::visit::Visit;
 use syn::{Expr, ExprMatch, Lit, Pat};
 
-const RPC: &str = include_str!("../../src/rpc.rs");
+/// `rpc.rs` and the family links of `Rpc::dispatch`'s chain (ov-1995): the
+/// method's arm is in whichever of them owns its family.
+const RPC: &[&str] = &[
+    include_str!("../../src/rpc.rs"),
+    include_str!("../../src/rpc/dispatch_terminal.rs"),
+    include_str!("../../src/rpc/dispatch_worktree.rs"),
+    include_str!("../../src/rpc/dispatch_workspace.rs"),
+    include_str!("../../src/rpc/dispatch_changes.rs"),
+];
 
 /// The string literals in an arm's pattern: `"a"`, or `"a" | "b"`.
 fn literals(pat: &Pat, into: &mut BTreeSet<String>) {
@@ -73,17 +81,19 @@ fn dispatched() -> (BTreeSet<String>, usize) {
     struct Find(Option<Arms>);
     impl<'ast> Visit<'ast> for Find {
         fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
-            if node.sig.ident == "dispatch" && node.sig.asyncness.is_some() {
-                let mut arms = Arms::default();
+            let name = node.sig.ident.to_string();
+            if (name == "dispatch" || name.starts_with("dispatch_")) && node.sig.asyncness.is_some() {
+                let arms = self.0.get_or_insert_with(Arms::default);
                 arms.visit_block(&node.block);
-                self.0 = Some(arms);
             }
             syn::visit::visit_impl_item_fn(self, node);
         }
     }
-    let file = syn::parse_file(RPC).expect("rpc.rs parses");
     let mut find = Find(None);
-    find.visit_file(&file);
+    for source in RPC {
+        let file = syn::parse_file(source).expect("rpc.rs and its dispatch links parse");
+        find.visit_file(&file);
+    }
     let arms = find.0.expect("rpc.rs declares `async fn dispatch` in an impl");
     (arms.routes, arms.matches)
 }

@@ -156,9 +156,9 @@ fn reads_never_require_more_than_read() {
 /// Guard the removal seam too: read-only workflow checks alone missed this scan.
 #[test]
 fn removal_status_scan_runs_on_a_worker() {
-    let source = include_str!("rpc.rs");
+    let source = include_str!("rpc/dispatch_worktree.rs");
     let removal = source.split("\"worktree.remove\" => {").nth(1).unwrap()
-        .split("\"terminal.create\" => {").next().unwrap();
+        .split("\n            \"").next().unwrap();
     assert!(!removal.contains("svc.removal_needs_confirmation"), "RPC must not run the status scan");
     assert!(removal.contains("status_work::needs_confirmation"), "removal must still check for uncommitted work");
     let worker = include_str!("rpc/status_work.rs");
@@ -204,7 +204,7 @@ async fn removal_rpc_preserves_the_dirty_worktree_confirmation() {
 /// Explicit Changes reads can also miss their cache and scan the working tree.
 #[test]
 fn changes_status_scans_run_on_a_worker() {
-    let source = include_str!("rpc.rs");
+    let source = [include_str!("rpc/dispatch_changes.rs"), include_str!("rpc/dispatch_worktree.rs")].join("\n");
     for method in ["changes.change_set", "changes.file_diff", "changes.set_base", "changes.mark_read", "worktree.create"] {
         let arm = source.split(&format!("\"{method}\" => {{")).nth(1).unwrap()
             .split("\n            \"").next().unwrap();
