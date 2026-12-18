@@ -24,6 +24,9 @@ deployed, is the owner's to set up; the steps are in [Owner's steps](#owners-ste
     key's route instead of the passkey on the line: `step_up_failed`.
   - A challenge this connection didn't ask for, or a replay: `challenge_expired`.
   - It is not an admin action: a Member's or a Viewer's browser still keeps a key for its own line, at that line's scope.
+    So `auth.challenge` is now `read` scope, where it was `control`: a Viewer's browser needs a challenge to sign its
+    own key. A challenge grants nothing on its own. Every method that spends one still holds its own rank
+    (`step_up::may_admin`, or the line's own device for a session key).
 - **The web page** signs the enrolment with `verifyWith` (`userVerification: 'required'`). So getting a session key
   costs a second prompt, once a week per runner, right after the passkey login. If the person declines, or Safari
   won't prompt outside a click, nothing is kept and the browser simply asks for the passkey on its next login, as

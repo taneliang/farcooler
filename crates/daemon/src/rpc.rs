@@ -658,7 +658,11 @@ fn scope_of(method: Method) -> Scope {
         // A nonce and a key are a device's own business (ov-856): the calls
         // check who may do what themselves, and a step-up carries the rest.
         // So are a Mac's ask for its phone to approve and the phone's answer (ov-858).
-        Method::AuthChallenge | Method::ClientSetStepUpKey | Method::ClientApproveStepUp | Method::ApprovalAsk | Method::ApprovalList | Method::ApprovalGrant | Method::ApprovalStatus | Method::ApprovalDeny => Scope::Control,
+        Method::ClientSetStepUpKey | Method::ClientApproveStepUp | Method::ApprovalAsk | Method::ApprovalList | Method::ApprovalGrant | Method::ApprovalStatus | Method::ApprovalDeny => Scope::Control,
+        // A nonce grants nothing; each method that spends one holds its own
+        // rank (`step_up::may_admin`). Read, so a Viewer's browser can sign
+        // its own session key, which takes one (ov-1948).
+        Method::AuthChallenge => Scope::Read,
         Method::ClientRevoke | Method::CeremonyAuthority => Scope::HostAdmin,
         // Who is on the runner, as the device list is; saying so is who may log
         // in's weight. A rep opens an agent pane: `host_admin`, or its member's

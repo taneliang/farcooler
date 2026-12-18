@@ -106,8 +106,9 @@ pub async fn enroll_session_key(
         return Err(DomainError::Conflict { what: "step_up_needed" });
     }
     let enrolled = enroll_held(svc, peer, session, request, || ()).await?;
-    if let (Some(device), Some(key)) = (peer.client_id.as_deref(), enrolled.key.as_ref()) {
-        crate::push::key_notice::tell_owner(svc, crate::push::key_notice::Added::SessionKey, &key.label, device);
+    // The label the browser gave, not the line's comment, which adds the key's fingerprint.
+    if let (Some(device), Some(_)) = (peer.client_id.as_deref(), enrolled.key.as_ref()) {
+        crate::push::key_notice::tell_owner(svc, crate::push::key_notice::Added::SessionKey, &request.label, device);
     }
     Ok(enrolled)
 }
