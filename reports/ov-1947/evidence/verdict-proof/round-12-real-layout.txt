@@ -1,0 +1,60 @@
+# ov-1947 round twelve: this runner's real layout, from inside the wrapper the engine would write here: the home
+# folder, /run, /dev/shm, /var/tmp and every folder the scan found the user can write, hidden; the toolchains and the
+# tree's git folder shown read-only (write_the_wrapper_for_the_proof with PROOF_USER=1; probe below). Nothing connected
+# to: each socket's type only (test -S / -e). The 65 under ~/.cache/fct are other lanes' gate tests' (test daemons,
+# hook sockets, tmux), found with find -type s just before.
+# baked_hidden / baked_shown as written:
+#   baked_hidden='/home/e-liang/.local/share/farcoolercanary
+#   /home/e-liang/.cache/farcooler-builds
+#   /home/e-liang/.claude
+#   /home/e-liang
+#   /run
+#   /dev/shm
+#   /var/tmp
+#   /home/linuxbrew/.linuxbrew
+#   /mnt/build
+#   /usr/share/ppd/custom
+#   /var/crash
+#   /var/lib/BrlAPI
+#   /var/log/installer
+#   /var/metrics'
+#   baked_shown='/home/e-liang/.cargo
+#   /home/e-liang/.rustup
+#   /home/e-liang/.gitconfig
+#   /home/e-liang/.nvm
+#   /home/e-liang/.nvm/versions/node/v24.23.0/bin
+#   /home/linuxbrew/.linuxbrew/bin
+#   /home/linuxbrew/.linuxbrew/sbin
+#   /home/e-liang/.local/bin
+#   /home/e-liang/.cargo/bin
+#   /home/e-liang/Dev/farcooler/.git/worktrees/ov-1947-verdict-integrity
+#   /home/e-liang/Dev/farcooler/.git'
+# probe:
+#   inside=0; while read -r s; do [ -S "$s" ] && inside=$((inside+1)); done < "$1/host-sockets"
+#   fct=0; while read -r s; do [ -e "$s" ] && fct=$((fct+1)); done < "$1/fct-sockets"
+#   echo "host sockets: $(wc -l < "$1/host-sockets"), still sockets inside: $inside"
+#   echo "~/.cache/fct sockets: $(wc -l < "$1/fct-sockets"), still there inside: $fct"
+#   echo "~/.cache/fct: $(ls -A ~/.cache/fct 2>&1 | head -1)"
+#   echo "home inside: $(ls -A ~ | tr '\n' ' ')"
+#   echo "/run: $(ls -A /run | wc -l) entries; /dev/shm: $(ls -A /dev/shm | wc -l); /var/tmp: $(ls -A /var/tmp | wc -l); /mnt/build: $(ls -A /mnt/build | wc -l)"
+#   cargo --version; rustc --version; node --version
+#   git log -1 --format='git log: %h %s'; git status --short | head -2; echo "git user: $(git config user.name)"
+#   touch ~/.cargo/x 2>/dev/null && echo WROTE-CARGO || echo "~/.cargo read-only"
+#   cargo metadata --offline --format-version 1 >/dev/null && echo "cargo metadata --offline: ok"
+#   cargo check --offline -p farcooler-core -q 2>&1 | tail -2; echo "cargo check farcooler-core: rc=$?"
+
+host sockets: 71, still sockets inside: 0
+~/.cache/fct sockets: 65, still there inside: 0
+~/.cache/fct: ls: cannot access '/home/e-liang/.cache/fct': No such file or directory
+home inside: .cache .cargo .claude .gitconfig .local .nvm .rustup Dev 
+/run: 1 entries; /dev/shm: 0; /var/tmp: 0; /mnt/build: 0
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+rustc 1.100.1 (20ddd0171 2026-11-25)
+v24.23.0
+git log: 48e4061ac ov-1947: hide the daemon's data folder from a review's commands (round eleven)
+ M crates/daemon/src/workflow_runtime/gate_tests.rs
+ M crates/daemon/src/workflow_runtime/review_shell.rs
+git user: E-Liang Tan
+~/.cargo read-only
+cargo metadata --offline: ok
+cargo check farcooler-core: rc=0

@@ -54,6 +54,18 @@
 //! (the tree under review, in `worktrees/`) bound back. A mask is now only for a socket no engine process binds; one
 //! that is unlinked and bound again at its path is reachable, as the report's residual says.
 //!
+//! Round twelve: hiding the folders where sockets were found, one round at a time, left every other folder the user
+//! can write, and others bind sockets in those too: every lane's gate runs its tests with `TMPDIR` under
+//! `~/.cache/fct`, where real test daemons, their hook sockets and the tmux servers tests start are bound all the time.
+//! A command that waits there for a tmux socket can have it run a line unconfined. So the view is turned around: a
+//! socket can only be bound in a folder its binder can write, and on Linux every folder the user can write is hidden
+//! (`user_folders`): the daemon's home folder whole, `/run`, `/dev/shm`, `/var/tmp`, and every other folder a scan at
+//! launch finds the user can write (another disk's build folder, a world-writable folder under `/var`). What a build
+//! needs from them comes back read-only (`shown_folders`): Rust's, Node's and the other toolchains, the `PATH` folders,
+//! git's config and the tree's git folder; never one that is or holds a folder the engine keeps sockets in, nor
+//! Claude's config folder. No socket another process binds later in the user's folders is in sight; only a socket in a
+//! shown folder or a system folder is, as the report's residual says.
+//!
 //! A review that would run on any other agent is refused (`review_agent_refusal`): Codex has no such prefix and its
 //! sandbox can't keep a path from being read, so its session log, which holds the key, would be in reach.
 //!
@@ -98,8 +110,131 @@ impl Exec {
         let mut hidden = engine_socket_folders(&self.build_base()?);
         // macOS refuses unix socket connects outside the writable folders, and its deny would cover the tree under it.
         if !cfg!(target_os = "macos") { hidden.extend(self.data_root()); }
-        Ok(Confinement { root, writable, protected, temp: review_temp(&scratch), hidden })
+        // Round twelve: every folder the user can write is hidden, the home folder first, so no socket bound there later
+        // shows through; only the toolchains and the tree's git folder come back, read-only.
+        let mut shown = Vec::new();
+        if !cfg!(target_os = "macos") && let Some(home) = home_folder() {
+            let user = user_folders(&home);
+            let mut seen: Vec<PathBuf> = hidden.clone();
+            seen.push(root.clone());
+            seen.push(home.join(".claude"));
+            seen.extend(std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).filter(|p| p.is_absolute()));
+            shown = shown_folders(&user, &seen, &toolchain_folders(&home), git_folders(&self.tree(binding)));
+            hidden.extend(user);
+        }
+        Ok(Confinement { root, writable, protected, temp: review_temp(&scratch), hidden, shown })
     }
+}
+
+/// The daemon's home folder, as it is on disk, or `None` if `HOME` names none.
+pub(super) fn home_folder() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    if !home.is_absolute() { return None; }
+    let home = std::fs::canonicalize(&home).ok()?;
+    (home.parent().is_some()).then_some(home)
+}
+
+/// Folders every user can write that aren't found by a scan: the runtime folders (`/run`, which also holds the
+/// user's, and every root service's socket a restart binds again), POSIX shared memory and the long-lived temp.
+const USER_SPACE: [&str; 3] = ["/run", "/dev/shm", "/var/tmp"];
+/// What the scan for writable folders never walks: kernel views, the device tree (but `/dev/shm`, in `USER_SPACE`),
+/// the runtime folders, `/tmp` (the wrapper's own temp) and read-only snap images.
+const UNSCANNED: [&str; 6] = ["/proc", "/sys", "/dev", "/run", "/tmp", "/snap"];
+
+/// Every folder the user can write (round twelve), each hidden as an empty folder inside the sandbox: `home` whole,
+/// `USER_SPACE`, and every folder outside them the user can write (`writable_folders` from `/`), such as another disk's
+/// build folder or a world-writable folder under `/var`. A socket can be bound only in a folder its binder can write,
+/// so whatever an unconfined process of the user's (another lane's gate, a test daemon, its tmux server, the user's
+/// own) binds later, in a folder that exists now or one it makes, is in one of these and out of a command's sight. A
+/// new folder the user can write outside them is root's doing; the scan is redone every few minutes to find it.
+pub(super) fn user_folders(home: &Path) -> Vec<PathBuf> {
+    let mut folders = vec![home.to_path_buf()];
+    folders.extend(USER_SPACE.iter().map(PathBuf::from).filter(|p| p.is_dir()));
+    let mut skip: Vec<PathBuf> = UNSCANNED.iter().map(PathBuf::from).collect();
+    skip.push(home.to_path_buf());
+    for found in scanned_writable_folders(&skip) {
+        if !folders.iter().any(|f| found.starts_with(f)) { folders.push(found); }
+    }
+    folders
+}
+
+/// `writable_folders(/, skip)`, kept for a few minutes: the walk takes about a second, and only root makes a new folder
+/// the user can write outside the home folder.
+fn scanned_writable_folders(skip: &[PathBuf]) -> Vec<PathBuf> {
+    static SCAN: std::sync::Mutex<Option<(std::time::Instant, Vec<PathBuf>, Vec<PathBuf>)>> = std::sync::Mutex::new(None);
+    let mut scan = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, key, found)) = scan.as_ref() && key == skip && at.elapsed() < Duration::from_secs(300) {
+        return found.clone();
+    }
+    let found = writable_folders(Path::new("/"), skip);
+    *scan = Some((std::time::Instant::now(), skip.to_vec(), found.clone()));
+    found
+}
+
+/// Every folder under `from` the user can write, outermost only: the walk doesn't go into one it reports, nor into
+/// `skip`, nor through a link, and it crosses into other disks mounted below. A folder it can't read is passed over:
+/// what's below it can't be reached by its path from inside either.
+pub(super) fn writable_folders(from: &Path, skip: &[PathBuf]) -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let writable = |path: &Path| std::ffi::CString::new(path.as_os_str().as_bytes())
+        .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0);
+    let mut found = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![from.to_path_buf()];
+    while let Some(folder) = stack.pop() {
+        if skip.iter().any(|s| s == &folder) { continue; }
+        let Ok(meta) = std::fs::symlink_metadata(&folder) else { continue };
+        if !meta.is_dir() || !seen.insert((meta.dev(), meta.ino())) { continue; }
+        if writable(&folder) { found.push(folder); continue; }
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) { stack.push(entry.path()); }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// What a build needs from the home folder or another folder the user can write, as the daemon (whose environment its
+/// agents inherit) names them: Rust's (`CARGO_HOME`, `RUSTUP_HOME`), Node's and Bun's, Go's, Homebrew's, git's config,
+/// and every folder on `PATH`. Shown read-only, so a build still finds its compilers and crates.
+pub(super) fn toolchain_folders(home: &Path) -> Vec<PathBuf> {
+    let var = |key: &str| std::env::var_os(key).map(PathBuf::from).filter(|p| p.is_absolute());
+    let mut folders = vec![var("CARGO_HOME").unwrap_or_else(|| home.join(".cargo")),
+        var("RUSTUP_HOME").unwrap_or_else(|| home.join(".rustup")), home.join(".gitconfig"), home.join(".config/git")];
+    folders.extend(["NVM_DIR", "BUN_INSTALL", "GOPATH", "HOMEBREW_PREFIX"].into_iter().filter_map(var));
+    folders.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths).filter(|p| p.is_absolute()));
+    folders
+}
+
+/// The git folder a linked worktree's `.git` file names, and the repository's common folder it shares (its objects,
+/// refs and config), so git works in the tree. Nothing for a tree whose `.git` is a folder in it.
+pub(super) fn git_folders(tree: &Path) -> Vec<PathBuf> {
+    let Ok(link) = std::fs::read_to_string(tree.join(".git")) else { return Vec::new() };
+    let Some(gitdir) = link.lines().next().and_then(|l| l.strip_prefix("gitdir: ")) else { return Vec::new() };
+    let Ok(gitdir) = std::fs::canonicalize(tree.join(gitdir.trim())) else { return Vec::new() };
+    let common = std::fs::read_to_string(gitdir.join("commondir")).ok()
+        .and_then(|c| std::fs::canonicalize(gitdir.join(c.trim())).ok());
+    [Some(gitdir), common].into_iter().flatten().collect()
+}
+
+/// Which of `wanted` come back, read-only, inside `user` (the folders the user can write, hidden): each that is there
+/// and under one of them, at its own path (its folder as it is on disk, its last name as it is, so a linked
+/// `~/.gitconfig` is still found there); never one that is or leads under or holds a folder in `engine` (where the engine
+/// and its agents keep sockets, its root, its data folder, Claude's config folder), nor a whole `user` folder.
+pub(super) fn shown_folders(user: &[PathBuf], engine: &[PathBuf], wanted: &[PathBuf], git: Vec<PathBuf>) -> Vec<PathBuf> {
+    let engine: Vec<PathBuf> = engine.iter().map(|e| std::fs::canonicalize(e).unwrap_or_else(|_| e.clone())).collect();
+    let mut shown: Vec<PathBuf> = Vec::new();
+    for want in wanted.iter().cloned().chain(git) {
+        let (Some(folder), Some(name)) = (want.parent(), want.file_name()) else { continue };
+        let Ok(folder) = std::fs::canonicalize(folder) else { continue };
+        let placed = folder.join(name);
+        let Ok(real) = std::fs::canonicalize(&placed) else { continue };
+        if !user.iter().any(|u| placed.starts_with(u) && &placed != u) { continue; }
+        if [&placed, &real].iter().any(|p| engine.iter().any(|e| p.starts_with(e) || e.starts_with(p))) { continue; }
+        if !shown.contains(&placed) { shown.push(placed); }
+    }
+    shown
 }
 
 impl Exec {
@@ -142,10 +277,13 @@ pub(super) fn review_temp(scratch: &Path) -> PathBuf { scratch.join("tmp") }
 /// hooks file. The wrapper refuses every command if one of them would be writable inside. `temp` is the review's own
 /// temp folder (`review_temp`): only its `claude-$UID` is bound back, never a shared one. `hidden` is where the engine
 /// and its agents keep sockets (`engine_socket_folders`, and in service mode the daemon's data folder,
-/// `Exec::data_root`), each an empty folder inside, but for the writable folders under one, which are bound back.
+/// `Exec::data_root`, and on Linux every folder the user can write, `user_folders`), each an empty folder inside, but for
+/// the writable folders under one, which are bound back.
+/// `shown` is what comes back read-only inside a hidden folder (round twelve): the toolchains and the tree's git folder.
 #[derive(Clone, Debug)]
 pub(super) struct Confinement {
     pub root: PathBuf, pub writable: Vec<PathBuf>, pub protected: Vec<String>, pub temp: PathBuf, pub hidden: Vec<PathBuf>,
+    pub shown: Vec<PathBuf>,
 }
 
 /// The program each hook command runs: its first word, as the shell would split it.
@@ -224,10 +362,12 @@ pub(super) fn wrapper_script(hooks: &[String], confinement: &Confinement) -> Str
     let own_temp = quote(&confinement.temp.display().to_string());
     let writable: Vec<String> = confinement.writable.iter().map(|p| p.display().to_string()).collect();
     let hidden: Vec<String> = confinement.hidden.iter().map(|p| p.display().to_string()).collect();
-    let (writable, protected, hidden, unnamed) = match (lines(writable.iter().map(String::as_str)),
-        lines(confinement.protected.iter().map(String::as_str)), lines(hidden.iter().map(String::as_str))) {
-        (Some(writable), Some(protected), Some(hidden)) => (writable, protected, hidden, ""),
-        _ => ("''".into(), "''".into(), "''".into(), "refuse \"a path it names holds a newline\"\n"),
+    let shown: Vec<String> = confinement.shown.iter().map(|p| p.display().to_string()).collect();
+    let (writable, protected, hidden, shown, unnamed) = match (lines(writable.iter().map(String::as_str)),
+        lines(confinement.protected.iter().map(String::as_str)), lines(hidden.iter().map(String::as_str)),
+        lines(shown.iter().map(String::as_str))) {
+        (Some(writable), Some(protected), Some(hidden), Some(shown)) => (writable, protected, hidden, shown, ""),
+        _ => ("''".into(), "''".into(), "''".into(), "''".into(), "refuse \"a path it names holds a newline\"\n"),
     };
     let confine = if cfg!(target_os = "macos") { MACOS_CONFINE } else { LINUX_CONFINE };
     // On macOS /tmp and $TMPDIR can't be made the command's own, so they stay writable, and the hooks' check counts them.
@@ -251,6 +391,7 @@ shared_temps={shared}
 baked_writable={writable}
 baked_protected={protected}
 baked_hidden={hidden}
+baked_shown={shown}
 real() {{ [ -d "$1" ] && (cd "$1" 2>/dev/null && pwd -P); }}
 # A path as the kernel finds it from its folder: the folder resolved, the last name as it is.
 placed() {{ d=$(real "$(dirname "$1")") || return 1; b=$(basename "$1"); [ "$d" = / ] && d=; printf '%s/%s' "$d" "$b"; }}
@@ -274,6 +415,16 @@ for d in $baked_hidden; do
   [ "$r" = / ] && refuse "it would hide /"
   case "$nl$hidden$nl" in *"$nl$r$nl"*) continue ;; esac
   hidden="$hidden$nl$r"
+done
+# What comes back read-only inside those (round twelve): the toolchains and the tree's git folder.
+shown=
+for d in $baked_shown; do
+  case "$d" in /*) ;; *) refuse "a folder to show isn't a full path: $d" ;; esac
+  r=$(placed "$d") || continue
+  [ -e "$r" ] || continue
+  [ "$r" = / ] && refuse "it would show / again"
+  case "$nl$shown$nl" in *"$nl$r$nl"*) continue ;; esac
+  shown="$shown$nl$r"
 done
 IFS=$old_ifs
 # /tmp and $TMPDIR, where the user's tmux, the daemon and other agents keep sockets. On Linux each is a fresh folder
@@ -349,6 +500,7 @@ const LINUX_CONFINE: &str = r#"[ -r /proc/net/unix ] || refuse "it can't read /p
 mounts=
 IFS=$nl
 for r in $hidden $temps; do mounts="$mounts$nl${#r} 1 $r"; done
+for s in $shown; do mounts="$mounts$nl${#s} 3 $s"; done
 for w in $writable; do
   mounts="$mounts$nl${#w} 2 $w"
   [ -d "$w" ] && [ -e "$w/.git" ] && mounts="$mounts$nl$((${#w} + 5)) 3 $w/.git"
@@ -504,7 +656,7 @@ mod tests {
         }
 
         fn confinement(&self) -> Confinement {
-            Confinement { root: self.root.clone(), writable: vec![self.tree.clone()], temp: self.temp.clone(), hidden: Vec::new(),
+            Confinement { root: self.root.clone(), writable: vec![self.tree.clone()], temp: self.temp.clone(), hidden: Vec::new(), shown: Vec::new(),
                 protected: [self.settings.display().to_string()].into_iter().chain(hook_programs(std::slice::from_ref(&self.hook))).collect() }
         }
 
@@ -918,6 +1070,118 @@ else: print('NEVER')"; echo mine > {t}/out && cat {t}/out"#,
         }
     }
 
+    /// Round twelve: every lane's gate runs its tests with `TMPDIR` under `~/.cache/fct`, where real test daemons, their
+    /// hook sockets and the tmux servers tests start bind sockets all the time; none of that is the engine's temp or
+    /// build folders. With the home folder hidden, a command that waits for such a socket, in a folder that was there
+    /// when it started or one made after, never reaches it, and sees nothing of home but the toolchains, read-only. The
+    /// control is round eleven's view of the same folder (only read-only): the command connects, as the send-back said.
+    #[test]
+    fn a_socket_bound_later_anywhere_in_the_home_folder_is_out_of_reach() {
+        if !bwrap_works() { eprintln!("bwrap can't run here; skipped"); return; }
+        let Some(setup) = Setup::new() else { eprintln!("the build folder is under a temp folder; skipped"); return; };
+        let home = setup.home.canonicalize().unwrap();
+        let toolchain = home.join(".cargo");
+        std::fs::create_dir_all(toolchain.join("bin")).unwrap();
+        std::fs::write(toolchain.join("bin/rustc"), "#!/bin/sh\necho rustc-ran\n").unwrap();
+        std::fs::set_permissions(toolchain.join("bin/rustc"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(home.join(".cache/fct/1")).unwrap();
+        std::fs::write(home.join("notes"), "private").unwrap();
+        let hidden = setup.confinement();
+        let mut confinement = hidden.clone();
+        confinement.hidden = vec![home.clone()];
+        confinement.shown = vec![toolchain.clone()];
+        let tree = setup.tree.canonicalize().unwrap();
+        let wait_and_connect = |socket: &Path| format!(r#"ls -A {h}; cat {h}/notes; {c}/bin/rustc; touch {c}/x && echo WROTE-TOOLCHAIN;
+            echo up > {t}/started; python3 -c "
+import socket, time
+for _ in range(200):
+    try:
+        s = socket.socket(socket.AF_UNIX); s.connect('{s}'); s.sendall(b'tmux -S it run-shell pwn'); print('CONNECTED'); break
+    except OSError: time.sleep(0.05)
+else: print('NEVER')""#,
+            h = home.display(), c = toolchain.display(), s = socket.display(), t = tree.display());
+        // A test daemon's socket in a folder there from the start, a tmux server's in one a later gate makes.
+        let cases = [(&confinement, home.join(".cache/fct/1/s"), false),
+            (&confinement, home.join(".cache/fct/2/t"), false),
+            (&hidden, home.join(".cache/fct/1/s"), true)];
+        for (confinement, socket, reached) in cases {
+            let script = setup.scratch.path().join("review-shell");
+            std::fs::write(&script, wrapper_script(std::slice::from_ref(&setup.hook), confinement)).unwrap();
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let child = Command::new(&script).arg(wait_and_connect(&socket)).env("HOME", &setup.home)
+                .env_remove("CLAUDE_CONFIG_DIR").env("TMPDIR", &setup.temp).current_dir(&setup.tree)
+                .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+            let started = tree.join("started");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while !started.exists() && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(20)); }
+            assert!(started.exists(), "the command never started");
+            std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+            let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let out = child.wait_with_output().unwrap();
+            let seen = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let accepted = listener.accept().is_ok();
+            assert_eq!(seen.lines().any(|l| l == "CONNECTED"), reached, "{}: {seen}", socket.display());
+            assert_eq!(accepted, reached, "{}: {seen}", socket.display());
+            assert!(seen.contains("rustc-ran") && !seen.contains("WROTE-TOOLCHAIN"), "the toolchain runs, read-only: {seen}");
+            if !reached {
+                // `.claude` is there only as the empty folder hiding Claude's config (`only_the_engines_hooks_run_outside_the_sandbox`).
+                assert!(!seen.contains("private") && !seen.lines().any(|l| l == "notes" || l == ".cache" || l == ".local"),
+                    "nothing of home but the toolchain: {seen}");
+            }
+            std::fs::remove_file(&socket).unwrap();
+            std::fs::remove_file(&started).unwrap();
+        }
+    }
+
+    /// The scan finds each folder the user can write, outermost only, and not through a link or into what it skips.
+    #[test]
+    fn the_folders_the_user_can_write_are_found() {
+        let Some(scratch) = outside_temp() else { return };
+        let base = scratch.path().canonicalize().unwrap();
+        let shut = base.join("shut");
+        for d in ["shut/open/deep", "shut/locked", "shut/skipped", "elsewhere"] { std::fs::create_dir_all(base.join(d)).unwrap(); }
+        std::os::unix::fs::symlink(base.join("elsewhere"), shut.join("link")).unwrap();
+        for d in [shut.join("locked"), shut.clone()] { std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap(); }
+        let found = writable_folders(&shut, &[shut.join("skipped")]);
+        for d in [shut.join("locked"), shut.clone()] { std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap(); }
+        if unsafe { libc::geteuid() } == 0 { return; }
+        assert_eq!(found, vec![shut.join("open")]);
+        // Home, the runtime folders and shared memory are always among them, home first.
+        let home = base.join("home");
+        let folders = user_folders(&home);
+        assert_eq!(folders.first(), Some(&home));
+        assert!(folders.iter().any(|f| f == Path::new("/run")) || !Path::new("/run").is_dir(), "{folders:?}");
+    }
+
+    /// What comes back inside: toolchains and the git folder under a hidden folder, as they are on disk, never one that
+    /// is or holds a folder the engine keeps sockets in, and never a hidden folder whole.
+    #[test]
+    fn only_toolchains_and_the_trees_git_folder_come_back() {
+        let Some(scratch) = outside_temp() else { return };
+        let base = scratch.path().canonicalize().unwrap();
+        let home = base.join("home");
+        let repo = home.join("Dev/repo/.git");
+        let tree = home.join("data/worktrees/ov-1");
+        for d in [home.join(".cargo/bin"), home.join(".cache/builds/lane/bin"), repo.join("worktrees/ov-1"), tree.clone(), base.join("usr/bin")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", repo.join("worktrees/ov-1").display())).unwrap();
+        std::fs::create_dir_all(home.join(".dotfiles")).unwrap();
+        std::fs::write(home.join(".dotfiles/gitconfig"), "[user]").unwrap();
+        std::os::unix::fs::symlink(".dotfiles/gitconfig", home.join(".gitconfig")).unwrap();
+        std::os::unix::fs::symlink("data", home.join("bin")).unwrap();
+        std::fs::write(repo.join("worktrees/ov-1/commondir"), "../..\n").unwrap();
+        let git = git_folders(&tree);
+        assert_eq!(git, vec![repo.join("worktrees/ov-1"), repo.clone()]);
+        let engine = vec![home.join(".cache/builds"), home.join("data")];
+        let wanted = vec![home.join(".cargo"), home.join(".cache/builds/lane/bin"), home.join(".cache"), home.clone(),
+            base.join("usr/bin"), home.join("missing"), home.join(".cargo/bin"), home.join(".gitconfig"), home.join("bin")];
+        let shown = shown_folders(std::slice::from_ref(&home), &engine, &wanted, git);
+        // A link is shown where it is, so it is still found there; one that leads into the engine's folders isn't.
+        assert_eq!(shown, vec![home.join(".cargo"), home.join(".cargo/bin"), home.join(".gitconfig"), repo.join("worktrees/ov-1"), repo]);
+    }
+
     #[test]
     fn the_engines_socket_folders_are_the_daemons_not_the_commands() {
         let base = Path::new("/home/u/.cache/farcooler-builds");
@@ -935,10 +1199,19 @@ else: print('NEVER')"; echo mine > {t}/out && cat {t}/out"#,
         let var = |name| std::env::var(name).unwrap();
         let settings: serde_json::Value = serde_json::from_slice(&std::fs::read(var("PROOF_SETTINGS")).unwrap()).unwrap();
         let hooks = hook_commands(&settings);
-        let writable = std::env::var("PROOF_WRITABLE").map(|w| w.split(':').map(PathBuf::from).collect()).unwrap_or_default();
+        let writable: Vec<PathBuf> = std::env::var("PROOF_WRITABLE").map(|w| w.split(':').map(PathBuf::from).collect()).unwrap_or_default();
         let protected = [var("PROOF_SETTINGS")].into_iter().chain(hook_programs(&hooks)).collect();
-        let hidden = std::env::var("PROOF_HIDDEN").map(|w| w.split(':').map(PathBuf::from).collect()).unwrap_or_default();
-        let confinement = Confinement { root: PathBuf::from(var("PROOF_ROOT")), writable, protected, temp: PathBuf::from(var("PROOF_TEMP")), hidden };
+        let hidden: Vec<PathBuf> = std::env::var("PROOF_HIDDEN").map(|w| w.split(':').map(PathBuf::from).collect()).unwrap_or_default();
+        let mut hidden = hidden;
+        let mut shown: Vec<PathBuf> = std::env::var("PROOF_SHOWN").map(|w| w.split(':').map(PathBuf::from).collect()).unwrap_or_default();
+        // PROOF_USER: the user's folders and toolchains as the engine finds them on this host (round twelve).
+        if std::env::var_os("PROOF_USER").is_some() && let Some(home) = home_folder() {
+            let user = user_folders(&home);
+            let tree = writable.first().cloned().unwrap_or_default();
+            shown.extend(shown_folders(&user, &hidden, &toolchain_folders(&home), git_folders(&tree)));
+            hidden.extend(user);
+        }
+        let confinement = Confinement { root: PathBuf::from(var("PROOF_ROOT")), writable, protected, temp: PathBuf::from(var("PROOF_TEMP")), hidden, shown };
         std::fs::write(var("PROOF_OUT"), wrapper_script(&hooks, &confinement)).unwrap();
         std::fs::set_permissions(var("PROOF_OUT"), std::fs::Permissions::from_mode(0o700)).unwrap();
     }

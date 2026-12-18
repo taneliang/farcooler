@@ -249,8 +249,19 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     assert_eq!(confinement.temp, temp);
     // Where the engine and its agents keep sockets is hidden as the daemon sees it, not as the command's `TMPDIR`
     // (the review's own temp) says (round ten): the daemon's temp folder and every lane's build folders.
-    assert_eq!(confinement.hidden, super::review_shell::engine_socket_folders(&runtime.build_base().unwrap()));
+    let engine_folders = super::review_shell::engine_socket_folders(&runtime.build_base().unwrap());
+    assert!(confinement.hidden.starts_with(&engine_folders), "{:?}", confinement.hidden);
     assert!(confinement.hidden.contains(&std::env::temp_dir()) && !confinement.hidden.contains(&temp), "{:?}", confinement.hidden);
+    // And every folder the user can write, the home folder first (round twelve): every lane's gate runs its tests, their
+    // daemons and tmux servers under `~/.cache/fct`, which is none of the engine's. Only toolchains and the tree's git
+    // folder come back, read-only, and none of them holds or is in a folder the engine keeps sockets in.
+    let user = super::review_shell::home_folder().map(|home| super::review_shell::user_folders(&home)).unwrap_or_default();
+    if cfg!(target_os = "macos") { assert_eq!(confinement.hidden, engine_folders); } else {
+        assert_eq!(confinement.hidden, [engine_folders.clone(), user.clone()].concat());
+        assert!(confinement.shown.iter().all(|s| user.iter().any(|u| s.starts_with(u) && s != u)), "{:?}", confinement.shown);
+        assert!(confinement.shown.iter().all(|s| engine_folders.iter().chain([&engine_root])
+            .all(|e| !s.starts_with(e) && !e.starts_with(s))), "{:?}", confinement.shown);
+    }
     // In service mode the daemon's data folder, the root's parent, is hidden too (round eleven): the daemon binds its
     // own socket and the hook socket there afresh on each restart, and a mask over the old one doesn't hold the new one.
     assert!(runtime.data_root().is_none(), "outside service mode the root's parent is a caller's folder");
@@ -260,7 +271,8 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     runtime.exec.service_mode = false;
     let data = engine_root.parent().unwrap().to_path_buf();
     let more = if cfg!(target_os = "macos") { Vec::new() } else { vec![data.clone()] };
-    assert_eq!(served.hidden, [confinement.hidden.clone(), more].concat());
+    assert_eq!(served.hidden, [engine_folders.clone(), more, if cfg!(target_os = "macos") { Vec::new() } else { user }].concat());
+    assert!(served.shown.iter().all(|s| !s.starts_with(&data) && !data.starts_with(s)), "{:?}", served.shown);
     assert!(confinement.writable.iter().all(|w| !data.starts_with(w)), "no writable folder holds the data folder");
     for key in ["TMPDIR", "CLAUDE_CODE_TMPDIR"] { assert_eq!(env(key).map(PathBuf::from), Some(temp.clone()), "{key}"); }
     assert_eq!(std::fs::metadata(&temp).unwrap().permissions().mode() & 0o777, 0o700);
