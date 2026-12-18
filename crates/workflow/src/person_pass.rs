@@ -15,8 +15,8 @@ pub(super) fn carried_pass(item: &mut Item) -> Option<PersonPass> {
     } else if item.candidate.as_ref() != Some(&pass.evidence.candidate) {
         // A rebuild on a new base makes a new commit for the same work. The runtime compares the two (ov-1687).
         let comparing = if pass.evidence.policy_pin == item.policy_pin && pass.returned.is_some() {
-            " The engine is comparing the two changes against their own bases: if the rebuild changed nothing but the \
-                lines that resolve a rebase's conflicts, the pass carries over."
+            " The engine is comparing the two changes against their own bases: if each path routed to this step that \
+                the rebase touched has the same patch-id, the pass carries over."
         } else { "" };
         format!("Asked again: {person} passed {} at revision {}, and the candidate is now {}.{comparing}", passed_commit(&pass),
             pass.revision, item.candidate.as_deref().unwrap_or("none"))
@@ -126,12 +126,12 @@ pub(super) fn carry_pass(item: &mut Item, input: &Input, carry: Carry) -> Result
             the work beyond resolving the rebase's conflicts. The range-diff shows only what changed since that pass.{came_back}",
             pass.revision),
         (true, Some(b)) => format!("{person} passed {passed} on base {} at revision {}. The rebuild {candidate} on base {} \
-            makes the same change to the paths routed to {person}: the same patch-id, or only the lines that resolve the \
-            rebase's conflicts, so that pass carries over.{came_back}", b.approved, pass.revision, b.candidate),
+            makes the same change to the paths routed to {person}: each one the rebase touched has the same \
+            patch-id, so that pass carries over.{came_back}", b.approved, pass.revision, b.candidate),
         (false, Some(b)) => {
             let files = if changed.is_empty() { String::new() } else { format!(" Changed since that pass: {}.", changed.join(", ")) };
             format!("Asked again: {person} passed {passed} on base {} at revision {}, and the rebuild {candidate} on base {} \
-                changed what {person} approved beyond resolving the rebase's conflicts.{files} The range-diff shows only what \
+                changed what {person} approved: a path routed to {person} has a new patch-id.{files} The range-diff shows only what \
                 changed since that pass.{came_back}", b.approved, pass.revision, b.candidate)
         }
     };

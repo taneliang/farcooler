@@ -222,8 +222,9 @@ pub struct PersonPass {
     pub compared: Option<String>,
 }
 /// A comparison the runtime owes a ticket (ov-1687): the run came back to a person step the person passed, with a
-/// new candidate. When `approved` and `candidate` make the same change against their own bases, apart from the
-/// lines that resolve a rebase's conflicts, the pass carries over (`Command::CarryPass`).
+/// new candidate. When `approved` and `candidate` make the same change against their own bases to the paths routed
+/// to that step (the same patch-id; since ov-1954 lines that resolve a conflict there are a change), the pass carries
+/// over (`Command::CarryPass`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PassCheck { pub item: String, pub run: String, pub step: String, pub approved: String, pub candidate: String }
 /// Where the two changes a pass comparison read start (ov-1954): the approved commit's base and the rebuilt one's.

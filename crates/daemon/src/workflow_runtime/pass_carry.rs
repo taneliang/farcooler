@@ -3,15 +3,19 @@
 //! here the runtime replays the change the person passed onto the rebuilt commit's base, compares, and records what it
 //! saw with `Command::CarryPass`.
 //!
-//! What the person approved is the change to the paths routed to them (ov-1954): with path rules, the files a rule
-//! sends to `ask`; with none, every file. The pass carries over when each routed file the rebuild changes is the
-//! approved one's change: the same patch-id against its own base, or a tree that differs from the replay only between
-//! a conflict's markers. A conflict resolved only in unrouted files touches nothing the person judged. Any other
-//! change to a routed file, however small, asks the person again, and the card names the files and shows the range-diff.
+//! What the person approved is the change to the paths routed to them (ov-1954). For the step a route's `ask` leads
+//! to, those are the files its path rules send to `ask`; any other person step (a gate before the route, which judges
+//! the whole change) and a definition without path rules own every file. The pass carries over when each routed file
+//! the rebuild touches has the approved change's patch-id against its own base. A file the passed change replays onto
+//! without a conflict, to the very tree the rebuild holds, is the approved change on new context, so it is not
+//! compared; a file the replay left a conflict in always is, so the lines that resolve it (new lines the person never
+//! saw) ask again. A conflict resolved only in unrouted files touches nothing the person judged. Any other change to a
+//! routed file, however small, asks the person again, and the card names the files and shows the range-diff.
 use super::{coding, Error, Result, Runtime};
 use crate::path_routes::PathRules;
 use farcooler_core::charter_landing::Route;
-use farcooler_workflow::{digest, CarryBases, Command, Definition, Grant, PassCheck, StageKind, MAX_CARRY_CHANGED_PATHS, MAX_RANGE_DIFF_BYTES};
+use farcooler_workflow::{digest, CarryBases, Command, Definition, Grant, PassCheck, StageKind, Target, MAX_CARRY_CHANGED_PATHS,
+    MAX_RANGE_DIFF_BYTES};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -49,18 +53,28 @@ impl Runtime {
         let mut exec = self.exec.clone();
         exec.coding = Some(config);
         let head = exec.landing_head_in_repository(&target).await?;
-        let routes = Routes::of(&item.definition);
+        let routes = Routes::of(&item.definition, &check.step);
         compare(&exec.repository(), &head, &check.approved, &check.candidate, &routes).await
     }
 }
 
-/// The paths a person gate is asked about (ov-1954): those a path rule of the definition routes to `ask`. A definition
-/// without path rules sends every ticket to its person, so then every path is routed.
+/// The paths a person step is asked about (ov-1954). The step a route's `ask` leads to judges the paths that route's
+/// rules send to `ask`. Every other person step (a gate before the route, say) judges the whole change, as does one
+/// whose route's rules can't be read: then every path is routed.
 pub(super) struct Routes(Vec<PathRules>);
 impl Routes {
-    pub fn of(definition: &Definition) -> Self {
-        Self(definition.stages.iter().filter(|s| s.kind == StageKind::Route)
-            .filter_map(|s| s.operation.arguments.get(1).and_then(|a| PathRules::read(a))).collect())
+    pub fn of(definition: &Definition, step: &str) -> Self {
+        let mut rules = Vec::new();
+        for route in definition.stages.iter().filter(|s| s.kind == StageKind::Route
+            && matches!(s.routes.get("ask"), Some(Target::Step(to)) if to == step))
+        {
+            // Rules that can't be read narrow nothing.
+            match route.operation.arguments.get(1).and_then(|a| PathRules::read(a)) {
+                Some(read) => rules.push(read),
+                None => return Self(Vec::new()),
+            }
+        }
+        Self(rules)
     }
     #[cfg(test)]
     pub fn all() -> Self { Self(Vec::new()) }
@@ -82,8 +96,8 @@ impl Compared {
 /// Compare the change `approved` makes against its own base with the one `candidate` makes against its own, both
 /// bases taken where each meets `head`, over the paths `routes` sends to the person. The passed change is replayed
 /// onto the candidate's base; a conflict there is left in the tree with its markers. A routed file is the same when
-/// the candidate's tree differs from that replay only between its markers, or when its change against its own base
-/// has the approved one's patch-id.
+/// the replay put it, without a conflict, exactly as the candidate holds it, or when its change against its own base
+/// has the approved one's patch-id. Nothing else: lines that resolve a conflict in a routed file are new to the person.
 pub(super) async fn compare(repository: &Path, head: &str, approved: &str, candidate: &str, routes: &Routes) -> Result<Compared> {
     for commit in [approved, candidate] {
         git(repository, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).await?;
@@ -92,7 +106,7 @@ pub(super) async fn compare(repository: &Path, head: &str, approved: &str, candi
     let candidate_base = git(repository, &["merge-base", head, candidate]).await?;
     let range_diff = range_diff(repository, &approved_base, approved, &candidate_base, candidate).await;
     let mut changed = Vec::new();
-    for path in beyond_resolution(repository, &approved_base, approved, &candidate_base, candidate).await? {
+    for path in touched(repository, &approved_base, approved, &candidate_base, candidate).await? {
         if !routes.routed(&path) { continue; }
         if patch_id(repository, &approved_base, approved, &path).await? == patch_id(repository, &candidate_base, candidate, &path).await? {
             continue;
@@ -104,10 +118,11 @@ pub(super) async fn compare(repository: &Path, head: &str, approved: &str, candi
     Ok(Compared { bases: CarryBases { approved: approved_base, candidate: candidate_base }, changed, range_diff })
 }
 
-/// The files where the candidate's tree differs from the passed change replayed onto the candidate's base, other than
-/// by lines between a conflict's markers.
-async fn beyond_resolution(repository: &Path, approved_base: &str, approved: &str, candidate_base: &str, candidate: &str)
-    -> Result<Vec<String>>
+/// The files the rebuild may have changed beyond the passed change: where the candidate's tree differs from the passed
+/// change replayed onto the candidate's base, and every file that replay left a conflict in, even one the candidate
+/// holds with its markers as they are.
+async fn touched(repository: &Path, approved_base: &str, approved: &str, candidate_base: &str, candidate: &str)
+    -> Result<BTreeSet<String>>
 {
     let merge_base = format!("--merge-base={approved_base}");
     let replay = crate::git::git(repository, &["merge-tree", "--write-tree", "--name-only", "-z", "--no-messages",
@@ -116,23 +131,13 @@ async fn beyond_resolution(repository: &Path, approved_base: &str, approved: &st
     if !matches!(replay.code, Some(0 | 1)) { return Err(Error::Refused("git merge-tree refused")); }
     let mut fields = replay.stdout.split('\0').filter(|f| !f.is_empty());
     let replayed = fields.next().ok_or(Error::Refused("git merge-tree wrote no tree"))?.trim().to_owned();
-    let conflicted: BTreeSet<&str> = fields.collect();
+    let mut touched: BTreeSet<String> = fields.map(str::to_owned).collect();
     let rebuilt = git(repository, &["rev-parse", &format!("{candidate}^{{tree}}")]).await?;
-    if replayed == rebuilt { return Ok(Vec::new()); }
+    if replayed == rebuilt { return Ok(touched); }
     let differ = crate::git::git(repository, &["diff", "--name-only", "-z", "--no-renames", &replayed, &rebuilt]).await
         .ok().filter(|o| o.ok).ok_or(Error::Refused("git diff failed"))?;
-    let mut beyond = Vec::new();
-    for path in differ.stdout.split('\0').filter(|p| !p.is_empty()) {
-        if !conflicted.contains(path) { beyond.push(path.to_owned()); continue; }
-        // The replay's file, markers and all. A conflict without markers (a deleted or binary file) has no lines to resolve.
-        let blob = crate::git::git(repository, &["cat-file", "blob", &format!("{replayed}:{path}")]).await;
-        let Some(text) = blob.ok().filter(|o| o.ok) else { beyond.push(path.to_owned()); continue };
-        let regions = marker_regions(&text.stdout);
-        let hunks = crate::git::git(repository, &["diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", &replayed, &rebuilt,
-            "--", &format!(":(literal){path}")]).await.ok().filter(|o| o.ok).ok_or(Error::Refused("git diff failed"))?;
-        if !hunks_within(&hunks.stdout, &regions) { beyond.push(path.to_owned()); }
-    }
-    Ok(beyond)
+    touched.extend(differ.stdout.split('\0').filter(|p| !p.is_empty()).map(str::to_owned));
+    Ok(touched)
 }
 
 /// A patch-id for the change `commit` makes to `path` against `base`: its diff without line numbers or blob names, so
@@ -153,35 +158,6 @@ pub(super) fn normalized_patch(diff: &str) -> Vec<&str> {
         else if line.starts_with("index ") && !binary { None }
         else { Some(line) }
     }).collect()
-}
-
-/// The 1-based line ranges, markers included, of each conflict in a file the replay left them in.
-pub(super) fn marker_regions(text: &str) -> Vec<(u64, u64)> {
-    let mut regions = Vec::new();
-    let mut open = None;
-    for (index, line) in text.lines().enumerate() {
-        let number = index as u64 + 1;
-        if line.starts_with("<<<<<<<") && open.is_none() { open = Some(number); }
-        else if line.starts_with(">>>>>>>") && let Some(start) = open.take() { regions.push((start, number)); }
-    }
-    regions
-}
-
-/// Every hunk of a zero-context diff touches only lines inside a conflict: what it removes lies between the markers,
-/// and what it adds goes in among them.
-pub(super) fn hunks_within(diff: &str, regions: &[(u64, u64)]) -> bool {
-    diff.lines().filter(|l| l.starts_with("@@ ")).all(|header| {
-        let Some(old) = header.split_whitespace().nth(1).and_then(|o| o.strip_prefix('-')) else { return false };
-        let (start, count) = match old.split_once(',') {
-            Some((start, count)) => (start.parse::<u64>(), count.parse::<u64>()),
-            None => (old.parse::<u64>(), Ok(1)),
-        };
-        let (Ok(start), Ok(count)) = (start, count) else { return false };
-        regions.iter().any(|&(first, last)| if count == 0 {
-            // A pure addition goes after line `start`.
-            start + 1 >= first && start <= last
-        } else { start >= first && start + count - 1 <= last })
-    })
 }
 
 /// `git range-diff` of the passed change and the rebuilt one, as much of it as a card shows.

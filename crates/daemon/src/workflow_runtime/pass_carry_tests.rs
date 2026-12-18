@@ -1,6 +1,9 @@
 //! The rebase comparison behind a carried pass (ov-1687, ov-1954), on real repositories. Private fixtures only.
-use super::pass_carry::{compare, hunks_within, marker_regions, normalized_patch, Routes};
+use super::pass_carry::{compare, normalized_patch, Routes};
 use crate::path_routes::PathRules;
+use farcooler_workflow::templates::{self, Gate, PathRoutes, Pins, Plan, Template};
+use farcooler_workflow::{Definition, OperationSpec};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
@@ -56,12 +59,37 @@ async fn a_clean_rebase_is_the_same_change() {
 }
 
 #[tokio::test]
-async fn a_rebase_that_only_resolves_its_conflict_is_the_same_change() {
+async fn a_conflict_resolved_in_a_routed_file_asks_again() {
+    // ov-1954: lines that resolve a conflict are new lines in that file, which the person never saw. Under ov-1687 this
+    // carried over; now its patch-id decides, and the resolution changed it.
     let r = repo("ci");
     // main renamed the Go job's runner on the line the ticket deletes; the resolution takes main's other edits.
     let candidate = rebuild(&r, Some("name: ci\non: push\njobs:\n  rust:\n    runs-on: macos-15\n  web:\n    runs-on: linux\n"), None);
     let compared = compare(r.dir.path(), &r.head, &r.approved, &candidate, &Routes::all()).await.unwrap();
-    assert!(compared.unchanged(), "{compared:?}");
+    assert_eq!(compared.changed, vec!["ci.yml".to_owned()], "{compared:?}");
+}
+
+#[tokio::test]
+async fn a_conflict_committed_with_its_markers_asks_again() {
+    // The rebuild's tree then equals the replay's, markers and all; the file must still be compared.
+    let r = repo("ci");
+    let d = r.dir.path();
+    git(d, &["checkout", "-qb", "rebuilt", &r.head]);
+    let picked = Command::new("git").current_dir(d).args(["-c", "user.name=F", "-c", "user.email=f@example.invalid",
+        "cherry-pick", "--no-commit", &r.approved]).output().unwrap();
+    assert!(!picked.status.success());
+    // The very file the replay writes, so nothing but the conflict marks it.
+    let base = git(d, &["merge-base", &r.head, &r.approved]);
+    let out = Command::new("git").current_dir(d).args(["merge-tree", "--write-tree", "--no-messages",
+        &format!("--merge-base={base}"), &r.head, &r.approved]).output().unwrap();
+    let replayed = String::from_utf8(out.stdout).unwrap().lines().next().unwrap().to_owned();
+    let blob = Command::new("git").current_dir(d).args(["cat-file", "blob", &format!("{replayed}:ci.yml")]).output().unwrap();
+    std::fs::write(d.join("ci.yml"), blob.stdout).unwrap();
+    let candidate = commit(d, "ov-1538: Delete Tailcat and Go");
+    assert!(std::fs::read_to_string(d.join("ci.yml")).unwrap().contains("<<<<<<<"));
+    assert_eq!(git(d, &["rev-parse", &format!("{candidate}^{{tree}}")]), replayed, "the rebuild holds the replay's tree");
+    let compared = compare(d, &r.head, &r.approved, &candidate, &Routes::all()).await.unwrap();
+    assert_eq!(compared.changed, vec!["ci.yml".to_owned()], "{compared:?}");
 }
 
 #[tokio::test]
@@ -79,18 +107,6 @@ async fn work_slipped_into_a_conflicted_file_outside_the_conflict_asks_again() {
     let candidate = rebuild(&r, Some("name: ci\non: [push, pull_request]\njobs:\n  rust:\n    runs-on: macos-15\n  web:\n    runs-on: linux\n"), None);
     let compared = compare(r.dir.path(), &r.head, &r.approved, &candidate, &Routes::all()).await.unwrap();
     assert!(!compared.unchanged(), "{compared:?}");
-}
-
-#[test]
-fn hunks_must_lie_between_the_markers() {
-    let text = "a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\nd\n";
-    let regions = marker_regions(text);
-    assert_eq!(regions, vec![(2, 6)]);
-    assert!(hunks_within("@@ -2,5 +2 @@\n-x\n+y\n", &regions));
-    assert!(hunks_within("@@ -1,0 +2 @@\n+y\n", &regions), "an addition just before the conflict is among it");
-    assert!(!hunks_within("@@ -1 +1 @@\n-a\n+A\n", &regions));
-    assert!(!hunks_within("@@ -6,2 +6 @@\n-x\n", &regions));
-    assert!(!hunks_within("@@ -7,0 +8 @@\n+e\n", &regions));
 }
 
 #[tokio::test]
@@ -208,4 +224,43 @@ fn a_patch_id_ignores_line_numbers_and_blob_names_but_not_whitespace() {
     let binary = |index: &str| format!("diff --git a/p b/p\nindex {index} 100644\nBinary files a/p and b/p differ\n");
     assert_ne!(normalized_patch(&binary("1111..2222")), normalized_patch(&binary("1111..5555")),
         "a binary file's diff shows no lines, so its blobs decide");
+}
+
+// The rules belong to the step a route's `ask` leads to. A person gate before the route judges the whole change.
+
+struct Fixture;
+impl Pins for Fixture {
+    fn operation(&self, version: &str, argument: &str) -> OperationSpec {
+        OperationSpec { adapter_version: version.into(), arguments: vec!["pin".into(), argument.into()], environment: BTreeMap::new() }
+    }
+    fn wait(&self, version: &str, argument: &str, every: u64, patience: u64) -> OperationSpec {
+        OperationSpec { adapter_version: version.into(), environment: BTreeMap::new(),
+            arguments: vec!["pin".into(), argument.into(), every.to_string(), patience.to_string()] }
+    }
+    fn landing_resource(&self) -> String { "ref:origin:main".into() }
+    fn landing_target(&self) -> String { "refs/heads/main".into() }
+    fn ci_subject(&self) -> String { "owner/repo".into() }
+}
+/// A ticket push with the owner as `gate-1`, before the route, and again as `approve`, which `site/**` asks.
+fn gate_and_rules() -> Definition {
+    let mut plan = Plan::new(Template::TicketPush, vec![Gate::Command(0), Gate::Person { principal: "owner".into() }]);
+    let rules = PathRules { default: "push".into(), rules: vec![("site/**".into(), "ask".into())] };
+    plan.paths = Some(PathRoutes { argument: rules.argument(), approver: Some("owner".into()) });
+    let definition = templates::build(&plan, &Fixture).unwrap();
+    for id in ["gate-0", "approve"] { assert!(definition.stages.iter().any(|s| s.id == id), "{id} in {definition:?}"); }
+    definition
+}
+
+#[tokio::test]
+async fn a_person_gate_before_the_route_asks_again_for_an_unrouted_change() {
+    let definition = gate_and_rules();
+    let gate = definition.stages.iter().find(|s| matches!(&s.kind, farcooler_workflow::StageKind::Review(
+        farcooler_workflow::Reviewer::Person(_))) && s.id != "approve").unwrap().id.clone();
+    let r = site_repo();
+    // The rebuild resolves the CI conflict and adds code in a path the rules push.
+    let candidate = rebuild(&r, Some(RESOLVED), Some(("notes.txt", "one\ntwo\nthree\nfour\n")));
+    let at_gate = compare(r.dir.path(), &r.head, &r.approved, &candidate, &Routes::of(&definition, &gate)).await.unwrap();
+    assert_eq!(at_gate.changed, vec!["ci.yml".to_owned(), "notes.txt".to_owned()], "the gate judged every file: {at_gate:?}");
+    let at_approve = compare(r.dir.path(), &r.head, &r.approved, &candidate, &Routes::of(&definition, "approve")).await.unwrap();
+    assert!(at_approve.unchanged(), "nothing routed to approve changed: {at_approve:?}");
 }
