@@ -206,11 +206,11 @@ export function Needs(props: NeedsProps): ReactNode {
   }
 
   const keyOf = useCallback((i: number) => lineNeed(lines[i]), [lines])
-  const row = useCallback((i: number) => {
+  const row = useCallback((i: number, active: boolean) => {
     const line = lines[i]
     const id = lineNeed(line)
     return (
-      <NeedRow id={id} head={line.startsWith('^')} open={id === open} words={words} clock={props.clock} canOpen={props.canOpen}
+      <NeedRow id={id} active={active} head={line.startsWith('^')} open={id === open} words={words} clock={props.clock} canOpen={props.canOpen}
         replying={replying === id} onAnswer={answer} onReply={() => reply(id)}
         onCancelReply={() => { setReplying(null); actions.reply(id, null); if (list.current) giveFocus(list.current) }}
         onTicket={props.onTicket} ticketHref={props.ticketHref} onChoose={() => show(id)} />
@@ -273,6 +273,8 @@ export function Needs(props: NeedsProps): ReactNode {
 
 interface RowProps {
   id: string
+  /// The list's cursor is on it: its line wears the ring and the fill.
+  active: boolean
   /// Its group's head goes above it.
   head: boolean
   open: boolean
@@ -293,7 +295,7 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   const need = useSelector(useCallback(needOf(props.id), [props.id]))
   if (!need) return null
   const line = (
-    <div className="g-need-line" data-pending={need.pending} onClick={props.onChoose}>
+    <div className="g-need-line" data-active={props.active || undefined} data-pending={need.pending} onClick={props.onChoose}>
       <StatusGlyph status={need.glyph} />
       <span className="g-key">{need.key}</span>
       <span className="g-title">{need.title}</span>

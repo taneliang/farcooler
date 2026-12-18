@@ -172,6 +172,7 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-need-count { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
 .g-need-line { display: grid; grid-template-columns: var(--glyph) var(--id-w) minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-3); height: var(--row-h-list); padding: 0 var(--sp-2); border-radius: var(--r-md); white-space: nowrap; cursor: default; }
 .g-need-line:hover { background: var(--bg-hover); }
+.g-need:not([data-open]) .g-need-line[data-active] { background: var(--bg-selected); }
 .g-need-line .g-key { width: auto; overflow: hidden; color: var(--text-faint); }
 /* The last column, whether or not the row has a meta before it, so every age shares one right edge. */
 .g-need-line .g-age { grid-column: -2 / -1; min-width: var(--age-w); color: var(--text-faint); font-size: var(--fs-sm); text-align: end; }
