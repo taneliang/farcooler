@@ -486,7 +486,7 @@ await test('the list draws its focus ring when tabbed into, not when the screen 
   // The ring is on the current row, never on the list around it.
   const ring = () => page.evaluate(() => {
     const list = document.querySelector('.g-needs .v-list')
-    const row = list.querySelector('[aria-selected="true"]')
+    const row = list.querySelector('.v-row[aria-selected="true"] [data-active]:not([data-active="false"])')
     return getComputedStyle(list).outlineStyle === 'none' && row ? getComputedStyle(row).outlineStyle : 'list'
   })
   assert.equal(await focused(page), 'listbox')
