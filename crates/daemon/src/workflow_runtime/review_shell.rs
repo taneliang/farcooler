@@ -793,7 +793,9 @@ t = socket.create_server(('127.0.0.1', 0)); socket.create_connection(t.getsockna
         let mut confinement = setup.confinement();
         confinement.hidden = vec![engine_temp.clone()];
         confinement.writable.push(own_build.clone());
-        let wait_and_connect = |socket: &Path| format!(r#"ls -A {d}; python3 -c "
+        // The command says it has started (every mount made, the live sockets masked) in its own writable folder,
+        // and only then is the socket bound: under load the wrapper's own setup can take longer than any fixed wait.
+        let wait_and_connect = |socket: &Path| format!(r#"ls -A {d}; echo up > {b}/started; python3 -c "
 import socket, time
 for _ in range(100):
     try:
@@ -811,7 +813,10 @@ else: print('NEVER')"; echo mine > {b}/out && cat {b}/out"#,
                 .env_remove("CLAUDE_CONFIG_DIR").env("TMPDIR", &setup.temp).current_dir(&setup.tree)
                 .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
             // Bound once the command has started, as another lane's new Claude binds its messaging socket.
-            std::thread::sleep(std::time::Duration::from_millis(1500));
+            let started = own_build.join("started");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            while !started.exists() && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(20)); }
+            assert!(started.exists(), "the command never started");
             let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
             listener.set_nonblocking(true).unwrap();
             let out = child.wait_with_output().unwrap();
@@ -823,6 +828,7 @@ else: print('NEVER')"; echo mine > {b}/out && cat {b}/out"#,
             assert!(!seen.contains("present") && !seen.lines().any(|l| l == "c"), "the engine's temp is empty inside: {seen}");
             assert!(out.status.success() && seen.contains("mine"), "a writable folder under it is still writable: {seen}");
             std::fs::remove_file(&socket).unwrap();
+            std::fs::remove_file(&started).unwrap();
         }
     }
 

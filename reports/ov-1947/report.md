@@ -164,7 +164,9 @@ none of it: its profile already refuses every unix-socket connect outside the wr
 
 Standing tests: `review_shell::tests::a_socket_bound_after_a_command_starts_in_the_engines_temp_is_out_of_reach`
 runs a command through the real wrapper that waits up to 5 s for a socket and connects to it. The socket is bound
-1.5 s after the command starts. In a baked hidden folder the command never connects, the listener accepts nothing,
+once the command has written, from inside, that it started (so after every mount is made and the live sockets are
+masked; a fixed delay failed under load, because the wrapper's own setup outlasted it and the socket was rightly
+masked). In a baked hidden folder the command never connects, the listener accepts nothing,
 and the folder is empty inside, while a writable folder under it is still there and writable. The same wait in a folder
 that is only read-only (round seven's state) does connect. That is the control in the same test, and it shows the
 test would see the hole. `the_engines_socket_folders_are_the_daemons_not_the_commands` checks the list.
@@ -495,6 +497,16 @@ Standing regression tests:
 - **macOS doesn't make temp private.** `sandbox-exec` can't mount, so on macOS `/tmp` and `$TMPDIR` stay writable
   (and count as writable for the hooks' check), but for every `claude-$UID` other than the review's own (round seven), and unix-socket connections are refused everywhere but under the
   tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.
+
+## Tests run (round ten)
+
+`cargo nextest run -p farcooler-daemon --test-threads 4 --no-fail-fast -E 'test(review_shell) | test(gate_tests) | test(verdict)'`
+(load about 14 from other lanes): 46 run, 46 passed. An earlier run of the same set, at load about 20, failed four.
+Three were gate tests that took about 340 s each and passed alone in 5 to 12 s. The fourth was the new socket test,
+whose first form bound the socket after a fixed 1.5 s; the wrapper's setup took longer under that load, so the socket
+was live when it read `/proc/net/unix` and was masked. The test now binds only once the command says from inside that
+it started. Control: with the baked list taken out of the wrapper (`for d in $baked_hidden` emptied), the test fails
+at its first case: the command prints `CONNECTED` to a socket bound in the engine's temp after it started.
 
 ## Tests run (round nine)
 
