@@ -109,9 +109,17 @@ class LandingTests(unittest.TestCase):
         block = "\n".join(lane.job_block(workflow, "wire"))
         for command in policy.SELF_TESTS:
             name = policy.self_test_id(command)
-            self.assertIn(f"      - run: {command}\n        if: ${{{{ !contains("
-                          f"needs.changes.outputs.skip_self_tests, ' {name} ') }}}}", block)
-        self.assertEqual(block.count("skip_self_tests"), len(policy.SELF_TESTS))
+            skip = f"!contains(needs.changes.outputs.skip_self_tests, ' {name} ') }}}}"
+            # A step of its own, or one started beside the rest (scripts/ci-beside.sh, ov-1966) whose result
+            # comes in a later step under the same `if`.
+            started = re.search(rf"ci-beside\.sh start ([\w-]+) <<'STEP'\n {{10}}{re.escape(command)}\n {{10}}STEP\n"
+                                rf" {{8}}if: \$\{{\{{ {re.escape(skip)}", block)
+            if started:
+                self.assertIn(f"        if: ${{{{ !cancelled() && {skip}\n"
+                              f"        run: ./scripts/ci-beside.sh wait {started[1]}\n", block + "\n")
+            else:
+                self.assertIn(f"      - run: {command}\n        if: ${{{{ {skip}", block)
+        self.assertEqual(block.count("skip_self_tests"), len(policy.SELF_TESTS) + block.count("ci-beside.sh wait"))
         self.assertIn("      skip_self_tests: ${{ steps.changes.outputs.skip_self_tests }}", workflow)
         names = [policy.self_test_id(c) for c in policy.SELF_TESTS]
         self.assertEqual(len(set(names)), len(names))

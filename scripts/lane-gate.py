@@ -379,6 +379,12 @@ BESIDE_START = re.compile(
 BESIDE_WAIT = re.compile(r"\A\S*ci-beside\.sh wait(?: [A-Za-z0-9_-]+)+\n?\Z")
 
 
+# What CI's jobs do for each other, never a check (ov-1966): the canary runner the rust job builds for
+# linux-runner (CI_JOBS_NOT_RUN), and a wait for another job's artifacts (scripts/ci-await-artifacts.sh).
+CI_ONLY_BUILD = re.compile(r"\bfor the Linux runner job\b")
+CI_AWAIT = re.compile(r"\A\S*ci-await-artifacts\.sh --job ")
+
+
 def beside_in_place(run):
     """A step's commands as the gate runs them: a started step's own, and None for a wait or a build ahead."""
     if BESIDE_WAIT.match(run):
@@ -418,6 +424,10 @@ def steps_for(job, workflows, ctx):
             hay = name + "\n" + run
             if SETUP.search(hay):
                 skip = "installs a toolchain on a CI runner"
+            elif CI_ONLY_BUILD.search(name or ""):
+                skip = "builds for linux-runner, a CI-only job (ov-1659); CI's rust job makes it beside Clippy (ov-1966)"
+            elif CI_AWAIT.search(run):
+                skip = "waits for another CI job's upload; here the bundles are built first, in this tree"
             elif job == "web" and ci_id != "web-tests" and run.strip() == "npm ci":
                 skip = "the local Web jobs share the dependencies installed by web-tests"
             elif job == "web" and not WEB_WALK.search(run) and WEB_LINUX_ONLY.search(hay):
@@ -2182,6 +2192,11 @@ def _self_test():
     started = [s for j in ("rust", "web", "wire") for s in steps_for(j, wf, ctx) if "ci-beside.sh" in s.run]
     expect("no plan step runs ci-beside.sh itself, but for its self-test",
            [s.run for s in started], ["./scripts/ci-beside.sh --self-test\n"])
+    # What CI's jobs do for each other is left to CI (ov-1966): linux-runner's canary build and the artifact waits.
+    for_ci = [(s.job, s.skip.split(",")[0]) for j in ("rust", "web") for s in steps_for(j, wf, ctx)
+              if s.skip and ("for the Linux runner job" in s.name or "ci-await-artifacts.sh" in s.run)]
+    expect("the canary build for linux-runner and the artifact waits are skipped here", for_ci,
+           [("rust", "builds for linux-runner")] + [("web", "waits for another CI job's upload; here the bundles are built first")] * 2)
     # Every walk CI runs on a daemon or a runner is one this gate runs: a walk added to ci.yml must not be skipped in silence.
     expect("no walk on a daemon or a runner in CI is left to CI",
            [s.label() for s in walked if s.skip and re.search(r"walk-[\w-]+\.mjs (daemon|runner)", s.run)], [])

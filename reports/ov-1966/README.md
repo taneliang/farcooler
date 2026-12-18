@@ -1,16 +1,21 @@
 # ov-1966: main's CI under 8 minutes (after ov-1915's 12.9)
 
-## Status: every cut the review asked for is in. The forecast is about 8.5 to 9 min. The 5-run measurement is ov-1983's.
+## Status: the cuts the second review asked for are in. The forecast is about 7.9 min (7.4 to 8.7 over main's last four runs' shard times). The 5-run measurement is ov-1983's.
 
 - **Under 8 minutes, median of 5 runs: not measured here, by the manager's decision (Dec 18).** No agent holds a
   GitHub token, by design (ov-1943), so this branch cannot push or start a run. The manager's decision note on
   ov-1966 moves the five-run measurement to ov-1983, after landing. It reads this branch's own `landing/` run and
   main's next five with `scripts/ci-job-table.py --runs 5`, which reads the public API with no token. The
-  estimate below comes from recent main runs' step times plus each cut's effect. It is a forecast, not a
-  measurement.
-- **Forecast after both rounds: about 8.5 to 9 min.** The first round's forecast was 11.5 to 12.5. Five chains
-  now end within about a minute of each other, between 8 and 8.6. On this forecast, 8 is not reached yet. The
-  last section names each chain and the move it still needs.
+  estimate below comes from main's last four runs' step times (read the same way) plus each cut's effect. It is
+  a forecast, not a measurement.
+- **Forecast after three rounds: the run ends at about 7.9 min.** Every chain but one ends at or under 7.5. The
+  one that doesn't is the Rust test shards: the archive ends at 3.7 to 4.1 and the longest shard's tests take
+  203 to 255 s, so the shards end at 7.4 to 8.7 (median about 7.9). `Web`, a 5-second join, ends at about 7.6, and
+  the deploy request, on a main push, at about 7.8. The last section shows why the shards cannot get under 7.5 by
+  rebalancing alone, and the one lever left.
+- **The second round's forecast had an error, now fixed.** It put Relay and Site at 8.5 to 9. They needed all
+  four shards, so they ended about two minutes after the last one (10.4 and 9.7 in the before table), not with
+  it. They now follow Wire (cut 5 below).
 - **Every check still runs once in CI**, with the same command it had. Steps that now run beside others report
   their output and their result in a later step of the same job. The widest set of ci.yml jobs that can run at
   once is still 11 (`ci-macos-capacity.py`: `ci.yml: (11, 0)`).
@@ -154,7 +159,7 @@ Risk to watch in ov-1983's runs: the lanes put two to four browsers on a 4-CPU r
 runs these walk families side by side, but both walk shards have flaked once in seven runs before (ov-1915). A
 lane that flakes is a reason to give it its own job, not to drop the lanes.
 
-## After both rounds: forecast (not measured; ov-1983 measures)
+## After the second round: forecast (superseded; Relay and Site were wrong, see Status)
 
 From the newest run's step times (50328749130). Steps that now run side by side are counted at 1.25 times their
 sequential time, for the shared CPUs.
@@ -178,7 +183,7 @@ sequential time, for the shared CPUs.
 Critical path, forecast: Changes → Rust (ubuntu) → Linux runner, and Changes → Rust test archive → shard 1/4 →
 Relay, about even. The web chain (Web bundles → Web workday walks → Web) is half a minute behind.
 
-## What is still between about 8.5 and 8 (for ov-1983 or a follow-up)
+## After the second round: what was still between about 8.5 and 8 (the third round took it)
 
 - **Linux runner, 8.5:** a 105 s canary build, then the 99 s systemd test, after `rust`. The next move is the
   canary build as an `ahead-` step in `rust`, beside Clippy, in its own target, with the runner job downloading it.
@@ -236,29 +241,130 @@ The 80.3 job-minutes over 11 jobs give a floor of 7.3 min. Under 8 therefore nee
 cut (the moves above, mostly running more inside each job, which costs no slot), and the jobs packed within a
 minute of each other.
 
+## Third round (after the second review): what changed
+
+The review asked for the four cuts the second round's report listed, so that every chain ends at or under about
+7.5 and the run at or under 8. All four are in. Working them out showed the Relay and Site error above, so there
+is a fifth. Each new number below comes from main's last four first-attempt runs (50328749130, 50318668391,
+50295405313, 50257379704), read through the public jobs API.
+
+1. **Linux runner: `rust` builds the canary runner beside Clippy, and linux-runner downloads it.** The same two
+   `cargo build` commands, with `FARCOOLER_CHANNEL=canary` and `CARGO_TARGET_DIR=target/canary`, now start beside
+   Clippy (`ci-beside.sh start canary-runner`). The last steps of `rust` report the build and upload the three
+   binaries (`linux-runner-canary`), even when a lint failed, since linux-runner runs when `rust` fails.
+   linux-runner keeps only checkout, the download, a `chmod +x` (an artifact keeps no file modes) and the systemd
+   test. It loses its toolchain, cache and 105 s build. `rust`'s cache key gains `-canary-runner`, so its first
+   runs build the canary target cold. The local gate skips the step (`lane-gate.py` CI_ONLY_BUILD), as it never
+   ran linux-runner.
+2. **Rust tests: the Ubuntu-defaults run moves from shard 1 to shard 2.** Shard 2's tests took 165, 184, 172 and
+   144 s in the four runs, the least each time; shard 1's took 203, 255, 179 and 234 s, plus 12 to 18 s for the
+   defaults run. *Not done: re-partitioning the tests.* nextest 0.9.148 offers `hash`, `count` and `slice`,
+   none weighted by time. I reproduced its hash (XXH64 of the test name, checked against `cargo nextest list
+   --partition` on a scratch crate, 71 of 71) and summed each test's median time from seven full local landing
+   runs (8,099 tests): the four hash shards hold 1,626 to 1,667 s, within 3%. So the skew is in how long tests take
+   on CI, which only the job logs show, and they need a token. Swapping to `count` or `slice` would be a guess.
+3. **Web workday walks and the walks on a fake daemon no longer wait for `web-bundles`.** They need only
+   `changes`, set up from the run's start (checkout, caches, npm ci, browsers, and their `ahead-` builds), then
+   wait for the canary dist (and wasm) in a step: `scripts/ci-await-artifacts.sh --job 'Web bundles' ...` polls the
+   run's artifacts and fails when that job ends without them. `web-bundles` now uploads right after its build,
+   before its size gate and dry-run, at about 2.9. The review allowed this for the workday alone, as the walk
+   shards would make the run 12 wide. They don't, because the **shards now also wait for `web-bundles`**: it ends
+   at about 3.1, before the archive (3.7 to 4.1), so the shards start no later, and with that edge no set of 12
+   jobs can run at once. `ci-macos-capacity.py` gives `ci.yml: (11, 0)`, and 12 without either edge (checked).
+   It now requires both, and its self-test rejects a ci.yml without them. The local gate skips the wait steps;
+   the local web job builds the bundles first, as always.
+4. **Web browser checks: two lanes.** `work_view_bin` builds `ahead-` from the cache restore. The ticket's pages
+   (91 s, its build included) start beside a chat's and joining's pages and the device passkey walk (89 s), and
+   report in the last step. The page walks bind port 0 and use their own scratch folders.
+5. **Relay and Site follow Wire, one after the other** (`relay` needs `wire`, `site` needs `relay`), instead of
+   the four shards. They take Wire's place, so the width stays 11 (12 without the chain, checked). They still run
+   when Wire fails or is skipped (`!cancelled()`). For that, Wire has to end sooner, so **the lane gate's
+   self-test and the fixture test start beside each other and the rest of Wire** (after setup-python), sharing
+   the four places, as a landing check runs them. Their results come near the end. The lifetime test then runs
+   in the foreground as before. *Not all three at once:* on carson, with all three started together, the fixture
+   test's nested run stalled holding all four places for over ten minutes. The lifetime test's guard fixture never
+   got one, and it failed at 613 s. Each passes alone, and the self-test and the fixture test pass together (108 s,
+   against 124 s one after the other).
+
+The local gate's plan, before against after (`lane-gate.py --dry-run`): the same steps, run or skipped for the
+same reasons, except the order of Wire's moved self-tests and of the browser checks' ticket walk, the new
+`ci-await-artifacts.sh --self-test` in wire, and three new skips (the canary build for linux-runner, two artifact
+waits).
+
+## After: forecast (not measured; ov-1983 measures)
+
+From the four runs' step times, counting steps that now run side by side at 1.25 times their time alone, as
+before. Ranges are over the runs.
+
+| job | ends at min, forecast | before (mean of 4 runs) | the chain |
+|--|--|--|--|
+| Changes | 0.4 | 0.3 | |
+| Web bundles (canary uploaded / job ends) | ~2.9 / ~3.1 | 4.5 | setup 1.0, wasm 64 s, dist 14 s |
+| Web stable bundle | ~3.2 | – | |
+| Rust test archive | 3.7-4.1 | 4.1 | unchanged |
+| Wire compatibility | ~4.0-4.8 | 8.8 | the pair ~115 s from 1.1, then lifetime ~76 s |
+| Rust (ubuntu-24.04) | ~4.4-5.0 | 6.0 | Clippy, Apple check and canary runner side by side |
+| Web walks (device-sleep, paths-chat) | ~6.3 / ~6.6 | 12.5 / 11.7 | setup to 2.1, dist at 2.9, lanes 156/127 s and 149/171 s |
+| Web workday walks | ~6.4 | 13.1 | binaries by 2.8, dist at 2.9, lanes 154/162 s |
+| Linux runner (systemd) | ~6.5-7.1 | 10.8 | download ~10 s, systemd test 99 s |
+| Relay, then Site | ~6.1, ~7.1 | 10.4, 9.7 | after Wire, with their mean queues (0.8, 0.5) |
+| Web browser checks | ~7.2 | 9.3 | from 3.5, setup 1.8, lanes ~114 s |
+| Web tests | ~7.4 | 10.8 | stories 218 s from 2.8 |
+| Rust tests (1/4 … 4/4) | 7.4-8.7, median ~7.9 | 7.6-8.5 | archive end + 0.35 + the longest shard's tests |
+| Web, then Web deploy request | ~7.6, ~7.8 | 14.1, 15.0 | after Web tests; queues 0.1-0.2 in three of four runs, 3.3 in one |
+| (whole run) | **~7.9** | 15.0 | the shards |
+
+Critical path, forecast: Changes → Rust test archive → the longest shard. The web chain (Changes → Web tests →
+Web → Web deploy request) ends about 0.1 behind it. ov-1915's 12.9 was measured on its branch's runs, where the
+deploy request is skipped; on main it adds about 0.2.
+
+## What is still between about 7.9 and 7.5: the shards
+
+- The shards end at archive end + about 0.35 (checkout, fetch, installs) + the longest shard's tests. The archive
+  ended at 3.7, 4.1 and 3.7, and at 6.1 in the fourth run, which started its shards late (counted at 3.8 here). The longest shard's tests, with the defaults
+  run moved, took 203, 255, 225 and 234 s. Even if the four were perfectly even, their means (181, 235, 187 and
+  204 s) put the shards at 7.0 to 8.4.
+- A fifth shard would take a sixth slot at 7.5: no job in the widest set ends before the archive, so none can
+  hand its place to one.
+- So the lever left is the tests' own pace. CI runs one test per core (`.config/nextest.toml`, `[profile.ci]
+  test-threads = "num-cpus"`, 4 on a Linux runner), a rule set in ov-540 so that timing-bound tests don't flake;
+  the landing gate runs 16 at a time on carson and reruns a flake once, which main does not. Whether the shards'
+  tests are bound by CPU or by waiting on tmux, sockets and clocks is not known: the job logs and runner metrics
+  need a token. I left the rule alone. Raising it is a call about main's reliability that only runs on main can
+  judge, and the charter forbids load runs on carson. If ov-1983's runs show the shards as the run's end,
+  `NEXTEST_TEST_THREADS=6` on `rust-tests` alone is the experiment to try.
+- Risks to watch in ov-1983's runs: a cold `web-bundles` that ends after the archive delays the shards (a new
+  Cargo.lock also rebuilds the much larger archive); the lanes put two to four browsers on a 4-CPU runner; the
+  rust job's three side-by-side builds (counted at 1.25 times, which a 4-CPU runner may not give).
+
 ## Test proof
 
 The ticket asks for one test proof at the end. This change touches no Rust and no product test, so the
 cargo-mutants proof of docs/test-proof.md does not apply. The proof is one run of every check the changed files
-reach, on the final tree of the second round, with `FARCOOLER_*` unset and `FC_SELF_TEST_SLOTS` set, as Wire does:
+reach, on the final tree of the third round, with `FARCOOLER_*` unset, and `FC_SELF_TEST_SLOTS` set on the three
+gate self-tests, as Wire sets it:
 
 | check | result |
 |--|--|
-| `./scripts/ci-beside.sh --self-test` (new) | 13 passed |
-| `HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test` (new cases: ci-beside shapes; no plan step runs ci-beside) | ok (45 s) |
-| `python3 scripts/gate-test-fixture-test.py` | OK (51 s) |
-| `python3 scripts/lane-gate-lifetime-test.py` | OK (102 s) |
-| `python3 scripts/landing-policy-test.py` (104 tests; three follow the new step order) | OK |
+| `./scripts/ci-await-artifacts.sh --self-test` (new: present, comes later, job ended without it, uploaded just before the job's end was read, timeout, usage) | 6 passed |
+| `./scripts/ci-beside.sh --self-test` | 13 passed |
+| `HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test` (new case: the canary build for linux-runner and the two artifact waits are skipped) | ok (65 s) |
+| `python3 scripts/gate-test-fixture-test.py` | OK (53 s) |
+| `python3 scripts/lane-gate-lifetime-test.py` | OK (112 s) |
+| the lane gate's self-test and the fixture test started together with `ci-beside.sh`, one slots folder, as Wire now runs them | both exit 0 (92 s and 108 s) |
+| `python3 scripts/landing-policy-test.py` (104 tests; it now reads a started self-test and its wait step) | OK |
 | `python3 scripts/landing-gate-test.py`, `gate-evidence-test.py`, `engine-gate-test.py` | OK |
-| `python3 scripts/ci-macos-capacity.py --self-test` (the Linux runner's mutation follows its new edge) | passed; `ci.yml: (11, 0)` |
-| `python3 scripts/ci-concurrency-test.py` | OK |
-| `python3 scripts/rust-select-test.py`, `rust-shards.py --self-test` | passed |
-| `ci-job-table.py`, `ci-job-time-check.py`, `ci-secrets-lint.py`, `ci-changes.py`, `web-gate-inputs.py`, `proto-lint.py` self-tests | ok |
+| `python3 scripts/ci-macos-capacity.py --self-test` (new: Relay beside Wire, Site beside Relay, the shards beside the bundles) | passed; `ci.yml: (11, 0)` |
+| `python3 scripts/ci-concurrency-test.py`, `rust-shards.py --self-test`, `macos-rust-tests.py --self-test --check`, `ci-job-table.py --self-test` (each follows the shards' or the walks' new `needs`) | passed |
+| `rust-select-test.py`, `ci-job-time-check.py`, `ci-secrets-lint.py`, `ci-changes.py`, `web-gate-inputs.py`, `proto-lint.py`, `ci-test-bundle.py` self-tests | ok |
 | `./scripts/ci-web-bundle-and-browsers-test.sh` | 38 passed |
-| `./scripts/web-gate-inputs.py`, `./scripts/file-size-budget.py` | ok |
-| `./scripts/actionlint.sh` | ok |
-| The local gate's rust and web plans, before against after | only the changes listed under "Second round" |
-| ci.yml's commands, before against after (started steps read as their own commands) | the same, each as often, except the dropped installs, the bins build that became a check, the sleep walk's `--workers 2` and the workday's build lines in a step of their own |
+| `./scripts/web-gate-inputs.py`, `./scripts/file-size-budget.py`, `./scripts/actionlint.sh` | ok |
+| The local gate's plans (`--dry-run`, rust, web, wire, relay, site), before against after | only the changes listed under "Third round" |
+| ci.yml's commands, before against after (started steps read as their own commands) | every check's command, each as often; gone: linux-runner's toolchain install; new: the two artifact waits, the `chmod`, the new self-test |
+
+With `FC_SELF_TEST_SLOTS` set for them too, the landing-policy test fails one test
+(`test_a_failed_part_fails_the_self_test_both_ways`, which checks the behaviour without it) and the landing-gate
+test fails one as well. Wire never sets it for them; run as Wire runs them, both pass.
 
 Not run here: the walks themselves and CI. The charter forbids load runs on carson, and the measurement is
 ov-1983's (see Status).

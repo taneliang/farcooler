@@ -182,9 +182,14 @@ def check(texts):
                 problems.append(f"{name}/{job} would wait for its own workflow's lock")
             if name in LANDING:
                 waits_for = {
-                    "ci.yml": {"site": {"rust-tests"}, "relay": {"rust-tests"}, "linux-runner": {"rust"},
+                    "ci.yml": {"linux-runner": {"rust"},
+                               # Relay then Site take Wire's place when it ends (ov-1966).
+                               "relay": {"wire"}, "site": {"relay"},
                                # The stable bundle runs before them, not beside them (ov-1966).
-                               "web-browser-checks": {"web-stable"}},
+                               "web-browser-checks": {"web-stable"},
+                               # The bundles end before the shards start, so the walks, which no longer
+                               # wait for them, never make the run wider (ov-1966).
+                               "rust-tests": {"web-bundles"}},
                     MACOS: {},
                 }[name]
                 # ov-1861: every stage of Mac jobs is another wait for a
@@ -318,7 +323,10 @@ def main():
              "  rust:\n    name: Rust (macos-latest)\n    needs: changes",
              "  rust:\n    name: Rust (macos-latest)\n    needs: [changes, rust-macos-tests]"),
             ("a Mac back in the landing's CI", "ci.yml", "    runs-on: ubuntu-24.04", "    runs-on: macos-latest"),
-            ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
+            ("Relay beside Wire", "ci.yml", "needs: [changes, wire]", "needs: changes"),
+            ("Site beside Relay", "ci.yml", "needs: [changes, relay]", "needs: changes"),
+            ("the shards beside the bundles the walks no longer wait for", "ci.yml",
+             "needs: [changes, rust-build, web-bundles]", "needs: [changes, rust-build]"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("Linux runner overlaps clippy", "ci.yml", "needs: [changes, rust]", "needs: [changes]"),
             ("the stable bundle beside the browser checks", "ci.yml", "needs: [changes, web-bundles, web-stable]",

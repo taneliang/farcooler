@@ -149,7 +149,8 @@ class CoverageTests(unittest.TestCase):
         self.assertNotIn('--archive-file', tests)
         self.assertNotIn('continue-on-error', build)
         self.assertNotIn('rust-shards.py', tests)
-        self.assertIn('needs: [changes, rust-build]', tests)
+        # web-bundles for capacity only (ov-1966); the `if` below still reads only the archive.
+        self.assertIn('needs: [changes, rust-build, web-bundles]', tests)
         self.assertIn("needs.rust-build.result == 'success'", tests)
         self.assertIn('--shards 1 --filterset "$selection"', mac)
         self.assertNotIn('--partition', mac)

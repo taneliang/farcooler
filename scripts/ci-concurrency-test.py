@@ -40,8 +40,11 @@ class RustSchedulingTests(unittest.TestCase):
         needs = lambda job: capacity.proto.needs_of(jobs[job].get("needs"))
         mac = capacity.proto.workflow_jobs(WORKFLOW.with_name("macos.yml").read_text())
         # A long unrelated build cannot hold the Linux consumers; both Mac
-        # jobs must be eligible at the first stage (ov-1861).
-        self.assertEqual(needs("rust-tests"), {"changes", "rust-build"})
+        # jobs must be eligible at the first stage (ov-1861). The one other
+        # job the shards wait for is web-bundles, for capacity (ov-1966): it
+        # ends about a minute before the archive, and a cold Cargo.lock
+        # rebuilds the archive, much the larger build, too.
+        self.assertEqual(needs("rust-tests"), {"changes", "rust-build", "web-bundles"})
         self.assertEqual(capacity.proto.needs_of(mac["rust-macos-tests"].get("needs")), {"changes"})
         self.assertEqual(capacity.proto.needs_of(mac["rust"].get("needs")), {"changes"})
         self.assertEqual(capacity.widths(jobs["rust-tests"], {}), (4, 0))

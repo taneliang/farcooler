@@ -110,16 +110,18 @@ def main():
 def self_test():
     graph = needs_by_name(CI.read_text())
     assert "web-walks" in graph and "web-deploy" in graph, sorted(graph)
-    assert graph["web-walks"][1] == ["changes", "web-bundles"], graph["web-walks"]
+    assert graph["web-walks"][1] == ["changes"], graph["web-walks"]  # it waits for the bundles in a step (ov-1966)
     assert graph["web-walks"][0].match("Web walks on a fake daemon (sleep)")
     j = lambda name, s, e: {"name": name, "started_at": f"2026-01-01T00:{s:02d}:00Z", "completed_at": f"2026-01-01T00:{e:02d}:00Z"}
     run = [j("Changes", 0, 1), j("Web bundles", 2, 5), j("Web walks on a fake daemon (a)", 6, 9),
            j("Web walks on a fake daemon (b)", 6, 12), j("Web", 13, 14)]
     rows, path = table([run], graph)
     got = {r[0]: r[1:] for r in rows}
-    assert abs(got["Web walks on a fake daemon (b)"][1] - 1.0) < 1e-9 and abs(got["Web walks on a fake daemon (b)"][2] - 6.0) < 1e-9, got
+    # Queued from Changes, the one job it needs: its wait for the bundles is one of its own steps.
+    assert abs(got["Web walks on a fake daemon (b)"][1] - 5.0) < 1e-9 and abs(got["Web walks on a fake daemon (b)"][2] - 6.0) < 1e-9, got
+    assert abs(got["Web"][1] - 1.0) < 1e-9, got
     assert got["(whole run)"][3] == 14.0, got
-    assert path == "Changes -> Web bundles -> Web walks on a fake daemon (b) -> Web", path
+    assert path == "Changes -> Web walks on a fake daemon (b) -> Web", path
     print("ci-job-table self-test passed")
 
 
