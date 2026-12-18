@@ -483,3 +483,111 @@ async fn a_lower_scope_for_the_device_lowers_its_session_keys() {
     let dans: Vec<Scope> = entries(&r).into_iter().filter(|e| e.client_id == "pad-d").map(|e| e.scope).collect();
     assert_eq!(dans, [Scope::Read, Scope::Read], "the passkey's line and its session key's");
 }
+
+/// What an SSH client signs to log in as `user` with the passkey whose point
+/// is `point` (RFC 4252 section 7, PROTOCOL.u2f), on session `session_id`.
+fn ssh_login(session_id: &[u8], user: &str, point: &[u8]) -> Vec<u8> {
+    let mut key = Vec::new();
+    for field in [&b"sk-ecdsa-sha2-nistp256@openssh.com"[..], b"nistp256", point, fence::app_host().as_bytes()] {
+        key.extend_from_slice(&(field.len() as u32).to_be_bytes());
+        key.extend_from_slice(field);
+    }
+    let mut out = Vec::new();
+    let mut string = |out: &mut Vec<u8>, field: &[u8]| {
+        out.extend_from_slice(&(field.len() as u32).to_be_bytes());
+        out.extend_from_slice(field);
+    };
+    string(&mut out, session_id);
+    out.push(50);
+    string(&mut out, user.as_bytes());
+    string(&mut out, b"ssh-connection");
+    string(&mut out, b"publickey");
+    out.push(1);
+    string(&mut out, b"webauthn-sk-ecdsa-sha2-nistp256@openssh.com");
+    string(&mut out, &key);
+    out
+}
+
+/// `req` carrying, as its signature, `signer`'s WebAuthn assertion over
+/// `data` (ov-1968): the page's sign-in, as the browser answered it.
+fn with_login(req: Request, signer: &crate::step_up::tests::Device, data: &[u8], flags: u8, origin: &str) -> Request {
+    let challenge = base64ct::Base64UrlUnpadded::encode_string(data);
+    let client_data = format!(r#"{{"type":"webauthn.get","challenge":"{challenge}","origin":"{origin}","crossOrigin":false}}"#).into_bytes();
+    let mut auth = {
+        use sha2::Digest as _;
+        sha2::Sha256::digest(fence::app_host().as_bytes()).to_vec()
+    };
+    auth.push(flags);
+    auth.extend_from_slice(&0u32.to_be_bytes());
+    let mut signed = auth.clone();
+    {
+        use sha2::Digest as _;
+        signed.extend_from_slice(&sha2::Sha256::digest(&client_data));
+    }
+    let step_up = pb::StepUp {
+        alg: crate::step_up::ALG_PASSKEY_LOGIN.into(),
+        signature: signer.sign(&signed).into(),
+        authenticator_data: auth.into(),
+        client_data_json: client_data.into(),
+        ..Default::default()
+    };
+    Request { step_up: Some(step_up), ..req }
+}
+
+/// ov-1968: the one touch that signs in after a key expired or was revoked
+/// also enrolls the next, when the person was verified for it. ov-1948 still
+/// holds: nothing without a verified prompt, and each prompt is one key.
+#[tokio::test]
+async fn a_verified_login_enrolls_the_next_key_with_no_second_prompt() {
+    let _offer = offering().await;
+    let r = browser().await;
+    let conn = r.conn(WEB);
+    let origin = format!("https://{}", fence::app_host());
+    let me = passkey_of(WEB);
+    let login = ssh_login(&[9; 32], "me", &me.public());
+    let mine = enroll(&browser_key(40), "");
+
+    // A touch with nobody verified, which is all sshd asks of a login.
+    let refused = refusal(call(&conn, with_login(mine.clone(), &me, &login, 0x01, &origin)).await);
+    assert!(refused.ends_with("step_up_failed"), "a touch: {refused}");
+    // Another page's prompt.
+    let refused = refusal(call(&conn, with_login(mine.clone(), &me, &login, 0x05, "https://evil.example")).await);
+    assert!(refused.ends_with("step_up_failed"), "another origin: {refused}");
+    // Something else the passkey signed verified: a vault prompt's random
+    // challenge, or a login with another key's blob.
+    let refused = refusal(call(&conn, with_login(mine.clone(), &me, &[7; 32], 0x05, &origin)).await);
+    assert!(refused.ends_with("step_up_failed"), "not a login: {refused}");
+    let theirs = ssh_login(&[9; 32], "me", &passkey_of("phone-o").public());
+    let refused = refusal(call(&conn, with_login(mine.clone(), &me, &theirs, 0x05, &origin)).await);
+    assert!(refused.ends_with("step_up_failed"), "another passkey's login: {refused}");
+    // Another passkey's signature over this one's login.
+    let refused = refusal(call(&conn, with_login(mine.clone(), &passkey_of("phone-o"), &login, 0x05, &origin)).await);
+    assert!(refused.ends_with("step_up_failed"), "another signer: {refused}");
+    // A login proof claiming a statement too is something else.
+    let mut mixed = with_login(mine.clone(), &me, &login, 0x05, &origin);
+    mixed.step_up.as_mut().unwrap().nonce = vec![1; 32].into();
+    let refused = refusal(call(&conn, mixed).await);
+    assert!(refused.ends_with("step_up_failed"), "a statement besides: {refused}");
+    // Only for a session key: never for approving a device.
+    let refused = refusal(call(&conn, with_login(enroll_req(60, "new", Scope::Read, false, None), &me, &login, 0x05, &origin)).await);
+    assert_ne!(refused, "(served)", "a device approved by a login: {refused}");
+    assert!(session_lines(&r).is_empty(), "nothing was written");
+
+    // The person verified at sign-in: the key is written, and the login is spent.
+    let good = with_login(mine, &me, &login, 0x05, &origin);
+    let result::Value::ClientEnrollSession(done) = call(&conn, good.clone()).await.expect("a verified login's key") else { panic!() };
+    let key = done.key.expect("the key");
+    assert_eq!(session_lines(&r).len(), 1);
+    let again = refusal(call(&r.conn(WEB), with_login(enroll(&browser_key(41), ""), &me, &login, 0x05, &origin)).await);
+    assert!(again.ends_with("challenge_expired"), "a replay, for another key: {again}");
+    assert_eq!(session_lines(&r).len(), 1);
+
+    // A session key's connection never enrolls one, with a fresh login or not.
+    let fresh = ssh_login(&[10; 32], "me", &me.public());
+    let refused = refusal(call(&by_key(&r, &key), with_login(enroll(&browser_key(42), ""), &me, &fresh, 0x05, &origin)).await);
+    assert!(refused.ends_with("passkey_needed"), "{refused}");
+    // A new login renews it.
+    let renewed = call(&r.conn(WEB), with_login(enroll(&browser_key(42), &key.fingerprint), &me, &fresh, 0x05, &origin)).await;
+    assert!(matches!(renewed, Ok(result::Value::ClientEnrollSession(_))), "{renewed:?}");
+    assert_eq!(session_lines(&r).iter().map(|e| e.fingerprint.clone()).collect::<Vec<_>>().len(), 1);
+}

@@ -209,6 +209,24 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Spend the SSH login whose session id is `session_id` as a browser's
+    /// proof for one session key (ov-1968, `daemon::step_up::ALG_PASSKEY_LOGIN`):
+    /// true the first time, false ever after. Kept in `meta`, so a daemon
+    /// restart forgets none: one row a renewal, a week apart a browser.
+    pub fn spend_login_proof(&self, device: &str, session_id: &[u8]) -> Result<bool> {
+        let hex: String = session_id.iter().map(|b| format!("{b:02x}")).collect();
+        let written = self
+            .conn()
+            .execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
+                params![format!("login_proof:{hex}"), format!("{device} {}", crate::tasks::now_millis())],
+            )
+            .map_err(map_err)?;
+        Ok(written == 1)
+    }
+}
+
 fn vouch_key(device: &str) -> String {
     format!("step_up_vouch:{device}")
 }
@@ -222,6 +240,15 @@ fn fingerprint(key: &StepUpKeyRow) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_proof_is_spent_once_whoever_presents_it_again() {
+        let store = store();
+        assert!(store.spend_login_proof("web-o", &[1; 32]).unwrap());
+        assert!(!store.spend_login_proof("web-o", &[1; 32]).unwrap());
+        assert!(!store.spend_login_proof("pad-b", &[1; 32]).unwrap(), "another device can't spend it either");
+        assert!(store.spend_login_proof("web-o", &[2; 32]).unwrap());
+    }
 
     fn store() -> Store {
         let store = Store::open_in_memory().unwrap();

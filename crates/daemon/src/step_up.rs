@@ -39,7 +39,9 @@
 //!   ov-1927 review's S-1 and W-2): `client.enroll_session` runs only signed
 //!   by the passkey on the browser's own line, the person verified, over that
 //!   exact request ([`SIGNED_BY_LINE`]). A page that logs in with a touch
-//!   can't add a key without asking the person again.
+//!   can't add a key without asking the person again. The login itself may be
+//!   that asking (ov-1968): an SSH login the passkey signed with the person
+//!   verified, spent once ([`ALG_PASSKEY_LOGIN`]).
 //! - **A key must be asked for.** A device that holds a trusted key and is the
 //!   owner's or an Admin's must step up for the methods in [`METHODS`]
 //!   ([`needs_step_up`]); one with no trusted key keeps what it had, and
@@ -73,6 +75,11 @@ pub const ALG_WEBAUTHN: &str = "webauthn-es256";
 /// register none. It is good for one thing, approving another browser
 /// (ov-1490), and for nothing else.
 pub const ALG_PASSKEY_LINE: &str = "webauthn-line-es256";
+/// A browser's SSH login, made by the passkey on its own line with the person
+/// verified, offered as the signature for a session key (ov-1968): the one
+/// touch that signs in after a key expired or was revoked also enrolls the
+/// next. Good for `client.enroll_session` only ([`admit_passkey_login`]).
+pub const ALG_PASSKEY_LOGIN: &str = "webauthn-login-es256";
 
 /// The methods that take a step-up from a remote device. `step_up` on any
 /// other is refused (S9).
@@ -429,6 +436,9 @@ pub async fn admit(svc: &Service, peer: &Peer, session: &Session, req: Request, 
     if step_up.alg == ALG_PASSKEY_LINE {
         return admit_passkey_line(svc, peer, session, req, device, now_ms);
     }
+    if by_line && step_up.alg == ALG_PASSKEY_LOGIN {
+        return admit_passkey_login(svc, session, req, device);
+    }
     // Only the passkey on the line vouches for a key beside it: no phone's
     // approval and no registered key.
     if by_line {
@@ -488,12 +498,7 @@ fn admit_passkey_line(svc: &Service, peer: &Peer, session: &Session, req: Reques
         tracing::warn!(device, method = %req.method, "refused: a browser's passkey for something other than approving or removing a device");
         return Err(DomainError::Conflict { what: "defensive_only" });
     }
-    let entries = farcooler_fence::read(svc.authorized_keys(), farcooler_fence::AUTHORIZED_KEYS).map_err(|_| DomainError::OperationFailed)?;
-    let point = entries
-        .iter()
-        .filter(|e| e.client_id == device && !e.shell_access)
-        .find_map(farcooler_fence::passkey_point)
-        .ok_or(DomainError::Conflict { what: "key_untrusted" })?;
+    let point = line_passkey(svc, device)?;
     // The nonce is spent before the signature is looked at, and stays spent.
     if !session.challenges().take(&step_up.nonce, now_ms) {
         tracing::info!(device, "refused: an approval with a challenge that is spent, expired or not this session's");
@@ -519,6 +524,139 @@ fn admit_passkey_line(svc: &Service, peer: &Peer, session: &Session, req: Reques
         return Err(DomainError::NotYours { what: "not_admin" });
     }
     Ok((executed, Some(stepped)))
+}
+
+/// The passkey on `device`'s own line: the only key a browser signs with.
+fn line_passkey(svc: &Service, device: &str) -> Result<Vec<u8>> {
+    let entries = farcooler_fence::read(svc.authorized_keys(), farcooler_fence::AUTHORIZED_KEYS).map_err(|_| DomainError::OperationFailed)?;
+    entries
+        .iter()
+        .filter(|e| e.client_id == device && !e.shell_access)
+        .find_map(farcooler_fence::passkey_point)
+        .ok_or(DomainError::Conflict { what: "key_untrusted" })
+}
+
+/// A browser's session key, vouched for by the SSH login that made this
+/// connection (ov-1968): after a key expired or was revoked, signing in costs
+/// a touch, and ov-1948's signature over the enrollment would cost a second.
+/// The login's own assertion stands in for it when it says all of this:
+///
+/// - **It is the passkey on this device's line**, which signed it, for this
+///   build's RP ID and origin in a top-level page, the person present *and
+///   verified* (a face, fingerprint or PIN). sshd checks only presence; the
+///   page asks for verification on a sign-in that will enroll a key.
+/// - **It is an SSH login for that passkey** (RFC 4252 section 7's signed
+///   data, PROTOCOL.u2f's key), and nothing else the passkey ever signed: not
+///   a vault prompt, nor a step-up statement.
+/// - **It is spent once, forever** (`Store::spend_login_proof`, by its session
+///   id, which every SSH connection draws fresh). The runner can't see which
+///   session sshd let this connection in on, so a login is good for one key
+///   whoever presents it, and the page presents each one as it signs in.
+/// - **Only on a connection the passkey made**: a session key's connection is
+///   refused, as it is for the signed route (`enrollment::session_keys`).
+///
+/// What it doesn't cover: the key enrolled is the request's, as the request
+/// says it. Script in the page could put its own key there, as it could
+/// behind ov-1948's prompt; the person was asked either way, and the owner's
+/// phone hears of every key.
+fn admit_passkey_login(svc: &Service, session: &Session, req: Request, device: &str) -> Result<(Request, Option<Stepped>)> {
+    let step_up = req.step_up.as_ref().expect("the caller saw a step_up");
+    if session.by_session_key() {
+        tracing::warn!(device, "refused: a login proof on a session key's connection");
+        return Err(DomainError::Conflict { what: "passkey_needed" });
+    }
+    // A login proof carries no statement: anything that says it has one is
+    // something else.
+    if !step_up.action_bytes.is_empty() || !step_up.nonce.is_empty() || !step_up.approval_id.is_empty() {
+        return Err(failed());
+    }
+    let point = line_passkey(svc, device)?;
+    let session_id = login_proof(&point, step_up, farcooler_fence::app_host())
+        .inspect_err(|_| tracing::warn!(device, "refused: a login proof that didn't verify"))?;
+    if !svc.store.spend_login_proof(device, &session_id)? {
+        tracing::warn!(device, "refused: a login proof already spent");
+        return Err(DomainError::Conflict { what: "challenge_expired" });
+    }
+    let executed = Request { step_up: None, ..req };
+    let digest: [u8; 32] = Sha256::digest(action_bytes(&executed)).into();
+    let stepped = Stepped { method: executed.method.clone(), digest, device: device.to_string(), browser: true, key: point };
+    Ok((executed, Some(stepped)))
+}
+
+/// The SSH session id of the login `step_up` carries, once its assertion is
+/// the passkey `point`'s, verified, over an SSH login for that same passkey
+/// ([`admit_passkey_login`]). Reads neither the store nor the clock.
+pub fn login_proof(point: &[u8], step_up: &StepUp, app_host: &str) -> Result<Vec<u8>> {
+    let key = verifying_key(point).map_err(|_| failed())?;
+    let data: serde_json::Value = serde_json::from_slice(&step_up.client_data_json).map_err(|_| failed())?;
+    let field = |name: &str| data.get(name).and_then(|v| v.as_str());
+    let from_here = field("type") == Some("webauthn.get")
+        && field("origin") == Some(format!("https://{app_host}").as_str())
+        && data.get("topOrigin").is_none()
+        && data.get("crossOrigin").is_none_or(|v| v == &serde_json::Value::Bool(false));
+    let signed_data = field("challenge").and_then(|c| Base64UrlUnpadded::decode_vec(c).ok());
+    let auth = &step_up.authenticator_data;
+    let (true, Some(signed_data)) = (from_here, signed_data) else { return Err(failed()) };
+    if auth.len() < 37 || auth[..32] != Sha256::digest(app_host.as_bytes())[..] {
+        return Err(failed());
+    }
+    const USER_PRESENT: u8 = 0x01;
+    const USER_VERIFIED: u8 = 0x04;
+    if auth[32] & USER_PRESENT == 0 || auth[32] & USER_VERIFIED == 0 {
+        return Err(failed());
+    }
+    let signature = Signature::from_der(&step_up.signature).map_err(|_| failed())?;
+    let mut signed = auth.to_vec();
+    signed.extend_from_slice(&Sha256::digest(&step_up.client_data_json));
+    key.verify_prehash(&Sha256::digest(&signed), &signature).map_err(|_| failed())?;
+    ssh_login_session(&signed_data, point, app_host).ok_or_else(failed)
+}
+
+/// The algorithm a passkey signs an SSH login with, and its key's.
+const LOGIN_SIGNATURE: &[u8] = b"webauthn-sk-ecdsa-sha2-nistp256@openssh.com";
+const LOGIN_KEY: &[u8] = b"sk-ecdsa-sha2-nistp256@openssh.com";
+
+/// `data`'s session id, when `data` is what an SSH client signs to log in
+/// with the passkey `point` (RFC 4252 section 7, PROTOCOL.u2f):
+///
+/// ```text
+/// string  session identifier
+/// byte    SSH_MSG_USERAUTH_REQUEST (50)
+/// string  user name
+/// string  "ssh-connection"
+/// string  "publickey"
+/// boolean TRUE
+/// string  "webauthn-sk-ecdsa-sha2-nistp256@openssh.com"
+/// string  key: "sk-ecdsa-sha2-nistp256@openssh.com", "nistp256", Q, application
+/// ```
+fn ssh_login_session(data: &[u8], point: &[u8], app_host: &str) -> Option<Vec<u8>> {
+    fn string<'a>(rest: &mut &'a [u8]) -> Option<&'a [u8]> {
+        let len = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize;
+        let field = rest.get(4..4 + len)?;
+        *rest = &rest[4 + len..];
+        Some(field)
+    }
+    fn byte(rest: &mut &[u8]) -> Option<u8> {
+        let (&b, tail) = rest.split_first()?;
+        *rest = tail;
+        Some(b)
+    }
+    let mut rest = data;
+    // SHA-256 or SHA-512 key exchanges: a 32- or 64-byte exchange hash.
+    let session_id = string(&mut rest).filter(|id| id.len() == 32 || id.len() == 64)?;
+    let shaped = byte(&mut rest)? == 50
+        && string(&mut rest).is_some_and(|user| !user.is_empty())
+        && string(&mut rest)? == b"ssh-connection"
+        && string(&mut rest)? == b"publickey"
+        && byte(&mut rest)? == 1
+        && string(&mut rest)? == LOGIN_SIGNATURE;
+    let mut blob = string(&mut rest)?;
+    let ours = string(&mut blob)? == LOGIN_KEY
+        && string(&mut blob)? == b"nistp256"
+        && string(&mut blob)? == point
+        && string(&mut blob)? == app_host.as_bytes()
+        && blob.is_empty();
+    (shaped && ours && rest.is_empty()).then(|| session_id.to_vec())
 }
 
 /// A request on the runner's socket signed with the Mac app's key

@@ -566,12 +566,12 @@ const { offerRunners, connectFix, cantConnect, linkNames, nameRunners } = connec
 ///
 /// `alive` says whether the runner still waits. If it doesn't, that click dials
 /// again instead of spending a touch on a login that is gone (ov-1900).
-function signIn(session: Session, label: string, alive: () => boolean): (challenge: Uint8Array) => Promise<Signed> {
+function signIn(session: Session, label: string, alive: () => boolean): (challenge: Uint8Array, verify?: boolean) => Promise<Signed> {
   const passkey = session.device.passkey as Passkey
   const rp = rpId()
-  return async challenge => {
+  return async (challenge, verify) => {
     try {
-      return await signed(session, assertWith(passkey, rp, challenge))
+      return await signed(session, assertWith(passkey, rp, challenge, verify))
     } catch (e) {
       if ((e as Error).message !== 'declined') throw e
     }
@@ -594,7 +594,7 @@ function signIn(session: Session, label: string, alive: () => boolean): (challen
         ),
       async () => {
         if (!alive()) throw new Error(LATE)
-        return await signed(session, assertWith(passkey, rp, challenge))
+        return await signed(session, assertWith(passkey, rp, challenge, verify))
       },
     )
   }
@@ -617,10 +617,10 @@ const tunnelDeps = {
 /// inside a click (Safari) refuses, which is `passkey_declined`, and the page
 /// offers Reconnect. Never the Use Passkey screen: that would take the
 /// terminal off the screen for a prompt nobody asked for.
-function quietSignIn(session: Session): (challenge: Uint8Array) => Promise<Signed> {
+function quietSignIn(session: Session): (challenge: Uint8Array, verify?: boolean) => Promise<Signed> {
   const passkey = session.device.passkey as Passkey
   const rp = rpId()
-  return async challenge => await signed(session, assertWith(passkey, rp, challenge))
+  return async (challenge, verify) => await signed(session, assertWith(passkey, rp, challenge, verify))
 }
 
 /// The connection on the page, so a tab coming back or the browser coming
@@ -1176,7 +1176,7 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
     ...tunnelDeps,
     dial: () => session.dialer.dial(target),
     connect: async (conn, onLost, automatic) => {
-      const assert = (challenge: Uint8Array) => signed(session, assertWith(session.device.passkey as Passkey, rp, challenge)).catch((e: Error) => {
+      const assert = (challenge: Uint8Array, verify?: boolean) => signed(session, assertWith(session.device.passkey as Passkey, rp, challenge, verify)).catch((e: Error) => {
         throw new Error(e.message === 'declined' ? 'passkey_declined' : e.message)
       })
       const runner = await session.keys.signIn(session, target, assert, (assert, sessionKey) =>

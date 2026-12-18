@@ -34,6 +34,13 @@ use crate::passkey::Assertion;
 use crate::ssh::SignError;
 use sha2::{Digest as _, Sha256};
 
+/// Whether `assertion`'s authenticator data says the person was verified (a
+/// face, fingerprint or PIN), which a session key needs (ov-1948).
+fn verified(assertion: &Assertion) -> bool {
+    const USER_VERIFIED: u8 = 0x04;
+    assertion.authenticator_data.get(32).is_some_and(|flags| flags & USER_VERIFIED != 0)
+}
+
 /// The runner's name for a browser's assertion checked against its own line
 /// (`farcooler_daemon::step_up::ALG_PASSKEY_LINE`).
 pub const ALG_PASSKEY_LINE: &str = "webauthn-line-es256";
@@ -175,6 +182,13 @@ impl Runner {
 
     /// Enroll `line` as this browser's session key (ov-1899), signed by this
     /// browser's passkey with the person verified (ov-1948).
+    ///
+    /// `login` is the assertion that signed this connection in, if the
+    /// passkey did (ov-1968). When it verified the person, it is the
+    /// signature, and the touch that signed in is the only one. When it
+    /// didn't, or the runner refuses it (one from before ov-1968), `assert`
+    /// asks the person again, over this request.
+    #[allow(clippy::too_many_arguments)]
     pub async fn enroll_session_key<F, Fut>(
         &self,
         line: &str,
@@ -182,6 +196,7 @@ impl Runner {
         replaces: &str,
         key_line: &str,
         host_key: &str,
+        login: Option<Assertion>,
         assert: F,
     ) -> Result<farcooler_protocol::v1::BrowserSessionKey, WebError>
     where
@@ -189,6 +204,13 @@ impl Runner {
         Fut: Future<Output = Result<Assertion, SignError>>,
     {
         self.session.may_enroll_session_key()?;
+        if let Some(login) = login.filter(verified) {
+            let signed = (login.authenticator_data, login.client_data_json, login.signature);
+            // Refused, the ov-1948 prompt below still enrolls it.
+            if let Ok(key) = self.session.enroll_session_key_by_login(line, label, replaces, signed).await {
+                return Ok(key);
+            }
+        }
         let args = Session::enroll_session_args(line, label, replaces);
         let answer = self.passkey_approved("client.enroll_session", &args, key_line, host_key, assert).await?;
         Ok(Session::enrolled_session_key(answer)?)

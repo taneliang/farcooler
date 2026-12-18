@@ -229,7 +229,14 @@ export interface Signed {
 /// The same touch asks for the passkey's PRF output (ov-779), so keeping the
 /// sealed copy current costs nothing extra. A prompt that was refused is asked
 /// again without it (passkey-ask.ts, ov-1903).
-export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint8Array): Promise<Signed> {
+///
+/// With `verify`, the prompt prefers to verify the person (a face, fingerprint
+/// or PIN): a sign-in to a runner, whose assertion also enrolls this browser's
+/// session key there when it did (session-key.ts, ov-1968). An authenticator
+/// that can't still answers with a touch. A PRF output it gives verified is
+/// another output, which `notePrf` leaves alone on a device that seals with
+/// the other.
+export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint8Array, verify = false): Promise<Signed> {
   let credential: PublicKeyCredential
   try {
     credential = (await asking(ask => navigator.credentials.get({
@@ -239,7 +246,7 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
         // After a refused prompt the next one names nothing, so the browser lists every Far Cooler
         // passkey its managers registered, not only the ids this page knows (other-passkeys.ts `open`).
         allowCredentials: alsoAllowed().open ? [] : [passkey, ...alsoAllowed().passkeys].map(p => ({ type: 'public-key' as const, id: p.id as Uint8Array<ArrayBuffer> })),
-        userVerification: ask.userVerification,
+        userVerification: verify ? 'preferred' : ask.userVerification,
         timeout: 120_000,
         ...(ask.prf && { extensions: prfExtension() }),
       },

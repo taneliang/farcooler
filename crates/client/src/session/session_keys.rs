@@ -13,6 +13,10 @@ use serde_json::{Value, json};
 use super::results::wrong;
 use super::{Session, SessionError, enrolled_json, require};
 
+/// The runner's name for a session key vouched for by the SSH login that made
+/// the connection (`farcooler_daemon::step_up::ALG_PASSKEY_LOGIN`).
+const ALG_PASSKEY_LOGIN: &str = "webauthn-login-es256";
+
 /// One session key, as `enrolled_client_json` lists it.
 pub(super) fn key_json(key: &pb::BrowserSessionKey) -> Value {
     json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at, "label": key.label })
@@ -37,6 +41,35 @@ impl Session {
             result::Value::ClientEnrollSession(pb::ClientEnrollSessionResult { key: Some(key) }) => Ok(key),
             other => Err(wrong("client_enroll_session", &other)),
         }
+    }
+
+    /// Enroll a session key with this connection's own SSH login as its
+    /// signature (ov-1968): the passkey's assertion that logged in, made with
+    /// the person verified, so the touch that signed in is the only prompt.
+    /// `login` is that assertion's authenticator data, client data and DER
+    /// signature, as the browser gave them. A runner that refuses it (one from
+    /// before ov-1968, or a login nobody was verified for) still takes
+    /// [`Session::enroll_session_args`] signed the ov-1948 way.
+    pub async fn enroll_session_key_by_login(
+        &self,
+        public_key: &str,
+        label: &str,
+        replaces: &str,
+        login: (Vec<u8>, Vec<u8>, Vec<u8>),
+    ) -> Result<pb::BrowserSessionKey, SessionError> {
+        const METHOD: &str = "client.enroll_session";
+        self.may_enroll_session_key()?;
+        let mut request = super::step_up::build(METHOD, &Self::enroll_session_args(public_key, label, replaces))?;
+        let (authenticator_data, client_data_json, signature) = login;
+        request.step_up = Some(pb::StepUp {
+            alg: ALG_PASSKEY_LOGIN.to_string(),
+            authenticator_data: authenticator_data.into(),
+            client_data_json: client_data_json.into(),
+            signature: signature.into(),
+            ..Default::default()
+        });
+        let answer = self.client.send(request, crate::deadlines::for_method(METHOD))?;
+        Self::enrolled_session_key(super::Pending { answer, method: METHOD.to_string() }.value().await?)
     }
 
     /// Whether this runner may be asked for one at all.

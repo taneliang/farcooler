@@ -31,7 +31,15 @@ function setup({ takes = true } = {}) {
   })
   const holder: Holder = { device: { account: 'me' }, keyLine: 'passkey-1' }
   let touches = 0
-  const touch = async () => { touches++; return {} as Signed }
+  /// Whether the authenticator verifies the person when the sign-in asks it to.
+  const authenticator = { verifies: false }
+  /// What each touch was asked: to verify the person or not.
+  const askedToVerify: (boolean | undefined)[] = []
+  const touch = async (_: Uint8Array, verify?: boolean) => {
+    touches++
+    askedToVerify.push(verify)
+    return { uv: !!verify && authenticator.verifies } as unknown as Signed
+  }
   const enrollment = { before: async () => {} }
   const connect = async (assert: (c: Uint8Array) => Promise<Signed>, sessionKey?: SessionSigner) => {
     const { line, sign } = sessionKey ?? {}
@@ -44,13 +52,16 @@ function setup({ takes = true } = {}) {
     if (byPasskey) await assert(login)
     return {
       byPasskey, takesSessionKeys: takes,
-      enrollSessionKey: async (asked: string, label: string, replaces: string, keyA: string, hostKey: string, signWith: (c: Uint8Array) => Promise<Signed>) => {
+      enrollSessionKey: async (asked: string, label: string, replaces: string, keyA: string, hostKey: string, signWith: (c: Uint8Array) => Promise<Signed>, login: Signed | null) => {
         if (!byPasskey) throw new Error('refused')
-        // The runner's own challenge, signed by the passkey with the person
-        // verified (ov-1948): never the login's touch.
+        // The login, when it verified the person (ov-1968); else the runner's
+        // own challenge, signed by the passkey with the person verified
+        // (ov-1948): never a touch alone.
         expect([keyA, hostKey]).toEqual(['passkey-1', 'host-1'])
-        const signed = (await signWith(new Uint8Array([asks.length]))) as unknown as { uv?: boolean }
-        if (!signed.uv) throw new Error('step_up_failed')
+        if (!(login as unknown as { uv?: boolean } | null)?.uv) {
+          const signed = (await signWith(new Uint8Array([asks.length]))) as unknown as { uv?: boolean }
+          if (!signed.uv) throw new Error('step_up_failed')
+        }
         await enrollment.before()
         expect(label).toBe('Chrome on Mac')
         asks.push({ line: asked, replaces })
@@ -60,7 +71,7 @@ function setup({ takes = true } = {}) {
       },
     }
   }
-  return { tab, keys: tab(), holder, kept, at, on, asks, log, touch, connect, enrollment, touches: () => touches, verified }
+  return { tab, keys: tab(), holder, kept, at, on, asks, log, touch, connect, enrollment, touches: () => touches, verified, authenticator, askedToVerify }
 }
 
 /// Signs in and lets the enrollment behind it finish.
@@ -73,6 +84,39 @@ async function signIn(s: ReturnType<typeof setup>, keys = s.keys, connect: any =
 }
 
 describe('a session key', () => {
+  // What walk-device's "a key the runner says expired cost N touches" counts, every passkey prompt, checked where
+  // the landing gate runs it (ov-1968: ov-1948 made it two, and only that walk, which runs after landing, saw).
+  it('costs one passkey prompt in all, the sign-in, when that verified the person (ov-1968)', async () => {
+    const s = setup()
+    s.authenticator.verifies = true
+    const prompts = () => s.touches() + s.verified.length
+    await signIn(s)
+    expect(prompts()).toBe(1)
+    expect(s.askedToVerify).toEqual([true])
+    expect(s.asks).toHaveLength(1)
+    // Expired as this browser sees it.
+    s.at.now += 7 * DAY
+    await signIn(s)
+    expect(prompts()).toBe(2)
+    expect(s.asks[1].replaces).toBe('key-1')
+    // Refused by the runner (expired there, or revoked): the passkey on the same connection.
+    s.on.clear()
+    expect((await signIn(s)).byPasskey).toBe(true)
+    expect(prompts()).toBe(3)
+    expect(s.asks[2].replaces).toBe('key-2')
+    // And the renewed key signs in with none.
+    expect((await signIn(s)).byPasskey).toBe(false)
+    expect(prompts()).toBe(3)
+  })
+
+  it('asks again over the request when the sign-in verified nobody (ov-1948)', async () => {
+    const s = setup()
+    await signIn(s)
+    expect(s.askedToVerify).toEqual([true])
+    expect(s.verified).toHaveLength(1)
+    expect(s.asks).toHaveLength(1)
+  })
+
   it('follows one touch, and signs in with none until it expires', async () => {
     const s = setup()
     await signIn(s)

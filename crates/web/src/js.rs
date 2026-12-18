@@ -130,20 +130,26 @@ impl Authenticate for JsAuthenticator {
                     _ => SignError::Sign("the passkey refused".into()),
                 }
             })?;
-            let field = |name: &str| -> Result<Vec<u8>, SignError> {
-                let value = Reflect::get(&answer, &name.into()).map_err(|_| SignError::Sign(format!("no {name}")))?;
-                if !value.is_instance_of::<js_sys::ArrayBuffer>() && !value.is_instance_of::<Uint8Array>() {
-                    return Err(SignError::Sign(format!("{name} is not bytes")));
-                }
-                Ok(Uint8Array::new(&value).to_vec())
-            };
-            Ok(Assertion {
-                authenticator_data: field("authenticatorData")?,
-                client_data_json: field("clientDataJSON")?,
-                signature: field("signature")?,
-            })
+            assertion_of(&answer)
         }))
     }
+}
+
+/// `{authenticatorData, clientDataJSON, signature}`, each an `ArrayBuffer` or
+/// a `Uint8Array`, as an [`Assertion`].
+fn assertion_of(answer: &JsValue) -> Result<Assertion, SignError> {
+    let field = |name: &str| -> Result<Vec<u8>, SignError> {
+        let value = Reflect::get(answer, &name.into()).map_err(|_| SignError::Sign(format!("no {name}")))?;
+        if !value.is_instance_of::<js_sys::ArrayBuffer>() && !value.is_instance_of::<Uint8Array>() {
+            return Err(SignError::Sign(format!("{name} is not bytes")));
+        }
+        Ok(Uint8Array::new(&value).to_vec())
+    };
+    Ok(Assertion {
+        authenticator_data: field("authenticatorData")?,
+        client_data_json: field("clientDataJSON")?,
+        signature: field("signature")?,
+    })
 }
 
 /// `sign(data: Uint8Array) → Promise<ArrayBuffer>`: this browser's session key
@@ -572,14 +578,28 @@ impl WebRunner {
     }
 
     /// Enroll `line` as this browser's session key, in place of `replaces`:
-    /// `{fingerprint, expiresAt}`. Signed by the passkey on `key_a`'s line
-    /// through `assert`, which must verify the person (ov-1948): the runner
-    /// takes a session key no other way.
+    /// `{fingerprint, expiresAt}`. Signed by the passkey on `key_a`'s line,
+    /// the person verified (ov-1948): by `login`, the assertion that signed
+    /// this connection in, when it verified the person (ov-1968), and else
+    /// through `assert`, a second prompt. The runner takes a key no other way.
     #[wasm_bindgen(js_name = enrollSessionKey)]
-    pub async fn enroll_session_key(&self, line: String, label: String, replaces: String, key_a: String, host_key: String, assert: Function) -> Result<String, JsValue> {
+    pub async fn enroll_session_key(
+        &self,
+        line: String,
+        label: String,
+        replaces: String,
+        key_a: String,
+        host_key: String,
+        assert: Function,
+        login: JsValue,
+    ) -> Result<String, JsValue> {
         let runner = self.0.clone();
         let mut signer = JsAuthenticator(assert);
-        let key = runner.enroll_session_key(&line, &label, &replaces, &key_a, &host_key, |challenge| signer.assert(challenge)).await.map_err(web_failure)?;
+        let login = if login.is_object() { assertion_of(&login).ok() } else { None };
+        let key = runner
+            .enroll_session_key(&line, &label, &replaces, &key_a, &host_key, login, |challenge| signer.assert(challenge))
+            .await
+            .map_err(web_failure)?;
         Ok(serde_json::json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at }).to_string())
     }
 

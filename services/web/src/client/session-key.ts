@@ -7,9 +7,14 @@
 ///   for that login, so each runner costs one of its own.
 /// - **The person approves it** (ov-1948, the ov-1927 review's S-1). The
 ///   runner enrolls the key only with the passkey's signature over that
-///   request, the person verified (`deps.verify`): a second prompt, once a
-///   week a runner. A page that only has the login's touch adds no key, and
-///   each one that is added is pushed to the owner's phone.
+///   request, the person verified. A page that only has a touch adds no key,
+///   and each one that is added is pushed to the owner's phone.
+/// - **One prompt does both** (ov-1968). A sign-in here asks the passkey to
+///   verify the person (`assert(challenge, true)`: uv preferred), and that
+///   assertion goes with the enrollment as its signature: the runner takes a
+///   verified login once. Only when the login didn't verify anybody (an
+///   authenticator that can't), or the runner won't take it (one from before
+///   ov-1968), is the person asked again over the request (`deps.verify`).
 /// - **The key can't be read.** WebCrypto makes it non-extractable, so script
 ///   here may sign with it and never copy it. It is kept in IndexedDB beside
 ///   the passkey's record, and goes with it (`forgetDevice`).
@@ -51,10 +56,12 @@ export interface Holder {
 /// What this needs of a connected runner (crates/web `WebRunner`).
 export interface Enrolls {
   readonly takesSessionKeys: boolean
-  enrollSessionKey(line: string, label: string, replaces: string, keyA: string, hostKey: string, verify: Assert): Promise<string>
+  enrollSessionKey(line: string, label: string, replaces: string, keyA: string, hostKey: string, verify: Assert, login: Signed | null): Promise<string>
 }
 
-type Assert = (challenge: Uint8Array) => Promise<Signed>
+/// The passkey's signature over `challenge`; with `verify`, asked to verify
+/// the person too (a face, fingerprint or PIN), where it can.
+type Assert = (challenge: Uint8Array, verify?: boolean) => Promise<Signed>
 
 /// A session key as a login is offered it.
 export interface SessionSigner {
@@ -112,13 +119,16 @@ export class SessionKeys {
     const key = this.usable(target.id, had)
     let signed = false
     let asked = false
+    let login: Signed | null = null
     const sign = (data: Uint8Array) => {
       signed = true
       return crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key!.key, data as Uint8Array<ArrayBuffer>)
     }
-    const touch: Assert = challenge => {
+    // The touch that signs in also stands for the key it enrolls (ov-1968), so it asks for the person.
+    const touch: Assert = async challenge => {
       asked = true
-      return assert(challenge)
+      login = await assert(challenge, true)
+      return login
     }
     let runner: R
     try {
@@ -130,13 +140,15 @@ export class SessionKeys {
     }
     this.ended.delete(target.id)
     // The passkey is asked last, so a touch that got in is what signed.
-    if (asked && runner.takesSessionKeys) void this.renew(holder, target, runner, had)
+    if (asked && runner.takesSessionKeys) void this.renew(holder, target, runner, had, login)
     return runner
   }
 
   /// Enroll a new key over `runner`, which the passkey signed in. `had` is
-  /// the key kept as that began, which this one takes the place of.
-  private async renew(holder: Holder, target: Pick<Granted, 'id' | 'host_key'>, runner: Enrolls, had: SessionKey | null): Promise<void> {
+  /// the key kept as that began, which this one takes the place of. `login`
+  /// is the assertion that signed it in, the key's signature if it verified
+  /// the person.
+  private async renew(holder: Holder, target: Pick<Granted, 'id' | 'host_key'>, runner: Enrolls, had: SessionKey | null, login: Signed | null): Promise<void> {
     const id = target.id
     try {
       const kept = await this.kept(holder, id)
@@ -144,7 +156,7 @@ export class SessionKeys {
       if (kept && kept.fingerprint !== had?.fingerprint) return
       const pair = (await crypto.subtle.generateKey(P256, false, ['sign'])) as CryptoKeyPair
       const line = this.deps.line(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey) as ArrayBuffer))
-      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(line, this.deps.label(), kept?.fingerprint ?? '', holder.keyLine, target.host_key, this.deps.verify)) as { fingerprint: string; expiresAt: number }
+      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(line, this.deps.label(), kept?.fingerprint ?? '', holder.keyLine, target.host_key, this.deps.verify, login)) as { fingerprint: string; expiresAt: number }
       // Signing out deletes this browser's keys; one made meanwhile mustn't stay.
       if (holder.signingOut) return
       await this.deps.store.put(id, { account: holder.device.account, passkey: holder.keyLine, line, fingerprint, expiresAt, key: pair.privateKey })
