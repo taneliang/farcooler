@@ -80,6 +80,9 @@ try {
     const browser = await launch(engine, scratch)
     try {
       const context = await browser.newContext()
+      // Each case is a slow prompt after the Connect click, so each page starts with no last place: with one it
+      // would reopen studio and ask with no click (ov-1930), which tabs-part.mjs walks.
+      await context.addInitScript(() => localStorage.removeItem('fc-last-place'))
       await context.route(`${origin}/**`, router(request => rtc.fetch(request, handle), brotliDecompressSync))
       await context.addInitScript(softPasskey, { ...(await passkeyParts()), origin, rpId: HOST, needsClick: engine === 'webkit' })
       const page = await context.newPage()

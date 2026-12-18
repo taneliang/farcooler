@@ -66,17 +66,14 @@ async function everyRunner(page) {
   // asks for only the runner in front.
   await signsInAlone(page)
   const lost = touches
+  // A reload reopens studio and asks for its passkey with no click (ov-1930).
   await page.reload()
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
   await atWork(page, { timeout: 120_000 })
   await showNeeds(page)
   await connectOther.waitFor({ timeout: 60_000 })
   if (touches - lost !== 1) failures.push(`a reload that lost its history state cost ${touches - lost} touches, not 1`)
   const before = touches
   await page.reload()
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
   // The reload was on Needs you, which holds the old work page hidden behind it.
   await atWork(page, { state: 'attached', timeout: 120_000 })
   await showNeeds(page)
@@ -153,8 +150,6 @@ async function everyRunner(page) {
   // With the second runner offline, the first's ask stays visible on reload.
   spawnSync('/bin/kill', [String(second.pid)])
   await page.reload()
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
   // The reload was on Needs you, which holds the old work page hidden behind it: connected is the work page attached, not visible.
   await atWork(page, { state: 'attached', timeout: 120_000 })
   await showNeeds(page)
@@ -401,10 +396,12 @@ async function detailWalk(page) {
 /// terminal; a reload keeps it, the other's row goes to it, and the ticket alone shows the newest.
 async function severalAgents(page) {
   writeFileSync(join(runner.dir, 'several'), '')
+  // A link that names no runner is no reopen of the last place (ov-1973), so it asks for a click as before.
+  const opened = () => page.waitForSelector('.g-ticket-page:not([aria-busy])', { timeout: 120_000 })
   const connect = async () => {
     await statusSays(page, 'Connect to studio')
     await page.click('#status-action')
-    await page.waitForSelector('.g-ticket-page:not([aria-busy])', { timeout: 120_000 })
+    await opened()
   }
   const shows = async (what, title, tab) => {
     await page.waitForFunction(([title, tab]) => document.querySelector('.g-ticket-page')?.dataset.tab === tab
@@ -416,8 +413,9 @@ async function severalAgents(page) {
     await page.goto(`${origin}/?workspace=${BILLING}&terminal=${terminal}`)
     await connect()
     await shows(`a link to ${title}`, title, 'terminal')
+    // A reload is a reopen: the address names studio by now, and the passkey is asked with no click (ov-1930).
     await page.reload()
-    await connect()
+    await opened()
     await shows(`a reload on ${title}`, title, 'terminal')
   }
   // From the older one to the newest by its row.

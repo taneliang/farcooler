@@ -417,7 +417,9 @@ export async function revokeWalk(stub) {
   await a.locator('.g-sb-foot [data-stop="settings"]').click()
   await a.locator('#settings-devices').click()
   const keyRow = sheet.locator('#session-keys-list li').filter({ hasNotText: '(this browser)' })
-  await keyRow.filter({ hasText: / on studio, expires in 6 days/ }).waitFor(wait)
+  // The row says when the key was made and last used (ov-1944): the second browser opened with its passkey, so its
+  // key has signed in to nothing yet.
+  await keyRow.filter({ hasText: / on studio\. Created just now, last used never, expires in 6 days/ }).waitFor(wait)
   await fits(a, 'Session Keys')
   await shot(a, 'session-keys', '#session-keys')
   let before = touches

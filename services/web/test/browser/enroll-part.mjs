@@ -325,10 +325,23 @@ await appWalk(async () => {
   if (counted.some(n => n !== 1)) failures.push(`eight reconnects cost ${JSON.stringify(counted)} touches`)
   else console.log(`eight reconnects cost one touch each: ${JSON.stringify(counted)}`)
 
-  // A browser that refuses to prompt (Safari, once the handshake outlasted
-  // the Connect click) gets Use Passkey, whose click signs at one touch.
-  await page.reload()
-  await statusSays(page, 'Connect to studio')
+  // A reload goes straight back to studio, asking for the passkey with no click (ov-1930). A browser that won't
+  // prompt without one (Safari) refuses that ask, at no touch, and is shown the plain Connect screen.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('fc-walk-refuse-reopen') === null) return
+    sessionStorage.removeItem('fc-walk-refuse-reopen')
+    globalThis.__fcRefuseOnce = true
+  })
+  const reloadRefused = async () => {
+    const before = touches
+    await page.evaluate(() => sessionStorage.setItem('fc-walk-refuse-reopen', '1'))
+    await page.reload()
+    await statusSays(page, 'Connect to studio')
+    if (touches !== before) failures.push(`a refused reopen cost ${touches - before} touches`)
+  }
+  // One that refuses again (Safari, once the handshake outlasted the Connect
+  // click) gets Use Passkey, whose click signs at one touch.
+  await reloadRefused()
   await page.evaluate(() => (globalThis.__fcRefuseOnce = true))
   let at = touches
   await page.click('#status-action')
@@ -339,8 +352,7 @@ await appWalk(async () => {
   if (touches - at !== 1) failures.push(`Use Passkey cost ${touches - at} touches, not 1`)
   else console.log('a refused prompt offered Use Passkey, which signed at one touch')
   // Its Cancel ends the attempt with the declined sentence and no touch.
-  await page.reload()
-  await statusSays(page, 'Connect to studio')
+  await reloadRefused()
   await page.evaluate(() => (globalThis.__fcRefuseOnce = true))
   at = touches
   await page.click('#status-action')
@@ -358,15 +370,14 @@ await appWalk(async () => {
     ...runner,
     host_key: alteredPin,
   })) })
+  // The reload's reopen dials it at once (ov-1930), and is refused before the passkey is asked.
+  const pinned = touches
   await page.reload()
   // Catch a rolled-back fixture edit before Connect can use the real pin.
   const reloadedRunners = (await device(page))?.runners
   if (!reloadedRunners?.length || reloadedRunners.some(runner => runner.host_key !== alteredPin)) {
     throw new Error('the altered host key was missing from the device after reload')
   }
-  const pinned = touches
-  await statusSays(page, 'Connect to studio')
-  await page.click('#status-action')
   await waitForPinRefusal(page)
   if (touches !== pinned) failures.push('the passkey was asked to sign for a runner whose pin was altered')
   console.log('an altered pin was refused with the host-key sentence, without a touch')

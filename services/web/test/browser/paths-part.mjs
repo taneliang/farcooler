@@ -401,9 +401,8 @@ async function udpBlocked() {
     // above did not simply go over UDP.
     await step('chromium', 'UDP blocked, only TURN over UDP', async () => {
       use = { browser: ['udp'], standInRelayOnly: false }
+      // The page reopens studio, where it last was, and dials it with no click (ov-1930).
       await page.goto(origin)
-      await statusSays(page, 'Connect to studio')
-      await page.click('#status-action')
       await statusSays(page, 'couldn’t reach each other', 60_000)
       const said = (await page.textContent('#status-detail'))?.trim()
       return `no connection, and the page says "${said}"`
@@ -453,9 +452,8 @@ async function cloudflareTls() {
     })
     await step('chromium', 'UDP blocked, only Cloudflare TURN over UDP', async () => {
       use = { browser: cloudflare.udpOnly, runner: cloudflare.udp, standInRelayOnly: true }
+      // A reopen dials with no click (ov-1930).
       await page.goto(origin)
-      await statusSays(page, 'Connect to studio')
-      await page.click('#status-action')
       await statusSays(page, 'couldn’t reach each other', 60_000)
       return `no connection, and the page says "${(await page.textContent('#status-detail'))?.trim()}"`
     })

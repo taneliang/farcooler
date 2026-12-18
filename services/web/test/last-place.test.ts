@@ -20,6 +20,17 @@ describe('the last place (ov-1930)', () => {
     expect(placeToReopen(s, 'acct', at('/connect'), any)).toBeNull()
   })
 
+  it('keeps a link to a place that names no runner (ov-1973)', () => {
+    const s = store()
+    rememberPlace(s, 'acct', 'r1', at('/?runner=r1&workspace=w&terminal=a'))
+    // A link to another terminal, or to a ticket, is where the page goes: not the last place, and not "gone".
+    expect(placeToReopen(s, 'acct', at('/?workspace=w&terminal=b'), any)).toBeNull()
+    expect(placeToReopen(s, 'acct', at('/?workspace=w&view=board&ticket=t9'), any, true)).toBeNull()
+    expect(goneRunner(s, 'acct', at('/?workspace=w&terminal=b'), () => false)).toBeNull()
+    // The bare address, with or without a hash, is still a cold start.
+    expect(placeToReopen(s, 'acct', at('/#page=board'), any)?.search).toBe('?runner=r1&workspace=w&terminal=a')
+  })
+
   it('treats a restored tab or relaunched PWA, whose address names the runner, as a reopen', () => {
     const s = store()
     rememberPlace(s, 'acct', 'r1', at('/?runner=r1&view=board'))

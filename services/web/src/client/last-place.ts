@@ -30,12 +30,19 @@ export function forgetPlace(store: Store): void {
   } catch {}
 }
 
+/// A cold start: the bare address, with no query. A link to a workspace,
+/// ticket or terminal that names no runner is not one (ov-1973): reopening the
+/// last place there would throw away what the link names.
+function bare(here: URL): boolean {
+  return here.search === ''
+}
+
 /// The address to reopen at, when this account was the one last here and
-/// `usable` says the runner can still be opened, and either `here` names no
-/// runner (a cold start) or it is a restored tab or relaunched PWA: its address
-/// names the runner remembered, or the page was reloaded or came back to
-/// (`restored`). Otherwise null: the page starts as it always did, and a link
-/// that names another runner is never overridden.
+/// `usable` says the runner can still be opened, and either `here` is bare (a
+/// cold start) or it is a restored tab or relaunched PWA: its address names the
+/// runner remembered, or the page was reloaded or came back to (`restored`).
+/// Otherwise null: the page starts as it always did, and a link that names
+/// another runner, or a place but no runner, is never overridden.
 export function placeToReopen(store: Store, account: string, here: URL, usable: (runner: string) => boolean, restored = false): URL | null {
   if (here.pathname !== '/') return null
   let place: Place
@@ -47,7 +54,7 @@ export function placeToReopen(store: Store, account: string, here: URL, usable: 
   if (!place || place.account !== account || typeof place.runner !== 'string' || typeof place.href !== 'string') return null
   const named = here.searchParams.get('runner')
   if (named !== null) return (named === place.runner || restored) && usable(named) ? here : null
-  if (!usable(place.runner)) return null
+  if (!bare(here) || !usable(place.runner)) return null
   const back = new URL(place.href, here.origin)
   return back.origin === here.origin && back.searchParams.get('runner') === place.runner ? back : null
 }
@@ -67,7 +74,7 @@ export function goneRunner(store: Store, account: string, here: URL, usable: (ru
   }
   if (!place || place.account !== account || typeof place.runner !== 'string' || typeof place.href !== 'string') return null
   const named = here.searchParams.get('runner')
-  if (named !== null && !(named === place.runner || restored)) return null
+  if (named !== null ? !(named === place.runner || restored) : !bare(here)) return null
   const runner = named ?? place.runner
   return usable(runner) ? null : runner
 }
