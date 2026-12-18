@@ -136,10 +136,6 @@ jobs:
     name: Standalone Mac runner
     runs-on: xcode-27
     timeout-minutes: 45
-    # The signing certificate, Apple's notary login and the Sparkle key live in
-    # the `release` environment, limited to main and release tags (ov-1942):
-    # a pushed branch cannot read them. scripts/ci-secrets-lint.py holds this.
-    environment: release
     # Independent of the Linux build: each platform publishes its own lines of
     # the one signed manifest (ov-1660). A failed need skips this job; there is
     # no status function here.
@@ -190,6 +186,10 @@ jobs:
     name: Sign the Mac runner
     runs-on: xcode-27
     timeout-minutes: 45
+    # The signing certificate, Apple's notary login and the Sparkle key live in
+    # the `release` environment, limited to main and release tags (ov-1942):
+    # a pushed branch cannot read them. scripts/ci-secrets-lint.py holds this.
+    environment: release
     needs: [plan, mac-runner]
     concurrency:
       group: background-macos

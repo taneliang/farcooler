@@ -105,9 +105,6 @@ jobs:
     # closed, which is why it looks like it works: the job simply never runs.
     # Set the repository variable RELAY_DEPLOY to `true` alongside the secrets.
     if: vars.RELAY_DEPLOY == 'true'
-    # The Cloudflare secrets live in the `deploy` environment, limited to main
-    # and release tags (ov-1942). scripts/ci-secrets-lint.py holds this.
-    environment: deploy
     defaults:
       run:
         working-directory: services/relay
@@ -187,6 +184,9 @@ jobs:
     needs: [verify, locked]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The Cloudflare secrets live in the `deploy` environment, limited to main
+    # and release tags (ov-1942). scripts/ci-secrets-lint.py holds this.
+    environment: deploy
     if: vars.RELAY_DEPLOY == 'true'
     defaults:
       run:
