@@ -612,8 +612,8 @@ pub fn login_proof(point: &[u8], step_up: &StepUp, app_host: &str) -> Result<Vec
     ssh_login_session(&signed_data, point, app_host).ok_or_else(failed)
 }
 
-/// The algorithm a passkey signs an SSH login with, and its key's.
-const LOGIN_SIGNATURE: &[u8] = b"webauthn-sk-ecdsa-sha2-nistp256@openssh.com";
+/// A passkey's SSH key type, which a login names as its algorithm too: the
+/// signature's own name (`webauthn-sk-ecdsa-...`) is never in the signed data.
 const LOGIN_KEY: &[u8] = b"sk-ecdsa-sha2-nistp256@openssh.com";
 
 /// `data`'s session id, when `data` is what an SSH client signs to log in
@@ -626,7 +626,7 @@ const LOGIN_KEY: &[u8] = b"sk-ecdsa-sha2-nistp256@openssh.com";
 /// string  "ssh-connection"
 /// string  "publickey"
 /// boolean TRUE
-/// string  "webauthn-sk-ecdsa-sha2-nistp256@openssh.com"
+/// string  "sk-ecdsa-sha2-nistp256@openssh.com"
 /// string  key: "sk-ecdsa-sha2-nistp256@openssh.com", "nistp256", Q, application
 /// ```
 fn ssh_login_session(data: &[u8], point: &[u8], app_host: &str) -> Option<Vec<u8>> {
@@ -649,7 +649,7 @@ fn ssh_login_session(data: &[u8], point: &[u8], app_host: &str) -> Option<Vec<u8
         && string(&mut rest)? == b"ssh-connection"
         && string(&mut rest)? == b"publickey"
         && byte(&mut rest)? == 1
-        && string(&mut rest)? == LOGIN_SIGNATURE;
+        && string(&mut rest)? == LOGIN_KEY;
     let mut blob = string(&mut rest)?;
     let ours = string(&mut blob)? == LOGIN_KEY
         && string(&mut blob)? == b"nistp256"

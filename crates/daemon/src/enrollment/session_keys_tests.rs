@@ -503,7 +503,8 @@ fn ssh_login(session_id: &[u8], user: &str, point: &[u8]) -> Vec<u8> {
     string(&mut out, b"ssh-connection");
     string(&mut out, b"publickey");
     out.push(1);
-    string(&mut out, b"webauthn-sk-ecdsa-sha2-nistp256@openssh.com");
+    // As russh and OpenSSH name it: the key's type, not the signature's.
+    string(&mut out, b"sk-ecdsa-sha2-nistp256@openssh.com");
     string(&mut out, &key);
     out
 }

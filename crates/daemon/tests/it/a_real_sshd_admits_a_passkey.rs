@@ -79,6 +79,39 @@ async fn a_passkey_logs_in_through_a_real_sshd() {
     );
 }
 
+/// The login a browser makes after its session key expired, the person
+/// verified, is what the runner takes as that key's replacement's signature
+/// (ov-1968, `step_up::login_proof`): the data russh signs and sshd accepts is
+/// the data the runner reads. A login with only a touch is no such proof.
+#[tokio::test]
+async fn a_verified_passkey_login_is_the_proof_the_runner_reads() {
+    use farcooler_daemon::step_up::login_proof;
+    use farcooler_protocol::v1::StepUp;
+
+    let passkey = Passkey::new();
+    let point = passkey.key.verifying_key().to_sec1_point(false).as_bytes().to_vec();
+    let runner = real_sshd::start_with(Some(&passkey.public_line()), DEVICE, Scope::Control).await;
+    for (tamper, proves) in [(Tamper::Verified, true), (Tamper::None, false)] {
+        let mut session = connect(&runner).await;
+        let mut signer = passkey.signer(tamper);
+        let auth = session.authenticate_publickey_with(user(), passkey.public_key(), None, &mut signer).await.expect("the auth exchange");
+        assert!(auth.success(), "sshd refused the {tamper:?} passkey: {auth:?}");
+        let (authenticator_data, client_data_json, signature) = signer.made.lock().unwrap().take().expect("an assertion");
+        let proof = StepUp {
+            alg: farcooler_daemon::step_up::ALG_PASSKEY_LOGIN.into(),
+            authenticator_data: authenticator_data.into(),
+            client_data_json: client_data_json.into(),
+            signature: signature.into(),
+            ..Default::default()
+        };
+        let read = login_proof(&point, &proof, host());
+        assert_eq!(read.is_ok(), proves, "a {tamper:?} login: {read:?}");
+        if let Ok(session_id) = read {
+            assert_eq!(session_id.len(), 32, "the session id of a SHA-256 key exchange");
+        }
+    }
+}
+
 /// The same assertion with one bit of `s` flipped is refused: sshd verifies
 /// the signature, and the login above is not sshd taking any sk key on trust.
 #[tokio::test]
@@ -156,6 +189,8 @@ enum Tamper {
     NoTouch,
     /// Signed as a passkey for `farcooler.com` would sign.
     OtherRpId,
+    /// The person verified as well as present (ov-1968).
+    Verified,
 }
 
 impl Passkey {
@@ -182,7 +217,7 @@ impl Passkey {
     }
 
     fn signer(&self, tamper: Tamper) -> Assertions {
-        Assertions { key: self.key.clone(), tamper }
+        Assertions { key: self.key.clone(), tamper, made: Default::default() }
     }
 }
 
@@ -191,6 +226,9 @@ impl Passkey {
 struct Assertions {
     key: SigningKey,
     tamper: Tamper,
+    /// The last assertion, as the browser hands it to the page:
+    /// authenticatorData, clientDataJSON and the DER signature.
+    made: std::sync::Mutex<Option<(Vec<u8>, Vec<u8>, Vec<u8>)>>,
 }
 
 #[derive(Debug)]
@@ -233,6 +271,7 @@ impl Assertions {
         );
         let flags = match self.tamper {
             Tamper::NoTouch => 0,
+            Tamper::Verified => USER_PRESENT | 0x04,
             _ => USER_PRESENT,
         };
         let counter: u32 = 1;
@@ -244,9 +283,11 @@ impl Assertions {
         let mut authenticator_data = Sha256::digest(rp_id.as_bytes()).to_vec();
         authenticator_data.push(flags);
         authenticator_data.extend_from_slice(&counter.to_be_bytes());
-        let mut signed = authenticator_data;
+        let mut signed = authenticator_data.clone();
         signed.extend_from_slice(&Sha256::digest(client_data.as_bytes()));
         let signature: Signature = self.key.sign(&signed);
+        let der = signature.to_der().as_bytes().to_vec();
+        *self.made.lock().unwrap() = Some((authenticator_data, client_data.clone().into_bytes(), der));
         let (r, mut s) = signature.split_bytes();
         if let Tamper::FlipS = self.tamper {
             s[31] ^= 1;
