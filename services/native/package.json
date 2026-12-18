@@ -8,6 +8,7 @@
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
+    "core": "node scripts/core-module.mjs",
     "fingerprint": "node scripts/fingerprint-check.mjs",
     "updates:serve": "node local/server.mjs",
     "updates:publish": "node local/publish.mjs"

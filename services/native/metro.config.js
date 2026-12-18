@@ -5,6 +5,10 @@
 // imported as '@farcooler/web-client/<file>' from services/web/src/client, which
 // stays where it is. Metro watches both, and every package either imports
 // resolves from this app's node_modules, so there is one React.
+//
+// `fc-web` and `fc-web-bytes` are the core's wasm and its glue for the hidden DOM
+// component (src/dom/GlacierCore.tsx, ov-1963), which scripts/core-module.mjs
+// writes into .fc-web/.
 const path = require('path')
 const { getDefaultConfig } = require('expo/metro-config')
 
@@ -19,4 +23,10 @@ config.resolver.extraNodeModules = {
 }
 config.resolver.nodeModulesPaths = [path.resolve(__dirname, 'node_modules')]
 config.resolver.disableHierarchicalLookup = true
+const fcWeb = { 'fc-web': 'farcooler_web.js', 'fc-web-bytes': 'bytes.js' }
+const resolveRequest = config.resolver.resolveRequest
+config.resolver.resolveRequest = (context, name, platform) => {
+  if (name in fcWeb) return { type: 'sourceFile', filePath: path.resolve(__dirname, '.fc-web', fcWeb[name]) }
+  return (resolveRequest ?? context.resolveRequest)(context, name, platform)
+}
 module.exports = config

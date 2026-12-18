@@ -1,0 +1,164 @@
+/// The core over the DOM bridge (ov-1963, ov-1945's plan item 3): the native
+/// side of the calls to fc-web that the hidden DOM component (dom/GlacierCore)
+/// answers. Hermes has no WebAssembly, so until the core is native (uniffi,
+/// plan item 5) a pure function of crates/client runs in a WebView.
+///
+/// An Expo DOM component's imperative handle is fire-and-forget (the native
+/// side injects `window._domRefProxy.ask(...)` and gets nothing back), so each
+/// call carries an id and comes back through the component's `answer` prop, a
+/// native action. Calls made before the core is up wait for it.
+///
+/// No imports: the Node tests load this file as it is.
+
+/// The core's functions the native screens call, by their fc-web names.
+export const CORE_CALLS = ['glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords'] as const
+export type CoreCall = (typeof CORE_CALLS)[number]
+
+/// What the hidden component answers: the function's JSON text, or why it
+/// couldn't, and how long the wasm took in the WebView (ms).
+export interface Answer {
+  id: number
+  out?: string
+  error?: string
+  computeMs: number
+}
+
+/// One call's cost: `roundMs` from the native call to its answer, `computeMs`
+/// the part spent in the wasm, `bridgeMs` the rest (both crossings of the
+/// bridge, JSON and injectJavaScript, and the WebView's queue).
+export interface Cost {
+  call: CoreCall
+  roundMs: number
+  computeMs: number
+  bridgeMs: number
+  inBytes: number
+  outBytes: number
+}
+
+/// The native side's view of the core: `words()` and the rest, each a promise
+/// of the function's JSON text.
+export interface Core {
+  words(): Promise<string>
+  needs(list: string): Promise<string>
+  board(request: string): Promise<string>
+  boardWords(): Promise<string>
+}
+
+export interface Bridge extends Core {
+  call(call: CoreCall, arg?: string): Promise<string>
+  /// The component's `answer` prop.
+  answer(answer: Answer): void
+  /// The component's `ready` prop: the wasm is instantiated, in `loadMs`.
+  ready(loadMs: number): void
+  /// The component went away (or failed to load): every call waiting is refused.
+  fail(why: string): void
+  readonly loadMs: number | null
+  /// Every finished call's cost, oldest first (the newest `keep`).
+  readonly costs: readonly Cost[]
+}
+
+/// `send` hands one call to the component (its imperative handle's `ask`).
+/// `now` is the clock the cost is read on; `timeoutMs` refuses a call the
+/// component never answers.
+export function makeBridge(send: (id: number, call: CoreCall, arg: string) => void, options: { now?: () => number; timeoutMs?: number; keep?: number } = {}): Bridge {
+  const now = options.now ?? (() => performance.now())
+  const timeoutMs = options.timeoutMs ?? 15_000
+  const keep = options.keep ?? 1_000
+  type Waiting = { call: CoreCall; arg: string; at: number; resolve(out: string): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout> }
+  const waiting = new Map<number, Waiting>()
+  let queued: number[] = []
+  let next = 1
+  let loadMs: number | null = null
+  let failed: string | null = null
+  const costs: Cost[] = []
+
+  const dispatch = (id: number): void => {
+    const w = waiting.get(id)
+    if (!w) return
+    w.at = now()
+    w.timer = setTimeout(() => {
+      waiting.delete(id)
+      w.reject(new Error(`the core didn't answer ${w.call} in ${timeoutMs} ms`))
+    }, timeoutMs)
+    send(id, w.call, w.arg)
+  }
+
+  const bridge: Bridge = {
+    call(call, arg = '') {
+      if (!(CORE_CALLS as readonly string[]).includes(call)) return Promise.reject(new Error(`not a core call: ${call}`))
+      if (failed !== null) return Promise.reject(new Error(failed))
+      const id = next++
+      return new Promise<string>((resolve, reject) => {
+        waiting.set(id, { call, arg, at: 0, resolve, reject })
+        if (loadMs === null) queued.push(id)
+        else dispatch(id)
+      })
+    },
+    answer(answer) {
+      const w = waiting.get(answer.id)
+      if (!w) return
+      waiting.delete(answer.id)
+      clearTimeout(w.timer)
+      if (answer.error !== undefined || answer.out === undefined) return w.reject(new Error(answer.error ?? `${w.call} answered nothing`))
+      const roundMs = now() - w.at
+      const computeMs = Math.min(answer.computeMs, roundMs)
+      costs.push({ call: w.call, roundMs, computeMs, bridgeMs: roundMs - computeMs, inBytes: w.arg.length, outBytes: answer.out.length })
+      if (costs.length > keep) costs.splice(0, costs.length - keep)
+      w.resolve(answer.out)
+    },
+    ready(ms) {
+      if (loadMs !== null) return
+      loadMs = ms
+      const ids = queued
+      queued = []
+      ids.forEach(dispatch)
+    },
+    fail(why) {
+      failed = why
+      queued = []
+      for (const [id, w] of waiting) {
+        waiting.delete(id)
+        clearTimeout(w.timer)
+        w.reject(new Error(why))
+      }
+    },
+    get loadMs() { return loadMs },
+    get costs() { return costs },
+    words: () => bridge.call('glacierWords'),
+    needs: list => bridge.call('glacierNeeds', list),
+    board: request => bridge.call('glacierBoard', request),
+    boardWords: () => bridge.call('glacierBoardWords'),
+  }
+  return bridge
+}
+
+/// The median and 95th percentile of each part of `costs`, per call, in ms.
+export interface Summary {
+  call: CoreCall
+  n: number
+  inBytes: number
+  outBytes: number
+  roundMs: { p50: number; p95: number }
+  computeMs: { p50: number; p95: number }
+  bridgeMs: { p50: number; p95: number }
+}
+
+export function summarize(costs: readonly Cost[]): Summary[] {
+  const at = (sorted: number[], q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
+  const spread = (values: number[]) => {
+    const sorted = [...values].sort((a, b) => a - b)
+    return { p50: round(at(sorted, 0.5)), p95: round(at(sorted, 0.95)) }
+  }
+  const out: Summary[] = []
+  for (const call of CORE_CALLS) {
+    const mine = costs.filter(c => c.call === call)
+    if (!mine.length) continue
+    out.push({
+      call, n: mine.length, inBytes: mine[mine.length - 1].inBytes, outBytes: mine[mine.length - 1].outBytes,
+      roundMs: spread(mine.map(c => c.roundMs)), computeMs: spread(mine.map(c => c.computeMs)), bridgeMs: spread(mine.map(c => c.bridgeMs)),
+    })
+  }
+  return out
+}
+
+const round = (ms: number): number => Math.round(ms * 100) / 100

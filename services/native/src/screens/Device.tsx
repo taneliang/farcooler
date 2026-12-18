@@ -27,7 +27,7 @@ async function post(path: string, body: unknown): Promise<any> {
   if (!res.ok) throw new Error(json.error ?? res.statusText)
   return json
 }
-const note = (what: string, detail: object) => post('/note', { what, ...detail }).catch(() => {})
+export const note = (what: string, detail: object) => post('/note', { what, ...detail }).catch(() => {})
 
 type Result = { ok: boolean; text: string }
 

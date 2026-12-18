@@ -7,3 +7,5 @@ node_modules/
 # What `npm run updates:publish` stores for the local updates server.
 local/store/
 modules/*/android/build/
+# fc-web for the hidden core (scripts/core-module.mjs).
+.fc-web/

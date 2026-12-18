@@ -1,18 +1,27 @@
-/// The runner the spike's screens read (ov-1945): Glacier's own in-memory
-/// runner, speaking the push protocol, with the fixture on its topics. An
-/// answer is taken: the item leaves the `needs` topic as a delta, as a real
-/// runner's `needs_you_changed` would. Used by the native screen and by each
-/// DOM component (a DOM component is its own JavaScript world: it makes its
-/// own copy, as a second browser tab would).
+/// The runner the app's screens read (ov-1945, ov-1963): Glacier's own
+/// in-memory runner, speaking the push protocol, with what the core made of
+/// the fixture (fixture.ts) on its topics. An answer is taken: the item leaves
+/// the `needs` topic as a delta, as a real runner's `needs_you_changed` would.
+/// Used by the native screens and by each DOM component (a DOM component is
+/// its own JavaScript world: it makes its own copy from the same answers, as a
+/// second browser tab would).
 
+import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
-import { board, needs, WORKSPACE } from './fixture'
+import { WORKSPACE } from './fixture'
 
-export function fixtureRunner(now = Date.now()): MemoryRunner {
+/// The core's answers for the fixture, as JSON text: `glacierNeeds` of
+/// `needsList` and `glacierBoard` of `boardRead`, each `{changes}`.
+export interface Projected {
+  needs: string
+  board: string
+}
+
+export function fixtureRunner(projected: Projected): MemoryRunner {
+  const changes = (json: string): Changes => (JSON.parse(json) as { changes?: Changes }).changes ?? {}
   const runner = new MemoryRunner()
-  runner.push({ kind: 'needs' }, { need: { put: needs(now) } })
-  const { group, ticket } = board(now)
-  runner.push({ kind: 'board', workspace: WORKSPACE }, { group: { put: group }, ticket: { put: ticket } })
+  runner.push({ kind: 'needs' }, changes(projected.needs))
+  runner.push({ kind: 'board', workspace: WORKSPACE }, changes(projected.board))
   runner.onWrite = async write => {
     if (write.action === 'answer') runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
     return null
