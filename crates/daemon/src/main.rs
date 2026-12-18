@@ -528,7 +528,7 @@ fn socket_sessions(
     stop: Arc<tokio::sync::Notify>,
 ) -> impl Fn(Option<farcooler_transport::SessionPreamble>, Option<i32>) -> Option<(HandshakeConfig, RpcFactory)> {
     move |preamble, pid| {
-        let peer = admit_preamble(&service, preamble.as_ref())?;
+        let peer = admit_preamble(&service, preamble.as_ref(), pid)?;
         Some((
             HandshakeConfig { daemon_version: farcooler_protocol::BUILD.to_string() },
             RpcFactory::new(service.clone(), watcher.clone(), stop.clone(), peer).with_socket_caller(pid).with_session_key(preamble.and_then(|said| said.session_key)),

@@ -44,42 +44,86 @@ pub fn peer_from_preamble(preamble: Option<&SessionPreamble>) -> Option<Peer> {
     }
 }
 
-/// [`peer_from_preamble`], refusing a preamble that names a device this runner
-/// has no record of (ov-980).
+/// [`peer_from_preamble`], admitting a device only as it proved itself.
 ///
-/// Any local process can write a preamble, and before this one naming a
-/// made-up id was the owner's: bound to no member and never released. A real
-/// device always has a record: a line naming it in `authorized_keys`, Key A
-/// or Key B, however its options were edited (`farcooler_fence::names_client`),
-/// or, once it's gone, a revoked mark (so it still hears its farewell,
-/// ov-820) or a release (so it learns it was released, ov-758). A preamble
-/// naming none of these is refused, like one with a scope word this daemon
-/// doesn't have. A file that can't be read refuses nobody: sshd reads the
-/// same file, and a device must never be locked out by a read this daemon
-/// couldn't make.
-pub fn admit_preamble(svc: &crate::service::Service, preamble: Option<&SessionPreamble>) -> Option<Peer> {
+/// Any local process can write a preamble. One that names a device is taken
+/// only from that device's relay, `farcoolerd --stdio` under root's sshd with
+/// that `--client` and `--scope` on its own command line, read from the
+/// kernel by the socket's `pid` (ov-1950, `relay_proof`); any other caller,
+/// a pane or an agent writing a phone's name, is refused. Its scope is then
+/// no more than the device's line in `authorized_keys` grants, read in the
+/// same read that places it, so a relay can't be talked past its line either.
+///
+/// And a device must have a record (ov-980): a line naming it, Key A or Key
+/// B, however its options were edited (`farcooler_fence::names_client`), or,
+/// once it's gone, a revoked mark (so it still hears its farewell, ov-820) or
+/// a release (so it learns it was released, ov-758). Those with only a mark
+/// are served at read, which is enough to be told. A preamble naming no
+/// record is refused, like one with a scope word this daemon doesn't have.
+/// A file that can't be read refuses nobody (sshd reads the same file, and a
+/// device must never be locked out by a read this daemon couldn't make), but
+/// serves it at read.
+///
+/// A preamble naming no device (`control -`) only lowers what the local
+/// socket already has, so it needs no proof.
+pub fn admit_preamble(svc: &crate::service::Service, preamble: Option<&SessionPreamble>, pid: Option<i32>) -> Option<Peer> {
+    admit_preamble_with(svc, preamble, pid, &crate::relay_proof::Live, crate::service::test_stub_agents())
+}
+
+/// [`admit_preamble`] on a process table `procs`; `any_sshd` for a test
+/// daemon, whose sshd isn't root's (`relay_proof::proves`).
+pub(crate) fn admit_preamble_with(
+    svc: &crate::service::Service,
+    preamble: Option<&SessionPreamble>,
+    pid: Option<i32>,
+    procs: &dyn crate::relay_proof::Procs,
+    any_sshd: bool,
+) -> Option<Peer> {
     let peer = peer_from_preamble(preamble)?;
-    match peer.client_id.as_deref() {
-        Some(device) if !is_known_device(svc, device) => {
-            tracing::warn!(device, "refused: a session naming a device this runner has no record of");
-            None
-        }
-        _ => Some(peer),
+    let (Some(device), Some(said)) = (peer.client_id.as_deref(), preamble) else { return Some(peer) };
+    if !crate::relay_proof::proves(said, pid, procs, any_sshd) {
+        tracing::warn!(device, ?pid, "refused: a session naming a device from a caller that isn't its relay under sshd");
+        return None;
     }
+    let Some(granted) = device_grant(svc, device) else {
+        tracing::warn!(device, "refused: a session naming a device this runner has no record of");
+        return None;
+    };
+    let scope = crate::access_migration::lower(peer.scope, granted);
+    if scope != peer.scope {
+        tracing::warn!(device, said = ?peer.scope, granted = ?granted, "a session asked for more than its device's line grants; served at its line");
+    }
+    if scope == Scope::Unspecified {
+        return None;
+    }
+    Some(Peer { scope, ..peer })
 }
 
 /// Whether `device` is one this runner has a record of: see [`admit_preamble`].
 pub fn is_known_device(svc: &crate::service::Service, device: &str) -> bool {
+    device_grant(svc, device).is_some()
+}
+
+/// The most `device` may be served at, or `None` with no record of it: see
+/// [`admit_preamble`].
+fn device_grant(svc: &crate::service::Service, device: &str) -> Option<Scope> {
     match std::fs::read_to_string(svc.authorized_keys()) {
-        Ok(text) if farcooler_fence::names_client(&text, device) => return true,
-        Ok(_) => {}
+        Ok(text) => {
+            if let Some(granted) = farcooler_fence::granted_to(&text, device) {
+                return Some(granted);
+            }
+            // Named, but in no way `granted_to` reads: never more than read.
+            if farcooler_fence::names_client(&text, device) {
+                return Some(Scope::Read);
+            }
+        }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => {
-            tracing::warn!(device, error = %err, "couldn't read authorized_keys to place a device; admitting it");
-            return true;
+            tracing::warn!(device, error = %err, "couldn't read authorized_keys to place a device; serving it at read");
+            return Some(Scope::Read);
         }
     }
-    svc.sessions().is_marked(device) || svc.store.device_released(device).unwrap_or(true)
+    (svc.sessions().is_marked(device) || svc.store.device_released(device).unwrap_or(true)).then_some(Scope::Read)
 }
 
 /// Every connection this daemon is currently serving.

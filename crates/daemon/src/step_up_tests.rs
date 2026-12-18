@@ -560,10 +560,14 @@ async fn an_unknown_device_gets_no_session() {
     use farcooler_transport::SessionPreamble;
     let r = runner().await;
     let said = |id: &str| SessionPreamble { scope: "host_admin".into(), client: Some(id.into()), session_key: None };
-    let admitted = |id: &str| crate::sessions::admit_preamble(&r.svc, Some(&said(id))).map(|p| p.client_id);
+    // Each from its own relay under sshd (ov-1950), so only the record decides.
+    let admitted = |id: &str| {
+        let relay = crate::relay_proof::tests::Table::relay(&format!("--client {id} --scope host_admin"));
+        crate::sessions::admit_preamble_with(&r.svc, Some(&said(id)), Some(crate::relay_proof::tests::RELAY), &relay, false).map(|p| p.client_id)
+    };
     assert_eq!(admitted("made-up-1"), None, "an id nobody enrolled");
     assert_eq!(admitted("phone-o"), Some(Some("phone-o".into())), "the owner's phone, by its line");
-    assert!(crate::sessions::admit_preamble(&r.svc, None).is_some_and(|p| p.client_id.is_none()), "the local socket");
+    assert!(crate::sessions::admit_preamble(&r.svc, None, None).is_some_and(|p| p.client_id.is_none()), "the local socket");
 
     // A Mac's plain line, which the access migration leaves unbound.
     call(&r.socket(), enroll_req(62, "mac-o", Scope::HostAdmin, true, None)).await.expect("a Key B line");
@@ -576,6 +580,41 @@ async fn an_unknown_device_gets_no_session() {
     r.svc.store.set_member("erin", "Erin", &["phone-e".into()]).unwrap();
     r.svc.store.remove_member("erin").unwrap();
     assert_eq!(admitted("phone-e"), Some(Some("phone-e".into())), "a released device, to learn it was");
+}
+
+/// ov-1950 (the ov-1927 review's M-3): a connection's device and scope are
+/// what it proved, not what it wrote. A local caller, this test process,
+/// that writes the owner's phone at host_admin is refused: it is no relay
+/// under root's sshd. A real relay is served at no more than its device's
+/// line, however its own command line asked.
+#[tokio::test]
+async fn a_socket_claiming_another_device_is_refused() {
+    use crate::relay_proof::tests::{RELAY, Table};
+    use farcooler_transport::SessionPreamble;
+    let r = runner().await;
+    let said = |scope: &str, id: &str| SessionPreamble { scope: scope.into(), client: Some(id.into()), session_key: None };
+
+    // The review's path, on the live process table: this process writes the
+    // owner's phone. Refused, and so is every other device and scope.
+    let me = Some(std::process::id() as i32);
+    for (scope, id) in [("host_admin", "phone-o"), ("control", "phone-o"), ("read", "ipad-o"), ("read", "phone-b")] {
+        assert!(crate::sessions::admit_preamble(&r.svc, Some(&said(scope, id)), me).is_none(), "{scope} {id} from a local caller");
+    }
+    assert!(crate::sessions::admit_preamble(&r.svc, Some(&said("read", "phone-o")), None).is_none(), "a caller the kernel wouldn't name");
+    // Naming no device is the local socket's own, lowered.
+    let local = crate::sessions::admit_preamble(&r.svc, Some(&SessionPreamble { scope: "read".into(), client: None, session_key: None }), me);
+    assert!(local.is_some_and(|p| p.client_id.is_none() && p.scope == Scope::Read));
+
+    // phone-o's own relay, with host_admin on a command line its line doesn't
+    // carry: served at its line's control.
+    let relay = Table::relay("--client phone-o --scope host_admin");
+    let peer = crate::sessions::admit_preamble_with(&r.svc, Some(&said("host_admin", "phone-o")), Some(RELAY), &relay, false).expect("its relay");
+    assert_eq!((peer.client_id.as_deref(), peer.scope), (Some("phone-o"), Scope::Control));
+    // ipad-o's relay can't speak for phone-o.
+    let relay = Table::relay("--client ipad-o --scope read");
+    assert!(crate::sessions::admit_preamble_with(&r.svc, Some(&said("read", "phone-o")), Some(RELAY), &relay, false).is_none());
+    let peer = crate::sessions::admit_preamble_with(&r.svc, Some(&said("read", "ipad-o")), Some(RELAY), &relay, false).expect("as itself");
+    assert_eq!((peer.client_id.as_deref(), peer.scope), (Some("ipad-o"), Scope::Read));
 }
 
 // MARK: - Who may step up
