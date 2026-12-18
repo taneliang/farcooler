@@ -18,7 +18,7 @@
    row's does. */
 .v-list:focus, [data-region]:focus { outline: none; }
 .v-list:focus-visible:not([data-given]) .v-row[aria-selected="true"] { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
-.v-list:not(:focus-within) .v-row [data-active]:not([data-active="false"], [data-opened], :hover) { background: none; }
+.v-list:not(:focus-within) .v-row [data-active]:not([data-active="false"], [data-opened], [aria-current], :hover) { background: none; }
 .v-list:not(:focus-within) .v-row .g-landing-row[data-gate][data-active]:not([data-active="false"], [data-opened], :hover) { background: var(--bg-card); }
 .v-space { position: relative; width: 100%; }
 .v-row { position: absolute; top: 0; left: 0; right: 0; contain: layout style; }
