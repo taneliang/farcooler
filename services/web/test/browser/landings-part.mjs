@@ -136,7 +136,7 @@ await test('an opened landing shows its commits, and each opens its ticket’s c
   assert.equal(await line(page, 'ov-1705').getAttribute('aria-expanded'), 'true')
   assert.deepEqual(await open.locator('.g-commit').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' '))), [
     '770b446 ov-1705 Tests: keep the Chrome prompt fixture where selection maps it',
-    '5f2601a ov-1706 Send the trust remedy to a folder that covers the build',
+    '5f2601a ov-1706 Send the trust remedy to a folder that covers the build 2 review rounds',
     '7871670 ov-1707 Name Claude Code’s new first-run prompts',
   ])
   await open.locator('.g-commit').nth(1).click()
@@ -247,6 +247,20 @@ await test('a phone: 48 px rows without the id, its buttons a finger wide, no si
   await settled(page)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('.g-landings .v-row')].every(n => n.scrollWidth <= n.clientWidth)))
+  // ov-1978: review rounds are left out on a phone, so the title keeps the row's width.
+  assert.equal(await page.locator('.g-landings .g-landing-rounds').evaluateAll(ns => ns.filter(n => n.checkVisibility()).length), 0)
+  const width = async key => (await line(page, key).locator('.g-title').boundingBox()).width
+  assert.equal(await width('ov-1731'), await width('ov-1737'))
+  assert.ok(await width('ov-1741') > 150 && await width('ov-1736') > 60)
+  for (const n of await page.locator('.g-commit-title').all()) assert.ok((await n.boundingBox()).width > 200)
+}))
+
+await test('review rounds: on a lone ticket\'s row and on each commit of several', () => withPage({ width: 1280 }, async page => {
+  assert.equal(await line(page, 'ov-1736').locator('.g-landing-rounds').innerText(), '5 review rounds')
+  assert.equal(await line(page, 'ov-1731').locator('.g-landing-rounds').innerText(), '1 review round')
+  await line(page, 'ov-1705').click()
+  await settled(page)
+  assert.equal(await row(page, 'ov-1705').locator('.g-commit .g-landing-rounds').allInnerTexts().then(t => t.join('|')), '2 review rounds')
 }))
 
 for (const colorScheme of ['light', 'dark']) {

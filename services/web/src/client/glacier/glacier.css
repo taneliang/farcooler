@@ -109,8 +109,10 @@
 .g-landing-acts { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .g-landings[data-phone] { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
 .g-landings[data-phone] .g-landing-line .g-key { display: none; }
+/* A phone's row and commit keep their width for the title, as ov-1751's phone drawing drops a row's meta (ov-1978). */
+.g-landings[data-phone] .g-landing-rounds { display: none; }
 .g-landings[data-phone] :is(.g-landing-top, .g-landing-line) { min-height: calc(var(--touch-h) + var(--sp-1)); }
-.g-landings[data-phone] .g-commit { min-height: var(--touch-h); }
+.g-landings[data-phone] .g-commit { grid-template-columns: var(--id-w) minmax(0, 1fr); min-height: var(--touch-h); }
 .g-repair-what, .ui-dialog-body > p { margin: 0; }
 .g-repair-what .g-key { width: auto; }
 .g-repair-reason { display: grid; gap: var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); }

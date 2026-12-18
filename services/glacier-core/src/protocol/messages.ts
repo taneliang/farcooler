@@ -146,8 +146,10 @@ export interface Entities {
     /// Its first ticket's key, and its tickets' titles.
     key: string
     title: string
-    /// How many tickets it carries, in words, when more than one; a lone ticket's review rounds, when it had any.
+    /// How many tickets it carries, in words, when more than one.
     meta?: string
+    /// A lone ticket's review rounds, in words, when it had any; a phone leaves them out (ov-1978).
+    rounds?: string
     /// Why it waits or failed, or what CI said of one that landed.
     note?: string
     /// When it landed, as a clock says it; `since` is when it last moved.

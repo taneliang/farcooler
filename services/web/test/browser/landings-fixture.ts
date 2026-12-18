@@ -17,7 +17,7 @@ const min = 60_000
 const day = 1440 * min
 const NEWEST_FIRST = 9_999_999_999_999
 
-export const commit = (n: number, title: string, sha: string): Commit => ({ task: `t${n}`, key: `ov-${n}`, title, sha })
+export const commit = (n: number, title: string, sha: string, rounds?: string): Commit => ({ task: `t${n}`, key: `ov-${n}`, title, sha, ...(rounds ? { rounds } : {}) })
 
 const DAYS = ['Today', 'Yesterday', 'Sunday', 'Saturday', 'Friday', 'Thursday', 'Wednesday']
 /// A landing on main, `back` days ago at `time`.
@@ -30,7 +30,7 @@ function landed(now: number, back: number, time: string, commits: Commit[]): Row
   return {
     id: `l-${commits[0].key}`, v: 1, workspace: 'w', group: `day:${date.toISOString().slice(0, 10)}`, groupTitle: title, groupOrder: 1000 + back,
     rank: NEWEST_FIRST - at, glyph: 'done', detail: `Landed · ${commits.map(c => c.key).join(', ')}`, key: commits[0].key, title: commits[0].title,
-    ...(commits.length > 1 ? { meta: `${commits.length} tickets` } : {}), time, since: at, commits,
+    ...(commits.length > 1 ? { meta: `${commits.length} tickets` } : commits[0].rounds ? { rounds: commits[0].rounds } : {}), time, since: at, commits,
   }
 }
 
@@ -52,19 +52,19 @@ export function landings(now: number): Row[] {
   })
   return [
     gate(now, 2),
-    waits(1741, 'Web: Glacier tokens and components', { note: 'after your review' }),
+    waits(1741, 'Web: Glacier tokens and components', { note: 'after your review', rounds: '3 review rounds' }),
     waits(1736, 'Tests: lock tests never touch the real gate lock', {
-      group: 'failed', groupTitle: 'Failed', groupOrder: 2, glyph: 'fail', detail: 'Failed · ov-1736', note: 'rust-tests timed out', retry: true,
+      group: 'failed', groupTitle: 'Failed', groupOrder: 2, glyph: 'fail', detail: 'Failed · ov-1736', note: 'rust-tests timed out', retry: true, rounds: '5 review rounds',
     }),
     landed(now, 0, '05:08', [commit(1748, 'Main’s red is a dead-hold test flake from ov-1734, not ov-1745', 'e2b1c07')]),
-    landed(now, 0, '03:06', [commit(1731, 'Tests: the hold keeps reaping after its agent exits', '41d9a3f')]),
+    landed(now, 0, '03:06', [commit(1731, 'Tests: the hold keeps reaping after its agent exits', '41d9a3f', '1 review round')]),
     landed(now, 0, '03:05', [commit(1737, 'Tests: the many-accounts connect test passes under load', 'b7730c2')]),
     landed(now, 0, '02:50', [commit(1745, 'Landing: retry candidates’ CI like main’s', '0f6e8d4')]),
     landed(now, 1, '23:16', [commit(1746, 'Design: polish the calm UI directions (v2)', '5a12e90')]),
     landed(now, 1, '22:16', [commit(1725, 'Tests: relay tests get 30 s so the gate passes under load', 'c08b7d1')]),
     landed(now, 1, '21:48', [
       commit(1705, 'Tests: keep the Chrome prompt fixture where selection maps it', '770b446'),
-      commit(1706, 'Send the trust remedy to a folder that covers the build', '5f2601a'),
+      commit(1706, 'Send the trust remedy to a folder that covers the build', '5f2601a', '2 review rounds'),
       commit(1707, 'Name Claude Code’s new first-run prompts', '7871670'),
     ]),
   ]

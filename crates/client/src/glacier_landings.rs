@@ -216,7 +216,7 @@ fn entities(entry: &Value, workspace: &str, today: &str) -> Option<Entities> {
     });
     if keys.len() > 1 { row["meta"] = json!(format!("{} tickets", keys.len())) }
     // One ticket's rounds are the row's; several tickets' are each on its commit, as the row opens (ov-1978).
-    else if let [one] = commits.as_slice() && let Some(rounds) = one["rounds"].as_str() { row["meta"] = json!(rounds) }
+    else if let [one] = commits.as_slice() && let Some(rounds) = one["rounds"].as_str() { row["rounds"] = json!(rounds) }
     if let Some(note) = &note { row["note"] = json!(note) }
     if place == Place::Gate {
         let done = steps.iter().filter(|s| s["glyph"] == "done").count();

@@ -176,6 +176,7 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
           <span className="g-key">{landing.key}</span>
           <span className="g-title" title={landing.title}>{landing.title}</span>
           {landing.meta && <span className="g-landing-meta">{landing.meta}</span>}
+          {landing.rounds && <span className="g-landing-meta g-landing-rounds">{landing.rounds}</span>}
           {note && !steps && !landing.time && !opened && <span className="g-landing-note" title={note}>{note}</span>}
           {steps ? <Age since={landing.since} age={shared.age} /> : landing.time && <span className="g-landing-time">{landing.time}</span>}
         </button>
@@ -204,7 +205,7 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
             <button type="button" className="g-commit" key={commit.task} tabIndex={stop} title={words.openChanges} onClick={() => shared.onChanges(commit)}>
               <code>{commit.sha}</code>
               <span className="g-commit-title">{commits.length > 1 ? `${commit.key} ${commit.title}` : commit.title}</span>
-              {commits.length > 1 && commit.rounds && <span className="g-landing-meta">{commit.rounds}</span>}
+              {commits.length > 1 && commit.rounds && <span className="g-landing-meta g-landing-rounds">{commit.rounds}</span>}
             </button>
           ))}
           {commits.length === 1 && <div className="g-landing-acts"><Button tabIndex={stop} onClick={() => shared.onChanges(commits[0])}>{words.openChanges}</Button></div>}
