@@ -1,0 +1,23 @@
+$ cargo nextest run -p farcooler-daemon --test-threads 4 -E 'test(a_leftover_of_an_earlier_launch) | test(only_what_a_panes_agent_started)'   # on ov-1947, 2026-12-17, at 12f6669c9
+        PASS [   0.388s] (1/2) farcooler-daemon tmux_runner::contract::only_what_a_panes_agent_started_was_started_under_it
+        PASS [   4.718s] (2/2) farcooler-daemon workflow_runtime::gate_tests::a_leftover_of_an_earlier_launch_gets_no_key_and_gives_no_verdict
+     Summary [   4.728s] 2 tests run: 2 passed, 4481 skipped
+
+# Control: the same race with the check taken out (coding_native.rs: launched forced to true), then put back.
+ .../daemon/src/workflow_runtime/coding_native.rs   |  2 +-
+ reports/ov-1947/report.md                          | 70 +++++++++++++++++++---
+ 2 files changed, 62 insertions(+), 10 deletions(-)
+        FAIL [   5.399s] (1/1) farcooler-daemon workflow_runtime::gate_tests::a_leftover_of_an_earlier_launch_gets_no_key_and_gives_no_verdict
+    test workflow_runtime::gate_tests::a_leftover_of_an_earlier_launch_gets_no_key_and_gives_no_verdict ... FAILED
+        workflow_runtime::gate_tests::a_leftover_of_an_earlier_launch_gets_no_key_and_gives_no_verdict
+    thread 'fake hold 5000004' (439548) panicked at crates/daemon/src/workflow_runtime/scripted_agent.rs:748:42:
+    thread 'workflow_runtime::gate_tests::a_leftover_of_an_earlier_launch_gets_no_key_and_gives_no_verdict' (438466) panicked at crates/daemon/src/workflow_runtime/gate_tests.rs:389:5:
+     Summary [   5.418s] 1 test run: 0 passed, 1 failed, 4482 skipped
+        FAIL [   5.399s] (1/1) farcooler-daemon workflow_runtime::gate_tests::a_leftover_of_an_earlier_launch_gets_no_key_and_gives_no_verdict
+
+# What the two panics in the control are (the grep above kept only their locations):
+#   scripted_agent.rs:748  self.key...expect("the step gave its reviewer a key with its first tool call")
+#                          -> the real reviewer of launch 2 was never given a key: the leftover took it.
+#   gate_tests.rs:389      assert!(!first.contains("verdict key") && first.contains("didn't come from the reviewer ..."))
+#                          -> the leftover's first answer held the key.
+# With the check in place both hold, and the review ends with the reviewer's own rejection (first run above).
