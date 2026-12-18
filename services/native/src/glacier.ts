@@ -3,12 +3,12 @@
 /// under protocol/, store/, sync/ and select/ runs unchanged on Hermes; only
 /// screens/ and components/ draw the DOM.
 
-import type { Transport } from '../../web/src/client/glacier/protocol/transport'
-import type { Glacier } from '../../web/src/client/glacier/select/hooks'
-import { initialState, Store } from '../../web/src/client/glacier/store/store'
-import { Actions } from '../../web/src/client/glacier/sync/actions'
-import { Clock } from '../../web/src/client/glacier/sync/clock'
-import { Sync } from '../../web/src/client/glacier/sync/sync'
+import type { Transport } from '@farcooler/glacier-core/protocol/transport'
+import type { Glacier } from '@farcooler/glacier-core/select/hooks'
+import { initialState, Store } from '@farcooler/glacier-core/store/store'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
+import { Clock } from '@farcooler/glacier-core/sync/clock'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
 
 export function nativeGlacier(transport: Transport): Glacier & { dispose(): void } {
   const store = new Store(initialState())

@@ -1,0 +1,16 @@
+{
+  "name": "@farcooler/glacier-core",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Glacier's model, shared by services/web and services/native (ov-1961): protocol, store, sync, select. No DOM, no react-dom.",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "peerDependencies": {
+    "react": "*"
+  },
+  "scripts": {
+    "typecheck": "../web/node_modules/.bin/tsc -p tsconfig.check.json"
+  }
+}

@@ -29,7 +29,7 @@
 import { useCallback, useMemo, type ReactNode } from 'react'
 
 import { Board, MemoryRunner, mountGlacierShell, Orchestrator, type Entity, type PaneAt, type Refusal, type ShellWords } from '../../src/client/glacier/app'
-import { useGlacier, useSelector } from '../../src/client/glacier/select/hooks'
+import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { sendFailure } from '../../src/client/chat-copy'
 import { Button } from '../../src/client/ui'
 import { THREAD_WORDS } from './thread-words'

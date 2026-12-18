@@ -5,7 +5,7 @@
 /// of the app's own commands (`tools`), or the bare name of a window command. `commandRoute` is the other half: what running an id means.
 
 import type { PaletteCommand } from '../../ui/palette'
-import type { Entity } from '../protocol/messages'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { Screen } from '../route/route'
 import { chord, GO_KEYS } from './keys'
 import type { ShellWords } from './words'

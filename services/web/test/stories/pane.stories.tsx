@@ -3,7 +3,7 @@
 
 import { Pane } from '../../src/client/glacier/shell/Pane'
 import type { ShellWords } from '../../src/client/glacier/shell/words'
-import type { PaneMode } from '../../src/client/glacier/store/store'
+import type { PaneMode } from '@farcooler/glacier-core/store/store'
 import { EmptyState, Skeleton } from '../../src/client/ui'
 import { LONG, NONE, type Meta, type Story } from './story'
 

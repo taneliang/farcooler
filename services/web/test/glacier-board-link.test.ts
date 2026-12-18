@@ -5,15 +5,15 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
-import type { Message } from '../src/client/glacier/protocol/messages'
-import { MemoryRunner } from '../src/client/glacier/protocol/memory'
-import { Store } from '../src/client/glacier/store/store'
-import { Sync } from '../src/client/glacier/sync/sync'
+import { PushTransport, type Delay } from '@farcooler/glacier-core/protocol/push'
+import type { Message } from '@farcooler/glacier-core/protocol/messages'
+import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
+import { Store } from '@farcooler/glacier-core/store/store'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
-import { Clock } from '../src/client/glacier/sync/clock'
+import { Clock } from '@farcooler/glacier-core/sync/clock'
 import { startOfDay } from '../src/client/glacier-board-link'
-import { boardLines, groupCounts } from '../src/client/glacier/select/board'
+import { boardLines, groupCounts } from '@farcooler/glacier-core/select/board'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 const delay: Delay = { after: () => () => {} }

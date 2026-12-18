@@ -2,18 +2,25 @@
 // The web client's architecture rules (ov-1754; src/client/ARCHITECTURE.md),
 // checked from the source with TypeScript's parser:
 //
-// 1. Layers. A module under src/client/glacier/<layer>/ imports only what its
-//    layer may (LAYERS below): values from the layers listed, types also
-//    from those in `types`, and only the packages listed.
+// 1. Layers. A module under src/client/glacier/<layer>/, or under
+//    services/glacier-core/src/<layer>/ (the model: protocol, store, sync and
+//    select, shared with services/native, ov-1961), imports only what its layer
+//    may (LAYERS below): values from the layers listed, types also from those
+//    in `types`, and only the packages listed. The model is imported as
+//    '@farcooler/glacier-core/<layer>/<file>'.
 // 2. Nothing outside glacier/ imports a Glacier module but glacier/app.tsx,
 //    and nothing in glacier/ imports the rest of the client, except that the
 //    shell, screens and app layers draw with the design system (src/client/ui,
-//    ov-1741), which holds no state and imports nothing of the client.
-// 3. No module-level mutable state in glacier/: no top-level `let` or `var`,
-//    and no top-level `const` holding a new object, array, Map, Set or class
-//    instance unless it is frozen (`Object.freeze`). State lives in the store.
-// 4. No timers in glacier/ outside the sync layer: no `setInterval` at all,
-//    and `setTimeout` only in sync/. One clock, the sync layer's.
+//    ov-1741), which holds no state and imports nothing of the client. The
+//    model imports nothing outside services/glacier-core: no DOM, no
+//    react-dom, nothing of the web client.
+// 3. No module-level mutable state in glacier/ or glacier-core: no top-level
+//    `let` or `var`, and no top-level `const` holding a new object, array,
+//    Map, Set or class instance unless it is frozen (`Object.freeze`). State
+//    lives in the store.
+// 4. No timers in glacier/ or glacier-core outside the sync layer: no
+//    `setInterval` at all, and `setTimeout` only in sync/. One clock, the sync
+//    layer's.
 // 5. The rest of the client may not add module-level mutable state or
 //    `setInterval`s: each file's count may only go down from
 //    scripts/glacier-lint-baseline.json. A new file starts at zero.
@@ -33,6 +40,11 @@ const here = dirname(fileURLToPath(import.meta.url))
 const web = resolve(here, '..')
 const CLIENT = join(web, 'src/client')
 const GLACIER = join(CLIENT, 'glacier')
+/// The model Glacier shares with services/native (ov-1961), and the name it is
+/// imported by (the web build, vitest, tsc and Metro each map it to CORE).
+const CORE = resolve(web, '../glacier-core/src')
+export const CORE_PACKAGE = '@farcooler/glacier-core'
+const CORE_LAYERS = Object.freeze(['protocol', 'store', 'sync', 'select'])
 const BASELINE = join(here, 'glacier-lint-baseline.json')
 /// The design system: Glacier's own components (ov-1741), importable by the
 /// layers that draw with it.
@@ -57,9 +69,14 @@ export const LAYERS = Object.freeze({
   app: { values: ['*'], types: ['*'], packages: ['react', 'react-dom', 'react-dom/client', '@base-ui/react/csp-provider'] },
 })
 
-/// The layer of a file under glacier/: its first directory, or `app` for the
-/// files at glacier/'s top.
+/// The layer of a file under glacier/ or glacier-core/src: its first directory,
+/// or `app` for the files at glacier/'s top (and `.` for glacier-core's top,
+/// which is no layer).
 export function layerOf(file) {
+  if (file.startsWith(CORE + sep)) {
+    const parts = relative(CORE, file).split(sep)
+    return parts.length === 1 ? '.' : parts[0]
+  }
   const parts = relative(GLACIER, file).split(sep)
   return parts.length === 1 ? 'app' : parts[0]
 }
@@ -153,24 +170,37 @@ export function timersOf(source) {
 export function lintGlacier(file, text) {
   const source = parse(file, text)
   const layer = layerOf(file)
+  const inCore = file.startsWith(CORE + sep)
   const rules = LAYERS[layer]
   const problems = []
   const at = (line, what) => problems.push(`${relative(web, file)}:${line}: ${what}`)
-  if (!rules) {
-    at(1, `${layer}/ is not a layer (ARCHITECTURE.md names them: ${Object.keys(LAYERS).join(', ')})`)
+  if (!rules || (inCore ? !CORE_LAYERS.includes(layer) : CORE_LAYERS.includes(layer))) {
+    const here = inCore ? `glacier-core/src/${layer}/ is not a layer of the model (${CORE_LAYERS.join(', ')})` : `${layer}/ is not a layer (ARCHITECTURE.md names them: ${Object.keys(LAYERS).filter(l => !CORE_LAYERS.includes(l)).join(', ')}; ${CORE_LAYERS.join(', ')} live in services/glacier-core)`
+    at(1, here)
     return problems
   }
   for (const { spec, typeOnly, line } of importsOf(source)) {
-    if (!spec.startsWith('.')) {
+    let target
+    if (spec.startsWith(CORE_PACKAGE + '/')) {
+      target = join(CORE, spec.slice(CORE_PACKAGE.length + 1))
+    } else if (!spec.startsWith('.')) {
       if (!rules.packages.includes(spec)) at(line, `the ${layer} layer may not import the package '${spec}'`)
       continue
+    } else {
+      target = resolve(dirname(file), spec)
+      if (!inCore && (target === DESIGN_SYSTEM || target.startsWith(DESIGN_SYSTEM + sep)) && DRAWS_WITH_DESIGN_SYSTEM.includes(layer)) continue
+      if (inCore ? !target.startsWith(CORE + sep) : !target.startsWith(GLACIER + sep)) {
+        at(line, inCore
+          ? `the model may import nothing outside services/glacier-core ('${spec}'); no DOM, no web client`
+          : `Glacier may not import the rest of the client ('${spec}'); move what it needs into a layer`)
+        continue
+      }
+      if (!inCore && CORE_LAYERS.includes(layerOf(target + '.ts'))) {
+        at(line, `import the model as '${CORE_PACKAGE}/<layer>/<file>', not '${spec}'`)
+        continue
+      }
     }
-    const target = resolve(dirname(file), spec)
-    if ((target === DESIGN_SYSTEM || target.startsWith(DESIGN_SYSTEM + sep)) && DRAWS_WITH_DESIGN_SYSTEM.includes(layer)) continue
-    if (!target.startsWith(GLACIER + sep)) {
-      at(line, `Glacier may not import the rest of the client ('${spec}'); move what it needs into a layer`)
-      continue
-    }
+    if (!(target.startsWith(CORE + sep) || target.startsWith(GLACIER + sep))) continue
     const to = layerOf(target + '.ts')
     if (to === layer) continue
     const allowed = rules.values.includes('*') || rules.values.includes(to) || (typeOnly && (rules.types.includes('*') || rules.types.includes(to)))
@@ -190,6 +220,10 @@ export function lintLegacy(file, text) {
   const source = parse(file, text)
   const problems = []
   for (const { spec, line } of importsOf(source)) {
+    if (spec.startsWith(CORE_PACKAGE + '/')) {
+      problems.push(`${relative(web, file)}:${line}: import Glacier through glacier/app, not '${spec}'`)
+      continue
+    }
     if (!spec.startsWith('.')) continue
     const target = resolve(dirname(file), spec)
     if (target.startsWith(GLACIER + sep) && !/glacier[\\/]app(\.tsx?)?$/.test(target)) {
@@ -206,9 +240,9 @@ function main() {
   const baseline = JSON.parse(readFileSync(BASELINE, 'utf8'))
   const problems = []
   const now = {}
-  for (const file of sources(CLIENT)) {
+  for (const file of [...sources(CLIENT), ...sources(CORE)]) {
     const text = readFileSync(file, 'utf8')
-    if (file.startsWith(GLACIER + sep)) {
+    if (file.startsWith(GLACIER + sep) || file.startsWith(CORE + sep)) {
       problems.push(...lintGlacier(file, text))
       continue
     }
@@ -243,40 +277,52 @@ function main() {
 
 function selfTest() {
   const g = (path, text) => lintGlacier(join(GLACIER, path), text)
+  const c = (path, text) => lintGlacier(join(CORE, path), text)
+  const P = CORE_PACKAGE
   const cases = [
-    ['store may import protocol', g('store/a.ts', "import { KINDS } from '../protocol/messages'"), 0],
-    ['store may not import sync', g('store/a.ts', "import { Sync } from '../sync/sync'"), 1],
-    ['screens may import sync types', g('screens/a.tsx', "import type { Sync } from '../sync/sync'"), 0],
-    ['screens may not import sync values', g('screens/a.tsx', "import { Sync } from '../sync/sync'"), 1],
-    ['screens may not import protocol values', g('screens/a.tsx', "import { topicKey } from '../protocol/messages'"), 1],
-    ['inline type-only names count as types', g('screens/a.tsx', "import { type Store } from '../store/store'"), 0],
-    ['components may not read the store', g('components/list/a.tsx', "import type { Store } from '../../store/store'"), 1],
-    ['protocol may not import react', g('protocol/a.ts', "import { useState } from 'react'"), 1],
+    ['store may import protocol', c('store/a.ts', "import { KINDS } from '../protocol/messages'"), 0],
+    ['store may not import sync', c('store/a.ts', "import { Sync } from '../sync/sync'"), 1],
+    ['screens may import sync types', g('screens/a.tsx', `import type { Sync } from '${P}/sync/sync'`), 0],
+    ['screens may not import sync values', g('screens/a.tsx', `import { Sync } from '${P}/sync/sync'`), 1],
+    ['screens may not import protocol values', g('screens/a.tsx', `import { topicKey } from '${P}/protocol/messages'`), 1],
+    ['inline type-only names count as types', g('screens/a.tsx', `import { type Store } from '${P}/store/store'`), 0],
+    ['components may not read the store', g('components/list/a.tsx', `import type { Store } from '${P}/store/store'`), 1],
+    ['protocol may not import react', c('protocol/a.ts', "import { useState } from 'react'"), 1],
+    ['select may import react', c('select/a.ts', "import { useState } from 'react'"), 0],
+    ['the model may not import react-dom', c('select/a.ts', "import { createRoot } from 'react-dom/client'"), 1],
+    ['the model may not import the web client', c('select/a.ts', "import { shell } from '../../../web/src/client/shell/store'"), 1],
+    ['the model may not import glacier', c('select/a.ts', "import { Board } from '../../../web/src/client/glacier/app'"), 1],
+    ['glacier-core has only the model layers', c('screens/a.tsx', ''), 1],
+    ['glacier-core has no files at its top', c('a.ts', ''), 1],
+    ['glacier has no model layers of its own', g('store/a.ts', ''), 1],
+    ['glacier may not reach the model by a relative path', g('screens/a.tsx', "import { Store } from '../store/store'"), 1],
     ['glacier may not import the old client', g('screens/a.tsx', "import { shell } from '../../shell/store'"), 1],
     ['the design system index index counts', g('shell/a.tsx', "import { Button } from '../../ui'"), 0],
     ['the shell layer may use the design system', g('shell/a.tsx', "import { Button } from '../../ui/button'"), 0],
     ['screens may use the design system', g('screens/a.tsx', "import { Icon } from '../../ui/states'"), 0],
-    ['the store may not use the design system', g('store/a.ts', "import { Icon } from '../../ui/states'"), 1],
+    ['the store may not use the design system', c('store/a.ts', "import { Icon } from '../../../web/src/client/ui/states'"), 1],
     ['components stay free of the design system', g('components/a.tsx', "import { Icon } from '../../ui/states'"), 1],
-    ['the shell may use selectors and routes', g('shell/a.tsx', "import { useSelector } from '../select/hooks'\nimport { parseRoute } from '../route/route'"), 0],
-    ['the shell may not import sync values', g('shell/a.tsx', "import { Sync } from '../sync/sync'"), 1],
+    ['the shell may use selectors and routes', g('shell/a.tsx', `import { useSelector } from '${P}/select/hooks'\nimport { parseRoute } from '../route/route'`), 0],
+    ['the shell may not import sync values', g('shell/a.tsx', `import { Sync } from '${P}/sync/sync'`), 1],
     ['the shell may not hold a timer', g('shell/a.tsx', 'setTimeout(() => {}, 5)'), 1],
-    ['app may import anything in glacier', g('app.tsx', "import { Sync } from './sync/sync'\nimport { createRoot } from 'react-dom/client'"), 0],
+    ['app may import anything in glacier', g('app.tsx', `import { Sync } from '${P}/sync/sync'\nimport { createRoot } from 'react-dom/client'`), 0],
     ['an unknown layer', g('widgets/a.ts', ''), 1],
-    ['top-level let', g('store/a.ts', 'let current = 0'), 1],
-    ['top-level Map', g('store/a.ts', 'const cache = new Map()'), 1],
-    ['top-level literal', g('store/a.ts', 'const seen = []'), 1],
-    ['frozen literal', g('store/a.ts', "const KINDS = Object.freeze(['a'] as const)"), 0],
-    ['a factory singleton', g('store/a.ts', 'const store = createStore()'), 1],
-    ['createContext is inert', g('select/a.ts', "import { createContext } from 'react'\nconst C = createContext(null)"), 0],
-    ['functions and primitives', g('store/a.ts', 'const N = 3\nconst f = () => 1\nfunction g() { let x = 1; return x }'), 0],
-    ['setInterval anywhere', g('sync/a.ts', 'setInterval(() => {}, 5)'), 1],
-    ['setTimeout in sync', g('sync/a.ts', 'setTimeout(() => {}, 5)'), 0],
+    ['top-level let', c('store/a.ts', 'let current = 0'), 1],
+    ['top-level Map', c('store/a.ts', 'const cache = new Map()'), 1],
+    ['top-level literal', c('store/a.ts', 'const seen = []'), 1],
+    ['frozen literal', c('store/a.ts', "const KINDS = Object.freeze(['a'] as const)"), 0],
+    ['a factory singleton', c('store/a.ts', 'const store = createStore()'), 1],
+    ['createContext is inert', c('select/a.ts', "import { createContext } from 'react'\nconst C = createContext(null)"), 0],
+    ['functions and primitives', c('store/a.ts', 'const N = 3\nconst f = () => 1\nfunction g() { let x = 1; return x }'), 0],
+    ['setInterval anywhere', c('sync/a.ts', 'setInterval(() => {}, 5)'), 1],
+    ['setTimeout in sync', c('sync/a.ts', 'setTimeout(() => {}, 5)'), 0],
+    ['setTimeout in select', c('select/a.ts', 'setTimeout(() => {}, 5)'), 1],
     ['setTimeout in a screen', g('screens/a.tsx', 'window.setTimeout(() => {}, 5)'), 1],
   ]
   const legacy = lintLegacy(join(CLIENT, 'x.ts'), "import { Board } from './glacier/screens/Board'\nlet a = 1\nconst m = new Map()\nsetInterval(() => {}, 1)")
   cases.push(['legacy imports Glacier through app only', legacy.problems, 1])
   cases.push(['legacy counts', [legacy.counts.state === 2, legacy.counts.intervals === 1].filter(ok => !ok), 0])
+  cases.push(['legacy may not import the model', lintLegacy(join(CLIENT, 'x.ts'), `import { Store } from '${P}/store/store'`).problems, 1])
   cases.push(['legacy may import glacier/app', lintLegacy(join(CLIENT, 'x.ts'), "import { mountGlacier } from './glacier/app'").problems, 0])
   let failed = 0
   for (const [what, problems, expected] of cases) {

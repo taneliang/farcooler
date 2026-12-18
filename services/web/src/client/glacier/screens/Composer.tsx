@@ -10,10 +10,10 @@ import { useMemo, useRef, type ChangeEvent, type ClipboardEvent, type FormEvent,
 import { Button, IconButton } from '../../ui'
 import { isPaste, Pasted, type Selection } from '../components/composer/pasted'
 import type { ThreadWords } from '../components/composer/words'
-import type { Attachment } from '../protocol/transport'
-import type { Draft } from '../store/store'
-import { useGlacier, useSelector } from '../select/hooks'
-import { draftOf } from '../select/thread'
+import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
+import type { Draft } from '@farcooler/glacier-core/store/store'
+import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
+import { draftOf } from '@farcooler/glacier-core/select/thread'
 import { useBlobUrl } from './Files'
 
 export interface Compose {

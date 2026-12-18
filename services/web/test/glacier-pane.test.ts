@@ -7,11 +7,11 @@ import { isPlain, parseMarkdown } from '../src/client/glacier/components/prose/m
 import { describe, expect, it } from 'vitest'
 
 import { Pasted } from '../src/client/glacier/components/composer/pasted'
-import type { Entity } from '../src/client/glacier/protocol/messages'
-import { orchestratorUrgent } from '../src/client/glacier/select/agents'
-import { orchestratorTerminal, primaryQuestion, sameThread, threadView } from '../src/client/glacier/select/thread'
-import { applyChanges, initialState, type State } from '../src/client/glacier/store/store'
-import type { Changes } from '../src/client/glacier/protocol/messages'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
+import { orchestratorTerminal, primaryQuestion, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
+import { applyChanges, initialState, type State } from '@farcooler/glacier-core/store/store'
+import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 
 const withChanges = (state: State, changes: Changes): State => ({ ...state, server: applyChanges(state.server, changes) })
 const row = (id: string, ord: number, kind: Entity<'row'>['kind'], at?: number, extra: Partial<Entity<'row'>> = {}): Entity<'row'> =>

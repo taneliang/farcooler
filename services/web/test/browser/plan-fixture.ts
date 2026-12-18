@@ -4,7 +4,7 @@
 /// crates/client/src/glacier_plan/tests.rs.
 
 import type { PlanWords } from '../../src/client/glacier/app'
-import type { Entity } from '../../src/client/glacier/protocol/messages'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 
 type Row = Entity<'planRow'>
 type Section = Entity<'planSection'>

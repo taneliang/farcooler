@@ -12,8 +12,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '../../ui'
 import type { ThreadWords } from '../components/composer/words'
-import type { RowFile } from '../protocol/messages'
-import { useGlacier, type Picture as Held } from '../select/hooks'
+import type { RowFile } from '@farcooler/glacier-core/protocol/messages'
+import { useGlacier, type Picture as Held } from '@farcooler/glacier-core/select/hooks'
 
 /// A `blob:` URL for as long as the component draws it.
 export function useBlobUrl(blob: Blob | null): string | null {

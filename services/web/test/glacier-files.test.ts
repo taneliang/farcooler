@@ -6,12 +6,12 @@ import { describe, expect, it } from 'vitest'
 
 import { recallDrafts } from '../src/client/glacier/app'
 import { isPlain, parseMarkdown } from '../src/client/glacier/components/prose/markdown'
-import { MemoryRunner } from '../src/client/glacier/protocol/memory'
-import type { RowFile } from '../src/client/glacier/protocol/messages'
-import { initialState, Store } from '../src/client/glacier/store/store'
-import { Actions } from '../src/client/glacier/sync/actions'
-import { admit, MOST } from '../src/client/glacier/sync/attach'
-import { Files } from '../src/client/glacier/sync/files'
+import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
+import type { RowFile } from '@farcooler/glacier-core/protocol/messages'
+import { initialState, Store } from '@farcooler/glacier-core/store/store'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
+import { admit, MOST } from '@farcooler/glacier-core/sync/attach'
+import { Files } from '@farcooler/glacier-core/sync/files'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 
 const limits = { images: true, files: true, each: 10, total: 25 }

@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar'
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, useColorScheme } from 'react-native'
 
-import { GlacierContext } from '../../web/src/client/glacier/select/hooks'
+import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
 import GlacierBoard from './dom/GlacierBoard'
 import GlacierNeeds from './dom/GlacierNeeds'
 import { NEEDS_WORDS } from './fixture'

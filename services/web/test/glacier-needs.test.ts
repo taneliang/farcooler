@@ -5,14 +5,14 @@
 import { describe, expect, it } from 'vitest'
 
 import coreOutput from './fixtures/core-needs.json'
-import type { Changes, Entity } from '../src/client/glacier/protocol/messages'
-import { PushTransport, type PushLink, type TopicRead } from '../src/client/glacier/protocol/push'
-import { glyphOf, needCount, orchestratorUrgent } from '../src/client/glacier/select/agents'
-import { groupCounts } from '../src/client/glacier/select/board'
-import { ageIn, answersOf, needLines, nextOpen } from '../src/client/glacier/select/needs'
-import { Store } from '../src/client/glacier/store/store'
-import { Actions } from '../src/client/glacier/sync/actions'
-import { Sync } from '../src/client/glacier/sync/sync'
+import type { Changes, Entity } from '@farcooler/glacier-core/protocol/messages'
+import { PushTransport, type PushLink, type TopicRead } from '@farcooler/glacier-core/protocol/push'
+import { glyphOf, needCount, orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
+import { groupCounts } from '@farcooler/glacier-core/select/board'
+import { ageIn, answersOf, needLines, nextOpen } from '@farcooler/glacier-core/select/needs'
+import { Store } from '@farcooler/glacier-core/store/store'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 

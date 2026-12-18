@@ -7,9 +7,9 @@ import { createPortal, flushSync } from 'react-dom'
 
 import { Board, MemoryRunner, mountGlacier, Orchestrator } from '../../src/client/glacier/app'
 import { VirtualList } from '../../src/client/glacier/components/list/VirtualList'
-import { boardLines, groupOf, ticketOf } from '../../src/client/glacier/select/board'
-import { useGlacier, useSelector, useTopic } from '../../src/client/glacier/select/hooks'
-import type { Entity } from '../../src/client/glacier/protocol/messages'
+import { boardLines, groupOf, ticketOf } from '@farcooler/glacier-core/select/board'
+import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { budgetPage, type Fixture } from './budget-page'
 import { THREAD_WORDS } from './thread-words'
 

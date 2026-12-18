@@ -8,7 +8,7 @@
 import { useCallback } from 'react'
 
 import { Board, Landings, MemoryRunner, mountGlacierShell, Needs, Plan, Thread, type Route, type ShellWords } from '../../src/client/glacier/app'
-import type { Entity, Outcome, Repair } from '../../src/client/glacier/protocol/messages'
+import type { Entity, Outcome, Repair } from '@farcooler/glacier-core/protocol/messages'
 import { gate, history, landings, LANDINGS_WORDS, REPAIRS, RETRIED } from './landings-fixture'
 import { emptySections, longNext, nextSection, oldSections, PLAN_WORDS, planRows, planSections } from './plan-fixture'
 import { THREAD_WORDS } from './thread-words'

@@ -9,8 +9,8 @@ import type { ReactNode } from 'react'
 
 import { IconButton, Tooltip } from '../../ui'
 import { StatusGlyph } from '../../ui/states'
-import type { Entity } from '../protocol/messages'
-import type { PaneMode } from '../store/store'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import type { PaneMode } from '@farcooler/glacier-core/store/store'
 import { chord } from './keys'
 import type { ShellWords } from './words'
 

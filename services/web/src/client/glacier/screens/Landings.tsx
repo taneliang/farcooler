@@ -20,10 +20,10 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 
 import { Button, Dialog, EmptyState, IconButton, Menu, Skeleton, StatusGlyph, type MenuEntry } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
-import type { Entity, Repair } from '../protocol/messages'
-import { Minutes, useAge } from '../select/clock'
-import { useGlacier, useSelector, useTopic } from '../select/hooks'
-import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type LandingLine } from '../select/landings'
+import type { Entity, Repair } from '@farcooler/glacier-core/protocol/messages'
+import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
+import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type LandingLine } from '@farcooler/glacier-core/select/landings'
 
 /// A row's height in px until it is measured (ov-1751: 36 on a desktop, 48 on a phone).
 const ROW_HEIGHT = 36

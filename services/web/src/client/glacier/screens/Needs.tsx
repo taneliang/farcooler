@@ -33,11 +33,11 @@ import { memo, useCallback, useLayoutEffect, useRef, useState, useSyncExternalSt
 import { Button, EmptyState, Skeleton, StatusGlyph } from '../../ui'
 import { claimFocus, giveFocus } from '../components/list/claim'
 import { VirtualList } from '../components/list/VirtualList'
-import type { Entity, NeedAnswer } from '../protocol/messages'
-import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '../select/needs'
-import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
-import { refusalOf } from '../select/thread'
-import type { Refusal } from '../store/store'
+import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
+import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { refusalOf } from '@farcooler/glacier-core/select/thread'
+import type { Refusal } from '@farcooler/glacier-core/store/store'
 
 /// A closed row's height (ov-1751); the open item and a row under a group's
 /// head are measured.

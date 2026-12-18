@@ -3,11 +3,11 @@
 
 import { describe, expect, it } from 'vitest'
 
-import type { Entity } from '../src/client/glacier/protocol/messages'
-import { PushTransport } from '../src/client/glacier/protocol/push'
-import { Store } from '../src/client/glacier/store/store'
-import { Sync } from '../src/client/glacier/sync/sync'
-import { findTickets, MOST, searchable } from '../src/client/glacier/select/search'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { PushTransport } from '@farcooler/glacier-core/protocol/push'
+import { Store } from '@farcooler/glacier-core/store/store'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
+import { findTickets, MOST, searchable } from '@farcooler/glacier-core/select/search'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 
 const ticket = (n: number, title: string, since = n): Entity<'ticket'> =>

@@ -5,10 +5,10 @@
 
 import { describe, expect, it } from 'vitest'
 
-import type { Changes, Entity, Message } from '../src/client/glacier/protocol/messages'
-import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
-import { activityView } from '../src/client/glacier/select/ticket'
-import { applyChanges, initialState, type State } from '../src/client/glacier/store/store'
+import type { Changes, Entity, Message } from '@farcooler/glacier-core/protocol/messages'
+import { PushTransport, type Delay } from '@farcooler/glacier-core/protocol/push'
+import { activityView } from '@farcooler/glacier-core/select/ticket'
+import { applyChanges, initialState, type State } from '@farcooler/glacier-core/store/store'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 
 const row = (id: string, ord: number, at?: number, extra: Partial<Entity<'row'>> = {}): Entity<'row'> =>

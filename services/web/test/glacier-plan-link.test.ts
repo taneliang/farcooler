@@ -4,12 +4,12 @@
 
 import { describe, expect, it } from 'vitest'
 
-import type { Topic } from '../src/client/glacier/protocol/messages'
-import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
-import { planLines } from '../src/client/glacier/select/plan'
-import { Store } from '../src/client/glacier/store/store'
-import { Actions } from '../src/client/glacier/sync/actions'
-import { Sync } from '../src/client/glacier/sync/sync'
+import type { Topic } from '@farcooler/glacier-core/protocol/messages'
+import { PushTransport, type Delay } from '@farcooler/glacier-core/protocol/push'
+import { planLines } from '@farcooler/glacier-core/select/plan'
+import { Store } from '@farcooler/glacier-core/store/store'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))

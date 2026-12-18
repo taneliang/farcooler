@@ -6,11 +6,11 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
-import { needOf, refusalOf, rowLines } from '../src/client/glacier/select/thread'
-import { Store } from '../src/client/glacier/store/store'
-import { Actions } from '../src/client/glacier/sync/actions'
-import { Sync } from '../src/client/glacier/sync/sync'
+import { PushTransport, type Delay } from '@farcooler/glacier-core/protocol/push'
+import { needOf, refusalOf, rowLines } from '@farcooler/glacier-core/select/thread'
+import { Store } from '@farcooler/glacier-core/store/store'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 0)) }

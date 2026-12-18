@@ -5,7 +5,7 @@
 /// DOM component (a DOM component is its own JavaScript world: it makes its
 /// own copy, as a second browser tab would).
 
-import { MemoryRunner } from '../../web/src/client/glacier/protocol/memory'
+import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import { board, needs, WORKSPACE } from './fixture'
 
 export function fixtureRunner(now = Date.now()): MemoryRunner {

@@ -9,7 +9,7 @@ import init, { glacierTicketWords } from 'fc-web'
 import type { ReactNode } from 'react'
 
 import type { MemoryRunner, Route } from '../../src/client/glacier/app'
-import type { Entity } from '../../src/client/glacier/protocol/messages'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { Navigator } from '../../src/client/glacier/shell/navigator'
 import { TicketPage, type TicketDeps } from '../../src/client/glacier-ticket'
 import { ShellStore } from '../../src/client/shell/store'

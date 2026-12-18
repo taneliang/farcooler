@@ -7,7 +7,11 @@
     "moduleResolution": "bundler",
     "types": [],
     "strict": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@farcooler/glacier-core/*": ["../glacier-core/src/*"],
+      "react": ["./node_modules/@types/react/index.d.ts"]
+    }
   },
   "include": ["src/client/**/*.ts", "src/client/**/*.tsx", "test/stories/**/*.ts", "test/stories/**/*.tsx"]
 }

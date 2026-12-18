@@ -5,8 +5,8 @@
 import { useCallback, type ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
-import { useGlacier, useSelector } from '../../../web/src/client/glacier/select/hooks'
-import { needOf, type NeedsWords } from '../../../web/src/client/glacier/select/needs'
+import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
+import { needOf, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { useTheme } from '../theme'
 
 export function ReplySheet(props: { need: string; words: NeedsWords; onDone(): void }): ReactNode {

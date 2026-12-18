@@ -6,19 +6,19 @@
 import { describe, expect, it } from 'vitest'
 
 import { recall } from '../src/client/glacier/app'
-import type { Entity } from '../src/client/glacier/protocol/messages'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { SCREENS, type Route } from '../src/client/glacier/route/route'
-import { agentIds, agentOfTicket, needCount, orchestratorUrgent } from '../src/client/glacier/select/agents'
-import { paneMode, sidebarMode, viewportOf } from '../src/client/glacier/select/layout'
+import { agentIds, agentOfTicket, needCount, orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
+import { paneMode, sidebarMode, viewportOf } from '@farcooler/glacier-core/select/layout'
 import { commandRoute, paletteCommands, SCREEN_ORDER } from '../src/client/glacier/shell/commands'
 import { trafficPosition, TRAFFIC_RAIL, TRAFFIC_W } from '../src/client/glacier/shell/desktop'
 import { nextRegion } from '../src/client/glacier/shell/focus'
 import { chord, G_WINDOW_MS, Keymap, type Press } from '../src/client/glacier/shell/keys'
 import { Navigator, type Win } from '../src/client/glacier/shell/navigator'
 import type { ShellWords } from '../src/client/glacier/shell/words'
-import { Store } from '../src/client/glacier/store/store'
-import { Actions } from '../src/client/glacier/sync/actions'
-import type { Transport } from '../src/client/glacier/protocol/transport'
+import { Store } from '@farcooler/glacier-core/store/store'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
+import type { Transport } from '@farcooler/glacier-core/protocol/transport'
 
 const press = (key: string, extra: Partial<Press> = {}): Press => ({
   key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, timeStamp: 1000, ...extra,

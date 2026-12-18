@@ -4,8 +4,8 @@
 /// has no way to call the core: see reports/ov-1945, "The Rust core".
 /// Pure data, so the DOM components and the native screen draw the same items.
 
-import type { Entity } from '../../web/src/client/glacier/protocol/messages'
-import type { NeedsWords } from '../../web/src/client/glacier/select/needs'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 
 export const NEEDS_WORDS: NeedsWords = {
   title: 'Needs you', label: 'Waiting on you', empty: 'Nothing is waiting on you.',

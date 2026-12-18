@@ -6,9 +6,9 @@ import { useState, type MouseEvent, type ReactNode } from 'react'
 
 import { Icon, Linking } from '../../ui/states'
 import type { Screen } from '../route/route'
-import { useSelector } from '../select/hooks'
-import { needCount } from '../select/agents'
-import type { Entity } from '../protocol/messages'
+import { useSelector } from '@farcooler/glacier-core/select/hooks'
+import { needCount } from '@farcooler/glacier-core/select/agents'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { MoreSheet } from './MoreSheet'
 import type { ShellWords } from './words'
 

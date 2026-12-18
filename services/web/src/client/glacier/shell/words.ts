@@ -5,7 +5,7 @@
 
 import type { ThreadWords } from '../components/composer/words'
 import type { Screen } from '../route/route'
-import type { NeedsWords } from '../select/needs'
+import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 
 export type { NeedsWords }
 

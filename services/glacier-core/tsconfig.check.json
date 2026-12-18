@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "react": ["../web/node_modules/@types/react/index.d.ts"]
+    }
+  }
+}

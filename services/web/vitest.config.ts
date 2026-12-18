@@ -2,10 +2,14 @@ import { fileURLToPath } from 'node:url'
 
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 
+import { glacierCore } from './scripts/glacier-core.mjs'
+
 // Tests run inside workerd. The relay and the ASSETS binding are the two
 // things each test plays (test/helpers.ts), so a test controls every byte the
 // Worker reads.
 export default defineWorkersConfig({
+  // Glacier's model is services/glacier-core (ov-1961).
+  resolve: glacierCore,
   // As scripts/build.mjs defines it.
   define: { __SHARED_WORKER__: JSON.stringify('/a/shared-worker.0123456789abcdef.js') },
   // test/config.test.ts reads this Worker's wrangler.toml and the relay's, and

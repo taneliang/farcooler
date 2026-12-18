@@ -5,8 +5,8 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
-import type { Message } from '../src/client/glacier/protocol/messages'
+import { PushTransport, type Delay } from '@farcooler/glacier-core/protocol/push'
+import type { Message } from '@farcooler/glacier-core/protocol/messages'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 import { eventFeed } from '../src/client/runner-events'
 

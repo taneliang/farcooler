@@ -19,12 +19,12 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { Button, EmptyState, Field, Icon, Skeleton, StatusGlyph } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
 import { fill } from '../components/ticket-words'
-import type { Entity } from '../protocol/messages'
-import type { PlanWrite } from '../protocol/transport'
-import { Minutes, useAge } from '../select/clock'
-import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
-import { idOfLine, mayReorder, planLines, planNote, planRowOf, sectionOf, type PlanLine } from '../select/plan'
-import type { Refusal } from '../store/store'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import type { PlanWrite } from '@farcooler/glacier-core/protocol/transport'
+import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { idOfLine, mayReorder, planLines, planNote, planRowOf, sectionOf, type PlanLine } from '@farcooler/glacier-core/select/plan'
+import type { Refusal } from '@farcooler/glacier-core/store/store'
 
 /// A row's height in px until it is measured: a title with a line under it (ov-1751).
 const ROW_HEIGHT = 52

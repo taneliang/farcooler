@@ -35,6 +35,7 @@ import { brotliCompressSync, constants } from 'node:zlib'
 
 import { build } from 'vite'
 
+import { glacierCore } from './glacier-core.mjs'
 import { shellHtml, styles } from './styles.mjs'
 import { themes } from './token-lint.mjs'
 
@@ -127,7 +128,7 @@ async function bundle(input, define) {
     logLevel: 'warn',
     mode: 'production',
     esbuild: { jsx: 'automatic' },
-    resolve: { alias: { 'fc-web': resolve(wasmDir, 'farcooler_web.js') } },
+    resolve: { alias: { ...glacierCore.alias, 'fc-web': resolve(wasmDir, 'farcooler_web.js') }, dedupe: glacierCore.dedupe },
     define,
     build: {
       write: false,

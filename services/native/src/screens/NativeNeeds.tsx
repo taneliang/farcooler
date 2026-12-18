@@ -12,9 +12,9 @@
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, LayoutAnimation, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 
-import type { Entity, NeedAnswer } from '../../../web/src/client/glacier/protocol/messages'
-import { sameItems, useGlacier, useSelector, useTopic } from '../../../web/src/client/glacier/select/hooks'
-import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type NeedsWords } from '../../../web/src/client/glacier/select/needs'
+import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { useTheme, type Theme } from '../theme'
 
 const LIST = 'needs'

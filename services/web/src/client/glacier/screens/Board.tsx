@@ -23,10 +23,10 @@ import { memo, useCallback, useMemo, type ReactNode } from 'react'
 
 import { EmptyState, Skeleton, StatusGlyph, Tabs } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
-import type { Entity } from '../protocol/messages'
-import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '../select/board'
-import { Minutes, useAge } from '../select/clock'
-import { sameItems, useGlacier, useSelector, useTopic } from '../select/hooks'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '@farcooler/glacier-core/select/board'
+import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 
 /// A row's height in px (ov-1751: 36 on a desktop, 48 on a phone).
 export const ROW_HEIGHT = 36

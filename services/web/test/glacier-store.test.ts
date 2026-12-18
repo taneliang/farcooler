@@ -4,15 +4,15 @@
 
 import { describe, expect, it, vi } from 'vitest'
 
-import type { Changes, Entity, Message } from '../src/client/glacier/protocol/messages'
-import { topicKey } from '../src/client/glacier/protocol/messages'
+import type { Changes, Entity, Message } from '@farcooler/glacier-core/protocol/messages'
+import { topicKey } from '@farcooler/glacier-core/protocol/messages'
 import { indexOfKey } from '../src/client/glacier/components/list/active'
-import { MemoryRunner } from '../src/client/glacier/protocol/memory'
-import { diff, PushTransport, touches, type PushLink, type RunnerEvent } from '../src/client/glacier/protocol/push'
-import { boardLines, boardTabs, boardView, countsView, threadRows } from '../src/client/glacier/select/board'
-import { applyChanges, initialState, Store } from '../src/client/glacier/store/store'
-import { Actions } from '../src/client/glacier/sync/actions'
-import { Sync } from '../src/client/glacier/sync/sync'
+import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
+import { diff, PushTransport, touches, type PushLink, type RunnerEvent } from '@farcooler/glacier-core/protocol/push'
+import { boardLines, boardTabs, boardView, countsView, threadRows } from '@farcooler/glacier-core/select/board'
+import { applyChanges, initialState, Store } from '@farcooler/glacier-core/store/store'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
 
 const need = (id: string): Entity<'need'> => ({
   id, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: 0, key: 'ov-1', title: '?',

@@ -5,16 +5,16 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { PushTransport, type Delay } from '../src/client/glacier/protocol/push'
-import type { Entity, Repair, Topic } from '../src/client/glacier/protocol/messages'
-import { Actions } from '../src/client/glacier/sync/actions'
-import { Store } from '../src/client/glacier/store/store'
-import { Sync } from '../src/client/glacier/sync/sync'
+import { PushTransport, type Delay } from '@farcooler/glacier-core/protocol/push'
+import type { Entity, Repair, Topic } from '@farcooler/glacier-core/protocol/messages'
+import { Actions } from '@farcooler/glacier-core/sync/actions'
+import { Store } from '@farcooler/glacier-core/store/store'
+import { Sync } from '@farcooler/glacier-core/sync/sync'
 import { runnerLink, type LinkedRunner } from '../src/client/glacier-link'
 import { startOfDay } from '../src/client/glacier-board-link'
 import { LandingsLink } from '../src/client/glacier-landings-link'
-import { landingsView, sameLandings } from '../src/client/glacier/select/landings'
-import { threadView } from '../src/client/glacier/select/thread'
+import { landingsView, sameLandings } from '@farcooler/glacier-core/select/landings'
+import { threadView } from '@farcooler/glacier-core/select/thread'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 const delay: Delay = { after: () => () => {} }

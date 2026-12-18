@@ -10,9 +10,9 @@
 import { useCallback, useMemo, type ReactNode } from 'react'
 
 import { CommandPalette, type PaletteCommand } from '../../ui/palette'
-import type { Entity } from '../protocol/messages'
-import { useSelector, useTopic } from '../select/hooks'
-import { findTickets, searchable } from '../select/search'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { findTickets, searchable } from '@farcooler/glacier-core/select/search'
 
 export interface PaletteProps {
   open: boolean

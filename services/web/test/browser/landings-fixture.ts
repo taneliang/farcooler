@@ -2,7 +2,7 @@
 /// `glacier_landings` says of each, in its words, for the frame's harness and the budget check.
 
 import type { LandingsWords } from '../../src/client/glacier/app'
-import type { Entity, Outcome, Repair } from '../../src/client/glacier/protocol/messages'
+import type { Entity, Outcome, Repair } from '@farcooler/glacier-core/protocol/messages'
 
 export const LANDINGS_WORDS: LandingsWords = {
   label: 'Landings', loading: 'Loading landings', empty: 'Nothing is landing, and nothing has landed yet.', steps: 'Steps',

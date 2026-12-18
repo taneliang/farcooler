@@ -6,9 +6,9 @@
 import { useCallback, useState, type ReactNode } from 'react'
 
 import { Button } from '../../ui'
-import type { Entity } from '../protocol/messages'
-import { launchOf } from '../select/agents'
-import { useGlacier, useSelector } from '../select/hooks'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { launchOf } from '@farcooler/glacier-core/select/agents'
+import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 
 export function Seat({ seat, workspace }: { seat: Entity<'seat'>; workspace: string }): ReactNode {
   const { actions } = useGlacier()
