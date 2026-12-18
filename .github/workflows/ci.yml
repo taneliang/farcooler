@@ -234,8 +234,6 @@ jobs:
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' landing-gate-test.py ') }}
       - run: python3 scripts/gate-evidence-test.py
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' gate-evidence-test.py ') }}
-      - run: python3 scripts/engine-gate-test.py
-        if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' engine-gate-test.py ') }}
       - run: HEAVY_LOCK_HELD=1 ./scripts/heavy_lock.py --self-test
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' heavy_lock.py ') }}
       - run: ./scripts/machine_limits.py --self-test

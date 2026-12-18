@@ -92,8 +92,6 @@ SCRIPT_USERS = {
     'scripts/dependency-seed.py': {'wire'},  # ci.yml wire runs its self-test on fixture names; the seed build runs only from the engine's dependency_seed command.
     'scripts/device-keys-readiness.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/doc-comment-check.py': {'doc-comments', 'wire'},  # doc-comments executes checker; wire landing-gate-test exercises it against scratch commits.
-    'scripts/engine-gate-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
-    'scripts/engine-gate.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/engine-old-reader.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/file-size-budget.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/file-size-budget.txt': {'wire'},  # wire file-size-budget reads grandfathered size ceilings.
@@ -163,8 +161,6 @@ SCRIPT_USERS = {
     'scripts/landing_area.py': None,  # Full: the landing gate's test selection and dependency store.
     'scripts/landing_tree.py': None,  # Full: the landing gate's kept build folder (ov-1892).
     'scripts/landing_reach.py': None,  # Full: it decides which steps of every family a landing check runs (ov-1878).
-    'scripts/landing-benchmark-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
-    'scripts/landing-benchmark.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/landing-gate': None,  # Full: entry wrapper chooses and admits the entire gate.
     'scripts/lane-gate-lifetime-test.py': {'wire'},  # wire checks the self-test process lifetime.
     'scripts/landing-gate-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
@@ -309,7 +305,7 @@ _GATE_TEST_READS = (
 # lane-gate --self-test runs the landing gate's, policy's, benchmark's and process
 # guard's tests too; the fixture and lifetime tests run all of it again.
 _LANE_READS = _GATE_TEST_READS + (
-    "scripts/landing-policy-test.py", "scripts/landing-tree-test.py", "scripts/machine-budget-test.py", "scripts/cargo-budget-test.py", "scripts/cargo_budget.py", "scripts/landing-benchmark-test.py", "scripts/landing-benchmark.py",
+    "scripts/landing-policy-test.py", "scripts/landing-tree-test.py", "scripts/machine-budget-test.py", "scripts/cargo-budget-test.py", "scripts/cargo_budget.py", 
     "scripts/process_guard_test.py", "scripts/tmux-leak-check.py", "scripts/test-leak-check.py",
     "scripts/web-gate-inputs.py", "scripts/gate-test-fixture.py", "scripts/gate-test-fixture-test.py",
     "scripts/lane-gate-lifetime-test.py", ".github/actionlint.yaml", "services/web/test/browser/", "crates/protocol/build.rs",
@@ -327,7 +323,6 @@ SELF_TESTS = {  # ci.yml's wire command -> what it reads
     "python3 scripts/lane-gate-lifetime-test.py": _LANE_READS,
     "python3 scripts/landing-gate-test.py": _GATE_TEST_READS,
     "python3 scripts/gate-evidence-test.py": _EVIDENCE_READS,
-    "python3 scripts/engine-gate-test.py": _EVIDENCE_READS + ("scripts/engine-gate.py", "scripts/engine-gate-test.py"),
     "python3 scripts/rust-select-test.py": (
         "scripts/rust-select-test.py", "scripts/rust-select.py", "scripts/rust-select-landings.json",
         "scripts/canary-plan.py", ".github/workflows/ci.yml", "crates/"),
@@ -838,7 +833,6 @@ DEFERRED_WIRE = {
     "python3 scripts/gate-test-fixture-test.py",
     "python3 scripts/lane-gate-lifetime-test.py",
     "python3 scripts/gate-evidence-test.py",
-    "python3 scripts/engine-gate-test.py",
     "./scripts/actionlint.sh",
 }
 QUICK_COMMANDS = {

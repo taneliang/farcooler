@@ -1,7 +1,7 @@
 # ov-1117 operational validation (2026-11-13)
 
-This record supplements the historical fixture and failed preflight records in
-`engine-gate-reuse.md`. The operational target is the canonical local lane
+This record supplements the historical fixture and failed preflight records
+(the reuse adapter and its doc were removed in ov-1989). The operational target is the canonical local lane
 planner's **wire and doc-comments** jobs, including the real repository lints,
 script suites and generated wire-type comparison. It does not measure an
 application compilation, remote CI, or the historical 2,806-second opportunity.
@@ -114,7 +114,7 @@ Git's actual installed directory fixed the environment; no application source
 was altered. The next corrected run passed, but its load reached 25.065, so its
 280.144-second adapter timing is excluded from the comparison. Neither attempt
 supplies coverage to the enabled definition. The separate earlier Python/Cargo
-preflight failures remain described in `engine-gate-reuse.md`.
+preflight failures are not repeated here.
 
 Private `inputs.json`, `run.json`, `enabled-run.json`, per-call invocation metrics,
 load samples, manifests and raw logs retain the audit trail. The corrected

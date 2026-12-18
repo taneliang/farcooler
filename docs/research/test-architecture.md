@@ -138,8 +138,7 @@ walks, 39 scripts under `services/web/test/browser/`:
 **Wire:** about 50 lints and script self-tests. Most take under 2 s, but
 three cost 6.6 minutes between them: `lane-gate-lifetime-test.py` 171 s,
 `lane-gate.py --self-test` 118 s and `gate-test-fixture-test.py` 108 s.
-`gate-evidence-test.py` 70 s and `engine-gate-test.py` 53 s run when their
-inputs change.
+`gate-evidence-test.py` 70 s runs when its inputs change.
 
 **CSP/budget:** `csp-check.mjs` 170 s, `budget-check.mjs` 22 s,
 `size-gate.mjs` under 1 s.

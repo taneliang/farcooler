@@ -87,8 +87,7 @@ class LandingTests(unittest.TestCase):
         # Every list that names a gate script gets it, whichever script it is.
         for path in {name for reads in policy.SELF_TESTS.values() for name in reads if not name.endswith("/")}:
             self.assertEqual(run(path), {c for c, reads in policy.SELF_TESTS.items() if policy._listed(path, reads)}, path)
-        self.assertLessEqual(lane_tests | {"python3 scripts/landing-gate-test.py", "python3 scripts/gate-evidence-test.py",
-                                           "python3 scripts/engine-gate-test.py"}, run("scripts/lane-gate.py"))
+        self.assertLessEqual(lane_tests | {"python3 scripts/landing-gate-test.py", "python3 scripts/gate-evidence-test.py"}, run("scripts/lane-gate.py"))
         self.assertEqual(run("scripts/gh-download.sh"), {"./scripts/gh-download-test.sh"})
         self.assertEqual(run("crates/cli/src/main.rs"), {"python3 scripts/rust-select-test.py"})
         for unmapped in ("scripts/new-unknown.py", "scripts/version.sh", ".config/nextest.toml", "rust-toolchain",

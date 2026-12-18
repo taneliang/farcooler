@@ -268,7 +268,7 @@ def main():
 def self_test():
     failures = []
     # Site and docs files, which no wire self-test reads (ov-1721): all skipped.
-    QUIET = " canary-baseline-test.sh ci-web-bundle-and-browsers-test.sh engine-gate-test.py gate-evidence-test.py gate-test-fixture-test.py gh-download-test.sh heavy_lock.py landing-gate-test.py lane-gate-lifetime-test.py lane-gate.py rust-select-test.py "
+    QUIET = " canary-baseline-test.sh ci-web-bundle-and-browsers-test.sh gate-evidence-test.py gate-test-fixture-test.py gh-download-test.sh heavy_lock.py landing-gate-test.py lane-gate-lifetime-test.py lane-gate.py rust-select-test.py "
 
     def expect(what, got, want):
         if got != want:

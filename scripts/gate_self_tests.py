@@ -7,9 +7,9 @@ processes it started (reports/ov-1876/report.md has the trace). What they share 
 deadlines, so the limit counts every test running, however deep.
 
 The limit is a folder of WORKERS files; a test holds a lock on one while it runs. One step runs
-`lane-gate.py --self-test`, itself seven tests. That step holds no place: it passes the folder on in
-FC_SELF_TEST_SLOTS and each of the seven takes its own. Without the folder, as in CI and the plain gate, the
-seven run one after another, as they always have.
+`lane-gate.py --self-test`, itself six tests. That step holds no place: it passes the folder on in
+FC_SELF_TEST_SLOTS and each of the six takes its own. Without the folder, as in CI and the plain gate, the
+six run one after another, as they always have.
 
 CI's wire job names a folder for its three slow steps (ov-1966), so they run their parts side by side as a
 landing check runs them, one step after another: what is not there yet, run_parts makes.
@@ -28,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 WORKERS = 4
 SLOTS_ENV = "FC_SELF_TEST_SLOTS"
 
-GATE = "python3 scripts/landing-gate-test.py"  # one of the seven
+GATE = "python3 scripts/landing-gate-test.py"  # one of the six
 LANE = "HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test"
 FIXTURE = "python3 scripts/gate-test-fixture-test.py"
 LIFETIME = "python3 scripts/lane-gate-lifetime-test.py"
@@ -38,7 +38,7 @@ LIFETIME_WHOLE = "SelfTestLifetime.test_normal_self_test"
 LIFETIME_CASES = (LIFETIME_WHOLE, "SelfTestLifetime.test_killed_self_test",
                   "FixtureProcessGroups.test_tmux_self_test", "FixtureProcessGroups.test_process_guard_self_test")
 # Three steps that repeat that run, so a landing check leaves them to it and CI runs all four. GATE is one of its
-# seven tests. FIXTURE is the same run with 1 GiB free and a TMPDIR too long for a socket: SCARCE_ENV asks for both.
+# six tests. FIXTURE is the same run with 1 GiB free and a TMPDIR too long for a socket: SCARCE_ENV asks for both.
 TWICE = (LANE, GATE, FIXTURE)
 SCARCE_ENV = "FC_SELF_TEST_SCARCE"
 IN_LIFETIME = ("self-test: lane-gate-lifetime-test.py's run covers it in a landing check "
@@ -155,11 +155,11 @@ def place(step, stopped):
 
 
 def self_test_parts(root):
-    """lane-gate.py's self-test: its own checks, in two halves, and the seven scripts' that go with it."""
+    """lane-gate.py's self-test: its own checks, in two halves, and the six scripts' that go with it."""
     script = lambda name, *args: [sys.executable, str(root / "scripts" / name), *args]
     return [("process_guard_test", script("process_guard_test.py")),
             ("lane-gate", script("lane-gate.py", "--self-test-core")),
             ("lane-gate verdicts", script("lane-gate.py", "--self-test-verdicts")),
-            *((name, script(name + ".py")) for name in ("landing-policy-test", "landing-gate-test", "landing-benchmark-test",
+            *((name, script(name + ".py")) for name in ("landing-policy-test", "landing-gate-test",
                                                                "machine-budget-test", "cargo-budget-test",
                                                                "landing-tree-test"))]
