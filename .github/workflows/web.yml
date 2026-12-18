@@ -22,9 +22,12 @@
 # push, beside ci.yml's run of the same commit, and keeps the bundle as an
 # artifact.
 #
-# What waits: only `deploy`, for ci.yml's push run of that commit to pass. No
-# runner sits waiting. `deploy` runs after `build` and again whenever ci.yml
-# completes on main, a rerun included, and whichever finds both done deploys
+# What waits: only `deploy`, for the jobs of ci.yml's push run of that commit that
+# the client needs (Web and Wire compatibility, NEEDED in scripts/web-deploy-gate.py);
+# the Rust tests and the rest finish beside it (ov-1915). No runner sits waiting.
+# `deploy` runs after `build`, when ci.yml's `web-deploy` job dispatches it with
+# `ci_commit` as those jobs pass, and again whenever ci.yml completes on main, a
+# rerun included, and whichever finds the bundle and the passes done deploys
 # (scripts/web-deploy-gate.py). So a red or cancelled ci.yml never deploys, and
 # a rerun that turns green does. A burst of landings deploys only the newest
 # commit that changed the client; if that one's ci.yml stays red, nothing older
@@ -63,11 +66,18 @@ on:
         default: canary
         type: choice
         options: [canary]
+      # Set by ci.yml's `web-deploy` job, never by hand: the commit whose Web jobs passed.
+      # The run only deploys it (no build), and still asks the gate.
+      ci_commit:
+        description: Set by ci.yml; leave empty
+        required: false
+        default: ''
+        type: string
 
 jobs:
   build:
     name: Build ${{ inputs.environment || 'canary' }}
-    if: github.event_name != 'workflow_run'
+    if: github.event_name != 'workflow_run' && inputs.ci_commit == ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -121,10 +131,12 @@ jobs:
   deploy:
     name: Deploy ${{ inputs.environment || 'canary' }}
     needs: build
-    # After its own build, or when ci.yml passed a push to this repository's main.
+    # After its own build, when ci.yml's Web job asks for it, or when ci.yml passed a push
+    # to this repository's main. Each asks the gate.
     if: >-
       !cancelled() &&
       (needs.build.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && inputs.ci_commit != '') ||
        (github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
@@ -145,7 +157,7 @@ jobs:
       actions: read
       contents: read
     env:
-      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      SHA: ${{ github.event.workflow_run.head_sha || inputs.ci_commit || github.sha }}
     steps:
       # The gate as main has it; the commit to deploy is checked out after.
       - uses: actions/checkout@v4
@@ -155,7 +167,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
-          EVENT: ${{ github.event_name }}
+          # ci.yml's request is judged as a push is: only the newest commit deploys.
+          EVENT: ${{ inputs.ci_commit != '' && 'ci_web' || github.event_name }}
         run: python3 scripts/web-deploy-gate.py
       - uses: actions/checkout@v4
         if: steps.gate.outputs.deploy == 'true'

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Whether web.yml's deploy job may deploy a commit, and which run built it (ov-1815).
 
-The deploy job runs twice for a commit: at the end of its own build, and when
-ci.yml completes on it. Whichever comes second finds both done and deploys, so
-nothing waits on a runner for CI.
+The deploy job runs for a commit at the end of its own build, when ci.yml's `web-deploy`
+job dispatches it once the jobs the client needs have passed (ov-1915), and when
+ci.yml completes on it. Whichever finds the bundle and the passes done deploys, so
+nothing waits on a runner for CI, and the deploy does not wait for the Rust tests.
 
 Reads REPO, SHA, BRANCH and EVENT (the deploy job's trigger), asks GitHub
 through `gh api`, and writes `deploy` and `run_id` to $GITHUB_OUTPUT.
@@ -15,6 +16,12 @@ import json
 import os
 import subprocess
 import sys
+
+
+# What a client deploy needs from ci.yml, by job name: the Web jobs, and the wire
+# check that the generated types and protocol still match (ov-1915). The rest of CI
+# still decides whether the landing is green, and a run that ends red never deploys.
+NEEDED = ("Web", "Wire compatibility")
 
 
 def gh(path):
@@ -31,10 +38,17 @@ def decide(repo, sha, branch, event, get=gh):
     ci = get(f"{base}/workflows/ci.yml/runs?head_sha={sha}&branch={branch}&event=push&per_page=1")["workflow_runs"]
     if not ci:
         return None, "ci.yml has no run of this commit"
-    if ci[0]["status"] != "completed":
-        return None, "ci.yml is still running; its completion deploys"
-    if ci[0]["conclusion"] != "success":
-        return None, f"ci.yml ended {ci[0]['conclusion']}; a rerun that passes deploys"
+    if ci[0]["status"] == "completed":
+        if ci[0]["conclusion"] != "success":
+            return None, f"ci.yml ended {ci[0]['conclusion']}; a rerun that passes deploys"
+    else:
+        # Still running: enough when the jobs the client needs passed and nothing has failed.
+        jobs = get(f"{base}/runs/{ci[0]['id']}/jobs?filter=latest&per_page=100")["jobs"]
+        got = {job["name"]: job["conclusion"] for job in jobs}
+        if any(got.get(name) != "success" for name in NEEDED):
+            return None, "ci.yml is still running; the jobs the client needs have not all passed"
+        if any(job["conclusion"] in ("failure", "cancelled", "timed_out") for job in jobs):
+            return None, "ci.yml has a failed job; a rerun that passes deploys"
 
     # A burst of landings deploys only the newest: the newest push run of
     # web.yml is the newest commit that changed the client. A dispatch names its
@@ -71,10 +85,12 @@ def main():
 def self_test():
     sha, newer = "a" * 40, "b" * 40
 
-    def fake(ci=("completed", "success"), newest=sha, built=True, expired=False):
+    def fake(ci=("completed", "success"), newest=sha, built=True, expired=False, jobs=None):
         def get(path):
             if "/ci.yml/" in path:
-                return {"workflow_runs": [{"status": ci[0], "conclusion": ci[1]}] if ci else []}
+                return {"workflow_runs": [{"id": 3, "status": ci[0], "conclusion": ci[1]}] if ci else []}
+            if "/runs/3/jobs" in path:
+                return {"jobs": [{"name": n, "conclusion": c} for n, c in (jobs or {}).items()]}
             if "/artifacts" in path:
                 return {"artifacts": [{"expired": expired}] if built else []}
             if "head_sha=" in path:
@@ -86,11 +102,20 @@ def self_test():
         ("green and built", "push", {}, 7),
         ("CI's completion, green and built", "workflow_run", {}, 7),
         ("CI running", "push", {"ci": ("in_progress", None)}, None),
+        ("CI running, the client's jobs passed", "ci_web",
+         {"ci": ("in_progress", None), "jobs": {"Web": "success", "Wire compatibility": "success", "Rust (x)": None}}, 7),
+        ("CI running, Web not done", "push",
+         {"ci": ("in_progress", None), "jobs": {"Web": None, "Wire compatibility": "success"}}, None),
+        ("CI running, wire not done", "push",
+         {"ci": ("in_progress", None), "jobs": {"Web": "success"}}, None),
+        ("CI running, a Rust job already red", "push",
+         {"ci": ("in_progress", None), "jobs": {"Web": "success", "Wire compatibility": "success", "Rust (x)": "failure"}}, None),
         ("CI queued for a rerun", "push", {"ci": ("queued", None)}, None),
         ("CI red", "push", {"ci": ("completed", "failure")}, None),
         ("CI cancelled", "workflow_run", {"ci": ("completed", "cancelled")}, None),
         ("no CI run", "push", {"ci": None}, None),
         ("superseded", "workflow_run", {"newest": newer}, None),
+        ("superseded, named by ci.yml's Web job", "ci_web", {"newest": newer}, None),
         ("a dispatch of an older commit", "workflow_dispatch", {"newest": newer}, 7),
         ("a dispatch on red CI", "workflow_dispatch", {"ci": ("completed", "failure")}, None),
         ("not built", "workflow_run", {"built": False}, None),

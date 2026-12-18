@@ -180,6 +180,8 @@ jobs:
       # nothing a branch push starts reaches one (ov-1942). The self-test lints
       # the real workflows too.
       - run: ./scripts/ci-secrets-lint.py --self-test
+      # The per-job timing table of main's runs (ov-1915).
+      - run: python3 scripts/ci-job-table.py --self-test
       - run: python3 scripts/ci-runner-retry-test.py
       - run: python3 scripts/macos-rust-soak-test.py
       - run: python3 scripts/web-link-soak-test.py
@@ -1108,13 +1110,22 @@ jobs:
 
   # The journeys' walks on the canary dist/, against real sshds in front of the
   # fake daemon.
+  # Two shards that each set up and walk their own half (ov-1915): the one job
+  # took 12.4 min, setup 1.7 and the walks 10.7. Every walk and part still runs
+  # once; a shard's steps are the ones whose `if` names it. Two, not more: the
+  # widest set of jobs CI can run at once is held to 11 by the 20-job account
+  # limit (scripts/ci-macos-capacity.py), and this is the one job added to it.
   web-walks:
-    name: Web walks on a fake daemon
+    name: Web walks on a fake daemon (${{ matrix.shard }})
     runs-on: ubuntu-latest
     needs: [changes, web-bundles]
     if: ${{ !cancelled() && needs.changes.outputs.web != 'false' && needs.web-bundles.result == 'success' }}
-    # Estimated 9 minutes (ov-1654).
-    timeout-minutes: 20
+    # Longest shard about 7.5 minutes.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [device-sleep, paths-chat]
     defaults:
       run:
         working-directory: services/web
@@ -1153,21 +1164,34 @@ jobs:
         run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
       - run: cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
       - name: Walk enrolling a device
+        if: matrix.shard == 'device-sleep'
         run: node test/browser/walk-device.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
       - name: Walk chatting in a terminal pane
+        if: matrix.shard == 'paths-chat'
         run: node test/browser/walk-chat.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
       - name: Walk answering a Needs you from two runners
+        if: matrix.shard == 'device-sleep'
         run: node test/browser/walk-needs-you.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
       - name: Walk choosing a runner
+        if: matrix.shard == 'device-sleep'
         run: node test/browser/walk-join.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
       - name: Walk sleeping and reconnecting
+        if: matrix.shard == 'device-sleep'
         run: node test/browser/walk-reconnect.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --split
       # Which way a session reaches its runner, in all three engines (ov-1536):
       # direct, through TURN over UDP, TCP and TLS, and after the relay changes.
       - name: Walk the direct and relayed paths in three browsers
+        if: matrix.shard == 'paths-chat'
         run: |
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-turnsrv
-          node test/browser/walk-reconnect.mjs engines \
+          node test/browser/walk-reconnect.mjs engines --part paths \
+            --turnsrv "${CARGO_TARGET_DIR:-../../target}/debug/turnsrv" \
+            --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
+      - name: Walk a slow passkey prompt in three browsers
+        if: matrix.shard == 'paths-chat'
+        run: |
+          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-turnsrv
+          node test/browser/walk-reconnect.mjs engines --part slow-passkey \
             --turnsrv "${CARGO_TARGET_DIR:-../../target}/debug/turnsrv" \
             --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
 
@@ -1304,3 +1328,22 @@ jobs:
             esac
           done
           exit "$failed"
+
+  # Ask web.yml to deploy the client as soon as the jobs it needs have passed,
+  # not when all of CI has (ov-1915). Nothing here blocks a landing: this job
+  # is not in any branch's required set, and web.yml's gate (scripts/web-deploy-gate.py)
+  # re-checks the same jobs, the newest commit and the bundle before it deploys.
+  web-deploy:
+    name: Web deploy request
+    needs: [changes, web, wire]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.web == 'true' && needs.web.result == 'success' && needs.wire.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch web.yml for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web.yml --repo "$GITHUB_REPOSITORY" --ref main -f ci_commit="$GITHUB_SHA"

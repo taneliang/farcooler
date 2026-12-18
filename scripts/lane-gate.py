@@ -127,6 +127,7 @@ WEB_CI_JOBS = ["web-tests", "web-bundles", "web-browser-checks", "web-walks", "w
 CI_JOBS_NOT_RUN = {
     "changes": "decides which jobs CI runs; this script does that from the diff",
     "web": "joins the Web jobs, which are run locally under one name",
+    "web-deploy": "asks web.yml to deploy the client once Web and wire pass (ov-1915); a main push only",
     "linux-runner": "needs Ubuntu with real systemd, passwordless sudo and lingering, sshd and a user agent; CI-only (ov-1659)",
 }
 
