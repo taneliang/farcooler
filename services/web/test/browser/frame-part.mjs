@@ -511,6 +511,29 @@ await test('a lone line between tool calls is body text, and Safari may not enla
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('text-size-adjust')), '100%')
 }))
 
+// A connection coming back by itself (ov-1909): a small spinner in the phone's top bar, or the sidebar's foot, or a
+// ticket's tab bar on a phone, and no notice. It goes when the connection is back.
+const comingBack = (page, busy) => page.evaluate(words => window.__frame.update({ runner: { label: 'studio', detail: '', busy: words } }), busy)
+const SPINNER = 'Reconnecting to studio…'
+for (const [width, touch, where] of [[390, true, '.g-phonetop'], [834, true, '.g-sb-foot'], [1280, false, '.g-sb-foot']]) {
+  await test(`reconnecting at ${width}: one spinner, in ${where}`, () => withPage({ width, height: 844, touch }, async page => {
+    assert.equal(await page.locator('.ui-linking').count(), 0)
+    await comingBack(page, SPINNER)
+    await page.locator(`${where} .ui-linking[title="${SPINNER}"]`).waitFor()
+    assert.equal(await page.locator('.ui-linking').count(), 1)
+    const at = await box(page, '.ui-linking')
+    assert.ok(at.x >= 0 && at.x + at.w <= width && at.w <= 44, `the spinner is small and on screen, ${JSON.stringify(at)}`)
+    await comingBack(page, '')
+    await page.locator('.ui-linking').waitFor({ state: 'detached' })
+  }))
+}
+await test('reconnecting on a phone\'s ticket, which has its own head: the spinner is in the tab bar', () => withPage({ width: 390, height: 844, touch: true }, async page => {
+  await page.evaluate(() => window.__frame.nav.go({ workspace: 'w', screen: 'board', ticket: 'ov-1747', tab: null }))
+  await comingBack(page, SPINNER)
+  await page.locator('.g-tabbar .ui-linking').waitFor()
+  assert.equal(await page.locator('.ui-linking').count(), 1)
+}))
+
 // Screenshots: each width, light and dark.
 if (out) {
   for (const colorScheme of ['light', 'dark']) {
@@ -538,6 +561,14 @@ if (out) {
       await page.screenshot({ path: `${out}/frame-${name}-${colorScheme}.png` })
       await key(page, `${mod}+\\`)
       await page.screenshot({ path: `${out}/frame-${name}-sidebar-${colorScheme}.png` })
+      await context.close()
+    }
+  }
+  for (const colorScheme of ['light', 'dark']) {
+    for (const [name, width, height, touch] of [['phone', 390, 844, true], ['1280', 1280, 800, false]]) {
+      const { context, page } = await open({ width, height, colorScheme, touch })
+      await comingBack(page, SPINNER)
+      await page.screenshot({ path: `${out}/frame-reconnecting-${name}-${colorScheme}.png` })
       await context.close()
     }
   }

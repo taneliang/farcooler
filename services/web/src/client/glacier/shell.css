@@ -95,6 +95,7 @@
 .g-phonetop { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); box-sizing: content-box; height: var(--page-head-h); padding: env(safe-area-inset-top) var(--sp-3) 0 var(--sp-2); }
 .g-phonetop .g-switch { width: auto; height: var(--touch-h); margin: 0; font-size: var(--fs-lg); }
 .g-phonetop .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
+.g-phonetop > .ui-linking { margin-inline-start: auto; }
 .g-shell[data-viewport="phone"] .g-panel { flex: 1; }
 .g-shell[data-viewport="phone"] .g-pane[data-mode="takeover"] .g-pane-body > * { width: 100%; }
 .g-tabbar { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--sp-1) var(--sp-2) env(safe-area-inset-bottom); border-top: var(--hairline) solid var(--border); background: var(--bg-app); }
