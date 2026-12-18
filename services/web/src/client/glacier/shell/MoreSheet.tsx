@@ -5,11 +5,11 @@
 import { useCallback, type MouseEvent, type ReactNode } from 'react'
 
 import { Sheet, SidebarItem } from '../../ui'
-import type { Entity } from '../protocol/messages'
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { Screen } from '../route/route'
-import { agentIds } from '../select/agents'
-import { sameItems, useSelector } from '../select/hooks'
-import type { State } from '../store/store'
+import { agentIds } from '@farcooler/glacier-core/select/agents'
+import { sameItems, useSelector } from '@farcooler/glacier-core/select/hooks'
+import type { State } from '@farcooler/glacier-core/store/store'
 import { AgentRow } from './Sidebar'
 import type { ShellWords } from './words'
 
