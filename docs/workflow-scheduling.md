@@ -71,6 +71,19 @@ board order. For engine-owned runs, `workflow get <workspace>` reports the
 live slot positions. Changing the order updates these positions without
 restarting a run. A run already building keeps its slot.
 
+Slots are given by class first, across all boards, and in board order within a
+class:
+
+1. Cards named by hand with `task line --build`.
+2. Tickets sent back from the landing only to rebase onto a newer base. They
+   have passed their gates and are the closest work to landing.
+3. Other tickets sent back or retried.
+4. New work.
+
+No running step is stopped to make room. `workflow get` gives each waiting
+step's `order` and `place_reason`, and the plan says the same on the ticket's
+run.
+
 When upgrading an existing board, the agent line seeds the order first,
 followed by the build line and then any remaining ranked plan tickets.
 

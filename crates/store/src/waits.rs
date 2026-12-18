@@ -467,6 +467,10 @@ fn note_change(tx: &Connection, task: Uuid, before: Option<Wait>, after: Option<
     Ok(())
 }
 
+fn build_line_key(workspace: Uuid) -> String {
+    format!("build_line:{workspace}")
+}
+
 fn run_owns_wait(conn: &Connection, task: Uuid) -> Result<bool> {
     use crate::workflow_projection::{is_owned, is_ticket};
     Ok(is_owned(conn, task).map_err(map_err)? && !is_ticket(conn, task).map_err(map_err)?)
@@ -564,9 +568,25 @@ impl Store {
                 note_change(&tx, id, was, wait, actor)?;
             }
             crate::tasks::prioritize_board_tasks(&tx, workspace, tasks)?;
+            if line == TaskLine::Build {
+                // A card with a run keeps no `wait`, so who was named is kept here for the engine's slots (ov-1914).
+                let named: Vec<String> = tasks.iter().map(Uuid::to_string).collect();
+                tx.execute(
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![build_line_key(workspace), named.join(",")],
+                ).map_err(map_err)?;
+            }
             tx.commit().map_err(map_err)?;
         }
         tasks.iter().map(|&id| self.get_task(id)).collect()
+    }
+
+    /// The cards last named for `workspace`'s build line, with a run or without (ov-1914).
+    pub fn manual_build_line(&self, workspace: Uuid) -> Result<std::collections::HashSet<Uuid>> {
+        let named: Option<String> = self.conn()
+            .query_row("SELECT value FROM meta WHERE key = ?1", [build_line_key(workspace)], |r| r.get(0))
+            .optional().map_err(map_err)?;
+        Ok(named.iter().flat_map(|list| list.split(',')).filter_map(|id| Uuid::parse_str(id).ok()).collect())
     }
 
     /// The earliest time a held task is due, if any task is held until one. A card the engine owns is not

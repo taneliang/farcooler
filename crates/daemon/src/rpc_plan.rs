@@ -539,6 +539,9 @@ pub(crate) async fn read_plan(
             crate::engine_stuck::project_leftover_wait(&state.workspace, item);
             crate::workflow_runtime::project_move_wait(published.as_deref(), item);
         }
+        if let Err(error) = crate::workflow_runtime::project_slot_places(&svc.store, &mut state) {
+            tracing::warn!(%error, "workflow slot places unreadable");
+        }
         crate::plan_run::annotate(&state, &mut wire, &refusals);
     }
     if control {

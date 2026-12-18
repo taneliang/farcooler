@@ -495,6 +495,86 @@ mod tests {
             "the holder's completion freed one start allowance");
     }
 
+    /// Passes the pending step of `key`, without running anything.
+    fn pass(runtime: &Runtime, workspace: &str, key: &str) {
+        let effect = runtime.store.workflow_dispatch_effects(workspace, &[]).unwrap().into_iter()
+            .find(|e| e.active && e.effect.item == key).unwrap().effect;
+        let state = runtime.state(workspace).unwrap().unwrap();
+        let claim = runtime.store.workflow_claim_effect(workspace, &effect.id, "fake-worker", state.revision,
+            state.epoch, 10, 1000).unwrap().unwrap();
+        assert!(runtime.store.workflow_admit_effect(&claim, 10).unwrap());
+        // A provision that ran would have recorded the run's base, which a later build is bound to.
+        if matches!(effect.kind, EffectKind::Execute(StageKind::Provision)) {
+            let base = runtime.base_path(workspace, &effect).unwrap();
+            std::fs::write(base, serde_json::to_vec(&runtime.base).unwrap()).unwrap();
+        }
+        assert!(runtime.observe(workspace, &effect, Outcome::Passed(Evidence { candidate: "a".repeat(40),
+            manifest: "manifest".into(), receipt: "receipt".into(), policy_pin: effect.policy_pin.clone() }), false, 11).unwrap());
+    }
+
+    /// ov-1914: with the only slot taken and a new start already waiting, a ticket sent back to rebase gets the
+    /// next one. The manual build line still wins over it.
+    #[tokio::test]
+    async fn ov_1914_a_ticket_sent_back_to_rebase_takes_the_next_free_slot() {
+        let (_dir, mut runtime) = super::super::coding_verbs_tests::lander("pass").await;
+        runtime.set_effect_cap(1);
+        let (workspace, tasks) = todo_cards(&runtime, &["holder", "new start", "rebase"]);
+        let [holder, new, rebase] = tasks.as_slice() else { unreachable!() };
+        let definition = super::super::coding_verbs_tests::batched_push(&runtime, "any", 60_000);
+        let boards = std::slice::from_ref(&workspace);
+        let (mut running, mut futures, mut count) = (Vec::new(), Vec::new(), 0);
+        let enqueue = |runtime: &mut Runtime, key: &str| {
+            super::super::concurrency_tests::enqueue_item(runtime, &workspace, key, definition.clone());
+            pass(runtime, &workspace, key);
+        };
+        // The rebase ticket has passed its build and check, and waits to join.
+        enqueue(&mut runtime, &rebase.key);
+        pass(&runtime, &workspace, &rebase.key);
+        pass(&runtime, &workspace, &rebase.key);
+        enqueue(&mut runtime, &holder.key);
+        runtime.launch_ready(boards, 100, &mut running, &mut futures, &mut count).await.unwrap();
+        assert_eq!(running[0].effect.item, holder.key);
+        enqueue(&mut runtime, &new.key);
+        assert!(runtime.internal(&workspace, Command::RefreshJoin { item: rebase.key.clone(), previous: "a".repeat(40),
+            base: "b".repeat(40), result: JoinRefresh::Conflict { paths: vec!["shared.txt".into()] } },
+            Grant::Controller, 101).unwrap().result.is_ok());
+        runtime.launch_ready(boards, 102, &mut running, &mut futures, &mut count).await.unwrap();
+        assert_eq!(running.len(), 1, "no running step is preempted");
+
+        let row = |runtime: &Runtime, key: &str| {
+            let read = runtime.read_get(&workspace).unwrap();
+            let row = read["places"]["waiting"].as_array().unwrap().iter().find(|row| row["item"] == key).unwrap().clone();
+            let text = read["state"]["items"][key]["execution"]["text"].as_str().unwrap().to_owned();
+            assert!(text.ends_with(row["place_reason"].as_str().unwrap()), "{text}");
+            (row["position"].as_u64().unwrap(), row["order"].as_str().unwrap().to_owned())
+        };
+        assert_eq!(row(&runtime, &rebase.key), (1, "rebase".into()));
+        assert_eq!(row(&runtime, &new.key), (2, "new".into()));
+        // The plan reads the stored run, with no runner to ask.
+        let mut stored = runtime.state(&workspace).unwrap().unwrap();
+        super::super::project_slot_places(&runtime.store, &mut stored).unwrap();
+        let said = stored.items[&rebase.key].execution.as_ref().unwrap().text.clone();
+        assert!(said.ends_with(farcooler_workflow::SlotClass::Rebase.why()), "{said}");
+        let id = Uuid::parse_str(&workspace).unwrap();
+        let line = |runtime: &Runtime, ids: &[Uuid]| {
+            runtime.store.set_line(id, farcooler_store::waits::TaskLine::Build, ids, farcooler_store::models::Actor::Manager).unwrap();
+        };
+        line(&runtime, &[new.id]);
+        assert_eq!(row(&runtime, &new.key), (1, "build_line".into()));
+        line(&runtime, &[]);
+        assert_eq!(row(&runtime, &new.key), (2, "new".into()), "board order alone does not beat a rebase");
+
+        let finished = running.pop().unwrap();
+        runtime.activities.lock().unwrap().remove(&(workspace.clone(), finished.effect.id.clone()));
+        futures.clear();
+        assert!(runtime.observe(&workspace, &finished.effect, Outcome::Passed(Evidence { candidate: "c".repeat(40),
+            manifest: "manifest".into(), receipt: "receipt".into(), policy_pin: finished.effect.policy_pin.clone() }), false, 103).unwrap());
+        // The holder's next step is a check, which takes no agent slot.
+        runtime.launch_ready(boards, 104, &mut running, &mut futures, &mut count).await.unwrap();
+        let agents: Vec<_> = running.iter().filter(|job| job.pool == Some(Pool::Agent)).map(|job| job.effect.item.clone()).collect();
+        assert_eq!(agents, std::slice::from_ref(&rebase.key));
+    }
+
     #[tokio::test]
     async fn continuous_sweep_advances_load_gap_while_an_effect_stays_running() {
         let dir = tempfile::tempdir().unwrap();

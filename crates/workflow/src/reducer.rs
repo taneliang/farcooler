@@ -805,7 +805,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             let build = item.definition.stages[..item.stage].iter().rposition(|s| s.kind == StageKind::Build)
                                 .ok_or(Refusal::Phase)?;
                             if item.definition.stages[build..item.stage].iter().any(|s| lands(&s.kind)) { return Err(Refusal::Phase); }
-                            item.brief = Some(rebase_conflict_brief(base, paths));
+                            item.return_to_rebase(rebase_conflict_brief(base, paths));
                             item.candidate = None;
                             item.stage = build;
                             item.attempt = 1;

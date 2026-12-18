@@ -6,6 +6,8 @@ pub mod cleanup;
 mod definition;
 mod reducer;
 mod state;
+mod slot_order;
+pub use slot_order::SlotClass;
 mod ci;
 pub use ci::*;
 mod execution;

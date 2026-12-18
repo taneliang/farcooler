@@ -254,6 +254,9 @@ pub struct FoldReturned {
     /// The conflict failed the ticket, so the one send-back that restarts it spends none of the limit.
     #[serde(default, skip_serializing_if = "is_false")]
     pub failed: bool,
+    /// The ticket is back only to rebase, so it takes the next free slot (ov-1914).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rebase: bool,
 }
 fn is_zero_u8(n: &u8) -> bool { *n == 0 }
 /// How many times a fold conflict may return one ticket by itself before it fails. A conflict is another ticket
@@ -419,6 +422,7 @@ impl Item {
     pub(crate) fn count_fold_return(&mut self, build: usize, conflict: &str) -> bool {
         let f = self.fold_returned.get_or_insert_with(FoldReturned::default);
         f.first = true;
+        f.rebase = true;
         if f.returns < MAX_FOLD_RETURNS {
             f.returns += 1;
             return false;
@@ -438,7 +442,7 @@ impl Item {
 
     /// The ticket was returned for a reason other than a fold conflict: it keeps no place at the front.
     pub(crate) fn clear_fold_return(&mut self) {
-        if let Some(f) = &mut self.fold_returned { f.returns = 0; f.first = false; f.failed = false; }
+        if let Some(f) = &mut self.fold_returned { f.returns = 0; f.first = false; f.failed = false; f.rebase = false; }
     }
 
     /// Whether a send-back now answers a fold conflict that failed the ticket, so it spends none of the limit.

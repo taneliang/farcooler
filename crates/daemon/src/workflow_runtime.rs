@@ -69,7 +69,7 @@ mod places;
 mod machine_limits;
 pub use places::{DEFAULT_EFFECT_CAP, DEFAULT_LANDING_PLACES, DEFAULT_WORK_PLACES};
 use places::{Placed, Places, Pool, WAITS_TO_MOVE};
-pub(crate) use places::project_move_wait;
+pub(crate) use places::{project_move_wait, project_slot_places};
 mod build_cleanup;
 mod dependency_seed;
 mod disk_usage;

@@ -152,6 +152,22 @@ impl Exec {
         Ok(order)
     }
 
+    /// Each effect's pool and class, for those that wait for a slot an agent or a short step takes (ov-1914).
+    pub(super) fn slot_places(&self, state: &State, effects: &[StoredEffect]) -> Result<Vec<Option<(Pool, SlotClass)>>> {
+        let line = match Uuid::parse_str(&state.workspace) {
+            Ok(id) => self.store.manual_build_line(id).map_err(Error::Domain)?,
+            Err(_) => Default::default(),
+        };
+        effects.iter().map(|stored| {
+            let Some(item) = state.items.get(&stored.effect.item).filter(|_| stored.can_wait_for_slot()) else { return Ok(None) };
+            let Some(pool) = Pool::of(&stored.effect, item).filter(|pool| *pool != Pool::Landing) else { return Ok(None) };
+            let named = !line.is_empty()
+                && self.store.workflow_item_task(&state.workspace, &stored.effect.item)?.is_some_and(|task| line.contains(&task));
+            Ok(Some((pool, if named { SlotClass::BuildLine } else { item.slot_class() })))
+        }).collect()
+    }
+
+    /// The board's order, within one board. [`order_by_class`] then lays the classes over every board's.
     pub(super) fn order_effects(&self, state: &State, effects: &mut [StoredEffect]) -> Result<()> {
         if effects.iter().filter(|stored| stored.can_wait_for_slot()).take(2).count() < 2 { return Ok(()); }
         let order = self.board_order(state)?;
@@ -202,7 +218,11 @@ impl Exec {
             if let Some(board_state) = board_state {
                 self.order_effects(board_state, &mut effects_in_board)?;
             }
-            for stored in effects_in_board {
+            let classes = match board_state {
+                Some(board_state) => self.slot_places(board_state, &effects_in_board)?,
+                None => vec![None; effects_in_board.len()],
+            };
+            for (stored, class) in effects_in_board.into_iter().zip(classes) {
                 let key = (board.clone(), stored.effect.id.clone());
                 let pool = board_state.and_then(|state| state.items.get(&stored.effect.item))
                     .and_then(|item| Pool::of(&stored.effect, item));
@@ -214,12 +234,15 @@ impl Exec {
                     && board_state.and_then(|s| s.items.get(&stored.effect.item)).is_none_or(|item|
                         item.start_wait().is_none() && !waits_to_move(&stored.effect, item, board_pin.as_deref())) {
                     let mut placed = Placed::new(&board, &stored.effect, pool);
+                    placed.class = class.map(|(_, class)| class).unwrap_or_default();
                     placed.hold = self.places().held.get(&(board.clone(), stored.effect.item.clone())).map(|(_, why)| why.clone());
                     queued.push(placed);
                 }
                 if stored.active && board == workspace { effects.insert(stored.effect.id.clone(), stored); }
             }
         }
+        // Stable, so the board's order, then the boards', holds within a class. Positions are read per pool.
+        queued.sort_by_key(|placed| placed.class);
         let published = self.published_pin(workspace)?;
         let moving = self.places().moving.clone();
         for (id, item) in state.items.iter_mut().filter(|(_, i)| matches!(i.phase, Phase::Running | Phase::WaitingSlot | Phase::Uncertain | Phase::Cancelling)) {
@@ -263,6 +286,9 @@ impl Exec {
                 .position(|p| p.workspace == workspace && p.effect == key.1).map(|i| i + 1);
             let holding = holders.iter().filter(|(p, _)| *p == pool).map(|(_, h)| h.clone()).collect();
             let mut view = execution_view(dispatch, position, holding);
+            if let Some(placed) = position.and_then(|_| queued.iter().find(|p| p.workspace == workspace && p.effect == key.1)) {
+                view.text = format!("{} {}", view.text, placed.class.why());
+            }
             let held = self.places().held.get(&(workspace.to_owned(), id.clone())).map(|(_, why)| why.clone());
             if view.phase == Phase::WaitingSlot && let Some(why) = held.filter(|_| item.start_wait().is_none()) {
                 // The runner holds this step for a reason a free place would not lift (ov-1592).
@@ -305,6 +331,20 @@ impl Exec {
             }
         }
         Ok(Some((state, queued)))
+    }
+}
+
+/// Give the slots to classes in order (ov-1914): only steps that wait for one move, among their own pool's
+/// positions, and the order they arrived in holds within a class.
+pub(super) fn order_by_class<T: Clone>(queue: &mut [T], place: impl Fn(&T) -> Option<(Pool, SlotClass)>) {
+    for pool in [Pool::Agent, Pool::Work] {
+        let competing = |entry: &T| place(entry).is_some_and(|(at, _)| at == pool);
+        let mut waiting: Vec<T> = queue.iter().filter(|entry| competing(entry)).cloned().collect();
+        waiting.sort_by_key(|entry| place(entry).map(|(_, class)| class));
+        let mut ordered = waiting.into_iter();
+        for entry in queue.iter_mut().filter(|entry| competing(entry)) {
+            *entry = ordered.next().expect("one step per place in the queue");
+        }
     }
 }
 

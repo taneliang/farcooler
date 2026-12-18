@@ -150,7 +150,7 @@ record it with `agent record --subagent <agentId> --role … --ticket <key>`, th
 id from its launch result, at once (never a model). The runner sees a Claude
 subagent end; for codex, or one you stop using, run `agent end <agent>
 --verdict …`. Order Backlog, To Do and slot contenders with `task reorder KEY --before KEY` (or `--after`).
-`task line KEY…` and `task line --build KEY…` move cards to the front. Read slot positions in `workflow get`.
+`task line KEY…` and `task line --build KEY…` move cards to the front. Rebases, then other send-backs and retries, take slots before new work; `--build` beats all. Read slot positions in `workflow get`, with why.
 In a heartbeat, report the engine's `build_disk.warning` from `plan --json` when it is present.
 In a repository with `.config/quarantine.txt`, also run `python3 scripts/quarantine.py --warn` and report each warning.
 For a held build, use the wait reason in its execution text.

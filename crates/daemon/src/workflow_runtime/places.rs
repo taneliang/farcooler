@@ -34,12 +34,14 @@ impl Pool {
 #[derive(Clone)]
 pub(crate) struct Placed { pub workspace: String, pub item: String, pub effect: String, pub kind: EffectKind,
     pub pool: Pool, pub since_ms: i64,
+    /// Its place among the steps that wait for a slot (ov-1914).
+    pub class: SlotClass,
     /// Why this step waits although a place may be free: the runner's pacing of restarts (ov-1592).
     pub hold: Option<String> }
 impl Placed {
     pub(crate) fn new(workspace: &str, effect: &Effect, pool: Pool) -> Self {
         Self { workspace: workspace.into(), item: effect.item.clone(), effect: effect.id.clone(), kind: effect.kind.clone(),
-            pool, since_ms: effect.created_ms, hold: None }
+            pool, since_ms: effect.created_ms, class: SlotClass::default(), hold: None }
     }
 }
 
@@ -103,6 +105,29 @@ pub(crate) fn project_move_wait(published: Option<&str>, item: &mut Item) -> boo
     true
 }
 
+/// Say a waiting step's place in line on the runs the plan reads (ov-1914). The plan has no runner to ask, so this is
+/// worked out from what is stored, and names no position. A run that already says why it waits keeps that.
+pub(crate) fn project_slot_places(store: &farcooler_store::Store, state: &mut State) -> Result<()> {
+    let line = match uuid::Uuid::parse_str(&state.workspace) {
+        Ok(id) => store.manual_build_line(id).map_err(Error::Domain)?,
+        Err(_) => Default::default(),
+    };
+    for stored in store.workflow_dispatch_effects(&state.workspace, &[])? {
+        let Some(item) = state.items.get_mut(&stored.effect.item) else { continue };
+        if !stored.can_wait_for_slot() || item.pending.as_ref() != Some(&stored.effect.id) || item.execution.is_some()
+            || !matches!(Pool::of(&stored.effect, item), Some(Pool::Agent | Pool::Work)) { continue; }
+        let named = !line.is_empty()
+            && store.workflow_item_task(&state.workspace, &stored.effect.item)?.is_some_and(|task| line.contains(&task));
+        let class = if named { SlotClass::BuildLine } else { item.slot_class() };
+        item.execution = Some(farcooler_workflow::ExecutionView {
+            phase: item.phase.clone(), position: None, holders: Vec::new(),
+            text: format!("Waiting for a free slot. {}", class.why()),
+            heavy_lock_wait: None, landing_check: None, landing_wait: None,
+        });
+    }
+    Ok(())
+}
+
 impl Places {
     /// Runner-wide configuration: all workspaces share the same CPU budget. Without `workflow-places.json` the runner
     /// has `default` agent places; a workflow's build slots win over both (ov-1662).
@@ -160,6 +185,8 @@ impl Places {
             let used = self.holding.iter().filter(|h| h.pool == p.pool).count();
             value["pool"] = serde_json::json!(p.pool);
             value["position"] = serde_json::json!(position);
+            value["order"] = serde_json::json!(p.class.name());
+            value["place_reason"] = serde_json::json!(p.class.why());
             let free = used < self.cap(p.pool);
             value["free_place"] = serde_json::json!(free);
             value["hold"] = serde_json::json!(p.hold.clone().unwrap_or_else(|| if free {
