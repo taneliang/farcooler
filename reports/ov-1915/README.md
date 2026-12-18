@@ -32,21 +32,85 @@ Inside the walks job (step times, run 50226787102): setup 1.7 min (checkout, too
 ## What changed
 
 1. **The fake-daemon walks run in two parallel shards, same walks.** `web-walks` is a two-shard matrix (`device-sleep`: device, needs-you, join, sleep; `paths-chat`: chat and the two parts of the engines walk). A shard's steps are the ones whose `if` names it; every walk, and each part of the engines walk (`--part paths`, `--part slow-passkey`, which `journey.mjs` already supported), still runs once. The local landing gate ignores `if:` and runs every step, so it is unchanged.
-2. **The deploy no longer waits for all of CI.** ci.yml's `web-deploy` job dispatches web.yml with `ci_commit` once `Web` and `Wire compatibility` pass on a main push; web.yml deploys that commit without building again, and `scripts/web-deploy-gate.py` now accepts a still-running CI when those two jobs have succeeded and no job has failed. The other triggers are unchanged, so a red or cancelled run never deploys and a later green run does. `web-deploy` is not part of any required set.
-3. `scripts/ci-job-table.py` prints the table above for any N runs, so before and after come from one tool.
+2. **The deploy no longer waits for all of CI.** ci.yml's `web-deploy` job dispatches web.yml with `ci_commit` once `Web` and `Wire compatibility` pass on a main push; web.yml deploys that commit without building again, and `scripts/web-deploy-gate.py` accepts a still-running CI when those two jobs have succeeded and no job has failed. The other triggers are unchanged, so a red or cancelled run never deploys and a later green run does. `web-deploy` is not part of any required set.
+3. `scripts/ci-job-table.py` prints the tables in this report for any N runs of `main` (`--runs`) or for named runs of a branch (`--run ID[:ATTEMPT]`), with the critical path and the job time per run, so before and after come from one tool.
 
 No walk or test is dropped, and what blocks a landing is unchanged: `Web` still needs every web job.
 
-## Why two shards, and why this is not 8 minutes
+## After: five measured green runs of this branch
 
-`scripts/ci-macos-capacity.py` holds the widest set of ci.yml jobs that can run at once to 10, so that CI beside the background workflows fits GitHub's 20 concurrent jobs. Each job added to that set is a failure of the `wire` job's capacity test: five walk shards plus four workday shards made it 18; the stable bundle split from the canary one (which would start the walks 80 s sooner) made it 11 with nothing else sharded. One extra job is all the budget has, and the walks job, the longest pole, got it.
+The branch was pushed with a draft PR (#23, `pull_request` runs the same ci.yml; it is not for merging) and CI was run on it seven times: run 50237602251, attempts 1 to 7, one after another, the same commit, on the same runners main uses. Attempts 3 and 6 went red on a walk (see below) and are left out of the table; the five green ones are attempts 1, 2, 4, 5 and 7. `scripts/ci-job-table.py --run 50237602251:1 --run 50237602251:2 --run 50237602251:4 --run 50237602251:5 --run 50237602251:7`:
 
-Expected from the step times above, not measured (this branch was not pushed, and the five runs need the landing): bundles done at 4.4 min, then the fake-daemon walks about 105 s setup plus about 5.5 min of walking, so about 11.8 min, and the workday walks (unsharded, 8.1 min) about 12.5 min. Main's CI should end near 13 min instead of 20, and the deploy starts at that point, not after the Rust half and the Mac-independent jobs. It will not reach 8 min on this budget: Rust tests alone end at about 9.4 min, Relay at 11.6 and Web tests (9.4 min) at 10.
+| job | runs | queue min | run min | ends at min |
+|--|--|--|--|--|
+| Web | 5 | 0.1 | 0.1 | 12.9 |
+| Web deploy request | 5 | 0.0 | -0.0 | 12.9 |
+| (whole run) | 5 | 0.0 | 12.9 | 12.9 |
+| Web workday walks | 5 | 0.1 | 8.3 | 12.6 |
+| Web walks on a fake daemon (device-sleep) | 5 | 0.2 | 7.3 | 11.8 |
+| Web tests | 5 | 0.1 | 11.4 | 11.8 |
+| Web walks on a fake daemon (paths-chat) | 5 | 0.2 | 7.1 | 11.6 |
+| Linux runner (systemd) | 5 | 0.1 | 4.5 | 11.0 |
+| Wire compatibility | 5 | 0.2 | 8.9 | 9.3 |
+| Relay | 5 | 0.2 | 1.0 | 9.2 |
+| Web browser checks | 5 | 0.1 | 4.8 | 9.2 |
+| Site | 5 | 0.1 | 0.5 | 8.7 |
+| Rust tests (1/4) | 5 | 0.1 | 4.2 | 7.7 |
+| Rust tests (4/4) | 5 | 0.1 | 3.9 | 7.4 |
+| Rust tests (3/4) | 5 | 0.1 | 3.9 | 7.4 |
+| Rust tests (2/4) | 5 | 0.1 | 3.1 | 6.6 |
+| Rust (ubuntu-24.04) | 5 | 0.1 | 6.1 | 6.4 |
+| Web bundles | 5 | 0.2 | 3.8 | 4.3 |
+| Rust test archive | 5 | 0.1 | 3.2 | 3.5 |
+| Changes | 5 | 0.0 | 0.2 | 0.2 |
 
-To fill in the after table once this is on main: `scripts/ci-job-table.py --runs 5`, against the 5 newest rows before it.
+Critical path of the newest run: Changes -> Web bundles -> Web workday walks -> Web (the paths of the runs alternate between that, `Web tests` and the walk shards: all within 1.5 minutes of each other).
 
-## What reaches 8 minutes (owner's call)
+Whole run, minutes: 13.0, 12.6, 13.2, 12.3 and 13.5 (before: 20.6 mean of 10).
 
-- Raise the job budget in `ci-macos-capacity.py` (it models the worst case of every background workflow running during a landing), or move a background workflow out of the way; then shard the workday walks four ways and split the stable bundle off (a measured design: bundles at about 3 min, longest shard about 5 min).
-- Shard `Web tests` (9.4 min) and the Rust half (archive 3.5 min, then 3-4 min shards, then Relay), which are each over 8 min before the walks start counting.
-- Trim each shard's setup: browsers 35 s and the fake_daemon build 33 s repeat in every job.
+**Main's CI is not under 8 minutes. It is about 12.9 min, down from 20.6 (the before table's mean).** The acceptance's first number is not met; the next section is why, from these same runs, and what it takes.
+
+What did land, measured: main's CI is about 7.7 minutes shorter (20.6 to 12.9), and the walks are two shards of 7.1-7.3 min instead of one job of 12.4. The deploy request (`web-deploy`) is skipped on a pull request, so its row above is the skipped job; on main it starts when `Web` and `Wire compatibility` have passed. `Web` ends at 12.9, the same minute as the run, so the early start gains nothing today: it pays when the Rust half outlasts the web jobs, as it did before (the old run ended 0.8 min after `Web`). What moves the deploy is the walks' shards.
+
+The two red attempts are flakes of walks this ticket did not touch, one in each shard half: attempt 3, `walk-ticket.mjs runner` part `workday` ("build-box dropped the connection while Far Cooler was signing in", Web workday walks); attempt 6, `walk-device.mjs daemon` part `enroll` ("Can't connect to studio", Web walks on a fake daemon (device-sleep)). Main's own last 40 CI runs: 4 failed, 36 green; here 2 of 7. Both parts were already in those jobs before the shards, with the same sshd and daemon, and the other five runs passed them. I did not touch them; they are for the flake tally.
+
+## Why this is not 8 minutes, from the runs above
+
+Every number below is a measured mean of the five runs, or the newest run's step times.
+
+**The widest set of ci.yml jobs that can run at once is held at 11** by `scripts/ci-macos-capacity.py`: ci.yml's 11 + macos.yml's 2 + the background Mac, Canary's publish, the baseline recorder, the two retry controllers, the soak controller and Nightly's yield gate make the account's 20. (An earlier version of this report said 10; the check prints `ci.yml: 11`, and the comment in ci.yml's `web-walks` says 11.) The 11 are `Wire compatibility`, `Rust (ubuntu)` (or `Linux runner`, which waits for it), the four `Rust tests` shards, `Web tests`, `Web browser checks`, the two walk shards and `Web workday walks`. I searched every set of mutually independent jobs: `Changes`, `Site`, `Relay`, `Rust test archive` and `Web bundles` are in none of the widest sets, so merging those short jobs frees no slot. A slot is freed only by taking a job out of that list of 11.
+
+**The 11 slots are full of work that cannot end by 8 minutes.** Measured, minutes after the run started:
+
+| chain | ends at | what holds it |
+|--|--|--|
+| Web tests | 12.4-12.9 | one job: setup 1.4, `npm test` 1.4, crate tests 0.9, the Engine view 2.3 (a cold daemon test build), the other Chrome checks 1.0, the stories 4.8 |
+| the two walk shards | 12.0-12.4 | bundles 3.8 + queue, then 7.2 each: 1.7 of setup, 5.3 of walks |
+| Web workday walks | 12.2 | bundles 3.8, then 7.6: setup 1.1, the runner build 1.9, five walks |
+| Linux runner (systemd) | 11.7 | waits for `Rust (ubuntu)` (7.0) by the capacity check, then 4.6 |
+| Relay | 9.7 | waits for the four `Rust tests` shards by the capacity check: archive 3.6, slowest shard 4.8 (the hash split makes them 2.8, 3.5, 4.5, 4.8), then 1.1 |
+| Wire compatibility | 9.5 | one job; three self-tests of 1.9, 1.9 and 2.4 min |
+| Web browser checks | 9.4 | bundles 3.8, then 4.8 |
+
+Adding it up: the five runs hold about 82.2 min of job time, and 11 jobs at a time cannot end a run before 82.2 / 11 = 7.5 min even with every job perfectly packed. Real chains are not: shards wait for their archive, the walks for the bundles.
+
+What a run under 8 minutes needs, by chain, from those numbers (my estimate from the step times, not a measurement):
+
+- Rust half: `Linux runner` must start with the archive, not after `Rust (ubuntu)` (+1 job); six shards of about 2.6 min instead of four of 3.9 (+2); `Relay` and `Site` beside the shards, not after them (+2 in the widest set); `Wire compatibility` in two halves (+1). Without a single web job, today's Rust half ends at 9.7.
+- Web half: the walks start 4.2 min in. To end by 7.5 each job gets 3.3 min, about 2 of it walking; the walks, workday and browser checks hold 26.8 job-minutes after the bundles, so about 8 jobs instead of 4 (+4), and `Web tests` in two (+1). Splitting the stable bundle off the walks' path (bundles 3.8 to 2.7) helps by 1.1 min but is itself a job beside the walks (+1).
+- That is about 21 jobs at once, ci.yml alone, against the 11 it is held to, in an account of 20.
+
+The slot-neutral moves I looked at (analysis from the step times; none is built, since none moves the end of the run alone):
+
+- **Start the walk jobs with the bundles** (they set up, build and install while the bundles build, and wait for the upload): ends the walks and workday at about 9 min. They are not the end of the run: `Web tests` (12.4) and the Linux runner (11.7) are, and neither has a slot-neutral cut.
+- **The stories (4.8 min of `Web tests`) as short jobs that the Rust shards wait for** (an ancestor of the shards is not beside them in the capacity count): `Web tests` down to 7.6, but with the walks above started early the widest set is 12 by my count, and without them the walks are the end (11.4 min).
+- **Rust (ubuntu) and Linux runner:** its 7.0 is clippy 1.4, apple-check 1.4, the CLI build 1.2, leak checks 0.9, doc tests 0.8, setup 0.6, in one target folder; nothing there is slot-neutral to move.
+- Each of these also reaches into `landing_policy.py`'s web families and `lane-gate.py`'s job lists, which the local landing gate runs.
+
+So the walks are no longer the long pole alone: after the shards, `Web tests`, the walks, the workday walks and the Linux runner all end within a minute of each other at 12-13 minutes, and any one of them moved alone gains nothing. To go under 8 the owner has to give ci.yml about 10 more of the account's 20 jobs, or cut the work: for instance the test-proof reservation (`PROOF_SLOTS = 2`, 7 of the 20, ov-1864) or the Mac lane's 2. That is a change to what ov-1723 and ov-1864 decided, not one a ticket about walks can make unasked, so it is stated and not done.
+
+## Test proof
+
+The ticket asks for one test proof at the end. This ticket changes no Rust and no test, so the cargo-mutants proof of docs/test-proof.md does not apply. The one proof is this single run of every check the changed files reach, after the last edit, on the committed tree:
+
+TEST_PROOF

@@ -2,12 +2,15 @@
 """Per-job queue time, run time and finish time of ci.yml's last N green main runs (ov-1915).
 
   scripts/ci-job-table.py [--runs 10] [--skip-newest 0]     needs `gh`, read access to Actions
+  scripts/ci-job-table.py --run ID[:ATTEMPT] [--run ...]    those runs, whatever their branch (a measured branch);
+                                                            a rerun is `ID:2`
   scripts/ci-job-table.py --self-test
 
 Queue is start minus the end of the latest job in `needs:` (a job with none: 0).
 "Ends at" is minutes after the run's first job started; the last row is the whole run, whose
 longest chain of `needs:` that ended last is the critical path printed under the table.
 """
+import importlib.util
 import json
 import pathlib
 import re
@@ -16,6 +19,16 @@ import sys
 from datetime import datetime
 
 CI = pathlib.Path(__file__).resolve().parent.parent / ".github/workflows/ci.yml"
+
+
+def ci_width():
+    """The widest set of ci.yml jobs that can run at once, as scripts/ci-macos-capacity.py counts it."""
+    path = CI.parent.parent.parent / "scripts/ci-macos-capacity.py"
+    spec = importlib.util.spec_from_file_location("ci_macos_capacity", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    texts = {p.name: p.read_text() for p in (CI.parent).glob("*.y*ml")}
+    return module.check(texts)[1]["ci.yml"][0]
 
 
 def ts(value):
@@ -73,17 +86,25 @@ def main():
     n = int(args[args.index("--runs") + 1]) if "--runs" in args else 10
     skip = int(args[args.index("--skip-newest") + 1]) if "--skip-newest" in args else 0
     repo = json.loads(subprocess.check_output(["gh", "repo", "view", "--json", "nameWithOwner"]))["nameWithOwner"]
-    listing = json.loads(subprocess.check_output(
-        ["gh", "api", f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page={n + skip}"]))
+    ids = [args[i + 1] for i, a in enumerate(args) if a == "--run"]
+    if not ids:
+        listing = json.loads(subprocess.check_output(
+            ["gh", "api", f"repos/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page={n + skip}"]))
+        ids = [run["id"] for run in listing["workflow_runs"][skip:skip + n]]
     runs = []
-    for run in listing["workflow_runs"][skip:skip + n]:
-        runs.append(json.loads(subprocess.check_output(
-            ["gh", "api", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100&filter=latest"]))["jobs"])
+    for run_id in ids:
+        run_id, _, attempt = str(run_id).partition(":")
+        path = f"attempts/{attempt}/jobs?per_page=100" if attempt else "jobs?per_page=100&filter=latest"
+        runs.append(json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/actions/runs/{run_id}/{path}"]))["jobs"])
     rows, path = table(runs, needs_by_name(CI.read_text()))
     print(f"| job | runs | queue min | run min | ends at min |\n|--|--|--|--|--|")
     for name, count, q, r, e in rows:
         print(f"| {name} | {count} | {q:.1f} | {r:.1f} | {e:.1f} |")
     print(f"\nCritical path of the newest run: {path}")
+    work = sum(r[3] for r in rows if r[0] != "(whole run)")
+    width = ci_width()
+    print(f"Job time per run: {work:.1f} min over {width} jobs at once (the limit scripts/ci-macos-capacity.py holds ci.yml to): "
+          f"no schedule ends a run before {work / width:.1f} min.")
 
 
 def self_test():
