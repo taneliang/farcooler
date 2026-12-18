@@ -113,4 +113,17 @@ So the walks are no longer the long pole alone: after the shards, `Web tests`, t
 
 The ticket asks for one test proof at the end. This ticket changes no Rust and no test, so the cargo-mutants proof of docs/test-proof.md does not apply. The one proof is this single run of every check the changed files reach, after the last edit, on the committed tree:
 
-TEST_PROOF
+Commit 9e2f6415e, FARCOOLER_* unset, one pass:
+
+| check | result |
+|--|--|
+| `scripts/ci-job-table.py --self-test` | passed |
+| `scripts/web-deploy-gate.py --self-test` | 17/17 |
+| `scripts/ci-macos-capacity.py --self-test` | passed; `ci.yml: 11`, total 20/20 |
+| `scripts/ci-concurrency-test.py` | OK |
+| `scripts/ci-secrets-lint.py --self-test` | ok |
+| `scripts/landing-policy-test.py` (104 tests) | OK |
+| `scripts/rust-select-test.py` | passed |
+| `scripts/lane-gate.py --self-test` | OK on the second pass (11 + 104 + 30 + 9 + 12 tests). The first pass failed one test, `process_guard_test.test_killed_outer_leak_wrapper_reaps_its_tests` ("left test processes alive after 9"), while the machine's load was 14; that file alone passed three times in a row after it and the PIDs it named were gone. Nothing in this change reaches it. |
+
+And CI itself: the same ci.yml (this branch's, unchanged since b0b586eac) green five times in the table above, with the two walk flakes named there.
