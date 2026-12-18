@@ -37,7 +37,7 @@ one. The same run starved another test too: `CancelledReadTests` went past its
 Each hop needs a free worker thread. While other tests hold every worker in a
 synchronous wait, all three stall.
 
-`starved-probe.swift` (in this folder) reproduces it outside the app. It copies
+`starved-probe.swift` (was in this folder; removed in ov-1990) reproduces it outside the app. It copies
 `runProbe`'s shape with timestamps and starts 40 blocking tasks 1 s into a probe
 that has a 2 s deadline:
 

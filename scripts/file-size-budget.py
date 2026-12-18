@@ -216,8 +216,6 @@ def self_test() -> int:
         ("services/web/test/app.spec.ts", False),
         ("services/web/src/client/widget.spec.ts", False),
         ("crates/core/src/foo_tests.rs", True),
-        ("apps/macos/Sources/FarCooler/ContentView.swift", False),
-        ("apps/android/app/src/Main.kt", False),
         ("vendor/claude-sdk.d.ts", False),
         ("crates/rtc/vendor/webrtc-0.21.1/src/peer_connection/mod.rs", False),
         ("crates/rtc/src/vendored.rs", True),

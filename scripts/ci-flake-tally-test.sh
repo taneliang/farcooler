@@ -3,11 +3,8 @@
 #
 # The fixtures under scripts/fixtures/ci-flake-tally/ are trimmed from real
 # failing runs on main (Oct 22): a crates.io DNS error (39778945810 attempt 1),
-# the answer_wake nextest failure (39778945810 attempt 2), the AgentKit row
-# budget and the Mac flick test (39773526744 attempts 1 and 2), the route_tests
-# flake (39733277521) and the LEAKED farcoolerd (39720153339). Only the
-# synthetic-* ones are written by hand: no failing XCTest log has been kept, so
-# they follow that tool's documented output.
+# the answer_wake nextest failure (39778945810 attempt 2), the route_tests
+# flake (39733277521) and the LEAKED farcoolerd (39720153339).
 #
 # A parser that stops matching does not fail a build, it just finds no tests,
 # and the tally then calls every red job "unclassified"; so each format is
@@ -41,16 +38,6 @@ check "nextest FAIL line names crate and test, once" \
 check "nextest ignores PASS lines whose names say error or leak" \
   "test${tab}nextest${tab}farcooler-daemon watch::answer_wake::tests::route_tests::a_draft_is_pasted_never_entered" \
   "$($TALLY --parse-log $FX/nextest-route-tests.log)"
-check "swift-testing reads the failed test, not its suite or the run" \
-  "test${tab}swift-testing${tab}An update costs the main thread 2 ms or less with 50,000 rows held" \
-  "$($TALLY --parse-log $FX/swift-testing-row-budget.log)"
-check "swift-testing counts a test once across its issues" \
-  "test${tab}swift-testing${tab}Flicking up, no row on screen moves except by the scroll" \
-  "$($TALLY --parse-log $FX/swift-testing-flick.log)"
-check "XCTest reads the Failing tests list and the failed cases, once each" \
-  "test${tab}XCTest${tab}BoardTests.testColumnCount
-test${tab}XCTest${tab}PairingTests.testScanRetry" \
-  "$($TALLY --parse-log $FX/synthetic-xctest.log)"
 check "a leak check's LEAKED is a failure named without its pid" \
   "test${tab}leak${tab}LEAKED farcoolerd" \
   "$($TALLY --parse-log $FX/leaked-farcoolerd.log)"

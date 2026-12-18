@@ -13,8 +13,6 @@ attempt it reads the failed log (gh run view --job ID --log-failed) and pulls
 out the failing tests:
 
     nextest        FAIL [  7.4s] (3481/5333) crate path::to::test
-    swift-testing  ✘ Test "name" failed after 46.8 seconds
-    XCTest         the `Failing tests:` list, or Test Case '-[Suite test]' failed
     leak checks    tmux-leak-check: LEAKED farcoolerd 77743
 
 A job attempt that failed with no test in its log is an infrastructure failure
@@ -44,8 +42,6 @@ NEXTEST = re.compile(
 )
 CARGO_TEST = re.compile(r"^\s*test (\S+) \.\.\. FAILED\s*$")
 PANICKED = re.compile(r"thread '([^']+)'.* panicked at")
-SWIFT = re.compile(r'^✘ Test "(.+?)" (failed after|recorded an issue)')
-XC_CASE = re.compile(r"^Test Case '-\[(?:\S+\.)?(\S+) (\S+)\]' failed")
 LEAK = re.compile(r"LEAKED ([A-Za-z][\w.-]*(?: [A-Za-z][\w.-]*)*?)(?= \d|$| \()")
 
 # Ordered: the first match names the cause. "Not acquired" and "lost" come from
@@ -86,26 +82,13 @@ def parse_log(text, annotations=""):
         seen.setdefault((kind, name), None)
 
     nextest, fallback = [], []
-    swift_failed, swift_issue = [], []
-    in_failing_list = False
     blob = [annotations]
     for raw in text.splitlines():
         _, line = split_line(raw)
         blob.append(line)
         body = line.strip()
-        if in_failing_list:
-            if line[:1] in ("\t", " ") and body:
-                add("XCTest", re.sub(r"\(\)$", "", body.replace("/", ".")))
-                continue
-            in_failing_list = False
-        if body == "Failing tests:":
-            in_failing_list = True
-        elif (m := NEXTEST.match(body)):
+        if (m := NEXTEST.match(body)):
             nextest.append(("nextest", f"{m.group(1)} {m.group(2)}"))
-        elif (m := SWIFT.match(body)):
-            (swift_failed if m.group(2) == "failed after" else swift_issue).append(m.group(1))
-        elif (m := XC_CASE.match(body)):
-            add("XCTest", f"{m.group(1)}.{m.group(2)}")
         elif "leak-check" in body and (m := LEAK.search(body)):
             add("leak", f"LEAKED {m.group(1)}")
         elif (m := CARGO_TEST.match(line)):
@@ -119,9 +102,6 @@ def parse_log(text, annotations=""):
     if not nextest:
         for item in fallback:
             add(*item)
-    # An issue with no `failed after` line (the run died first) still names it.
-    for name in dict.fromkeys(swift_failed + swift_issue):
-        add("swift-testing", name)
     joined = "\n".join(blob)
     infra = [label for label, pat in INFRA if re.search(pat, joined)]
     return list(seen), infra
