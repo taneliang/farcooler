@@ -514,7 +514,7 @@ await test('a reply is drawn from its Markdown; its links go only to the web, an
   assert.equal(await reply.locator('ol > li').count(), 2)
   // The web link alone is a link; the other's words stay.
   const links = await reply.locator('a').evaluateAll(all => all.map(a => [a.textContent, a.href, a.target, a.rel]))
-  assert.deepEqual(links, [['on GitHub', 'https://github.com/example/runs/1', '_blank', 'noopener noreferrer']])
+  assert.deepEqual(links, [['on GitHub (github.com)', 'https://github.com/example/runs/1', '_blank', 'noopener noreferrer']])
   const words = await reply.innerText()
   assert.match(words, /Read the script first, not \[this\]\(javascript:alert\(1\)\)/)
   assert.match(words, /<script>alert\(1\)<\/script>/, 'HTML is shown as written')
