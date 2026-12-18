@@ -1,0 +1,135 @@
+[
+    {
+        "at": "2026-12-18T05:40:57.102Z",
+        "what": "manifest asked",
+        "platform": "android",
+        "runtime": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd",
+        "current": "7ebd33d6-e2ee-4509-945f-e4ae5f2ddc76",
+        "served": null
+    },
+    {
+        "at": "2026-12-18T05:46:43.716Z",
+        "what": "launched",
+        "platform": "android",
+        "buildNote": "Spike build: JavaScript as embedded",
+        "updateId": "7ebd33d6-e2ee-4509-945f-e4ae5f2ddc76",
+        "embedded": true,
+        "runtimeVersion": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd"
+    },
+    {
+        "at": "2026-12-18T05:46:43.776Z",
+        "what": "session key",
+        "ok": true,
+        "securityLevel": "software"
+    },
+    {
+        "at": "2026-12-18T05:46:44.121Z",
+        "what": "device: sessionKey",
+        "platform": "android",
+        "ok": true,
+        "text": "software, attestation chain 3 to CN=Android Keystore Software Attestation Root,OU=Android,O=Google\\, Inc.,L=Mountain View,ST=California,C=US; the runner checked its signature"
+    },
+    {
+        "at": "2026-12-18T05:46:45.852Z",
+        "what": "device: push",
+        "platform": "android",
+        "ok": true,
+        "text": "scheduled 13b4c9ad-33b4-4ca3-9017-4af06105f51b"
+    },
+    {
+        "at": "2026-12-18T05:46:46.365Z",
+        "what": "manifest asked",
+        "platform": "android",
+        "runtime": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd",
+        "current": "7ebd33d6-e2ee-4509-945f-e4ae5f2ddc76",
+        "served": null
+    },
+    {
+        "at": "2026-12-18T05:46:46.437Z",
+        "what": "device: update",
+        "platform": "android",
+        "ok": true,
+        "text": "no newer update"
+    },
+    {
+        "at": "2026-12-18T05:46:47.047Z",
+        "what": "device: passkey",
+        "platform": "android",
+        "ok": false,
+        "text": "Call to function 'FcDevice.passkeyCreate' has been rejected.\n\u2192 Caused by: i30: createCredentialAsync no provider dependencies found - please ensure the desired provider dependencies are added"
+    },
+    {
+        "at": "2026-12-18T05:49:25.190Z",
+        "what": "manifest asked",
+        "platform": "android",
+        "runtime": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd",
+        "current": "7ebd33d6-e2ee-4509-945f-e4ae5f2ddc76",
+        "served": "6b9f8f4a-8384-4852-a4b1-684f52c9c56b"
+    },
+    {
+        "at": "2026-12-18T05:49:27.444Z",
+        "what": "asset",
+        "path": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd/2026-12-18T05-48-31-181Z-6b9f8f4a/_expo/static/js/android/index-2d9f87d9ec3fea14f27f3a9062e15317.hbc"
+    },
+    {
+        "at": "2026-12-18T05:49:30.623Z",
+        "what": "asset",
+        "path": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd/2026-12-18T05-48-31-181Z-6b9f8f4a/www.bundle/dd384fb3c9c74d803bf2d81a41e65745.js"
+    },
+    {
+        "at": "2026-12-18T05:49:30.659Z",
+        "what": "asset",
+        "path": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd/2026-12-18T05-48-31-181Z-6b9f8f4a/www.bundle/97249f326888296fc439259f07b1c96a.css"
+    },
+    {
+        "at": "2026-12-18T05:49:31.162Z",
+        "what": "asset",
+        "path": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd/2026-12-18T05-48-31-181Z-6b9f8f4a/www.bundle/8c27e0dbe9efe80803267d68efc1b593.css"
+    },
+    {
+        "at": "2026-12-18T05:49:31.215Z",
+        "what": "asset",
+        "path": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd/2026-12-18T05-48-31-181Z-6b9f8f4a/www.bundle/1be962e3247bd5ca0671b63c8e8e11a7.css"
+    },
+    {
+        "at": "2026-12-18T05:49:31.520Z",
+        "what": "asset",
+        "path": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd/2026-12-18T05-48-31-181Z-6b9f8f4a/www.bundle/aeea6e6acb63ab5d20f72ca6ed7d9e41.html"
+    },
+    {
+        "at": "2026-12-18T05:49:31.780Z",
+        "what": "asset",
+        "path": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd/2026-12-18T05-48-31-181Z-6b9f8f4a/www.bundle/ab6325784462f88d8ebca922e2616570.js"
+    },
+    {
+        "at": "2026-12-18T05:49:31.950Z",
+        "what": "asset",
+        "path": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd/2026-12-18T05-48-31-181Z-6b9f8f4a/www.bundle/97245c58a8ed515d87fd7689dbd96bac.html"
+    },
+    {
+        "at": "2026-12-18T05:49:48.472Z",
+        "what": "launched",
+        "platform": "android",
+        "buildNote": "Spike build: JavaScript as embedded",
+        "updateId": "7ebd33d6-e2ee-4509-945f-e4ae5f2ddc76",
+        "embedded": true,
+        "runtimeVersion": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd"
+    },
+    {
+        "at": "2026-12-18T05:50:30.140Z",
+        "what": "manifest asked",
+        "platform": "android",
+        "runtime": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd",
+        "current": "6b9f8f4a-8384-4852-a4b1-684f52c9c56b",
+        "served": "6b9f8f4a-8384-4852-a4b1-684f52c9c56b"
+    },
+    {
+        "at": "2026-12-18T05:50:40.616Z",
+        "what": "launched",
+        "platform": "android",
+        "buildNote": "Spike build: JavaScript from the updates server",
+        "updateId": "6b9f8f4a-8384-4852-a4b1-684f52c9c56b",
+        "embedded": false,
+        "runtimeVersion": "76d71aaf3b95c885b2ffac0a0647c3ac1cc231dd"
+    }
+]

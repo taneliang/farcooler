@@ -14,11 +14,76 @@ The migration plan, as one-review tickets, is [plan.md](plan.md).
 
 ## Verdict
 
-@@VERDICT@@
+**Go, with Expo, self-hosted.** One React Native codebase runs Glacier's
+screens on Android today. The unported ones run unchanged in DOM components,
+and a ported one runs natively over Glacier's own store and selectors. A
+JavaScript change, DOM components included, reached the installed app through
+our own update server with no rebuild. The fingerprint check says when a
+store build is needed.
+
+What the spike did not prove, and where it is:
+
+- **Hardware keys and passkeys on a real Android phone.** The emulator here
+  runs in software with no TEE and no Play services. The code is in place,
+  and its first real test is plan ticket 6, on a physical phone.
+- **iOS.** The Simulator job is written and fits the Mac budget, but it runs
+  only after landing. Its first run is the measurement.
+- **macOS.** react-native-macos is five minor versions behind (0.83 against
+  0.88). Go through the iOS build (Designed for iPad, then Catalyst) instead.
+- **The Rust core natively.** Hermes has no WebAssembly. The plan bridges the
+  existing wasm through a hidden DOM component first (ticket 3), then uniffi
+  (ticket 5). The spike runs on the TypeScript selectors, which is what
+  Glacier uses today.
+
+A screen's port costs about 250 lines and one review (Needs you: 405 lines on
+the web). Rewriting screens can therefore go one ticket at a time behind DOM
+components, with nothing on the web changing until react-native-web takes a
+screen over.
 
 ## Android, on Carson
 
-@@ANDROID@@
+**Built.** On this branch, `expo prebuild --platform android` and a release
+Gradle build for one ABI (x86_64, to match the emulator) produced
+`app-release.apk` (27.5 MB, Hermes, the new architecture, R8 on). The build
+finished 18 minutes after the prebuild, with Gradle's cache warm from an
+earlier attempt the same afternoon. A cold build was not timed, and this run
+did not repeat it: its toolchain (JDK, NDK, platform 37) lived in the step's
+scratch and was cleared when the step ended. The APK is newer than every
+commit that touches native code, and its runtime version (`76d71aaf3b95`,
+the fingerprint) is the one `expo-updates runtimeversion:resolve` gives for
+HEAD, so it is this branch's native build.
+
+**Run, on one headless emulator.** The engine's user on Carson can't open
+`/dev/kvm`, so the emulator runs in software (TCG,
+`ANDROID_I_WANT_MY_TCG=yes`, at the engine's low priority). That shaped
+which image would run:
+
+- Android 36 with Google APIs: not online after 20 minutes. Stopped.
+- Android 30 with Google APIs: booted in 20 minutes, then system_server
+  crash-looped (its watchdog, starved by Play services' processes) and the
+  install failed. Stopped.
+- **Android 30, AOSP image: booted in 20 minutes (1,184 s) and stayed up.**
+  The install took 3 minutes and a cold launch 8.3 seconds.
+
+Only one emulator ran at a time. Load stayed under 20 except while
+other tickets' `rustc` jobs peaked (31 at worst, with the emulator using
+less than one core). `scripts/android-walk.sh` notes the recipe. All
+screenshots are in [shots/](shots/), and the local test setup's log is
+[shots/local-log.json](shots/local-log.json).
+
+| | Result |
+|---|---|
+| Needs you, native | [android-native-needs.png](shots/android-native-needs.png): Glacier's store, sync and selectors, drawn in React Native |
+| Needs you, Glacier in a DOM component | [before](shots/android-dom-needs-before.png): a narrow column. Expo's DOM page lays `#root` out as a flex row, and the host div shrank to its content. Fixed with `flex: 1` (a JavaScript change, shipped as the update below): [after](shots/android-dom-needs.png) |
+| Board, Glacier in a DOM component | [before](shots/android-dom-board-before.png), [after](shots/android-dom-board.png): full width now, but the age column still clips by a few pixels at 360 CSS pixels. Left for the native Board (plan ticket 10) |
+| Session key | **Made in the Android Keystore and checked by the runner, but not hardware-backed on the emulator**: `software, attestation chain 3 to CN=Android Keystore Software Attestation Root`. The emulator has no TEE. The same code asks for StrongBox, falls back to the TEE, and reports the level from `KeyInfo`, so a phone answers `strongbox` or `tee`. The attestation chain lets the runner check that claim rather than trust it. [android-device.png](shots/android-device.png) |
+| Local push | **Works**: "Needs you · ov-1951" in the shade, on its own channel. [android-push.png](shots/android-push.png) |
+| Passkey sign-in | **Not done.** Credential Manager answered `createCredentialAsync no provider dependencies found`. Below Android 14 the only passkey provider is Google Play services with a signed-in Google account, and the image that stays up here has no Play services. The one that has them crash-looped. A real sign-in also needs an RP ID on an HTTPS domain serving `assetlinks.json` for the app's signing key, which a local test runner at 10.0.2.2 can't be. The runner's side (ES256 only, each challenge once, user verified) is covered by `test/server.test.mjs`. The device side waits for plan ticket 6, on a physical phone |
+
+The session key and passkey rows are the ticket's weakest results, and both
+for the same reason: an emulator in software is not a phone. Neither result
+says the design is wrong. Both checks need one physical Android phone over
+USB, which Carson has no rule against.
 
 ## iOS, on our macOS runners
 
@@ -91,7 +156,22 @@ builds whose native side matches it. Production would add code signing
 (`expo-expect-signature` with a key the owner holds) and channels; that is
 plan ticket 17.
 
-@@OTA@@
+**Reached the installed build without a rebuild.** On the emulator above:
+the DOM components' width fix and a new `BUILD_NOTE` were published with
+`local/publish.mjs` (`expo export` took 44 s). The update holds the Hermes
+bundle and the DOM components' own HTML, JavaScript and CSS (`www.bundle/`),
+so Glacier's embedded screens update over the air too. From the server's log:
+
+1. Launch 1 asked for a manifest with the embedded update
+   (`7ebd33d6…`) and was served `6b9f8f4a…`. It fetched the bundle and seven
+   DOM assets in 6 seconds and ran the embedded JavaScript
+   (`ON_LOAD`, `fallbackToCacheTimeout: 0`: no launch waits on the network).
+2. Launch 2 ran `6b9f8f4a…`: `embedded: false`, build note "Spike build:
+   JavaScript from the updates server" ([android-ota.png](shots/android-ota.png)),
+   and Glacier's Needs you at full width.
+
+The fingerprint check agrees: against the commit before the fix it says
+"no, an over-the-air update carries this change" for both platforms.
 
 **Native build needed?** `scripts/fingerprint-check.mjs` computes
 `@expo/fingerprint` at HEAD and at the base, and prints which sources changed.
@@ -109,7 +189,7 @@ docs.expo.dev/billing/usage-based-pricing, the latter dated November 3, 2026):
 |---|---|---|
 | Update serving | A Worker route and R2 beside the relay: pennies a month at our scale | Free: 1,000 monthly active users. Starter $19/month: 3,000 MAU, then $0.005 per MAU. Production $199/month: 50,000 MAU. 100 GiB to 1 TiB of bandwidth, then $0.10/GiB |
 | Builds | Carson for Android, our Mac runners for iOS: no per-build price, but they queue with CI | Free: 15 Android and 15 iOS builds a month, low-priority queue, 45-minute limit, 1 macOS build at a time. Paid: $1 or $2 per Android build, $2 or $4 per iOS build (medium or large worker), after the plan's credit ($45 Starter, $225 Production) |
-| Speed | Android Gradle on Carson: @@GRADLE_TIME@@ at 2 workers under the load limit. iOS: the first `native.yml` run measures it | Expo's large workers are faster per build. The free tier's queue is often tens of minutes at busy hours |
+| Speed | Android on Carson: one ABI's release build finished 18 minutes after its prebuild, with a warm Gradle cache (no cold build was timed: see Android, above). iOS: the first `native.yml` run measures it | Expo's large workers are faster per build. The free tier's queue is often tens of minutes at busy hours |
 | Constraints | Ours to run, and code signing is ours to set up | Needs an Expo account (this ticket forbids one), and signing secrets live with Expo |
 
 Recommendation: self-host both. The update server is about 200 lines and has
@@ -119,7 +199,45 @@ Build, at $2 to $4 per iOS build.
 
 ## Native feel, against Glacier in the browser
 
-@@FEEL@@
+Judged on the emulator here, by how each screen is built, and against
+Glacier in a phone browser. The emulator runs in software on Carson (no KVM
+for this user), so it can't judge smoothness: frame rates there say nothing
+about a phone. What it shows is which layer does the work, and that decides
+the feel.
+
+- **Scrolling.** The native Needs you is a `FlatList`: the platform's own
+  scroll view, with Android's overscroll stretch and iOS's rubber band and
+  momentum. Glacier in a DOM
+  component scrolls inside a WebView: momentum is the WebView's, which on
+  iOS is close to Safari and on Android is Chrome's, and the page, not the
+  platform, draws the overscroll. It feels like the web page
+  it is, which is no worse than the browser and no better.
+- **Back gesture.** Every screen sits in a native stack
+  (`react-native-screens`), so iOS's edge swipe and Android's system back
+  work on both kinds of screen, the DOM ones included: the gesture belongs
+  to the stack, not the page. In the browser, back is the browser's, and in
+  a home-screen web app on iOS there is none. Android's predictive back
+  (the preview as you swipe) is off: Expo's manifest sets
+  `enableOnBackInvokedCallback="false"`. Turning it on is one flag and a test
+  of react-native-screens' support (plan ticket 15).
+- **Sheets.** The native reply is a `formSheet` with detents (half, full):
+  on iOS the system sheet, with its drag-to-dismiss and the page behind
+  scaling back; on Android a bottom sheet. Glacier's is Base UI's dialog,
+  which in a DOM component is a dialog drawn inside the WebView. It looks
+  the same as on the web and doesn't move like a sheet.
+- **Keyboard.** The native sheet's `TextInput` gets the system keyboard
+  with `KeyboardAvoidingView` (iOS) and Android's window resize, and the list
+  dismisses it on drag. In a DOM component the keyboard is the WebView's: it
+  works, but the WebView resizes under it and a focused field can sit under
+  the keyboard until the page scrolls it into view, as on mobile Safari.
+  A hardware keyboard is the other way round: Glacier's J/K, 1 to 9 and R
+  work in the DOM component, while the native port has none yet (plan ticket
+  9).
+
+So on a phone, the native screen is the one that feels native, and a DOM
+component is an honest stopgap: as good as Glacier in the browser, with a
+native stack and gestures around it. That is what the migration plan relies
+on.
 
 ## The cost of a rewritten screen, from the Needs you port
 
@@ -206,4 +324,5 @@ not apply. Our updates are our own app's code, not third-party mini apps.
 - `scripts/rust-select.py`, `scripts/landing_policy.py`: `services/native` is
   read by neither suite, so changing it runs neither.
 - `reports/ov-1945/`: this report, `plan.md`, and `shots/` with the
-  screenshots and the local test setup's log.
+  Android screenshots, the local test setup's log and the update's publish
+  record.

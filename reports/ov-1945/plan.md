@@ -30,7 +30,11 @@ services/web/src/client/glacier.
    the runner's real enrollment, with `assetlinks.json` on the app host (an
    HTTPS domain Google can fetch) and the runner accepting the
    `android:apk-key-hash:` origin. The Keystore session key is enrolled beside
-   the passkey and signs the reconnects. Needs a physical device for the test.
+   the passkey and signs the reconnects. Needs a physical device for the test:
+   the spike's emulator had no Play services, so Credential Manager found no
+   provider (below Android 14, Play services is the only passkey provider).
+   Check too that R8 keeps `androidx.credentials.playservices.**` in the
+   release build.
 7. **Device sign-in, iOS.** ASAuthorization passkeys with an
    `apple-app-site-association` `webcredentials` entry; the session key in the
    Secure Enclave (the spike's module already makes it).
@@ -43,7 +47,8 @@ services/web/src/client/glacier.
 9. **Needs you, native** (the spike's port, finished: keyboard map on iPad and
    Mac, the pane's card, refusals, notes for runners). Measured at about 260
    lines beside the web screen's 405.
-10. **Board, native** (VirtualList to FlatList with sticky group heads; tabs as
+10. **Board, native** (in the spike's DOM component its age column clips at
+    360 CSS pixels; VirtualList to FlatList with sticky group heads; tabs as
     a segmented control).
 11. **Plan, native.**
 12. **Landings, native.**
