@@ -663,11 +663,22 @@ in by a command run on the runner, never by the relay, so the relay can't let
 anyone into your runners, even if someone gets into your account. A command
 works for two minutes. The runner needs SSH turned on (OpenSSH 8.4 or later).
 
+The web page itself is another matter. It runs your SSH connection, so the page
+you load from app.farcooler.com is trusted as much as the runner's own login is.
+Whoever can change that page could have it ask your passkey to add a key. Two
+things make that hard and visible: the runner adds a key from a browser only
+after a passkey prompt that verifies you (a fingerprint, face or PIN, not only a
+touch), signed over exactly that key; each new device or session key on a runner
+is pushed to the phones on the account that paired it. Deploying the page with
+credentials of its own, behind a person's approval, is the third part, and is
+the owner's to set up (`reports/ov-1948/report.md` has the steps).
+
 ### Session keys
 
-The first time a browser opens a runner it asks for your passkey. It then opens
+The first time a browser opens a runner it asks for your passkey, and then once
+more to verify it's you, with your fingerprint, face or PIN. It then opens
 that runner without asking for 7 days, with a **session key** it made and the
-runner enrolled. The key allows whatever that browser's passkey does, so anyone
+runner enrolled. Your phone is told each time a browser adds one. The key allows whatever that browser's passkey does, so anyone
 who can use that browser in those 7 days can open the runner. After 7 days the
 browser asks for the passkey once more. The key can't extend itself.
 

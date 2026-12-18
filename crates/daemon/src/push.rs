@@ -986,6 +986,8 @@ pub async fn heartbeat(
 mod inventory;
 pub use inventory::InventoryAck;
 
+pub mod key_notice;
+
 mod member;
 pub use member::{MemberKind, Opens, member_event_id, needs_you_event_id, notify_member};
 
@@ -996,7 +998,7 @@ mod inventory_tests;
 mod review_tests;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// The runner's bodies against the shared contract fixtures in
 /// `test/fixtures/contracts/`; see `push/contracts.rs`.

@@ -35,6 +35,11 @@
 //!   line above: `client.enroll` signed with the passkey on its own line
 //!   ([`ALG_PASSKEY_LINE`]), person verified, and only for another passkey at
 //!   `control` or below. The same signature serves `client.revoke`.
+//! - **A browser's session key is asked for the same way** (ov-1948, the
+//!   ov-1927 review's S-1 and W-2): `client.enroll_session` runs only signed
+//!   by the passkey on the browser's own line, the person verified, over that
+//!   exact request ([`SIGNED_BY_LINE`]). A page that logs in with a touch
+//!   can't add a key without asking the person again.
 //! - **A key must be asked for.** A device that holds a trusted key and is the
 //!   owner's or an Admin's must step up for the methods in [`METHODS`]
 //!   ([`needs_step_up`]); one with no trusted key keeps what it had, and
@@ -75,6 +80,13 @@ pub const METHODS: [&str; 9] = [
     "client.revoke", "client.enroll", "member.set", "member.remove", "member.set_role", "client.approve_step_up",
     "member.set_access", "client.set_cap", "ceremony.authority",
 ];
+
+/// The methods a browser runs only signed by the passkey on its own line,
+/// whoever the person is (ov-1948): adding a key of its own. Not in
+/// [`METHODS`], which are admin actions: any browser may keep a session key
+/// for the line it has, at that line's scope, so the signature is checked
+/// against the line and not against the person's rank.
+pub const SIGNED_BY_LINE: [&str; 1] = ["client.enroll_session"];
 
 /// The methods that may carry a step-up and never need one (ov-974): a
 /// person's answer signed on their phone is said by that phone's key, which
@@ -379,6 +391,10 @@ fn signed_request(outer: &Request, bytes: &[u8]) -> Result<Request> {
 pub async fn admit(svc: &Service, peer: &Peer, session: &Session, req: Request, now_ms: i64) -> Result<(Request, Option<Stepped>)> {
     let Some(step_up) = req.step_up.as_ref() else {
         if let Some(device) = peer.client_id.as_deref() {
+            if SIGNED_BY_LINE.contains(&req.method.as_str()) {
+                tracing::warn!(device, method = %req.method, "refused: a key asked for without the passkey's signature over it");
+                return Err(DomainError::Conflict { what: "step_up_needed" });
+            }
             if needs_step_up(&svc.store, device, &req.method)? {
                 tracing::info!(method = %req.method, "refused: this device must step up for that");
                 return Err(DomainError::Conflict { what: "step_up_needed" });
@@ -393,7 +409,8 @@ pub async fn admit(svc: &Service, peer: &Peer, session: &Session, req: Request, 
         }
         return Ok((req, None));
     };
-    if !METHODS.contains(&req.method.as_str()) && !OPTIONAL.contains(&req.method.as_str()) {
+    let by_line = SIGNED_BY_LINE.contains(&req.method.as_str());
+    if !METHODS.contains(&req.method.as_str()) && !OPTIONAL.contains(&req.method.as_str()) && !by_line {
         tracing::info!(method = %req.method, "refused: a step-up on a method that takes none");
         return Err(DomainError::Conflict { what: "step_up_unneeded" });
     }
@@ -411,6 +428,12 @@ pub async fn admit(svc: &Service, peer: &Peer, session: &Session, req: Request, 
     }
     if step_up.alg == ALG_PASSKEY_LINE {
         return admit_passkey_line(svc, peer, session, req, device, now_ms);
+    }
+    // Only the passkey on the line vouches for a key beside it: no phone's
+    // approval and no registered key.
+    if by_line {
+        tracing::warn!(device, method = %req.method, alg = %step_up.alg, "refused: a session key vouched for by something other than its passkey");
+        return Err(DomainError::Conflict { what: "step_up_failed" });
     }
     // A device approving its own key signs with that key while it is still a
     // proposal: the first-key code's route (ov-988). What it may do with the
@@ -447,8 +470,9 @@ pub async fn admit(svc: &Service, peer: &Peer, session: &Session, req: Request, 
 }
 
 /// What a browser may sign with the passkey on its own line (ov-1490):
-/// approving a browser, and removing a device.
-pub const PASSKEY_LINE_METHODS: [&str; 2] = ["client.enroll", "client.revoke"];
+/// approving a browser, and removing a device; and since ov-1948, adding a
+/// session key of its own ([`SIGNED_BY_LINE`]).
+pub const PASSKEY_LINE_METHODS: [&str; 3] = ["client.enroll", "client.revoke", "client.enroll_session"];
 
 /// A browser approving another browser, or removing a device (ov-1490):
 /// `client.enroll` or `client.revoke` signed by
@@ -486,6 +510,11 @@ fn admit_passkey_line(svc: &Service, peer: &Peer, session: &Session, req: Reques
     verify(ALG_PASSKEY_LINE, &point, step_up, &context).inspect_err(|_| tracing::warn!(device, "refused: a browser's approval that didn't verify"))?;
     let digest: [u8; 32] = Sha256::digest(&step_up.action_bytes).into();
     let stepped = Stepped { method: req.method.clone(), digest, device: device.to_string(), browser: true, key: point };
+    // A session key is the line's own business, at the line's scope, for
+    // anyone the line is: the signature is the person at it (ov-1948).
+    if SIGNED_BY_LINE.contains(&req.method.as_str()) {
+        return Ok((executed, Some(stepped)));
+    }
     if !may_admin(&svc.store, peer, Some(&stepped), &req.method)? {
         return Err(DomainError::NotYours { what: "not_admin" });
     }

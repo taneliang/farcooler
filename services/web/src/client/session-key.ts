@@ -5,6 +5,11 @@
 ///   and on that connection this browser makes a P-256 key and the runner
 ///   enrolls it (crates/daemon `enrollment::session_keys`). The touch is only
 ///   for that login, so each runner costs one of its own.
+/// - **The person approves it** (ov-1948, the ov-1927 review's S-1). The
+///   runner enrolls the key only with the passkey's signature over that
+///   request, the person verified (`deps.verify`): a second prompt, once a
+///   week a runner. A page that only has the login's touch adds no key, and
+///   each one that is added is pushed to the owner's phone.
 /// - **The key can't be read.** WebCrypto makes it non-extractable, so script
 ///   here may sign with it and never copy it. It is kept in IndexedDB beside
 ///   the passkey's record, and goes with it (`forgetDevice`).
@@ -46,7 +51,7 @@ export interface Holder {
 /// What this needs of a connected runner (crates/web `WebRunner`).
 export interface Enrolls {
   readonly takesSessionKeys: boolean
-  enrollSessionKey(line: string, label: string, replaces: string): Promise<string>
+  enrollSessionKey(line: string, label: string, replaces: string, keyA: string, hostKey: string, verify: Assert): Promise<string>
 }
 
 type Assert = (challenge: Uint8Array) => Promise<Signed>
@@ -65,6 +70,9 @@ export interface Deps {
   line(point: Uint8Array): string
   /// This browser's name for itself.
   label(): string
+  /// The passkey's signature over `challenge`, the person verified: what the
+  /// runner asks of a new key (device.ts `verifyWith`).
+  verify: Assert
   now(): number
   log(line: string): void
 }
@@ -99,7 +107,7 @@ export class SessionKeys {
   /// `assert`, which enrolls a new one. `connect` makes the connection,
   /// with the session key to try first. It may join a login another tab made,
   /// which signs nothing: that tab enrolls the key, if a touch made it.
-  async signIn<R extends Enrolls>(holder: Holder, target: Pick<Granted, 'id' | 'label'>, assert: Assert, connect: (assert: Assert, sessionKey?: SessionSigner) => Promise<R>): Promise<R> {
+  async signIn<R extends Enrolls>(holder: Holder, target: Pick<Granted, 'id' | 'label' | 'host_key'>, assert: Assert, connect: (assert: Assert, sessionKey?: SessionSigner) => Promise<R>): Promise<R> {
     const had = await this.kept(holder, target.id)
     const key = this.usable(target.id, had)
     let signed = false
@@ -122,20 +130,21 @@ export class SessionKeys {
     }
     this.ended.delete(target.id)
     // The passkey is asked last, so a touch that got in is what signed.
-    if (asked && runner.takesSessionKeys) void this.renew(holder, target.id, runner, had)
+    if (asked && runner.takesSessionKeys) void this.renew(holder, target, runner, had)
     return runner
   }
 
   /// Enroll a new key over `runner`, which the passkey signed in. `had` is
   /// the key kept as that began, which this one takes the place of.
-  private async renew(holder: Holder, id: string, runner: Enrolls, had: SessionKey | null): Promise<void> {
+  private async renew(holder: Holder, target: Pick<Granted, 'id' | 'host_key'>, runner: Enrolls, had: SessionKey | null): Promise<void> {
+    const id = target.id
     try {
       const kept = await this.kept(holder, id)
       // Another tab of this browser enrolled one meanwhile.
       if (kept && kept.fingerprint !== had?.fingerprint) return
       const pair = (await crypto.subtle.generateKey(P256, false, ['sign'])) as CryptoKeyPair
       const line = this.deps.line(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey) as ArrayBuffer))
-      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(line, this.deps.label(), kept?.fingerprint ?? '')) as { fingerprint: string; expiresAt: number }
+      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(line, this.deps.label(), kept?.fingerprint ?? '', holder.keyLine, target.host_key, this.deps.verify)) as { fingerprint: string; expiresAt: number }
       // Signing out deletes this browser's keys; one made meanwhile mustn't stay.
       if (holder.signingOut) return
       await this.deps.store.put(id, { account: holder.device.account, passkey: holder.keyLine, line, fingerprint, expiresAt, key: pair.privateKey })

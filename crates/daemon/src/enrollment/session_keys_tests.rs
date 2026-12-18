@@ -88,8 +88,36 @@ fn revoke(client_id: &str, fingerprint: &str) -> Request {
     }
 }
 
-async fn enrolled(conn: &RpcFactory, n: u8, replaces: &str) -> BrowserSessionKey {
-    match call(conn, enroll(&browser_key(n), replaces)).await.expect("a session key enrolled over a passkey login") {
+/// The passkey each browser here holds: `browser_line`'s number for it.
+fn passkey_of(id: &str) -> crate::step_up::tests::Device {
+    use crate::step_up::tests::Device;
+    match id {
+        WEB => Device::new(WEB, 15),
+        "phone-o" => Device::new("phone-o", 16),
+        "pad-d" => Device::new("pad-d", 17),
+        "pad-b" => Device::new("pad-b", 18),
+        other => panic!("no passkey for {other}"),
+    }
+}
+
+/// `req` signed by the passkey of `conn`'s device, the person verified, over
+/// a challenge `conn` asked for (ov-1948): what the page sends.
+async fn signed(r: &Runner, conn: &RpcFactory, req: Request) -> Request {
+    signed_with(r, conn, req, 0x05).await
+}
+
+/// [`signed`] with the authenticator's `flags`.
+async fn signed_with(r: &Runner, conn: &RpcFactory, req: Request, flags: u8) -> Request {
+    let id = conn.peer().client_id.clone().expect("a device's connection");
+    let nonce = crate::step_up::tests::nonce(conn).await;
+    let mut req = passkey_of(&id).assert(&r.pin, req, &nonce, flags, 0, &format!("https://{}", fence::app_host()));
+    req.step_up.as_mut().unwrap().alg = crate::step_up::ALG_PASSKEY_LINE.into();
+    req
+}
+
+async fn enrolled(r: &Runner, conn: &RpcFactory, n: u8, replaces: &str) -> BrowserSessionKey {
+    let req = signed(r, conn, enroll(&browser_key(n), replaces)).await;
+    match call(conn, req).await.expect("a session key enrolled over a passkey login") {
         result::Value::ClientEnrollSession(done) => done.key.expect("the key"),
         other => panic!("{other:?}"),
     }
@@ -120,7 +148,7 @@ async fn a_passkey_login_enrolls_a_session_key_at_its_own_scope_for_seven_days()
     let r = browser().await;
     let conn = r.conn(WEB);
     let before = now_millis() / 1000;
-    let key = enrolled(&conn, 40, "").await;
+    let key = enrolled(&r, &conn, 40, "").await;
 
     let lines = session_lines(&r);
     assert_eq!(lines.len(), 1);
@@ -144,7 +172,7 @@ async fn a_passkey_login_enrolls_a_session_key_at_its_own_scope_for_seven_days()
 async fn a_session_key_enrolls_no_key_and_renews_none() {
     let _offer = offering().await;
     let r = browser().await;
-    let key = enrolled(&r.conn(WEB), 40, "").await;
+    let key = enrolled(&r, &r.conn(WEB), 40, "").await;
     let conn = by_key(&r, &key);
     assert_eq!(web_row(&conn).await.len(), 1, "a session key's connection is served");
 
@@ -154,8 +182,12 @@ async fn a_session_key_enrolls_no_key_and_renews_none() {
         ("another in its place", enroll(&browser_key(41), &key.fingerprint)),
         ("itself again", enroll(&browser_key(40), "")),
     ] {
-        let refused = refusal(call(&conn, req).await);
+        // Signed with the passkey, the person verified: still a session key's
+        // connection, which a key never comes from.
+        let refused = refusal(call(&conn, signed(&r, &conn, req.clone()).await).await);
         assert!(refused.ends_with("passkey_needed"), "{what}: {refused}");
+        let refused = refusal(call(&conn, req).await);
+        assert!(refused.ends_with("step_up_needed"), "{what}, unsigned: {refused}");
     }
     // A device, unsigned, is refused a browser at any scope (ov-1490).
     for scope in [Scope::Control, Scope::HostAdmin] {
@@ -170,16 +202,20 @@ async fn a_session_key_enrolls_no_key_and_renews_none() {
 async fn only_a_device_with_a_passkey_here_enrolls_one_and_only_its_own_kind_of_key() {
     let _offer = offering().await;
     let r = browser().await;
-    let phone = refusal(call(&r.conn("phone-o"), enroll(&browser_key(40), "")).await);
-    assert!(phone.ends_with("passkey_needed"), "{phone}");
+    // The phone's line holds no passkey to sign with.
+    let phone = r.conn("phone-o");
+    let refused = refusal(call(&phone, signed(&r, &phone, enroll(&browser_key(40), "")).await).await);
+    assert!(refused.ends_with("key_untrusted"), "{refused}");
     assert_ne!(refusal(call(&r.socket(), enroll(&browser_key(40), "")).await), "(served)", "the socket stands for no browser");
-    assert_ne!(refusal(call(&r.conn(WEB), enroll(&passkey(41), "")).await), "(served)", "a passkey is not a session key");
+    let web = r.conn(WEB);
+    assert_ne!(refusal(call(&web, signed(&r, &web, enroll(&passkey(41), "")).await).await), "(served)", "a passkey is not a session key");
     assert!(session_lines(&r).is_empty());
 
     // A key another device's session key already has.
-    enrolled(&r.conn(WEB), 40, "").await;
+    enrolled(&r, &r.conn(WEB), 40, "").await;
     browser_line(&r, "phone-o", 16);
-    let taken = refusal(call(&r.conn("phone-o"), enroll(&browser_key(40), "")).await);
+    let phone = r.conn("phone-o");
+    let taken = refusal(call(&phone, signed(&r, &phone, enroll(&browser_key(40), "")).await).await);
     assert!(taken.ends_with("device_taken"), "{taken}");
 }
 
@@ -188,7 +224,8 @@ async fn an_sshd_too_old_for_the_expiry_is_never_given_the_line() {
     let _turn = crate::sshd_version::OFFER_TESTS.lock().await;
     capability::withhold(SESSION_KEYS);
     let r = browser().await;
-    assert_ne!(refusal(call(&r.conn(WEB), enroll(&browser_key(40), "")).await), "(served)");
+    let web = r.conn(WEB);
+    assert_ne!(refusal(call(&web, signed(&r, &web, enroll(&browser_key(40), "")).await).await), "(served)");
     assert!(session_lines(&r).is_empty());
 }
 
@@ -196,10 +233,10 @@ async fn an_sshd_too_old_for_the_expiry_is_never_given_the_line() {
 async fn a_renewal_takes_the_old_keys_place_and_ends_its_connections() {
     let _offer = offering().await;
     let r = browser().await;
-    let old = enrolled(&r.conn(WEB), 40, "").await;
+    let old = enrolled(&r, &r.conn(WEB), 40, "").await;
     let stale = by_key(&r, &old);
     let touched = r.conn(WEB);
-    let new = enrolled(&touched, 41, &old.fingerprint).await;
+    let new = enrolled(&r, &touched, 41, &old.fingerprint).await;
     assert_eq!(session_lines(&r).iter().map(|e| e.fingerprint.clone()).collect::<Vec<_>>(), [new.fingerprint]);
     assert_ne!(refusal(call(&stale, list()).await), "(served)", "the old key's connection ended");
     assert_eq!(refusal(call(&touched, list()).await), "(served)");
@@ -209,7 +246,7 @@ async fn a_renewal_takes_the_old_keys_place_and_ends_its_connections() {
     let phone = entries(&r).into_iter().find(|e| e.client_id == "phone-o").unwrap().fingerprint;
     let passkey = entries(&r).into_iter().find(|e| e.client_id == WEB && !fence::is_session_key_line(e)).unwrap().fingerprint;
     for (n, other) in [(42, phone), (43, passkey)] {
-        enrolled(&touched, n, &other).await;
+        enrolled(&r, &touched, n, &other).await;
         assert!(entries(&r).iter().any(|e| e.fingerprint == other));
     }
 }
@@ -218,7 +255,7 @@ async fn a_renewal_takes_the_old_keys_place_and_ends_its_connections() {
 async fn a_revoked_key_is_gone_with_its_connections_and_the_passkeys_but_no_other_keys() {
     let _offer = offering().await;
     let r = browser().await;
-    let (a, b) = (enrolled(&r.conn(WEB), 40, "").await, enrolled(&r.conn(WEB), 41, "").await);
+    let (a, b) = (enrolled(&r, &r.conn(WEB), 40, "").await, enrolled(&r, &r.conn(WEB), 41, "").await);
     let (on_a, on_b, touched) = (by_key(&r, &a), by_key(&r, &b), r.conn(WEB));
     let result::Value::ClientList(left) = call(&on_b, revoke(WEB, &a.fingerprint)).await.expect("its own device's key") else { panic!() };
     let row = left.items.iter().find(|c| c.client_id == WEB).unwrap();
@@ -245,7 +282,7 @@ async fn a_revoked_key_is_gone_with_its_connections_and_the_passkeys_but_no_othe
 async fn another_devices_key_needs_control_and_a_person_who_manages_it() {
     let _offer = offering().await;
     let r = browser().await;
-    let key = enrolled(&r.conn(WEB), 40, "").await;
+    let key = enrolled(&r, &r.conn(WEB), 40, "").await;
     let read = factory(&r.svc, Some("ipad-o"), Scope::Read);
     let refused = refusal(call(&read, revoke(WEB, &key.fingerprint)).await);
     assert!(refused.starts_with("scope-denied"), "{refused}");
@@ -261,7 +298,7 @@ async fn another_devices_key_needs_control_and_a_person_who_manages_it() {
 async fn revoking_the_device_takes_its_session_keys_and_ends_their_connections() {
     let _offer = offering().await;
     let r = browser().await;
-    let key = enrolled(&r.conn(WEB), 40, "").await;
+    let key = enrolled(&r, &r.conn(WEB), 40, "").await;
     let conn = by_key(&r, &key);
     call(&r.socket(), revoke_req(WEB, false)).await.expect("the socket revokes the browser");
     assert!(entries(&r).iter().all(|e| e.client_id != WEB));
@@ -272,7 +309,7 @@ async fn revoking_the_device_takes_its_session_keys_and_ends_their_connections()
 async fn an_expired_edited_or_orphaned_key_serves_nothing() {
     let _offer = offering().await;
     let r = browser().await;
-    let key = enrolled(&r.conn(WEB), 40, "").await;
+    let key = enrolled(&r, &r.conn(WEB), 40, "").await;
     let good: Vec<String> = entries(&r).into_iter().map(|e| e.line).collect();
     assert_eq!(refusal(call(&by_key(&r, &key), list()).await), "(served)");
 
@@ -324,12 +361,97 @@ async fn a_device_keeps_a_bounded_number_and_the_expired_are_swept() {
     }
     write(&r, &lines);
     let nearest = fence::session_key(&session_lines(&r)[1]).unwrap();
-    let new = enrolled(&r.conn(WEB), 90, "").await;
+    let new = enrolled(&r, &r.conn(WEB), 90, "").await;
     let left = session_lines(&r);
     assert_eq!(left.len(), KEPT);
     assert!(left.iter().any(|e| e.fingerprint == new.fingerprint));
     assert!(!left.iter().any(|e| e.fingerprint == nearest.fingerprint), "the one nearest its end made room");
     assert!(left.iter().all(|e| !fence::session_key(e).unwrap().expired(now)));
+}
+
+/// The ov-1927 review's S-1 and W-2 (ov-1948): a page that has a logged-in
+/// connection, and so a touch, still adds no key unless the person verified
+/// a passkey prompt made for exactly that request.
+#[tokio::test]
+async fn a_silent_page_adds_no_session_key() {
+    let _offer = offering().await;
+    let r = browser().await;
+    let conn = r.conn(WEB);
+    let origin = format!("https://{}", fence::app_host());
+    let mine = enroll(&browser_key(40), "");
+
+    let unsigned = refusal(call(&conn, mine.clone()).await);
+    assert!(unsigned.ends_with("step_up_needed"), "no signature: {unsigned}");
+    let touched = refusal(call(&conn, signed_with(&r, &conn, mine.clone(), 0x01).await).await);
+    assert!(touched.ends_with("step_up_failed"), "a touch with nobody verified: {touched}");
+
+    // Signed for one key, sent with the page's own.
+    let mut swapped = signed(&r, &conn, mine.clone()).await;
+    let Some(request::Payload::ClientEnrollSession(p)) = swapped.payload.as_mut() else { unreachable!() };
+    p.public_key = browser_key(41);
+    let refused = refusal(call(&conn, swapped).await);
+    assert!(refused.ends_with("step_up_failed"), "another key: {refused}");
+
+    // Signed for removing a device, sent as this.
+    let mut other = signed(&r, &conn, revoke_req("ipad-o", false)).await;
+    other.method = "client.enroll_session".into();
+    other.payload = mine.payload.clone();
+    let refused = refusal(call(&conn, other).await);
+    assert!(refused.ends_with("step_up_failed"), "another request: {refused}");
+
+    // Another page's prompt, and a challenge this connection never got.
+    let nonce = crate::step_up::tests::nonce(&conn).await;
+    let mut elsewhere = passkey_of(WEB).assert(&r.pin, mine.clone(), &nonce, 0x05, 0, "https://evil.example");
+    elsewhere.step_up.as_mut().unwrap().alg = crate::step_up::ALG_PASSKEY_LINE.into();
+    let refused = refusal(call(&conn, elsewhere).await);
+    assert!(refused.ends_with("step_up_failed"), "another origin: {refused}");
+    let mut unasked = passkey_of(WEB).assert(&r.pin, mine.clone(), &[7u8; 32], 0x05, 0, &origin);
+    unasked.step_up.as_mut().unwrap().alg = crate::step_up::ALG_PASSKEY_LINE.into();
+    let refused = refusal(call(&conn, unasked).await);
+    assert!(refused.ends_with("challenge_expired"), "an unasked challenge: {refused}");
+
+    // Vouched for by anything but the passkey on the line: a registered key's
+    // algorithm, though the same key signs.
+    let nonce = crate::step_up::tests::nonce(&conn).await;
+    let mut as_key = passkey_of(WEB).assert(&r.pin, mine.clone(), &nonce, 0x05, 0, &origin);
+    as_key.step_up.as_mut().unwrap().alg = crate::step_up::ALG_WEBAUTHN.into();
+    let refused = refusal(call(&conn, as_key).await);
+    assert!(refused.ends_with("step_up_failed"), "a registered key's route: {refused}");
+    assert!(session_lines(&r).is_empty(), "nothing was written");
+
+    // Signed, the person verified: written, once.
+    let good = signed(&r, &conn, mine).await;
+    call(&conn, good.clone()).await.expect("the person's own request");
+    assert_eq!(session_lines(&r).len(), 1);
+    let again = refusal(call(&conn, good).await);
+    assert!(again.ends_with("challenge_expired"), "a replay: {again}");
+}
+
+/// Each new session key is pushed to the owner's phones, by the relay's words
+/// around the key's label (ov-1948).
+#[tokio::test]
+async fn a_new_session_key_tells_the_owner() {
+    let _offer = offering().await;
+    let r = browser().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    crate::push::Pairing { relay: format!("http://{}", listener.local_addr().unwrap()), token: "t".into() }.save_in(r.svc.root_dir()).unwrap();
+    let relay = tokio::spawn(crate::push::tests::one_request(listener, "200 OK"));
+    enrolled(&r, &r.conn(WEB), 40, "").await;
+    let (line, body) = tokio::time::timeout(std::time::Duration::from_secs(10), relay).await.expect("the relay was told").unwrap();
+    assert!(line.starts_with("POST /v1/notify/key "), "{line}");
+    assert_eq!((body["kind"].as_str(), body["label"].as_str()), (Some("session_key"), Some("Chrome")), "{body}");
+}
+
+/// The signature is the person at their own line, not an admin's: a Member's
+/// browser keeps a session key at the line's scope as before.
+#[tokio::test]
+async fn a_members_browser_signs_for_its_own_key() {
+    let _offer = offering().await;
+    let r = runner().await;
+    browser_line(&r, "pad-b", 18);
+    let conn = r.conn("pad-b");
+    let key = enrolled(&r, &conn, 40, "").await;
+    assert!(session_lines(&r).iter().any(|e| e.fingerprint == key.fingerprint && e.client_id == "pad-b"));
 }
 
 /// A revoke that lands while the enrollment waits for the lock: the line must
@@ -366,7 +488,7 @@ async fn a_lower_scope_for_the_device_lowers_its_session_keys() {
     let r = runner().await;
     browser_line(&r, "pad-d", 17);
     let conn = r.conn("pad-d");
-    enrolled(&conn, 40, "").await;
+    enrolled(&r, &conn, 40, "").await;
     let lower = Request {
         method: "member.set_access".into(),
         payload: Some(request::Payload::MemberSetAccess(pb::MemberSetAccess { handle: "dan".into(), access: "viewer".into() })),

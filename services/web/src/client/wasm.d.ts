@@ -171,7 +171,7 @@ declare module 'fc-web' {
     devices(keyA: string): Promise<string>
     readonly takesSessionKeys: boolean
     /// `{fingerprint, expiresAt}` as JSON; only on a login the passkey signed.
-    enrollSessionKey(line: string, label: string, replaces: string): Promise<string>
+    enrollSessionKey(line: string, label: string, replaces: string, keyA: string, hostKey: string, assert: (challenge: Uint8Array) => Promise<unknown>): Promise<string>
     /// `[{clientId, fingerprint, label, expiresAt}]` as JSON.
     sessionKeys(): Promise<string>
     revokeSessionKey(device: string, fingerprint: string): Promise<void>

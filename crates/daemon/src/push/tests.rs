@@ -46,7 +46,7 @@ fn a_runner_has_a_name_and_it_is_not_a_domain() {
 
 /// Accept one request on `listener`, answer `status`, and hand back its
 /// request line and body.
-async fn one_request(listener: tokio::net::TcpListener, status: &'static str) -> (String, serde_json::Value) {
+pub(crate) async fn one_request(listener: tokio::net::TcpListener, status: &'static str) -> (String, serde_json::Value) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let (mut socket, _) = listener.accept().await.unwrap();
     let mut seen = Vec::new();

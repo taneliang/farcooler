@@ -572,11 +572,14 @@ impl WebRunner {
     }
 
     /// Enroll `line` as this browser's session key, in place of `replaces`:
-    /// `{fingerprint, expiresAt}`.
+    /// `{fingerprint, expiresAt}`. Signed by the passkey on `key_a`'s line
+    /// through `assert`, which must verify the person (ov-1948): the runner
+    /// takes a session key no other way.
     #[wasm_bindgen(js_name = enrollSessionKey)]
-    pub async fn enroll_session_key(&self, line: String, label: String, replaces: String) -> Result<String, JsValue> {
+    pub async fn enroll_session_key(&self, line: String, label: String, replaces: String, key_a: String, host_key: String, assert: Function) -> Result<String, JsValue> {
         let runner = self.0.clone();
-        let key = runner.session.enroll_session_key(&line, &label, &replaces).await.map_err(|e| web_failure(e.into()))?;
+        let mut signer = JsAuthenticator(assert);
+        let key = runner.enroll_session_key(&line, &label, &replaces, &key_a, &host_key, |challenge| signer.assert(challenge)).await.map_err(web_failure)?;
         Ok(serde_json::json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at }).to_string())
     }
 

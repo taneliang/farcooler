@@ -6,7 +6,7 @@ import { LATE } from '../src/client/passkey-prompt'
 import { type Holder, type KeyStore, type SessionKey, SessionKeys, type SessionSigner } from '../src/client/session-key'
 
 const DAY = 24 * 60 * 60 * 1000
-const target = { id: 'r1', label: 'studio' }
+const target = { id: 'r1', label: 'studio', host_key: 'host-1' }
 
 /// A runner that takes the keys it enrolled, as sshd and the daemon do.
 function setup({ takes = true } = {}) {
@@ -22,8 +22,11 @@ function setup({ takes = true } = {}) {
   const asks: { line: string; replaces: string }[] = []
   let made = 0
   const points = new Map<string, Uint8Array>()
+  /// The person-verified prompts asked, each the challenge it signed.
+  const verified: Uint8Array[] = []
+  const verify = async (challenge: Uint8Array) => { verified.push(challenge); return { uv: true } as unknown as Signed }
   const tab = () => new SessionKeys({
-    store, log, label: () => 'Chrome on Mac', now: () => at.now,
+    store, log, label: () => 'Chrome on Mac', now: () => at.now, verify,
     line: point => { const line = `key-${++made}`; points.set(line, point); return line },
   })
   const holder: Holder = { device: { account: 'me' }, keyLine: 'passkey-1' }
@@ -41,8 +44,13 @@ function setup({ takes = true } = {}) {
     if (byPasskey) await assert(login)
     return {
       byPasskey, takesSessionKeys: takes,
-      enrollSessionKey: async (asked: string, label: string, replaces: string) => {
+      enrollSessionKey: async (asked: string, label: string, replaces: string, keyA: string, hostKey: string, signWith: (c: Uint8Array) => Promise<Signed>) => {
         if (!byPasskey) throw new Error('refused')
+        // The runner's own challenge, signed by the passkey with the person
+        // verified (ov-1948): never the login's touch.
+        expect([keyA, hostKey]).toEqual(['passkey-1', 'host-1'])
+        const signed = (await signWith(new Uint8Array([asks.length]))) as unknown as { uv?: boolean }
+        if (!signed.uv) throw new Error('step_up_failed')
         await enrollment.before()
         expect(label).toBe('Chrome on Mac')
         asks.push({ line: asked, replaces })
@@ -52,7 +60,7 @@ function setup({ takes = true } = {}) {
       },
     }
   }
-  return { tab, keys: tab(), holder, kept, at, on, asks, log, touch, connect, enrollment, touches: () => touches }
+  return { tab, keys: tab(), holder, kept, at, on, asks, log, touch, connect, enrollment, touches: () => touches, verified }
 }
 
 /// Signs in and lets the enrollment behind it finish.
@@ -146,6 +154,29 @@ describe('a session key', () => {
     expect((await signIn(s)).byPasskey).toBe(false)
   })
 
+  it('is enrolled only with a prompt that verifies the person, once per key (ov-1948)', async () => {
+    const s = setup()
+    await signIn(s)
+    expect(s.verified.length).toBe(1)
+    expect(s.kept.size).toBe(1)
+    // A login with the key asks nothing more.
+    await signIn(s)
+    expect(s.verified.length).toBe(1)
+  })
+
+  it('is not kept when the person declines to verify, and the login stands', async () => {
+    const s = setup()
+    const declining = new SessionKeys({
+      store: { get: async () => undefined, put: async () => { throw new Error('kept a key nobody verified') }, remove: async () => {} },
+      line: () => 'key-x', label: () => 'Chrome on Mac', now: () => 0, log: s.log,
+      verify: async () => { throw new Error('declined') },
+    })
+    const runner = await declining.signIn(s.holder, target, s.touch, s.connect)
+    expect(runner.byPasskey).toBe(true)
+    await vi.waitFor(() => expect(s.log).toHaveBeenCalledWith('session-key-not-enrolled:declined'))
+    expect(s.asks.length).toBe(0)
+  })
+
   it('is not enrolled over a login another tab made, whose touch enrolls it', async () => {
     const s = setup()
     const enrollSessionKey = vi.fn()
@@ -190,7 +221,7 @@ describe('a session key', () => {
     const s = setup()
     const broken = new SessionKeys({
       store: { get: async () => { throw new Error('blocked') }, put: async () => { throw new Error('blocked') }, remove: async () => {} },
-      line: () => 'key-x', label: () => 'Chrome on Mac', now: () => 0, log: s.log,
+      line: () => 'key-x', label: () => 'Chrome on Mac', now: () => 0, log: s.log, verify: async () => ({}) as Signed,
     })
     expect((await broken.signIn(s.holder, target, s.touch, s.connect)).byPasskey).toBe(true)
     expect(s.touches()).toBe(1)

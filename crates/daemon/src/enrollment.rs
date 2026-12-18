@@ -224,7 +224,7 @@ async fn enroll_held(
     let vouched_by = caller.as_ref().and_then(|c| c.stepped_up.as_ref())
         .filter(|s| owner_binds && s.method == "client.enroll" && !s.browser && crate::cutover_grant::owners_vouched_device(&store, &s.device))
         .map(|s| s.device.clone());
-    blocking(move || {
+    let enrolled = blocking(move || {
         held();
         let bind = std::cell::Cell::new(None);
         // Read and write under ONE lock hold. Two enrollments landing in the same
@@ -367,7 +367,14 @@ async fn enroll_held(
         }
         Ok(out)
     })
-    .await
+    .await;
+    // Every new device is pushed to the owner's phones (ov-1948, the ov-1927
+    // review's S-1): only the owner can tell theirs from one a page or a
+    // stolen session added.
+    if let Ok(ClientEnrollResult { client: Some(added), already_enrolled: false }) = &enrolled {
+        crate::push::key_notice::tell_owner(svc, crate::push::key_notice::Added::Device, &added.label, &added.client_id);
+    }
+    enrolled
 }
 
 /// [`revoke`] for many devices at once (ov-783, the released devices'

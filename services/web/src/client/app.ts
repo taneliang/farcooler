@@ -1443,7 +1443,10 @@ async function start(watch: StartWatch): Promise<void> {
     email,
     user: await userHandle(account),
     ...makeDialer(account, () => session.keyLine, pageLeaving(), relayRaw),
-    keys: new SessionKeys({ store: keyStore, line: sessionKeyLine, label: thisDevice, now: () => Date.now(), log: logLine }),
+    keys: new SessionKeys({
+      store: keyStore, line: sessionKeyLine, label: thisDevice, now: () => Date.now(), log: logLine,
+      verify: challenge => verifyWith(session.device.passkey as Passkey, rpId(), challenge),
+    }),
     vaults: [],
     pins: [],
     passkeyDevices: passkeyDevices(me?.devices),

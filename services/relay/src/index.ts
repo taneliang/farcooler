@@ -30,6 +30,7 @@ import { grantKey, retireOldTokens, runnerAccount, runnerKey as directoryInstall
 import { HEARTBEAT_BEAT_MAX, HEARTBEAT_INVENTORY_MAX, HEARTBEAT_READ_MAX, readLimited } from './heartbeat-body'
 import { keepsEvent } from './event-classes'
 import { notifyMember } from './member-notice'
+import { notifyKey } from './key-notice'
 import { leadPlan, storePlan, type PlanLead } from './plan-glance'
 import { pulseTurns } from './pulse-turns'
 import { pruneSessionsSeen } from './session-prune'
@@ -189,6 +190,8 @@ export default {
           return await notify(request, env, ctx)
         case '/v1/notify/member':
           return await notifyMember(request, env, ctx)
+        case '/v1/notify/key':
+          return await notifyKey(request, env, ctx)
         case '/v1/notify/retire':
           return await retireActivities(request, env)
         case '/v1/heartbeat':

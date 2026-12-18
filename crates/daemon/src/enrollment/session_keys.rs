@@ -7,7 +7,12 @@
 //!
 //! ## What the runner holds to
 //!
-//! - **Only a touch enrolls one.** The connection must have logged in on the
+//! - **Only the person enrolls one** (ov-1948, the ov-1927 review's S-1). The
+//!   request must carry the passkey's own signature over it, made with the
+//!   person verified (`step_up::SIGNED_BY_LINE`): the login's touch, which
+//!   verifies nobody, is not enough, and neither is page script that has a
+//!   logged-in connection.
+//! - **Only a touch's connection enrolls one.** The connection must have logged in on the
 //!   passkey's own line. One a session key logged in carries that key's name
 //!   from the forced command (`Session::by_session_key`) and is refused, so a
 //!   session key can't enroll another, renew itself or outlive its seven days.
@@ -19,10 +24,10 @@
 //! - **It ends with its passkey.** It shares the device's client id, so
 //!   `client.revoke` takes it in the same write, and a demotion lowers it.
 //!
-//! **What this doesn't stop.** Script running in the page while a passkey's
-//! connection is open can ask for one too, for a key of its own choosing. It
-//! gets what that connection may already do, for seven days. That is the trade
-//! the owner made for no touch; docs/farcooler-design.md says it.
+//! **What this doesn't stop.** Script running in the page can still put a key
+//! of its own choosing behind a prompt the person answers, as a page can ask
+//! the passkey for anything. Each new key is pushed to the owner's phones
+//! (`push::key_notice`), so it isn't silent either.
 
 use std::sync::Arc;
 
@@ -36,6 +41,7 @@ use super::{Refusal, attributed, blocking, listing, now_millis, read, read_back,
 use crate::person_access::{Authority, may_manage};
 use crate::service::Service;
 use crate::sessions::Session;
+use crate::step_up::Stepped;
 
 /// The most session keys one device keeps here. A passkey synced between
 /// browsers is one device with a key in each; past this, the one nearest its
@@ -85,8 +91,25 @@ pub(super) fn listed(entries: &[Entry], now_secs: i64, row: impl Fn(&Entry) -> E
 }
 
 /// `client.enroll_session`.
-pub async fn enroll_session_key(svc: &Service, peer: &Peer, session: &Arc<Session>, request: &ClientEnrollSession) -> Result<ClientEnrollSessionResult> {
-    enroll_held(svc, peer, session, request, || ()).await
+/// `stepped` is the request's admission (`step_up::admit`): it must be the
+/// passkey's signature, on this device's line, over this method.
+pub async fn enroll_session_key(
+    svc: &Service,
+    peer: &Peer,
+    session: &Arc<Session>,
+    stepped: Option<&Stepped>,
+    request: &ClientEnrollSession,
+) -> Result<ClientEnrollSessionResult> {
+    let signed = stepped.is_some_and(|s| s.browser && s.method == "client.enroll_session" && Some(s.device.as_str()) == peer.client_id.as_deref());
+    if !signed {
+        tracing::warn!(client = ?peer.client_id, "refused: a session key without its passkey's signature");
+        return Err(DomainError::Conflict { what: "step_up_needed" });
+    }
+    let enrolled = enroll_held(svc, peer, session, request, || ()).await?;
+    if let (Some(device), Some(key)) = (peer.client_id.as_deref(), enrolled.key.as_ref()) {
+        crate::push::key_notice::tell_owner(svc, crate::push::key_notice::Added::SessionKey, &key.label, device);
+    }
+    Ok(enrolled)
 }
 
 /// [`enroll_session_key`], running `held` just before it takes the fence

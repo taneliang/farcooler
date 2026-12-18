@@ -24,21 +24,24 @@ impl Session {
         self.capabilities().iter().any(|c| c == SESSION_KEYS)
     }
 
-    /// Enroll `public_key` for this browser, in place of `replaces` when it
-    /// names this browser's last one. Served only on a connection the passkey
-    /// logged in.
-    pub async fn enroll_session_key(&self, public_key: &str, label: &str, replaces: &str) -> Result<pb::BrowserSessionKey, SessionError> {
-        const METHOD: &str = "client.enroll_session";
-        require(self.capabilities(), SESSION_KEYS, METHOD)?;
-        let payload = request::Payload::ClientEnrollSession(pb::ClientEnrollSession {
-            public_key: public_key.to_string(),
-            label: label.to_string(),
-            replaces: replaces.to_string(),
-        });
-        match self.value(METHOD, None, Some(payload)).await? {
+    /// The arguments `client.enroll_session` is signed over (`step_up_begin`,
+    /// ov-1948): the runner enrolls a session key only with the passkey's
+    /// signature over exactly this request, the person verified.
+    pub fn enroll_session_args(public_key: &str, label: &str, replaces: &str) -> Value {
+        json!({ "publicKey": public_key, "label": label, "replaces": replaces })
+    }
+
+    /// Whether `value`, a signed call's answer, is an enrolled session key.
+    pub fn enrolled_session_key(value: result::Value) -> Result<pb::BrowserSessionKey, SessionError> {
+        match value {
             result::Value::ClientEnrollSession(pb::ClientEnrollSessionResult { key: Some(key) }) => Ok(key),
             other => Err(wrong("client_enroll_session", &other)),
         }
+    }
+
+    /// Whether this runner may be asked for one at all.
+    pub fn may_enroll_session_key(&self) -> Result<(), SessionError> {
+        require(self.capabilities(), SESSION_KEYS, "client.enroll_session")
     }
 
     /// Remove one of `client_id`'s session keys. Answers with the devices

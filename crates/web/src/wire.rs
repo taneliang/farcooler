@@ -173,6 +173,27 @@ impl Runner {
         }
     }
 
+    /// Enroll `line` as this browser's session key (ov-1899), signed by this
+    /// browser's passkey with the person verified (ov-1948).
+    pub async fn enroll_session_key<F, Fut>(
+        &self,
+        line: &str,
+        label: &str,
+        replaces: &str,
+        key_line: &str,
+        host_key: &str,
+        assert: F,
+    ) -> Result<farcooler_protocol::v1::BrowserSessionKey, WebError>
+    where
+        F: FnOnce(Vec<u8>) -> Fut,
+        Fut: Future<Output = Result<Assertion, SignError>>,
+    {
+        self.session.may_enroll_session_key()?;
+        let args = Session::enroll_session_args(line, label, replaces);
+        let answer = self.passkey_approved("client.enroll_session", &args, key_line, host_key, assert).await?;
+        Ok(Session::enrolled_session_key(answer)?)
+    }
+
     /// Take `device` off this runner, approved with this browser's passkey.
     pub async fn remove_device<F, Fut>(&self, device: &str, key_line: &str, host_key: &str, assert: F) -> Result<(), WebError>
     where

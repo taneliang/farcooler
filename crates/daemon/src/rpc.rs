@@ -243,6 +243,12 @@ impl RpcFactory {
         self.with_caller_pid(Some(pid.unwrap_or(crate::caller_seat::UNKNOWN_PID)))
     }
 
+    /// Who this connection is.
+    #[cfg(test)]
+    pub(crate) fn peer(&self) -> &Peer {
+        &self.peer
+    }
+
     /// A login with a browser's session key (ov-1899), as the preamble named it.
     pub fn with_session_key(self, word: Option<String>) -> Self {
         if let Some(word) = word {
@@ -1068,7 +1074,7 @@ impl Rpc {
                 let Some(request::Payload::ClientEnrollSession(p)) = req.payload else {
                     return Err(DomainError::InvalidArgument { what: "payload" });
                 };
-                Ok(result::Value::ClientEnrollSession(crate::enrollment::enroll_session_key(svc, &self.peer, &self.session, &p).await?))
+                Ok(result::Value::ClientEnrollSession(crate::enrollment::enroll_session_key(svc, &self.peer, &self.session, self.stepped.get(), &p).await?))
             }
             "client.revoke_session" => {
                 let Some(request::Payload::ClientRevokeSession(p)) = req.payload else {

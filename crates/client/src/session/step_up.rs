@@ -65,6 +65,13 @@ pub(super) fn build(method: &str, args: &serde_json::Value) -> Result<farcooler_
             teammate_bind(args),
             &text("model"),
         )?,
+        // A browser's own session key (ov-1899), signed by its passkey with
+        // the person verified (ov-1948): the runner takes it no other way.
+        "client.enroll_session" => request::Payload::ClientEnrollSession(farcooler_protocol::v1::ClientEnrollSession {
+            public_key: need("publicKey")?,
+            label: text("label"),
+            replaces: text("replaces"),
+        }),
         "member.set_access" => request::Payload::MemberSetAccess(farcooler_protocol::v1::MemberSetAccess {
             handle: need("handle")?,
             access: need("access")?,
@@ -101,6 +108,9 @@ pub(super) fn build(method: &str, args: &serde_json::Value) -> Result<farcooler_
     built.required_capabilities = vec![farcooler_protocol::capability::STEP_UP.to_string()];
     if matches!(method, "member.set_access" | "client.set_cap") || args.get("teammate").is_some() {
         built.required_capabilities.push(farcooler_protocol::capability::PERSON_ACCESS.to_string());
+    }
+    if method == "client.enroll_session" {
+        built.required_capabilities.push(farcooler_protocol::capability::SESSION_KEYS.to_string());
     }
     built.payload = Some(payload);
     Ok(built)
