@@ -27,5 +27,5 @@ export default function GlacierBoard(props: { onTicket(key: string): Promise<voi
     draw(null)
     return () => mounted.dispose()
   }, [onTicket])
-  return <div ref={host} className="g-root" style={{ height: '100vh', display: 'flex', flexDirection: 'column' }} />
+  return <div ref={host} className="g-root" style={{ flex: 1, minWidth: 0, height: '100vh', display: 'flex', flexDirection: 'column' }} />
 }

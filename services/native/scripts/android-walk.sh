@@ -13,6 +13,16 @@
 #
 # Each wait is on the local test setup's log, not the clock: the emulator may
 # be running in software (no KVM), where everything is slow.
+#
+# On Carson (no KVM for the engine's user) the emulator that stays up is the
+# AOSP image, not google_apis, whose Play services processes starve
+# system_server until its watchdog restarts it:
+#
+#   android sdk install 'system-images;android-30;default;x86_64' emulator platform-tools
+#   ANDROID_I_WANT_MY_TCG=yes emulator -avd <avd> -no-window -no-audio \
+#     -no-boot-anim -no-snapshot -accel off -gpu swiftshader_indirect -cores 4
+#
+# It boots in about 20 minutes; installing the APK takes about 3 more.
 set -euo pipefail
 apk=$1
 shots=$2
@@ -35,16 +45,18 @@ open() { adb shell am start -W -a android.intent.action.VIEW -d "$1" $pkg >/dev/
 
 adb install -r "$apk"
 adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
+# A slow emulator's "isn't responding" dialogs would cover the screenshots.
+adb shell settings put global hide_error_dialogs 1
 
 launched=$(count launched)
 open 'farcooler-spike://needs'
-sleep 30
+sleep 60
 shot android-native-needs
 open 'farcooler-spike://web-needs'
-sleep 60
+sleep 90
 shot android-dom-needs
 open 'farcooler-spike://web-board'
-sleep 60
+sleep 90
 shot android-dom-board
 
 open 'farcooler-spike://device?run=1'
