@@ -31,7 +31,7 @@
  },
  "exempt": {
   "services/web/src/client/app.ts": 9,
-  "services/web/src/client/copy.ts": 13,
+  "services/web/src/client/copy.ts": 14,
   "services/web/src/client/device-name.ts": 1,
   "services/web/src/client/device.ts": 2,
   "services/web/src/client/needs-present.ts": 1,

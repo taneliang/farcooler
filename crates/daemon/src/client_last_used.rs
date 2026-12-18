@@ -51,7 +51,7 @@ pub fn all(root: &Path) -> HashMap<String, i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{all, note, read};
 
     #[test]
     fn a_connection_is_noted_once_a_minute_and_read_back() {

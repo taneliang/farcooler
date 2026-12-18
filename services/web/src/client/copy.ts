@@ -84,7 +84,7 @@ export function connectFailure(word: string, runner: string): string {
     case 'bad_key':
       return "This browser’s passkey couldn’t sign in. Reload the page and try again."
     case 'passkey_switched':
-      return `Your device answered with another of your Far Cooler passkeys, so it didn’t connect to ${runner}. Far Cooler uses that one now. Connect again.`
+      return `Your device answered with another of your Far Cooler passkeys, so it didn’t connect to ${runner}. Far Cooler uses that one now. Connect again.` // platform copy: this browser's passkey prompt
     case 'passkey_declined':
       return `Far Cooler didn’t get your passkey, so it didn’t connect to ${runner}. Try again, then touch your passkey when your browser asks.`
     case 'passkey_late':

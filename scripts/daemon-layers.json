@@ -84,6 +84,7 @@
   "access": [
    "access_migration",
    "allowlist",
+   "client_last_used",
    "approvals",
    "caller_person",
    "caller_seat",
