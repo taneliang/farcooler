@@ -20,6 +20,18 @@ describe('the last place (ov-1930)', () => {
     expect(placeToReopen(s, 'acct', at('/connect'), any)).toBeNull()
   })
 
+  it('treats a restored tab or relaunched PWA, whose address names the runner, as a reopen', () => {
+    const s = store()
+    rememberPlace(s, 'acct', 'r1', at('/?runner=r1&view=board'))
+    const restored = at('/?runner=r1&view=board')
+    expect(placeToReopen(s, 'acct', restored, any)?.href).toBe(restored.href)
+    expect(placeToReopen(s, 'acct', restored, id => id !== 'r1')).toBeNull()
+    // Another runner's link is a fresh visit, unless the page was reloaded or came back to.
+    expect(placeToReopen(s, 'acct', at('/?runner=r2'), any)).toBeNull()
+    expect(placeToReopen(s, 'acct', at('/?runner=r2'), any, true)?.search).toBe('?runner=r2')
+    expect(placeToReopen(s, 'other', restored, any, true)).toBeNull()
+  })
+
   it('remembers the runner chosen last, and Sign Out forgets it', () => {
     const s = store()
     rememberPlace(s, 'acct', 'r1', at('/?runner=r1'))

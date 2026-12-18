@@ -497,14 +497,20 @@ function stopNeeds(): void {
   installShellHandlers()
 }
 
+/// A reload, or a step back or forward to this page, is the page reopened (ov-1930).
+function restoredPage(): boolean {
+  const type = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type
+  return type === 'reload' || type === 'back_forward'
+}
+
 /// The start screen, or straight to the runner when a tab here is signed in to
 /// it already (ov-1898). `alone` never looks for one.
 async function work(session: Session, alone = false): Promise<void> {
   const granted = session.device.runners ?? []
   const added = takeAdded()
   // A reopened page with no runner named goes where this browser last was (ov-1930).
-  const back = added || alone || session.local ? null : placeToReopen(localStorage, session.device.account, links.here(), id => runners.some(r => r.id === id && r.why === ''))
-  if (back) moveUrl(history.state, back, false)
+  const back = added || alone || session.local ? null : placeToReopen(localStorage, session.device.account, links.here(), id => runners.some(r => r.id === id && r.why === ''), restoredPage())
+  if (back && back.href !== links.here().href) moveUrl(history.state, back, false)
   if (!added && !await linkNames(session)) return
   const wanted = linkedRunner()
   const target = added

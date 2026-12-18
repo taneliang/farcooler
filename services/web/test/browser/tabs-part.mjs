@@ -111,6 +111,42 @@ await appWalk(async () => {
   await reopens('a reload at the last place', () => page.reload())
   await reopens('a cold reopen at the bare address', () => page.goto(origin))
 
+  // A browser started afresh holds no shared login (its worker is new): a tab
+  // restored at its address, and one opened at the bare address, both go in
+  // at once on the runner and page that were open, asking the passkey once and
+  // never showing Connect. A refusal gives the one-line failure and the
+  // chooser, with no second ask.
+  const coldTab = async (what, { restored, refuse = false }) => {
+    const want = here(page.url())
+    const tab = await context.newPage()
+    watch(tab)
+    await authenticator(context, tab)
+    await tab.addInitScript(refuse => {
+      delete globalThis.SharedWorker
+      if (refuse) globalThis.__fcRefuseOnce = true
+    }, refuse)
+    const before = { touches, logins: logins() }
+    await tab.goto(restored ? `${origin}${want}` : origin)
+    if (refuse) {
+      await tab.waitForFunction(() => document.getElementById('status')?.textContent?.includes('didn’t get your passkey'), null, { timeout: 30_000 }).catch(() => failures.push(`${what}: a refusal never said so in one line`))
+      await tab.waitForSelector('#runner-choice:not([hidden])', { timeout: 10_000 }).catch(() => failures.push(`${what}: a refusal never offered the chooser`))
+      await new Promise(r => setTimeout(r, 2_000))
+      if (touches !== before.touches) failures.push(`${what}: a refusal was followed by ${touches - before.touches} more touches`)
+      if (await tab.locator('#status-action', { hasText: /^Use Passkey$/ }).count()) failures.push(`${what}: a refusal offered a second ask`)
+    } else {
+      const asked = await arrive(tab)
+      const spent = touches - before.touches
+      console.log(`${what}: ${spent} touches, ${asked ? 'asked for a click' : 'no click'}`)
+      if (asked || spent > 1) failures.push(`${what} cost ${spent} touches${asked ? ' and a click' : ''}`)
+      if (here(tab.url()) !== want) failures.push(`${what} landed on ${here(tab.url())}, not ${want}`)
+    }
+    await tab.close()
+  }
+  await coldTab('a restored tab, with no shared login', { restored: true })
+  await coldTab('a cold start at the bare address, with no shared login', { restored: false })
+  await coldTab('a restored tab whose passkey is refused', { restored: true, refuse: true })
+  await coldTab('a cold start whose passkey is refused', { restored: false, refuse: true })
+
   // Every way back, for the report. What isn't asserted says what it costs.
   await costs('the network going and coming back', async () => {
     await context.setOffline(true)
