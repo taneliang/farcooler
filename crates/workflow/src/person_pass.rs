@@ -86,16 +86,27 @@ impl State {
             .collect()
     }
 }
+/// What the runtime saw comparing a kept pass with a rebuilt candidate (`Command::CarryPass`).
+pub(super) struct Carry<'a> {
+    pub run: &'a str, pub step: &'a str, pub approved: &'a str, pub candidate: &'a str, pub unchanged: bool,
+    pub range_diff: &'a str, pub bases: Option<&'a CarryBases>, pub changed: &'a [String],
+}
+/// The longest changed path a comparison may name.
+const MAX_CHANGED_PATH_BYTES: usize = 1024;
 /// The runtime's comparison of a kept pass with the rebuilt candidate (ov-1687). An unchanged change carries the pass
 /// over and returns the evidence to pass the step with; a changed one asks the person again. Either way the card
 /// shows the range-diff, and only that, so the person reads what the rebuild changed rather than the whole change.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn carry_pass(item: &mut Item, input: &Input, run: &str, step: &str, approved: &str, candidate: &str,
-    unchanged: bool, range_diff: &str) -> Result<Option<Evidence>, Refusal>
-{
+/// Since ov-1954 the comparison names both bases, which the card and the run's history keep, and the routed files
+/// that changed; a verdict of unchanged that names a changed file is refused, so no pass carries over a change the
+/// person didn't see.
+pub(super) fn carry_pass(item: &mut Item, input: &Input, carry: Carry) -> Result<Option<Evidence>, Refusal> {
+    let Carry { run, step, approved, candidate, unchanged, range_diff, bases, changed } = carry;
     // Only the runtime reads git. A person passes with `Review`, and no one passes for them.
     controller(input)?;
     if range_diff.len() > MAX_RANGE_DIFF_BYTES || !valid_id(approved) || !valid_id(candidate) { return Err(Refusal::Invalid); }
+    if bases.is_some_and(|b| !valid_id(&b.approved) || !valid_id(&b.candidate)) || changed.len() > MAX_CARRY_CHANGED_PATHS
+        || changed.iter().any(|p| p.is_empty() || p.len() > MAX_CHANGED_PATH_BYTES) || (unchanged && !changed.is_empty())
+    { return Err(Refusal::Invalid); }
     let Some((owed_step, pass, owed_candidate)) = owed(item) else { return Err(Refusal::Stale) };
     if item.run != run || owed_step != step || pass.evidence.candidate != approved || owed_candidate != candidate {
         return Err(Refusal::Stale);
@@ -106,10 +117,26 @@ pub(super) fn carry_pass(item: &mut Item, input: &Input, run: &str, step: &str, 
     let passed = passed_commit(&pass).to_owned();
     let came_back = pass.returned.as_deref().map_or(String::new(), |why| format!(" It came back because: {why}"));
     let shown = if range_diff.trim().is_empty() { String::new() } else { format!("\n\nRange-diff:\n{}", range_diff.trim_end()) };
+    let text = match (unchanged, bases) {
+        // Events from before ov-1954 read as they always did.
+        (true, None) => format!("{person} passed {passed} at revision {}. The rebuild {candidate} makes the same change \
+            against its own base, apart from the lines that resolve the rebase's conflicts, so that pass carries over.{came_back}",
+            pass.revision),
+        (false, None) => format!("Asked again: {person} passed {passed} at revision {}, and the rebuild {candidate} changed \
+            the work beyond resolving the rebase's conflicts. The range-diff shows only what changed since that pass.{came_back}",
+            pass.revision),
+        (true, Some(b)) => format!("{person} passed {passed} on base {} at revision {}. The rebuild {candidate} on base {} \
+            makes the same change to the paths routed to {person}: the same patch-id, or only the lines that resolve the \
+            rebase's conflicts, so that pass carries over.{came_back}", b.approved, pass.revision, b.candidate),
+        (false, Some(b)) => {
+            let files = if changed.is_empty() { String::new() } else { format!(" Changed since that pass: {}.", changed.join(", ")) };
+            format!("Asked again: {person} passed {passed} on base {} at revision {}, and the rebuild {candidate} on base {} \
+                changed what {person} approved beyond resolving the rebase's conflicts.{files} The range-diff shows only what \
+                changed since that pass.{came_back}", b.approved, pass.revision, b.candidate)
+        }
+    };
+    item.reason = Some(format!("{}{shown}", format_reason(step, &text, None)));
     if unchanged {
-        item.reason = Some(format!("{}{shown}", format_reason(step, &format!("{person} passed {passed} at revision {}. The \
-            rebuild {candidate} makes the same change against its own base, apart from the lines that resolve the \
-            rebase's conflicts, so that pass carries over.{came_back}", pass.revision), None)));
         pass.passed = Some(passed);
         pass.evidence = evidence.clone();
         pass.returned = None;
@@ -117,9 +144,6 @@ pub(super) fn carry_pass(item: &mut Item, input: &Input, run: &str, step: &str, 
         item.passes.insert(step.into(), pass);
         Ok(Some(evidence))
     } else {
-        item.reason = Some(format!("{}{shown}", format_reason(step, &format!("Asked again: {person} passed {passed} at \
-            revision {}, and the rebuild {candidate} changed the work beyond resolving the rebase's conflicts. The \
-            range-diff shows only what changed since that pass.{came_back}", pass.revision), None)));
         pass.compared = Some(candidate.into());
         item.passes.insert(step.into(), pass);
         Ok(None)

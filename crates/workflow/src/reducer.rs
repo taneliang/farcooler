@@ -34,7 +34,7 @@ mod group_fold;
 mod person_pass;
 #[path = "publication.rs"]
 mod publication;
-use person_pass::{carried_pass, carry_pass, note_returns};
+use person_pass::{carried_pass, carry_pass, note_returns, Carry};
 use group_fold::{conflict_brief, consolidate_groups, has_room, restart_group};
 use resource_reducer::ready;
 use state_validity::valid_state;
@@ -309,8 +309,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     }
                 }
                 // The runtime's look at a rebuilt candidate (ov-1687). No one but the person passes the step.
-                Command::CarryPass { run, step, approved, candidate, unchanged, range_diff, .. } =>
-                    if let Some(e) = carry_pass(&mut item, input, run, step, approved, candidate, *unchanged, range_diff)? {
+                Command::CarryPass { run, step, approved, candidate, unchanged, range_diff, bases, changed, .. } =>
+                    if let Some(e) = carry_pass(&mut item, input, Carry { run, step, approved, candidate, unchanged: *unchanged,
+                        range_diff, bases: bases.as_ref(), changed })? {
                     finish(&mut item, id, input, true, &e, None, Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
                 },
                 Command::Observe { effect, run, fence, outcome, .. }

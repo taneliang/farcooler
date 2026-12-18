@@ -226,6 +226,12 @@ pub struct PersonPass {
 /// lines that resolve a rebase's conflicts, the pass carries over (`Command::CarryPass`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PassCheck { pub item: String, pub run: String, pub step: String, pub approved: String, pub candidate: String }
+/// Where the two changes a pass comparison read start (ov-1954): the approved commit's base and the rebuilt one's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CarryBases { pub approved: String, pub candidate: String }
+/// The most changed files a pass comparison names (ov-1954); the range-diff shows the rest.
+pub const MAX_CARRY_CHANGED_PATHS: usize = 32;
 /// The most of a range-diff a card shows (ov-1687).
 pub const MAX_RANGE_DIFF_BYTES: usize = 6000;
 /// The most of a return's reason a pass keeps.
@@ -708,9 +714,13 @@ pub enum Command {
     /// that step is stopped first; a failed run runs again.
     SetModel { item: String, model: String, #[serde(default, skip_serializing_if = "Option::is_none")] step: Option<String> },
     /// The runtime compared a kept person pass with the run's rebuilt candidate (ov-1687; `State::pass_checks`).
-    /// `unchanged`: the candidate's change against its own base is the approved one's, apart from the lines that
-    /// resolve a rebase's conflicts, so the pass carries over. Either way the card shows `range_diff`.
-    CarryPass { item: String, run: String, step: String, approved: String, candidate: String, unchanged: bool, range_diff: String },
+    /// `unchanged`: the candidate's change to the paths routed to the person, against its own base, is the approved
+    /// one's (ov-1954), so the pass carries over. Either way the card shows `range_diff`. `bases` are where the two
+    /// changes start, and `changed` the routed files that differ, at most `MAX_CARRY_CHANGED_PATHS`; events from
+    /// before ov-1954 have neither.
+    CarryPass { item: String, run: String, step: String, approved: String, candidate: String, unchanged: bool, range_diff: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] bases: Option<CarryBases>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")] changed: Vec<String> },
     /// The orchestrator sends a run back to its last build step, with a reason the agent is told (ov-968).
     SendBack { item: String, reason: String },
     /// The orchestrator closes a Failed run whose work is already on the target branch: the ticket lands with

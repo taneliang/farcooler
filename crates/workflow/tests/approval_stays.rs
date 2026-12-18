@@ -205,7 +205,7 @@ impl Log {
         let c = checks[0].clone();
         assert_eq!((c.item.as_str(), c.step.as_str(), c.approved.as_str(), c.candidate.as_str()), (id, "approve", SAME, OTHER));
         self.try_run(Command::CarryPass { item: c.item, run: c.run, step: c.step, approved: c.approved, candidate: c.candidate,
-            unchanged, range_diff: RANGE_DIFF.into() }, Grant::Controller)
+            unchanged, range_diff: RANGE_DIFF.into(), bases: None, changed: vec![] }, Grant::Controller)
     }
 }
 
@@ -222,7 +222,7 @@ fn a_rebase_only_send_back_lands_on_the_owners_one_pass() {
     // Only the runtime's look carries it: the owner's own grant is a review, and a person cannot submit a carry.
     let check = log.state.pass_checks()[0].clone();
     assert_eq!(log.try_run(Command::CarryPass { item: check.item.clone(), run: check.run.clone(), step: check.step.clone(),
-        approved: check.approved.clone(), candidate: check.candidate.clone(), unchanged: true, range_diff: RANGE_DIFF.into() },
+        approved: check.approved.clone(), candidate: check.candidate.clone(), unchanged: true, range_diff: RANGE_DIFF.into(), bases: None, changed: vec![] },
         Grant::Decision { principal: "orchestrator".into() }), Err(Refusal::Unauthorized));
     log.carry("ov-1538", true).unwrap();
     let ticket = log.item("ov-1538");
@@ -270,6 +270,76 @@ fn a_carry_for_a_pass_that_never_went_back_is_stale() {
     let i = log.item("ov-1538");
     assert!(log.state.pass_checks().is_empty());
     assert_eq!(log.try_run(Command::CarryPass { item: "ov-1538".into(), run: i.run.clone(), step: "approve".into(),
-        approved: SAME.into(), candidate: OTHER.into(), unchanged: true, range_diff: String::new() }, Grant::Controller),
+        approved: SAME.into(), candidate: OTHER.into(), unchanged: true, range_diff: String::new(), bases: None, changed: vec![] }, Grant::Controller),
         Err(Refusal::Stale));
+}
+
+// ov-1954: on Dec 17 the owner passed ov-1942 three times and ov-1899 twice, each time for a change a rebase left the
+// same. The runtime now compares the change to the paths routed to the owner, and says where both changes start.
+
+const APPROVED_BASE: &str = "a11ba5e000000000000000000000000000000000";
+const REBUILT_BASE: &str = "b22ba5e000000000000000000000000000000000";
+
+impl Log {
+    fn carry_routed(&mut self, id: &str, changed: Vec<String>) -> Result<Transition, Refusal> {
+        let c = self.state.pass_checks().pop().expect("a comparison is owed");
+        assert_eq!(c.item, id);
+        self.try_run(Command::CarryPass { item: c.item, run: c.run, step: c.step, approved: c.approved, candidate: c.candidate,
+            unchanged: changed.is_empty(), range_diff: RANGE_DIFF.into(),
+            bases: Some(CarryBases { approved: APPROVED_BASE.into(), candidate: REBUILT_BASE.into() }), changed }, Grant::Controller)
+    }
+}
+
+#[test]
+fn the_same_routed_change_carries_over_and_history_names_both_bases() {
+    let mut log = at_approve();
+    log.owner_passes("ov-1538");
+    log.join_and_conflict("ov-1538");
+    log.build_to_approve("ov-1538", OTHER);
+    log.carry_routed("ov-1538", vec![]).unwrap();
+    let ticket = log.item("ov-1538");
+    assert_eq!(ticket.phase, Phase::WaitingJoin, "the owner's original pass passes the gate: {:?}", ticket.reason);
+    let reason = ticket.reason.clone().unwrap();
+    assert!(reason.starts_with("approve: owner passed") && reason.contains("carries over") && reason.contains(SAME)
+        && reason.contains(OTHER) && reason.contains(APPROVED_BASE) && reason.contains(REBUILT_BASE), "{reason}");
+    assert_eq!(ticket.passes["approve"].passed.as_deref(), Some(SAME), "the pass remembers the commit the owner saw");
+    // The accepted event, which history replays, keeps both bases.
+    assert!(log.inputs.iter().any(|i| matches!(&i.command, Command::CarryPass { unchanged: true, bases: Some(b), .. }
+        if b.approved == APPROVED_BASE && b.candidate == REBUILT_BASE)));
+    let reviews = log.inputs.iter().filter(|i| matches!(i.command, Command::Review { .. })).count();
+    assert_eq!(reviews, 1, "the owner passed once");
+    assert_eq!(digest(&log.state), log.replay_digest());
+}
+
+#[test]
+fn a_changed_routed_path_asks_again_and_says_what_changed() {
+    let mut log = at_approve();
+    log.owner_passes("ov-1538");
+    log.join_and_conflict("ov-1538");
+    log.build_to_approve("ov-1538", OTHER);
+    log.carry_routed("ov-1538", vec!["site/page.txt".into()]).unwrap();
+    let ticket = log.item("ov-1538");
+    assert_eq!((ticket.phase.clone(), ticket.stage), (Phase::WaitingReview, 4));
+    let reason = ticket.reason.clone().unwrap();
+    assert!(reason.starts_with("approve: Asked again:") && reason.contains("Changed since that pass: site/page.txt.")
+        && reason.contains(APPROVED_BASE) && reason.contains(REBUILT_BASE) && reason.contains(RANGE_DIFF.trim_end()), "{reason}");
+    assert!(log.state.pass_checks().is_empty(), "the runtime looks once per candidate");
+}
+
+#[test]
+fn an_unchanged_verdict_that_names_a_changed_file_is_refused() {
+    let mut log = at_approve();
+    log.owner_passes("ov-1538");
+    log.join_and_conflict("ov-1538");
+    log.build_to_approve("ov-1538", OTHER);
+    let c = log.state.pass_checks().pop().unwrap();
+    let carry = |unchanged: bool, changed: Vec<String>, base: &str| Command::CarryPass { item: c.item.clone(), run: c.run.clone(),
+        step: c.step.clone(), approved: c.approved.clone(), candidate: c.candidate.clone(), unchanged, range_diff: String::new(),
+        bases: Some(CarryBases { approved: base.into(), candidate: REBUILT_BASE.into() }), changed };
+    assert_eq!(log.try_run(carry(true, vec!["site/page.txt".into()], APPROVED_BASE), Grant::Controller), Err(Refusal::Invalid),
+        "no pass carries over a change the owner didn't see");
+    assert_eq!(log.try_run(carry(true, vec![], "not a base!"), Grant::Controller), Err(Refusal::Invalid));
+    let many = (0..=MAX_CARRY_CHANGED_PATHS).map(|i| format!("site/{i}")).collect();
+    assert_eq!(log.try_run(carry(false, many, APPROVED_BASE), Grant::Controller), Err(Refusal::Invalid));
+    assert_eq!(log.item("ov-1538").phase, Phase::WaitingReview);
 }
