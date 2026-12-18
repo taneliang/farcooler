@@ -5,8 +5,8 @@ This is research only and no code was changed. Everything was read from git at `
 ## Short version
 
 - **Code is growing about 36–40k lines a week.** That counts code files only, without vendored crates, `reports/` or `.claude/` (table below). The only shrinking week since Nov 1 was the app deletion. Rust tests: 7,803 on Dec 1, 8,052 on Dec 11, **8,306** today.
-- **About 52k lines can go now, without a new owner decision.** About 7.8k of them the owner already approved on Nov 21, but ov-1410 failed review and was cancelled, so they were never deleted. About 15.6k are three test fixtures that nothing loads.
-- **About 29k more lines need one owner answer each.** The three largest:
+- **About 25k lines can go now, without a new owner decision** (A1, A2 and A4–A7). About 7.8k of them the owner already approved on Nov 21, but ov-1410 failed review and was cancelled, so they were never deleted. About 15.6k are three test fixtures that nothing loads.
+- **About 36k more lines need one owner answer each:** 29k in group B's tickets, plus the 7k native Plan view model (A3), which can only go after the C ABI (B1) does. The three largest:
   - the C ABI that only the deleted apps called (11.4k)
   - the vendored rtc-sctp test files (8.6k)
   - the still-unwired neutral pipeline (6.3k)
@@ -65,11 +65,13 @@ They are ranked by lines inside each group. Risk is the chance that removal brea
 
 ### A. No owner decision needed
 
+A3 is the exception: its evidence holds only once B1's C ABI is gone, so it waits on the owner's B1 answer and is counted with group B in the totals.
+
 | # | Candidate | Paths and lines | Evidence | Risk |
 |---|---|---|---|---|
 | A1 | Unloaded plan fixtures | `test/fixtures/plan-runs.json` (7,158), `plan-runs-before.json` (7,137), `plan-android-long.json` (1,263): **15,558** | No caller. The first two are ov-1040 (Nov 10) captures "for each app". The third's `_doc` names `plan-harness.ts` and `plan-capture.mjs` as readers, and both are gone (ov-1547). | Low |
 | A2 | Nov 21 retirements the owner approved, never deleted (ov-1410 cancelled Dec 15) | See the ov-1410 table below: **about 7.8k** | Owner, Nov 21: "remove these" (ov-1410 intent). It failed review 4 times. The first finding was an engine review-range fault, not the deletion itself (ov-1410 decision, Nov 24). | Low |
-| A3 | Pre-Glacier Plan view model in `crates/client/src/plan_view/` | `build.rs` (1,043), `column.rs` (564), `input.rs` (255), `landing_queue.rs` (159), tests about 986, goldens `test/fixtures/plan-view-apple.json` and `plan-view-material.json` (2,018 each): **about 7k** | Probably superseded. The web calls `planView` only with `{conversation}` (`app.ts:1402`, `chat-copy.ts:25`) and `{answer_refusal}` (`needs-present.ts:12`). Only the C ABI (B1) sent `{plan, context}` to `view()`. The goldens are the native "apple" and "material" styles. Keep `words.rs` (`glacier_thread.rs:38`) and `input::AgentHolds` (`cli/src/plan.rs:363`). | Low–med |
+| A3 | Pre-Glacier Plan view model in `crates/client/src/plan_view/` (**depends on B1**) | `build.rs` (1,043), `column.rs` (564), `input.rs` (255), `landing_queue.rs` (159), tests about 986, goldens `test/fixtures/plan-view-apple.json` and `plan-view-material.json` (2,018 each): **about 7k** | Probably superseded. The web calls `planView` only with `{conversation}` (`app.ts:1402`, `chat-copy.ts:25`) and `{answer_refusal}` (`needs-present.ts:12`). Only the C ABI (B1) sent `{plan, context}` to `view()`. The goldens are the native "apple" and "material" styles. Keep `words.rs` (`glacier_thread.rs:38`) and `input::AgentHolds` (`cli/src/plan.rs:363`). | Low–med |
 | A4 | Old Needs You fleet and board in the web | `services/web/src/client/needs.ts` (321), `fleet.ts` (157), `needs-present.ts` (49), the `drawNeeds` bridge in `app.ts`, tests `needs.test.ts` (313) and `fleet.test.ts` (226), and probably `crates/web/tests/needs_you_in_the_browser.rs` (277): **about −0.5 to −0.9k net** | `needs.ts:12`: "Glacier draws Needs you now (ov-1755); this is what the old fleet still reads". `Board.refresh()` still polls `needs_you.list`. Keep Fleet's unreachable-runner notes, `answerRefusal` and `age`. Glacier's `screens/Needs.tsx` replaces the rest. | Med |
 | A5 | Legacy slot bridge, after ov-1760 | `LegacyPage` and `LegacyPane` in `shell/shell.tsx` and `shell/store.ts`, the old tab set in `app.ts:1111-1118`: **about 300** | ov-1760 already rewrites these files. Queue this after it lands. | Med |
 | A6 | Hand-run probes of closed tickets, and dead wasm exports | `test/browser/real-refusals-hold.mjs` (122), `real-refusals-fingerprint-check.mjs` (79), `stun-probe.mjs` (67), `needsAttention` (`crates/web/src/js.rs:1089-1092`, `wasm.d.ts:163`) and `WebRunner.workspaces()` (`js.rs:876-879`): **about 280** | No caller. The probes appear only in `docs/browser-walks.md:88-91`, which lists them as "run by hand", for ov-1657 and ov-1558, both closed. `-w` grep finds no `needsAttention` call. | Low |
@@ -94,7 +96,7 @@ The ov-1410 set (A2), as it stands today:
 
 | # | Candidate | Paths and lines | Evidence | Decision | Risk |
 |---|---|---|---|---|---|
-| B1 | The C ABI the deleted apps called | `crates/client/src/ffi.rs` (2,821), `crates/client/src/ffi/` (4,578, about 3k of them tests), `include/farcooler_client.h` (724), the five `crates/client/tests/it/*_over_the_ffi.rs` (1,193), `crates/ffi-guard` (444), `crates/vt/src/ffi.rs` (1,261) and `farcooler_vt.h` (352), the `staticlib` crate types: **about 11.4k** | No caller. `farcooler_client_*` appears only under `crates/client`. The Expo module links no Rust. The native plan (ov-1945 `plan.md` item 5) reaches the core through **uniffi**, not this hand-written ABI. 12 commits since Dec 6 still had to maintain it. Some tests borrow `ffi::phone_path_tests::a_runner`, so move that helper first. | Will a native app ever use the hand-written C ABI? *Recommend no:* delete it, and let uniffi generate what React Native needs when phase 1 gets there. | Med |
+| B1 | The C ABI the deleted apps called | `crates/client/src/ffi.rs` (2,821), `crates/client/src/ffi/` (4,578, about 3k of them tests), `crates/client/include/farcooler_client.h` (724), the five `crates/client/tests/it/*_over_the_ffi.rs` (1,193), `crates/ffi-guard` (444), `crates/vt/src/ffi.rs` (1,261) and `crates/vt/include/farcooler_vt.h` (352), the `staticlib` crate types: **about 11.4k** | No caller. `farcooler_client_*` appears only under `crates/client`. The Expo module links no Rust. The native plan (ov-1945 `plan.md` item 5) reaches the core through **uniffi**, not this hand-written ABI. 12 commits since Dec 6 still had to maintain it. Some tests borrow `ffi::phone_path_tests::a_runner`, so move that helper first. | Will a native app ever use the hand-written C ABI? *Recommend no:* delete it, and let uniffi generate what React Native needs when phase 1 gets there. | Med |
 | B2 | Vendored rtc-sctp test files | `crates/rtc/vendor/rtc-sctp-0.21.1/src/**/*_test.rs`: **8,557** | Our builds never compile them. The vendoring itself is needed: `[patch.crates-io]` at `Cargo.toml:109-111` carries the TURN flush fix (ov-1535, ov-1543) and the T3-rtx fixes (ov-1653), and the README says the copy goes once upstream has them. | Break the "pristine copy" rule? *Recommend yes,* and also send both patches upstream so the whole 34k copy can go. | Low |
 | B3 | Neutral pipeline (schema 3) | `crates/workflow/src/{pipeline,adapters,migrate}/` (3,241) and its tests and support (3,031): **about 6.3k** | No caller outside `crates/workflow`. The live engine uses `reducer.rs`. 12 commits since Dec 1 had to keep it in step, the newest being ov-1955 today. ov-1413 recommended finishing it (15–25 days), and no ruling followed. | Finish it or delete it? *Recommend delete.* Goal 1 already runs on `reducer.rs`, and a month of upkeep with no wiring answers the question. Git keeps it if it's ever wanted. | Low |
 | B4 | Ticket panes outside the engine (Nov 21 Q12) | `crates/cli/src/tasks.rs:1940-2703` (763) and its dispatch tests, `plan_agent_dispatch.rs` (223) and tests (529), the pane half of `plan_agent_start.rs` (about 327), `crates/daemon/src/agent_panes.rs` (207) and its call at `service.rs:3628-3662`, `by_hand.rs` (75), `crates/store/src/agent_panes.rs` (121) and tests (63): **about 2.1k** | The manager skill forbids it: `SKILL.md:96` "never `agent dispatch`, `task dispatch`, `plan ticket set --stage`". A workspace without a workflow waits on the board (`:97`). It can still be reached only in such workspaces. | See Q12. | Med |
@@ -169,7 +171,7 @@ Tickets 1 and 2 split ov-1410, so a failed review on one half doesn't hold up th
      - delete `ffi.rs`, `ffi/`, the headers, `ffi-guard`, the `vt` ffi and the `staticlib` crate types
      - `cargo build --workspace` and the web wasm build pass
 5. **Client: delete the native-style Plan view model** (A3, about 7k)
-   - *Wait on:* ticket 4.
+   - *Wait on:* ticket 4, and so on the owner's B1 answer.
    - *Acceptance:*
      - delete `build.rs`, `column.rs`, `landing_queue.rs` and the rest of `input.rs`, plus their tests and the apple and material goldens
      - `words.rs` and `AgentHolds` stay
@@ -216,7 +218,7 @@ Tickets 1 and 2 split ov-1410, so a failed review on one half doesn't hold up th
 
 For ov-1760's reviewer (no new ticket): also remove `agentFile` and `agentImage` (A8).
 
-**Expected effect if all of these land:** about −52k with no new decision (tickets 1–3, 5 and 10–12), and about −29k more with the owner's answers (4, 6–9 and 13). That is roughly two weeks of today's growth.
+**Expected effect if all of these land:** about −25k with no new decision (tickets 1–3 and 10–12: 6.8 + 0.95 + 15.8 + 0.7 + 0.3 + 0.28), and about −36k more with the owner's answers (tickets 4, 6–9 and 13 for 29k, plus ticket 5's 7k, which follows ticket 4). That is about −61k in all, roughly 1.5 weeks of today's growth. The no-decision part alone is about 0.6 of a week. Only about 5k of it will show in the weekly code-files measure, because A1's JSON and A2's `reports/ov-1186/` are outside it (see Method and limits).
 
 ## Proposal: net lines per week on Landings
 
