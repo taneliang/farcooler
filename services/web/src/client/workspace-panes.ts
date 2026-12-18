@@ -85,6 +85,8 @@ export class WorkspacePanes {
     for (const slot of slots) {
       const model = view[slot]
       node(`workspace-${slot}`).dataset.focused = String(view.focus === slot)
+      // #workspace-side is parked in .side-pane, not beside #workspace-main, so the leaves carry the split themselves.
+      node(`workspace-${slot}`).dataset.split = String(!!view.side)
       if (!model) continue
       const side = slot === 'side'
       const title = node(side ? 'side-title' : 'pane-title')

@@ -230,7 +230,7 @@ button.danger { color: var(--danger-text); }
 .workspace-panes { display: flex; flex: 1; min-height: 0; }
 .workspace-leaf { position: relative; overflow: hidden; }
 /* A lone pane is never ringed. The hairline tells two panes apart, and the focus ring is on the control inside, never on the leaf. */
-.workspace-panes:has(#workspace-side:not([hidden])) .workspace-leaf[data-focused="true"] { outline: var(--hairline) solid var(--accent); outline-offset: calc(-1 * var(--hairline)); }
+.workspace-leaf[data-split="true"][data-focused="true"] { outline: var(--hairline) solid var(--accent); outline-offset: calc(-1 * var(--hairline)); }
 .workspace-leaf:focus, .workspace-leaf:focus-visible { outline: none; }
 #workspace-side { border-left: var(--hairline) solid var(--border); }
 .workspace-leaf > .plan-sheet { position: static; width: 100%; height: auto; flex: 1; min-height: 0; border: 0; }
