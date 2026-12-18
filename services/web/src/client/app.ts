@@ -44,7 +44,7 @@ import { useNeedsYouPresenter } from './needs-present'
 import { useConversationWords } from './chat-copy'
 import { onPasskeyDetails, withPasskeyDetail } from './passkey-errors'
 import { askToUsePasskey, LATE } from './passkey-prompt'
-import { adopt, admittedOthers, alsoAllowed, SwitchedPasskey } from './other-passkeys'
+import { adopt, admittedOthers, setAlsoAllowed, SwitchedPasskey } from './other-passkeys'
 import { scan } from './qr'
 import { drawUnenrolled, type Unenrolled } from './add-runner'
 import { thisDevice } from './device-name'
@@ -1460,7 +1460,7 @@ async function start(watch: StartWatch): Promise<void> {
   // And its pin statements: the way back for a passkey without PRF (ov-1597).
   const [vaults, pins] = device.passkey ? [[], []] : await Promise.all([listCopies(), listPins(relayRaw).then(p => p ?? [])])
   // The prompt names the account's other passkeys too (other-passkeys.ts).
-  alsoAllowed.passkeys = device.passkey ? admittedOthers((await listPins(relayRaw)) ?? [], me?.devices, device.passkey, keyLineOf2) : []
+  setAlsoAllowed({ passkeys: device.passkey ? admittedOthers((await listPins(relayRaw)) ?? [], me?.devices, device.passkey, keyLineOf2) : [] })
   session.vaults = vaults
   session.pins = pins
   watch.done()

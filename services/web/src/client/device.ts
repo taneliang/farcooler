@@ -23,7 +23,7 @@ import { type Assertion, verifyAssertion } from './pins'
 import { type Ask, asking } from './passkey-ask'
 import { lastRefusal, noting } from './passkey-errors'
 import type { KeyStore, SessionKey } from './session-key'
-import { alsoAllowed, answeredBy, same, SwitchedPasskey } from './other-passkeys'
+import { alsoAllowed, answeredBy, same, setAlsoAllowed, SwitchedPasskey } from './other-passkeys'
 import { type Prf, prfExtension, prfOf } from './vault'
 
 export interface Granted {
@@ -238,7 +238,7 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
         rpId,
         // After a refused prompt the next one names nothing, so the browser lists every Far Cooler
         // passkey its managers registered, not only the ids this page knows (other-passkeys.ts `open`).
-        allowCredentials: alsoAllowed.open ? [] : [passkey, ...alsoAllowed.passkeys].map(p => ({ type: 'public-key' as const, id: p.id as Uint8Array<ArrayBuffer> })),
+        allowCredentials: alsoAllowed().open ? [] : [passkey, ...alsoAllowed().passkeys].map(p => ({ type: 'public-key' as const, id: p.id as Uint8Array<ArrayBuffer> })),
         userVerification: ask.userVerification,
         timeout: 120_000,
         ...(ask.prf && { extensions: prfExtension() }),
@@ -248,11 +248,11 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
     // Only a refusal the person made opens the next prompt (the rule passkey-ask.ts uses): one with
     // no tap behind it and no wait is the browser wanting a tap, and says nothing about what was asked.
     const refusal = lastRefusal()
-    if (declined(e) && refusal && (refusal.tapped || refusal.ms >= 1000)) alsoAllowed.open = true
+    if (declined(e) && refusal && (refusal.tapped || refusal.ms >= 1000)) setAlsoAllowed({ open: true })
     throw new Error(declined(e) ? 'declined' : 'failed')
   }
-  const unlisted = alsoAllowed.open && !!credential.rawId && !same(new Uint8Array(credential.rawId), passkey.id) && !answeredBy(credential.rawId, passkey)
-  alsoAllowed.open = false
+  const unlisted = alsoAllowed().open && !!credential.rawId && !same(new Uint8Array(credential.rawId), passkey.id) && !answeredBy(credential.rawId, passkey)
+  setAlsoAllowed({ open: false })
   // An open prompt may be answered by a passkey that isn't one the account's runners admit.
   if (unlisted) throw new Error('failed')
   // Another of the account's passkeys answered: the SSH key offered was this

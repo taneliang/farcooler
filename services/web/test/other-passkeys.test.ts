@@ -64,6 +64,8 @@ beforeEach(async () => {
   refuse = false
   tapped = true
   answerWith = own.id
+  const session = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', { getItem: (k: string) => session.get(k) ?? null, setItem: (k: string, v: string) => void session.set(k, v), removeItem: (k: string) => void session.delete(k) })
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
   vi.stubGlobal('navigator', {
     userActivation: { get isActive() { return tapped } },
@@ -79,7 +81,7 @@ beforeEach(async () => {
   vi.resetModules()
   mod = await import('../src/client/other-passkeys')
   device = await import('../src/client/device')
-  mod.alsoAllowed.passkeys = mod.admittedOthers([pin(own), pin(newer), pin(revoked)], devices, own, lineOf)
+  mod.setAlsoAllowed({ passkeys: mod.admittedOthers([pin(own), pin(newer), pin(revoked)], devices, own, lineOf) })
   return () => vi.unstubAllGlobals()
 })
 
@@ -111,8 +113,8 @@ describe('the prompt a sign-in makes', () => {
     const forgedKey = await soft(9)
     const lie = { ...newer, spki: forgedKey.passkey.spki }
     const lying = [{ keyA: lineOf(own.spki), state: 'confirmed' }, { keyA: lineOf(lie.spki), state: 'confirmed' }]
-    mod.alsoAllowed.passkeys = mod.admittedOthers([pin(own), pin(lie)], lying, own, lineOf)
-    expect(mod.alsoAllowed.passkeys).toEqual([lie])
+    mod.setAlsoAllowed({ passkeys: mod.admittedOthers([pin(own), pin(lie)], lying, own, lineOf) })
+    expect(mod.alsoAllowed().passkeys).toEqual([lie])
     answerWith = newer.id
     const error = await device.assertWith(own, RP, new Uint8Array(1)).catch((e: Error) => e)
     expect(error).not.toBeInstanceOf(mod.SwitchedPasskey)

@@ -55,7 +55,32 @@ export function admittedOthers(pins: PinRecord[], devices: unknown, own: Passkey
 /// saved" for it) may still hold another the account admits. Whatever answers
 /// must still be one the account admits, and is verified like any other
 /// (`answeredBy`, `verifyAssertion`); who may log in does not change.
-export const alsoAllowed: { passkeys: Passkey[]; open: boolean } = { passkeys: [], open: false }
+export interface AlsoAllowed { passkeys: Passkey[]; open: boolean }
+
+/// The state lives in sessionStorage (this tab's, gone with it), not in a
+/// module-level binding: the page's state goes in one place (glacier-lint).
+const SLOT = 'fc-also-allowed'
+const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes))
+
+export function alsoAllowed(): AlsoAllowed {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(SLOT) ?? 'null') as { passkeys: { id: string; spki: string }[]; open: boolean } | null
+    if (!raw) return { passkeys: [], open: false }
+    const unb64 = (t: string) => Uint8Array.from(atob(t), c => c.charCodeAt(0))
+    return { passkeys: raw.passkeys.map(p => ({ id: unb64(p.id), spki: unb64(p.spki) })), open: !!raw.open }
+  } catch {
+    return { passkeys: [], open: false }
+  }
+}
+
+export function setAlsoAllowed(next: Partial<AlsoAllowed>): void {
+  const now = { ...alsoAllowed(), ...next }
+  try {
+    sessionStorage.setItem(SLOT, JSON.stringify({ passkeys: now.passkeys.map(p => ({ id: b64(p.id), spki: b64(p.spki) })), open: now.open }))
+  } catch {
+    // No storage: the prompt names the passkey this browser remembers, as before.
+  }
+}
 
 /// A sign-in was answered by another of the account's passkeys than the one
 /// it offered the runner.
@@ -70,7 +95,7 @@ export const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a
 /// The passkey that answered, if it is one of the others.
 export function answeredBy(rawId: ArrayBuffer, own: Passkey): Passkey | undefined {
   const id = new Uint8Array(rawId)
-  return same(id, own.id) ? undefined : alsoAllowed.passkeys.find(p => same(p.id, id))
+  return same(id, own.id) ? undefined : alsoAllowed().passkeys.find(p => same(p.id, id))
 }
 
 /// Use `passkey` from now on, and keep the one it replaces named. Its PRF
@@ -82,7 +107,7 @@ export async function adopt(
   save: (device: Device) => Promise<unknown>,
 ): Promise<void> {
   const old = session.device.passkey
-  alsoAllowed.passkeys = [...alsoAllowed.passkeys.filter(p => !same(p.id, passkey.id)), ...(old ? [old] : [])]
+  setAlsoAllowed({ passkeys: [...alsoAllowed().passkeys.filter(p => !same(p.id, passkey.id)), ...(old ? [old] : [])] })
   session.device.passkey = passkey
   session.device.prfUv = undefined
   session.keyLine = lineOf(passkey.spki)
