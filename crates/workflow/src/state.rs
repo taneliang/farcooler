@@ -147,6 +147,10 @@ pub struct Item {
     /// The current build has already used its automatic zero-token relaunch.
     #[serde(default, skip_serializing_if = "is_false")]
     pub startup_relaunched: bool,
+    /// Its pending step resumes one a runner update or restart interrupted, so it takes a slot before any waiting
+    /// run does (ov-1955). The next step it starts clears it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub resumed: bool,
     /// The worktree the orchestrator named at Start, and main's commit then (ov-967). `None`: a private tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tree: Option<RunTree>,

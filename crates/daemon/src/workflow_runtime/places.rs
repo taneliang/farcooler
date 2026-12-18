@@ -118,7 +118,7 @@ pub(crate) fn project_slot_places(store: &farcooler_store::Store, state: &mut St
             || !matches!(Pool::of(&stored.effect, item), Some(Pool::Agent | Pool::Work)) { continue; }
         let named = !line.is_empty()
             && store.workflow_item_task(&state.workspace, &stored.effect.item)?.is_some_and(|task| line.contains(&task));
-        let class = if named { SlotClass::BuildLine } else { item.slot_class() };
+        let class = if named && !item.resumed { SlotClass::BuildLine } else { item.slot_class() };
         item.execution = Some(farcooler_workflow::ExecutionView {
             phase: item.phase.clone(), position: None, holders: Vec::new(),
             text: format!("Waiting for a free slot. {}", class.why()),

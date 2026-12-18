@@ -575,6 +575,67 @@ mod tests {
         assert_eq!(agents, std::slice::from_ref(&rebase.key));
     }
 
+    /// ov-1955: five builds hold all five slots when a runner update interrupts them. After the update every one
+    /// of them resumes, in its own run, before a waiting ticket takes a slot: one queued before the update and named
+    /// in the build line, or one queued after it, which the restart pacing does not hold.
+    #[tokio::test]
+    async fn ov_1955_builds_interrupted_by_an_update_resume_before_any_waiting_ticket() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+        runtime.set_effect_cap(5);
+        let (workspace, tasks) = todo_cards(&runtime, &["b1", "b2", "b3", "b4", "b5", "line waiter", "late waiter"]);
+        let boards = std::slice::from_ref(&workspace);
+        let definition = build_only(Budget::Fixed(7));
+        let (builders, waiters) = tasks.split_at(5);
+        for task in builders {
+            super::super::concurrency_tests::enqueue_item(&mut runtime, &workspace, &task.key, definition.clone());
+        }
+        let (mut running, mut futures, mut count) = (Vec::new(), Vec::new(), 0);
+        runtime.launch_ready(boards, 100, &mut running, &mut futures, &mut count).await.unwrap();
+        let mut held: Vec<_> = running.iter().map(|job| job.effect.item.clone()).collect();
+        held.sort();
+        let mut keys: Vec<_> = builders.iter().map(|task| task.key.clone()).collect();
+        keys.sort();
+        assert_eq!(held, keys, "the five builds hold the five slots");
+        let runs: BTreeMap<_, _> = running.iter().map(|job| (job.effect.item.clone(), job.effect.run.clone())).collect();
+        // A ticket waits, named first in the build line.
+        let (line_waiter, late_waiter) = (&waiters[0], &waiters[1]);
+        super::super::concurrency_tests::enqueue_item(&mut runtime, &workspace, &line_waiter.key, definition.clone());
+        let id = Uuid::parse_str(&workspace).unwrap();
+        runtime.store.set_line(id, farcooler_store::waits::TaskLine::Build, &[line_waiter.id],
+            farcooler_store::models::Actor::Manager).unwrap();
+
+        // The update ends every running build, as the old runner's shutdown does.
+        for job in running.drain(..) {
+            runtime.activities.lock().unwrap().remove(&(workspace.clone(), job.effect.id.clone()));
+            assert!(runtime.observe(&workspace, &job.effect, Outcome::Interrupted, false, 200).unwrap());
+        }
+        futures.clear();
+        let state = runtime.state(&workspace).unwrap().unwrap();
+        assert!(builders.iter().all(|task| state.items[&task.key].resumed), "each interrupted build is marked to resume");
+        // The new runner paces the runs it found, and a ticket is queued after it starts.
+        runtime.retain_interrupted_runs().unwrap();
+        super::super::concurrency_tests::enqueue_item(&mut runtime, &workspace, &late_waiter.key, definition.clone());
+
+        // The pacing reads the clock, which the test moves on by hand.
+        tokio::time::pause();
+        for sweep in 0..8 {
+            runtime.launch_ready(boards, 300 + sweep, &mut running, &mut futures, &mut count).await.unwrap();
+            let taken: Vec<_> = running.iter().map(|job| job.effect.item.clone()).collect();
+            assert!(waiters.iter().all(|task| !taken.contains(&task.key)), "sweep {sweep}: a waiting ticket took a slot: {taken:?}");
+            if running.len() == 5 { break; }
+            tokio::time::advance(Duration::from_secs(13)).await;
+        }
+        assert_eq!(running.len(), 5, "every interrupted build resumed");
+        for job in &running {
+            assert_eq!(runs.get(&job.effect.item), Some(&job.effect.run), "a build resumes in its own run");
+        }
+        let read = runtime.read_get(&workspace).unwrap();
+        let waiting: Vec<_> = read["places"]["waiting"].as_array().unwrap().iter()
+            .map(|row| (row["item"].as_str().unwrap().to_owned(), row["order"].as_str().unwrap().to_owned())).collect();
+        assert_eq!(waiting, [(line_waiter.key.clone(), "build_line".into()), (late_waiter.key.clone(), "new".into())]);
+    }
+
     #[tokio::test]
     async fn continuous_sweep_advances_load_gap_while_an_effect_stays_running() {
         let dir = tempfile::tempdir().unwrap();

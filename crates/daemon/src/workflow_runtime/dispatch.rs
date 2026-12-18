@@ -98,6 +98,8 @@ impl Runtime {
             queue.extend(std::mem::take(effects).into_iter().zip(places).map(|(stored, place)| (at, place, stored)));
         }
         order_by_class(&mut queue, |entry| entry.1);
+        // Places kept this sweep for steps an update interrupted that cannot start yet: no waiting step takes them (ov-1955).
+        let mut kept: Vec<Pool> = Vec::new();
         for (at, place, stored) in queue {
             let (workspace, published, _, uncertain) = &mut boards[at];
             let workspace: &String = workspace;
@@ -202,6 +204,9 @@ impl Runtime {
                 if self.observe(workspace, &effect, outcome, resolving, clock())? {
                     *count += 1;
                     if resolving && item.failure.is_some() { crate::engine_stuck::announce(); }
+                    // An interrupted step resumed by this recovery starts next sweep; its place is kept until then.
+                    if let Some(after) = self.state(workspace)?.and_then(|s| s.items.get(&effect.item).cloned())
+                        && after.resumed && let Some(pool) = Pool::of(&effect, &after) { kept.push(pool); }
                 }
                 continue;
             }
@@ -218,7 +223,8 @@ impl Runtime {
             // landing group or a provision never waits behind a build (ov-1198).
             let pool = Pool::of(&effect, item);
             if let Some(pool) = pool
-                && running.iter().filter(|j| j.pool == Some(pool)).count() >= self.places().cap(pool)
+                && running.iter().filter(|j| j.pool == Some(pool)).count() + kept.iter().filter(|k| **k == pool).count()
+                    >= self.places().cap(pool)
             {
                 let mut placed = Placed::new(workspace, &effect, pool);
                 placed.class = place.map(|(_, class)| class).unwrap_or_default();
@@ -226,7 +232,10 @@ impl Runtime {
                 continue;
             }
             let mut hold = |why: &str| { held.insert((workspace.clone(), effect.item.clone()), (effect.created_ms, why.into())); };
+            // A resumed step held back below keeps its place, so a waiting step cannot take it meanwhile (ov-1955).
+            let resumed = item.resumed && pool.is_some();
             if self.restart_pacing.delayed(workspace, &effect) {
+                if resumed { kept.extend(pool); }
                 hold(places::PACED_RESTART);
                 if let Some(pool) = pool {
                     let mut placed = Placed::new(workspace, &effect, pool);
@@ -236,7 +245,11 @@ impl Runtime {
                 continue;
             }
             let tree = self.effect_tree(workspace, &effect);
-            let Ok(tree) = self.tree_lock(&tree).try_read_owned() else { hold(places::TREE_BUSY); continue };
+            let Ok(tree) = self.tree_lock(&tree).try_read_owned() else {
+                if resumed { kept.extend(pool); }
+                hold(places::TREE_BUSY);
+                continue
+            };
             let landing = match &effect.kind {
                 EffectKind::Execute(StageKind::Land | StageKind::Push | StageKind::PushCandidate | StageKind::PushBranch) => true,
                 EffectKind::Execute(StageKind::Run | StageKind::Check | StageKind::Review(Reviewer::Agent | Reviewer::Dispatch)) =>

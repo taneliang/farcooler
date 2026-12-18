@@ -15,7 +15,7 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
         members: Vec::new(), handed: Vec::new(), since_ms: 0, group_of: None, grouped_in: None,
-        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(),
+        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(),
     }
 }
 #[path = "model_reducer.rs"]
@@ -644,7 +644,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                         Outcome::Interrupted => {
                             if item.run.starts_with("cancel:") { return Err(Refusal::Phase); }
                             let stage = &item.definition.stages[item.stage];
-                            if stage.kind.resumes_after_runner_restart() {
+                            let resumes = stage.kind.resumes_after_runner_restart();
+                            if resumes {
                                 item.reason = Some(format!("The {} step was interrupted by an app update or runner restart and resumed.", stage.id));
                             } else if !is_wait(&stage.kind) && stage.kind != StageKind::Push {
                                 return Err(Refusal::Phase);
@@ -654,6 +655,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
                             // Keep the run identity and its attempt, including any recorded base and worktree.
                             launch(&mut item, id, input, &mut effects)?;
+                            // It held a slot when it was interrupted, and takes one back before any waiting run (ov-1955).
+                            item.resumed = resumes && item.pending.is_some();
                         }
                     }
                     if item.phase == Phase::Failed {
@@ -774,7 +777,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
                                 members: Vec::new(), handed: Vec::new(), since_ms: 0,
                                 group_of: Some(GroupOf { name: name.clone(), pin }),
-                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new() });
+                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new() });
                             gid
                         }
                     };
@@ -1198,6 +1201,8 @@ fn bounded(text: &str, limit: usize) -> String {
 pub(crate) fn emit(item: &mut Item, id: &str, input: &Input, kind: EffectKind, effects: &mut Vec<Effect>) {
     let effect_id = digest(&("effect/v1", &input.workspace, &input.id, effects.len()));
     item.pending = Some(effect_id.clone());
+    // Only the step an interruption resumes keeps its slot; any other step waits in line (ov-1955).
+    item.resumed = false;
     // A resumed wait keeps the deadline stamped at its real stage entry.
     let created_ms = if !matches!(kind, EffectKind::Decide { .. })
         && (is_wait(&item.definition.stages[item.stage].kind)
