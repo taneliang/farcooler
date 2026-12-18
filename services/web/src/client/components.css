@@ -204,7 +204,10 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 
 /* Under a finger, controls are tall enough to hit. */
 @media (pointer: coarse) {
-  .ui-button, .ui-tab, .ui-input, .ui-select, .ui-row, .ui-sidebar-item, .ui-menu-item, .ui-palette-item { min-height: var(--touch-h); }
+  .ui-button, .ui-input, .ui-select, .ui-row, .ui-sidebar-item, .ui-menu-item, .ui-palette-item { min-height: var(--touch-h); }
+  /* A tab keeps its 28 px pill; the 44 px hit area is an invisible one around it (ov-1931). */
+  .ui-tab { position: relative; height: var(--row-h); }
+  .ui-tab::after { content: ""; position: absolute; inset: calc((var(--row-h) - var(--touch-h)) / 2) calc(-1 * var(--sp-1)); }
   .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
   /* iOS zooms the page to a focused field under 16 px, so no field is (ov-1909). The ids outrank every view's own
      size; the one field drawn larger keeps it. */

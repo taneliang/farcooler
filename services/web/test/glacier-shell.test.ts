@@ -177,7 +177,7 @@ const words: ShellWords = {
   screens: { home: 'Home', needs: 'Needs you', board: 'Board', plan: 'Plan', landings: 'Landings' },
   search: 'Search', agents: 'Agents', settings: 'Settings', keyboard: 'Keyboard map',
   orchestrator: 'Orchestrator', foldPane: 'Fold the pane', openPane: 'Open the pane', dockPane: 'Dock the pane', closePane: 'Close the pane',
-  hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace', back: 'Back', tabBar: 'Sections',
+  hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace', back: 'Back', tabBar: 'Sections', more: 'More',
   palette: { go: 'Go to', tickets: 'Tickets', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator', tools: 'Workspace' },
   help: { title: 'Keyboard map', close: 'Done' },
   keys: { palette: 'Palette', composer: 'Composer', pane: 'Pane', sidebar: 'Sidebar', workspace: 'Workspace', back: 'Back', settings: 'Settings', help: 'Help', region: 'Region', go: 'Go' },

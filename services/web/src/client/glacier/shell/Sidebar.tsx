@@ -204,7 +204,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
 /// One agent: its status glyph and the core's words for it; in the rail,
 /// the glyph alone, with the words as its tooltip. It selects its own
 /// entity, so an agent changing renders one row.
-const AgentRow = memo(function AgentRow(props: {
+export const AgentRow = memo(function AgentRow(props: {
   id: string; active: boolean; rail: boolean; current: boolean; onOpen(agent: Entity<'agent'>): void
 }): ReactNode {
   const select = useCallback(agentOf(props.id), [props.id])

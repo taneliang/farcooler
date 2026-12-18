@@ -33,6 +33,8 @@ export interface ShellWords {
   switchWorkspace: string
   back: string
   tabBar: string
+  /// The tab bar's fifth item, and the sheet it opens: Plan, Agents, the runner and Settings.
+  more: string
   /// The palette's headings and its commands.
   palette: { go: string; tickets: string; agents: string; workspaces: string; window: string; openWorkspace: string; focusComposer: string; tools: string }
   help: { title: string; close: string }

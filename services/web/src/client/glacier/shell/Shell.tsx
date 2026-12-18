@@ -385,7 +385,8 @@ export function Shell(props: ShellProps): ReactNode {
           </Pane>
         )}
       </div>
-      {phone && !props.bare && <TabBar busy={ownHead ? props.runner.busy : undefined} words={words} screen={legacy && props.current ? props.current : screen} href={hrefOf} onGo={go} />}
+      {phone && !props.bare && <TabBar busy={ownHead ? props.runner.busy : undefined} words={words} workspace={props.workspace} runner={props.runner}
+        onOpenAgent={openAgent} onRunner={props.onRunner ?? props.onSettings} onSettings={props.onSettings} screen={legacy && props.current ? props.current : screen} href={hrefOf} onGo={go} />}
       <Palette open={palette !== null} tickets={palette === 'all' && !props.bare} workspace={props.workspace} heading={words.palette.tickets}
         onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
       <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>

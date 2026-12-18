@@ -98,14 +98,22 @@
 .g-phonetop > .ui-linking { margin-inline-start: auto; }
 .g-shell[data-viewport="phone"] .g-panel { flex: 1; }
 .g-shell[data-viewport="phone"] .g-pane[data-mode="takeover"] .g-pane-body > * { width: 100%; }
-.g-tabbar { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--sp-1) var(--sp-2) env(safe-area-inset-bottom); border-top: var(--hairline) solid var(--border); background: var(--bg-app); }
+.g-tabbar { position: relative; flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--sp-1) var(--sp-2) env(safe-area-inset-bottom); border-top: var(--hairline) solid var(--border); background: var(--bg-app); }
 .g-tabbar > .ui-linking { position: absolute; top: var(--sp-1); right: 0; width: var(--sp-6); height: var(--sp-6); }
 .g-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-0); min-height: var(--touch-h); border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-sm); text-decoration: none; }
 .g-tab > .ui-icon { color: var(--text-faint); }
 .g-tab[aria-current="page"] { color: var(--text); }
 .g-tab[aria-current="page"] > .ui-icon { color: var(--text); }
 .g-tab:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
-.g-tab-count { position: absolute; top: var(--sp-0); inset-inline-start: calc(50% + var(--sp-2)); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.g-tab { border: 0; background: transparent; font-family: inherit; -webkit-tap-highlight-color: transparent; }
+.g-tab-count { position: absolute; top: var(--sp-0); inset-inline-start: calc(50% + var(--sp-1)); box-sizing: border-box; min-width: var(--sp-4); height: var(--sp-4); padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--bg-selected); color: var(--text); font-size: var(--fs-sm); line-height: var(--sp-4); text-align: center; font-variant-numeric: tabular-nums; }
+/* More: a bottom sheet over the page, the sidebar's rows at touch height. */
+.g-more { position: fixed; z-index: 21; inset: auto 0 0 0; box-sizing: border-box; display: flex; flex-direction: column; max-height: calc(100dvh - var(--sp-8)); padding-bottom: env(safe-area-inset-bottom); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-3); }
+.g-more-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-2) 0 var(--sp-4); }
+.g-more-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--w-strong); }
+.g-more-body { display: flex; flex-direction: column; gap: var(--sp-0); min-height: 0; overflow: auto; padding: var(--sp-2); }
+.g-more-body .ui-sidebar-item, .g-more-body .g-agent { height: var(--touch-h); }
+.g-more-agents { display: flex; flex-direction: column; gap: var(--sp-0); }
 /* A stopped agent's state and Restart (ov-1896). */
 .g-agent > .ui-sidebar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .g-agent-state { flex: none; margin-left: auto; color: var(--text-faint); font-size: var(--fs-sm); }

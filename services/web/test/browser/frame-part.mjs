@@ -204,7 +204,7 @@ await test('first run: the orchestrator takes over the panel, with no head, and 
 await test('a phone: a tab bar, the orchestrator as Home, no sidebar', () => withPage({ width: 390, height: 844 }, async page => {
   assert.equal(await page.locator('.g-sidebar').count(), 0)
   const tabs = await page.locator('.g-tab').allInnerTexts()
-  assert.deepEqual(tabs.map(t => t.split('\n')[0]), ['Needs you', 'Board', 'Home', 'Landings'])
+  assert.deepEqual(tabs.map(t => t.split('\n')[0]), ['Needs you', 'Board', 'Home', 'Landings', 'More'])
   assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'takeover')
   assert.equal(await page.locator('.g-tab[aria-current="page"]').innerText(), 'Home')
   assert.equal(await page.locator('.g-page').isHidden(), true)
@@ -220,6 +220,51 @@ await test('a phone: a tab bar, the orchestrator as Home, no sidebar', () => wit
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   assert.ok((await box(page, '.g-tab')).h >= 44, 'touch targets')
 }))
+
+// ov-1931 (ov-1918 P4, P16, P17): by touch at 390, the tab bar reaches Plan, the agents, the runner and Settings
+// without Search; the count is a badge; the head and the list share a left edge; the selected tab is the 28 px pill.
+await test('a phone by touch: More holds Plan, Agents, the runner and Settings; the count is a badge; one left edge; a 28 px pill', async () => {
+  for (const colorScheme of ['light', 'dark']) {
+    await withPage({ width: 390, height: 844, touch: true, colorScheme }, async page => {
+      const count = await box(page, '.g-tab-count')
+      const icon = await box(page, '.g-tab[href*="needs"] .ui-icon')
+      assert.ok(count.w >= 16 && count.h >= 16 && count.x < icon.x + icon.w + 8 && count.x + count.w > icon.x + icon.w - 8, `a badge on the icon, ${JSON.stringify({ count, icon })}`)
+      await page.locator('.g-tab', { hasText: 'More' }).tap()
+      await page.locator('.g-more').waitFor()
+      await settled(page)
+      const names = await page.locator('.g-more .ui-sidebar-label').allInnerTexts()
+      assert.deepEqual([names[0], names.at(-2), names.at(-1)], ['Plan', 'Runner', 'Settings'].map(n => n === 'Runner' ? names.at(-2) : n))
+      assert.ok(names.includes('Dead-hold test flake'), `the agents are listed, ${names}`)
+      for (const row of await page.locator('.g-more .ui-sidebar-item').all()) assert.ok((await row.boundingBox()).height >= 44, 'touch rows')
+      if (out) await page.screenshot({ path: `${out}/phone-more-touch-${colorScheme}-390.png` })
+      await page.locator('.g-more a', { hasText: 'Plan' }).tap()
+      await page.locator('.g-more').waitFor({ state: 'detached' })
+      assert.equal((await route(page)).view, 'plan')
+      assert.equal(await page.locator('.g-tab[aria-current="page"]').innerText(), 'More')
+      if (out) await page.screenshot({ path: `${out}/phone-plan-touch-${colorScheme}-390.png` })
+      await page.locator('.g-tab', { hasText: 'More' }).tap()
+      await page.locator('.g-more .ui-sidebar-item', { hasText: 'Settings' }).tap()
+      await page.locator('.g-more').waitFor({ state: 'detached' })
+      assert.equal(await page.evaluate(() => window.__frame.settingsAsked), 1)
+      // An agent opens from the sheet.
+      await page.locator('.g-tab', { hasText: 'More' }).tap()
+      await page.locator('.g-more .g-agent', { hasText: 'Dead-hold test flake' }).tap()
+      await page.locator('.g-more').waitFor({ state: 'detached' })
+      // The Board: the head and the list share a left edge, and the selected tab is a 28 px pill.
+      await page.locator('.g-tab', { hasText: 'Board' }).tap()
+      await page.locator('.g-board [role="tab"][aria-selected="true"]').waitFor()
+      const pill = await box(page, '.g-board [role="tab"][aria-selected="true"]')
+      assert.equal(pill.h, 28, `the pill, ${JSON.stringify(pill)}`)
+      const edge = await page.evaluate(() => {
+        const left = selector => { const n = document.querySelector(selector); return n && n.getBoundingClientRect().x }
+        const text = selector => { const n = document.querySelector(selector); if (!n) return null; const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().x }
+        return { head: text('.g-board-head h1'), glyph: left('.g-ticket .ui-glyph, .g-ticket svg') }
+      })
+      assert.equal(edge.head, edge.glyph, `one left edge, ${JSON.stringify(edge)}`)
+      if (out) await page.screenshot({ path: `${out}/phone-board-touch-${colorScheme}-390.png` })
+    })
+  }
+})
 
 await test('F6 cycles sidebar, page and pane, and Tab has one stop in the sidebar', () => withPage({ width: 1280 }, async page => {
   // Focus starts in the page, on its list.

@@ -31,7 +31,7 @@ pub fn words() -> Value {
         "orchestrator": "Orchestrator", "foldPane": "Fold the orchestrator", "openPane": "Open the orchestrator",
         "dockPane": "Dock the orchestrator", "closePane": "Close",
         "hideSidebar": "Hide the sidebar", "showSidebar": "Show the sidebar", "switchWorkspace": "Switch workspace",
-        "back": "Back", "tabBar": "Sections",
+        "back": "Back", "tabBar": "Sections", "more": "More",
         "palette": {
             "go": "Go to", "tickets": "Tickets", "agents": "Agents", "workspaces": "Workspaces", "window": "Window",
             "openWorkspace": "Open", "focusComposer": "Message the orchestrator", "tools": "Workspace",

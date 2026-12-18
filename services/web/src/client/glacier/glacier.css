@@ -57,7 +57,6 @@
 .g-ticket { height: 100%; }
 .g-ticket[data-active] { background: var(--bg-selected); }
 .g-ticket[data-pending] { color: var(--text-muted); }
-.g-board[data-phone] .g-board-head { padding-inline: var(--sp-4); }
 .g-board[data-phone] .g-ticket { grid-template-columns: var(--glyph) minmax(0, 1fr) auto; }
 .g-board[data-phone] .g-ticket .ui-row-id { display: none; }
 
@@ -103,7 +102,6 @@
 .g-commit-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-landing-acts { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .g-landings[data-phone] { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
-.g-landings[data-phone] .g-board-head { padding-inline: var(--sp-4); }
 .g-landings[data-phone] .g-landing-line .g-key { display: none; }
 .g-landings[data-phone] :is(.g-landing-top, .g-landing-line) { min-height: calc(var(--touch-h) + var(--sp-1)); }
 .g-landings[data-phone] .g-commit { min-height: var(--touch-h); }
@@ -150,7 +148,6 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-plan-acts { display: flex; gap: var(--sp-2); }
 .g-plan-said { margin: 0; padding: 0 var(--sp-4) var(--sp-2) var(--g-under); color: var(--danger-text); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .g-plan[data-phone] { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
-.g-plan[data-phone] .g-board-head { padding-inline: var(--sp-4); }
 .g-plan[data-phone] .g-plan-line { grid-template-columns: var(--glyph) minmax(0, 1fr) auto; }
 .g-plan[data-phone] .g-plan-line .g-key { display: none; }
 .g-plan[data-phone] :is(.g-plan-head, .g-plan-open, .g-plan-acts, .g-plan-more) .ui-button { height: var(--touch-h); }

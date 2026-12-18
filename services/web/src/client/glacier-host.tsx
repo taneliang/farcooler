@@ -75,7 +75,7 @@ function silent(): ShellWords {
     sidebar: '', page: '', pane: '', skip: '',
     screens: { home: '', needs: '', board: '', plan: '', landings: '' },
     search: '', agents: '', settings: '', keyboard: '', orchestrator: '', foldPane: '', openPane: '', dockPane: '', closePane: '',
-    hideSidebar: '', showSidebar: '', switchWorkspace: '', back: '', tabBar: '',
+    hideSidebar: '', showSidebar: '', switchWorkspace: '', back: '', tabBar: '', more: '',
     palette: { go: '', tickets: '', agents: '', workspaces: '', window: '', openWorkspace: '', focusComposer: '', tools: '' },
     help: { title: '', close: '' },
     keys: Object.fromEntries(keys.map(key => [key, none()])) as ShellWords['keys'],
