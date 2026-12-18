@@ -430,10 +430,11 @@ for (const [width, touch] of [[1280, false], [390, true]]) {
     const row = await page.evaluate(() => {
       const list = document.querySelector('.g-page .v-list')
       const sel = list?.querySelector('.v-row[aria-selected="true"]')
-      return { focused: document.activeElement === list, ring: !!sel && getComputedStyle(sel).outlineStyle !== 'none' }
+      return { focused: document.activeElement === list, ring: !!sel && getComputedStyle(sel).outlineStyle !== 'none', radius: sel ? getComputedStyle(sel).borderTopLeftRadius : '' }
     })
     assert.equal(row.focused, true, 'the list has keyboard focus after J')
     assert.equal(row.ring, true, 'the current row has the ring while the list has the keyboard')
+    assert.equal(row.radius, '6px', 'the ring follows the row corners (--r-md), not a square box')
   }))
 }
 
