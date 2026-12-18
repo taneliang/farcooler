@@ -375,7 +375,7 @@ class DiskTests(unittest.TestCase):
             repo = Path(temporary).resolve()
             for name in ("landing-gate", "lane-gate.py", "landing_policy.py", "gate_disk.py",
                          "ci-changes.py", "heavy_lock.py", "machine_budget.py", "machine_limits.py", "process_guard.py",
-                         "gate_evidence.py"):
+                         "gate_evidence.py", "landing_reach.py"):
                 target = repo / "scripts" / name
                 target.parent.mkdir(exist_ok=True)
                 shutil.copyfile(ROOT / "scripts" / name, target)

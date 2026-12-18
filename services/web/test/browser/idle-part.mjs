@@ -19,9 +19,9 @@
 // would add to each (about 50 bytes) is reported beside the measured number.
 
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -38,8 +38,13 @@ const seconds = Number(flag('--seconds') ?? 60)
 const budget = JSON.parse(readFileSync(new URL('./budget.json', import.meta.url), 'utf8'))
 const SSH_PER_FRAME = 50
 
-// A short base: the daemon's socket path must fit in sun_path.
+// A short base: the daemon's socket path must fit in sun_path. A landing check's TMPDIR is its own long scratch
+// folder, where the runner refuses the home (ov-1974), so the core then lives under a short /tmp alias, as in
+// app-host.mjs.
 const scratch = mkdtempSync(join(tmpdir(), 'fc-idle-'))
+const alias = join(scratch, 'core/state/farcoolerd.sock').length > 103 ? join('/tmp', `fc-${randomUUID().slice(0, 8)}`) : null
+if (alias) symlinkSync(scratch, alias, 'dir')
+const base = alias ?? scratch
 const stopping = []
 
 /// The page, laid out as `farcooler web --assets` serves a build.
@@ -104,7 +109,7 @@ const check = (what, ok) => {
 
 try {
   const dist = await assets()
-  const dir = join(scratch, 'core')
+  const dir = join(base, 'core')
   const runtime = join(dir, 'state')
   mkdirSync(join(dir, '.ssh'), { recursive: true })
   const core = spawn(workdayRunner, [dir, runtime, join(dir, '.ssh', 'authorized_keys')], { stdio: ['ignore', 'pipe', 'inherit'] })
@@ -165,6 +170,7 @@ try {
   check(`no page errors (${errors.slice(0, 3).join('; ')})`, errors.length === 0)
 } finally {
   for (const stop of stopping.reverse()) await stop().catch(() => {})
+  if (alias) unlinkSync(alias)
   rmSync(scratch, { recursive: true, force: true })
 }
 finish(failures)

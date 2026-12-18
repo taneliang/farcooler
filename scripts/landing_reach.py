@@ -164,6 +164,9 @@ def select_web(steps, repo, changes, web_rust, script_users):
             continue
         run = step.run.strip()
         checks = BROWSER_CHECK.findall(run)
+        if step.walk:  # web_walks chose these by what the walks serve and run (ov-1974)
+            ran += [check for check in checks if check[1] != "dist"]
+            continue
         if not web_rust and run.startswith(("cargo check ", "cargo test ")):
             _skip(step, WEB_RUST_SKIP)
         elif "--self-test" in run or not checks:
@@ -177,7 +180,7 @@ def select_web(steps, repo, changes, web_rust, script_users):
             _skip(step, CHECK_SKIP)
         if not step.skip:
             ran += checks
-    if not any("WEB_WASM_DIR" in step.env and not step.skip for step in steps):
+    if not any(("WEB_WASM_DIR" in step.env or step.walk) and not step.skip for step in steps):
         for step in steps:
             if "test-module.sh" in step.run:
                 _skip(step, MODULE_SKIP)
@@ -358,3 +361,115 @@ def reuse(steps, repo, root):
             step.run = "set -e\n" + step.run.replace(line, page if have("engine-page") else line + 'test -s "$fixture"\n'
                                                      + _leave(kept["engine-page"], '"$fixture"'))
     return taken
+
+
+# ---------------------------------------------------------------- the browser walks a change reaches (ov-1974)
+
+# A walk step's script and stage, or the runner connect walk (ci.yml's web-walks and web-workday jobs).
+WALK_RUN = re.compile(r"node (test/browser/walk-[\w-]+\.mjs) ([a-z]+)\b|node (test/e2e/connect-walk\.mjs)")
+CONNECT = ("test/e2e/connect-walk.mjs", None)
+# What every walk serves: the canary dist/ that services/web/build.sh makes, with the wasm module in it. Rust the
+# module is built from is added by the caller (its crates' folders), and so is every walk's own stage.
+CLIENT = ("services/web/src/", "services/web/build.sh", "services/web/wrangler.toml", "services/web/scripts/",
+          "services/web/package.json", "services/web/package-lock.json", "services/web/tsconfig.json",
+          "services/web/tsconfig.client.json", "services/web/public/", "services/common/", "services/glacier-core/",
+          ".nvmrc", VERSION, "Cargo.toml", "Cargo.lock", "rust-toolchain", ".cargo/", "proto/",
+          "crates/web/test-module.sh")
+# The runner's side of what the runner stages and the connect walk do: the RPC and the door a browser uses
+# (sessions, session keys, enrollment, step-up, panes, pushes), joining and connecting, and the binaries' own
+# entry points. ov-1948 and ov-1944 broke walk-device's runner stage from crates/daemon/src/rpc and enrollment.
+# The workday's ticket runtime is not here: a change to it alone leaves walk-ticket runner to CI.
+RUNNER_DOOR = re.compile(
+    r"crates/(?:daemon/(?:src/(?:rpc|enrollment|step_up|sessions|client_last_used|first_key|web_door|web_pane|join_relay"
+    r"|runner_key|caller_|access|person_access|boot_session|push|wire|main\.rs|lib\.rs|bin/)"
+    r"|examples/web_workday_runner\.rs|Cargo\.toml|build\.rs)"
+    r"|cli/(?:src/(?:join|clients|runner_connect|runner_proof|runner_cmd|runner_move|local_web|web_pane|daemon_link"
+    r"|standalone_|main\.rs)|Cargo\.toml)"
+    r"|protocol/|transport/|rtc/|store/|ceremony/)")
+# The connect walk drives the relay under `wrangler dev` with the CLI's connect and move.
+CONNECT_READS = ("services/relay/", "services/common/", "test/fixtures/")
+# A Rust file only a test compiles reaches no binary a walk runs.
+TEST_ONLY = re.compile(r"(?:_tests\.rs$|/tests?/|/benches/)")
+FAKE_DAEMON = "--example fake_daemon"
+DIST = "./build.sh --channel canary --build"
+NOT_REACHED = "the change reaches nothing this walk loads or runs (scripts/landing_reach.py, ov-1974); CI runs it"
+
+
+def walk_of(step):
+    """(script, stage) of the walk a step runs, CONNECT for the connect walk, or None for a build."""
+    found = WALK_RUN.search(step.run)
+    if not found:
+        return None
+    return CONNECT if found[3] else (found[1], found[2])
+
+
+def _client_path(path, module):
+    if TEST_ONLY.search(path) and path.startswith("crates/"):
+        return False
+    return _under(path, CLIENT) or any(path.startswith(f"crates/{name}/") for name in module)
+
+
+def walk_reach(repo, changes, walks, module):
+    """{walk: the first changed path that reaches it} for the walks in `walks` the change reaches.
+
+    `module`: the folders under crates/ the wasm module is built from, or None when unknown (then any Rust
+    file reaches the client). Every walk but the connect walk serves the client, so a change to it reaches
+    them all; that is what broke main for ov-1933 (crates/client), ov-1944 and ov-1948 (services/web/src). A
+    walk's own stage reaches it by what its parts load, as for the browser checks (check_loads).
+    """
+    reached = {}
+    for walk in walks:
+        script, stage = walk
+        try:
+            own = set() if walk == CONNECT else check_loads(repo, walk)
+        except OSError:  # unsure means run
+            reached[walk] = f"{script}, which can't be read"
+            continue
+        for status, path in changes:
+            if path.endswith(".md"):  # words for people; no walk reads them
+                continue
+            removed = status.startswith("D") and path.startswith((WEB + "src/", WEB + "test/browser/"))
+            if walk == CONNECT:
+                hit = _under(path, CONNECT_READS) or bool(RUNNER_DOOR.match(path)) and not TEST_ONLY.search(path)
+            else:
+                hit = (removed or path in own or (_client_path(path, module) if module is not None
+                                                  else path.startswith(("crates/", "proto/")) or _under(path, CLIENT))
+                       or (stage == "runner" and bool(RUNNER_DOOR.match(path)) and not TEST_ONLY.search(path)))
+            if hit:
+                reached[walk] = path
+                break
+    return reached
+
+
+def _without_walk(run):
+    """`run` with its walk command taken out (a `node` line and its continuations), keeping the builds."""
+    kept, inside = [], False
+    for line in run.splitlines(keepends=True):
+        bare = line.strip()
+        if inside or re.search(r"\bnode test/", bare):
+            inside = bare.endswith("\\")
+            continue
+        if bare and not bare.startswith("#"):
+            kept.append(line)
+    return "".join(kept)
+
+
+def select_walks(steps, reached):
+    """Skip the walk steps no reached walk needs. A skipped walk's builds stay when a later walk runs them."""
+    stages = {stage for _, stage in reached}
+    runs = [step for step in steps if step.walk and not step.skip]
+    for i, step in enumerate(runs):
+        walk = walk_of(step)
+        if walk is None:
+            if FAKE_DAEMON in step.run and not stages & {"daemon", "engines"}:
+                _skip(step, NOT_REACHED)
+            continue
+        if walk in reached:
+            continue
+        later = any(walk_of(s) in reached for s in runs[i + 1:])
+        builds = _without_walk(step.run) if later and re.search(r"^\s*cargo build ", step.run, re.M) else ""
+        if builds:
+            step.run = builds
+            step.name += " (its builds only: the walk is not reached)"
+        else:
+            _skip(step, NOT_REACHED)

@@ -702,8 +702,12 @@ def web_unreached(repo, changes, load_module):
 def select_web_job(steps, repo, changes, load_module):
     """Skip the landing plan's web steps when the change reaches none of them."""
     if web_unreached(repo, changes, load_module):
+        # A walk the change reaches (a runner's RPC, ov-1974) keeps what it serves: the module and the dist.
+        walking = any(step.walk and not step.skip for step in steps)
         for step in steps:
-            step.skip = step.skip or WEB_UNREACHED
+            if not (walking and (step.walk or "test-module.sh" in step.run or
+                                 (getattr(step, "ci", None) == "web-tests" and step.run.strip() == "npm ci"))):
+                step.skip = step.skip or WEB_UNREACHED
 
 
 def select_reached(plans, repo, changes, load_module):
@@ -750,23 +754,43 @@ def select_clippy(steps, metadata, names, unplaced):
 # gate, landed together, and broke the workday walk only on main.
 WALK_PATHS = ("services/web/", "services/glacier-core/", "crates/web/", "crates/client/")
 NO_WALK = "browser walks: nothing under " + ", ".join(WALK_PATHS) + " changed; left to CI"
-# The landing check never runs them (ov-1856): CI runs them on the landing branch and on every push
-# to main, and a red main gets a red-main fix that jumps the queue (docs/landing-check.md).
-LANDING_WALK = "browser walks: CI runs them after landing (ov-1856, docs/landing-check.md)"
+# A landing check ran none from ov-1856 to ov-1974. It runs those the change reaches now (landing_reach.walk_reach):
+# main went red three times on Dec 17-18 on walks the check had left to CI (ov-1919, ov-1948, ov-1933/ov-1944).
+LANDING_WALK = "browser walks: the change reaches none (scripts/landing_reach.py, ov-1974); CI runs them after landing"
 
 
-def web_walks(steps, files, landing=False):
-    """Run the web job's browser walks for a change they cover, else leave them to CI.
+def walk_module(repo):
+    """The folders under crates/ the web module is built from, or None when the workspace can't be read."""
+    import landing_reach
+    try:
+        return landing_reach._kept_crates(Path(repo))["web-module"]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
 
-    A landing check leaves them to CI whatever the change (ov-1856); the plain lane gate still runs them.
+
+def landing_walks(steps, repo, changes):
+    """{walk: the path that reaches it} for the walk steps of a landing plan (ov-1974)."""
+    import landing_reach
+    walks = {w for w in map(landing_reach.walk_of, (s for s in steps if s.walk and not s.skip)) if w}
+    return landing_reach.walk_reach(repo, changes, sorted(walks, key=str), walk_module(repo)) if walks else {}
+
+
+def web_walks(steps, files, landing=False, repo=None, changes=None):
+    """Run the web job's browser walks for a change they cover, else leave them to CI. Returns a line to print.
+
+    A landing check runs only the walks the change reaches (ov-1974), and none when it has no repository to
+    read them from; the plain lane gate runs them all for a change under WALK_PATHS.
     """
-    if landing or not any(path.startswith(WALK_PATHS) for path in files):
+    reached = {}
+    if landing and repo is not None:
+        reached = landing_walks(steps, repo, changes if changes is not None else [("M", f) for f in files])
+    if (landing and not reached) or (not landing and not any(path.startswith(WALK_PATHS) for path in files)):
         for step in steps:
             if step.walk:
                 step.skip = LANDING_WALK if landing else NO_WALK
             elif not step.skip and "wrangler deploy --dry-run --env canary" in step.run:
                 step.skip = "canary web asset build skipped (a browser walk step); dry-run left to CI"
-        return
+        return "browser walks: none, " + (LANDING_WALK if landing else NO_WALK).split(": ", 1)[1]
     # The walks load the whole canary build, so the one module build makes all
     # of it, before CI's own services/web/build.sh turns it into dist/.
     module = next(s for s in steps if "test-module.sh" in s.run)
@@ -784,15 +808,22 @@ def web_walks(steps, files, landing=False):
             # connect walk run that farcooler, so they look in the same place
             # (ov-1621, ov-1642).
             step.run = WALK_TARGET + step.run
+    if not landing:
+        return "browser walks: all, for a change under " + ", ".join(WALK_PATHS)
+    import landing_reach
+    landing_reach.select_walks(steps, reached)
+    named = ", ".join(f"{Path(script).stem} {stage or ''}".strip() + f" ({path})" for (script, stage), path
+                      in sorted(reached.items(), key=str))
+    return f"browser walks the change reaches (ov-1974): {named}"
 
 
-def workflow_checks(plans, files, step_type, landing=False):
-    """Keep workflow validation without selecting a platform build for it,
-    and the web job's browser walks to the changes they cover (none, for a landing check)."""
-    if "web" in plans:
-        web_walks(plans["web"], files, landing)
+def workflow_checks(plans, files, step_type, landing=False, repo=None, changes=None):
+    """Keep workflow validation without selecting a platform build for it, and the web job's browser walks to
+    the changes they cover. Returns what it chose for the walks, or None with no web job."""
+    said = web_walks(plans["web"], files, landing, repo, changes) if "web" in plans else None
     if any(path.startswith(".github/workflows/") for path in files):
         plans["wire"].append(step_type("wire", "Workflow lint", "./scripts/actionlint.sh\n"))
+    return said
 
 
 # Wire is mostly source checks. These steps can compile tools or fixtures, or

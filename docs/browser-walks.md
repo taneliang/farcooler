@@ -21,12 +21,14 @@ node test/browser/walk-chat.mjs page --workers 1      # one part at a time
 | `page` | Harness pages. Some need `WEB_WASM_DIR`, and walk-ticket needs `WORK_VIEW_BIN` | The landing check and CI |
 | `engine` | `--fixture`, a page the daemon test `ov1486_a_board` writes | The landing check and CI |
 | `dist` | The built client in `dist/` | CI |
-| `daemon` | `dist/`, sshd, and `--fake-daemon` | CI, and a plain `scripts/lane-gate.py` |
+| `daemon` | `dist/`, sshd, and `--fake-daemon` | CI, a plain `scripts/lane-gate.py`, and the landing check when the change reaches it |
 | `engines` | As `daemon`, with `--turnsrv`, and Chromium, WebKit and Firefox | CI |
-| `runner` | `dist/`, sshd, tmux, `--workday-runner` and `--workday-cli` | CI, and a plain `scripts/lane-gate.py` |
+| `runner` | `dist/`, sshd, tmux, `--workday-runner` and `--workday-cli` | CI, a plain `scripts/lane-gate.py`, and the landing check when the change reaches it |
 
 The landing check runs a stage only when the change reaches a file that stage's parts load
 (`scripts/landing_reach.py`). It reads the parts from the walk's own list, so keep that a plain list of quoted paths.
+A `daemon` or `runner` stage is also reached by the client it serves, and a `runner` stage by the runner's RPC
+(ov-1974, docs/landing-check.md "The walks a change reaches").
 
 To add a check, put it in the part that already walks that screen. Add a part only for something no part sets up.
 

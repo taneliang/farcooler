@@ -1405,7 +1405,7 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
             self.assertIn(f"3 changed file(s) against {base}; jobs: wire, doc-comments, site, rust, web\n", out.stdout)
             # ov-1856: a landing check runs the changed area (leaf), not its reverse closure (consumer).
-            self.assertIn("Rust coverage: the changed area only (leaf); 2 test binaries and the walks left to CI", out.stdout)
+            self.assertIn("Rust coverage: the changed area only (leaf); 2 test binaries left to CI", out.stdout)
             self.assertIn("SKIP ./scripts/rust-archive.sh target/rust-tests.tar.zst  -- test archive:", out.stdout)
             # ov-1318: the installed daemon still supplies its startup base.
             # Use the daemon's exact fold-index encoding, including workspace/item.
@@ -2276,6 +2276,105 @@ class LandingReachTests(unittest.TestCase):
             again.mkdir()
             self.assertTrue(lane.run_quick({"wire": [lane.Step("wire", "no", "exit 3\n")]}, [], ROOT, again,
                                            ctx, again, args, together=True))
+
+
+class LandingWalkTests(unittest.TestCase):
+    """ov-1974: a landing check runs the browser walks the change reaches, and none for a change that reaches none."""
+
+    # The paths each landing that turned main red on Dec 17-18 changed, and the step CI failed on it.
+    BROKE_MAIN = {
+        "ov-1948": (("crates/client/src/session/session_keys.rs", "crates/daemon/src/rpc/enroll.rs",
+                     "crates/daemon/src/step_up.rs", "crates/web/src/js.rs", "services/web/src/client/session-key.ts",
+                     "services/web/test/session-key.test.ts", "docs/runners.md"),
+                    ("Walk approving and removing a device",)),
+        "ov-1933": (("crates/client/src/glacier_board.rs", "crates/client/src/glacier_shell.rs",
+                     "services/web/test/browser/count-part.mjs", "services/web/test/fixtures/core-needs.json",
+                     "scripts/rust-select.py"),
+                    ("Walk approving and removing a device", "Walk sleeping and reconnecting")),
+        "ov-1944": (("crates/cli/src/clients.rs", "crates/client/src/enroll_view.rs", "crates/daemon/src/sessions.rs",
+                     "crates/daemon/src/enrollment/session_keys.rs", "crates/web/src/session_key.rs",
+                     "proto/farcooler.proto", "services/web/src/client/devices.ts"),
+                    ("Walk approving and removing a device", "Walk sleeping and reconnecting")),
+        # Not a walk: the stories' pictures, which the check already ran; CI drew other fonts (fixed by ov-1956).
+        "ov-1919": (("services/web/test/stories/button.stories.tsx", "services/web/test/stories/shots/button/Disabled.dark.1024.png",
+                     "services/web/test/browser/stories-check.mjs"),
+                    ("Check every story in Chrome and WebKit",)),
+    }
+
+    def plan(self, *paths, repo=ROOT):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-1974-plan"), "HEAD")
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        plans = {job: lane.steps_for(job, workflows, ctx) for job in ("rust", "relay", "site", "web", "wire")}
+        changes = [("M", path) for path in paths]
+        said = policy.workflow_checks(plans, list(paths), lane.Step, True, repo, changes if repo else None)
+        policy.select_web_job(plans["web"], ROOT, changes, lane.load_module)
+        policy.select_reached(plans, ROOT, changes, lane.load_module)
+        return said, plans["web"]
+
+    def running(self, web):
+        return [s.name for s in web if not s.skip]
+
+    def test_each_landing_that_broke_main_runs_the_step_ci_failed(self):
+        for ticket, (paths, failed) in self.BROKE_MAIN.items():
+            with self.subTest(ticket=ticket):
+                _said, web = self.plan(*paths)
+                self.assertEqual([name for name in failed if name not in self.running(web)], [])
+                walking = [s for s in web if s.walk and not s.skip]
+                if ticket != "ov-1919":
+                    # What the walks serve is built in this check: the module, then the canary dist.
+                    self.assertTrue(any("test-module.sh --bundle" in s.run and not s.skip for s in web))
+                    self.assertTrue(any(reach.DIST in s.run for s in walking))
+
+    def test_a_change_that_reaches_no_walk_plans_as_before(self):
+        for path in ("docs/a.md", "crates/daemon/src/workflow_runtime.rs", "scripts/landing_reach.py",
+                     "crates/daemon/src/rpc_tests.rs", "services/relay/README.md", "services/web/test/browser/needs-harness.tsx"):
+            with self.subTest(path=path):
+                said, web = self.plan(path)
+                _, before = self.plan(path, repo=None)  # ov-1856's plan: every walk left to CI
+                self.assertEqual([(s.name, s.run, bool(s.skip)) for s in web], [(s.name, s.run, bool(s.skip)) for s in before])
+                self.assertEqual({s.skip for s in web if s.walk}, {policy.LANDING_WALK})
+                self.assertIn("none", said)
+
+    def test_a_walks_own_part_runs_that_walk_alone_with_the_builds_it_needs(self):
+        said, web = self.plan("services/web/test/browser/revoke-part.mjs")
+        self.assertIn("walk-device runner (services/web/test/browser/revoke-part.mjs)", said)
+        walks = [s for s in web if s.walk and not s.skip and reach.walk_of(s)]
+        self.assertEqual([reach.walk_of(s) for s in walks], [("test/browser/walk-device.mjs", "runner")])
+        # walk-join's runner step builds farcoolerd and farcooler for the walks after it; it keeps its builds only.
+        join = next(s for s in web if "its builds only" in s.name)
+        self.assertNotIn("node test/", join.run)
+        self.assertTrue(join.run.startswith(policy.WALK_TARGET))
+        self.assertEqual(join.run.count("cargo build "), 2)
+        self.assertFalse(any("--example fake_daemon" in s.run for s in web if not s.skip), "no fake-daemon stage runs")
+        self.assertIn("count-part", str(reach.check_loads(ROOT, ("test/browser/walk-needs-you.mjs", "count"))))
+
+    def test_the_runners_rpc_reaches_the_runner_stages_only(self):
+        said, web = self.plan("crates/daemon/src/rpc.rs")
+        stages = {reach.walk_of(s)[1] for s in web if s.walk and not s.skip and reach.walk_of(s)}
+        self.assertEqual(stages, {"runner", None})  # None: the connect walk
+        # web_unreached leaves the rest of the web job out, but not what the walks serve.
+        ran = [s.run.strip() for s in web if not s.skip]
+        self.assertIn("npm ci", ran)
+        self.assertTrue(any("test-module.sh --bundle" in run for run in ran))
+        self.assertFalse(any("npm test" in run or "walk-chat.mjs page" in run for run in ran))
+        _said, web = self.plan("crates/daemon/src/enrollment/session_keys_tests.rs")
+        self.assertFalse([s.name for s in web if s.walk and not s.skip], "a test-only file reaches no walk")
+
+    def test_the_client_reaches_every_walk_but_the_connect_walk(self):
+        for path in ("services/web/src/client/app.ts", "crates/client/src/lib.rs", "crates/web/src/js.rs", "Cargo.lock"):
+            with self.subTest(path=path):
+                _said, web = self.plan(path)
+                walks = {reach.walk_of(s) for s in web if s.walk and reach.walk_of(s)}
+                ran = {reach.walk_of(s) for s in web if s.walk and not s.skip and reach.walk_of(s)}
+                self.assertEqual(walks - ran - {reach.CONNECT}, set())
+                self.assertGreaterEqual(len(ran), 9)
+
+    def test_without_the_workspace_every_rust_file_reaches_the_client(self):
+        walks = [("test/browser/walk-chat.mjs", "daemon")]
+        self.assertEqual(reach.walk_reach(ROOT, [("M", "crates/vt/src/lib.rs")], walks, None), {walks[0]: "crates/vt/src/lib.rs"})
+        self.assertEqual(reach.walk_reach(ROOT, [("M", "crates/vt/src/lib.rs")], walks, {"web", "client"}), {})
+        self.assertEqual(reach._without_walk("export A=1\ncargo build x\n# note\nTMPDIR=t node test/browser/walk-a.mjs runner \\\n  --b c\ncargo build y\n"),
+                         "export A=1\ncargo build x\ncargo build y\n")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,8 @@
 Rust tests are narrowed by default to the crates the Cargo graph says a change reaches (ov-1278); anything the
 selector cannot map, and --full-rust, run the whole suite. --landing runs less (ov-1856, docs/landing-check.md):
 build, Clippy and the lints, and only the changed area's crates' tests (rust-select.py changed_area: no test archive,
-no reverse closure), and never the browser walks. The full suite and the walks run in CI after landing, so a wrong
+no reverse closure), and the browser walks the change reaches (ov-1974, landing_reach.py walk_reach). The full suite
+and every walk run in CI after landing, so a wrong
 skip turns main red and its red-main fix jumps the queue. rust-selection.json in the log directory names the test
 binaries run and skipped. It also runs only the web vitest files the change can affect, and apple-check.sh only for
 an Apple-facing file (ov-1862). Compiles, browser checks, relay and site run only for a change that reaches them, and
@@ -168,7 +169,9 @@ class Step:
         self.unshared = None
 
     def label(self):
-        lines = [l.strip() for l in self.run.splitlines() if l.strip() and not l.strip().startswith(("#", "set -"))]
+        # A walk's target line (landing_policy.WALK_TARGET) names no step: the summary shows the walk (ov-1974).
+        lines = [l.strip() for l in self.run.splitlines()
+                 if l.strip() and not l.strip().startswith(("#", "set -", 'export CARGO_TARGET_DIR="'))]
         first = lines[0] if lines else self.name
         if len(lines) > 1:
             first += " ..."
@@ -1127,7 +1130,7 @@ def check_clippy(args):
 def main(argv):
     ap = argparse.ArgumentParser(description="Run the CI jobs a change reaches.")
     ap.add_argument("--full-rust", action="store_true", help="run the whole Rust suite even when the change only reaches some crates, plain or --landing (ov-1268)")
-    ap.add_argument("--landing", action="store_true", help="local landing: parallel families; the changed area's Rust tests, no walks; CI runs the full suite, walks and release bundle proof after landing (ov-1856)")
+    ap.add_argument("--landing", action="store_true", help="local landing: parallel families; the changed area's Rust tests and the browser walks the change reaches (ov-1974); CI runs the full suite, every walk and release bundle proof after landing (ov-1856)")
     ap.add_argument("--workers", type=int, default=4, choices=range(1, 5), help="maximum concurrent landing families (default 4)")
     ap.add_argument("--base", default=os.environ.get("FARCOOLER_BASE") or "origin/main",
                     help="combined diff base (default: engine FARCOOLER_BASE, else origin/main)")
@@ -1196,7 +1199,7 @@ def gate(args):
 
     plans = {j: steps_for(j, workflows, ctx) for j in JOBS}
     import landing_policy
-    landing_policy.workflow_checks(plans, files, Step, args.landing)
+    landing_policy.workflow_checks(plans, files, Step, args.landing, repo, inputs)
     commands = {j: "\n".join(s.run for s in plans[j] if not s.skip) for j in JOBS}
     reach = jobs_for(files, commands, changes.families)
     only = {j for j in args.only.split(",") if j}
@@ -1218,7 +1221,9 @@ def gate(args):
     ctx = make_ctx(repo, tmp, args.base)
     expiring = quarantine_scope(repo, files, tmp, ctx)
     plans = {j: steps_for(j, workflows, ctx) for j in JOBS}
-    landing_policy.workflow_checks(plans, files, Step, args.landing)
+    walks = landing_policy.workflow_checks(plans, files, Step, args.landing, repo, inputs)
+    if args.landing and walks and not args.quick_only:
+        print(f"lane-gate: {walks}", flush=True)
     if args.landing:
         landing_policy.select_landing_self_tests(plans, inputs)  # ov-1867
     else:
@@ -1373,7 +1378,7 @@ def prepare_build_plan(repo, args, chosen, plans, inputs):
             print("lane-gate: Rust coverage: full suite (" + "; ".join(proposal["reasons"]) + ")")
         elif proposal.get("area"):
             print(f"lane-gate: Rust coverage: the changed area only ({', '.join(proposal['packages']) or 'no crate'}); "
-                  f"{len(proposal['skipped_binaries'])} test binaries and the walks left to CI after landing (ov-1856)")
+                  f"{len(proposal['skipped_binaries'])} test binaries left to CI after landing (ov-1856)")
         elif not proposal["packages"]:
             print(f"lane-gate: Rust coverage: no tests selected ({'; '.join(proposal['reasons'])}); "
                   f"{len(proposal['skipped_binaries'])} test binaries skipped; CI on main runs the full suite")

@@ -204,9 +204,10 @@ fails there.
   depend on the changed ones. A change to `farcooler-core` now runs only core's tests in the check,
   not the daemon's. The archive took 360 s and nextest 475 s (medians, ov-1849). A path in no
   crate selects no tests here. That covers `Cargo.lock`, the toolchain, a script or a workflow.
-- **The browser walks.** These are the journeys' `daemon`, `engines` and `runner` stages
-  (docs/browser-walks.md) and the connect walk. The plain `scripts/lane-gate.py` (no `--landing`) still runs
-  them, but for `engines`, for a change under `services/web/`, `crates/web/` or `crates/client/`.
+- **The browser walks a change does not reach.** These are the journeys' `daemon`, `engines` and `runner` stages
+  (docs/browser-walks.md) and the connect walk. Since ov-1974 the check runs those the change reaches (below);
+  `engines` stays CI's. The plain `scripts/lane-gate.py` (no `--landing`) runs them all, but for `engines`, for a
+  change under `services/web/`, `crates/web/` or `crates/client/`.
 
 `--full-rust` still runs the whole suite in a landing check, if you ask for it.
 
@@ -214,10 +215,42 @@ ci.yml is unchanged. It runs the full suite, in four shards from one archive, an
 (`web-walks`, `web-workday`) on every push to `main` and to the engine's `landing/**` candidate
 branches. Nothing loses coverage; the tests only run later.
 
+## The walks a change reaches (ov-1974)
+
+Main went red three times on Dec 17 and 18 on walks the check had left to CI. CI failed walk-device's `runner`
+stage on ov-1948 (an expired key cost two touches) and on ov-1933 and ov-1944 (the revoke part), and walk-reconnect's
+`daemon` stage, sleep, on the last two. Each changed the web client or the Rust in its wasm module. Every landing was
+held for hours. So a landing check now runs the walks the change reaches. `walk_reach()` in
+`scripts/landing_reach.py` decides, and the gate prints what it chose and the path that reached each one
+(`lane-gate: browser walks the change reaches (ov-1974): walk-device runner (crates/daemon/src/rpc.rs), ...`).
+
+| Walk | Reached by |
+| --- | --- |
+| Every `daemon` and `runner` stage | The client every walk serves: `services/web/src/`, the web build's own files, `services/common/`, the Rust the wasm module is built from (not its `_tests.rs`), `proto/`, `Cargo.toml`, `Cargo.lock`, the toolchain. A removed web source file |
+| One stage | A file its parts load, followed as for the browser checks (`check_loads`) |
+| A `runner` stage | Also the runner's side of the walks (`RUNNER_DOOR`): the daemon's RPC, enrollment, session keys, step-up, sessions, web door and panes, pushes, and the CLI's join, clients and connect |
+| The connect walk | `services/relay/`, `services/common/`, `test/fixtures/` and `RUNNER_DOOR` |
+
+Markdown and test-only Rust reach no walk. A change to the workday's ticket runtime alone leaves
+walk-ticket's runner stage to CI, as do `.github/workflows/ci.yml` and the gate's own scripts. A walk that isn't
+reached is skipped with its reason. A skipped `runner` step that builds farcoolerd and farcooler for the walks
+after it keeps its builds and drops its walk. The module is then built with `--bundle` and `dist/` with
+`build.sh --channel canary`, as the plain gate does, and a change the rest of the web job doesn't reach (a
+daemon RPC change) still runs those, `npm ci` and the walks.
+
+**Time.** A change that reaches no walk plans exactly as before (`LandingWalkTests` checks the plan is the same
+step for step), so its check takes what it took. A change that reaches the client runs nine walks: the five
+`daemon` stages and the four `runner` stages with the connect walk, in the `web-walks`, `web-sleep` and
+`web-workday` families beside the rest. Their steps' times are in the gate's summary table, as every step's
+are. reports/ov-1974/report.md has the times of one check that ran them.
+
+**ov-1919** was not a walk. Its story pictures failed in CI because CI's fonts differed from carson's, and the
+landing check had run the story check. ov-1956 checked the fonts in, so both now draw the same pictures.
+
 ## Main can go red now, and how a fix jumps the queue
 
-The landing check no longer proves the full suite or the walks. A change that breaks a test
-outside its own crates, or breaks a walk, can pass its landing check. CI then catches it.
+The landing check no longer proves the full suite or every walk. A change that breaks a test
+outside its own crates, or breaks a walk it doesn't reach, can pass its landing check. CI then catches it.
 
 - If the landing's definition waits for CI on its `landing/**` candidate (`ci: true`, the
   default), CI fails that landing. Main does not move. The engine pushes the candidate as soon as
