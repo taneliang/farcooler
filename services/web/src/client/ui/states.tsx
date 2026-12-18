@@ -21,6 +21,13 @@ export function Spinner() {
   return <span className="ui-spinner" aria-hidden />
 }
 
+/// The connection is coming back by itself (ov-1909): a small spinner that
+/// names it to a screen reader and a pointer, and nothing while there are no words.
+export function Linking({ words }: { words?: string }) {
+  if (!words) return null
+  return <span className="ui-linking" role="status" title={words}><Spinner /><span className="sr-only">{words}</span></span>
+}
+
 export type Status = 'todo' | 'run' | 'ask' | 'done' | 'fail'
 export const STATUS_WORDS: Readonly<Record<Status, string>> = Object.freeze({
   todo: 'Up next', run: 'Building', ask: 'Needs you', done: 'Landed', fail: 'Failed',

@@ -678,7 +678,7 @@ describe('why a link opened, and a link the page lets go (ov-1623)', () => {
     expect(first.said.at(-1)).toBe('ending page-leave')
     await t.settle()
     expect(t.log).toContain('discard tunnel 0 page-leave')
-    expect(t.last()).toEqual({ kind: 'reconnecting', tunnel: 'dialing' })
+    expect(t.last()).toEqual({ kind: 'retrying' })
     expect(t.log).not.toContain('dial 1')
     await t.link.recheck()
     await t.settle()

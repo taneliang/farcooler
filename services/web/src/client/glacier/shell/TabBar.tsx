@@ -4,7 +4,7 @@
 
 import type { MouseEvent, ReactNode } from 'react'
 
-import { Icon } from '../../ui/states'
+import { Icon, Linking } from '../../ui/states'
 import type { Screen } from '../route/route'
 import { useSelector } from '../select/hooks'
 import { needCount } from '../select/agents'
@@ -19,6 +19,8 @@ export function TabBar(props: {
   screen: Screen
   href(screen: Screen): string
   onGo(screen: Screen): void
+  /// The connection is coming back and the page has no top bar to say it in: a ticket's (ov-1909).
+  busy?: string
 }): ReactNode {
   const needs = useSelector(needCount)
   return (
@@ -35,6 +37,7 @@ export function TabBar(props: {
           {screen === 'needs' && needs > 0 && <span className="g-tab-count" title={props.words.count(needs)}>{needs}</span>}
         </a>
       ))}
+      <Linking words={props.busy} />
     </nav>
   )
 }

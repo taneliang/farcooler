@@ -336,16 +336,18 @@ async function engineRun(engine) {
       const marker = `moved-${tag}`
       await page.keyboard.type(marker)
       let noticed = null
+      // The spinner while the page reconnects by itself, or the notice (ov-1909).
+      const linking = async () => (await page.locator('#link-note:not([hidden]), .ui-linking').count()) > 0
       let offered = false
       let retyped = false
       const fresh = () => rtc.seen.offers - rtc.seen.restarts > seen.offers - seen.restarts
       await waitFor('the keystroke to reach the runner after the network change', async () => {
-        if (noticed === null && (await page.isVisible('#link-note'))) noticed = Date.now() - at
+        if (noticed === null && (await linking())) noticed = Date.now() - at
         offered ||= await page.isVisible('#link-action')
         if (sshd.typed().includes(marker)) return true
         // A fresh session puts the pane back, but what was typed into the
         // dead one went with it: type it again once the pane is back.
-        if (!restarts && !retyped && fresh() && !(await page.isVisible('#link-note')) && (await page.isVisible(LIVE))) {
+        if (!restarts && !retyped && fresh() && !(await linking()) && (await page.isVisible(LIVE))) {
           retyped = true
           await page.locator(`${LIVE} .xterm`).click()
           await page.keyboard.type(marker)

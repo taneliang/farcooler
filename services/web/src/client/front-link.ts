@@ -60,37 +60,45 @@ export class FrontLink {
     shell.set({ runner: { ...shell.read().runner, health: this.health({ kind: 'up' }, label).state } })
   }
 
-  /// What the page says about the connection: nothing while it is up, else a
-  /// notice above the terminal, with Reconnect when a click is wanted.
+  /// What the page says about the connection: nothing while it is up, a small
+  /// spinner while it comes back by itself, and a notice above the terminal,
+  /// with Reconnect, only once a click is wanted (ov-1909). True then.
   /// `steps` gives a can't-connect step's button: a failure no try can mend
   /// offers its fix beside Reconnect (ov-1719).
-  show(view: LinkView, label: string, steps?: (fix: Fix) => { label: string; run: () => void }): void {
+  show(view: LinkView, label: string, steps?: (fix: Fix) => { label: string; run: () => void }): boolean {
     // The first connection is still listing terminals; the screen is not up yet.
     if (view.kind !== 'up' || this.page.screenUp()) this.page.showWork()
     // A new connection says its own path once it is asked.
     if (view.kind !== 'up') this.path = null
     const health = this.health(view, label)
-    shell.set({ runner: { ...shell.read().runner, health: health.state, ...(view.kind !== 'up' ? { runtime: '' } : {}) }, linkLost: !!health.action })
+    const asks = !!health.action
+    shell.set({
+      runner: { ...shell.read().runner, health: health.state, ...(view.kind !== 'up' ? { runtime: '' } : {}) },
+      linkLost: asks,
+      // The core's words for it, said by the spinner.
+      linking: asks ? '' : (health.title ?? ''),
+    })
     const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-    el('link-note').hidden = !health.title
+    el('link-note').hidden = !asks
     const fixButton = document.getElementById('link-fix') as HTMLButtonElement | null
     const fix = 'word' in view && steps ? connectSteps(view.word)[0] : 'retry'
     if (fixButton) {
-      fixButton.hidden = !health.title || fix === 'retry'
+      fixButton.hidden = !asks || fix === 'retry'
       if (fix !== 'retry' && steps) {
         const step = steps(fix)
         fixButton.textContent = step.label
         fixButton.onclick = () => step.run()
       }
     }
-    if (!health.title) return
+    if (!asks) return false
     el('link-title').textContent = health.title
     // A failed connect carries its failure word; the copy for it is still this
     // page's own (copy.ts), as it was in app.ts before the move.
     el('link-detail').textContent = 'word' in view ? connectFailure(view.word, label) : health.detail
     const action = el<HTMLButtonElement>('link-action')
-    action.hidden = !health.action
-    if (health.action) action.textContent = health.action
+    action.hidden = false
+    action.textContent = health.action
     action.onclick = () => this.page.reconnect()
+    return true
   }
 }

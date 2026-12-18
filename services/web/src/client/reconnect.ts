@@ -308,6 +308,8 @@ export class Reconnector<R extends Linked, C> {
     this.ahead = null
     void ahead?.conn.then(conn => conn && this.deps.discard(conn, 'page-leave'))
     const runner = this.runner
+    // Tries under way end with the page; coming back starts them again.
+    if (!runner && this.view.kind === 'retrying') this.left = true
     if (!runner || this.gone.has(runner)) return
     this.generation++
     this.gone.add(runner)
@@ -318,7 +320,8 @@ export class Reconnector<R extends Linked, C> {
     this.runner = null
     this.activeTunnel = null
     if (tunnel !== null) afterMicrotasks(() => this.deps.discard(tunnel, 'page-leave'))
-    this.set({ kind: 'reconnecting', tunnel: 'dialing' })
+    // Nothing is asked of the person: the page comes back by itself (`recheck`).
+    this.set({ kind: 'retrying' })
   }
 
   /// The person is signing out: say so in the page's log and the runner's.
@@ -519,7 +522,7 @@ export class Reconnector<R extends Linked, C> {
     const view = this.view
     // Back from leaving, or from tries that gave up: try again by itself.
     // Tries that stopped for the passkey would only stop there again.
-    if (!this.runner && view.kind === 'reconnecting' && (this.left || view.stuck?.why === 'gave_up')) {
+    if (!this.runner && (this.left || (view.kind === 'reconnecting' && view.stuck?.why === 'gave_up'))) {
       this.left = false
       return void this.retry()
     }

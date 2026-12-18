@@ -11,7 +11,7 @@
 import { memo, useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { Button, IconButton, SidebarItem, Tooltip } from '../../ui'
-import { Icon, StatusGlyph } from '../../ui/states'
+import { Icon, Linking, StatusGlyph } from '../../ui/states'
 import { VirtualList } from '../components/list/VirtualList'
 import type { Entity } from '../protocol/messages'
 import type { State } from '../store/store'
@@ -55,7 +55,7 @@ export interface SidebarProps {
   workspace: string
   /// The workspace's id: its Agents list lists only its own rows.
   here?: string
-  runner: { label: string; detail: string }
+  runner: { label: string; detail: string; busy?: string }
   mac: boolean
   /// This is the sidebar F6 reaches (the sheet's, while one is open).
   region: boolean
@@ -192,6 +192,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
         <Tooltip name={props.runner.detail}>
           <SidebarItem {...stopProps('runner')} icon="server" label={props.runner.label} collapsed={rail} titled={false} onClick={props.onRunner ?? props.onSettings} />
         </Tooltip>
+        <Linking words={props.runner.busy} />
         <Tooltip name={words.settings} keys={chord(mac, ',')}>
           <IconButton {...stopProps('settings')} icon="settings-2" label={words.settings} onClick={props.onSettings} />
         </Tooltip>

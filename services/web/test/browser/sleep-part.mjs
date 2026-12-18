@@ -135,6 +135,14 @@ async function open(engine) {
   page.on('console', m => m.text().includes('link ended') && endings.push(m.text()))
   if (process.env.SLEEP_DEBUG) page.on('console', m => console.log(`  [${engine} console ${m.type()}] ${m.text()}`))
   await context.addInitScript(softPasskey, { ...passkey, origin, rpId: HOST, needsClick })
+  // Every notice shown with nothing to click, however briefly: none may be (ov-1909).
+  await context.addInitScript(() => {
+    globalThis.__bareNotices = []
+    new MutationObserver(() => {
+      const note = document.getElementById('link-note')
+      if (note && !note.hidden && document.getElementById('link-action').hidden) globalThis.__bareNotices.push(note.textContent.trim())
+    }).observe(document, { subtree: true, attributes: true, childList: true })
+  })
   if (!has('--no-clock')) await page.clock.install()
   return {
     browser,
@@ -176,8 +184,11 @@ async function connected(s, first) {
 const state = page =>
   page.evaluate(() => {
     const note = document.getElementById('link-note')
+    // Coming back by itself shows a spinner; only what needs a click shows the notice (ov-1909).
+    const spinner = document.querySelector('.ui-linking')
     return {
-      link: note.hidden ? 'up' : `${document.getElementById('link-title').textContent} | ${document.getElementById('link-detail').textContent}`,
+      link: !note.hidden ? `${document.getElementById('link-title').textContent} | ${document.getElementById('link-detail').textContent}` : spinner ? `spinner | ${spinner.title}` : 'up',
+      bare: globalThis.__bareNotices ?? [],
       action: document.getElementById('link-action').hidden ? '' : document.getElementById('link-action').textContent,
       live: !!document.querySelector('#terminal .terminal-host:not([hidden])[data-attached="true"]'),
       paneNote: document.getElementById('pane-note').hidden ? '' : document.getElementById('pane-note').textContent,
@@ -241,7 +252,10 @@ async function run(engine, s, c, n) {
   if (c.lock && !turn) return { engine, case: c.name, result: 'skipped', detail: 'needs --turnsrv' }
   standInPolicy = c.lock ? 'relay' : 'all'
   try {
-    return await runCase(engine, s, c, n)
+    const out = await runCase(engine, s, c, n)
+    const bare = (await state(s.page)).bare
+    if (bare.length) return { ...out, result: 'lost the pane', detail: `a notice with nothing to click was shown: ${bare[0]}` }
+    return out
   } finally {
     standInPolicy = 'all'
   }
@@ -320,8 +334,8 @@ async function runCase(engine, s, c, n) {
   if (c.slow && after.link !== 'up') return { ...out, result: 'lost the pane', detail: `a busy runner's link was given up: ${after.link}` }
   out.notice = after.link
   out.noticedMs = after.link === 'up' ? null : Date.now() - woke
-  // The page reconnecting by itself (ov-1653) shows a notice without a
-  // button; wait it out, to the pane back or a Reconnect button.
+  // The page reconnecting by itself (ov-1653) shows a spinner; wait it out,
+  // to the pane back or a Reconnect button.
   const selfUntil = Date.now() + SELF_WITHIN_MS
   while (after.link !== 'up' && !after.action && !/Can’t|couldn’t|Couldn’t/.test(after.link) && Date.now() < selfUntil) {
     await sleepMs(250)
@@ -332,7 +346,7 @@ async function runCase(engine, s, c, n) {
   if (after.link === 'up') {
     const ok = after.live && (await typesThrough(page, `ok${n}a`))
     out.result = ok ? 'reconnected without help' : 'lost the pane'
-    const shown = out.notice === 'up' ? 'no notice shown' : `back by itself ${Date.now() - woke} ms after waking, past a notice without a button`
+    const shown = out.notice === 'up' ? 'no notice shown' : `back by itself ${Date.now() - woke} ms after waking, past a spinner`
     out.detail = ok ? `${shown}; input reached the runner` : `link up but pane live=${after.live}, note=${JSON.stringify(after.paneNote)}`
   } else if (after.action) {
     const touchesBefore = after.touches
@@ -350,7 +364,7 @@ async function runCase(engine, s, c, n) {
     out.detail = `${end.touches - touchesBefore} touch(es), pane back ${Date.now() - clicked} ms after the click; end: ${end.link}; live=${end.live}${end.paneNote ? `; pane note: ${end.paneNote}` : ''}`
   } else {
     out.result = 'lost the pane'
-    out.detail = `notice without a button: ${after.link}`
+    out.detail = `no Reconnect button: ${after.link}`
   }
   if (split && out.result !== 'lost the pane') {
     await page.waitForSelector(SIDE_LIVE, { timeout: 15_000 })
@@ -391,10 +405,10 @@ async function lockResult(page, c, n, out, woke, seen, touches, said) {
   if (after.touches !== touches) return fail(`the passkey was used ${after.touches - touches} time(s)`)
   if (said.some(line => line.includes('link ended'))) return fail(`the link was ended: ${said.join('; ')}`)
   out.noticedMs = null
-  out.notice = noticed === null ? 'up' : 'Reconnecting'
+  out.notice = noticed === null ? 'up' : 'spinner'
   out.recoveredMs = recovered
   out.result = 'reconnected without help'
-  out.detail = `slept ${LOCK_REAL_MS / 1000} s real (the runner held the connection), woke on a new network, and a keystroke reached the runner ${recovered} ms after waking: ${restarts} ICE restart, no new session, no passkey${noticed === null ? '' : `; a notice without a button from ${noticed} ms`}`
+  out.detail = `slept ${LOCK_REAL_MS / 1000} s real (the runner held the connection), woke on a new network, and a keystroke reached the runner ${recovered} ms after waking: ${restarts} ICE restart, no new session, no passkey${noticed === null ? '' : `; a spinner from ${noticed} ms`}`
   return out
 }
 

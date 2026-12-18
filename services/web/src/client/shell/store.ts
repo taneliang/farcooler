@@ -95,6 +95,8 @@ export interface ShellState {
   /// Reconnect beside a lost connection (every view).
   terminalLost: boolean
   linkLost: boolean
+  /// The connection is coming back by itself: what the small spinner says (ov-1909). Empty while it isn't.
+  linking: string
   /// The pane draws a question whose first answer is the window's primary, so Start Work isn't filled (ov-1751).
   paneAsks: boolean
   /// The ticket whose questions the page is drawing, so the pane says each on one line; and whether one of them is the
@@ -161,6 +163,7 @@ export const INITIAL: ShellState = {
   startWork: null,
   terminalLost: false,
   linkLost: false,
+  linking: '',
   paneAsks: false,
   pageAsks: null,
   pagePrimary: false,
@@ -230,8 +233,8 @@ export class ShellStore {
   /// nothing but the screen and the runner's connection kept.
   reset(): void {
     this.handlers = NOTHING
-    const { screen, runner, linkLost, local, passkeyRefusals, passkeyStep } = this.state
-    this.set({ ...INITIAL, screen, runner, linkLost, local, passkeyRefusals, passkeyStep })
+    const { screen, runner, linkLost, linking, local, passkeyRefusals, passkeyStep } = this.state
+    this.set({ ...INITIAL, screen, runner, linkLost, linking, local, passkeyRefusals, passkeyStep })
   }
 }
 

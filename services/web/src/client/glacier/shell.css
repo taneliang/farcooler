@@ -97,7 +97,8 @@
 .g-phonetop .ui-icon-button { width: var(--touch-h); height: var(--touch-h); }
 .g-shell[data-viewport="phone"] .g-panel { flex: 1; }
 .g-shell[data-viewport="phone"] .g-pane[data-mode="takeover"] .g-pane-body > * { width: 100%; }
-.g-tabbar { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--sp-1) var(--sp-2) env(safe-area-inset-bottom); border-top: var(--hairline) solid var(--border); background: var(--bg-app); }
+.g-tabbar { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: var(--sp-1) var(--sp-2) env(safe-area-inset-bottom); border-top: var(--hairline) solid var(--border); background: var(--bg-app); }
+.g-tabbar > .ui-linking { position: absolute; top: var(--sp-1); right: 0; width: var(--sp-6); height: var(--sp-6); }
 .g-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-0); min-height: var(--touch-h); border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-sm); text-decoration: none; }
 .g-tab > .ui-icon { color: var(--text-faint); }
 .g-tab[aria-current="page"] { color: var(--text); }

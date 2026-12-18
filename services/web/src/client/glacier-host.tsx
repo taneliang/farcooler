@@ -104,13 +104,13 @@ export function wordsFrom(json: string): ShellWords {
 
 /// What a legacy state says to the frame.
 function initFor(state: ShellState): {
-  workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string }; bare: boolean
+  workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string; busy: string }; bare: boolean
   legacy: boolean; current: Screen | null; firstRun: boolean; lost: number; tools: ReturnType<typeof legacyTools>
 } {
   return {
     workspaces: state.spaces.map(space => ({ id: space.id, label: space.label })),
     workspace: state.space ?? '',
-    runner: { label: state.runner.label, detail: [state.runner.health, state.runner.runtime].filter(Boolean).join(' · ') },
+    runner: { label: state.runner.label, detail: [state.runner.health, state.runner.runtime].filter(Boolean).join(' · '), busy: state.linking },
     bare: state.screen !== 'work',
     // The old pages show something the URL doesn't name a screen of the frame's for (a terminal, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.

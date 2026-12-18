@@ -657,16 +657,16 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn)
         panes?.disconnect()
         for (const each of ticketTerminals) each.disconnect()
       }
-      front.show(view, target.label, steps)
+      const asks = front.show(view, target.label, steps)
       const live = view.kind === 'up' || view.kind === 'resuming'
       engineSheet?.connection(live)
       workflowSheet?.connection(live)
-      // Its list is read as soon as the connection is up, and set aside while
-      // it is not.
+      // Its list is read as soon as the connection is up, and set aside once
+      // the page can't bring it back by itself.
       if (view.kind === 'up') {
         mineFleet?.up(target.id)
         void refreshRuntimeHealth()
-      } else if (view.kind !== 'resuming') mineFleet?.unreachable(target.id, needsYouFailure('closed', target.label))
+      } else if (asks) mineFleet?.unreachable(target.id, needsYouFailure('closed', target.label))
     },
     now: () => Date.now(),
     log: logLine,

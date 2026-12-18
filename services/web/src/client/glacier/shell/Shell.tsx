@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { Dialog } from '../../ui'
+import { Linking } from '../../ui/states'
 import type { Entity } from '../protocol/messages'
 import { parseRoute, type Route, type Screen } from '../route/route'
 import { agentIds, askOf, orchestratorUrgent } from '../select/agents'
@@ -41,7 +42,8 @@ export interface ShellProps {
   nav: Navigator
   workspaces: readonly { id: string; label: string }[]
   workspace: string
-  runner: { label: string; detail: string }
+  /// `busy`: the connection is coming back by itself, in the core's words (ov-1909).
+  runner: { label: string; detail: string; busy?: string }
   /// A workspace's first run on its landing page (no orchestrator yet): the orchestrator takes over the panel
   /// unless the URL names a terminal or a `view`.
   firstRun: boolean
@@ -336,6 +338,7 @@ export function Shell(props: ShellProps): ReactNode {
   }
 
   const desktop = props.desktop ? props.desktop.platform : undefined
+  const ownHead = screen === 'board' && !!route.ticket && !legacy
   const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
     <Sidebar
       words={words} mode={over ? 'full' : side} route={route} href={hrefOf} screen={lit} terminal={terminal} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
@@ -351,11 +354,12 @@ export function Shell(props: ShellProps): ReactNode {
       data-desktop={desktop} data-screen={screen} data-workspace={props.workspace || undefined}>
       <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
       {/* An open ticket's own head is the top bar on a phone: Back, its key and its menu (ov-1751). */}
-      {phone && !props.bare && !(screen === 'board' && route.ticket && !legacy) && (
+      {phone && !props.bare && !ownHead && (
         <header className="g-phonetop">
           <button type="button" className="g-switch" data-ui="switch" onClick={() => openPalette('workspaces')}>
             <span className="g-switch-name">{props.workspaces.find(w => w.id === props.workspace)?.label}</span>
           </button>
+          <Linking words={props.runner.busy} />
           <button type="button" className="ui-icon-button" data-ui="icon-button" aria-label={words.search} onClick={() => openPalette('all')}>
             <svg className="ui-icon" width="20" height="20" aria-hidden focusable="false"><use href="#i-search" /></svg>
           </button>
@@ -381,7 +385,7 @@ export function Shell(props: ShellProps): ReactNode {
           </Pane>
         )}
       </div>
-      {phone && !props.bare && <TabBar words={words} screen={legacy && props.current ? props.current : screen} href={hrefOf} onGo={go} />}
+      {phone && !props.bare && <TabBar busy={ownHead ? props.runner.busy : undefined} words={words} screen={legacy && props.current ? props.current : screen} href={hrefOf} onGo={go} />}
       <Palette open={palette !== null} tickets={palette === 'all' && !props.bare} workspace={props.workspace} heading={words.palette.tickets}
         onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
       <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
