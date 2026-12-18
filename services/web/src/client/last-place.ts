@@ -52,6 +52,26 @@ export function placeToReopen(store: Store, account: string, here: URL, usable: 
   return back.origin === here.origin && back.searchParams.get('runner') === place.runner ? back : null
 }
 
+/// The runner remembered as last here when this is a reopen of it (as
+/// `placeToReopen`, but a bare address or one naming it) and it can no longer
+/// be opened: removed from the account, or refusing. Null when nothing is
+/// remembered, or it can be opened, or the link names another runner. The page
+/// says the runner is gone and offers the chooser, never another runner on its own.
+export function goneRunner(store: Store, account: string, here: URL, usable: (runner: string) => boolean, restored = false): string | null {
+  if (here.pathname !== '/') return null
+  let place: Place
+  try {
+    place = JSON.parse(store.getItem(KEY) ?? 'null') as Place
+  } catch {
+    return null
+  }
+  if (!place || place.account !== account || typeof place.runner !== 'string' || typeof place.href !== 'string') return null
+  const named = here.searchParams.get('runner')
+  if (named !== null && !(named === place.runner || restored)) return null
+  const runner = named ?? place.runner
+  return usable(runner) ? null : runner
+}
+
 /// A reload, or a step back or forward to this page, is the page reopened (ov-1930).
 export function restoredPage(): boolean {
   const type = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type

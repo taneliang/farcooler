@@ -37,7 +37,7 @@ import { optionLabel, type Space } from './scope'
 import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
 import { openChanges } from './changes-view'
 import { saveSpace, savedSpace } from './space-picker'
-import { forgetPlace, keepPlaceWith, placeToReopen, restoredPage } from './last-place'
+import { forgetPlace, goneRunner, keepPlaceWith, placeToReopen, restoredPage } from './last-place'
 import { listCopies, passkeyDevices } from './account-copies'
 import { moveUrl } from './url-moves'
 import { frame } from './glacier-host'
@@ -491,7 +491,18 @@ async function work(session: Session, alone = false): Promise<void> {
   const added = takeAdded()
   if (!added && !await linkNames(session)) return
   // A reopened page (names resolved first, for a restored tab's readable address) with no runner named goes where this browser last was (ov-1930).
-  const back = added || alone || session.local ? null : placeToReopen(localStorage, session.device.account, links.here(), id => runners.some(r => r.id === id && r.why === ''), restoredPage())
+  const openable = (id: string) => runners.some(r => r.id === id && r.why === '')
+  const reopening = !(added || alone || session.local)
+  const back = reopening ? placeToReopen(localStorage, session.device.account, links.here(), openable, restoredPage()) : null
+  // The last runner is gone or refuses: say so and offer the chooser; never another runner on its own.
+  const gone = reopening && !back ? goneRunner(localStorage, session.device.account, links.here(), openable, restoredPage()) : null
+  if (gone) {
+    const name = runners.find(r => r.id === gone)?.label ?? 'The runner you used last'
+    status(`${name} is no longer available to this browser`, 'Choose a runner to open instead.',
+      { label: 'Add Again', run: () => void addAgain(session) }, () => void addRunner(session), say({ say: 'add_runner' }))
+    offerRunners(session, null)
+    return
+  }
   if (back && back.href !== links.here().href) moveUrl(history.state, back, false)
   const wanted = linkedRunner()
   const target = added
@@ -743,6 +754,14 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     shared?.close()
     if (shared) return await work(session, true)
     const word = (e as Error).message
+    // A browser that won't prompt for a passkey without a click (Safari) refuses a quiet reopen: that is no failure, so the plain Connect screen asks with a click.
+    if (quiet && word === 'passkey_declined') {
+      leave()
+      status(`Connect to ${target.label}`, 'You’ll touch your passkey to sign in.', { label: 'Connect', run: () => void connectTo(session, target) },
+        () => void addRunner(session), say({ say: 'add_runner' }))
+      offerRunners(session, target, { down: w => cantConnect(session, target, w) })
+      return
+    }
     cantConnect(session, target, word, leave)
     offerRunners(session, target, { failed: word })
     return

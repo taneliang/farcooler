@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { forgetPlace, placeToReopen, rememberPlace } from '../src/client/last-place'
+import { forgetPlace, goneRunner, placeToReopen, rememberPlace } from '../src/client/last-place'
 
 function store() {
   const data = new Map<string, string>()
@@ -40,6 +40,18 @@ describe('the last place (ov-1930)', () => {
     forgetPlace(s)
     expect(placeToReopen(s, 'acct', at('/'), any)).toBeNull()
     expect(s.data.size).toBe(0)
+  })
+
+  it('tells a remembered runner that is gone apart from nothing remembered', () => {
+    const s = store()
+    expect(goneRunner(s, 'acct', at('/'), () => false)).toBeNull()
+    rememberPlace(s, 'acct', 'r1', at('/?runner=r1&view=board'))
+    expect(goneRunner(s, 'acct', at('/'), id => id !== 'r1')).toBe('r1')
+    expect(goneRunner(s, 'acct', at('/?runner=r1'), id => id !== 'r1')).toBe('r1')
+    expect(goneRunner(s, 'acct', at('/'), any)).toBeNull()
+    expect(goneRunner(s, 'acct', at('/?runner=r2'), () => false)).toBeNull()
+    expect(goneRunner(s, 'other', at('/'), () => false)).toBeNull()
+    expect(goneRunner(s, 'acct', at('/connect'), () => false)).toBeNull()
   })
 
   it('ignores a damaged or mismatched record', () => {
