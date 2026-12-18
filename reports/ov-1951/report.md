@@ -14,7 +14,8 @@ with the reason, and the same reasons are in `deny.toml` as `ignore` entries. CI
 | 0459 | libsqlite3-sys (bundled SQLite) | 0.30.1 | 0.39.1 | Needs rusqlite 0.32 to 0.41. rusqlite dropped `u64` `ToSql`/`FromSql` unless the `fallible_uint` feature is on, which restores the old behaviour for the store's `u64` columns. |
 | 0009, 0592 | time, url | 0.3.45, 2.5.8 | 0.3.55, 2.5.9 | |
 | 0620, 0662, 0387, 0385 | curve25519-dalek, p521, crypto-bigint, ctutils | | 5.1.0, 0.14.1, 0.7.12, 0.4.9 | Not reachable as used (ov-1927), but a lockfile bump was free. |
-| 0338-0342, 0523, 0524, 0538 (0.5.x) | quinn-proto, quinn-udp | 0.11.16, 0.5.15 | 0.11.19, 0.5.16 | Not compiled for any target. |
+| 0338-0342, 0523, 0524, 0538 (0.5.x) | quinn-proto, quinn-udp | 0.11.16, 0.5.15 | 0.11.19, 0.5.16 | quinn-proto: not compiled for any target. quinn-udp 0.5.x: patched. |
+| 0538 (0.6.x) | quinn-udp | 0.6.1 | 0.6.3 | Reachable: the vendored webrtc reads every ICE/WebRTC UDP datagram through `quinn_udp::UdpSocketState::recv` (farcooler-rtc, daemon, cli). Its requirement is raised to 0.6.3. |
 | 0391, 0395-0406, 0410 | zstd, zstd-safe, zstd-sys | 0.14.0, 8.0.0, 2.1.0 | 0.14.5, 8.4.0, 2.2.0 | |
 | 0486, 0386 | rustix, tokio | 1.1.4/1.1.5, 1.53.1 | 1.1.6, 1.54.2 | tokio deprecated `AsyncFd::new`; the one test caller uses `AsyncFd::register`, with a SAFETY note. |
 | yanked | serde, serde_core, serde_derive, pin-project-lite, chacha20, wnaf, ecdsa, p521 | | current | |
@@ -29,8 +30,6 @@ separate change.
 - **RUSTSEC-2023-0071** (`rsa` 0.10.0-rc.18, Marvin): a timing attack on RSA private-key operations. russh's `ssh-key` pins
   the rc, with no patched release to move to. We never sign or decrypt with RSA (ed25519 and passkey P-256), so there is no private-key
   operation to time.
-- **RUSTSEC-2026-0538** (`quinn-udp` 0.6.1): in `Cargo.lock`, but no target compiles it (`cargo tree -i quinn-proto --target all`
-  prints nothing). The 0.5.x copy is patched.
 
 ## Not changed: npm dev-only advisories
 

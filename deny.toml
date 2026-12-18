@@ -15,7 +15,6 @@ yanked = "deny"
 # A new advisory, or one on code that does run, is not here and fails the check.
 ignore = [
   { id = "RUSTSEC-2023-0071", reason = "Marvin timing attack on RSA *private-key* operations in `rsa` 0.10.0-rc.18, which russh/ssh-key pin to an rc with no patched release. We never decrypt or sign with RSA: our keys are ed25519 and passkey P-256, and an RSA host key would only be verified (a public operation). ov-1927 M-4" },
-  { id = "RUSTSEC-2026-0538", reason = "quinn-udp 0.6.1 (a spin after a truncated datagram) is in Cargo.lock but compiled for no target: `cargo tree -i quinn-proto --target all` prints nothing. 0.5.x is patched. ov-1927 M-4" },
 ]
 
 [bans]
