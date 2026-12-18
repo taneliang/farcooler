@@ -71,3 +71,19 @@ async fn a_new_device_on_a_paired_runner_tells_the_owner() {
     assert_eq!(body["runner"], crate::service::stable_host_id(r.svc.install_id()).to_string());
     assert!(body.get("client_id").is_none() && body.get("public_key").is_none(), "{body}");
 }
+
+/// Each new session key is pushed to the owner's phones, by the label the
+/// browser gave (ov-1948).
+#[tokio::test]
+async fn a_new_session_key_tells_the_owner() {
+    use crate::enrollment::session_keys::tests::{WEB, browser, enrolled, offering};
+    let _offer = offering().await;
+    let r = browser().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    Pairing { relay: format!("http://{}", listener.local_addr().unwrap()), token: "t".into() }.save_in(r.svc.root_dir()).unwrap();
+    let relay = tokio::spawn(one_request(listener, "200 OK"));
+    enrolled(&r, &r.conn(WEB), 40, "").await;
+    let (line, body) = tokio::time::timeout(std::time::Duration::from_secs(10), relay).await.expect("the relay was told").unwrap();
+    assert!(line.starts_with("POST /v1/notify/key "), "{line}");
+    assert_eq!((body["kind"].as_str(), body["label"].as_str()), (Some("session_key"), Some("Chrome")), "{body}");
+}

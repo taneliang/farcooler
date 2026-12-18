@@ -9,10 +9,10 @@ use super::*;
 use crate::rpc::RpcFactory;
 use crate::step_up::tests::{Runner, call, enroll_req, factory, revoke_req, runner, word as refusal};
 
-const WEB: &str = "web-o";
+pub(crate) const WEB: &str = "web-o";
 
 /// This runner offering `session_keys`, for as long as the guard lives.
-async fn offering() -> tokio::sync::MutexGuard<'static, ()> {
+pub(crate) async fn offering() -> tokio::sync::MutexGuard<'static, ()> {
     let turn = crate::sshd_version::OFFER_TESTS.lock().await;
     capability::offer(SESSION_KEYS);
     turn
@@ -58,7 +58,7 @@ fn browser_line(r: &Runner, id: &str, n: u8) {
     write(r, &lines);
 }
 
-async fn browser() -> Runner {
+pub(crate) async fn browser() -> Runner {
     let r = runner().await;
     browser_line(&r, WEB, 15);
     r
@@ -115,7 +115,7 @@ async fn signed_with(r: &Runner, conn: &RpcFactory, req: Request, flags: u8) -> 
     req
 }
 
-async fn enrolled(r: &Runner, conn: &RpcFactory, n: u8, replaces: &str) -> BrowserSessionKey {
+pub(crate) async fn enrolled(r: &Runner, conn: &RpcFactory, n: u8, replaces: &str) -> BrowserSessionKey {
     let req = signed(r, conn, enroll(&browser_key(n), replaces)).await;
     match call(conn, req).await.expect("a session key enrolled over a passkey login") {
         result::Value::ClientEnrollSession(done) => done.key.expect("the key"),
@@ -425,21 +425,6 @@ async fn a_silent_page_adds_no_session_key() {
     assert_eq!(session_lines(&r).len(), 1);
     let again = refusal(call(&conn, good).await);
     assert!(again.ends_with("challenge_expired"), "a replay: {again}");
-}
-
-/// Each new session key is pushed to the owner's phones, by the relay's words
-/// around the key's label (ov-1948).
-#[tokio::test]
-async fn a_new_session_key_tells_the_owner() {
-    let _offer = offering().await;
-    let r = browser().await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    crate::push::Pairing { relay: format!("http://{}", listener.local_addr().unwrap()), token: "t".into() }.save_in(r.svc.root_dir()).unwrap();
-    let relay = tokio::spawn(crate::push::tests::one_request(listener, "200 OK"));
-    enrolled(&r, &r.conn(WEB), 40, "").await;
-    let (line, body) = tokio::time::timeout(std::time::Duration::from_secs(10), relay).await.expect("the relay was told").unwrap();
-    assert!(line.starts_with("POST /v1/notify/key "), "{line}");
-    assert_eq!((body["kind"].as_str(), body["label"].as_str()), (Some("session_key"), Some("Chrome")), "{body}");
 }
 
 /// The signature is the person at their own line, not an admin's: a Member's

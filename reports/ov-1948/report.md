@@ -45,8 +45,11 @@ deployed, is the owner's to set up; the steps are in [Owner's steps](#owners-ste
 
 - The runner (`push::key_notice`) posts `POST /v1/notify/key` `{kind: "device" | "session_key", event, label, runner}`
   when:
-  - a device's line is written, by any route (`enrollment::enroll_held`; an `already_enrolled` answer sends nothing);
+  - a device's line is written (`client.enroll`, the one route every enrolment takes; an `already_enrolled` answer
+    sends nothing);
   - or a session key is enrolled.
+
+  Both are sent from `rpc`, so the access layer gains no dependency on `push` (`scripts/daemon-layers.py`).
 
   One device's keys of one kind within a minute are one notice, so a Mac's two keys are one push.
 - The relay (`services/relay/src/key-notice.ts`) sends it to **every install on the account that paired the runner,
@@ -58,8 +61,8 @@ deployed, is the owner's to set up; the steps are in [Owner's steps](#owners-ste
   - It has no throttle of its own: a stolen daemon token can already put free text on the owner's phone through
     `/v1/notify` (relay I-1), and this route only gives it fixed words.
 - **Proof:**
-  - `crates/daemon/src/push/key_notice_tests.rs`: a device enrolled on a paired runner reaches a local fake relay.
-  - `session_keys_tests.rs` `a_new_session_key_tells_the_owner`.
+  - `crates/daemon/src/push/key_notice_tests.rs`: a device enrolled on a paired runner, and a session key, each reach
+    a local fake relay.
   - `services/relay/test/key-notice.test.ts`, against workerd's D1: owner only, quiet installs included, fixed words,
     malformed requests refused before any push.
 - **Not covered:** an unpaired runner tells nobody. The record is still the runner's own device list, which every app

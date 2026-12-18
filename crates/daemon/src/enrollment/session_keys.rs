@@ -27,7 +27,7 @@
 //! **What this doesn't stop.** Script running in the page can still put a key
 //! of its own choosing behind a prompt the person answers, as a page can ask
 //! the passkey for anything. Each new key is pushed to the owner's phones
-//! (`push::key_notice`), so it isn't silent either.
+//! (`push::key_notice`, sent from `rpc`), so it isn't silent either.
 
 use std::sync::Arc;
 
@@ -105,12 +105,7 @@ pub async fn enroll_session_key(
         tracing::warn!(client = ?peer.client_id, "refused: a session key without its passkey's signature");
         return Err(DomainError::Conflict { what: "step_up_needed" });
     }
-    let enrolled = enroll_held(svc, peer, session, request, || ()).await?;
-    // The label the browser gave, not the line's comment, which adds the key's fingerprint.
-    if let (Some(device), Some(_)) = (peer.client_id.as_deref(), enrolled.key.as_ref()) {
-        crate::push::key_notice::tell_owner(svc, crate::push::key_notice::Added::SessionKey, &request.label, device);
-    }
-    Ok(enrolled)
+    enroll_held(svc, peer, session, request, || ()).await
 }
 
 /// [`enroll_session_key`], running `held` just before it takes the fence
@@ -237,4 +232,4 @@ pub async fn revoke_session_key(svc: &Service, peer: &Peer, session: &Session, r
 
 #[cfg(test)]
 #[path = "session_keys_tests.rs"]
-mod tests;
+pub(crate) mod tests;

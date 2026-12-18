@@ -1025,7 +1025,15 @@ impl Rpc {
                 // Who granted access to whom is logged in `handle`, asked and
                 // answered, by `enrollment::Attempt` (ov-828). Who MAY grant, and
                 // to whom the new line is bound, is `person_access::enroll`.
-                crate::person_access::enroll(svc, &self.peer, self.caller_pid, &self.session, self.stepped.get(), p).await
+                let done = crate::person_access::enroll(svc, &self.peer, self.caller_pid, &self.session, self.stepped.get(), p).await;
+                // Every new device is pushed to the owner's phones (ov-1948, the
+                // ov-1927 review's S-1): only the owner can tell theirs from one
+                // a page or a stolen session added. Every route that writes a
+                // device's line comes through here.
+                if let Ok(result::Value::ClientEnroll(farcooler_protocol::v1::ClientEnrollResult { client: Some(added), already_enrolled: false, .. })) = &done {
+                    crate::push::key_notice::tell_owner(svc, crate::push::key_notice::Added::Device, &added.label, &added.client_id);
+                }
+                done
             }
 
             "ceremony.authority" => {
@@ -1078,7 +1086,13 @@ impl Rpc {
                 let Some(request::Payload::ClientEnrollSession(p)) = req.payload else {
                     return Err(DomainError::InvalidArgument { what: "payload" });
                 };
-                Ok(result::Value::ClientEnrollSession(crate::enrollment::enroll_session_key(svc, &self.peer, &self.session, self.stepped.get(), &p).await?))
+                let key = crate::enrollment::enroll_session_key(svc, &self.peer, &self.session, self.stepped.get(), &p).await?;
+                // The owner hears of each one (ov-1948), by the label the
+                // browser gave, not the line's comment.
+                if let Some(device) = self.peer.client_id.as_deref() {
+                    crate::push::key_notice::tell_owner(svc, crate::push::key_notice::Added::SessionKey, &p.label, device);
+                }
+                Ok(result::Value::ClientEnrollSession(key))
             }
             "client.revoke_session" => {
                 let Some(request::Payload::ClientRevokeSession(p)) = req.payload else {
