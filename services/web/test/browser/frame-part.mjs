@@ -352,6 +352,35 @@ await test('G then I, B, P, L goes to that screen without a reload; ⌘[ goes ba
   assert.equal((await route(page)).view, 'plan')
 }))
 
+for (const [width, touch] of [[1280, false], [390, true]]) {
+  await test(`${width}: after G then B no ring wraps a region; the ring and fill sit on the current row while the list has the keyboard`, () => withPage({ width, height: width === 390 ? 844 : 800, touch }, async page => {
+    const look = () => page.evaluate(() => {
+      const ring = el => !!el && getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0
+      const list = document.querySelector('.g-page .v-list')
+      const row = list?.querySelector('.v-row[aria-selected="true"]')
+      return { list: ring(list), regions: [...document.querySelectorAll('[data-region]')].some(ring), row: ring(row), focused: document.activeElement === list }
+    })
+    await key(page, 'g')
+    await key(page, 'b')
+    const after = await look()
+    assert.equal(after.regions, false, 'no region has a ring')
+    assert.equal(after.list, false, 'the list has no ring')
+    if (after.focused) {
+      await key(page, 'j')
+      assert.equal((await look()).row, true, 'the current row has the ring')
+    }
+    else assert.equal(width, 390, 'G then B leaves the list focused')
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+    const away = await look()
+    assert.deepEqual([away.regions, away.list, away.row], [false, false, false], 'with focus elsewhere nothing is ringed')
+    const fill = await page.evaluate(() => {
+      const mark = document.querySelector('.g-page .v-list [data-active]')
+      return mark ? getComputedStyle(mark).backgroundColor : 'none'
+    })
+    assert.ok(fill === 'none' || /rgba\(0, 0, 0, 0\)|transparent/.test(fill), `no cursor fill with focus elsewhere: ${fill}`)
+  }))
+}
+
 await test('⌘K reaches every screen, every agent and every workspace; ⌘J goes to the composer and back', () => withPage({ width: 1280 }, async page => {
   await page.evaluate(() => { window.__same = 1 })
   for (const [name, view] of [['Needs you', 'needs'], ['Plan', 'plan'], ['Landings', 'landings'], ['Board', 'board']]) {

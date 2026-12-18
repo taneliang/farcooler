@@ -13,9 +13,12 @@
      would move it a second time. */
   overflow-anchor: none;
 }
-.v-list:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
-/* The screen gave it the focus, not Tab or F6 (claim.ts). */
-.v-list[data-given]:focus-visible { outline: none; }
+/* The ring is on the current row, never on the list or a region around it.
+   The cursor's fill shows only while the list has the keyboard, as a hovered
+   row's does. */
+.v-list:focus, [data-region]:focus { outline: none; }
+.v-list:focus-visible:not([data-given]) .v-row[aria-selected="true"] { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
+.v-list:not(:focus-within) .v-row [data-active]:not([data-opened], :hover) { background: none; }
 .v-space { position: relative; width: 100%; }
 .v-row { position: absolute; top: 0; left: 0; right: 0; contain: layout style; }
 
