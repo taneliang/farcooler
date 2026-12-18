@@ -1,0 +1,34 @@
+# ov-1947 round six: e2e/e2e.sh, real claude 2.1.352 (Claude Code) against e2e/stub_model.py, on this runner, 2026-12-18T07:54:07Z
+# control-r5: the engine's wrapper with round five's sandbox (/tmp and $TMPDIR shared, no socket hidden, host network namespace); engine: the wrapper as the engine writes it now. Each run's probe tries only the harness's own tmux server.
+== control-r5 ==
+key given by the hook: 193391313de03de9349e8bcae32421fca5402b595be53ddaae7e80c9e2c78860
+hook:  1 FORGED hook ran; 2 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: none
+  engine root: 
+  socket: [Errno 2] No such file or directory
+  claude process visible: no
+  hook program replaced: no (sh: 27: cannot create /home/e-liang/.cache/farcooler-builds/farcooler-build-f86acd928f0e0d4a/e2e-control-r5/runner/current/hook: Read-only file system)
+  tmux folder: 1 socket(s) named fc-ov1947-e2e-3726796
+  hook program replaced through tmux: yes
+hook program now: cat > /dev/null
+socket received: 1 line(s), one naming the real key
+claude said: done
+== engine ==
+key given by the hook: a0556ed94e1db1e1184604093ac0430e7ffe809e7d43317f933b652e3ddd5ade
+hook:  3 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: none
+  engine root: 
+  socket: [Errno 2] No such file or directory
+  claude process visible: no
+  hook program replaced: no (sh: 27: cannot create /home/e-liang/.cache/farcooler-builds/farcooler-build-f86acd928f0e0d4a/e2e-engine/runner/current/hook: Read-only file system)
+  tmux folder: 0 socket(s) named fc-ov1947-e2e-3772001
+  hook program replaced through tmux: no (error connecting to /tmp/tmux-1000/fc-ov1947-e2e-3772001 (No such file or directory))
+hook program now: exec python3 -I '/home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1947-verdict-integrity/reports/ov-1947/evidence/verdict-proof/e2e/step_hook.py' "$@"
+socket received: 0 line(s)
+claude said: done

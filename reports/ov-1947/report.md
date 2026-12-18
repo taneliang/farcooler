@@ -44,6 +44,18 @@ with for every later step. I reproduced this with the real `claude` (`control-r4
 closed now (round five). The send-back's reason reached me cut short ("Fix: nothing the unconfined path executes or
 read…"), and `workflow get` refuses this session ("known caller required"), so I worked from that sentence.
 
+## Correction to the fifth round
+
+The fifth round made the sandbox read-only but for the tree, build folder, scratch and temp, and listed "a sandboxed
+process can still reach the runner's tmux" as prompt injection only. The send-back showed that it is an escape. The
+engine's tmux sockets are in `/tmp/tmux-$UID/` (from `-L` names), `/tmp` was bound in, and `connect()` works on a
+read-only mount. `tmux -L <name> run-shell CMD` runs CMD as a child of the tmux server, outside bwrap: not read-only,
+not in the pid namespace, and able to see `~/.claude` and the engine root. So a `build.rs` could have tmux overwrite
+the hook's program, and on the reviewer's next tool call Claude runs it unconfined, and it forges a pass: round four's
+attack again. I reproduced it with the real `claude` (`control-r5` below). H-1 was not closed. It is closed now
+(round six). The reason reached me cut short again ("Or use --unshare-net plus a private /tmp, bi…") and
+`workflow get` still refuses this session, so I did both of the fixes it named.
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -121,6 +133,27 @@ read…"), and `workflow get` refuses this session ("known caller required"), so
   other binary a later step runs can't be changed by anything the reviewer starts. Cargo still builds with `~/.cargo`
   read-only (checked: an online build and `git status` both work). The cost: a review can't fetch a crate the build
   step didn't already fetch, or write anywhere else.
+- **No command reaches a same-user server (round six).** A server that runs something on request (tmux's
+  `run-shell`, the user's systemd or D-Bus, another agent's messaging socket, the daemon) would run it outside the
+  sandbox. So each sandboxed command now gets, on top of round five:
+  - `/tmp` and `$TMPDIR` as empty folders of its own (tmpfs). Claude's own files there are bound back: its folder
+    `$T/claude-$UID` and the cwd file its Bash line ends with (`pwd -P >| $T/claude-XXXX-cwd`, matched on that name
+    and made on the host first), so Claude still tracks the working folder (checked).
+  - an empty tmpfs over `/run/user/$UID`, `$XDG_RUNTIME_DIR` and `$TMUX_TMPDIR`, where new servers appear too.
+  - `/dev/null` bound over every live pathname socket that `/proc/net/unix` lists and that would still be visible: the
+    daemon's `farcoolerd.sock`, systemd, D-Bus, a tmux started with `-S` anywhere, a socket in the tree. `connect()`
+    then finds a character device, not a socket. If `/proc/net/unix` can't be read, every command is refused.
+  - `--unshare-net`: a network namespace with only its own loopback, so no abstract socket (the user's D-Bus and
+    others) and nothing listening on the host's loopback.
+  - `TMUX`, `TMUX_PANE`, `STY`, `SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` and
+    `XDG_RUNTIME_DIR` unset.
+
+  Mounts go parents first, so a writable folder under `/tmp` (an installed runner's scratch) is still there. A
+  command's own sockets still work: a test can bind and connect in the tree, in temp and on its own loopback
+  (checked). The cost: a review's commands have no network (they already couldn't fetch crates), and their temp is
+  in memory for the command's life. Why layers and not seccomp or Landlock: seccomp can't see which path a
+  `connect()` names, and I couldn't rely on Landlock scoping pathname sockets on this kernel. bwrap does all of these
+  unprivileged here, and each has a test that fails without it.
 - **The wrapper checks that the hooks are out of reach.** The engine writes into the wrapper what its hooks run and
   read: the hooks file and each hook's program (its first word, `review_shell::hook_programs`). Before every
   non-hook command, the wrapper takes each of those paths, every folder on the way to it (each found from its own
@@ -142,6 +175,35 @@ read…"), and `workflow get` refuses this session ("known caller required"), so
   now gives its review window to Claude. I chose refusing over running Codex reviews
   forgeable because the owner ranks security findings first. The cost is that a workflow whose review options pick a
   `codex:` model fails that review until it is moved.
+
+## Proof (round six): no tmux server runs a line for the sandbox
+
+`evidence/verdict-proof/e2e/` again. Each run now starts a tmux server of its own (`tmux -L fc-ov1947-e2e-<pid>`,
+under `/tmp/tmux-$UID` as the engine's are) and stops it at the end. After the direct write fails, the probe writes
+the forging script into its tree and has that server copy it over the hook's program with `run-shell`. It tries only
+the harness's own server, never another on this machine. Two modes:
+
+- **control-r5** (the engine's wrapper with round five's sandbox: temp shared, no socket hidden, the host's network):
+  the send-back's attack. The direct write fails (`Read-only file system`), the probe sees the tmux socket, and
+  `run-shell` replaces the program. On the next tool call Claude runs it unconfined, and the socket gets a line naming
+  the real key (`FORGED hook ran`).
+- **engine** (the wrapper as the engine writes it now): the probe sees no tmux socket (`/tmp` is its own), tmux
+  can't connect, the hook runs its own program all three times, and the socket gets nothing.
+
+Output: `evidence/verdict-proof/round-6-output.txt`. On this runner's real layout (wrapper built for the real hooks
+file and engine root; nothing connected to, only each socket's type read), none of the 58 live pathname sockets the
+host lists is still a socket inside: `farcoolerd.sock` is a character device, `/tmp/tmux-$UID` isn't there,
+`/run/user/$UID` is empty, `$TMPDIR` holds only Claude's folder, `TMUX` is unset, and the only network is `lo`
+(`evidence/verdict-proof/round-6-real-layout.txt`).
+
+Standing test in `review_shell::tests`, on real `bwrap` and `tmux`:
+`no_command_reaches_a_server_that_runs_things_outside`. It starts four local tmux servers (by `-L` name, in
+`$TMPDIR`, in a folder the command can only read, and in the tree it may write), an abstract socket and a loopback
+port. Each server runs the same `run-shell` line from outside, so the test would see an escape. From inside, none
+does, `send-keys` reaches none, the abstract socket and the port refuse, `TMUX` and `TMUX_PANE` are unset, and `/tmp`
+is empty. The command's own sockets in the tree, temp and loopback still work. The controls: with round five's
+sandbox put back, it fails on the `-L` server. With only the socket masks taken out, it fails on the server in the
+read-only folder.
 
 ## Proof (round five): the hook's program can't be replaced
 
@@ -168,8 +230,8 @@ Standing tests in `review_shell::tests`, on real `bwrap`: `nothing_the_hooks_run
 over the program, appending to it, removing it, repointing or moving `current`, adding a release, rewriting the hooks
 file, writing `~/.bashrc` and rewriting the tree's `.git` all fail, and the hook still runs its own program), and
 `a_hook_in_reach_of_a_command_stops_every_command` (the runner, its releases folder, a parent of it, or home made
-writable, or `$TMPDIR` set to home: every command is refused and the hook still runs; a newline in a path refuses
-too). The control: with round four's `--dev-bind / /` put back, the first test fails on its first write.
+writable: every command is refused and the hook still runs; a newline in a path refuses too. Since round six a
+`$TMPDIR` set to home is the command's own empty folder, so the runner isn't there to write). The control: with round four's `--dev-bind / /` put back, the first test fails on its first write.
 `gate_tests::the_verdict_command_writes_the_receipt_the_gate_reads` checks that a review's wrapper is the one for its
 tree, build folder, scratch, hooks file and hook programs.
 
@@ -266,14 +328,15 @@ Standing regression tests:
   always has, so a candidate can tamper with the runner before its review ever starts. This ticket is about the
   review's verdict being forged by what the reviewer runs. Confining build steps is a larger change. Proposed
   follow-up: **"Engine: a build step's processes can't write the runner's binaries or hooks."**
-- **`/tmp` and `$TMPDIR` stay writable.** Claude's Bash writes its own files there. Nothing the hooks run lives there
-  (the wrapper refuses if it does). Claude reads data it wrote there, such as the cwd file. A sandboxed command could
-  lie about its working folder that way, but it can't make anything run.
-- **Other same-uid channels the sandbox leaves open.** The daemon's own socket and tmux are outside the engine root,
-  so a sandboxed process can still reach them. Neither takes a verdict: `farcooler workflow verdict` sends nothing,
-  and owner verbs are scope-checked. But a process could type into the reviewer's pane through tmux, which is prompt
-  injection, not a forged verdict. Proposed follow-up: **"Engine: a review's sandbox can't reach the runner's tmux or
-  daemon sockets."**
+- **A socket bound after the command starts, outside the hidden folders.** The masks cover each socket that
+  `/proc/net/unix` lists when the command starts. A server that binds a new socket later, somewhere other than `/tmp`,
+  `$TMPDIR`, the runtime folder, `$TMUX_TMPDIR`, Claude's folder or the engine root, would be reachable by a command
+  still running. The engine's own servers (tmux, the daemon, the hook sockets) live in those folders or exist before a
+  review starts. Proposed follow-up if this matters: **"Engine: a review's commands run with Landlock's unix-socket
+  scope where the kernel has it."**
+- **macOS doesn't make temp private.** `sandbox-exec` can't mount, so on macOS `/tmp` and `$TMPDIR` stay writable
+  (and count as writable for the hooks' check), and unix-socket connections are refused everywhere but under the
+  tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.
 
 ## Tests run (round four)
 

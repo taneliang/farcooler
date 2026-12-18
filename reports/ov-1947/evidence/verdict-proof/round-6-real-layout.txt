@@ -1,0 +1,10 @@
+# ov-1947 round six: this runner's real layout, from inside the wrapper the engine would write for its real hooks file and
+# engine root (this tree, build folder and scratch writable). Nothing connected to: each host socket's type only (stat).
+# The 58 are every pathname socket /proc/net/unix listed on the host that existed as a socket just before.
+host sockets: 58, still sockets inside: 0
+tmux folder: ls: cannot access '/tmp/tmux-1000': No such file or directory
+/run/user/1000: 0 entries
+/home/e-liang/.cache/fc-tmp entries: claude-1000 
+farcoolerd.sock is: character special file
+TMUX=unset
+network (/proc/net/dev): lo 
