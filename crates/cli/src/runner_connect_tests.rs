@@ -298,3 +298,11 @@ async fn a_paired_runner_asks_its_own_relay_whether_it_is_listed() {
     assert!(requests[0].to_lowercase().contains("authorization: bearer t0ken"), "{}", requests[0]);
     assert!(requests[0].contains(r#"{"runnerKey":"ssh-ed25519 K"}"#), "{}", requests[0]);
 }
+
+#[test]
+fn again_and_claim_connect_without_asking_whether_it_is_listed() {
+    assert!(asks_first(false, false));
+    for (again, claim) in [(true, false), (false, true), (true, true)] {
+        assert!(!asks_first(again, claim), "again {again}, claim {claim}");
+    }
+}

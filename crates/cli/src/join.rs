@@ -104,32 +104,58 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         let proof = key.sign(&local, Action::Register, &offer.account, &code.team, &install, &relay, now)?;
         let body = json!({ "claim": claim, "install": install, "name": label, "host": host_name(), "runnerKey": key.public_line(), "issuedAt": now, "proof": proof });
         let Ok((status, answer)) = join_relay::post(&relay, "register", &body).await else { continue };
-        match (status, answer.get("error").and_then(Value::as_str), answer.get("token").and_then(Value::as_str)) {
+        match register_step(status, &answer) {
             // Approved in the browser: its key is written now, and not before.
-            (200, _, Some(token)) => {
-                farcooler_daemon::push::Pairing { relay, token: token.to_string() }.save_in(&dir)?;
+            Step::Approved { token, already, name } => {
+                farcooler_daemon::push::Pairing { relay, token }.save_in(&dir)?;
                 crate::browser::add(&offer).await?;
-                let already = answer.get("already").and_then(Value::as_bool) == Some(true);
-                let listed = answer.get("name").and_then(Value::as_str).unwrap_or(&label);
-                println!("{}", done_words(&offer.name, listed, already));
+                println!("{}", done_words(&offer.name, name.as_deref().unwrap_or(&label), already));
                 return Ok(());
             }
-            (409, Some("waiting"), _) => {}
+            Step::AskAgain => {}
             // Also only after an approval: the account listing differs, and
             // the browser is let in all the same.
-            (409, Some(word @ ("in_team" | "registered" | "elsewhere")), _) => {
+            Step::ListedElsewhere(word) => {
                 crate::browser::add(&offer).await?;
-                return listed_elsewhere(word, &label);
+                return listed_elsewhere(&word, &label);
             }
-            (429, ..) | (500.., ..) => {}
-            (403, ..) => return Err("The relay didn't accept this runner's signature, so the browser wasn't let in. Check that this computer's clock is right, then copy a new command and run it.".into()),
-            _ => break,
+            Step::BadSignature => return Err("The relay didn't accept this runner's signature, so the browser wasn't let in. Check that this computer's clock is right, then copy a new command and run it.".into()),
+            Step::GiveUp => break,
         }
     }
     Err(format!(
         "The browser didn't select They Match, so it wasn't let in and nothing changed here. If its code didn't match {compare}, or it named another computer, don't use this command again. Otherwise copy a new command and run it."
     )
     .into())
+}
+
+/// What one answer to `register` means.
+#[derive(Debug, PartialEq)]
+enum Step {
+    /// They Match was selected, and the account lists this runner.
+    Approved { token: String, already: bool, name: Option<String> },
+    /// No answer yet, or a busy or failing relay.
+    AskAgain,
+    /// They Match was selected, but the listing is somewhere else.
+    ListedElsewhere(String),
+    BadSignature,
+    GiveUp,
+}
+
+fn register_step(status: u16, answer: &Value) -> Step {
+    let text = |name| answer.get(name).and_then(Value::as_str);
+    match (status, text("error"), text("token")) {
+        (200, _, Some(token)) => Step::Approved {
+            token: token.to_string(),
+            already: answer.get("already").and_then(Value::as_bool) == Some(true),
+            name: text("name").map(str::to_string),
+        },
+        (409, Some("waiting"), _) => Step::AskAgain,
+        (409, Some(word @ ("in_team" | "registered" | "elsewhere")), _) => Step::ListedElsewhere(word.to_string()),
+        (429, ..) | (500.., ..) => Step::AskAgain,
+        (403, ..) => Step::BadSignature,
+        _ => Step::GiveUp,
+    }
 }
 
 /// What the person reads once the browser is let in: what it can open now,
@@ -195,7 +221,27 @@ pub(crate) fn host_name() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{done_words, elsewhere_words};
+    use super::{Step, done_words, elsewhere_words, register_step};
+    use serde_json::json;
+
+    #[test]
+    fn only_an_approval_lets_the_browser_in() {
+        let approved = |already| Step::Approved { token: "t".into(), already, name: Some("carson".into()) };
+        assert_eq!(register_step(200, &json!({ "token": "t", "name": "carson", "already": true })), approved(true));
+        assert_eq!(register_step(200, &json!({ "token": "t", "name": "carson", "already": false })), approved(false));
+        assert_eq!(register_step(200, &json!({ "token": "t", "name": "carson" })), approved(false));
+        assert_eq!(register_step(200, &json!({ "token": "t" })), Step::Approved { token: "t".into(), already: false, name: None });
+        for word in ["in_team", "registered", "elsewhere"] {
+            assert_eq!(register_step(409, &json!({ "error": word })), Step::ListedElsewhere(word.into()));
+        }
+        for (status, answer) in [(409, json!({ "error": "waiting" })), (429, json!({})), (500, json!(null)), (503, json!({}))] {
+            assert_eq!(register_step(status, &answer), Step::AskAgain, "{status}");
+        }
+        assert_eq!(register_step(403, &json!({})), Step::BadSignature);
+        for (status, answer) in [(200, json!({})), (404, json!({})), (409, json!({ "error": "used" }))] {
+            assert_eq!(register_step(status, &answer), Step::GiveUp, "{status}");
+        }
+    }
 
     #[test]
     fn a_runner_already_in_the_account_says_nothing_was_added_twice() {

@@ -297,6 +297,12 @@ async fn already_connected(origin: &str, dir: &std::path::Path, key_line: &str) 
     already_words(&answer)
 }
 
+/// Whether to ask the relay first if the runner is listed already: not when
+/// the person asked to connect it again, or to move it here.
+fn asks_first(again: bool, claim: bool) -> bool {
+    !again && !claim
+}
+
 pub async fn connect(remote: Option<&str>, args: Args) -> Fallible {
     if remote.is_some() {
         return Err("Run this command in a terminal on the runner itself, without --runner.".into());
@@ -317,7 +323,7 @@ pub async fn connect(remote: Option<&str>, args: Args) -> Fallible {
         let answer = std::io::stdin().lock().lines().next().and_then(Result::ok);
         matches!(answer.as_deref().map(str::trim), Some("y" | "Y" | "yes" | "Yes"))
     };
-    if !args.again && !args.claim && let Some(words) = already_connected(&origin, &dir, &key_line).await {
+    if asks_first(args.again, args.claim) && let Some(words) = already_connected(&origin, &dir, &key_line).await {
         println!("{words}");
         return Ok(());
     }
