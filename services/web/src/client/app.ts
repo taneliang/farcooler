@@ -44,6 +44,7 @@ import { useNeedsYouPresenter } from './needs-present'
 import { useConversationWords } from './chat-copy'
 import { onPasskeyDetails, withPasskeyDetail } from './passkey-errors'
 import { askToUsePasskey, LATE } from './passkey-prompt'
+import { adopt, admittedOthers, alsoAllowed, SwitchedPasskey } from './other-passkeys'
 import { scan } from './qr'
 import { drawUnenrolled, type Unenrolled } from './add-runner'
 import { thisDevice } from './device-name'
@@ -157,7 +158,15 @@ const pageLeaving = () => (leavingPage ??= pageLeave(window))
 /// (vault.ts) before the signature goes on, so the sealed copy's key is ready
 /// for whatever the signature leads to.
 async function signed(session: Session, signing: Promise<Signed>): Promise<Signed> {
-  const answer = await signing
+  let answer: Signed
+  try {
+    answer = await signing
+  } catch (e) {
+    // The passkey that answered is this browser's from now on; this login
+    // offered the old one's key, so it ends and the next one signs.
+    if (e instanceof SwitchedPasskey) await adopt(session, e.passkey, keyLineOf2, saveDevice)
+    throw e
+  }
   await notePrf(session, answer).catch(e => console.error('Far Cooler couldn’t use the passkey’s PRF output', e))
   return answer
 }
@@ -316,6 +325,8 @@ function replaceScreen(session: Session, migrated: boolean): void {
 function keyLineOf(passkey: Passkey): string {
   return passkeyKeyLine(passkey.spki, 'farcooler-web')
 }
+
+const keyLineOf2 = (spki: Uint8Array) => passkeyKeyLine(spki, 'farcooler-web')
 
 // MARK: Registering
 
@@ -1160,13 +1171,12 @@ let turn: Promise<void> = Promise.resolve()
 /// click is also what Safari wants before it prompts for a passkey.
 function joinRunner(session: Session, target: Granted, into: Fleet, automatically: boolean): void {
   let everUp = false
-  const passkey = session.device.passkey as Passkey
   const rp = rpId()
   const rec = new Reconnector<WebRunner, RunnerConn>({
     ...tunnelDeps,
     dial: () => session.dialer.dial(target),
     connect: async (conn, onLost, automatic) => {
-      const assert = (challenge: Uint8Array) => signed(session, assertWith(passkey, rp, challenge)).catch((e: Error) => {
+      const assert = (challenge: Uint8Array) => signed(session, assertWith(session.device.passkey as Passkey, rp, challenge)).catch((e: Error) => {
         throw new Error(e.message === 'declined' ? 'passkey_declined' : e.message)
       })
       const runner = await session.keys.signIn(session, target, assert, (assert, sessionKey) =>
@@ -1449,6 +1459,8 @@ async function start(watch: StartWatch): Promise<void> {
   // account's sealed copies, if it has any, bring it back with one touch.
   // And its pin statements: the way back for a passkey without PRF (ov-1597).
   const [vaults, pins] = device.passkey ? [[], []] : await Promise.all([listCopies(), listPins(relayRaw).then(p => p ?? [])])
+  // The prompt names the account's other passkeys too (other-passkeys.ts).
+  alsoAllowed.passkeys = device.passkey ? admittedOthers((await listPins(relayRaw)) ?? [], me?.devices, device.passkey, keyLineOf2) : []
   session.vaults = vaults
   session.pins = pins
   watch.done()

@@ -23,6 +23,7 @@ import type { Assertion } from './pins'
 import { type Ask, asking } from './passkey-ask'
 import { noting } from './passkey-errors'
 import type { KeyStore, SessionKey } from './session-key'
+import { alsoAllowed, answeredBy, SwitchedPasskey } from './other-passkeys'
 import { type Prf, prfExtension, prfOf } from './vault'
 
 export interface Granted {
@@ -229,22 +230,27 @@ export interface Signed {
 /// sealed copy current costs nothing extra. A prompt that was refused is asked
 /// again without it (passkey-ask.ts, ov-1903).
 export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint8Array): Promise<Signed> {
+  let credential: PublicKeyCredential
   try {
-    const credential = (await asking(ask => navigator.credentials.get({
+    credential = (await asking(ask => navigator.credentials.get({
       publicKey: {
         challenge: challenge as Uint8Array<ArrayBuffer>,
         rpId,
-        allowCredentials: [{ type: 'public-key', id: passkey.id as Uint8Array<ArrayBuffer> }],
+        allowCredentials: [passkey, ...alsoAllowed.passkeys].map(p => ({ type: 'public-key' as const, id: p.id as Uint8Array<ArrayBuffer> })),
         userVerification: ask.userVerification,
         timeout: 120_000,
         ...(ask.prf && { extensions: prfExtension() }),
       },
     }))) as PublicKeyCredential
-    const response = credential.response as AuthenticatorAssertionResponse
-    return { authenticatorData: response.authenticatorData, clientDataJSON: response.clientDataJSON, signature: response.signature, prf: prfOf(credential) }
   } catch (e) {
     throw new Error(declined(e) ? 'declined' : 'failed')
   }
+  // Another of the account's passkeys answered: the SSH key offered was this
+  // one's, so this signature can't log in (other-passkeys.ts, ov-1911).
+  const other = answeredBy(credential.rawId, passkey)
+  if (other) throw new SwitchedPasskey(other)
+  const response = credential.response as AuthenticatorAssertionResponse
+  return { authenticatorData: response.authenticatorData, clientDataJSON: response.clientDataJSON, signature: response.signature, prf: prfOf(credential) }
 }
 
 /// Ask for the passkey behind one of the relay's sealed copies or pin
