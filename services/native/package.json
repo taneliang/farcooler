@@ -9,8 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "fingerprint": "node scripts/fingerprint-check.mjs",
-    "updates:serve": "node updates/server.mjs",
-    "updates:publish": "node updates/publish.mjs"
+    "updates:serve": "node local/server.mjs",
+    "updates:publish": "node local/publish.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

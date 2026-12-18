@@ -18,9 +18,13 @@ on:
     paths: ['services/native/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
   workflow_dispatch:
 
+# The repository's one background Mac (scripts/ci-macos-capacity.py): the
+# Simulator job queues there behind Nightly and Canary, never beside a landing's
+# four, so the spike costs CI no Mac.
 concurrency:
-  group: native-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'shared' }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: background-macos
+  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
