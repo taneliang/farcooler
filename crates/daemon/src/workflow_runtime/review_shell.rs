@@ -48,10 +48,13 @@ impl Exec {
     }
 }
 
+/// Why an agent review on another agent than Claude is refused. The step fails with it rather than trying again.
+pub(super) const REVIEW_AGENT_REFUSAL: &str = "An agent's review runs only on Claude, whose tool processes the engine \
+    keeps from the reviewer's transcript and the engine's files (ov-1947). Move the review to a claude model.";
+
 /// Why an agent review can't run on `agent`, or `None` for Claude.
 pub(super) fn review_agent_refusal(agent: &str) -> Option<&'static str> {
-    (agent != "claude").then_some("an agent's review runs only on Claude, whose tool processes the engine keeps from \
-        the reviewer's transcript (ov-1947); move the review to a claude model")
+    (agent != "claude").then_some(REVIEW_AGENT_REFUSAL)
 }
 
 /// Every command hook in a Claude settings file, as Claude hands each to the shell prefix.

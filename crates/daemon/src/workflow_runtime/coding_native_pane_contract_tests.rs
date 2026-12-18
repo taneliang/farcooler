@@ -77,12 +77,13 @@ os.execv(agent[0], agent)
 #[tokio::test]
 async fn ov_1308_window_refusal_fails_with_tmux_reason() {
     for review in [false, true] {
-        let (dir, mut runtime, fake) = super::tests::native_agent("pass", "codex").await;
+        // A review runs only on Claude (ov-1947), so its window is a Claude one; the build's is Codex's.
+        let (dir, mut runtime, fake) = super::tests::native_agent("pass", if review { "claude" } else { "codex" }).await;
         let mut definition = runtime.configured_definition().unwrap();
         if review {
             definition = super::super::gate_tests::definition(&runtime);
             definition.stages.retain(|s| !matches!(s.kind, StageKind::Review(Reviewer::Orchestrator(_) | Reviewer::Person(_))));
-            definition.models.insert("agent-review".into(), vec!["codex".into()]);
+            definition.models.insert("agent-review".into(), vec!["claude".into()]);
         }
         enqueue(&mut runtime, "w", "one", definition);
         if review {
@@ -116,6 +117,25 @@ async fn ov_1308_window_refusal_fails_with_tmux_reason() {
         let reopened = Runtime::open(&dir.path().join("runtime")).unwrap();
         assert_eq!(reopened.state("w").unwrap().unwrap().items["one"].failure.as_ref(), Some(&reason));
     }
+}
+
+/// An agent's review on Codex fails once, with the reason, before anything launches (ov-1947): Codex takes no shell
+/// prefix, so the engine can't keep the reviewer's tool processes from its session log, which holds the key.
+#[tokio::test]
+async fn a_review_on_codex_fails_with_the_reason_and_launches_nothing() {
+    let (_dir, mut runtime, _fake) = super::tests::native_agent("pass", "codex").await;
+    let mut definition = super::super::gate_tests::definition(&runtime);
+    definition.stages.retain(|s| !matches!(s.kind, StageKind::Review(Reviewer::Orchestrator(_) | Reviewer::Person(_))));
+    definition.models.insert("agent-review".into(), vec!["codex".into()]);
+    enqueue(&mut runtime, "w", "one", definition);
+    let state = finish(&mut runtime, "w").await;
+    let item = &state.items["one"];
+    assert_eq!(item.phase, Phase::Failed);
+    assert_eq!(item.definition.stages[item.stage].id, "agent-review");
+    assert_eq!(item.failure.as_deref(), Some(super::super::review_shell::REVIEW_AGENT_REFUSAL));
+    let wrappers = std::fs::read_dir(runtime.root.join("receipts")).unwrap().filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "review-shell")).count();
+    assert_eq!(wrappers, 0, "no wrapper was written: nothing launched");
 }
 
 /// The stall watch finds a real agent's processes through its hold (ov-1515).

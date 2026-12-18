@@ -787,6 +787,9 @@ impl Exec {
                         tracing::warn!(%error, "landing gate preparation failed");
                         return Ok(Outcome::SafeFailure);
                     }
+                    // A review on an agent the engine can't confine fails with the reason, once (ov-1947).
+                    Err(Error::Refused(why)) if why == super::review_shell::REVIEW_AGENT_REFUSAL =>
+                        return Ok(Outcome::SafeFailureBecause(why.into())),
                     Err(error) => return Err(error),
                 };
                 // Nothing has launched: the build waits on the ticket, and the runner offers it again (ov-1516).

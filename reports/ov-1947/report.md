@@ -106,8 +106,10 @@ the real `claude` (control run below). H-1 was not closed. It is closed now (rou
   unconfined.
 - **A review runs only on Claude.** Codex takes no shell prefix, and its sandbox can't stop a path from being read, so
   its session log (which holds the key, given in a deny reason) would be in reach. A fresh launch of an agent review on
-  any agent but Claude is refused (`review_shell::review_agent_refusal`), with the reason "move the review to a claude
-  model". Reconstructing a review that is already running isn't refused. I chose refusing over running Codex reviews
+  any agent but Claude fails once, before anything launches, with the reason "Move the review to a claude model"
+  (`review_shell::REVIEW_AGENT_REFUSAL`; test `a_review_on_codex_fails_with_the_reason_and_launches_nothing`).
+  A review that is already running isn't refused when it is reconstructed. `ov_1308_window_refusal_fails_with_tmux_reason`
+  now gives its review window to Claude. I chose refusing over running Codex reviews
   forgeable because the owner ranks security findings first. The cost is that a workflow whose review options pick a
   `codex:` model fails that review until it is moved.
 
@@ -204,3 +206,11 @@ Standing regression tests:
   and owner verbs are scope-checked. But a process could type into the reviewer's pane through tmux, which is prompt
   injection, not a forged verdict. Proposed follow-up: **"Engine: a review's sandbox can't reach the runner's tmux or
   daemon sockets."**
+
+## Tests run (round four)
+
+`cargo nextest run -p farcooler-daemon --test-threads 4` (4457 tests). Eight failed only because the `farcooler` CLI
+binary wasn't built yet. With it built, they pass on a rerun, along with `ov_1308`, whose review moved to Claude. Three
+fail for this session's own reason: `people::tests::a_caller_detached_under_a_claude_neither_removes_nor_assigns`,
+`seat_tests::outside_the_runner_an_agent_is_still_an_agent`, and `a_cutover_survives_every_crash::a_person_takes_a_real_runner_from_prepare_to_ordinary_service`.
+Each reads the calling process's ancestry, which here runs under `claude`. None touches the review path.
