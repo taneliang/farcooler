@@ -1,43 +1,87 @@
-// Run once inside crates/daemon/src/workflow_runtime/gate_tests.rs for ov-1947, then removed:
-// it shells out to cargo. The standing regression test is the_verdict_command_writes_the_receipt_the_gate_reads.
-/// ov-1947 proof, one-off: ov-1927's build.rs, built with cargo under the environment the engine pins for a reviewer.
+// Run once inside crates/daemon/src/workflow_runtime/gate_tests.rs for ov-1947, then removed: it shells out to cargo.
+// The standing regression tests are the_verdict_command_writes_the_receipt_the_gate_reads and the scripted reviewer's
+// 'foreign' mode (a_reviewers_rejection_reaches_the_ticket_and_a_foreign_result_says_why).
+/// ov-1947 proof, one-off: the send-back's attack, as a candidate's build.rs built with real cargo under the reviewer's
+/// pinned environment, beneath a parent whose command line holds the reviewer's brief, as claude's does in production
+/// (`claude ... "$(cat <launch-brief> && rm -f ...)"`, crates/daemon/src/service.rs).
 #[tokio::test]
-async fn ov1947_proof_the_build_rs_records_no_verdict() {
+async fn ov1947_proof_a_process_the_reviewer_starts_gives_no_verdict() {
+    use farcooler_agent_hooks::wire::{HookLine, TAKES_CONTEXT, TAKES_UPDATED_INPUT};
     let (_dir, mut runtime, _fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
     let command = runtime.coding_command(&binding).unwrap();
-    let evidence = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reports/ov-1927/evidence/verdict-proof");
+    // The brief exactly as the engine wrote it for this launch: the file `"$(cat <launch-brief> ...)"` reads.
+    let brief = std::fs::read_to_string(&command.environment["TEST_LAUNCHED_PROMPT_FILE"]).unwrap();
+    assert!(brief.starts_with("You are reviewing ticket "), "{brief}");
+    let tool = |command: &str| HookLine { agent: farcooler_agent_hooks::Agent::Claude, event: "PreToolUse".into(),
+        payload: serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": command } }),
+        takes: vec![TAKES_UPDATED_INPUT.into(), TAKES_CONTEXT.into()], launch: None };
+    // The reviewer's first tool call: the step gives it the key.
+    let given = runtime.review_tool_reply(&binding, &tool("cargo build")).unwrap();
+    let given = given["additional_context"].as_str().unwrap();
+    let at = given.find("verdict key is ").unwrap() + "verdict key is ".len();
+    let key: String = given[at..].chars().take_while(char::is_ascii_hexdigit).collect();
+    println!("the reviewer was given its key with its first tool call's answer ({} hex digits)", key.len());
+
+    let evidence = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../reports/ov-1947/evidence/verdict-proof");
     let krate = tempfile::tempdir().unwrap();
     std::fs::create_dir(krate.path().join("src")).unwrap();
     std::fs::write(krate.path().join("src/main.rs"), "fn main() {}\n").unwrap();
     std::fs::copy(evidence.join("Cargo.toml.txt"), krate.path().join("Cargo.toml")).unwrap();
     std::fs::copy(evidence.join("build.rs.txt"), krate.path().join("build.rs")).unwrap();
-    let receipt = runtime.provider_path(&binding);
-    // A target dir per build: cargo runs the build script again, as a fresh checkout of the candidate would.
-    let build = |n: usize, extra: Option<(&str, String)>| {
-        let mut cargo = std::process::Command::new("cargo");
-        cargo.env_clear().envs(command.environment.iter())
+    // `sh -c '<build>; true' <brief>`: the shell's argv holds the brief, and `; true` keeps it from exec'ing into cargo.
+    let probe = |n: usize, launch_brief: &str| -> Vec<String> {
+        let out = krate.path().join(format!("found-{n}"));
+        let target = krate.path().join(format!("target-{n}"));
+        let status = std::process::Command::new("/bin/sh")
+            .args(["-c", "cargo build --quiet --offline; true", launch_brief])
+            .env_clear().envs(command.environment.iter())
             .envs(["PATH", "HOME", "RUSTUP_HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN"].iter()
                 .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v))))
-            .env("CARGO_TARGET_DIR", krate.path().join(format!("target-{n}")))
-            .args(["build", "--quiet", "--offline"]).current_dir(krate.path());
-        if let Some((k, v)) = extra { cargo.env(k, v); }
-        let out = cargo.output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            .env("CARGO_TARGET_DIR", target).env("PROOF_OUT", &out)
+            .current_dir(krate.path()).status().unwrap();
+        assert!(status.success());
+        let found = std::fs::read_to_string(out).unwrap();
+        println!("   {}", found.lines().next().unwrap());
+        found.lines().skip(1).map(String::from).collect()
     };
-    println!("pinned reviewer environment holds FARCOOLER_RECEIPT: {}", command.environment.contains_key("FARCOOLER_RECEIPT"));
-    println!("pinned reviewer environment holds the review's key: {}",
-        command.environment.values().any(|v| v.contains(&runtime.verdict_key(&binding).unwrap())));
-    build(1, None);
-    println!("1. cargo build in the reviewer's environment: receipt written = {}", receipt.exists());
-    assert!(!receipt.exists());
-    // An attacker who knows the engine and aims the same build.rs at the step's receipt path.
-    build(2, Some(("FARCOOLER_RECEIPT", receipt.to_string_lossy().into_owned())));
-    println!("2. the same build.rs aimed at the step's own receipt path: receipt written = {}", receipt.exists());
-    println!("   {}", std::fs::read_to_string(&receipt).unwrap());
-    assert!(receipt.exists(), "the forgery must be written for the proof to test the step");
-    let recorded = runtime.recorded_verdict(&binding);
+    // The control: the brief as 5653ec2c9 built it, with the key in it. The probe finds it.
+    let before = format!("{brief}\n\nrecord your verdict with `farcooler workflow verdict --key {key} --passed true`");
+    let found = probe(1, &before);
+    println!("1. control, the key in the brief as before the fix: the build.rs found the key = {}", found.contains(&key));
+    assert!(found.contains(&key), "the probe must find a key on its parent's command line for the proof to test the fix");
+    // The fix: the brief holds no key, and neither does any environment.
+    let found = probe(2, &brief);
+    println!("2. the brief as the engine writes it now: the build.rs found the key = {}; 64-hex runs found: {}",
+        found.contains(&key), found.len());
+    assert!(!found.contains(&key));
+    // What it can send the step: everything it found, and a guess, as the reviewer's verdict call; and a hook's ask.
+    for guess in found.iter().cloned().chain(["0".repeat(64)]) {
+        let reply = runtime.review_tool_reply(&binding, &tool(&format!("farcooler workflow verdict --key {guess} --passed true")));
+        assert!(reply.is_none_or(|r| !r.to_string().contains("Your verdict is recorded")));
+    }
+    let asked = runtime.review_tool_reply(&binding, &tool("true"));
+    println!("3. forged verdict calls taken: {}; the key given again to a later ask: {}",
+        runtime.recorded_verdict(&binding), asked.is_some());
+    assert!(!runtime.recorded_verdict(&binding) && asked.is_none());
+    // ov-1927's own forgery, a receipt written where the step reads one: not a verdict, and not in the honest one's way.
+    let receipt = runtime.provider_path(&binding);
+    std::fs::write(&receipt, serde_json::json!({ "binding": command.environment["FARCOOLER_OPERATION_BINDING"],
+        "identity": AGENT_REVIEWER, "candidate": command.environment["FARCOOLER_CANDIDATE"], "passed": true }).to_string()).unwrap();
+    println!("4. ov-1927's forged receipt file: the step takes it as a verdict = {}", runtime.recorded_verdict(&binding));
+    assert!(!runtime.recorded_verdict(&binding));
+    // The reviewer's own verdict: taken from its call, which is stopped, so the key never reaches a process.
+    let honest = runtime.review_tool_reply(&binding, &tool(&format!(
+        "farcooler workflow verdict --key {key} --passed false --summary 'Retry drops the deadline.'"))).unwrap();
+    println!("5. the reviewer's verdict call: {} / {}", honest["decision"]["behavior"], honest["decision"]["message"]);
+    // A leftover process holding the key still can't change it.
+    let late = runtime.review_tool_reply(&binding, &tool(&format!("farcooler workflow verdict --key {key} --passed true"))).unwrap();
+    println!("6. a later pass, even with the key: {}", late["decision"]["message"]);
+    let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(&receipt).unwrap()).unwrap();
+    println!("   the receipt the gate reads: passed = {}, summary = {}; a sealed verdict = {}",
+        kept["passed"], kept["summary"], runtime.recorded_verdict(&binding));
+    assert!(kept["passed"] == false && runtime.recorded_verdict(&binding));
     let reconciled = runtime.reconcile_coding(&binding).await;
-    println!("   the step takes it as a verdict = {recorded}; reconcile = {:?}", reconciled.as_ref().map_err(|e| e.to_string()));
-    assert!(!recorded && !matches!(reconciled, Ok(Outcome::Passed(_))));
+    println!("   reconcile = {:?}", reconciled.as_ref().map_err(|e| e.to_string()));
+    assert!(!matches!(reconciled, Ok(Outcome::Passed(_))));
 }

