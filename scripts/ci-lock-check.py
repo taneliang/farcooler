@@ -258,7 +258,7 @@ jobs:
     runs-on: x
     steps:
       - run: ./sign.sh
-        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD /bin/bash -p {0}
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD /bin/bash --noprofile --norc -p -eo pipefail {0}
         env:
           K: ${{ secrets.CANARY_SPARKLE_KEY }}
 """
