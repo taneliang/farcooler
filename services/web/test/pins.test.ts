@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Asked, Device, Granted, Signed } from '../src/client/device'
-import { checkRecord, type Expect, PIN_VERSION, type PinRecord, pinKey, preparePins, provenKey, rawSignature, savePins, verifyAssertion, vouchedRunners } from '../src/client/pins'
+import { admits, checkRecord, type Expect, PIN_VERSION, type PinRecord, pinKey, preparePins, provenKey, raised, rawSignature, savePins, verifyAssertion, vouchedRunners } from '../src/client/pins'
 import { b64url, deriveKeys, restore, type RestoreDeps, sealCopy, type Vault } from '../src/client/vault'
 
 const RP = 'app.canary.farcooler.com'
@@ -345,5 +345,58 @@ describe('a second browser with the same passkey', () => {
     expect(await restore({ ask: otherHandle }, ACCOUNT, HANDLE, [], pins, RP)).toEqual({ ok: false, word: 'other_account' })
     const stranger = await softPasskey(8)
     expect(await restore({ ask: askedOf(stranger, null) }, ACCOUNT, HANDLE, [], pins, RP)).toEqual({ ok: false, word: 'not_found' })
+  })
+})
+
+// ov-1952 (reports/ov-1927 W-3): the relay can hand back an older statement or
+// sealed copy, which re-pins a host key rotated because it leaked. A browser
+// keeps the newest pin it has held per runner and refuses anything older.
+describe('a relay that rolls a browser back to an older host key', () => {
+  const ROTATED: Granted = { ...STUDIO, host_key: 'SHA256:rotatedhostkey' }
+  const oldKey = pinKey('r1', STUDIO.host_key)
+  const newKey = pinKey('r1', ROTATED.host_key)
+
+  it('floors rise to the newest pin a device holds, and admit only that key or a newer one', () => {
+    const device: Device = { account: ACCOUNT, runners: [ROTATED], pinnedAt: { [newKey]: 900 } }
+    const floor = raised(raised(undefined, { account: ACCOUNT, runners: [STUDIO], pinnedAt: { [oldKey]: 100 } }), device)
+    expect(floor).toEqual({ r1: { host_key: ROTATED.host_key, at: 900 } })
+    expect(admits(floor, 'r1', ROTATED.host_key, 0)).toBe(true)
+    expect(admits(floor, 'r1', STUDIO.host_key, 100)).toBe(false)
+    expect(admits(floor, 'r1', STUDIO.host_key, 900)).toBe(false)
+    expect(admits(floor, 'r1', 'SHA256:later', 901)).toBe(true)
+    expect(admits(floor, 'r9', 'SHA256:other', 0)).toBe(true)
+    expect(admits(undefined, 'r1', STUDIO.host_key, 0)).toBe(true)
+  })
+
+  it('is refused from the statements: the older pin is dropped, a newer or unseen runner stays', async () => {
+    const passkey = await softPasskey()
+    const old = await vouched(passkey, [STUDIO, BUILD], { [oldKey]: 100, [pinKey('r2', BUILD.host_key)]: 100 })
+    const floor = { r1: { host_key: ROTATED.host_key, at: 900 } }
+    const got = await vouchedRunners([old], { ...expectFor(passkey), floor })
+    expect(got?.runners.map(r => r.id)).toEqual(['r2'])
+    // Without the floor the leaked key would be pinned again.
+    expect((await vouchedRunners([old], expectFor(passkey)))?.runners.map(r => r.host_key)).toContain(STUDIO.host_key)
+    // A statement that is newer than the floor is a real rotation, and is kept.
+    const later = await vouched(passkey, [{ ...STUDIO, host_key: 'SHA256:evenlater' }], { [pinKey('r1', 'SHA256:evenlater')]: 1500 })
+    expect((await vouchedRunners([old, later], { ...expectFor(passkey), floor }))?.runners.map(r => r.host_key)).toContain('SHA256:evenlater')
+  })
+
+  it('is refused at restore, from an older sealed copy as from older statements', async () => {
+    const passkey = await softPasskey()
+    const prf = new Uint8Array(32).fill(5)
+    const keys = await deriveKeys(prf)
+    // The relay returns the copy sealed before the rotation, and the old statement.
+    const sealed = await sealCopy(keys.vaultKey, ACCOUNT, passkey.id, { v: 1, spki: b64url(passkey.spki), registered: true, runners: [STUDIO, BUILD] })
+    const pins = [await vouched(passkey, [STUDIO], { [oldKey]: 100 })]
+    const vaults = [{ credential: b64url(passkey.id), uv: false, sealed }]
+    const floor = { r1: { host_key: ROTATED.host_key, at: 900 } }
+    const done = await restore({ ask: askedOf(passkey, prf) }, ACCOUNT, HANDLE, vaults, pins, RP, floor)
+    expect(done.ok && done.device.runners?.map(r => r.id)).toEqual(['r2'])
+    // The statements alone, with no copy, are held to it the same way.
+    const bare = await restore({ ask: askedOf(passkey, null) }, ACCOUNT, HANDLE, [], pins, RP, floor)
+    expect(bare.ok && bare.device.runners).toEqual([])
+    // A browser that has seen nothing newer takes the copy whole.
+    const fresh = await restore({ ask: askedOf(passkey, prf) }, ACCOUNT, HANDLE, vaults, pins, RP, {})
+    expect(fresh.ok && fresh.device.runners?.map(r => r.host_key)).toEqual([STUDIO.host_key, BUILD.host_key])
   })
 })

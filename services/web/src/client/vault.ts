@@ -28,7 +28,7 @@
 /// takes either.
 
 import type { Asked, Device, Granted } from './device'
-import { type PinRecord, pinKey, provenKey, vouchedRunners } from './pins'
+import { admits, type PinFloor, type PinRecord, pinKey, provenKey, vouchedRunners } from './pins'
 
 /// What the passkey's PRF is asked to evaluate. The browser hashes it with its
 /// own WebAuthn prefix before the authenticator sees it.
@@ -301,7 +301,7 @@ export type Restored =
 /// A copy that opens is the device, with any runner the statements vouch for
 /// that it lacks. Without one, the statements are the runners, each pin
 /// checked against the passkey's own key.
-export async function restore(deps: RestoreDeps, account: string, handle: Uint8Array, vaults: Vault[], pins: PinRecord[], rpId: string): Promise<Restored> {
+export async function restore(deps: RestoreDeps, account: string, handle: Uint8Array, vaults: Vault[], pins: PinRecord[], rpId: string, floor?: PinFloor): Promise<Restored> {
   // Verification is asked for only when every copy was sealed with it: a copy
   // sealed without it needs the output the authenticator gives without it.
   const uv = vaults.length > 0 && vaults.every(v => v.uv)
@@ -342,7 +342,14 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
       // The copy is authenticated by its key, so its public key is the
       // passkey's. A runner the copy lacks, vouched for since (a browser
       // without PRF enrolled it), is added; a pin the copy holds is kept.
-      const vouched = await vouchedRunners(statements, { account, credential, spki: device.passkey!.spki, rpId })
+      const vouched = await vouchedRunners(statements, { account, credential, spki: device.passkey!.spki, rpId, floor })
+      // An older copy than this browser has seen (ov-1952): a pin the floor
+      // has moved past is left out, unless a statement vouches that key as
+      // newer. The runner then costs an enrollment, not a rotated key's trust.
+      if (floor) {
+        const times = await vouchedRunners(statements, { account, credential, spki: device.passkey!.spki, rpId })
+        device.runners = device.runners!.filter(r => admits(floor, r.id, r.host_key, times?.pinnedAt[pinKey(r.id, r.host_key)] ?? 0))
+      }
       for (const runner of vouched?.runners ?? []) {
         if (device.runners!.some(r => r.id === runner.id)) continue
         device.runners!.push(runner)
@@ -358,7 +365,7 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
   // The relay names the public key; the touch just made proves which is the
   // passkey's.
   const spki = await provenKey(statements, credential, rpId, answer.challenge, answer.assertion)
-  const vouched = spki && (await vouchedRunners(statements, { account, credential, spki, rpId }))
+  const vouched = spki && (await vouchedRunners(statements, { account, credential, spki, rpId, floor }))
   if (!spki || !vouched) return { ok: false, word: failure ?? 'unverified' }
   const device: Device = {
     account,

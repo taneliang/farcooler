@@ -44,6 +44,7 @@
 .g-prose > pre { margin-bottom: var(--sp-2); }
 .g-prose > :last-child { margin-bottom: 0; }
 .g-prose p, .g-prose-literal { white-space: pre-wrap; }
+.g-prose-host { opacity: 0.7; }
 .g-prose :is(h1, h2, h3, h4, h5, h6) { margin-top: var(--sp-3); font-size: inherit; font-weight: var(--w-strong); }
 .g-prose > :first-child { margin-top: 0; }
 .g-prose h1 { font-size: var(--fs-prose-h1); }

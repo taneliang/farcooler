@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # RFC 8032 test vector. These are public test values.
@@ -68,7 +69,7 @@ def exercise(temp):
     mac_line = "runner-v1 canary arm64 40 " + "a" * 64 + "\n"
     stale = "".join(f"runner-v1 canary {slug} 40 {'b' * 64}\n" for slug in LINUX)
     live = temp / "live"
-    live.write_bytes(sign(mac_line + stale))
+    live.write_bytes(sign(mac_line + stale + "expires 1000000000\n"))
 
     def run(out, key=SEED, index=live):
         return subprocess.run(["/bin/bash", str(scripts / "package-linux-runner.sh"), str(linux), str(index),
@@ -94,7 +95,11 @@ def exercise(temp):
     assert cmd.returncode == 0, cmd
     out = temp / "out"
     manifest = (out / "latest").read_bytes().split(SIGNATURE_START)[0].decode()
-    rows = [line.split(" ") for line in manifest.splitlines()]
+    lines = manifest.splitlines()
+    # The stale expiry is replaced by one fresh line, last (ov-1952).
+    assert [line.split(" ")[0] for line in lines].count("expires") == 1 and lines[-1].startswith("expires "), manifest
+    assert 59 * 86400 < int(lines[-1].split(" ")[1]) - time.time() <= 60 * 86400 + 5, manifest
+    rows = [line.split(" ") for line in lines[:-1]]
     # One object: the Mac line survives byte for byte, the Linux lines are new.
     assert manifest.startswith(mac_line), manifest
     assert [row[2] for row in rows] == ["arm64", *LINUX], manifest
@@ -140,7 +145,38 @@ def exercise(temp):
     assert verify(body.replace(b" 41 ", b" 42 ", 1)).returncode != 0
 
 
+def installer_expiry(temp):
+    """Both installers refuse a manifest with no expiry, an old one, or two (ov-1952)."""
+    for name in ("install-linux-runner.sh", "install-mac-runner.sh"):
+        text = (ROOT / "scripts" / name).read_text().splitlines()
+        start = next(i for i, line in enumerate(text) if line.startswith('expires="$('))
+        end = next(i for i in range(start, len(text)) if text[i] == "fi")
+        check = "\n".join(text[start:end + 1])
+        stage = temp / ("stage-" + name)
+        stage.mkdir()
+
+        def runs(manifest):
+            (stage / "manifest").write_text(manifest)
+            return subprocess.run(["/bin/bash", "-c", f'stage="{stage}"\n{check}\necho passed'],
+                                  capture_output=True, text=True)
+
+        line = "runner-v1 canary x86_64-linux 41 " + "a" * 64 + "\n"
+        now = int(time.time())
+        assert runs(line + f"expires {now + 86400}\n").stdout == "passed\n", name
+        for label, manifest in (("none", line), ("past", line + f"expires {now - 5}\n"),
+                                ("twice", line + f"expires {now + 99}\nexpires {now + 999}\n"),
+                                ("junk", line + "expires soon\n"), ("signless", line + f"expires -{now}\n")):
+            cmd = runs(manifest)
+            assert cmd.stdout == "" and "expiry" in cmd.stderr, (name, label, cmd)
+        # A tool of the same name on PATH never stands in (the Linux installer names its tools absolutely).
+    linux = (ROOT / "scripts/install-linux-runner.sh").read_text()
+    for tool in ("curl", "ssh-keygen", "sha256sum", "tar"):
+        assert f"/usr/bin/{tool}" in linux, tool
+    assert "export PATH=\"/usr/bin:/bin:/usr/sbin:/sbin\"" in linux
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="linux-runner-package-test-") as temp:
         exercise(pathlib.Path(temp))
+        installer_expiry(pathlib.Path(temp))
     print("PASS: Linux archives checked whole, one signed manifest, pinned key, signature verifies and covers every line")

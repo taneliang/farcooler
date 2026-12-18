@@ -25,7 +25,7 @@ fi
 # Avoid ~/.curlrc. The signed index binds the channel, platform, build number
 # and archive digest together.
 fetch() {
-    curl -q --fail --silent --show-error --proto '=https' \
+    /usr/bin/curl -q --fail --silent --show-error --proto '=https' \
         --connect-timeout 15 --max-time 600 --output "$2" "$1"
 }
 feed=https://updates.farcooler.com/canary/runner
@@ -37,10 +37,13 @@ esac
 platform="$arch-linux"
 
 # The unit runs the daemon with this PATH (runner_install.rs), so tmux must be on it.
-export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+runner_path="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="$runner_path"
 missing=()
+# The tools that fetch and verify are named by absolute path: a program of the
+# same name in ~/.local/bin or ~/.cargo/bin must not stand in for them (ov-1952).
 for tool in curl ssh-keygen sha256sum tar; do
-    command -v "$tool" >/dev/null || missing+=("$tool")
+    [[ -x "/usr/bin/$tool" ]] || missing+=("$tool")
 done
 if ! $version_only; then
     command -v tmux >/dev/null || missing+=(tmux)
@@ -61,6 +64,9 @@ if ! $version_only && ! systemctl --user show-environment >/dev/null 2>&1; then
     exit 1
 fi
 
+# Downloads and verification use only system tools (the Mac installer does the same).
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+
 base="$HOME/.local/share/farcooler-runner-canary"
 mkdir -p "$base"
 stage="$(mktemp -d "$base/.download.XXXXXXXX")"
@@ -75,9 +81,18 @@ sed '/^-----BEGIN SSH SIGNATURE-----$/,$d' "$stage/index" > "$stage/manifest"
 sed -n '/^-----BEGIN SSH SIGNATURE-----$/,$p' "$stage/index" > "$stage/manifest.sig"
 # The canary public key from scripts/mac-runner-public-keys.txt in SSH wire format.
 printf '%s\n' 'canary ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILJkUUVllLmgiPB44a8wYn8FFsqUjXZJe7jgQ8o5Y+I+' > "$stage/allowed"
-if ! ssh-keygen -Y verify -I canary -n runner@farcooler.com \
+if ! /usr/bin/ssh-keygen -Y verify -I canary -n runner@farcooler.com \
     -f "$stage/allowed" -s "$stage/manifest.sig" < "$stage/manifest" >/dev/null; then
     echo "The canary runner manifest signature failed verification." >&2
+    exit 1
+fi
+
+# The manifest says when it stops being good: a stale one replayed to a fresh
+# install, or kept to freeze updates, is refused (ov-1952, reports/ov-1927 L-1).
+# Exactly one `expires` line, whole seconds since the epoch, still in the future.
+expires="$(awk '$1 == "expires"' "$stage/manifest")"
+if [[ ! "$expires" =~ ^expires\ ([1-9][0-9]{9,10})$ ]] || (( BASH_REMATCH[1] <= $(date +%s) )); then
+    echo "The canary runner manifest has no expiry in the future. It is stale, or not one this installer trusts." >&2
     exit 1
 fi
 
@@ -120,14 +135,14 @@ if [[ -n "$installed" ]] && (( build < installed )); then
 fi
 
 fetch "$feed/$platform/$build-$checksum.tar.gz" "$stage/runner.tar.gz"
-actual="$(sha256sum "$stage/runner.tar.gz")"
+actual="$(/usr/bin/sha256sum "$stage/runner.tar.gz")"
 if [[ "${actual%% *}" != "$checksum" ]]; then
     echo "The canary runner archive checksum failed verification." >&2
     exit 1
 fi
 mkdir "$stage/payload"
 # The archive linux-binaries.yml makes: one directory named for the platform.
-tar -xzf "$stage/runner.tar.gz" -C "$stage/payload" "$platform/farcooler" "$platform/farcoolerd" \
+/usr/bin/tar -xzf "$stage/runner.tar.gz" -C "$stage/payload" "$platform/farcooler" "$platform/farcoolerd" \
     "$platform/farcooler-lfs-filter"
 payload="$stage/payload/$platform"
 for binary in farcooler farcoolerd farcooler-lfs-filter; do
@@ -136,6 +151,8 @@ for binary in farcooler farcoolerd farcooler-lfs-filter; do
         exit 1
     fi
 done
+# The runner's own tools (tmux among them) are found on its usual path again.
+export PATH="$runner_path"
 activate=("$payload/farcooler" runner standalone-activate --build "$build" --payload "$payload" "$@")
 if $json; then
     "${activate[@]}" >&2

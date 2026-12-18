@@ -98,7 +98,7 @@ publish() {
     tar -czf "$pkg/runner.tar.gz" -C "$pkg" "$platform"
     local sum; sum="$(sha256sum "$pkg/runner.tar.gz" | cut -d' ' -f1)"
     cp "$pkg/runner.tar.gz" "$work/feed/$platform/$build-$sum.tar.gz"
-    printf 'runner-v1 canary arm64 %s %s\nrunner-v1 canary %s %s %s\n' "$build" "$sum" "$platform" "$build" "$sum" > "$pkg/manifest"
+    printf 'runner-v1 canary arm64 %s %s\nrunner-v1 canary %s %s %s\nexpires %s\n' "$build" "$sum" "$platform" "$build" "$sum" "$(( $(date +%s) + 86400 ))" > "$pkg/manifest"
     rm -f "$pkg/manifest.sig"
     ssh-keygen -q -Y sign -f "$work/signer" -n runner@farcooler.com "$pkg/manifest" 2>/dev/null
     cat "$pkg/manifest" "$pkg/manifest.sig" > "$work/feed/arm64/latest"

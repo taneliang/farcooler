@@ -66,6 +66,15 @@ if ! /usr/bin/ssh-keygen -Y verify -I canary -n runner@farcooler.com \
     exit 1
 fi
 
+# The manifest says when it stops being good: a stale one replayed to a fresh
+# install, or kept to freeze updates, is refused (ov-1952, reports/ov-1927 L-1).
+# Exactly one `expires` line, whole seconds since the epoch, still in the future.
+expires="$(awk '$1 == "expires"' "$stage/manifest")"
+if [[ ! "$expires" =~ ^expires\ ([1-9][0-9]{9,10})$ ]] || (( BASH_REMATCH[1] <= $(date +%s) )); then
+    echo "The canary runner manifest has no expiry in the future. It is stale, or not one this installer trusts." >&2
+    exit 1
+fi
+
 # Exactly one line is this Mac's. None or several leaves a line the checks refuse.
 awk -v arch="$arch" '$3 == arch' "$stage/manifest" > "$stage/entry"
 if [[ "$(/usr/bin/wc -l < "$stage/entry")" -ne 1 ]]; then

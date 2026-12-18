@@ -29,7 +29,7 @@ import { WorkflowSessionPort } from './workflow-session'
 import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, sessionKeyLine, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
 
 import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
-import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, keyStore, loadDevice, makePasskey, type Passkey, saveDevice, type Signed, verifyWith } from './device'
+import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, keyStore, loadDevice, makePasskey, type Passkey, readFloor, saveDevice, type Signed, verifyWith } from './device'
 import { Fleet } from './fleet'
 import { depsOf } from './runner-deps'
 import { type BoardView, pageTitle } from './needs'
@@ -214,6 +214,7 @@ async function restoreWith(session: Session, migrated: boolean): Promise<void> {
     session.vaults,
     session.pins,
     rpId(),
+    readFloor(session.device.account),
   )
   if (!done.ok) return restoreScreen(session, migrated, restoreFailure(done.word))
   const { device } = done

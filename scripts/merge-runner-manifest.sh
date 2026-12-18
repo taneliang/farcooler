@@ -7,7 +7,8 @@
 # lines, then the detached OpenSSH signature. It must verify against the pinned
 # key in ALLOWED_SIGNERS or nothing is written (fail closed). OUTPUT is the live
 # manifest with every line for a platform OWN_MANIFEST names replaced by OWN's
-# lines; the other platforms' lines are copied unchanged. The caller signs it.
+# lines; the other platforms' lines are copied unchanged, and a fresh `expires`
+# line ends it. The caller signs it.
 set -euo pipefail
 
 live="$1"
@@ -41,6 +42,12 @@ if ! awk 'NR == FNR { new[$3] = $4; next }
     echo "Refusing to replace a newer build in the live runner manifest with an older one." >&2
     exit 1
 fi
-awk 'NR == FNR { mine[$3] = 1; next } !($3 in mine)' "$own" "$work/body" > "$work/kept"
-cat "$work/kept" "$own" > "$work/merged"
+awk 'NR == FNR { mine[$3] = 1; next } $1 != "expires" && !($3 in mine)' "$own" "$work/body" > "$work/kept"
+# Every publish stamps when the manifest stops being good (ov-1952, reports/ov-1927
+# L-1): installers refuse a stale one, so a replay can't freeze or roll back a
+# fresh install. RUNNER_MANIFEST_TTL_DAYS (default 60) bounds how long the feed
+# may go without a publish before installs stop; a re-sign renews it.
+ttl="${RUNNER_MANIFEST_TTL_DAYS:-60}"
+printf 'expires %s\n' "$(( $(date +%s) + ttl * 86400 ))" > "$work/expires"
+cat "$work/kept" "$own" "$work/expires" > "$work/merged"
 mv "$work/merged" "$output"

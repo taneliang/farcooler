@@ -5,7 +5,7 @@
 
 import { createElement, Fragment, memo, useMemo, type ReactNode } from 'react'
 
-import { attribute, ELEMENTS, isPlain, parseMarkdown, safeLink, type Token } from './markdown'
+import { attribute, ELEMENTS, hostNote, isPlain, parseMarkdown, safeLink, type Token } from './markdown'
 
 export interface ProseProps {
   text: string
@@ -42,7 +42,9 @@ function element(token: Token, children: ReactNode[], { stop }: ProseProps): Rea
   if (token.type === 'link_open') {
     const url = safeLink(attribute(token, 'href'))
     if (!url) return createElement('span', null, ...children)
-    return createElement('a', { href: url.href, target: '_blank', rel: 'noopener noreferrer', title: attribute(token, 'title') ?? undefined, tabIndex: stop }, ...children)
+    const host = hostNote(url, children.every(c => typeof c === 'string') ? children.join('') : null)
+    // The host it opens, after the words (ov-1952).
+    return createElement('a', { href: url.href, target: '_blank', rel: 'noopener noreferrer', title: attribute(token, 'title') ?? undefined, tabIndex: stop }, ...children, host === null ? null : createElement('span', { className: 'g-prose-host' }, ` (${host})`))
   }
   if (token.type === 'heading_open' && /^h[1-6]$/.test(token.tag)) return createElement(token.tag, null, ...children)
   const tag = Object.hasOwn(ELEMENTS, token.type) ? ELEMENTS[token.type as keyof typeof ELEMENTS] : 'div'

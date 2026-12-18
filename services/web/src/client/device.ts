@@ -19,7 +19,7 @@
 ///   code can still be answered.
 /// - **The granted runners**, each with the host key every connection pins.
 
-import { type Assertion, verifyAssertion } from './pins'
+import { type Assertion, type PinFloor, raised, verifyAssertion } from './pins'
 import { type Ask, asking } from './passkey-ask'
 import { lastRefusal, noting } from './passkey-errors'
 import type { KeyStore, SessionKey } from './session-key'
@@ -105,7 +105,32 @@ async function transact<T>(mode: IDBTransactionMode, work: (store: IDBObjectStor
 }
 
 export const readDevice = () => transact<Device | undefined>('readonly', store => store.get(KEY))
-export const saveDevice = (device: Device) => transact('readwrite', store => store.put(device, KEY))
+export const saveDevice = (device: Device) => {
+  keepFloor(device)
+  return transact('readwrite', store => store.put(device, KEY))
+}
+
+const FLOOR = (account: string) => `farcooler.pin-floor.${account}`
+
+/// The newest pin this browser has held per runner for `account`, kept beside
+/// the device so a relay can't roll a restore back to a rotated host key
+/// (pins.ts `PinFloor`, ov-1952). Empty when none is kept.
+export function readFloor(account: string): PinFloor {
+  try {
+    const kept = JSON.parse(localStorage.getItem(FLOOR(account)) ?? '{}')
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? Object.assign(Object.create(null), kept) : Object.create(null)
+  } catch {
+    return Object.create(null)
+  }
+}
+
+function keepFloor(device: Device): void {
+  try {
+    localStorage.setItem(FLOOR(device.account), JSON.stringify(raised(readFloor(device.account), device)))
+  } catch {
+    // No storage to keep it in: nothing to hold a relay to.
+  }
+}
 /// This browser's record and every session key it holds.
 export const forgetDevice = () => transact('readwrite', store => store.clear())
 

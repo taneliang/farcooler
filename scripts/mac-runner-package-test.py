@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # RFC 8032 test vector. These are public test values.
@@ -54,7 +55,8 @@ class FixtureFeed:
         )
 
     def sign(self, build, digest, channel="canary"):
-        return self.sign_manifest(f"runner-v1 {channel} {self.arch} {build} {digest}\n")
+        # Signed as the feed signs it now: with an expiry (ov-1952).
+        return self.sign_manifest(f"runner-v1 {channel} {self.arch} {build} {digest}\nexpires {int(time.time()) + 86400}\n")
 
     def sign_manifest(self, text):
         self.manifest.write_text(text)
@@ -141,7 +143,9 @@ def package(temp, feed, binary):
     assert cmd.returncode == 0, cmd
     out = temp / "out"
     manifest = (out / "latest").read_bytes().split(SIGNATURE_START)[0].decode()
-    rows = [line.split(" ") for line in manifest.splitlines()]
+    lines = manifest.splitlines()
+    assert lines[-1].startswith("expires "), manifest
+    rows = [line.split(" ") for line in lines[:-1]]
     # One object: the Mac line is replaced, the Linux lines are kept as they were.
     assert [row[2] for row in rows] == [*("x86_64-linux", "aarch64-linux"), feed.arch], manifest
     assert manifest.startswith(packaging.linux_lines), manifest

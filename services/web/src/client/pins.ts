@@ -19,9 +19,14 @@
 ///   origin, for this account and this credential. The newest pin per runner
 ///   wins.
 ///
-/// What the relay can still do: withhold statements, which costs an enrollment,
-/// or hand back an older one, whose pin admits only whoever holds that older
-/// host key's private half. It can't forge or swap a pin.
+/// What the relay can still do: withhold statements, which costs an enrollment.
+/// It could also hand back an older statement or sealed copy, re-pinning a host
+/// key rotated because it leaked (ov-1952, reports/ov-1927 W-3). So a browser
+/// keeps a floor of the newest pin it has held per runner (`PinFloor`, beside
+/// its device, in `localStorage`) and refuses any older pin for that runner: the
+/// runner is left out, which costs an enrollment, instead of trusting the old
+/// key. It can't forge or swap a pin. A browser whose site storage is gone
+/// wholesale has no floor to hold the relay to.
 ///
 /// Phones still enroll every browser and runner the way they did, and this
 /// adds no way to: a statement only repeats what a compared code already let
@@ -72,6 +77,28 @@ export interface Prepared {
   text: string
   /// SHA-256 of `text`: the WebAuthn challenge.
   challenge: Uint8Array
+}
+
+/// The newest pin a browser has held for each runner, by runner id.
+export type PinFloor = Record<string, { host_key: string; at: number }>
+
+/// Whether a pin for `id` at `host_key`, kept at `at` (0 when unknown), is no
+/// older than what `floor` has seen: the same host key, or a different one
+/// pinned after the floor's.
+export function admits(floor: PinFloor | undefined, id: string, host_key: string, at: number): boolean {
+  const seen = floor && Object.hasOwn(floor, id) ? floor[id] : undefined
+  return !seen || seen.host_key === host_key || at > seen.at
+}
+
+/// `floor` raised to every pin `device` holds, each at its `pinnedAt` time.
+export function raised(floor: PinFloor | undefined, device: Device): PinFloor {
+  const out: PinFloor = Object.assign(Object.create(null), floor)
+  for (const r of device.runners ?? []) {
+    const at = device.pinnedAt?.[pinKey(r.id, r.host_key)] ?? 0
+    const seen = out[r.id]
+    if (!seen || at > seen.at || (at === seen.at && seen.host_key === r.host_key)) out[r.id] = { host_key: r.host_key, at }
+  }
+  return out
 }
 
 /// The key `Device.pinnedAt` notes a pin's time under.
@@ -155,6 +182,8 @@ export interface Expect {
   credential: string
   spki: Uint8Array
   rpId: string
+  /// The newest pins this browser has held: older ones are left out.
+  floor?: PinFloor
 }
 
 /// The statement `record` holds, only if the passkey `expect.spki` signed it,
@@ -242,6 +271,7 @@ export async function vouchedRunners(records: PinRecord[], expect: Expect): Prom
   const runners: Granted[] = []
   const pinnedAt: Record<string, number> = Object.create(null)
   for (const { pin } of newest.values()) {
+    if (!admits(expect.floor, pin.id, pin.host_key, pin.at)) continue
     runners.push({ id: pin.id, label: pin.label, user: pin.user, host_key: pin.host_key, token: '', why: '' })
     pinnedAt[pinKey(pin.id, pin.host_key)] = pin.at
   }

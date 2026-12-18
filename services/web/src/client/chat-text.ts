@@ -1,4 +1,4 @@
-import { attribute, ELEMENTS, parseMarkdown, safeLink, sameDestination, type Token } from './glacier/app'
+import { attribute, ELEMENTS, hostNote, parseMarkdown, safeLink, sameDestination, type Token } from './glacier/app'
 
 export { sameDestination }
 
@@ -56,7 +56,17 @@ function appendTokens(parent: HTMLElement, tokens: readonly Token[], imageFor?: 
       } else current.append(node)
       stack.push(node)
     } else if (token.nesting === -1) {
-      stack.pop()
+      const closed = stack.pop()
+      // The host a link opens, after its words (ov-1952).
+      if (closed instanceof HTMLAnchorElement && closed.href) {
+        const host = hostNote(new URL(closed.href), closed.childElementCount ? null : closed.textContent)
+        if (host !== null) {
+          const note = document.createElement('span')
+          note.className = 'link-host'
+          note.textContent = ` (${host})`
+          closed.append(note)
+        }
+      }
     } else {
       switch (token.type) {
         case 'inline':

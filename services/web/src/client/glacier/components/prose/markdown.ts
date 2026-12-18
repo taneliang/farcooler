@@ -52,6 +52,25 @@ export function safeLink(href: string | null): URL | null {
   }
 }
 
+/// The host a link opens, when its words don't already say it (ov-1952,
+/// reports/ov-1927 W-4): an agent's `[app.farcooler.com/approve](https://elsewhere…)`
+/// shows one host and opens another. `text` is the link's words as plain text,
+/// or null when they hold more than text. The host is the URL parser's, so an
+/// internationalised name shows as its `xn--` form. Null when nothing needs
+/// saying: the words are an address on that very host, or a mail link.
+export function hostNote(url: URL, text: string | null): string | null {
+  if (url.protocol === 'mailto:') return null
+  if (text !== null) {
+    const words = text.trim()
+    try {
+      if (new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(words) ? words : `https://${words}`).host === url.host && !/\s/.test(words)) return null
+    } catch {
+      // Not an address: the host is worth showing.
+    }
+  }
+  return url.host
+}
+
 /// A token's attribute as text: markdown-it types one as a number or text.
 export const attribute = (token: Token, name: string): string | null => {
   const held = token.attrGet(name)
