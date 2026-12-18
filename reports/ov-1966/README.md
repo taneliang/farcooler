@@ -1,21 +1,19 @@
 # ov-1966: main's CI under 8 minutes (after ov-1915's 12.9)
 
-## Status: not met; two slot-neutral cuts are in, and their effect on main is not yet measured
+## Status: every cut the review asked for is in. The forecast is about 8.5 to 9 min. The 5-run measurement is ov-1983's.
 
-- **Under 8 minutes, median of 5 runs: not met, and not measured.** This session could not push a branch or start a
-  CI run: the `GH_TOKEN` it was given is rejected by GitHub (`gh auth status`: "The token in GH_TOKEN is invalid")
-  and `git push` has no credentials. The "after" below is a forecast from step times, not a measurement. The first
-  measurement is this commit's own CI run on its `landing/` branch, then main's next five:
-  `scripts/ci-job-table.py --run <id>` and `scripts/ci-job-table.py --runs 5`.
-- **Forecast: about 11.5 to 12.5 min**, down about 1.6 from main's current runs. That is because the walks and
-  the workday start about 1.6 minutes sooner. Wire stops being one of the long jobs (8.1 to about 4 to 5 min), but
-  it was not the end of any run.
-- **Every check still runs once in CI.** Across ci.yml the `run:`/`uses:` steps are the same, each as often as
-  before. The only additions are the new job's setup steps (checkout, toolchain, caches, `npm ci`, the wasm
-  tools). The widest set of ci.yml jobs that can run at once is still 11 (`scripts/ci-macos-capacity.py`:
-  `ci.yml: (11, 0)`, total 20/20).
-- **Why 8 is not in reach with these two:** three more chains end at 10.4 to 11.4 min, and no single cut moves
-  the run's end alone. The last section has each one's numbers and the move it needs.
+- **Under 8 minutes, median of 5 runs: not measured here, by the manager's decision (Dec 18).** No agent holds a
+  GitHub token, by design (ov-1943), so this branch cannot push or start a run. The manager's decision note on
+  ov-1966 moves the five-run measurement to ov-1983, after landing. It reads this branch's own `landing/` run and
+  main's next five with `scripts/ci-job-table.py --runs 5`, which reads the public API with no token. The
+  estimate below comes from recent main runs' step times plus each cut's effect. It is a forecast, not a
+  measurement.
+- **Forecast after both rounds: about 8.5 to 9 min.** The first round's forecast was 11.5 to 12.5. Five chains
+  now end within about a minute of each other, between 8 and 8.6. On this forecast, 8 is not reached yet. The
+  last section names each chain and the move it still needs.
+- **Every check still runs once in CI**, with the same command it had. Steps that now run beside others report
+  their output and their result in a later step of the same job. The widest set of ci.yml jobs that can run at
+  once is still 11 (`ci-macos-capacity.py`: `ci.yml: (11, 0)`).
 
 ## Before: main's last four green first-attempt runs (Dec 18, after ov-1915 landed)
 
@@ -67,7 +65,7 @@ Where the minutes go, from the newest run's steps (50328749130):
 - **Rust (ubuntu) 5.6 → Linux runner 4.0:** clippy 72 s, apple-check 67 s, the bins build 58 s, the leak-check
   self-tests 51 s, doc tests 40 s; then the canary build 105 s and the systemd test 99 s.
 
-## What changed
+## First round: what changed
 
 1. **Wire runs the gate's three slow self-tests side by side, as a landing check does.** The three steps keep
    their commands and their `if:`, and get `FC_SELF_TEST_SLOTS: ${{ runner.temp }}/self-test-slots`.
@@ -106,7 +104,93 @@ Where the minutes go, from the newest run's steps (50328749130):
 No walk, test, lint or build was dropped or moved between the local gate's families. What blocks a landing is
 unchanged, except that `Web` now also fails when the stable build fails, which used to fail `Web bundles` anyway.
 
-## After: forecast for the five runs this ticket asks for (not measured)
+## Second round (after the review): what changed
+
+The review asked for four more cuts. All four are in, plus the Linux runner's edge, which the first cut made
+possible. They rest on one new script, `scripts/ci-beside.sh`:
+
+- `ci-beside.sh start NAME [--after EARLIER] <<'STEP' … STEP` starts a step's own commands in the background. It
+  keeps the step's environment and folder and runs them as a `run:` step does (`bash -eo pipefail`), then returns
+  at once. `--after` chains two such steps, so a job runs two lanes of walks and not five walks at once.
+  `ci-beside.sh wait NAME…` (with `if: !cancelled()`) prints each one's output and fails if any of them failed. A
+  name that starts with `ahead-` is a build that a later foreground step repeats: Cargo's lock makes the
+  foreground build wait, find everything built and report any error, so it needs no wait step. The script's
+  self-test (13 cases, run in Wire every time) covers start, the step's env and folder, pipefail, side by side,
+  `--after` (also after a failure), a step never started, a start that outlives its step, and nothing left running.
+- **The local gate reads a started step as its own commands, in its place.** It drops `wait` steps and `ahead-`
+  builds (`lane-gate.py beside_in_place`; it already builds ahead in its own way). A ci-beside shape it cannot read
+  is an error, so nothing ever runs as written. A landing check therefore plans, skips and selects every step by
+  the same text as before. The plan diff, before and after, shows only these changes: the order of the moved
+  steps, `--workers 2` on the sleep walk, the workday's build lines in a step of their own, and the rust job's
+  lines below.
+
+The cuts:
+
+1. **Web workday walks.** `ahead-workday` starts the canary `farcoolerd`/runner and `farcooler` builds right
+   after the cache restore, beside `npm ci`, the downloads and the browsers. "Build the workday binaries" runs
+   the same two commands in the foreground. The walks then run in two lanes: the ticket walk, then runner
+   connect, beside joining, then a device, then an idle page and a restart. Sequential walk time was 316 s; the
+   lanes are 154 s and 162 s.
+2. **Web tests.** The browsers are provisioned right after `npm ci`, and the stories check (218 s) starts beside
+   the rest of the job. The Engine view starts beside the rest once `npm test` has finished, because `npm test`
+   builds plan_view_bin in the same target. Their results come at the end, before the stories' pictures upload.
+   *Not done: feeding the Engine view from the Rust test archive.* That would have made Web tests need the
+   archive job (ends at 3.6 to 4.1) and download the whole test bundle, to save about 95 s. Run beside the other
+   steps, the whole 109 s leaves the job's path without a new edge, so I chose that.
+3. **Rust (ubuntu).** The bins build (58 s) is now `cargo check --workspace --bins`: nothing in this job starts a
+   binary, and the shards link the archive's CLI themselves. The git-lfs, fish and sshd installs are gone: their
+   tests run in rust-tests, which installs them. The Apple check (own target) and the three leak-check self-tests
+   start beside Clippy. Locally, `archive_builds_the_binaries` now adds the alias and PATH step after that check,
+   because the local suite still needs it. The local plan has the same steps as before.
+4. **Walks on a fake daemon.** The fake daemon and, in paths-chat, the TURN server build from the start
+   (`ahead-`). The sleep walk runs its two parts side by side (`--workers 2`). The walks run in two lanes: in
+   device-sleep, enrolling then a Needs you (156 s), beside choosing a runner then sleep (about 127 s); in
+   paths-chat, chatting then the slow passkey (149 s), beside the paths (171 s). Sequential: 348 s and 320 s.
+5. **Linux runner** needs `[changes, rust]`, no longer `rust-build`: it reads nothing from the archive, and
+   `rust` now ends before the archive does. The width stays 11: it still takes `rust`'s slot.
+   `ci-macos-capacity.py`'s self-test mutation for this edge follows.
+
+Risk to watch in ov-1983's runs: the lanes put two to four browsers on a 4-CPU runner. The local gate already
+runs these walk families side by side, but both walk shards have flaked once in seven runs before (ov-1915). A
+lane that flakes is a reason to give it its own job, not to drop the lanes.
+
+## After both rounds: forecast (not measured; ov-1983 measures)
+
+From the newest run's step times (50328749130). Steps that now run side by side are counted at 1.25 times their
+sequential time, for the shared CPUs.
+
+| job | ends at min, forecast | before (mean of 4 runs) |
+|--|--|--|
+| Changes | 0.3 | 0.3 |
+| Web bundles / Web stable bundle | ~2.8 / ~3.3 | 4.5 / – |
+| Rust test archive | 3.6-4.1 | 4.1 |
+| Rust (ubuntu-24.04) | ~4.3-4.6 | 6.0 |
+| Wire compatibility | ~4.2-5.5 | 8.8 |
+| Rust tests (1/4 … 4/4) | 7.6-8.5 (unchanged) | 7.6-8.5 |
+| Web tests | ~7.4 | 10.8 |
+| Web walks (device-sleep, paths-chat) | ~8.0 each | 12.5 / 11.7 |
+| Web browser checks | ~8.1 | 9.3 |
+| Relay, Site | ~8.5-9 (unchanged: after the shards) | 10.4 / 9.7 |
+| Web workday walks | ~8.4 | 13.1 |
+| Linux runner (systemd) | ~8.5 | 10.8 |
+| Web, Web deploy request | ~8.5-9, plus any wait for a runner | 15.0 |
+
+Critical path, forecast: Changes → Rust (ubuntu) → Linux runner, and Changes → Rust test archive → shard 1/4 →
+Relay, about even. The web chain (Web bundles → Web workday walks → Web) is half a minute behind.
+
+## What is still between about 8.5 and 8 (for ov-1983 or a follow-up)
+
+- **Linux runner, 8.5:** a 105 s canary build, then the 99 s systemd test, after `rust`. The next move is the
+  canary build as an `ahead-` step in `rust`, beside Clippy, in its own target, with the runner job downloading it.
+- **Workday, 8.4, and the walk shards, 8.0:** each waits for the canary bundle (2.8). Without that `needs:`, and
+  with the artifact polled for, each would do its setup beside the bundle build (about 1.5 min). Width check by
+  hand: this is safe only for the workday job (11 stays 11); the two walk shards would make it 12.
+- **Rust tests and Relay/Site, up to 9:** shard 1/4 runs 203 s of tests plus the Ubuntu defaults run (14 s).
+  Relay and Site wait for the shards only for capacity. Rebalancing the partitions is the next try.
+- **Browser checks, 8.1:** the ticket pages (91 s) and the device passkey walk (59 s) could run as two lanes, as
+  the walks now do.
+
+## First round: forecast (not measured)
 
 From the before table's means and the newest run's step times. Wire saves 0.61 of its three steps. Web bundles
 loses the stable build and its two checks (about 1.7 min). Web stable bundle is its setup (about 0.9) plus that.
@@ -134,7 +218,7 @@ The other jobs keep their means and start when their `needs:` end.
 Critical path, forecast: Changes → Web bundles → Web workday walks → Web, as before, but about 1.6 min shorter.
 Web tests and the Linux runner come next, 0.6 behind.
 
-## What is between about 11.5 and 8 (for the next ticket)
+## First round: what was between about 11.5 and 8 (the second round took most of it)
 
 Each of these has to be under about 7.5 by itself, since `Web` and `Changes` take the rest. None moves the end of
 the run alone, because the others are within a minute of it:
@@ -156,27 +240,25 @@ minute of each other.
 
 The ticket asks for one test proof at the end. This change touches no Rust and no product test, so the
 cargo-mutants proof of docs/test-proof.md does not apply. The proof is one run of every check the changed files
-reach, on the final tree, with `FARCOOLER_*` unset:
+reach, on the final tree of the second round, with `FARCOOLER_*` unset and `FC_SELF_TEST_SLOTS` set, as Wire does:
 
 | check | result |
 |--|--|
-| `HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test`, with and without `FC_SELF_TEST_SLOTS` | ok (59 s, 163 s) |
-| `python3 scripts/gate-test-fixture-test.py`, with and without | OK (57 s, 159 s) |
-| `python3 scripts/lane-gate-lifetime-test.py`, with and without | OK (93 s, 217 s) |
-| `python3 scripts/landing-policy-test.py` (104 tests; one changed to cover the stable job's place in the family) | OK |
-| `python3 scripts/landing-gate-test.py` | OK |
-| `python3 scripts/gate-evidence-test.py` | OK |
-| `python3 scripts/engine-gate-test.py` | OK |
-| `python3 scripts/rust-select-test.py` | passed |
-| `python3 scripts/ci-macos-capacity.py --self-test` | passed; `ci.yml: (11, 0)`, total 20/20 |
-| `python3 scripts/ci-job-table.py --self-test` | passed |
-| `./scripts/ci-job-time-check.py --self-test` | passed |
+| `./scripts/ci-beside.sh --self-test` (new) | 13 passed |
+| `HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test` (new cases: ci-beside shapes; no plan step runs ci-beside) | ok (45 s) |
+| `python3 scripts/gate-test-fixture-test.py` | OK (51 s) |
+| `python3 scripts/lane-gate-lifetime-test.py` | OK (102 s) |
+| `python3 scripts/landing-policy-test.py` (104 tests; three follow the new step order) | OK |
+| `python3 scripts/landing-gate-test.py`, `gate-evidence-test.py`, `engine-gate-test.py` | OK |
+| `python3 scripts/ci-macos-capacity.py --self-test` (the Linux runner's mutation follows its new edge) | passed; `ci.yml: (11, 0)` |
 | `python3 scripts/ci-concurrency-test.py` | OK |
-| `./scripts/ci-secrets-lint.py --self-test` | ok |
-| `./scripts/ci-changes.py --self-test` | ok |
-| `./scripts/web-gate-inputs.py --self-test` and the tree | ok |
-| `./scripts/file-size-budget.py` | ok |
-| `python3 scripts/rust-shards.py --self-test` | OK |
-| ci.yml parses (PyYAML), and its steps are the same as before, each as often, plus web-stable's setup | yes |
+| `python3 scripts/rust-select-test.py`, `rust-shards.py --self-test` | passed |
+| `ci-job-table.py`, `ci-job-time-check.py`, `ci-secrets-lint.py`, `ci-changes.py`, `web-gate-inputs.py`, `proto-lint.py` self-tests | ok |
+| `./scripts/ci-web-bundle-and-browsers-test.sh` | 38 passed |
+| `./scripts/web-gate-inputs.py`, `./scripts/file-size-budget.py` | ok |
+| `./scripts/actionlint.sh` | ok |
+| The local gate's rust and web plans, before against after | only the changes listed under "Second round" |
+| ci.yml's commands, before against after (started steps read as their own commands) | the same, each as often, except the dropped installs, the bins build that became a check, the sleep walk's `--workers 2` and the workday's build lines in a step of their own |
 
-CI itself, the one thing that measures this ticket, has not run on this commit (see Status).
+Not run here: the walks themselves and CI. The charter forbids load runs on carson, and the measurement is
+ov-1983's (see Status).

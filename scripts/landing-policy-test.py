@@ -1024,7 +1024,7 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertFalse([s for s in families["web-walks"] if "walk-reconnect.mjs daemon" in s.run])
             self.assertEqual(len([s for s in families["web-walks"] if ".mjs daemon" in s.run]), 4)
             self.assertEqual([re.search(r"browser/([\w-]+)", s.run)[1] for s in families["web-glacier"]],
-                             ["budget-check", "layout-check", "walk-needs-you", "stories-check"])
+                             ["stories-check", "budget-check", "layout-check", "walk-needs-you"])
             self.assertTrue(any("perf-compare.mjs --self-test" in s.run for s in families["web-tests"]))
             module, = [s for s in plan if "test-module.sh" in s.run]
             self.assertIn(module, families["web-bundles"], "what the checks load is built before they start")
@@ -1287,12 +1287,14 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertFalse(policy.run(["web"], {"web": plan}, [], ROOT, Path(t), {}, Path(t),
                                         argparse.Namespace(workers=1), job))
         workday = [s for s in seen["web-workday"] if not s.skip]
-        ahead, walk = workday[0], workday[1]
+        # CI's own build step (ov-1966) builds only, so it too reads nothing the bundles write; the walks do.
+        ahead, build, walks = workday[0], workday[1], workday[2:]
         self.assertFalse(getattr(ahead, "wait", None), "it reads nothing the bundles write")
-        self.assertTrue(walk.wait)
+        self.assertFalse(getattr(build, "wait", None), "it reads nothing the bundles write")
+        self.assertTrue(walks and all(walk.wait for walk in walks), walks)
         built = ahead.run.removeprefix(policy.WALK_TARGET).splitlines()
         self.assertEqual(len(built), 2)
-        self.assertTrue(all(line.startswith("cargo build ") and line in walk.run for line in built), built)
+        self.assertTrue(all(line.startswith("cargo build ") and line in build.run for line in built), built)
         self.assertEqual(ahead.env.get("FARCOOLER_CHANNEL"), "canary")
 
     def test_the_cache_makes_cargo_compile_a_local_crate_again(self):
@@ -1692,9 +1694,10 @@ class LandingNarrowingTests(unittest.TestCase):
         policy.select_web_tests(steps, ROOT, [("M", "services/web/src/client/plan-list.ts")], lane.load_module)
         carried = [s for s in steps if policy.WEB_TESTS_ENV in s.env]
         self.assertEqual([s.cwd for s in carried], ["services/web", "services/web"])
-        self.assertIn("--suite web -- npm test", carried[0].run)
-        # The stories' check takes the same selection, and narrows to the story files that read it (ov-1919).
-        self.assertTrue(carried[1].run.strip().startswith(policy.STORIES_CHECK))
+        # The stories' check, first since CI starts it beside the rest (ov-1966), takes the same selection, and
+        # narrows to the story files that read it (ov-1919).
+        self.assertTrue(carried[0].run.strip().startswith(policy.STORIES_CHECK))
+        self.assertIn("--suite web -- npm test", carried[1].run)
 
     def test_apple_check_runs_for_apple_facing_files_alone(self):
         with tempfile.TemporaryDirectory() as tmp:

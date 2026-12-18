@@ -314,24 +314,24 @@ def expand(text, ctx):
 
 
 def archive_builds_the_binaries(steps):
-    """Compile once locally: the archive build also makes the runtime binaries (ov-1724).
+    """Link the channel's CLI where the local suite's daemon tests look for it (ov-1724, ov-1966).
 
-    CI's rust job builds them for its channel aliases and PATH, on a runner the
-    archive job does not share. Here both write one target/debug, one after the
-    other, with different features (no dev-dependencies, then with them), so
-    that build compiled the tree for binaries the archive build replaced before
-    any test ran. Keep the aliases, which point at nothing until the archive
-    step, and keep the compile without dev-dependencies as a `cargo check`,
-    which the landing gate runs beside the tests with the other lints.
+    CI's rust job checks the binaries without dev-dependencies (`cargo check --workspace --bins`) and runs no
+    test that starts one; its shards link the CLI the archive brings. Here the full suite runs in this job,
+    from the archive build's target/debug, so after that check come the shards' aliases and PATH line. The
+    aliases point at nothing until the archive step.
     """
-    build = "cargo build --workspace --bins\n"
     for i, step in enumerate(steps):
-        if not step.skip and build in step.run and "ln -sf " in step.run:
-            check = Step(step.job, "Binaries without dev-dependencies (local)",
-                         "cargo check --workspace --bins\n", step.cwd, step.env)
-            step.run = step.run.replace(build, "mkdir -p target/debug\n")
-            steps.insert(i, check)
+        if not step.skip and step.run == "cargo check --workspace --bins\n":
+            steps.insert(i + 1, Step(step.job, "Put this channel's CLI where the daemon tests look for it (local)",
+                                     LOCAL_CLI_LINKS, step.cwd, step.env))
             return
+
+
+LOCAL_CLI_LINKS = ('set -euo pipefail\nmkdir -p target/debug\n'
+                   'for name in farcooler-local farcooler-preview farcooler-canary; do\n'
+                   '  ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"\ndone\n'
+                   'echo "$PWD/target/debug" >> "$GITHUB_PATH"\n')
 
 
 def share_archive_profile(steps, produce):
@@ -370,6 +370,27 @@ def web_asset_skips(steps):
                 step.skip = f"{channel} web asset build skipped ({producers[channel]}); dry-run left to CI"
 
 
+# CI runs some steps beside the ones after them (scripts/ci-beside.sh, ov-1966): `start NAME` with the step's
+# commands between STEP lines, and `wait NAME...` where their results land. The gate reads a started step as
+# those commands, in its place, and leaves out the waits, so it plans, skips and orders it as it always has.
+# An `ahead-` step is a build a later step repeats, which the gate makes ahead its own way (build_ahead).
+BESIDE_START = re.compile(
+    r"\A\S*ci-beside\.sh start ([A-Za-z0-9_-]+)(?: --after [A-Za-z0-9_-]+)? <<'STEP'\n(.*\n)STEP\n?\Z", re.S)
+BESIDE_WAIT = re.compile(r"\A\S*ci-beside\.sh wait(?: [A-Za-z0-9_-]+)+\n?\Z")
+
+
+def beside_in_place(run):
+    """A step's commands as the gate runs them: a started step's own, and None for a wait or a build ahead."""
+    if BESIDE_WAIT.match(run):
+        return None
+    started = BESIDE_START.match(run)
+    if started:
+        return None if started[1].startswith("ahead-") else started[2]
+    if "ci-beside.sh" in run and run.strip() != "./scripts/ci-beside.sh --self-test":
+        raise ValueError(f"ci.yml uses ci-beside.sh in a shape scripts/lane-gate.py does not read: {run!r}")
+    return run
+
+
 def steps_for(job, workflows, ctx):
     """The Steps of one job, skip reasons attached."""
     text = workflows["ci"]
@@ -390,6 +411,9 @@ def steps_for(job, workflows, ctx):
         if block is None:
             raise KeyError(f"ci.yml has no job {ci_id}")
         for name, run, wd, env in parse_steps(block):
+            run = beside_in_place(run)
+            if run is None:
+                continue
             skip = None
             hay = name + "\n" + run
             if SETUP.search(hay):
@@ -2142,6 +2166,22 @@ def _self_test():
     expect("the walk finds the fake daemon wherever cargo put it",
            [s.run.count("${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon")
             for text in daemon_walks for s in running(walked, text)], [1] * len(daemon_walks))
+    # A step CI runs beside the others (scripts/ci-beside.sh, ov-1966) is its own commands here; waits and builds ahead go.
+    expect("a step started beside the others is its own commands here",
+           [beside_in_place("./scripts/ci-beside.sh start x <<'STEP'\nfoo\nbar\nSTEP\n"),
+            beside_in_place("../../scripts/ci-beside.sh start y --after x <<'STEP'\nbaz\nSTEP\n"),
+            beside_in_place("../../scripts/ci-beside.sh start ahead-b <<'STEP'\ncargo build\nSTEP\n"),
+            beside_in_place("./scripts/ci-beside.sh wait x y\n"), beside_in_place("plain\n")],
+           ["foo\nbar\n", "baz\n", None, None, "plain\n"])
+    try:
+        beside_in_place("./scripts/ci-beside.sh start x\n")
+        odd = None
+    except ValueError as e:
+        odd = "does not read" in str(e)
+    expect("a ci-beside.sh shape the gate cannot read is an error, not a step run as written", odd, True)
+    started = [s for j in ("rust", "web", "wire") for s in steps_for(j, wf, ctx) if "ci-beside.sh" in s.run]
+    expect("no plan step runs ci-beside.sh itself, but for its self-test",
+           [s.run for s in started], ["./scripts/ci-beside.sh --self-test\n"])
     # Every walk CI runs on a daemon or a runner is one this gate runs: a walk added to ci.yml must not be skipped in silence.
     expect("no walk on a daemon or a runner in CI is left to CI",
            [s.label() for s in walked if s.skip and re.search(r"walk-[\w-]+\.mjs (daemon|runner)", s.run)], [])

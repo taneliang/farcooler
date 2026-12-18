@@ -250,6 +250,10 @@ jobs:
       # children go with it.
       - run: ./scripts/ci-web-bundle-and-browsers-test.sh
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' ci-web-bundle-and-browsers-test.sh ') }}
+      # What runs a step beside the ones after it (ov-1966): it starts at once,
+      # keeps the step's environment and folder, fails as a run: step does,
+      # chains with --after, and outlives the step that started it.
+      - run: ./scripts/ci-beside.sh --self-test
       # The labels Rust writes for the web pass the title-case rule (ov-204,
       # ov-1017): its own patterns first, against cases it must catch and
       # cases it must pass, then the tree.
@@ -411,95 +415,9 @@ jobs:
         timeout-minutes: 10
         run: ./scripts/ci-install-tmux.sh
 
-      # git-lfs, for the two daemon tests that use it
-      # (`crates/daemon/tests/it/lfs_content_under_the_git_sandbox.rs`): one makes
-      # the repository the daemon's own LFS filter reads, and one shows that a
-      # planted `lfs.extension` does run under git-lfs, which is the control
-      # for the test that it runs nothing under the daemon. The daemon itself
-      # never runs git-lfs. With `CI` set, a missing git-lfs fails them rather
-      # than skipping. Both runner images usually have it; bounded like tmux.
-      - name: Install git-lfs
-        timeout-minutes: 5
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          if command -v git-lfs >/dev/null 2>&1; then
-            git-lfs version
-            exit 0
-          fi
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-            sudo apt-get "${APT_OPTS[@]}" update
-            sudo apt-get "${APT_OPTS[@]}" install -y git-lfs
-          else
-            brew install git-lfs
-          fi
-          git-lfs version
-
-      # fish, because it is a login shell people have and the one whose quoting
-      # differs: inside single quotes it reads `\\` and `\'`, which sh does not.
-      # A pane's command is parsed by the login shell, so the daemon's launch
-      # tests run every quoting case through fish as well as sh, bash and zsh
-      # — and with `CI` set, a missing fish FAILS them rather than skipping
-      # its half (`launch_prompt_tests::shells`). Bounded like tmux above.
-      # Ubuntu's fish is 3.7 and Homebrew's is 4.x; the launch needs 3.4 or
-      # later for `"$(…)"`.
-      - name: Install fish
-        timeout-minutes: 5
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          if ! command -v fish >/dev/null 2>&1; then
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-              sudo apt-get "${APT_OPTS[@]}" update
-              sudo apt-get "${APT_OPTS[@]}" install -y fish
-            else
-              brew install fish
-            fi
-          fi
-          fish --version
-
-      # `crates/daemon/tests/it/a_real_sshd_forces_the_scope.rs` stands up a real
-      # loopback sshd, and `cargo nextest run --workspace` below runs it. It is the
-      # closest thing this repository has to a security guard: sshd, not the
-      # daemon, is what makes a `read` device unable to ask for `host_admin`,
-      # and only a real sshd can be asked whether that is true.
-      #
-      # It was `#[ignore]`d for four months behind a reason that named a
-      # scheduled lane that did not exist. Nothing ran it. The attribute is gone; this step is the one
-      # thing the runner has to supply that is not universal.
-      #
-      # NOT root, and that was the open question — whether a non-root sshd
-      # starts on a GitHub runner. It was tried before this line was written, on
-      # macOS 26.6 (OpenSSH 10.3p1) and Ubuntu 26.04 (OpenSSH 10.2p1):
-      # `restrict`, `command=` and `environment=` all behave, and OpenSSH skips
-      # privilege separation outright when `getuid()` is not 0, which is the
-      # only part that would have wanted a privileged runner.
-      #
-      # `command -v` first for the same reason the tmux step does it: the
-      # Ubuntu image ships `openssh-server` already and the macOS one ships
-      # sshd with the OS, so this is normally free. The test asserts on
-      # `/usr/sbin/sshd` by absolute path — it will not take one off PATH,
-      # because a runner is entitled to know which sshd it authenticated
-      # against — so that is the path this checks.
-      - name: Make sure there is an sshd to test the fence against
-        timeout-minutes: 5
-        env:
-          DEBIAN_FRONTEND: noninteractive
-        run: |
-          set -euo pipefail
-          if [ ! -x /usr/sbin/sshd ]; then
-            if [ "$RUNNER_OS" = "Linux" ]; then
-              APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-              sudo apt-get "${APT_OPTS[@]}" update
-              sudo apt-get "${APT_OPTS[@]}" install -y openssh-server
-            else
-              echo "no /usr/sbin/sshd on a macOS runner, which ships one with the OS" >&2
-              exit 1
-            fi
-          fi
-          /usr/sbin/sshd -V 2>&1 | head -1
+      # No git-lfs, fish or sshd here (ov-1966): the tests that use them run in
+      # rust-tests below, whose runners install them. This job runs no test
+      # that starts a binary: lints, the Apple check, self-tests and doc tests.
 
       # No `cargo fmt --check`, deliberately, and it is worth saying why rather
       # than leaving it looking forgotten. This workspace predates any
@@ -510,47 +428,46 @@ jobs:
       # about widths, runs at -D warnings.
       # All Clippy feature variants run once, on Linux (ov-1182).
       # The Mac's native tests and bin build are in macos.yml.
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-        if: runner.os == 'Linux'
-
+      #
+      # Beside Clippy (ov-1966), as in a landing check (ov-1878): the Apple
+      # check has a target folder of its own, and the leak checks' self-tests
+      # mostly wait. scripts/ci-beside.sh starts each here and reports it in
+      # the last steps.
+      #
       # macOS-only Rust, tests included, compiled here so it fails before
       # landing and not on main (ov-1833): `cargo check` for the Apple target
       # with a stand-in C compiler, in a target folder of its own.
-      - run: ./scripts/apple-check.sh
+      - name: Check the macOS-only Rust (beside Clippy)
         if: runner.os == 'Linux'
-
-      # A `changes` pane runs THIS CHANNEL'S CLI by name — `changes_host_command`
-      # asks `shim_binary`, which looks beside the daemon's own executable and
-      # otherwise falls back to the bare name for PATH to resolve. Under `cargo
-      # test` the "daemon executable" is the test binary in `target/debug/deps`,
-      # where no CLI has ever been placed. A harness that sets the test stub
-      # switch also looks in `target/debug` (ov-547, `cli_binary`); one that
-      # doesn't has only the PATH fallback.
-      #
-      # A developer machine has one installed, which is why
-      # `a_pane_split_with_the_changes_preset_is_a_changes_pane` passes there and
-      # nowhere else. A runner has none, the pane's command cannot start, and
-      # `remain-on-exit` leaves a dead rectangle the test correctly calls Exited.
-      #
-      # Named for the channel because that is what `shim_binary` asks for, and a
-      # clean untagged checkout is `local`. The other names are linked too, so
-      # this does not quietly stop working the day CI builds a different one.
-      - name: Put this channel's CLI where the daemon tests look for it
         run: |
-          set -euo pipefail
-          cargo build --workspace --bins
-          for name in farcooler-local farcooler-preview farcooler-canary; do
-            ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"
-          done
-          echo "$PWD/target/debug" >> "$GITHUB_PATH"
-
+          ./scripts/ci-beside.sh start apple-check <<'STEP'
+          ./scripts/apple-check.sh
+          STEP
       # Wrapped so a test that leaves its tmux server running fails the job
       # (ov-207): one such server once ran for 15.5 hours at 92% CPU. And so a
       # test that leaves a file in TMPDIR does (ov-541): 685,000 of them
       # piled up on the owner's Mac.
-      - run: ./scripts/tmux-leak-check.py --self-test
-      - run: ./scripts/tmux-stale-sockets.py --self-test
-      - run: ./scripts/test-leak-check.py --self-test
+      - run: |
+          ./scripts/ci-beside.sh start tmux-leaks <<'STEP'
+          ./scripts/tmux-leak-check.py --self-test
+          STEP
+      - run: |
+          ./scripts/ci-beside.sh start stale-sockets <<'STEP'
+          ./scripts/tmux-stale-sockets.py --self-test
+          STEP
+      - run: |
+          ./scripts/ci-beside.sh start test-leaks <<'STEP'
+          ./scripts/test-leak-check.py --self-test
+          STEP
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+        if: runner.os == 'Linux'
+
+      # The binaries without dev-dependencies, which no other build here makes
+      # (ov-1724). A check, not a build (ov-1966): nothing in this job starts
+      # them. The daemon tests that run this channel's CLI by name run in
+      # rust-tests, which links it where they look.
+      - run: cargo check --workspace --bins
+
       # Quarantined tests rerun up to twice and report as flaky; the rest fail (ov-1229).
       - run: python3 scripts/quarantine-test.py
       # nextest again (ov-559). The two live_tmux layout tests that sent this
@@ -564,6 +481,13 @@ jobs:
       # and the step costs a few seconds of empty rustdoc runs; it is here so
       # the first doctest anybody writes is run rather than silently skipped.
       - run: cargo test --workspace --doc
+      # What ran beside the steps above: each one's output and result.
+      - name: The Apple check's result
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: ./scripts/ci-beside.sh wait apple-check
+      - name: The leak checks' self-tests' results
+        if: ${{ !cancelled() }}
+        run: ./scripts/ci-beside.sh wait tmux-leaks stale-sockets test-leaks
 
   # Compile the default workspace once, independently of lint/feature checks.
 
@@ -754,14 +678,15 @@ jobs:
   # holds, found where a user unit finds it: the systemd user manager's
   # environment (ov-1716).
   #
-  # Beside rust-tests, not after it (ov-1725): it needs nothing from them. It
-  # takes `rust`'s slot, so it never widens the landing's peak and the hosted-job
-  # total stays within scripts/ci-macos-capacity.py's 20; `rust` ends about a
-  # minute after the archive does. It runs even when `rust` fails.
+  # Beside rust-tests, not after it (ov-1725): it needs nothing from them, nor
+  # from the archive. It takes `rust`'s slot, so it never widens the landing's
+  # peak and the hosted-job total stays within scripts/ci-macos-capacity.py's 20.
+  # It used to wait for the archive as well; since ov-1966 `rust` ends before
+  # the archive does, and the archive gives it nothing. It runs even when `rust` fails.
   linux-runner:
     name: Linux runner (systemd)
-    needs: [changes, rust-build, rust]
-    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && needs.rust-build.result == 'success' }}
+    needs: [changes, rust]
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -883,6 +808,27 @@ jobs:
       - run: ./scripts/web-client-tree-check.py
         working-directory: .
       - run: npm ci
+      # First, so the stories can start (ov-1966).
+      - name: Provision the browsers
+        timeout-minutes: 6
+        run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
+      # Every story (ov-1919): each component, sheet and dialog alone at 390,
+      # 768, 1024 and 1280 px, light and dark, under the shell's CSP, against
+      # the pictures in test/stories/shots/, with axe, and its keyboard walk;
+      # what floats is laid out in WebKit too. Pictures are drawn by
+      # playwright-core's Chromium with the DejaVu files checked in under
+      # test/stories/fonts and no other font (ov-1956), so they match on any
+      # Linux. About 3 minutes. A landing check runs only the story files the
+      # change reaches (FARCOOLER_WEB_TESTS).
+      #
+      # The longest step here, so it starts as soon as the browsers are in and
+      # runs beside the rest of the job (ov-1966); its result is the job's last
+      # step but one. It reads nothing the steps between write.
+      - name: Check every story in Chrome and WebKit
+        run: |
+          ../../scripts/ci-beside.sh start stories <<'STEP'
+          node test/browser/stories-check.mjs --out "$RUNNER_TEMP/stories"
+          STEP
       - run: npx tsc --noEmit -p tsconfig.json
       - run: npm test
       - run: npm run test:workflow
@@ -896,6 +842,24 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 install -y openssh-server
           fi
           /usr/sbin/sshd -V 2>&1 | head -1
+      # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
+      # Its presses answer from a stand-in session, not a runner. It reads no
+      # bundle, so it runs here, beside the bundles job, instead of after it
+      # (ov-1654); its daemon dependencies come from this job's rust-cache.
+      # Beside the steps after it (ov-1966), and after `npm test`, whose own
+      # build (plan_view_bin) is in the same target.
+      # The old page is removed first, so a renamed test that writes none turns this red.
+      - name: Check the Engine view in Chrome
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          ../../scripts/ci-beside.sh start engine-view <<'STEP'
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/engine-fixture.json"
+          rm -f "$fixture"
+          FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
+          node test/browser/walk-ticket.mjs engine --fixture "$fixture"
+          STEP
       - run: cargo test --locked --manifest-path ../../crates/web/Cargo.toml
       - run: npx tsc --noEmit -p tsconfig.client.json
       # The client's import layers, and no new module-level state or
@@ -905,23 +869,6 @@ jobs:
       # The Perf workflow's verdicts on made-up numbers: a 3x first row is a
       # regression, a missing or unbaselined measurement fails (ov-1773).
       - run: node test/browser/perf-compare.mjs --self-test
-      # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
-      # Its presses answer from a stand-in session, not a runner. It reads no
-      # bundle, so it runs here, beside the bundles job, instead of after it
-      # (ov-1654); its daemon dependencies come from this job's rust-cache.
-      - name: Provision the browsers
-        timeout-minutes: 6
-        run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
-      # The old page is removed first, so a renamed test that writes none turns this red.
-      - name: Check the Engine view in Chrome
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          set -euo pipefail
-          fixture="$RUNNER_TEMP/engine-fixture.json"
-          rm -f "$fixture"
-          FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
-          node test/browser/walk-ticket.mjs engine --fixture "$fixture"
       # The Glacier client's performance budget (ov-1754): its store, sync
       # layer and lists over a 1,560-ticket board and a 10,000-row thread in
       # Chrome, against test/browser/budget.json. Here, and so in the landing
@@ -939,16 +886,13 @@ jobs:
         run: node test/browser/layout-check.mjs page
       - name: Walk answering a Needs you on its page
         run: node test/browser/walk-needs-you.mjs page
-      # Every story (ov-1919): each component, sheet and dialog alone at 390,
-      # 768, 1024 and 1280 px, light and dark, under the shell's CSP, against
-      # the pictures in test/stories/shots/, with axe, and its keyboard walk;
-      # what floats is laid out in WebKit too. Pictures are drawn by
-      # playwright-core's Chromium with the DejaVu files checked in under
-      # test/stories/fonts and no other font (ov-1956), so they match on any
-      # Linux. About 3 minutes. A landing check runs only the story files the
-      # change reaches (FARCOOLER_WEB_TESTS).
-      - name: Check every story in Chrome and WebKit
-        run: node test/browser/stories-check.mjs --out "$RUNNER_TEMP/stories"
+      # What ran beside the steps above: each one's output and result.
+      - name: The Engine view's result
+        if: ${{ !cancelled() }}
+        run: ../../scripts/ci-beside.sh wait engine-view
+      - name: The stories' result
+        if: ${{ !cancelled() }}
+        run: ../../scripts/ci-beside.sh wait stories
       - name: Keep the stories' changed pictures
         if: failure()
         uses: actions/upload-artifact@v4
@@ -1217,6 +1161,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/web
+      # The fake daemon, and the TURN server the paths walks use, read no
+      # bundle, so they build from here, beside the setup below (ov-1966). The
+      # same commands run again before the walks, wait on Cargo's lock, find
+      # them built and say what failed.
+      - name: Start the fake daemon's build
+        run: |
+          ../../scripts/ci-beside.sh start ahead-fake-daemon <<'STEP'
+          cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
+          STEP
+      - name: Start the TURN server's build
+        if: matrix.shard == 'paths-chat'
+        run: |
+          ../../scripts/ci-beside.sh start ahead-turnsrv <<'STEP'
+          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-turnsrv
+          STEP
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -1241,37 +1200,67 @@ jobs:
         timeout-minutes: 6
         run: ../../scripts/ci-web-bundle-and-browsers.sh --only browsers
       - run: cargo build --locked --manifest-path ../../crates/web/Cargo.toml --example fake_daemon
+      # The walks run two at a time (ov-1966), each with its own scratch folder,
+      # ports and sshd: in device-sleep, enrolling then a Needs you, beside
+      # choosing a runner then the sleep walk, whose two parts run side by side;
+      # in paths-chat, chatting then the slow passkey, beside the paths. Their
+      # results come in the last step.
       - name: Walk enrolling a device
         if: matrix.shard == 'device-sleep'
-        run: node test/browser/walk-device.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+        run: |
+          ../../scripts/ci-beside.sh start device <<'STEP'
+          node test/browser/walk-device.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+          STEP
       - name: Walk chatting in a terminal pane
         if: matrix.shard == 'paths-chat'
-        run: node test/browser/walk-chat.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+        run: |
+          ../../scripts/ci-beside.sh start chat <<'STEP'
+          node test/browser/walk-chat.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+          STEP
       - name: Walk answering a Needs you from two runners
         if: matrix.shard == 'device-sleep'
-        run: node test/browser/walk-needs-you.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+        run: |
+          ../../scripts/ci-beside.sh start needs-you --after device <<'STEP'
+          node test/browser/walk-needs-you.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --tunnel-delay 100
+          STEP
       - name: Walk choosing a runner
         if: matrix.shard == 'device-sleep'
-        run: node test/browser/walk-join.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
+        run: |
+          ../../scripts/ci-beside.sh start join <<'STEP'
+          node test/browser/walk-join.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
+          STEP
       - name: Walk sleeping and reconnecting
         if: matrix.shard == 'device-sleep'
-        run: node test/browser/walk-reconnect.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --split
+        run: |
+          ../../scripts/ci-beside.sh start sleep --after join <<'STEP'
+          node test/browser/walk-reconnect.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --split --workers 2
+          STEP
       # Which way a session reaches its runner, in all three engines (ov-1536):
       # direct, through TURN over UDP, TCP and TLS, and after the relay changes.
       - name: Walk the direct and relayed paths in three browsers
         if: matrix.shard == 'paths-chat'
         run: |
+          ../../scripts/ci-beside.sh start paths <<'STEP'
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-turnsrv
           node test/browser/walk-reconnect.mjs engines --part paths \
             --turnsrv "${CARGO_TARGET_DIR:-../../target}/debug/turnsrv" \
             --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
+          STEP
       - name: Walk a slow passkey prompt in three browsers
         if: matrix.shard == 'paths-chat'
         run: |
+          ../../scripts/ci-beside.sh start slow-passkey --after chat <<'STEP'
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-turnsrv
           node test/browser/walk-reconnect.mjs engines --part slow-passkey \
             --turnsrv "${CARGO_TARGET_DIR:-../../target}/debug/turnsrv" \
             --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon"
+          STEP
+      - name: The walks' results
+        if: ${{ !cancelled() && matrix.shard == 'device-sleep' }}
+        run: ../../scripts/ci-beside.sh wait device needs-you join sleep
+      - name: The walks' results
+        if: ${{ !cancelled() && matrix.shard == 'paths-chat' }}
+        run: ../../scripts/ci-beside.sh wait chat slow-passkey paths
 
   # The canary dist/ against real Rust runners: joining, the two-runner
   # workday, the local core, and runner connect against a local relay.
@@ -1294,6 +1283,19 @@ jobs:
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
       # farcoolerd's and farcooler's dependencies (ov-1655); see web-browser-checks.
       - uses: Swatinem/rust-cache@v2
+      # The binaries the walks run read no bundle, so they build from here,
+      # beside the setup below (ov-1966). "Build the workday binaries" runs the
+      # same commands again, which wait on Cargo's lock, find them built and
+      # say what failed.
+      - name: Start the workday binaries' build
+        env:
+          FARCOOLER_CHANNEL: canary
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          ../../scripts/ci-beside.sh start ahead-workday <<'STEP'
+          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --bin farcoolerd --example web_workday_runner
+          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-cli --bin farcooler
+          STEP
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -1331,33 +1333,53 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 update
             sudo apt-get -o Acquire::Retries=3 install -y tmux
           fi
-      - name: Walk joining a runner
+      - name: Build the workday binaries
         env:
           FARCOOLER_CHANNEL: canary
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --bin farcoolerd --example web_workday_runner
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-cli --bin farcooler
-          # Joining with no app (ov-1490): `farcooler join` at the runner.
-          TMPDIR="$RUNNER_TEMP" node test/browser/walk-join.mjs runner \
-            --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
-            --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
-      # A second browser approved and removed, and recovery (ov-1490). This walk
-      # and the two after it use the binaries built above.
-      - name: Walk approving and removing a device
-        env:
-          FARCOOLER_CHANNEL: canary
-        run: |
-          TMPDIR="$RUNNER_TEMP" node test/browser/walk-device.mjs runner \
-            --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
-            --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
+      # The walks below use the binaries built above, two at a time (ov-1966):
+      # a ticket's walk and runner connect beside joining, a device, and an
+      # idle page and a restart. Each has its own scratch folder, ports and
+      # sshd; their results come in the last step.
+      #
       # A workday on two runners through sshd, and on this computer's own core
       # through `farcooler web` with every off-host request refused (ov-1471).
       - name: Walk a ticket from its start to its landing
         env:
           FARCOOLER_CHANNEL: canary
         run: |
+          ../../scripts/ci-beside.sh start ticket <<'STEP'
           TMPDIR="$RUNNER_TEMP" node test/browser/walk-ticket.mjs runner \
+            --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
+            --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
+          STEP
+      # Moving a runner, and `farcooler runner connect` (ov-1612): the CLI built above, against the
+      # real relay under `wrangler dev` over a fresh local D1, with a code typed
+      # and confirmed, the y at the runner, --yes and --claim. After the ticket's walk.
+      - name: Walk runner connect against a local relay
+        working-directory: services/relay
+        run: |
+          ../../scripts/ci-beside.sh start connect --after ticket <<'STEP'
+          npm ci
+          node test/e2e/connect-walk.mjs --cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
+          STEP
+      # Joining with no app (ov-1490): `farcooler join` at the runner.
+      - name: Walk joining a runner
+        env:
+          FARCOOLER_CHANNEL: canary
+        run: |
+          TMPDIR="$RUNNER_TEMP" node test/browser/walk-join.mjs runner \
+            --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
+            --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
+      # A second browser approved and removed, and recovery (ov-1490).
+      - name: Walk approving and removing a device
+        env:
+          FARCOOLER_CHANNEL: canary
+        run: |
+          TMPDIR="$RUNNER_TEMP" node test/browser/walk-device.mjs runner \
             --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
             --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
       # What an idle page receives from a real runner (ov-1762), against
@@ -1370,14 +1392,9 @@ jobs:
           TMPDIR="$RUNNER_TEMP" node test/browser/walk-reconnect.mjs runner \
             --workday-runner "${CARGO_TARGET_DIR:-../../target}/debug/examples/web_workday_runner" \
             --workday-cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
-      # Moving a runner, and `farcooler runner connect` (ov-1612): the CLI built above, against the
-      # real relay under `wrangler dev` over a fresh local D1, with a code typed
-      # and confirmed, the y at the runner, --yes and --claim.
-      - name: Walk runner connect against a local relay
-        working-directory: services/relay
-        run: |
-          npm ci
-          node test/e2e/connect-walk.mjs --cli "${CARGO_TARGET_DIR:-../../target}/debug/farcooler"
+      - name: The ticket's walk and runner connect's results
+        if: ${{ !cancelled() }}
+        run: ../../scripts/ci-beside.sh wait ticket connect
 
   # Keep the existing Web check green only when every Web job passes, or when
   # Changes explicitly skipped Web, as it did for the original job.

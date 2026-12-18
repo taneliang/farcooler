@@ -63,6 +63,7 @@ SCRIPT_USERS = {
     'scripts/canary-gate.py': {'wire'},  # ci.yml wire runs its self-test; the live gate is release automation reading CI status, not a platform build.
     'scripts/canary-plan.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/canary-shipped.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
+    'scripts/ci-beside.sh': {'wire'},  # ci.yml wire runs its self-test; CI's jobs start steps with it, which lane-gate.py reads back as the steps' own commands.
     'scripts/ci-changes.py': None,  # Full: family classifier is imported by gate planning and canary-plan.
     'scripts/ci-job-table.py': {'wire'},  # ci.yml wire runs its self-test; the table itself is a report over `gh`, never part of a build.
     'scripts/ci-concurrency-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
@@ -340,7 +341,7 @@ SELF_TESTS = {  # ci.yml's wire command -> what it reads
 # Scripts reviewed as read by none of the above: leaf checkers whose own wire
 # step runs every time. A script in neither list runs every self-test.
 NO_SELF_TEST_READS = (
-    "scripts/canary-gate.py", "scripts/canary-shipped.py", "scripts/ci-concurrency-test.py",
+    "scripts/canary-gate.py", "scripts/canary-shipped.py", "scripts/ci-beside.sh", "scripts/ci-concurrency-test.py",
     "scripts/ci-flake-tally-test.sh", "scripts/ci-flake-tally.py", "scripts/ci-flake-tally.sh", "scripts/ci-secrets-lint.py",
     "scripts/ci-macos-capacity.py", "scripts/ci-runner-retry-test.py", "scripts/ci-runner-retry.py",
     "scripts/ci-yield-to-main.py", "scripts/claude-prices.py", "scripts/copy-lint.py",

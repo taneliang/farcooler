@@ -320,7 +320,7 @@ def main():
             ("a Mac back in the landing's CI", "ci.yml", "    runs-on: ubuntu-24.04", "    runs-on: macos-latest"),
             ("short Linux checks overlap Rust shards", "ci.yml", "needs: [changes, rust-tests]", "needs: changes"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
-            ("Linux runner overlaps clippy", "ci.yml", "needs: [changes, rust-build, rust]", "needs: [changes, rust-build]"),
+            ("Linux runner overlaps clippy", "ci.yml", "needs: [changes, rust]", "needs: [changes]"),
             ("the stable bundle beside the browser checks", "ci.yml", "needs: [changes, web-bundles, web-stable]",
              "needs: [changes, web-bundles]"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
