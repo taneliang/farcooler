@@ -2359,11 +2359,15 @@ class LandingWalkTests(unittest.TestCase):
         self.assertIn("walk-device runner (services/web/test/browser/revoke-part.mjs)", said)
         walks = [s for s in web if s.walk and not s.skip and reach.walk_of(s)]
         self.assertEqual([reach.walk_of(s) for s in walks], [("test/browser/walk-device.mjs", "runner")])
-        # walk-join's runner step builds farcoolerd and farcooler for the walks after it; it keeps its builds only.
-        join = next(s for s in web if "its builds only" in s.name)
-        self.assertNotIn("node test/", join.run)
-        self.assertTrue(join.run.startswith(policy.WALK_TARGET))
-        self.assertEqual(join.run.count("cargo build "), 2)
+        # farcoolerd and farcooler for the runner walks build in a step of their own (ov-1966), which still runs;
+        # walk-join's runner step, unreached, is left out whole.
+        build = next(s for s in web if s.name == "Build the workday binaries")
+        self.assertFalse(build.skip)
+        self.assertNotIn("node test/", build.run)
+        self.assertTrue(build.run.startswith(policy.WALK_TARGET))
+        self.assertEqual(build.run.count("cargo build "), 2)
+        join = next(s for s in web if s.name == "Walk joining a runner")
+        self.assertTrue(join.skip)
         self.assertFalse(any("--example fake_daemon" in s.run for s in web if not s.skip), "no fake-daemon stage runs")
         self.assertIn("count-part", str(reach.check_loads(ROOT, ("test/browser/walk-needs-you.mjs", "count"))))
 
