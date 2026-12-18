@@ -1288,18 +1288,6 @@ mod tests {
         }
     }
 
-    /// Not a check: the pressure harness's way to get the skill exactly as an
-    /// agent reads it, with `{{cli}}` pointing at its fake CLI.
-    /// `scripts/manager-skill-pressure/render-skill.sh` runs it.
-    #[test]
-    #[ignore = "a tool for scripts/manager-skill-pressure, not a check"]
-    fn render_for_the_pressure_harness() {
-        let cli = std::env::var("FAKE_CLI").expect("FAKE_CLI names the fake farcooler");
-        let out = std::env::var("SKILL_OUT").expect("SKILL_OUT names the file to write");
-        std::fs::write(out, skill_body_with_cli(Harness::Claude, &crate::service::shell_quote(&cli)))
-            .unwrap();
-    }
-
     #[test]
     fn each_harness_gets_its_own_files() {
         let names = |h| render(h, "farcooler").into_iter().map(|f| f.relative).collect::<Vec<_>>();

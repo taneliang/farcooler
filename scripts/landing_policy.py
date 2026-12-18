@@ -44,7 +44,6 @@ SCRIPT_USERS = {
     '.github/workflows/native.yml': {'wire'},  # Wire lints workflow syntax; the native app's jobs (ov-1945) run only in Actions, never in a landing.
     '.github/workflows/openai-prices.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/perf.yml': {'wire'},  # Wire lints workflow syntax; the measurements run only in Actions on main and judge against stored baselines, never in a landing.
-    '.github/workflows/ov1186-cache.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/promote.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/relay.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/release.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -129,7 +128,6 @@ SCRIPT_USERS = {
     'scripts/fixtures/landing-timing/wf1:da5ef33f0ea6f20f2983bfae97122951721e1ef23c029cad2e6d415543fc18e0.json': {'wire'},  # wire landing-timing --self-test reads this receipt/mtime/output fixture.
     'scripts/fixtures/landing-timing/wf1:e285fca49b073c72050695692118c53bd67d5d5238ed67bbea17e61bcb7085ba.json': {'wire'},  # wire landing-timing --self-test reads this receipt/mtime/output fixture.
     'scripts/fold-baselines.py': None,  # Full: bundled into the daemon's landing fold and exercised by its Rust tests.
-    'scripts/fold-check.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gate-evidence-mutation-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gate-evidence-test.py': {'wire'},  # ci.yml wire invokes this regression suite; its gate/build subprocesses use scratch fixtures.
     'scripts/gate-flaky.py': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -182,13 +180,6 @@ SCRIPT_USERS = {
     'scripts/macos-rust-soak.py': {'wire'},  # The wire regression tests import the controller; live polling runs only in Actions.
     'scripts/macos-rust-tests.json': {'rust'},  # Only macos-rust-tests.py reads it, to pick the Mac jobs' tests (ov-1892).
     'scripts/macos-rust-tests.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/manager-skill-pressure/fake-farcooler.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/manager-skill-pressure/fake-gh.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/manager-skill-pressure/new-scratch-repo.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/manager-skill-pressure/render-skill.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/manager-skill-pressure/run-claude.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/manager-skill-pressure/scenarios.md': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/manager-skill-pressure/score.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/landing-tree-test.py': {'wire'},  # wire lane-gate --self-test runs it (ov-1892).
     'scripts/machine-budget-test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite.
     'scripts/cargo-budget-test.py': {'wire'},  # wire lane-gate --self-test runs it (ov-1925).
@@ -211,8 +202,6 @@ SCRIPT_USERS = {
     'scripts/proto-lint.py': {'wire'},  # wire runs lint; canary-shipped and canary-baseline-test also load it within wire.
     'scripts/quarantine-test.py': {'rust'},  # ci.yml rust runs regression suite; it imports quarantine and tests a scratch Cargo workspace.
     'scripts/quarantine.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/reap-orphan-daemons.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/reap-stale-tmux.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/release.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/rtc-cloudflare.sh': {'rust'},  # Manual only, no CI caller; signs and runs farcooler-rtc's ignored cloudflare_turn tests, which rust compiles.
     'scripts/rtc-direct.sh': {'rust'},  # Manual only, no CI caller; builds and runs farcooler-rtc's ignored direct_paths test, which rust compiles.
@@ -252,8 +241,6 @@ SCRIPT_USERS = {
     'scripts/web-gate-inputs.py': {'wire'},  # ci.yml wire runs self-test and scan; it imports lane-gate's planner and runs no build.
     'scripts/web-link-soak-test.py': {'wire'},  # ci.yml wire invokes the soak report regression tests.
     'scripts/web-link-soak.py': {'wire'},  # The wire regression tests import the report; live reading runs only by hand on the owner's Mac.
-    'scripts/workflow-review-timing-test.py': None,  # Full: transitive gate users not established; retain conservative fallback.
-    'scripts/workflow-review-timing.py': None,  # Full: transitive gate users not established; retain conservative fallback.
 }
 
 def script_users(path, commands):
@@ -315,7 +302,7 @@ _LANE_READS = _GATE_TEST_READS + (
     # Every workflow the lane tests read or reach through, not all of .github/ (ov-1793):
     # the web, site, relay and price workflows are leaves none of them open (NO_SELF_TEST_READS).
     "canary-baseline", "canary", "ci-runner-retry-recover", "ci-runner-retry", "ci", "doc-comments",
-    "linux-binaries", "macos-rust-soak-round", "macos-rust-soak", "macos", "nightly", "ov1186-cache",
+    "linux-binaries", "macos-rust-soak-round", "macos-rust-soak", "macos", "nightly",
     "promote", "release"))
 SELF_TESTS = {  # ci.yml's wire command -> what it reads
     "HEAVY_LOCK_HELD=1 ./scripts/lane-gate.py --self-test": _LANE_READS,

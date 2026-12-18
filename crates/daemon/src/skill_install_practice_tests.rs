@@ -1,8 +1,7 @@
 //! The working practice the manager skill carries (ov-217): the two landing
 //! modes, the plan as the status surface, rulings, landing hygiene and the
-//! check-in. Each rule here is one a pressure scenario in
-//! `scripts/manager-skill-pressure` also scores from what an agent ran; these
-//! hold the words in place so a trim can't drop one silently.
+//! check-in. These hold the words in place so a trim can't drop one
+//! silently.
 
 use super::{Harness, render_with_cli};
 
@@ -289,8 +288,7 @@ fn landing_reads_are_exempt_but_untagged_writes_are_still_checked() {
 /// The owner's conventions ship as defaults a charter overrides (ov-463):
 /// landings are numbered "Landing N", agents and landings carry titles for
 /// people, and a ticket that isn't ready leaves its landing group.
-/// S21 to S23 in `scripts/manager-skill-pressure` score the first three from
-/// what an agent ran; this holds the words.
+/// This holds the words.
 #[test]
 fn the_owners_conventions_ship_as_defaults() {
     for h in ALL {

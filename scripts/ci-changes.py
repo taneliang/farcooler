@@ -317,7 +317,6 @@ def self_test():
         ".claude/agent/reports", ".claude/agent/reportsx/a.md", ".claude/agent/rules.md",
         "reports", "reportsx/a.md", "docs", "docsx/a.md", "mydocs/a.md", "scripts/docs/x.py", "scripts/copy-lint.py",
         "scripts/ci-changes.py", "scripts/site-proof-extra.py", "scripts/site-proofs/x",
-        "scripts/manager-skill-pressure/scenarios.md",
         ".github/workflows/ci.yml", ".github/workflows/relay.yml", ".github/actions/example/action.yml",
         "build-app.sh", "rust-toolchain.toml", "x.mdx", "a/README.md", "notes.md/x.rs",
     ]:

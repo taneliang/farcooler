@@ -317,7 +317,6 @@ def main():
             ("a second Nightly Mac", "nightly.yml", "    runs-on: ubuntu-latest", "    runs-on: xcode-27"),
         ]
         cases += [
-            ("research workflow escapes", "ov1186-cache.yml", "group: background-macos", "group: research"),
             ("Nightly Rust Mac ignores main CI", "nightly.yml", "needs: [yield-rust]", "needs: []"),
             ("Mac platform checks queue behind the native tests", "macos.yml",
              "  rust:\n    name: Rust (macos-latest)\n    needs: changes",

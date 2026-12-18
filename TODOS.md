@@ -151,39 +151,6 @@ bullets, and Open Question 5.
 
 ---
 
-## Bridge review entries to GitHub PR comments, both directions
-
-**Status:** Deferred, trigger-based
-**Surfaced by:** `/office-hours` and `/plan-eng-review` 2026-08-05, Review design, Open Question 3
-
-**What:** Publish review entries as PR comments, and pull human reviewers' PR comments back into
-the buffer so a teammate's comment dispatches to an agent exactly the way your own does.
-
-**Why:** This is the one thing the Review design makes possible that nothing else does. The
-insight underneath review-as-capture-and-dispatch is that a comment aimed at an agent is an
-instruction, not a message. A human reviewer's comment on a PR is the same instruction wearing
-different clothes, and today it gets retyped by hand into an agent. Closing that loop turns
-Far Cooler from a personal tool into something that changes how a team reviews.
-
-**Why it was deferred:** The whole Review design is deliberately read-only toward GitHub. Writing
-means comment identity, threading, resolution state, edit and delete, permission handling, and a
-sync model where the same comment exists in two systems that can both change it. That is a
-product, not a feature.
-
-**Trigger:** Stages 1 through 6 shipped and in daily use, plus at least one other person reviewing
-Far Cooler branches on GitHub. Without a second reviewer there is nothing to bridge.
-
-**Pros of doing it:** The team story. Also the strongest reason to believe this product is more
-than one person's workflow.
-
-**Cons:** Bidirectional sync with a system you do not control, and the first place Far Cooler would
-write to a third party rather than read from one.
-
-**Depends on / blocked by:** Stage 6 (PR state, read-only) must exist first.
-
-**Where the full reasoning lives:** the Review design doc, Open Questions.
-
----
 ## Schedule the live agent suite, once someone wants it unattended
 
 **Status:** Deferred, trigger-based

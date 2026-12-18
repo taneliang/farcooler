@@ -69,7 +69,6 @@ Each commit is replayed independently with `git diff --no-renames --name-only <s
 - `.github/workflows/linux-binaries.yml`
 - `.github/workflows/nightly.yml`
 - `.github/workflows/openai-prices.yml`
-- `.github/workflows/ov1186-cache.yml`
 - `.github/workflows/promote.yml`
 - `.github/workflows/relay.yml`
 - `.github/workflows/release.yml`
@@ -96,7 +95,6 @@ Each commit is replayed independently with `git diff --no-renames --name-only <s
 - `scripts/demo-host.sh`
 - `scripts/engine-gate.py`
 - `scripts/engine-old-reader.py`
-- `scripts/fold-check.sh`
 - `scripts/gate-evidence-mutation-test.py`
 - `scripts/gate-flaky.py`
 - `scripts/gate-summary-check.py`
@@ -128,13 +126,6 @@ Each commit is replayed independently with `git diff --no-renames --name-only <s
 - `scripts/macos-rust-tests.json`
 - `scripts/macos-rust-tests.py`
 - `scripts/macos-test-partitions.py`
-- `scripts/manager-skill-pressure/fake-farcooler.sh`
-- `scripts/manager-skill-pressure/fake-gh.sh`
-- `scripts/manager-skill-pressure/new-scratch-repo.sh`
-- `scripts/manager-skill-pressure/render-skill.sh`
-- `scripts/manager-skill-pressure/run-claude.py`
-- `scripts/manager-skill-pressure/scenarios.md`
-- `scripts/manager-skill-pressure/score.py`
 - `scripts/nightly-dispatch-test.py`
 - `scripts/nightly-report.py`
 - `scripts/notarytool-retry.sh`
@@ -143,8 +134,6 @@ Each commit is replayed independently with `git diff --no-renames --name-only <s
 - `scripts/portal-app-groups.rb`
 - `scripts/process_guard.py`
 - `scripts/quarantine.py`
-- `scripts/reap-orphan-daemons.py`
-- `scripts/reap-stale-tmux.sh`
 - `scripts/release.sh`
 - `scripts/runner-upgrade-e2e.py`
 - `scripts/rust-archive.sh`
@@ -166,8 +155,6 @@ Each commit is replayed independently with `git diff --no-renames --name-only <s
 - `scripts/tunnel-smoke.sh`
 - `scripts/version.sh`
 - `scripts/wait-for-unlock`
-- `scripts/workflow-review-timing-test.py`
-- `scripts/workflow-review-timing.py`
 - `scripts/workos-client-id.sh`
 
 ## Validation

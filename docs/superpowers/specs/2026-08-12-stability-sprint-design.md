@@ -238,7 +238,7 @@ them.
 - `an_exited_command_is_observed_as_dead_not_silently_gone` polls for the
   condition it is waiting for, up to a generous deadline, instead of sleeping a
   fixed 400 ms. The assertion is unchanged; only the waiting is.
-- A `scripts/reap-stale-tmux.sh` to clear what has already accumulated, since
+- A one-off script (since removed) to clear what has already accumulated, since
   3 069 sockets will not remove themselves.
 
 ## What shipped, and where it differed
@@ -292,14 +292,14 @@ down to 89 ms — was taken on a machine carrying 362 tmux servers and 34 orphan
 daemons, and was measuring the contention as much as the code. With that cleared,
 the same change is 144 ms down to 20 ms.
 
-`scripts/reap-stale-tmux.sh` grew two safety rules while being made fit to run:
+The one-off tmux reaper (since removed) grew two safety rules while being made fit to run:
 it spares every install a *live* daemon is using rather than only the default
 one — three daemons with their own `FARCOOLER_HOME` were running at the time,
 and the first version would have killed their servers — and it keeps any server
 whose panes sit outside a temp directory, on the grounds that a session nobody
 is attached to is still somebody's work.
 
-`scripts/reap-orphan-daemons.py` is Python rather than shell because it walks
+The orphan-daemon reaper (also removed) was Python rather than shell because it walks
 paths containing spaces, which is exactly where the shell version of it went
 quietly wrong.
 
