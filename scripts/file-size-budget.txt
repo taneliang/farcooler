@@ -14,5 +14,4 @@
 1885 crates/core/src/feed.rs
 1800 crates/store/src/migrate.rs
 1752 crates/core/src/activity.rs
-1634 crates/daemon/src/hook_install.rs
 1621 crates/fence/src/lib.rs

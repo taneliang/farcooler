@@ -27,115 +27,6 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-/// The events claude and codex are both registered against, and whether
-/// each is a gate a person's decision has to come back through.
-///
-/// claude and codex spell every one of these identically, so one table
-/// drives both `claude_settings` and `merge_codex`.
-///
-/// **Only what something consumes.** `assemble.rs`'s assembler reads
-/// `UserPromptSubmit` and `Stop`. `hook_ingress::announced_terminal` binds a
-/// pane from ANY event's `Facts`, not from `SessionStart` by name, but that
-/// early hook still lets a pane bind before its first prompt rather than
-/// waiting for one. The tool hooks are claude's alone, with consumers of
-/// their own (`CLAUDE_ONLY_EVENTS`). See fix round 1 in
-/// `.superpowers/sdd/2026-09-07-live-agent-sessions/task-9-report.md`.
-///
-/// No gate is shared. Claude's `PermissionRequest` is claude's alone
-/// (`CLAUDE_ONLY_EVENTS`). Codex fires an event of the same name, but what it
-/// reads from a hook's output is unmeasured, and a gate costs the agent the
-/// hook's 400 ms first contact on every prompt. So until codex's shape is
-/// measured it gets no gate.
-const CLAUDE_CODEX_EVENTS: &[(&str, bool)] = &[
-    ("SessionStart", false),
-    ("UserPromptSubmit", false),
-    ("Stop", false),
-];
-
-/// Claude's alone, fix round 2: `MessageDisplay` is claude's streaming-prose
-/// event, the entire subject of `MessageAssembler` (Task 4) and the thing
-/// that makes claude the richest of the three agents per the spec's
-/// capability table — and round 1's cut, in registering only what
-/// `CLAUDE_CODEX_EVENTS` shared, dropped it without anything noticing,
-/// because nothing here checked the direction "is every event the
-/// assembler CONSUMES actually registered." `every_event_the_assembler_
-/// consumes_is_registered_for_that_agent` in this module's tests is that
-/// check now, against `farcooler_agent_hooks::assemble::CONSUMED` — a
-/// constant that crate itself proves matches `accept`'s match arms, rather
-/// than a hand-mirror kept here that could drift the same way again.
-///
-/// Not folded into `CLAUDE_CODEX_EVENTS`: codex has no streaming-prose hook
-/// at all (capability table: "streaming prose: none" for codex), so
-/// registering `MessageDisplay` there would install a hook for an event
-/// codex never fires — harmless, since an unfired hook simply never runs,
-/// but untrue, and it would make `CLAUDE_CODEX_EVENTS`'s claim that claude
-/// and codex are "both registered against" every entry in it a small lie.
-/// `claude_settings` unions this with `CLAUDE_CODEX_EVENTS`; `merge_codex`
-/// deliberately does not.
-///
-/// `PermissionRequest` is the one gate (ov-14), and it matches
-/// `farcooler_agent_hooks::wire::GATES`. Claude runs it while it draws its
-/// own dialog. The daemon either says "no decision" at once, or holds the
-/// ask while the owner's phone and watch are offered it. Its entry carries
-/// `"matcher": "*"` and a `timeout` of `CLAUDE_GATE_TIMEOUT_S`, which is the
-/// shape the ov-14 spike measured.
-///
-/// `PreToolUse` is claude's one fence (ov-360, `wire::FENCES`): registered as
-/// waiting, like the gate, with `"matcher": "*"`, because claude waits on it
-/// before any permission dialog, and the daemon answers it only once it has
-/// marked a tool call in flight, under the lock the mid-turn Enter holds.
-/// `PostToolUse` and `PostToolUseFailure` end the mark. Each costs a hook's
-/// start and a round trip on every tool call (ov-364's measurements are in
-/// its report). The session projector reads all three as tool rows.
-///
-/// ov-364's four, none gating, each fired once per subagent or turn, not
-/// per call. `SubagentStart` joins a subagent's row to its `agent_id` in the
-/// projector. `SubagentStop` ends that subagent's calls on the fence and its
-/// row. `StopFailure` is the end of a turn that failed, in place of `Stop`:
-/// the assembler's failed `TurnEnded`, the fence's turn boundary, a held
-/// ask's end, and the projector's failed turn. `Notification` for a
-/// permission or an elicitation counts as a gate begun (`hook_ingress::
-/// fence::raises_dialog`).
-const CLAUDE_ONLY_EVENTS: &[(&str, bool)] = &[
-    ("MessageDisplay", false),
-    ("PermissionRequest", true),
-    ("PreToolUse", true),
-    ("PostToolUse", false),
-    ("PostToolUseFailure", false),
-    ("SubagentStart", false),
-    ("SubagentStop", false),
-    ("Notification", false),
-    ("StopFailure", false),
-];
-
-/// The hooks claude runs without waiting (`"async": true`), ov-364: a
-/// call's end, which only ever clears a mark, so arriving late is safe. Each
-/// saved a tool call about one hook's start (ov-364's report). Not a turn's
-/// end, which a late arrival could apply to the next turn's calls.
-const CLAUDE_UNWAITED: &[&str] = &["PostToolUse", "PostToolUseFailure"];
-
-/// What claude's permission hook may take before claude SIGTERMs it, in
-/// seconds (measured: spike run 9, 8.004 s for `timeout: 8`).
-///
-/// It has to sit above everything the hook can legitimately wait: 0.4 s of
-/// first contact, the daemon's 60 s hold (`LONGEST_HOLD`) and the hook's 2 s
-/// grace past it (`HOLD_GRACE`). Then the daemon's own "no decision" always
-/// arrives first, and only a hook that has wedged is killed.
-const CLAUDE_GATE_TIMEOUT_S: u64 = 70;
-
-/// Cursor's own vocabulary for the same three moments, camelCase. Its tool
-/// gates are `beforeShellExecution` and `beforeMCPExecution`, where claude and
-/// codex both say `PreToolUse`. Neither is registered: cursor's output shape
-/// for them is unmeasured, and so is what it does with a hook that prints
-/// nothing, which is the answer a gate gives far more often than any other.
-const CURSOR_EVENTS: &[(&str, bool)] = &[
-    ("sessionStart", false),
-    ("beforeSubmitPrompt", false),
-    // Waits for the daemon's word, which may be a message to take as the
-    // next turn (`wire::FOLLOWUPS`).
-    ("stop", true),
-];
-
 /// The project-local files Far Cooler writes into a worktree, relative to its
 /// root — by `service::install_project_hooks` when it makes one, and by
 /// `service::Service::prepare_launch_hooks` when a codex or cursor pane is
@@ -312,6 +203,16 @@ pub fn holds_only_ours(text: &str, socket: &Path) -> bool {
     root.iter().all(|(k, v)| k == "hooks" || (k == "version" && v.is_number()))
         && hooks.values().all(|list| list.as_array().is_some_and(|l| l.iter().all(|e| entry_is_ours_or_gone(e, &us))))
 }
+
+mod claude;
+mod codex;
+mod cursor;
+pub use claude::claude_settings;
+pub use codex::merge_codex;
+pub use cursor::merge_cursor;
+use self::claude::CLAUDE_GATE_TIMEOUT_S;
+#[cfg(test)]
+use self::{claude::CLAUDE_ONLY_EVENTS, codex::CLAUDE_CODEX_EVENTS, cursor::CURSOR_EVENTS};
 
 mod native_host;
 pub(crate) use native_host::{native_completion_targets, native_codex_hooks};
@@ -560,54 +461,6 @@ fn render_command(binary: &str, agent: &str, event: &str, socket: &str, gating: 
         command.push_str(" --gating");
     }
     command
-}
-
-/// claude's settings object, for `--settings <file>` in Task 10.
-///
-/// Never merged with anything: claude never has a user file touched at all,
-/// so there is nothing to preserve and every call with the same socket
-/// produces the same value. Registers `CLAUDE_CODEX_EVENTS` (shared with
-/// codex) union `CLAUDE_ONLY_EVENTS` (claude's alone: prose, the gate, the
-/// tool, subagent and failure hooks) — see that constant's doc for why the
-/// two are not one table.
-pub fn claude_settings(socket: &Path) -> Value {
-    let mut hooks = serde_json::Map::new();
-    for (event, gating) in CLAUDE_CODEX_EVENTS.iter().chain(CLAUDE_ONLY_EVENTS) {
-        let command = hook_command("claude", event, socket, *gating);
-        let entry = if *gating {
-            // Every tool's ask, and room for a whole hold before claude kills it.
-            json!({
-                "matcher": "*",
-                "hooks": [ { "type": "command", "command": command, "timeout": CLAUDE_GATE_TIMEOUT_S } ]
-            })
-        } else if CLAUDE_UNWAITED.contains(event) {
-            json!({ "hooks": [ { "type": "command", "command": command, "async": true } ] })
-        } else {
-            json!({ "hooks": [ { "type": "command", "command": command } ] })
-        };
-        hooks.insert((*event).to_string(), json!([entry]));
-    }
-    crate::claude_mailbox::arm(&mut hooks, socket);
-    json!({ "hooks": Value::Object(hooks) })
-}
-
-/// Merge our registrations into `existing`, a `.codex/hooks.json` this
-/// machine's other tooling may already have entries in. Every event we
-/// don't touch, and every entry under an event we do touch that is not
-/// exactly ours (`entry_is_ours`), survives unchanged.
-pub fn merge_codex(existing: &str, socket: &Path) -> String {
-    merge(existing, socket, "codex", CLAUDE_CODEX_EVENTS, true, |command| {
-        json!({ "hooks": [ { "type": "command", "command": command } ] })
-    })
-}
-
-/// Merge our registrations into `existing`, a `.cursor/hooks.json`. Cursor's
-/// shape is flatter than the other two — no inner `hooks` array — and its
-/// event names are its own; both are captured in `CURSOR_EVENTS` and the
-/// entry shape below, and nothing else about the file (its `version` key
-/// included) is touched.
-pub fn merge_cursor(existing: &str, socket: &Path) -> String {
-    merge(existing, socket, "cursor", CURSOR_EVENTS, false, |command| json!({ "command": command }))
 }
 
 /// `merge_codex` and `merge_cursor`, which differ only in their events and
