@@ -124,8 +124,13 @@ impl Handler for Verifier {
 
     async fn check_server_key(
         &mut self,
-        key: &ssh_key::PublicKey,
+        key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
+        // A pin is a plain host key's fingerprint, so a host *certificate*
+        // (russh 0.65 hands one to this callback too) is refused (ov-1951).
+        let russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } = key else {
+            return Ok(false);
+        };
         // The same fingerprint format OpenSSH prints, so a user can compare it
         // against `ssh-keygen -lf` output without conversion.
         let fingerprint = key.fingerprint(ssh_key::HashAlg::Sha256).to_string();

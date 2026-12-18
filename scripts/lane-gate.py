@@ -131,6 +131,7 @@ CI_JOBS_NOT_RUN = {
     "changes": "decides which jobs CI runs; this script does that from the diff",
     "web": "joins the Web jobs, which are run locally under one name",
     "web-deploy": "asks web.yml to deploy the client once Web and wire pass (ov-1915); a main push only",
+    "dependency-audit": "reads the live advisory databases, which a landing gate on this machine does not (ov-1951); CI-only",
     "linux-runner": "needs Ubuntu with real systemd, passwordless sudo and lingering, sshd and a user agent; CI-only (ov-1659)",
 }
 

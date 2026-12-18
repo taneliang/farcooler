@@ -31,7 +31,7 @@ farcooler-client = { path = "../client", default-features = false, features = ["
 farcooler-protocol = { path = "../protocol" }
 farcooler-ceremony = { path = "../ceremony" }
 farcooler-transport = { path = "../transport", default-features = false }
-russh = { version = "0.62", default-features = false, features = ["ring"] }
+russh = { version = "0.65", default-features = false, features = ["ring"] }
 tokio = { version = "1", default-features = false, features = ["io-util", "sync"] }
 futures = "0.3"
 bytes = "1"

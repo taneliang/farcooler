@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use russh::keys::ssh_key::{self, Algorithm, LineEnding, PrivateKey};
+use russh::keys::ssh_key::{Algorithm, LineEnding, PrivateKey};
 use russh::server::{self, Auth};
 use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
 use tokio::time::Instant;
@@ -101,7 +101,7 @@ impl server::Handler for Runner {
     async fn auth_publickey_offered(
         &mut self,
         _user: &str,
-        _key: &ssh_key::PublicKey,
+        _offer: server::PublicKeyOffer<'_>,
     ) -> Result<Auth, Self::Error> {
         Ok(Auth::Accept)
     }
@@ -109,7 +109,7 @@ impl server::Handler for Runner {
     async fn auth_publickey(
         &mut self,
         _user: &str,
-        _key: &ssh_key::PublicKey,
+        _key: server::VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
         Ok(Auth::Accept)
     }

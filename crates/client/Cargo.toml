@@ -1,5 +1,6 @@
 [package]
 name = "farcooler-client"
+publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -82,7 +83,7 @@ unicode-segmentation = "1.12"
 tracing.workspace = true
 thiserror.workspace = true
 # The crypto backend is the feature's: aws-lc natively, ring in a browser.
-russh = { version = "0.62", default-features = false }
+russh = { version = "0.65", default-features = false }
 # The RNG russh itself uses to generate keys. Matching upstream rather than
 # picking our own means one source of randomness, and one thing to audit.
 rand = { version = "0.10", optional = true }

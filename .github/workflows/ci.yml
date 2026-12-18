@@ -362,6 +362,46 @@ jobs:
         env:
           FC_SELF_TEST_SLOTS: ${{ runner.temp }}/self-test-slots
 
+  # Do the dependencies we ship have a known advisory? (ov-1951, from ov-1927 M-4)
+  #
+  # Reads the live advisory databases, so it can go red with no change of ours
+  # when a new advisory lands: that is the point. The answer is a patch or an
+  # entry in `deny.toml` (Rust) with the reason the code cannot reach it; for
+  # npm, only what ships is judged (`--omit=dev`), because the dev tooling's
+  # advisories (vitest, vite, wrangler's ws and sharp, zod) run on a developer
+  # machine or here, not in a deployed Worker or browser bundle (ov-1927's
+  # Dependencies table). `npm audit` reads the lockfile and installs nothing, so
+  # no package script runs. The tool is pinned, like nextest below.
+  dependency-audit:
+    name: Dependency advisories
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-deny@0.22.3
+      # Advisories, yanked crates, wildcard versions, licenses and sources. The
+      # browser's workspace (crates/web) has its own lockfile.
+      - name: cargo deny, the root workspace
+        run: cargo deny --manifest-path Cargo.toml --config deny.toml --workspace check
+      - name: cargo deny, the browser workspace
+        run: cargo deny --manifest-path crates/web/Cargo.toml --config deny.toml --workspace check
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: npm audit, what ships, high and above
+        run: |
+          failed=0
+          for service in relay site web; do
+            echo "::group::npm audit $service"
+            (cd "services/$service" && npm audit --omit=dev --audit-level=high) || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
   rust:
     name: Rust (${{ matrix.os }})
     permissions:

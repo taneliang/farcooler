@@ -1295,7 +1295,8 @@ async fn pane_echo_stays_under_100ms_during_cleanup() {
     let receiver = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&echo).unwrap();
     // Keep the FIFO open across pipe-pane startup so the async reader never sees a startup EOF.
     let _keepalive = OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(&echo).unwrap();
-    let received = AsyncFd::new(receiver).unwrap();
+    // SAFETY: `receiver` owns its descriptor, and nothing else closes or replaces it while `received` holds it.
+    let received = unsafe { AsyncFd::register(receiver) }.unwrap();
     let pipe = format!("cat > {}", farcooler_core::shell::shell_quote(echo.to_str().unwrap()));
     assert!(svc.tmux.run(&["pipe-pane", "-O", "-t", &pane, &pipe]).await.unwrap().ok());
     // Use the byte echo program even when the foreground shell aliases cat to a pager.

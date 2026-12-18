@@ -18,7 +18,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use russh::client::{self, Handle, Handler};
-use russh::keys::{HashAlg, PublicKey};
+use russh::keys::{HashAlg, PublicKey, PublicKeyOrCertificate};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::error::WebError;
@@ -48,13 +48,18 @@ pub struct Pinned {
 impl Handler for Pinned {
     type Error = russh::Error;
 
-    fn check_server_key(&mut self, key: &PublicKey) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+    fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        // A pin is a plain host key's fingerprint; russh 0.65 also hands a host
+        // certificate to this callback, which is refused (ov-1951).
+        let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
+            return std::future::ready(Ok(false));
+        };
         // OpenSSH's own format, so it compares with `ssh-keygen -lf` and with
         // the string `ceremony::RunnerEntry.host_key` carries.
         let actual = key.fingerprint(HashAlg::Sha256).to_string();
         let matches = actual == self.expected;
         *self.seen.lock().unwrap() = Some(actual);
-        async move { Ok(matches) }
+        std::future::ready(Ok(matches))
     }
 }
 

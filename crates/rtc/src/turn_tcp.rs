@@ -365,7 +365,10 @@ pub fn public_roots() -> Arc<rustls::ClientConfig> {
 
 /// A rustls client config that trusts `roots`, on the `ring` provider.
 pub fn with_roots(roots: rustls::RootCertStore) -> Arc<rustls::ClientConfig> {
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    // See the same allowance in turnsrv: the `ring` provider has no post-quantum key exchange (ov-1951).
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .expect("ring supports the default protocol versions")
         .with_root_certificates(roots)

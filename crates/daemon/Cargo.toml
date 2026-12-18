@@ -1,5 +1,6 @@
 [package]
 name = "farcooler-daemon"
+publish = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -159,7 +160,7 @@ farcooler-store = { workspace = true, features = ["testing"] }
 # (`tests/it/a_real_sshd_admits_a_passkey.rs`, ov-765): russh is the SSH client
 # a browser runs, and p256 signs as the authenticator would. Both already in
 # the lock at these versions, through `farcooler-client`.
-russh = "0.62"
+russh = "0.65"
 # A relay standing in for `/v1/rtc/runner`, whose tab keeps offering while the
 # runner stops (`tests/it/a_stopping_runner_lets_its_web_tabs_go.rs`, ov-1674).
 # Both already in the lock at these versions, through `farcooler-rtc`.

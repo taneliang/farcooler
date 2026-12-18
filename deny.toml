@@ -1,0 +1,36 @@
+# The cargo-deny policy CI enforces (ov-1951), adopted from ov-1927's draft
+# (reports/ov-1927/deny.toml). CI runs it once per Cargo workspace; the
+# `--config` option goes before `check`:
+#   cargo deny --manifest-path Cargo.toml --config deny.toml --workspace check
+#   cargo deny --manifest-path crates/web/Cargo.toml --config deny.toml --workspace check
+# Our own crates are `publish = false`, which is what lets `allow-wildcard-paths`
+# cover their path dependencies.
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "deny"
+# Each entry is an advisory present in a lockfile that shipped code cannot reach.
+# A new advisory, or one on code that does run, is not here and fails the check.
+ignore = [
+  { id = "RUSTSEC-2023-0071", reason = "Marvin timing attack on RSA *private-key* operations in `rsa` 0.10.0-rc.18, which russh/ssh-key pin to an rc with no patched release. We never decrypt or sign with RSA: our keys are ed25519 and passkey P-256, and an RSA host key would only be verified (a public operation). ov-1927 M-4" },
+  { id = "RUSTSEC-2026-0538", reason = "quinn-udp 0.6.1 (a spin after a truncated datagram) is in Cargo.lock but compiled for no target: `cargo tree -i quinn-proto --target all` prints nothing. 0.5.x is patched. ov-1927 M-4" },
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+         "ISC", "Unicode-3.0", "Unicode-DFS-2016", "Zlib", "CC0-1.0", "MPL-2.0", "OpenSSL",
+         "CDLA-Permissive-2.0", "0BSD", "BSL-1.0"]

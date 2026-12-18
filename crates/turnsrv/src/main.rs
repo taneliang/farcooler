@@ -556,6 +556,9 @@ fn tls_config(cert: &str, key: &str) -> Result<rustls::ServerConfig, Box<dyn Err
     use rustls::pki_types::{CertificateDer, PrivateKeyDer};
     let certs = CertificateDer::pem_file_iter(cert)?.collect::<Result<Vec<_>, _>>()?;
     let key = PrivateKeyDer::from_pem_file(key)?;
+    // rustls 0.23.48 deprecated the `ring` provider for lacking post-quantum key exchange. TURN
+    // here is classical TLS on `ring`, as before; a PQ provider is its own change (ov-1951).
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     Ok(rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?

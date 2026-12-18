@@ -238,14 +238,14 @@ impl FakeRunner {
 impl server::Handler for FakeRunner {
     type Error = russh::Error;
 
-    async fn auth_publickey_offered(&mut self, _user: &str, key: &PublicKey) -> Result<Auth, Self::Error> {
+    async fn auth_publickey_offered(&mut self, _user: &str, offer: server::PublicKeyOffer<'_>) -> Result<Auth, Self::Error> {
         self.seen.auths.fetch_add(1, Ordering::SeqCst);
-        Ok(if self.admits(key) { Auth::Accept } else { Auth::reject() })
+        Ok(if self.admits(offer.public_key) { Auth::Accept } else { Auth::reject() })
     }
 
-    async fn auth_publickey(&mut self, _user: &str, key: &PublicKey) -> Result<Auth, Self::Error> {
+    async fn auth_publickey(&mut self, _user: &str, key: server::VerifiedPublicKey<'_>) -> Result<Auth, Self::Error> {
         self.seen.auths.fetch_add(1, Ordering::SeqCst);
-        Ok(if self.admits(key) { Auth::Accept } else { Auth::reject() })
+        Ok(if self.admits(key.public_key) { Auth::Accept } else { Auth::reject() })
     }
 
     async fn channel_open_session(
