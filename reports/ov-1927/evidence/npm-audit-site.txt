@@ -1,0 +1,112 @@
+# npm audit, services/site, all deps
+# npm audit report
+
+@fastify/busboy  <=3.2.1
+Severity: high
+@fastify/busboy vulnerable to Denial of Service via prototype-named multipart part header - https://github.com/advisories/GHSA-x8mw-p69m-v3mx
+@fastify/busboy vulnerable to CRLF injection via multipart Content-Disposition filename and name - https://github.com/advisories/GHSA-gxm5-99cw-xjw9
+fix available via `npm audit fix --force`
+Will install wrangler@4.176.0, which is a breaking change
+node_modules/@fastify/busboy
+  undici  <=6.29.0 || 7.0.0 - 7.30.0
+  Depends on vulnerable versions of @fastify/busboy
+  node_modules/undici
+  node_modules/wrangler/node_modules/undici
+    miniflare  <=0.0.0-fff677e35 || 0.20230628.0 - 0.20230908.0 || 2.0.0-next.1 - 4.20260721.0
+    Depends on vulnerable versions of sharp
+    Depends on vulnerable versions of undici
+    Depends on vulnerable versions of ws
+    Depends on vulnerable versions of zod
+    node_modules/miniflare
+    node_modules/wrangler/node_modules/miniflare
+      @cloudflare/vitest-pool-workers  <=0.12.6 || >=0.13.0
+      Depends on vulnerable versions of miniflare
+      Depends on vulnerable versions of wrangler
+      Depends on vulnerable versions of zod
+      node_modules/@cloudflare/vitest-pool-workers
+      wrangler  <=4.60.0
+      Depends on vulnerable versions of esbuild
+      Depends on vulnerable versions of miniflare
+      Depends on vulnerable versions of sharp
+      node_modules/@cloudflare/vitest-pool-workers/node_modules/wrangler
+      node_modules/wrangler
+
+@vitest/mocker  <=4.1.11
+Severity: moderate
+Vitest: Path Traversal / Arbitrary File Read via @vitest/mocker Redirect Mock - https://github.com/advisories/GHSA-82fw-gwwq-j7x9
+Vitest: Code injection via unauthenticated manual mock registration - https://github.com/advisories/GHSA-qxg6-89mg-rqv8
+fix available via `npm audit fix --force`
+Will install vitest@5.1.2, which is a breaking change
+node_modules/@vitest/mocker
+  vitest  0.0.95 - 4.1.10
+  Depends on vulnerable versions of @vitest/mocker
+  Depends on vulnerable versions of tinypool
+  node_modules/vitest
+
+esbuild  <=0.24.2
+Severity: moderate
+esbuild enables any website to send any requests to the development server and read the response - https://github.com/advisories/GHSA-67mh-4wv8-2f99
+fix available via `npm audit fix --force`
+Will install wrangler@4.176.0, which is a breaking change
+node_modules/wrangler/node_modules/esbuild
+
+semver  7.0.0 - 7.8.5
+Severity: moderate
+node-semver has Regular Expression Denial of Service (ReDoS) in range parsing - https://github.com/advisories/GHSA-rfgr-cjwv-66j6
+fix available via `npm audit fix`
+node_modules/semver
+
+sharp  <=0.35.5-rc.1
+Severity: high
+sharp inherited vulnerabilities in libvips: CVE-2026-33327, CVE-2026-33328, CVE-2026-35590, CVE-2026-35591 - https://github.com/advisories/GHSA-f88m-g3jw-g9cj
+sharp: Vulnerabilities in libheif: GHSA-g89c-p67h-r497 and GHSA-2jg2-4ch7-h545 - https://github.com/advisories/GHSA-rgj7-g3m4-5g8c
+sharp : Vulnerability in librsvg dependency CVE-2026-96889 - https://github.com/advisories/GHSA-wq5f-xc86-pv6w
+fix available via `npm audit fix --force`
+Will install wrangler@4.176.0, which is a breaking change
+node_modules/sharp
+
+tinypool  <=2.1.1
+Severity: critical
+Tinypool: Prototype Pollution gadget in worker options leads to Remote Code Execution - https://github.com/advisories/GHSA-5gmw-xhrv-c9v3
+Tinypool: Prototype Pollution Gadget to RCE in run() options - https://github.com/advisories/GHSA-85c8-ppgw-ccpr
+fix available via `npm audit fix --force`
+Will install vitest@5.1.2, which is a breaking change
+node_modules/tinypool
+
+
+vite  7.0.0 - 7.3.7
+Severity: critical
+Vite: Network-exposed development server permits remote code execution - https://github.com/advisories/GHSA-p4f5-76q4-ffq7
+fix available via `npm audit fix`
+node_modules/vite
+
+
+
+ws  8.0.0 - 8.22.2
+Severity: high
+ws: Uninitialized memory disclosure - https://github.com/advisories/GHSA-58qx-3vcg-4xpx
+ws: Memory exhaustion DoS from tiny fragments and data chunks - https://github.com/advisories/GHSA-96hv-2xvq-fx4p
+ws: Memory exhaustion DoS via unbounded automatic pong responses - https://github.com/advisories/GHSA-37g9-w4hg-h9qr
+fix available via `npm audit fix --force`
+Will install wrangler@4.176.0, which is a breaking change
+node_modules/ws
+
+zod  <4.6.6
+Severity: high
+Zod can exhaust memory while validating oversized constrained collections - https://github.com/advisories/GHSA-mrhx-c7xc-m3w5
+fix available via `npm audit fix --force`
+Will install @cloudflare/vitest-pool-workers@0.23.0, which is a breaking change
+node_modules/miniflare/node_modules/zod
+node_modules/wrangler/node_modules/zod
+node_modules/zod
+
+14 vulnerabilities (3 moderate, 8 high, 3 critical)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+# npm audit --omit=dev, services/site
+found 0 vulnerabilities

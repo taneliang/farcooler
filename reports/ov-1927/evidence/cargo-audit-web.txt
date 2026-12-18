@@ -1,0 +1,106 @@
+# cargo audit 0.23.0, advisory DB fetched 2026-12-17, crates/web/Cargo.lock (the browser's own workspace) on 51f3083fb
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1659 security advisories (from ~/.cache/farcooler-builds/farcooler-build-03f4ea2615543aa2/advisory-db)
+    Updating crates.io index
+    Scanning crates/web/Cargo.lock for vulnerabilities (248 crate dependencies)
+Crate:     curve25519-dalek
+Version:   5.0.0
+Title:     Scalar Multiplication Arithmetic Bug in AVX-512 Backend
+Date:      2026-11-29
+ID:        RUSTSEC-2026-0620
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0620
+Solution:  Upgrade to >=5.1.0 (patched)
+
+Crate:     p521
+Version:   0.14.0
+Title:     `p521` can potentially leak private keys used with digest/prehash signing APIs
+Date:      2026-12-09
+ID:        RUSTSEC-2026-0662
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0662
+Solution:  Upgrade to >=0.14.1 (patched)
+
+Crate:     russh
+Version:   0.62.7
+Title:     Client `Handler` callbacks run for channels the client never opened
+Date:      2026-09-30
+ID:        RUSTSEC-2026-0492
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0492
+Severity:  7.5 (high)
+Solution:  Upgrade to >=0.63.1 (patched)
+
+Crate:     russh
+Version:   0.62.7
+Title:     Agent server signs with confirm-constrained keys without calling `Agent::confirm`
+Date:      2026-10-30
+ID:        RUSTSEC-2026-0495
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0495
+Solution:  Upgrade to >=0.65.0 (patched)
+
+Crate:     serde_json
+Version:   1.0.154
+Title:     Parsing Value from untrusted input can overflow stack
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0650
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0650
+Solution:  Upgrade to >=1.0.157 (patched)
+
+Crate:     serde_json
+Version:   1.0.154
+Title:     Deserialization of `bool` in a map key can produce non-UTF-8 error message
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0659
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0659
+Solution:  Upgrade to >=1.0.156 (patched)
+
+Crate:     serde_json
+Version:   1.0.154
+Title:     Deserializing RawValue from Map skips JSON validation
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0649
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0649
+Solution:  Upgrade to >=1.0.157 (patched)
+
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+Solution:  No fixed upgrade is available!
+
+Crate:     rustix
+Version:   1.1.5
+Warning:   unsound
+Title:     xattr functions mark unwritten bytes as initialized when given a zero-length buffer
+Date:      2026-10-27
+ID:        RUSTSEC-2026-0486
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0486
+Solution:  Upgrade to >=1.1.6 (patched)
+
+Crate:     ecdsa
+Version:   0.17.0
+Warning:   yanked
+
+Crate:     p521
+Version:   0.14.0
+Warning:   yanked
+
+Crate:     pin-project-lite
+Version:   0.2.17
+Warning:   yanked
+
+Crate:     serde
+Version:   1.0.229
+Warning:   yanked
+
+Crate:     serde_core
+Version:   1.0.229
+Warning:   yanked
+
+Crate:     serde_derive
+Version:   1.0.229
+Warning:   yanked
+
+error: 7 vulnerabilities found!
+warning: 8 allowed warnings found

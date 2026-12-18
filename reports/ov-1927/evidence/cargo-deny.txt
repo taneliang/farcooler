@@ -1,0 +1,949 @@
+# cargo deny 0.22.3 with reports/ov-1927/deny.toml
+error[wildcard]: found 2 wildcard dependencies for crate 'farcooler-agent-hooks'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/agent-hooks/Cargo.toml:9:34
+   │
+ 9 │ farcooler-agent-core.workspace = true
+   │                                  ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:34:24
+   │
+34 │ farcooler-agent-core = { path = "crates/agent-core" }
+   │                        ────────────────────────────── workspace dependency
+error[wildcard]: found 2 wildcard dependencies for crate 'farcooler-ceremony'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/ceremony/Cargo.toml:21:32
+   │
+21 │ farcooler-protocol.workspace = true
+   │                                ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+   │
+32 │ farcooler-protocol = { path = "crates/protocol" }
+   │                      ──────────────────────────── workspace dependency
+error[wildcard]: found 22 wildcard dependencies for crate 'farcooler-cli'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/cli/Cargo.toml:13:34
+   │
+13 │ farcooler-agent-core.workspace = true
+   │                                  ━━━━ wildcard dependency
+14 │ farcooler-agent-hooks.workspace = true
+   │                                   ━━━━ wildcard dependency
+15 │ farcooler-client.workspace = true
+   │                              ━━━━ wildcard dependency
+16 │ farcooler-ceremony.workspace = true
+   │                                ━━━━ wildcard dependency
+17 │ farcooler-core.workspace = true
+   │                            ━━━━ wildcard dependency
+18 │ farcooler-fence.workspace = true
+   │                             ━━━━ wildcard dependency
+19 │ farcooler-protocol.workspace = true
+   │                                ━━━━ wildcard dependency
+20 │ farcooler-daemon-contracts.workspace = true
+   │                                        ━━━━ wildcard dependency
+21 │ farcooler-daemon.workspace = true
+   │                              ━━━━ wildcard dependency
+   ·
+26 │ farcooler-store.workspace = true
+   │                             ━━━━ wildcard dependency
+27 │ farcooler-transport.workspace = true
+   │                                 ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+   │
+32 │ farcooler-protocol = { path = "crates/protocol" }
+   │                      ──────────────────────────── workspace dependency
+33 │ farcooler-core = { path = "crates/core" }
+   │                  ──────────────────────── workspace dependency
+34 │ farcooler-agent-core = { path = "crates/agent-core" }
+   │                        ────────────────────────────── workspace dependency
+35 │ farcooler-agent-hooks = { path = "crates/agent-hooks" }
+   │                         ─────────────────────────────── workspace dependency
+36 │ farcooler-store = { path = "crates/store" }
+   │                   ───────────────────────── workspace dependency
+   ·
+39 │ farcooler-transport = { path = "crates/transport" }
+   │                       ───────────────────────────── workspace dependency
+40 │ farcooler-fence = { path = "crates/fence" }
+   │                   ───────────────────────── workspace dependency
+41 │ farcooler-ceremony = { path = "crates/ceremony" }
+   │                      ──────────────────────────── workspace dependency
+   ·
+44 │ farcooler-client = { path = "crates/client" }
+   │                    ────────────────────────── workspace dependency
+45 │ farcooler-daemon-contracts = { path = "crates/daemon-contracts" }
+   │                              ──────────────────────────────────── workspace dependency
+46 │ farcooler-daemon = { path = "crates/daemon" }
+   │                    ────────────────────────── workspace dependency
+error[wildcard]: found 13 wildcard dependencies for crate 'farcooler-client'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/client/Cargo.toml:53:32
+    │
+ 53 │ farcooler-workflow.workspace = true
+    │                                ━━━━ wildcard dependency
+ 54 │ farcooler-core.workspace = true
+    │                            ━━━━ wildcard dependency
+ 55 │ farcooler-protocol.workspace = true
+    │                                ━━━━ wildcard dependency
+    ·
+ 59 │ farcooler-transport = { path = "../transport", default-features = false }
+    │                       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ wildcard dependency
+ 60 │ farcooler-ffi-guard = { workspace = true, optional = true }
+    │                       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ wildcard dependency
+    ·
+ 63 │ farcooler-ceremony.workspace = true
+    │                                ━━━━ wildcard dependency
+    ·
+109 │ farcooler-fence = { workspace = true, optional = true }
+    │                   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ wildcard dependency
+    │
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+    │
+ 32 │ farcooler-protocol = { path = "crates/protocol" }
+    │                      ──────────────────────────── workspace dependency
+ 33 │ farcooler-core = { path = "crates/core" }
+    │                  ──────────────────────── workspace dependency
+    ·
+ 37 │ farcooler-workflow = { path = "crates/workflow" }
+    │                      ──────────────────────────── workspace dependency
+    ·
+ 40 │ farcooler-fence = { path = "crates/fence" }
+    │                   ───────────────────────── workspace dependency
+ 41 │ farcooler-ceremony = { path = "crates/ceremony" }
+    │                      ──────────────────────────── workspace dependency
+ 42 │ farcooler-ffi-guard = { path = "crates/ffi-guard" }
+    │                       ───────────────────────────── workspace dependency
+error[wildcard]: found 4 wildcard dependencies for crate 'farcooler-core'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/core/Cargo.toml:9:32
+   │
+ 9 │ farcooler-protocol.workspace = true
+   │                                ━━━━ wildcard dependency
+   ·
+26 │ farcooler-ffi-guard.workspace = true
+   │                                 ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+   │
+32 │ farcooler-protocol = { path = "crates/protocol" }
+   │                      ──────────────────────────── workspace dependency
+   ·
+42 │ farcooler-ffi-guard = { path = "crates/ffi-guard" }
+   │                       ───────────────────────────── workspace dependency
+error[wildcard]: found 28 wildcard dependencies for crate 'farcooler-daemon'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/daemon/Cargo.toml:24:40
+    │
+ 24 │ farcooler-daemon-contracts.workspace = true
+    │                                        ━━━━ wildcard dependency
+ 25 │ farcooler-agent-core.workspace = true
+    │                                  ━━━━ wildcard dependency
+    ·
+ 29 │ farcooler-agent-hooks.workspace = true
+    │                                   ━━━━ wildcard dependency
+ 30 │ farcooler-core.workspace = true
+    │                            ━━━━ wildcard dependency
+ 31 │ farcooler-ceremony.workspace = true
+    │                                ━━━━ wildcard dependency
+ 32 │ farcooler-fence.workspace = true
+    │                             ━━━━ wildcard dependency
+ 33 │ farcooler-review.workspace = true
+    │                              ━━━━ wildcard dependency
+    ·
+ 37 │ farcooler-rtc.workspace = true
+    │                           ━━━━ wildcard dependency
+    ·
+ 50 │ farcooler-protocol.workspace = true
+    │                                ━━━━ wildcard dependency
+ 51 │ farcooler-store.workspace = true
+    │                             ━━━━ wildcard dependency
+ 52 │ farcooler-workflow.workspace = true
+    │                                ━━━━ wildcard dependency
+ 53 │ farcooler-tmux.workspace = true
+    │                            ━━━━ wildcard dependency
+ 54 │ farcooler-transport.workspace = true
+    │                                 ━━━━ wildcard dependency
+    ·
+129 │ farcooler-ffi-guard.workspace = true
+    │                                 ━━━━ wildcard dependency
+    │
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+    │
+ 32 │ farcooler-protocol = { path = "crates/protocol" }
+    │                      ──────────────────────────── workspace dependency
+ 33 │ farcooler-core = { path = "crates/core" }
+    │                  ──────────────────────── workspace dependency
+ 34 │ farcooler-agent-core = { path = "crates/agent-core" }
+    │                        ────────────────────────────── workspace dependency
+ 35 │ farcooler-agent-hooks = { path = "crates/agent-hooks" }
+    │                         ─────────────────────────────── workspace dependency
+ 36 │ farcooler-store = { path = "crates/store" }
+    │                   ───────────────────────── workspace dependency
+ 37 │ farcooler-workflow = { path = "crates/workflow" }
+    │                      ──────────────────────────── workspace dependency
+ 38 │ farcooler-tmux = { path = "crates/tmux" }
+    │                  ──────────────────────── workspace dependency
+ 39 │ farcooler-transport = { path = "crates/transport" }
+    │                       ───────────────────────────── workspace dependency
+ 40 │ farcooler-fence = { path = "crates/fence" }
+    │                   ───────────────────────── workspace dependency
+ 41 │ farcooler-ceremony = { path = "crates/ceremony" }
+    │                      ──────────────────────────── workspace dependency
+ 42 │ farcooler-ffi-guard = { path = "crates/ffi-guard" }
+    │                       ───────────────────────────── workspace dependency
+ 43 │ farcooler-review = { path = "crates/review" }
+    │                    ────────────────────────── workspace dependency
+ 44 │ farcooler-client = { path = "crates/client" }
+ 45 │ farcooler-daemon-contracts = { path = "crates/daemon-contracts" }
+    │                              ──────────────────────────────────── workspace dependency
+ 46 │ farcooler-daemon = { path = "crates/daemon" }
+ 47 │ farcooler-rtc = { path = "crates/rtc" }
+    │                 ─────────────────────── workspace dependency
+error[wildcard]: found 6 wildcard dependencies for crate 'farcooler-daemon-contracts'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/daemon-contracts/Cargo.toml:10:28
+   │
+10 │ farcooler-core.workspace = true
+   │                            ━━━━ wildcard dependency
+11 │ farcooler-protocol.workspace = true
+   │                                ━━━━ wildcard dependency
+12 │ farcooler-workflow.workspace = true
+   │                                ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+   │
+32 │ farcooler-protocol = { path = "crates/protocol" }
+   │                      ──────────────────────────── workspace dependency
+33 │ farcooler-core = { path = "crates/core" }
+   │                  ──────────────────────── workspace dependency
+   ·
+37 │ farcooler-workflow = { path = "crates/workflow" }
+   │                      ──────────────────────────── workspace dependency
+error[wildcard]: found 2 wildcard dependencies for crate 'farcooler-fence'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/fence/Cargo.toml:44:32
+   │
+44 │ farcooler-protocol.workspace = true
+   │                                ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+   │
+32 │ farcooler-protocol = { path = "crates/protocol" }
+   │                      ──────────────────────────── workspace dependency
+error[wildcard]: found 2 wildcard dependencies for crate 'farcooler-protocol'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/protocol/Cargo.toml:9:32
+   │
+ 9 │ farcooler-workflow.workspace = true
+   │                                ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:37:22
+   │
+37 │ farcooler-workflow = { path = "crates/workflow" }
+   │                      ──────────────────────────── workspace dependency
+error[wildcard]: found 6 wildcard dependencies for crate 'farcooler-store'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/store/Cargo.toml:16:32
+   │
+16 │ farcooler-workflow.workspace = true
+   │                                ━━━━ wildcard dependency
+17 │ serde.workspace = true
+18 │ farcooler-core.workspace = true
+   │                            ━━━━ wildcard dependency
+19 │ farcooler-protocol.workspace = true
+   │                                ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+   │
+32 │ farcooler-protocol = { path = "crates/protocol" }
+   │                      ──────────────────────────── workspace dependency
+33 │ farcooler-core = { path = "crates/core" }
+   │                  ──────────────────────── workspace dependency
+   ·
+37 │ farcooler-workflow = { path = "crates/workflow" }
+   │                      ──────────────────────────── workspace dependency
+error[wildcard]: found 4 wildcard dependencies for crate 'farcooler-tmux'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/tmux/Cargo.toml:9:28
+   │
+ 9 │ farcooler-core.workspace = true
+   │                            ━━━━ wildcard dependency
+10 │ farcooler-protocol.workspace = true
+   │                                ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+   │
+32 │ farcooler-protocol = { path = "crates/protocol" }
+   │                      ──────────────────────────── workspace dependency
+33 │ farcooler-core = { path = "crates/core" }
+   │                  ──────────────────────── workspace dependency
+error[wildcard]: found 4 wildcard dependencies for crate 'farcooler-transport'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/transport/Cargo.toml:30:32
+   │
+30 │ farcooler-protocol.workspace = true
+   │                                ━━━━ wildcard dependency
+31 │ farcooler-core.workspace = true
+   │                            ━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:32:22
+   │
+32 │ farcooler-protocol = { path = "crates/protocol" }
+   │                      ──────────────────────────── workspace dependency
+33 │ farcooler-core = { path = "crates/core" }
+   │                  ──────────────────────── workspace dependency
+error[wildcard]: found 2 wildcard dependencies for crate 'farcooler-vt'. allow-wildcard-paths is enabled, but does not apply to public crates as crates.io disallows path dependencies.
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/crates/vt/Cargo.toml:18:23
+   │
+18 │ farcooler-ffi-guard = { workspace = true }
+   │                       ━━━━━━━━━━━━━━━━━━━━ wildcard dependency
+   │
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.toml:42:23
+   │
+42 │ farcooler-ffi-guard = { path = "crates/ffi-guard" }
+   │                       ───────────────────────────── workspace dependency
+warning[license-not-encountered]: license was not encountered
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/reports/ov-1927/deny.toml:25:83
+   │
+25 │          "ISC", "Unicode-3.0", "Unicode-DFS-2016", "Zlib", "CC0-1.0", "MPL-2.0", "OpenSSL",
+   │                                                                                   ━━━━━━━ unmatched license allowance
+warning[license-not-encountered]: license was not encountered
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/reports/ov-1927/deny.toml:25:33
+   │
+25 │          "ISC", "Unicode-3.0", "Unicode-DFS-2016", "Zlib", "CC0-1.0", "MPL-2.0", "OpenSSL",
+   │                                 ━━━━━━━━━━━━━━━━ unmatched license allowance
+error[vulnerability]: Marvin Attack: potential key recovery through timing sidechannels
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:305:1
+    │
+305 │ rsa 0.10.0-rc.18 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2023-0071
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2023-0071
+    ├ ### Impact
+      Due to a non-constant-time implementation, information about the private key is leaked through timing information which is observable over the network. An attacker may be able to use that information to recover the key.
+      ### Patches
+      The `rsa` v0.10 series includes a migration to `crypto-bigint` and constant-time mitigations recommended in `draft-irtf-cfrg-rsa-guidance`. Upgrading to this release should resolve all known constant-time issues.
+      ### References
+      This vulnerability was discovered as part of the "[Marvin Attack]", which revealed several implementations of RSA including OpenSSL had not properly mitigated timing sidechannel attacks.
+      [Marvin Attack]: https://people.redhat.com/~hkario/marvin/
+    ├ Announcement: https://github.com/RustCrypto/RSA/issues/626
+    ├ 1 dependent has version requirements that preclude updating:
+    ├ russh = 0.62.4
+    ├   - rsa = '=0.10.0-rc.18'
+error[vulnerability]: Denial of Service via Stack Exhaustion
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:385:1
+    │
+385 │ time 0.3.45 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0009
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0009
+    ├ ## Impact
+      When user-provided input is provided to any type that parses with the RFC 2822 format, a denial of
+      service attack via stack exhaustion is possible. The attack relies on formally deprecated and
+      rarely-used features that are part of the RFC 2822 format used in a malicious manner. Ordinary,
+      non-malicious input will never encounter this scenario.
+      ## Patches
+      A limit to the depth of recursion was added in v0.3.47. From this version, an error will be returned
+      rather than exhausting the stack.
+      ## Workarounds
+      Limiting the length of user input is the simplest way to avoid stack exhaustion, as the amount of
+      the stack consumed would be at most a factor of the length of the input.
+    ├ Announcement: https://github.com/time-rs/time/blob/main/CHANGELOG.md#0347-2026-02-05
+    ├ Solution: Upgrade to >=0.3.47 (try `cargo update -p time`)
+error[vulnerability]: TLS 1.3 handshake messages incorrectly accepted across encryption level boundaries
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:331:1
+    │
+331 │ rustls 0.23.43 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0285
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0285
+    ├ Rustls accepted TLS 1.3 handshake messages sent at the wrong encryption level
+      when they followed a key-changing message in the same record. For example,
+      a plaintext `EncryptedExtensions` message packed into the same record as the
+      `ServerHello` was accepted.
+      RFC 8446 section 5.1 requires that handshake messages do not span key changes,
+      and that implementations terminate the connection with an "unexpected_message"
+      alert if they do.
+      The handshake transcript is still authenticated, so a network-position attacker
+      cannot use this to alter or complete a handshake; the practical effect is that
+      a peer could send handshake messages that should be encrypted in plaintext
+      without rustls rejecting the connection.
+      This is functionally the same bug as Go's
+      [GO-2026-4340](https://pkg.go.dev/vuln/GO-2026-4340) (CVE-2025-61730).
+    ├ Announcement: https://github.com/rustls/rustls/pull/3265
+    ├ Solution: Upgrade to >=0.23.45 (try `cargo update -p rustls`)
+error[vulnerability]: `Debug` impls for client session values expose TLS secrets
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:331:1
+    │
+331 │ rustls 0.23.43 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0346
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0346
+    ├ The `Debug` implementations of `Tls12ClientSessionValue` and
+      `Tls13ClientSessionValue` were derived, and so included the TLS 1.2 master
+      secret or TLS 1.3 resumption PSK in their output.
+      Custom `ClientSessionStore` implementations that format these values with
+      `Debug` (for example, when logging) could disclose these secrets to readers of
+      the logs. This conflicts with rustls's
+      [key-material redaction policy](https://github.com/rustls/rustls/blob/99f2358cae2954837dbb866faf6727de75489ab9/SECURITY.md#boundary-public-api).
+      Ordinary connection and built-in session cache `Debug` output is redacted and
+      is not affected.
+    ├ Announcement: https://github.com/rustls/rustls/pull/3299
+    ├ Solution: Upgrade to >=0.23.46 (try `cargo update -p rustls`)
+error[vulnerability]: Brotli certificate decompression can allocate up to 1 GiB before authentication
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:331:1
+    │
+331 │ rustls 0.23.43 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0348
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0348
+    ├ The built-in Brotli certificate decompressor (enabled by the non-default
+      `brotli` crate feature) bounded the size of the decompressed output, but
+      accepted a peer-selected history window. Brotli's large-window extension was
+      enabled, so a five-byte header could cause an allocation of 1 GiB. A peer can
+      abort a process whose allocator cannot satisfy that request.
+      No trusted certificate is required by the attacker. Affected configurations are:
+      - clients that enable the `brotli` feature and connect to a malicious server, and
+      - servers that enable the `brotli` feature and request client certificates.
+      Applications that do not enable the `brotli` feature are not affected.
+    ├ Announcement: https://github.com/rustls/rustls/pull/3297
+    ├ Solution: Upgrade to >=0.23.46 (try `cargo update -p rustls`)
+error[vulnerability]: Unauthenticated ServerHello can downgrade later connections to classical key exchange
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:331:1
+    │
+331 │ rustls 0.23.43 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0349
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0349
+    ├ The client recorded the server-selected key exchange group for each server
+      name when processing the ServerHello, before the server was authenticated.
+      This record is used to predict which key share to send in future ClientHellos
+      to that server name.
+      A network attacker can answer one connection attempt with a ServerHello
+      selecting X25519, and then close the connection. Later ClientHellos for that
+      name carry only an X25519 key share, while `supported_groups` still lists
+      X25519MLKEM768 first. If the genuine server accepts that share rather than
+      sending a HelloRetryRequest for its preferred hybrid group, the handshake
+      completes with classical-only key exchange and no error. This persists for as
+      long as the entry stays in the client's session store.
+      The impact is loss of post-quantum confidentiality for affected connections
+      ("harvest now, decrypt later"). There is no key compromise and no
+      authentication bypass.
+      The following are not affected:
+      - connections to servers which send a HelloRetryRequest for their preferred group,
+      - clients with resumption disabled (as nothing is stored), and
+      - other server names.
+      This behaviour is discussed in
+      [draft-ietf-tls-key-share-prediction](https://www.ietf.org/archive/id/draft-ietf-tls-key-share-prediction-01.html#name-security-considerations),
+      so the practical impact depends largely on server policy.
+    ├ Announcement: https://github.com/rustls/rustls/pull/3355
+    ├ Solution: Upgrade to >=0.23.46 (try `cargo update -p rustls`)
+error[vulnerability]: Bundled root certificates allow trust in distrusted emSign intermediates
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:440:1
+    │
+440 │ webpki-roots 1.0.9 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0381
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0381
+    ├ Affected versions include `emSign ECC Root CA - G3`, which can allow certificate
+      paths through distrusted emSign intermediates.
+      Affected versions may accept certificate paths containing distrusted emSign
+      intermediate public keys. The private keys corresponding to these intermediates
+      are now well known.
+      Version 1.0.10+ removes this root.
+      The `webpki-roots` 0.26.11 compatibility package contains no independent trust
+      store and re-exports the roots from its separately resolved 1.x dependency.
+      That parent dependency must resolve to 1.0.10 or newer; an older parent remains
+      affected by this advisory.
+    ├ Announcement: https://github.com/rustls/webpki-roots/pull/133
+    ├ Solution: Upgrade to >=1.0.10 (try `cargo update -p webpki-roots`)
+error[vulnerability]: Certificate verification may accept distrusted intermediates
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:333:1
+    │
+333 │ rustls-webpki 0.103.13 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0382
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0382
+    ├ Affected versions may accept certificate paths containing distrusted emSign
+      intermediate public keys when the configured trust anchors allow such paths.
+      The private keys corresponding to these intermediates are now well known.
+      Versions 0.103.16 and 0.104.0-alpha.8 reject paths containing these public keys.
+    ├ Announcement: https://github.com/rustls/webpki/pull/546
+    ├ Solution: Upgrade to >=0.103.16, <0.104.0-alpha.1 OR >=0.104.0-alpha.8 (try `cargo update -p rustls-webpki`)
+error[vulnerability]: Non-constant-time mask generation and `u128` comparisons
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:81:1
+   │
+81 │ ctutils 0.4.2 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+   │
+   ├ ID: RUSTSEC-2026-0385
+   ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0385
+   ├ ## Summary
+     The `ctutils::Choice` type has mask generation functions for each unsigned
+     integer size (`u8`, `u16`, `u32`, `u64`, `u128`). These are `const fn` and
+     therefore can't reuse the `asm!`-backed mask generation in the `cmov` crate
+     that's otherwise used to ensure constant-time.
+     In releases prior to v0.4.4, the generated code from these functions could
+     include a branch on commonly used platforms. This has been corrected in this
+     release and now verified on several platforms using BINSEC.
+     Additionally, `u128` comparison operations provided via `ctutils::Choice` and
+     intended to work in constant-time were generating branches on 32-bit targets.
+     This has been resolved via a special case implementation of these functions
+     for such targets.
+     ## Impact
+     Branch instructions on secret values can potentially leak such values via
+     covert channels. This can enable attackers to potentially recover such secrets.
+     ## Resolution
+     This has been resolved by calling `Choice::to_u8()` when generating the mask,
+     which in turn uses `black_box` as an optimization barrier. Verification that
+     this resulted in the desired change in the generated assembly across a variety
+     of target CPU architectures was performed by BINSEC, which now runs
+     automatically in CI using `cargo checkct`.
+   ├ Announcement: https://github.com/RustCrypto/utils/pull/1569
+   ├ Solution: Upgrade to >=0.4.4 (try `cargo update -p ctutils`)
+error[unsound]: `AsyncFd::new` and related constructors violate I/O safety
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:391:1
+    │
+391 │ tokio 1.53.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ unsound advisory detected
+    │
+    ├ ID: RUSTSEC-2026-0386
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0386
+    ├ `tokio::io::unix::AsyncFd` provides safe constructors (`new`, `with_interest`, `try_new`, and `try_with_interest`) that accept any `T: AsRawFd` rather than requiring proof of ownership or validity of the file descriptor. Because `RawFd` implements `AsRawFd`, safe code can construct an `AsyncFd` from an arbitrary or closed file descriptor, or close/replace the underlying file descriptor while the `AsyncFd` is still alive.
+      This violates I/O safety in two ways:
+      1. `AsyncFd<T>` implements `AsFd` for all `T: AsRawFd` by calling `BorrowedFd::borrow_raw(self.as_raw_fd())`, allowing safe code to obtain an arbitrary `BorrowedFd<'_>` without owning the file descriptor.
+      2. Tokio's I/O driver stores a pointer to an internal allocation in the `epoll`/`kqueue` user data for registered file descriptors. If the underlying file descriptor is duplicated and then closed while an `AsyncFd` is alive, and the OS reuses that file descriptor number for a another IO resource on the same runtime, dropping the first `AsyncFd` deregisters the reused file descriptor number and frees the first while the original file description remains registered in `epoll`, leading to a use-after-free when a readiness event fires.
+      Starting in Tokio 1.51.6, 1.53.3, and 1.54.0, `AsyncFd::new`, `AsyncFd::with_interest`, `AsyncFd::try_new`, and `AsyncFd::try_with_interest` are deprecated in favor of the `unsafe` constructors `AsyncFd::register` and `AsyncFd::register_with_interest`. Callers must ensure that the file descriptor remains valid, open, and unchanged for the lifetime of the `AsyncFd`.
+    ├ Announcement: https://github.com/tokio-rs/tokio/pull/8587
+    ├ Solution: Upgrade to >=1.51.6, <1.52.0 OR >=1.53.3 (try `cargo update -p tokio`)
+error[vulnerability]: Multiple timing variability issues in operations intended to be constant-time
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:75:1
+   │
+75 │ crypto-bigint 0.7.5 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+   │
+   ├ ID: RUSTSEC-2026-0387
+   ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0387
+   ├ ## Summary
+     Several operations intended to be constant-time could execute secret-dependent
+     branches, depending on the compiler and target CPU. These include subtraction,
+     zero counting, division, and Montgomery multiplication.
+     Additionally, `UintRef` equality could terminate at the first unequal limb,
+     and `BoxedMontyForm::invert` branched on whether an inverse exists.
+     ## Impact
+     Applications using affected operations on secret integers may leak information
+     through timing or microarchitectural side channels. This includes information
+     about intermediate arithmetic values, matching limbs, and invertibility.
+     Such leakage could potentially enable recovery of cryptographic secrets.
+     Practical exploitability depends on the downstream algorithm, compiler, target
+     CPU, and an attacker's ability to observe the side channel.
+     ## Resolution
+     Upgrade to v0.7.9 or later. The fix first shipped in v0.7.6, which removes the
+     identified branches, updates `ctutils` to include its constant-time fixes, and
+     adds BINSEC-based regression checks using `cargo checkct` for arithmetic on
+     multiple targets. v0.7.6-v0.7.8 were later yanked for an unrelated breaking
+     change.
+   ├ Announcement: https://github.com/RustCrypto/crypto-bigint/pull/1365
+   ├ Solution: Upgrade to >=0.7.6 (try `cargo update -p crypto-bigint`)
+error[vulnerability]: Data from an abandoned stream leaks into the next stream on a reused context
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:506:1
+    │
+506 │ zstd 0.14.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0391
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0391
+    ├ The `with_context` constructors of the stream encoders and decoders used the
+      borrowed context as it was. When a stream was abandoned on a context, for
+      example an encoder dropped before `finish()` after an error, whatever it
+      left there was carried into the next stream: the input buffered by the
+      previous encoder (up to 128 KiB, or all of it with `zstdmt`) became the
+      start of the next frame, and a decoder returned undelivered output of the
+      previous stream.
+      An application reusing one context for data that must stay separate, such
+      as different users' requests, could disclose one user's plaintext to
+      another. Whoever supplies the data can cause the abandonment with invalid
+      input.
+      The flaw was corrected by resetting the context's session in
+      `with_context`.
+    ├ Announcement: https://github.com/gyscos/zstd-rs/commit/74ace2dcdca62a2ce0f034895d6079458311e003
+    ├ Solution: Upgrade to ^0.13.4 OR >=0.14.3 (try `cargo update -p zstd`)
+error[vulnerability]: `Seekable::decompress` sets a `Vec` length beyond its capacity for offsets past the end
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:507:1
+    │
+507 │ zstd-safe 8.0.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0398
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0398
+    ├ `ZSTD_seekable_decompress` shortens the requested length to the end of the
+      data without checking that the offset is before it. For an offset past the
+      end, it returns a wrapped-around length without writing anything, and
+      `Seekable::decompress` passed that length to `Vec::set_len`.
+      With the `seekable` feature, whoever supplies the archive, or chooses the
+      offset, can leave the caller's `Vec<u8>` with a length far beyond its
+      capacity. Reading it then discloses neighbouring heap memory, and appending
+      to it corrupts memory. Offsets near `u64::MAX` can also hang the call.
+      The flaw was corrected by clamping requests to the end of the data, and by
+      checking every count reported by the C library against the buffer capacity.
+    ├ Announcement: https://github.com/gyscos/zstd-rs/commit/80506be743fae2ed0c2fe8b21c374c6a2eab0be7
+    ├ Solution: Upgrade to ^7.4.0 OR >=8.2.0 (try `cargo update -p zstd-safe`)
+error[vulnerability]: Uninitialized memory exposed when streaming decompression of a legacy frame fails
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:507:1
+    │
+507 │ zstd-safe 8.0.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0403
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0403
+    ├ When decompression fails inside a legacy (zstd v0.4 to v0.7) frame, the
+      bundled zstd library reports the output buffer as fully written although
+      nothing was written. `DCtx::decompress_stream` committed that position even
+      on error, and for a `Vec<u8>` destination this extended the vector's length
+      over uninitialized memory.
+      Legacy support is enabled by default. A 5- or 6-byte corrupt legacy frame is
+      enough: through `zstd::stream::write::Decoder`, up to 32 KiB of stale heap
+      memory is then passed to the wrapped writer on the next `write()` or
+      `flush()`, or when an `auto_flush()`/`on_flush()` decoder is dropped. Whether
+      this reaches an attacker depends on where the application sends the
+      decompressed output. `zstd::stream::read::Decoder`, `zstd::decode_all` and
+      the bulk API are not affected.
+      Before zstd-safe 4.0.0, output buffers could only be initialized slices.
+      The zstd crate's own writer had the same flaw from 0.4.22 to 0.7.x, which is
+      covered by a separate advisory.
+      The flaw was corrected by only committing the buffer positions of a
+      successful call.
+    ├ Announcement: https://github.com/gyscos/zstd-rs/commit/006e1d1ad1eeaf6b5d4c28329e70217adabcec43
+    ├ Solution: Upgrade to ^7.4.0 OR >=8.2.0 (try `cargo update -p zstd-safe`)
+error[vulnerability]: WebAssembly allocator shim corrupts memory on allocation failure
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:508:1
+    │
+508 │ zstd-sys 2.1.0+zstd.1.5.7 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0410
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0410
+    ├ On wasm32, zstd-sys provides `malloc` and `free` to the C library through a
+      shim over Rust's allocator. The shim did not check for allocation failure:
+      it wrote its size header to address 0 and returned address 4, which the C
+      library used as a valid buffer. `free(NULL)` also read below address 0.
+      Whenever the instance cannot grow its memory by what a frame asks for, a
+      small crafted frame (a 9-byte header declaring a 128 MiB window is enough)
+      made decompression write decoded data over the bottom of the module's
+      linear memory, instead of failing. The corruption stays within the wasm
+      sandbox.
+      The flaw was corrected by returning NULL on allocation failure or size
+      overflow, and by making `free(NULL)` a no-op.
+    ├ Announcement: https://github.com/gyscos/zstd-rs/commit/165d1625553c236b9700ca794b8a7c51f5d98314
+    ├ Solution: Upgrade to >=2.1.2 (try `cargo update -p zstd-sys`)
+error[vulnerability]: `libsqlite3-sys` via C SQLite CVE-2026-119375
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:206:1
+    │
+206 │ libsqlite3-sys 0.30.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0459
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0459
+    ├ SQLite versions before 3.54.0 can return uninitialized page-cache memory when a process opens a database file together with a sibling write-ahead-log (`-wal`) file whose page size differs from the database's. A crafted pair of files can make ordinary queries return stale bytes from the process's memory. The attack vector is local and needs the victim to open the files.
+      As `libsqlite3-sys` bundles SQLite when it is built from its bundled source (the `bundled` feature, which `rusqlite`'s `bundled` feature enables), it is susceptible to the vulnerability. The releases `0.6.0` to `0.38.2` bundle SQLite `3.13.0` to `3.53.2` and are affected; the earlier releases contain no SQLite source. `libsqlite3-sys` was updated to bundle the patched version of SQLite in `0.39.0` (SQLite `3.54.0`) and `0.39.1` (SQLite `3.54.1`), released with [`rusqlite` 0.41](https://github.com/rusqlite/rusqlite/releases/tag/v0.41.0). `libsqlite3-sys` `0.39` declares Rust 1.88 and `rusqlite` `0.41` declares Rust 1.89.
+      Only a process that opens a database file, with its `-wal`, that a less trusted party could have written is exposed. A build that links a system SQLite instead of the bundled source is not affected by the copy in this crate; its exposure is that of the system library's version. The `bundled-sqlcipher` feature builds SQLCipher instead of SQLite; in `0.39.0` and `0.39.1` it depends on `sqlcipher-src =419.0.6`, which bundles SQLite `3.53.4` and is affected.
+    ├ Announcement: https://nvd.nist.gov/vuln/detail/CVE-2026-119375
+    ├ 1 dependent has version requirements that preclude updating:
+    ├ rusqlite = 0.32.1
+    ├   - libsqlite3-sys = '^0.30.1'
+error[unsound]: xattr functions mark unwritten bytes as initialized when given a zero-length buffer
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:329:1
+    │
+329 │ rustix 1.1.4 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ unsound advisory detected
+    │
+    ├ ID: RUSTSEC-2026-0486
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0486
+    ├ The extended-attribute functions in `rustix::fs` (`getxattr`, `lgetxattr`, `fgetxattr`, `listxattr`, `llistxattr` and `flistxattr`) write into a `Buffer` and then mark as many bytes initialized as the system call reported. When the buffer has zero length, the operating system treats the call as a size query: it writes nothing and returns the size of the attribute value or of the name list. rustix still marked that many bytes as initialized.
+      Passing a `Vec` whose length equals its capacity through `spare_capacity` gives such a zero-length buffer, and rustix then set the vector's length past its capacity over memory that was never written. This is undefined behavior reachable from safe code. With an empty `&mut [MaybeUninit<u8>]` the call panics instead.
+      From 1.1.6 these functions return an empty result for a zero-length buffer, and new `getxattr_query`, `lgetxattr_query`, `fgetxattr_query`, `listxattr_query`, `llistxattr_query` and `flistxattr_query` functions return the size. The 0.38 series did not have the `Buffer` API and is not affected.
+    ├ Announcement: https://github.com/bytecodealliance/rustix/commit/8e6aaa6713d2bb64b1fdd8c472e3a32a10a76d70
+    ├ Solution: Upgrade to >=1.1.6 (try `cargo update -p rustix`)
+error[vulnerability]: Client `Handler` callbacks run for channels the client never opened
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:323:1
+    │
+323 │ russh 0.62.4 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0492
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0492
+    ├ On the client side, russh passed channel messages from the server (data, extended data, EOF, close, success, failure, open failure and the exit-status, exit-signal and xon-xoff requests) to the application's `client::Handler` callbacks without checking that the channel number belonged to a channel the client had opened and the server had confirmed. The server side already performed this check.
+      A malicious or compromised SSH server can therefore send these messages for any channel number, including the next number the client will allocate (they are assigned in order) or one it has already closed. An application that tracks per-channel state can be made to record a false exit status, see a channel close before its real output arrives, or panic when it looks up a channel it does not know.
+      From 0.63.1 the client ignores channel messages for channels that are not established and confirmed, and handles an open failure only for a channel it is actually opening.
+    ├ Announcement: https://github.com/Eugeny/russh/commit/3430fd26ecafc0dc3705210f5f39a9119fa22774
+    ├ 2 dependents have version requirements that preclude updating:
+    ├ farcooler-client = 0.1.0
+    ├   - russh = '^0.62'
+    ├ farcooler-daemon = 0.1.0
+    ├   - russh = '^0.62' (dev)
+error[vulnerability]: Agent server signs with confirm-constrained keys without calling `Agent::confirm`
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:323:1
+    │
+323 │ russh 0.62.4 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0495
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0495
+    ├ A key added to an SSH agent with the confirm constraint (what `ssh-add -c` sends) must not be used to sign until the user approves each use. russh's agent server (`russh::keys::agent::server`) accepted the constraint, but when a sign request arrived for such a key it used a fixed `true` in place of the result of `Agent::confirm`, so the application's confirmation step never ran. This started in 0.50.0-beta.12; 0.50.0-beta.8 to beta.11 still called `confirm`, and earlier russh releases have no agent server.
+      Any process that can reach the agent, including a remote host when the agent is forwarded, can then sign with the protected key without the user's approval, for example to log in elsewhere as the user. The private key itself is not disclosed. Agents whose `Agent::confirm` keeps the default, which always returns `true`, behave the same before and after the fix.
+      From 0.65.0 the agent server calls `Agent::confirm` for confirm-constrained keys and refuses to sign when it returns `false`. Implementations that left `confirm` unimplemented (for example as `todo!()`) will now reach that code.
+    ├ Announcement: https://github.com/Eugeny/russh/commit/62db6e7defd6d244159da962ccccb029e785ce0f
+    ├ 2 dependents have version requirements that preclude updating:
+    ├ farcooler-client = 0.1.0
+    ├   - russh = '^0.62'
+    ├ farcooler-daemon = 0.1.0
+    ├   - russh = '^0.62' (dev)
+error[vulnerability]: Receive loop can spin after a truncated datagram
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:282:1
+    │
+282 │ quinn-udp 0.6.1 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0538
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0538
+    ├ Some targets read one datagram per `recvmsg` call instead of using `recvmmsg`: Apple platforms without the `fast-apple-datapath` feature, OpenBSD, NetBSD, Solaris and illumos, and from 0.6 also DragonFly BSD, Redox and GNU/Hurd. On these targets the receive loop set up its `msghdr` only once and looked at the `MSG_TRUNC` flag before checking whether `recvmsg` had failed. After a datagram larger than the receive buffer was dropped, a following `EAGAIN` still saw the old truncation flag. The loop then kept issuing non-blocking receives instead of returning `WouldBlock`.
+      When the receive buffer is smaller than a datagram that arrives, a remote sender can keep the task that drives the socket busy, before any QUIC packet authentication. The loop ends only when a later datagram fits in the buffer. Whether an application is exposed therefore depends on the receive buffer size it uses. Linux, Android, FreeBSD and Windows use other receive paths and are not affected.
+      The fix rebuilds the header before every `recvmsg` call and returns receive errors before checking the truncation flag. It is in 0.5.16 and 0.6.3.
+    ├ Announcement: https://github.com/quinn-rs/quinn/commit/462865a6c33039c26076f7077c7cd7e2f997b9cd
+    ├ Solution: Upgrade to >=0.5.16, <0.6.0 OR >=0.6.3 (try `cargo update -p quinn-udp`)
+error[vulnerability]: Stack overflow in `Url::origin()` on nested `blob:` URLs
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:421:1
+    │
+421 │ url 2.5.8 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0592
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0592
+    ├ In `url` 2.5.8 and earlier, `Url::origin()` handled a `blob:` URL by parsing its path as another URL and calling itself on the result. It did so regardless of the inner URL's scheme, `blob` included. Each `blob:` prefix cost one stack frame, with no limit on nesting depth. `Url::parse()` accepts a URL with 10,000 `blob:` prefixes followed by `https://example.com/` (50,020 bytes in total); calling `Url::origin()` on it overflowed the default 2 MiB stack of a spawned thread.
+      A stack overflow aborts the whole process, and `catch_unwind()` does not catch it. One such URL crashes any program that calls `Url::origin()` on untrusted input. `url::quirks::origin()` also calls `Url::origin()`. For example, Servo's `URL.origin` DOM getter calls `url::quirks::origin()`, so a script on a page can trigger the overflow.
+      `url` 2.5.9 follows the URL Standard: `Url::origin()` takes the origin of the inner URL only when its scheme is `http`, `https`, or `file`, returns an opaque origin otherwise, and never calls itself. A `blob:` URL with another inner scheme that previously produced a tuple origin, such as `blob:ws://...` or `blob:blob:https://...`, now returns an opaque origin.
+    ├ Announcement: https://github.com/servo/rust-url/pull/1186
+    ├ Solution: Upgrade to >=2.5.9 (try `cargo update -p url`)
+error[vulnerability]: Scalar Multiplication Arithmetic Bug in AVX-512 Backend
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:83:1
+   │
+83 │ curve25519-dalek 5.0.0 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+   │
+   ├ ID: RUSTSEC-2026-0620
+   ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0620
+   ├ ## Summary
+     Any user using the AVX-512 backend of `curve25519-dalek` could have produced incorrect outputs on computations involving a scalar multiplication on an attacker-chosen Edwards or Ristretto point. This affects all versions of `curve25519-dalek` in the range `1.1.0–5.0.0`, inclusive. No other backends are affected: `serial`, `fiat`, and `simd` (AVX2) are all fine.
+     ## Who Is Affected
+     Anyone who used `curve25519-dalek` with the AVX-512 backend. Here is how that would happen, based on crate version:
+     |Version|How AVX-512 backend is enabled|
+     |-------|----------------------|
+     |`5.0.0` | The crate must be compiled with `--cfg curve25519_dalek_backend="avx512"` or built with `target_feature=+avx512ifma,+avx512vl` (or `-C target-cpu=native` on an AVX-512 target) on `rustc` ≥ 1.89 or nightly. In addition, the CPU it's being run on must have those features (runtime selection) |
+     |`4.2.0–5.0.0-rc.1` | The crate must be compiled with `--cfg curve25519_dalek_backend="unstable_avx512"` on nightly. |
+     |`4.0.0–4.1.3` | The crate must be compiled with nightly and the CPU it's being run on must have `avx512ifma` and `avx512vl` (i.e., runtime backend selection). |
+     |`1.1.0–3.2.1` | The nightly-only `simd_backend` feature must be set and the build must have `target_feature=+avx512ifma` |
+     ## Impact
+     On the AVX-512 backend, Edwards or Ristretto computations including scalar multiplication with an attacker-chosen point could be made to be incorrect. No other backends are affected. x-only multiplication used in `x25519-dalek` is unaffected. `ed25519-dalek` _may_ be affected, though, in the worst case, a valid signature under an attacker-chosen public key would appear as invalid.
+     ## Workaround
+     The workaround depends on the version you're using:
+     |Version|Workaround|
+     |-------|----------|
+     |`5.0.0` | Do not compile with `--cfg curve25519_dalek_backend="avx512"` and do not build with `target_feature=+avx512ifma,+avx512vl` or `-C target-cpu=native` on an AVX-512 target. You can set `--cfg curve25519_dalek_backend="simd"` instead. |
+     |`4.2.0–5.0.0-rc.1` | Do not set `--cfg curve25519_dalek_backend="unstable_avx512"`. Or compile on stable. |
+     |`4.0.0–4.1.3` | Override the backend to `--cfg curve25519_dalek_backend="serial"`, or compile on stable. |
+     |`1.1.0–3.2.1` | Do not set the `simd_backend` feature. Or do not set `target_feature=+avx512ifma` or `-C target-cpu=native` on an AVX-512 target in the build. |
+     ## More Details
+     A more complete writeup can be found at https://github.com/dalek-cryptography/curve25519-dalek/issues/934
+   ├ Announcement: https://github.com/dalek-cryptography/curve25519-dalek/issues/934
+   ├ Solution: Upgrade to >=5.1.0 (try `cargo update -p curve25519-dalek`)
+error[vulnerability]: Deserializing RawValue from Map skips JSON validation
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:346:1
+    │
+346 │ serde_json 1.0.151 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0649
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0649
+    ├ In code that deserializes `serde_json::value::RawValue` from
+      `serde_json::Map<String, Value>`, if the Map contained untrusted data, it could
+      cause the RawValue to come out holding content that was not a single valid JSON
+      value.
+      This includes potentially RawValue containing commas or newlines, which are
+      especially problematic embedded into a larger JSON data structure in the way
+      that RawValue is commonly used.
+      ```
+      #[derive(Serialize)]
+      struct Envelope<'a> {
+          role: &'a str,
+          data: &'a RawValue,
+      }
+      let input = r#"{"$serde_json::private::RawValue":"1,\"role\":\"admin\""}"#;
+      let map: Map<String, Value> = serde_json::from_str(input).unwrap();
+      // User supposed to have role:"user", and some other data.
+      let out = serde_json::to_string(&Envelope {
+          role: "user",
+          data: <&RawValue>::deserialize(&map).unwrap(),
+      }).unwrap();
+      // Upon deserialization it actually has role:"admin".
+      assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["role"], "admin");
+      ```
+      Code that deserializes RawValue directly from JSON text (as in
+      `from_str`/`from_slice`/`from_reader`) or from Value (as in `from_value`) is not
+      affected by this bug.
+      Code that deserializes RawValue from Deserializer impls provided by a crate
+      other than serde\_json may be affected. Serde\_json 1.0.157's fix is in the
+      implementation of RawValue (as opposed to Map's Deserializer impl) so no further
+      change is required in other crates.
+    ├ Announcement: https://github.com/serde-rs/json/issues/1382
+    ├ Solution: Upgrade to >=1.0.157 (try `cargo update -p serde_json`)
+error[vulnerability]: Parsing Value from untrusted input can overflow stack
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:346:1
+    │
+346 │ serde_json 1.0.151 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0650
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0650
+    ├ Ordinarily, serde\_json's deserializer enforces a maximum nesting depth of 128
+      to protect from denial-of-service by stack overflow. But a maliciously crafted
+      input involving "$serde_json::private::RawValue" caused excessive stack usage
+      bypassing this limit.
+      ```rust
+      fn payload(layers: usize) -> String {
+          let mut nested = "1".to_string();
+          for _ in 0..layers {
+              let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+                  .replace('\\', "\\u005c")
+                  .replace('"', "\\u0022");
+              nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+          }
+          nested
+      }
+      fn main() {
+          println!("{}", payload(2));
+          println!("{:?}", serde_json::from_str::<serde_json::Value>(&payload(2)));
+          let _stack_overflow = serde_json::from_str::<serde_json::Value>(&payload(400));
+      }
+      ```
+    ├ Announcement: https://github.com/serde-rs/json/issues/1383
+    ├ Solution: Upgrade to >=1.0.157 (try `cargo update -p serde_json`)
+error[vulnerability]: Deserialization of `bool` in a map key can produce non-UTF-8 error message
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:346:1
+    │
+346 │ serde_json 1.0.151 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0659
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0659
+    ├ Code that deserializes directly from JSON text into a strongly typed Rust map
+      with a boolean key type (such as `HashMap<bool, ...>`) will perform undefined
+      behavior if one of the JSON object keys in the input data begins with a
+      non-ASCII character.
+      ```rust
+      fn main() {
+          let json = "{\"éx\":1}";
+          let err = serde_json::from_str::<std::collections::HashMap<bool, i32>>(json).unwrap_err().to_string();
+          println!("valid_utf8={}", std::str::from_utf8(err.as_bytes()).is_ok());
+          println!("{}", String::from_utf8_lossy(err.as_bytes()));
+      }
+      ```
+      Deserializing the same input first into `serde_json::Value` and then from that
+      into `Map<bool, ...>` is not affected by this bug.
+    ├ Announcement: https://github.com/serde-rs/json/issues/1364
+    ├ Solution: Upgrade to >=1.0.156 (try `cargo update -p serde_json`)
+error[vulnerability]: `p521` can potentially leak private keys used with digest/prehash signing APIs
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:240:1
+    │
+240 │ p521 0.14.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
+    │
+    ├ ID: RUSTSEC-2026-0662
+    ├ Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0662
+    ├ **Rotate a P-521 ECDSA key before signing again if any signer used it with
+      `ecdsa` 0.17.0-rc.23 or 0.17.0 to deterministically sign a prehash of 66 bytes
+      or more, or if you cannot rule out that use.** Stop all signers sharing the key,
+      including older replicas. Upgrade to `p521` 0.14.1 or later, generate a fresh
+      key, and replace or revoke the old signing credential wherever it is trusted.
+      Resume signing with the new key only on updated instances.
+      **Keys used exclusively for ordinary P-521/SHA-512 signing can stay in use.**
+      `Signer::sign` hashes messages of any length to 64 bytes. The same guidance
+      applies if every prehash signed deterministically with the key was at most
+      65 bytes. Pass the original 64-byte SHA-512 digest to `sign_prehash`.
+      Left-padding it to 66 bytes takes the affected path.
+      `p521` 0.14.0-rc.15 and 0.14.0 are affected when their ECDSA signer uses one
+      of the two vulnerable `ecdsa` versions. Check the resolved `ecdsa` version in
+      current and historical `Cargo.lock` files for every signer that shared the key.
+      `p521` 0.14.1 requires `ecdsa` 0.17.1 or later. On `p521` 0.14.0,
+      `cargo update -p ecdsa --precise 0.17.1` also selects the fix. Earlier signing
+      history still determines whether the key needs rotation.
+      ## How the key can be recovered
+      On an affected release, an attacker who obtains signatures on two specially
+      chosen long prehashes can force the same RFC 6979 nonce to be used with two
+      different ECDSA message scalars. The signatures and known prehashes reveal the
+      private key, allowing the attacker to forge signatures. `PrehashSigner::sign_prehash`
+      and `SigningKey::sign_prehash_recoverable` both take this path. For `DigestSigner`
+      with a fixed cryptographic hash, constructing such a pair by choosing messages
+      would require two distinct digest outputs that map to the same nonce input.
+      Across the upgrade, signing the same long prehash with the same key can
+      produce the same nonce and different message scalars. Anyone who knows the
+      prehash and has both signatures can recover the key. This was reproduced using
+      only `DigestSigner` by signing the same message on both versions with SHAKE256
+      configured for 66 bytes of output. An old signature on a specially chosen long
+      prehash can also share a nonce with an ordinary SHA-512 signature under the
+      same key.
+      Fresh per-signature randomness avoids this deterministic nonce reuse. ECDH-only
+      keys and verification-only deployments do not require key rotation for this issue.
+      Existing signatures over long prehashes, including randomized signatures, can
+      fail verification after the upgrade. If a key needs rotation, use its replacement
+      to re-sign any records.
+    ├ Announcement: https://github.com/RustCrypto/elliptic-curves/pull/2010
+    ├ Solution: Upgrade to >=0.14.1 (try `cargo update -p p521`)
+error[yanked]: detected yanked crate (try `cargo update -p chacha20`)
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:51:1
+   │
+51 │ chacha20 0.10.1 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+error[yanked]: detected yanked crate (try `cargo update -p crypto-bigint`)
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:75:1
+   │
+75 │ crypto-bigint 0.7.5 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+error[yanked]: detected yanked crate (try `cargo update -p ecdsa`)
+   ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:96:1
+   │
+96 │ ecdsa 0.17.0 registry+https://github.com/rust-lang/crates.io-index
+   │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+error[yanked]: detected yanked crate (try `cargo update -p p521`)
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:240:1
+    │
+240 │ p521 0.14.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+error[yanked]: detected yanked crate (try `cargo update -p pin-project-lite`)
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:251:1
+    │
+251 │ pin-project-lite 0.2.17 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+error[yanked]: detected yanked crate (try `cargo update -p serde`)
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:343:1
+    │
+343 │ serde 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+error[yanked]: detected yanked crate (`cargo update -p serde_core` will most likely not work)
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:344:1
+    │
+344 │ serde_core 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+    │
+    ├ 1 dependent has version requirements that preclude updating:
+    ├ serde = 1.0.229
+    ├   - serde_core = '=1.0.229'
+error[yanked]: detected yanked crate (try `cargo update -p serde_derive`)
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:345:1
+    │
+345 │ serde_derive 1.0.229 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+error[yanked]: detected yanked crate (try `cargo update -p wnaf`)
+    ┌─ ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/Cargo.lock:490:1
+    │
+490 │ wnaf 0.14.0 registry+https://github.com/rust-lang/crates.io-index
+    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ yanked version
+ advisories FAILED: 35 errors, 0 warnings, 0 notes
+       bans FAILED: 13 errors, 0 warnings, 0 notes
+       licenses ok: 0 errors, 2 warnings, 508 notes
+        sources ok: 0 errors, 0 warnings, 0 notes

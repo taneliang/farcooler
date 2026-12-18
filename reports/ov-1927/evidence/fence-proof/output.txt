@@ -1,0 +1,17 @@
+refused  newline in received key                  -> MultiLine
+refused  options prefix on received key           -> Unparseable
+refused  quote in client id                       -> ClientId
+refused  space in client id                       -> ClientId
+ACCEPTED newline/quote/$() in label               -> restrict,command="~/.local/bin/farcoolerd-local --stdio --client c1 --scope read" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJhEUXBcOjzsos5aFyw6hfDrERWHei9akIudYJGG2gR farcooler-a----id--x--rm-p1x6xqkG
+          reparsed client="c1" scope=Read lines=1
+ACCEPTED comment with quote/command in key        -> restrict,command="~/.local/bin/farcoolerd-local --stdio --client c1 --scope read" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJhEUXBcOjzsos5aFyw6hfDrERWHei9akIudYJGG2gR farcooler-L-p1x6xqkG
+          reparsed client="c1" scope=Read lines=1
+ACCEPTED client id = --scope                      -> restrict,command="~/.local/bin/farcoolerd-local --stdio --client --scope --scope read" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJhEUXBcOjzsos5aFyw6hfDrERWHei9akIudYJGG2gR farcooler-L-p1x6xqkG
+          reparsed client="--scope" scope=Unspecified lines=1
+refused  client id = -                            -> ClientId
+refused  shell line at control                    -> ShellScope
+refused  unspecified scope                        -> Unscoped
+refused  rsa key                                  -> Unparseable
+refused  tab-separated options                    -> Unparseable
+argv ["--stdio", "--client", "--scope", "--scope", "read"]: scope word Some("--scope") -> Some(None)
+argv ["--stdio", "--client", "x", "--scope", "read", "--scope", "host_admin"]: scope word Some("read") -> Some(Some(Read))

@@ -1,0 +1,8 @@
+[package]
+name = "fence-proof"
+version = "0.0.0"
+edition = "2021"
+[workspace]
+[dependencies]
+farcooler-fence = { path = "../../../../crates/fence" }
+farcooler-protocol = { path = "../../../../crates/protocol" }

@@ -1,0 +1,4 @@
+Google Chrome 159.0.8154.58 
+page: privateKey.extractable = false ; exportKey(pkcs8) refused with InvalidAccessError
+private scalar recovered from Default/IndexedDB/http_127.0.0.1_42877.indexeddb.leveldb/000003.log (first 4 bytes ac50e37a…)
+signature by recovered key verifies under the page public key: true

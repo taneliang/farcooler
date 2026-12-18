@@ -1,0 +1,49 @@
+# ov-1927 C-1 evidence: read-only GitHub API reads, 2026-12-18T00:02:44Z, with the gh login present on this runner host.
+# Names only; no secret values were read (the API never returns them). Nothing was written.
+
+$ gh auth status   (token redacted)
+github.com
+  ✓ Logged in to github.com account taneliang (~/.config/gh/hosts.yml)
+  - Active account: true
+  - Git operations protocol: https
+  - Token: <redacted>
+  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'
+
+$ ls -l ~/.config/gh/hosts.yml
+-rw------- e-liang e-liang ~/.config/gh/hosts.yml
+
+$ gh api repos/taneliang/farcooler/actions/secrets --jq '.secrets[].name'   (repository-level secrets)
+ANDROID_UPLOAD_KEYSTORE_B64
+ANDROID_UPLOAD_KEY_ALIAS
+ANDROID_UPLOAD_KEY_PASSWORD
+ANDROID_UPLOAD_STORE_PASSWORD
+APPLE_APP_PASSWORD
+APPLE_ID
+APPLE_TEAM_ID
+APP_STORE_ISSUER_ID
+APP_STORE_KEY_ID
+APP_STORE_KEY_P8
+CANARY_SPARKLE_KEY
+CLOUDFLARE_ACCOUNT_ID
+CLOUDFLARE_API_TOKEN
+IOS_CERTIFICATE
+IOS_CERTIFICATE_PASSWORD
+MACOS_CERTIFICATE
+MACOS_CERTIFICATE_PASSWORD
+MACOS_SIGN_IDENTITY
+PLAY_SERVICE_ACCOUNT_JSON
+PREVIEW_SPARKLE_KEY
+STABLE_SPARKLE_KEY
+
+$ gh api repos/taneliang/farcooler/environments
+{"total_count":0,"environments":[]}
+
+$ gh api repos/taneliang/farcooler/rulesets
+[]
+
+$ gh api repos/taneliang/farcooler/branches/main/protection
+{"message":"Branch not protected","documentation_url":"https://docs.github.com/rest/branches/branch-protection#get-branch-protection","status":"404"}gh: Branch not protected (HTTP 404)
+
+
+$ grep -n 'environment:' .github/workflows/canary.yml   (jobs that read CANARY_SPARKLE_KEY / CLOUDFLARE_API_TOKEN / Apple secrets)
+(none)

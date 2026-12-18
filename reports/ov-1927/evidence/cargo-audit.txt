@@ -1,0 +1,424 @@
+# cargo audit 0.23.0, advisory DB fetched 2026-12-17, on 51f3083fb
+      Loaded 1659 security advisories (from ~/.cache/farcooler-builds/farcooler-build-c5ff4fb0e09848c5/advisory-db)
+    Scanning Cargo.lock for vulnerabilities (526 crate dependencies)
+Crate:     crypto-bigint
+Version:   0.7.5
+Title:     Multiple timing variability issues in operations intended to be constant-time
+Date:      2026-10-23
+ID:        RUSTSEC-2026-0387
+URL:       https://github.com/RustCrypto/crypto-bigint/pull/1365
+Solution:  Upgrade to >=0.7.6 (patched)
+
+Crate:     ctutils
+Version:   0.4.2
+Title:     Non-constant-time mask generation and `u128` comparisons
+Date:      2026-10-23
+ID:        RUSTSEC-2026-0385
+URL:       https://github.com/RustCrypto/utils/pull/1569
+Solution:  Upgrade to >=0.4.4 (patched)
+
+Crate:     curve25519-dalek
+Version:   5.0.0
+Title:     Scalar Multiplication Arithmetic Bug in AVX-512 Backend
+Date:      2026-11-29
+ID:        RUSTSEC-2026-0620
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0620
+Solution:  Upgrade to >=5.1.0 (patched)
+
+Crate:     libsqlite3-sys
+Version:   0.30.1
+Title:     `libsqlite3-sys` via C SQLite CVE-2026-119375
+Date:      2026-10-30
+ID:        RUSTSEC-2026-0459
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0459
+Severity:  6.8 (medium)
+Solution:  Upgrade to >=0.39.0 (patched)
+
+Crate:     p521
+Version:   0.14.0
+Title:     `p521` can potentially leak private keys used with digest/prehash signing APIs
+Date:      2026-12-09
+ID:        RUSTSEC-2026-0662
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0662
+Solution:  Upgrade to >=0.14.1 (patched)
+
+Crate:     quinn-proto
+Version:   0.11.16
+Title:     Remote peer can panic quinn-proto with zero-length STREAM frames during unordered reads
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0338
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0338
+Solution:  Upgrade to >=0.11.18 (patched)
+
+Crate:     quinn-proto
+Version:   0.11.16
+Title:     Unbounded growth of pending connection ID retirements in quinn-proto
+Date:      2026-08-17
+ID:        RUSTSEC-2026-0339
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0339
+Solution:  Upgrade to >=0.11.17 (patched)
+
+Crate:     quinn-proto
+Version:   0.11.16
+Title:     Peer minimum ACK delay can panic quinn-proto when ACK_FREQUENCY transmission is enabled
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0340
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0340
+Severity:  7.5 (high)
+Solution:  Upgrade to >=0.11.18 (patched)
+
+Crate:     quinn-proto
+Version:   0.11.16
+Title:     Stream reassembly memory-exhaustion guard in quinn-proto can be bypassed
+Date:      2026-08-17
+ID:        RUSTSEC-2026-0341
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0341
+Severity:  7.5 (high)
+Solution:  Upgrade to >=0.11.17 (patched)
+
+Crate:     quinn-proto
+Version:   0.11.16
+Title:     Zero-length DATAGRAM frames bypass the receive buffer limit in quinn-proto
+Date:      2026-08-17
+ID:        RUSTSEC-2026-0342
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0342
+Solution:  Upgrade to >=0.11.17 (patched)
+
+Crate:     quinn-proto
+Version:   0.11.16
+Title:     MAX_STREAM_DATA frame can open streams beyond the stream limit
+Date:      2026-09-30
+ID:        RUSTSEC-2026-0523
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0523
+Solution:  Upgrade to >=0.11.19 (patched)
+
+Crate:     quinn-proto
+Version:   0.11.16
+Title:     Long Retry token can panic or exhaust memory in a QUIC client
+Date:      2026-09-30
+ID:        RUSTSEC-2026-0524
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0524
+Solution:  Upgrade to >=0.11.19 (patched)
+
+Crate:     quinn-udp
+Version:   0.5.15
+Title:     Receive loop can spin after a truncated datagram
+Date:      2026-09-30
+ID:        RUSTSEC-2026-0538
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0538
+Solution:  Upgrade to >=0.5.16, <0.6.0 OR >=0.6.3 (patched)
+
+Crate:     quinn-udp
+Version:   0.6.1
+Title:     Receive loop can spin after a truncated datagram
+Date:      2026-09-30
+ID:        RUSTSEC-2026-0538
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0538
+Solution:  Upgrade to >=0.5.16, <0.6.0 OR >=0.6.3 (patched)
+
+Crate:     rsa
+Version:   0.10.0-rc.18
+Title:     Marvin Attack: potential key recovery through timing sidechannels
+Date:      2023-11-22
+ID:        RUSTSEC-2023-0071
+URL:       https://rustsec.org/advisories/RUSTSEC-2023-0071
+Severity:  5.9 (medium)
+Solution:  Upgrade to >=0.10.0 (patched)
+
+Crate:     russh
+Version:   0.62.4
+Title:     Client `Handler` callbacks run for channels the client never opened
+Date:      2026-09-30
+ID:        RUSTSEC-2026-0492
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0492
+Severity:  7.5 (high)
+Solution:  Upgrade to >=0.63.1 (patched)
+
+Crate:     russh
+Version:   0.62.4
+Title:     Agent server signs with confirm-constrained keys without calling `Agent::confirm`
+Date:      2026-10-30
+ID:        RUSTSEC-2026-0495
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0495
+Solution:  Upgrade to >=0.65.0 (patched)
+
+Crate:     rustls
+Version:   0.23.43
+Title:     TLS 1.3 handshake messages incorrectly accepted across encryption level boundaries
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0285
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0285
+Severity:  5.3 (medium)
+Solution:  Upgrade to >=0.23.45 (patched)
+
+Crate:     rustls
+Version:   0.23.43
+Title:     `Debug` impls for client session values expose TLS secrets
+Date:      2026-10-14
+ID:        RUSTSEC-2026-0346
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0346
+Severity:  4 (medium)
+Solution:  Upgrade to >=0.23.46 (patched)
+
+Crate:     rustls
+Version:   0.23.43
+Title:     Brotli certificate decompression can allocate up to 1 GiB before authentication
+Date:      2026-10-14
+ID:        RUSTSEC-2026-0348
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0348
+Severity:  3.7 (low)
+Solution:  Upgrade to >=0.23.46 (patched)
+
+Crate:     rustls
+Version:   0.23.43
+Title:     Unauthenticated ServerHello can downgrade later connections to classical key exchange
+Date:      2026-10-14
+ID:        RUSTSEC-2026-0349
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0349
+Severity:  3.7 (low)
+Solution:  Upgrade to >=0.23.46 (patched)
+
+Crate:     rustls-webpki
+Version:   0.103.13
+Title:     Certificate verification may accept distrusted intermediates
+Date:      2026-10-20
+ID:        RUSTSEC-2026-0382
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0382
+Solution:  Upgrade to >=0.103.16, <0.104.0-alpha.1 OR >=0.104.0-alpha.8 (patched)
+
+Crate:     serde_json
+Version:   1.0.151
+Title:     Parsing Value from untrusted input can overflow stack
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0650
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0650
+Solution:  Upgrade to >=1.0.157 (patched)
+
+Crate:     serde_json
+Version:   1.0.151
+Title:     Deserialization of `bool` in a map key can produce non-UTF-8 error message
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0659
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0659
+Solution:  Upgrade to >=1.0.156 (patched)
+
+Crate:     serde_json
+Version:   1.0.151
+Title:     Deserializing RawValue from Map skips JSON validation
+Date:      2026-12-06
+ID:        RUSTSEC-2026-0649
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0649
+Solution:  Upgrade to >=1.0.157 (patched)
+
+Crate:     time
+Version:   0.3.45
+Title:     Denial of Service via Stack Exhaustion
+Date:      2026-02-05
+ID:        RUSTSEC-2026-0009
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0009
+Severity:  6.8 (medium)
+Solution:  Upgrade to >=0.3.47 (patched)
+
+Crate:     url
+Version:   2.5.8
+Title:     Stack overflow in `Url::origin()` on nested `blob:` URLs
+Date:      2026-11-20
+ID:        RUSTSEC-2026-0592
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0592
+Solution:  Upgrade to >=2.5.9 (patched)
+
+Crate:     webpki-roots
+Version:   1.0.9
+Title:     Bundled root certificates allow trust in distrusted emSign intermediates
+Date:      2026-10-19
+ID:        RUSTSEC-2026-0381
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0381
+Solution:  Upgrade to >=1.0.10 (patched)
+
+Crate:     zstd
+Version:   0.14.0
+Title:     Data from an abandoned stream leaks into the next stream on a reused context
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0391
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0391
+Solution:  Upgrade to ^0.13.4 OR >=0.14.3 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Title:     `Seekable::decompress` sets a `Vec` length beyond its capacity for offsets past the end
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0398
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0398
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Title:     Uninitialized memory exposed when streaming decompression of a legacy frame fails
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0403
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0403
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-sys
+Version:   2.1.0+zstd.1.5.7
+Title:     WebAssembly allocator shim corrupts memory on allocation failure
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0410
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0410
+Solution:  Upgrade to >=2.1.2 (patched)
+
+Crate:     chrono
+Version:   0.4.45
+Warning:   unmaintained
+Title:     chrono is unmaintained
+Date:      2026-09-14
+ID:        RUSTSEC-2026-0543
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0543
+Solution:  No fixed upgrade is available!
+
+Crate:     rustix
+Version:   1.1.4
+Warning:   unsound
+Title:     xattr functions mark unwritten bytes as initialized when given a zero-length buffer
+Date:      2026-10-27
+ID:        RUSTSEC-2026-0486
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0486
+Solution:  Upgrade to >=1.1.6 (patched)
+
+Crate:     tokio
+Version:   1.53.1
+Warning:   unsound
+Title:     `AsyncFd::new` and related constructors violate I/O safety
+Date:      2026-10-13
+ID:        RUSTSEC-2026-0386
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0386
+Solution:  Upgrade to >=1.51.6, <1.52.0 OR >=1.53.3 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     Use-after-free with `CParameter::StableInBuffer`
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0395
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0395
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     `Seekable` reads a NULL or out-of-bounds seek table
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0396
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0396
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     `OutBuffer::around_pos` exposes uninitialized memory
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0397
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0397
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     Use-after-free through `init_using_cdict` and `init_using_ddict`
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0399
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0399
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     Use-after-free of a dictionary after a one-shot call on a context with an open stream
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0400
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0400
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     Out-of-bounds read in `train_from_buffer` when sample sizes overflow
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0401
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0401
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     Heap buffer overflow in `CCtx::try_clone` on a multithreaded context
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0402
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0402
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     Double free in `DCtx::try_clone`
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0404
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0404
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     Out-of-bounds read with an out-of-range `InBuffer::pos`
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0405
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0405
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     zstd-safe
+Version:   8.0.0
+Warning:   unsound
+Title:     Use-after-free when changing a multithreaded context with an unfinished frame
+Date:      2026-10-16
+ID:        RUSTSEC-2026-0406
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0406
+Solution:  Upgrade to ^7.4.0 OR >=8.2.0 (patched)
+
+Crate:     chacha20
+Version:   0.10.1
+Warning:   yanked
+
+Crate:     crypto-bigint
+Version:   0.7.5
+Warning:   yanked
+
+Crate:     ecdsa
+Version:   0.17.0
+Warning:   yanked
+
+Crate:     p521
+Version:   0.14.0
+Warning:   yanked
+
+Crate:     pin-project-lite
+Version:   0.2.17
+Warning:   yanked
+
+Crate:     serde
+Version:   1.0.229
+Warning:   yanked
+
+Crate:     serde_core
+Version:   1.0.229
+Warning:   yanked
+
+Crate:     serde_derive
+Version:   1.0.229
+Warning:   yanked
+
+Crate:     wnaf
+Version:   0.14.0
+Warning:   yanked
+
+error: 32 vulnerabilities found!
+warning: 22 allowed warnings found

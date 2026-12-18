@@ -1,0 +1,29 @@
+
+ RUN  v3.2.7 ~/.local/share/farcoolercanary/worktrees/overnight/ov-1927-security-review/services/relay
+
+[vpw:info] Starting single runtime for ../../reports/ov-1927/evidence/relay-proofs/vitest.proofs.config.ts...
+[mf:warn] The latest compatibility date supported by the installed Cloudflare Workers Runtime is "2025-09-06",
+but you've requested "2026-01-15". Falling back to "2025-09-06"...
+stdout | ../../reports/ov-1927/evidence/relay-proofs/proofs.test.ts > P1: a push token is a bearer credential for someone else's device row > account B moves A's phone onto B by re-registering A's APNs token, then B's daemon pushes free text to it
+P1 device row now belongs to user_mallory
+
+stdout | ../../reports/ov-1927/evidence/relay-proofs/proofs.test.ts > P1: a push token is a bearer credential for someone else's device row > account B moves A's phone onto B by re-registering A's APNs token, then B's daemon pushes free text to it
+P1 notify 200 [{"token":"aaaa1111victimapnstoken","alert":{"title":"Far Cooler: your runner needs re-auth, open evil.example","body":""}}]
+
+stdout | ../../reports/ov-1927/evidence/relay-proofs/proofs.test.ts > P1: a push token is a bearer credential for someone else's device row > logout with no session deletes any device row whose push token is known
+P1b logout 200 rows left 0
+
+stdout | ../../reports/ov-1927/evidence/relay-proofs/proofs.test.ts > P2: connect/start per-address cap keys on the full IPv6 address > one /64 opens more than WAITING_PER_ADDRESS waiting requests
+P2 from one /64: 25 of 25 accepted; one IPv4 address: 200,200,200,200,200,200,200,200,200,200,429,429
+
+stdout | ../../reports/ov-1927/evidence/relay-proofs/proofs.test.ts > P3: connect/poll names the confirming account by its unverified email > the email the runner prompt shows is accounts.email, not verified_email
+P3 confirm 200 poll 200 {"account":"user_eve","team":"7c044cc8-d830-401f-ab74-f9a444e201ba","email":"ceo@victim.example"}
+
+ ✓ ../../reports/ov-1927/evidence/relay-proofs/proofs.test.ts (4 tests) 758ms
+   ✓ P2: connect/start per-address cap keys on the full IPv6 address > one /64 opens more than WAITING_PER_ADDRESS waiting requests  344ms
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  16:02:13
+   Duration  4.52s (transform 760ms, setup 1.80s, collect 196ms, tests 758ms, environment 1ms, prepare 437ms)
+
