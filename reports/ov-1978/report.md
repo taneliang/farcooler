@@ -31,3 +31,12 @@ a stronger model (`workflow model`); a ticket only goes past 3 when a rescope
 or a new model gave it another three, so each one past 3 is one a manager chose
 to give another go. Runs already in progress when this lands count their rounds
 from zero.
+
+## Landing gate, second pass
+
+The gate's `walk-device runner` failed at the expired-key step ("the touch
+didn't replace the expired key"). This change doesn't touch sign-in or the
+walk; the step is a login sshd refuses from 127.0.0.1, which is what OpenSSH
+9.8+'s PerSourcePenalties counts against the address. ov-1984 (9f84c2649) turned
+that off in the walks' sshd on main. Rebased onto c9b38db0f to pick it up. The
+walk passed twice on the old base locally and once after the rebase.
