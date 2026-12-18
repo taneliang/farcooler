@@ -338,6 +338,16 @@ Standing regression tests:
   (and count as writable for the hooks' check), and unix-socket connections are refused everywhere but under the
   tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.
 
+## Tests run (round six)
+
+`cargo nextest run -p farcooler-daemon --test-threads 4 --no-fail-fast`: 4462 run, 4457 passed, 5 failed. Three are
+the known ones that read the calling process's ancestry under `claude` (listed under round four). On a rerun,
+`coding_verbs_tests::two_gated_groups_push_while_the_first_ci_runs` passed (it took 315 s under the full run's load).
+`plan_layer_over_the_socket::the_boards_wire_reads_are_the_same_bytes_without_the_layer` fails on every rerun: a Needs
+You decision's rank differs by one between two reads, and `needs_you::rank` depends on the time now. This ticket
+changes neither the board nor Needs You. `review_shell` and `gate_tests` all pass (35), and so does `e2e.sh` in both
+modes.
+
 ## Tests run (round four)
 
 `cargo nextest run -p farcooler-daemon --test-threads 4` (4457 tests). Eight failed only because the `farcooler` CLI
