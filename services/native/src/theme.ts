@@ -1,21 +1,116 @@
-/// Glacier's tokens (services/web/src/client/tokens.css) that the native
-/// screens draw with, light and dark. Copied by hand for the spike; the
-/// migration plan's first ticket generates this from tokens.css.
+// Written by scripts/native-theme.mjs (services/web) from
+// services/web/src/client/tokens.css. Don't edit: change tokens.css and run
+// `npm run theme` here. token-lint and the native workflow fail on a stale one.
 
 import { useColorScheme } from 'react-native'
 
 const light = {
-  bgApp: '#EDEFF2', bgPanel: '#FFFFFF', bgCard: '#F4F5F7', bgSelected: 'rgba(16,24,36,0.07)',
-  border: '#E5E7EB', borderStrong: '#D3D7DC', text: '#15181C', textMuted: '#545B65', textFaint: '#5A616B',
-  accent: '#0E7480', accentPressed: '#084E56', accentText: '#0B6A75', onAccent: '#FFFFFF', danger: '#C93A2F', dangerText: '#B02F25',
-  ask: '#B26A00',
+  bgApp: '#EDEFF2',
+  bgPanel: '#FFFFFF',
+  bgRaised: '#FFFFFF',
+  bgCard: '#F4F5F7',
+  bgHover: 'rgba(16, 24, 36, 0.045)',
+  bgSelected: 'rgba(16, 24, 36, 0.07)',
+  bgPressed: 'rgba(16, 24, 36, 0.1)',
+  border: '#E5E7EB',
+  borderStrong: '#D3D7DC',
+  controlEdge: '#818893',
+  text: '#15181C',
+  textMuted: '#545B65',
+  textFaint: '#5A616B',
+  accent: '#0E7480',
+  accentHover: '#0A5F69',
+  accentPressed: '#084E56',
+  accentText: '#0B6A75',
+  accentSoft: 'rgba(14, 116, 128, 0.16)',
+  onAccent: '#FFFFFF',
+  ok: '#23895A',
+  okText: '#18703F',
+  okSoft: 'rgba(35, 137, 90, 0.12)',
+  warn: '#C47D12',
+  warnText: '#7F4A00',
+  warnSoft: 'rgba(196, 125, 18, 0.14)',
+  danger: '#C93A2F',
+  dangerText: '#B02F25',
+  dangerSoft: 'rgba(201, 58, 47, 0.1)',
+  onStatus: '#FFFFFF',
+  focus: '#0E7480',
+  scrim: 'rgba(15, 20, 30, 0.24)',
+  scrimStrong: 'rgba(0, 0, 0, 0.8)',
+  terminal: '#151b1c',
+  terminalText: '#e1e9e3',
+  terminalPositive: '#98dfb0',
+  qrLight: '#FFFFFF',
+  mediaBg: '#000000',
 }
 const dark: typeof light = {
-  bgApp: '#0E1012', bgPanel: '#16181B', bgCard: '#1D2024', bgSelected: 'rgba(230,236,245,0.08)',
-  border: '#24272B', borderStrong: '#30343A', text: '#E5E7EA', textMuted: '#A2A8B0', textFaint: '#8F959E',
-  accent: '#3DB0B9', accentPressed: '#78D0D7', accentText: '#5AC2CA', onAccent: '#0E1012', danger: '#EE7A6D', dangerText: '#EE7A6D',
-  ask: '#F0B04A',
+  bgApp: '#0E1012',
+  bgPanel: '#16181B',
+  bgRaised: '#1F2226',
+  bgCard: '#1D2024',
+  bgHover: 'rgba(230, 236, 245, 0.05)',
+  bgSelected: 'rgba(230, 236, 245, 0.08)',
+  bgPressed: 'rgba(230, 236, 245, 0.11)',
+  border: '#24272B',
+  borderStrong: '#30343A',
+  controlEdge: '#646C78',
+  text: '#E5E7EA',
+  textMuted: '#A2A8B0',
+  textFaint: '#8F959E',
+  accent: '#3DB0B9',
+  accentHover: '#5AC2CA',
+  accentPressed: '#78D0D7',
+  accentText: '#5AC2CA',
+  accentSoft: 'rgba(61, 176, 185, 0.24)',
+  onAccent: '#04282B',
+  ok: '#3DBE7C',
+  okText: '#62D497',
+  okSoft: 'rgba(61, 190, 124, 0.14)',
+  warn: '#E0A23F',
+  warnText: '#EDB55A',
+  warnSoft: 'rgba(224, 162, 63, 0.14)',
+  danger: '#EE7A6D',
+  dangerText: '#F49286',
+  dangerSoft: 'rgba(238, 122, 109, 0.14)',
+  onStatus: '#0E1012',
+  focus: '#5AC2CA',
+  scrim: 'rgba(0, 0, 0, 0.5)',
+  scrimStrong: 'rgba(0, 0, 0, 0.8)',
+  terminal: '#151b1c',
+  terminalText: '#e1e9e3',
+  terminalPositive: '#98dfb0',
+  qrLight: '#FFFFFF',
+  mediaBg: '#000000',
 }
 
 export type Theme = typeof light
 export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light)
+
+/// Spacing, radius and type sizes, in density-independent pixels.
+export const space = {
+  '0': 2,
+  '1': 4,
+  '2': 8,
+  '3': 12,
+  '4': 16,
+  '5': 20,
+  '6': 24,
+  '8': 32,
+  '10': 40,
+  '12': 48,
+} as const
+export const radius = {
+  sm: 4,
+  md: 6,
+  lg: 8,
+  xl: 12,
+  pill: 999,
+} as const
+export const fontSize = {
+  sm: 12,
+  body: 13,
+  lg: 15,
+  xl: 20,
+  mono: 12,
+  code: 20,
+} as const

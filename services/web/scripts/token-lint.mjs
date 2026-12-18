@@ -25,6 +25,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { OUT as PAGE_TOKENS_FILE, pageTokens } from './page-tokens.mjs'
+import { OUT as NATIVE_THEME_FILE, themeSource } from './native-theme.mjs'
 import { names, NAMES, sprite, SPRITE } from './sprite.mjs'
 
 const TOKENS = 'src/client/tokens.css'
@@ -212,6 +213,17 @@ export function lintThemeColor(file, html, tokens) {
   return faults
 }
 
+/// A native source: a color literal. Sizes are the screens' own for now.
+export function lintNativeColors(file, text) {
+  const faults = []
+  text.split('\n').forEach((raw, i) => {
+    if (/token-lint: allow \S/.test(raw) || /^\s*\/\//.test(raw)) return
+    const color = raw.match(/(['"`])(#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4}))\1/i) ?? raw.match(/(['"`])((?:rgba?|hsla?|oklch|oklab)\([^'"`]*)\1/i)
+    if (color) faults.push(`${file}:${i + 1}: writes the color ${color[2]}; read it from theme.ts`)
+  })
+  return faults
+}
+
 const walk = dir => readdirSync(dir).flatMap(name => {
   const path = join(dir, name)
   return statSync(path).isDirectory() ? walk(path) : [path]
@@ -243,6 +255,11 @@ export function lintTree() {
     if (read(file) !== want) faults.push(`${file} is out of date: run node scripts/sprite.mjs`)
   }
   faults.push(...lintThemeColor('src/client/index.html', read('src/client/index.html'), tokens))
+  // The native app's theme (ov-1962) is written from tokens.css; no native
+  // source but that file writes a color.
+  if (read(NATIVE_THEME_FILE) !== themeSource(tokens)) faults.push(`${NATIVE_THEME_FILE} is out of date: run node scripts/native-theme.mjs`)
+  const nativeSrc = '../native/src'
+  for (const source of walk(nativeSrc).filter(f => /\.(ts|tsx)$/.test(f) && f !== NATIVE_THEME_FILE)) faults.push(...lintNativeColors(source, read(source)))
   return faults
 }
 
@@ -274,6 +291,8 @@ function selfTest() {
   for (const good of ["node.querySelector('#work-new')", 'el.style.width = `${fraction}%`', 'el.style.left = `${left}px`', "this.box.style.height = 'auto'", '<path fill="none">']) {
     if (lintSource('t', good).length) wrong.push(`failed but should pass: ${good}`)
   }
+  if (!lintNativeColors('t', "const c = '#fff'").length || !lintNativeColors('t', 'x: `rgba(0, 0, 0, .5)`').length) wrong.push('a native color passed')
+  if (lintNativeColors('t', 'color: t.text, // #fff').length) wrong.push('a native theme read failed')
   const theme = (a, b, c) => `:root { ${a} } @media (x) { :root:not([data-theme="light"]) { ${b} } } :root[data-theme="dark"] { ${c} }`
   const ok = theme('--bg-app: #fff;', '--bg-app: #000;', '--bg-app: #000;')
   if (lintTokens(ok).length) wrong.push('matching themes failed')

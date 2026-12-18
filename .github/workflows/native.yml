@@ -13,9 +13,9 @@ name: Native
 on:
   push:
     branches: [main]
-    paths: ['services/native/**', 'services/glacier-core/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
+    paths: ['services/native/**', 'services/glacier-core/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', 'services/web/src/client/tokens.css', 'services/web/scripts/native-theme.mjs', '.github/workflows/native.yml']
   pull_request:
-    paths: ['services/native/**', 'services/glacier-core/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
+    paths: ['services/native/**', 'services/glacier-core/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', 'services/web/src/client/tokens.css', 'services/web/scripts/native-theme.mjs', '.github/workflows/native.yml']
   workflow_dispatch:
 
 # The repository's one background Mac (scripts/ci-macos-capacity.py): the
@@ -48,6 +48,8 @@ jobs:
           cache-dependency-path: services/native/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit -p .
+      - name: theme.ts matches tokens.css
+        run: node ../web/scripts/native-theme.mjs --check
       - run: npm test
       - name: Compare the fingerprint with the base
         id: fingerprint

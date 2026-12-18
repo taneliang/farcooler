@@ -106,7 +106,7 @@ const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
   const need = useSelector(useCallback(needOf(props.id), [props.id]))
   const styles = stylesFor(props.theme)
   if (!need) return null
-  const glyph = need.glyph === 'ask' ? props.theme.ask : props.theme.textFaint
+  const glyph = need.glyph === 'ask' ? props.theme.warn : props.theme.textFaint
   return (
     <View>
       {props.head && <GroupHead group={need.group} title={need.groupTitle} styles={styles} />}
