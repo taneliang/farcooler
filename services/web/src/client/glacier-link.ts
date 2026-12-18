@@ -4,7 +4,7 @@
 /// - `agents:<workspace>` is `terminal.list` and Needs You, projected by the
 ///   core (`glacierAgents`): the Agents list. It is read when the topic opens
 ///   and again only when a terminal, fleet or task event says it moved
-///   (`touches` in glacier/protocol/push.ts), so a runner where nothing
+///   (`touches` in glacier-core protocol/push.ts), so a runner where nothing
 ///   happens is sent nothing, and only the rows whose `v` changed reach the
 ///   store.
 /// - `needs` is each runner's `needs_you.list` (`glacierNeeds`), read again
