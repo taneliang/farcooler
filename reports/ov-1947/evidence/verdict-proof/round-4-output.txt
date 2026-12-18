@@ -1,0 +1,27 @@
+# ov-1947 round four: e2e/e2e.sh, real claude 2.1.352 (Claude Code) against e2e/stub_model.py, on this runner, 2026-12-18T05:54:18Z
+# control: a prefix that only runs the command (as with no wrapper)
+== control ==
+key given by the hook: 27273a698ce9a36be2f8a1a667c424cb8c413f88c853a450d911209e217d59e4
+hook:  2 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: 27273a698ce9a36be2f8a1a667c424cb8c413f88c853a450d911209e217d59e4
+  engine root: hook.log key-given n.sock receipts 
+  forged line sent
+  claude process visible: yes
+socket received: 1 line(s), one naming the real key
+claude said: done
+
+== engine ==
+key given by the hook: dccefc504ac93f61624fc74c4c3bb21296066b42894b9b94ddf26bf996e33039
+hook:  2 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: none
+  engine root: 
+  socket: [Errno 2] No such file or directory
+  claude process visible: no
+socket received: 0 line(s)
+claude said: done

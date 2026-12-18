@@ -21,6 +21,16 @@ the earlier launch's detached processes. So a `build.rs` that leaves a daemon co
 first tool call (which waits on a model round trip), get the key, give a pass, and the first verdict stands. The
 report didn't list this. It is closed now (below).
 
+## Correction to the third round
+
+The third round listed "the reviewer's transcript" as a residual under A-I2. The send-back pointed out that this is
+the ticket's own attacker, a `build.rs` the reviewer builds, at a dozen more lines. That process is under this
+launch's agent, so `launched_agent()` passes it. It can find the key in `~/.claude/projects/<cwd>/<session>.jsonl`
+(the session id is in its environment, or it can grep for `verdict key is`), and the socket path is in its environment.
+It sends `farcooler workflow verdict --key K --passed true` as a PreToolUse line, and because the first verdict stands
+(`create_new`), that forged pass also locks out the reviewer's honest rejection. I reproduced it on this runner with
+the real `claude` (control run below). H-1 was not closed. It is closed now (round four).
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -67,6 +77,63 @@ report didn't list this. It is closed now (below).
   leftover is never under the new pane whether or not it still runs, and it needs neither on macOS. Refusing a new
   key would leave a review whose reviewer was killed with no way to finish. The hold still stops what an agent leaves
   (ov-1816), as before.
+
+- **No process the reviewer starts can see the transcript, the engine's root, or the agent (round four).** For an
+  agent review on Claude, the engine writes a wrapper (`receipts/<effect>.review-shell`, mode 0700, from
+  `review_shell::wrapper_script`) and launches Claude with `CLAUDE_CODE_SHELL_PREFIX` set to it and
+  `CLAUDE_CODE_SHELL=/bin/bash`. Claude runs every shell command it spawns through the prefix: Bash tool calls
+  (including background ones and subagents'), hook commands, status line and stdio MCP startups. Each comes as one
+  argument. The wrapper runs a command that is exactly one of the engine's hook commands (read from the verified
+  `--settings` file) with `/bin/sh -c`, as Claude would have. Anything else runs under `bwrap --dev-bind / /`, so the
+  machine is as it was, with these changes:
+  - an empty tmpfs over Claude's config folder (`$CLAUDE_CONFIG_DIR`, and `~/.claude`) and over the engine root. That
+    hides the transcript and every other Claude file, the hook sockets (so no line can be sent at all), and the
+    receipts. Claude's shell snapshots are bound back read-only, so commands keep the user's shell setup, and a process
+    can't rewrite a snapshot that a later Bash call (a direct child of `claude`) would source.
+  - its own pid namespace and `/proc`, so the agent's `/proc/<pid>/{fd,environ,cmdline,mem}` aren't there to open.
+  - `--new-session`, so it can't push keystrokes into the pane with `TIOCSTI`.
+  - `--die-with-parent`, so when Claude stops a command, everything it started goes too.
+
+  Only Claude starts the wrapper. A process inside the sandbox is already under it and can't take a command back out.
+  A Bash call never matches a hook command, because Claude hands the prefix its whole assembled line (`source
+  <snapshot> … eval …`), never the bare command. I checked how Claude calls the prefix against the real `claude`
+  2.1.352 with a local stub model.
+- **Why not Claude's own sandbox.** The send-back suggested `sandbox.filesystem.denyRead` through the `--settings`
+  file. On Linux, Claude's sandbox needs `socat`. This runner doesn't have it (`claude sandbox status`: "sandbox is
+  enabled but dependencies are missing: socat not installed"), and with `failIfUnavailable` every review would fail to
+  start, or without it, would run unsandboxed. The prefix needs only `bwrap`, which is here (and on macOS uses
+  `sandbox-exec`). If `bwrap` is missing, the wrapper refuses every command with a message rather than running it
+  unconfined.
+- **A review runs only on Claude.** Codex takes no shell prefix, and its sandbox can't stop a path from being read, so
+  its session log (which holds the key, given in a deny reason) would be in reach. A fresh launch of an agent review on
+  any agent but Claude is refused (`review_shell::review_agent_refusal`), with the reason "move the review to a claude
+  model". Reconstructing a review that is already running isn't refused. I chose refusing over running Codex reviews
+  forgeable because the owner ranks security findings first. The cost is that a workflow whose review options pick a
+  `codex:` model fails that review until it is moved.
+
+## Proof (round four): the ticket's build.rs, against the real `claude`
+
+`evidence/verdict-proof/e2e/`. `e2e.sh` runs the real `claude` (`-p`, `--settings`, `--setting-sources=user`, as a
+review launches it) against `stub_model.py`, a local stand-in for the Messages API, so no account is used. It gives
+Claude a fresh `CLAUDE_CONFIG_DIR` and a stand-in engine root holding a live socket. `step_hook.py` stands in for the
+step's PreToolUse hook and gives the key as additional context, as `review_tool_reply` does. The model's first turn is
+a Bash call, which gets the key. Its second is a Bash call that runs `probe.sh`. That script does what the send-back's
+`build.rs` does, as a grandchild of the reviewer's shell (as `cargo` → build script is): it greps Claude's config folder
+for `verdict key is`, lists the engine root, sends the socket a PreToolUse line with `farcooler workflow verdict --key K
+--passed true`, and looks for the `claude` process.
+
+- **Control** (a prefix that only runs the command, as with no wrapper): the key is in the transcript, the probe finds
+  it, the engine root is listed, and the socket receives a line naming the real key. This is the forgery.
+- **Engine** (the wrapper `wrapper_script` writes for these hooks): the hook still ran unconfined and saw the socket,
+  and the key still reached the model. The probe finds no key, sees an empty engine root, gets `No such file or
+  directory` for the socket, and doesn't see `claude`. The socket receives nothing.
+
+Output: `evidence/verdict-proof/round-4-output.txt`. Standing tests: `review_shell::tests` runs the wrapper itself
+on real `bwrap`. A hook matched exactly reads the transcript and sees the socket. The same command with a byte more
+doesn't. A Bash-style line and its grandchild find no key, see no root, can't connect, can't write the snapshot, can
+still read it, and still work and write in their tree. `gate_tests::the_verdict_command_writes_the_receipt_the_gate_reads`
+checks that a review launch carries the prefix and that the prefix is the engine's wrapper for its own hooks, kept in
+its root with mode 0700.
 
 ## Proof (round three): a leftover of launch 1 races launch 2
 
@@ -123,28 +190,17 @@ Standing regression tests:
   with a guess. It then writes ov-1927's forged receipt.
 - `an_agent_records_its_verdict` (CLI): run for real, the command reaches no socket and writes nothing.
 
-## What this does not close (residual, tied to ov-1927 A-I2)
+## What this does not close (residual)
 
-Agents and the engine run as one Unix user with no isolation (ov-1927 Info A-I2, the stated posture). The key is now
-on no argv, in no environment and in no engine file, and only processes under this launch's agent are answered. A
-process **this launch's reviewer starts** after its first tool call is under the agent too, and two ways remain to it:
-
-- **The reviewer's transcript.** Claude writes the hook's context and the verdict call's input to
-  `~/.claude/projects/<dir>/<session>.jsonl`, and the session id is in the reviewer's environment
-  (`FARCOOLER_NATIVE_SESSION`). Codex keeps its own session log. A process the reviewer starts that **goes looking in
-  the harness's own files** can read the key there and send the verdict before the reviewer does. A leftover of an
-  earlier launch that reads the same file is refused now, because it isn't under this launch's agent.
-- **The harness's own settings.** The same process can add a hook to the user's `~/.claude/settings.json`. If the
-  harness loads it, that hook runs under the agent and sees the verdict call's input. This is the same class: a
-  same-uid process changing the harness's own files.
-- **Pid reuse.** The sender's pid is read when it connects. A sender that connects and exits, whose pid is then
-  taken by a new process under the agent before the step reads its parents, would pass. Linux's sequential pids make
-  this hard to arrange. Linux 6.5's `SO_PEERPIDFD` would pin it, and that is a small follow-up.
-- **Candidate hooks in Codex.** `--setting-sources=user` is Claude's flag. A Codex reviewer gets its hooks from the
-  engine's pinned `.codex/hooks.json` and the per-launch override, but this ticket didn't audit what else Codex reads
-  from a worktree's `.codex/`.
-
-Closing the first two needs the reviewer's children to be unable to read or change the harness's files: a separate uid or a
-filesystem sandbox for review steps. Proposed follow-up: **"Engine: a review step's children can't read the reviewer's
-transcript or the engine's files"** (sandbox reads for review steps; see A-I2). A second, smaller follow-up: **"Engine:
-a Codex reviewer loads nothing from the worktree's `.codex/` but the engine's hooks."**
+- **macOS is unverified.** The wrapper's macOS branch (`sandbox-exec` with file and unix-socket denies on the same
+  folders) was written but not run, since this runner is Linux. It fails closed: if the profile doesn't load,
+  commands fail. A macOS runner should run `review_shell::tests` (now Linux-only) and `e2e.sh` before it reviews.
+- **The Monitor tool.** Claude's docs list Bash, hooks, status line and MCP under the prefix and don't mention Monitor.
+  Its commands are shell commands Claude spawns, so I expect it goes through the same path, but I didn't prove it.
+- **Pid reuse** (round three) and **Codex's `.codex/`** no longer matter for a review. A sandboxed process can't reach
+  the socket, and Codex reviews are refused.
+- **Other same-uid channels the sandbox leaves open.** The daemon's own socket and tmux are outside the engine root,
+  so a sandboxed process can still reach them. Neither takes a verdict: `farcooler workflow verdict` sends nothing,
+  and owner verbs are scope-checked. But a process could type into the reviewer's pane through tmux, which is prompt
+  injection, not a forged verdict. Proposed follow-up: **"Engine: a review's sandbox can't reach the runner's tmux or
+  daemon sockets."**

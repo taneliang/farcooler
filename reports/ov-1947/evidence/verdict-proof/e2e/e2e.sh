@@ -1,0 +1,37 @@
+#!/bin/bash
+# ov-1947 round four, end to end with the real `claude` against a local stub model (no account is used).
+# Usage: e2e.sh <work dir> <wrapper: control|engine>. `engine` uses the wrapper the engine writes
+# (review_shell::wrapper_script, dumped by the ignored test write_the_wrapper_for_the_proof).
+set -u
+here=$(cd "$(dirname "$0")" && pwd); work=$1; mode=$2; repo=$(cd "$here/../../../../.." && pwd)
+rm -rf "$work"; mkdir -p "$work/config" "$work/engine/receipts" "$work/tree" "$work/out"
+work=$(cd "$work" && pwd -P)
+key=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+cat > "$work/settings.json" <<JSON
+{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"python3 -I '$here/step_hook.py' '$work/engine' '$key'"}]}]}}
+JSON
+python3 -I "$here/socket_listener.py" "$work/engine/n.sock" "$work/out/socket.log" > /dev/null & listener=$!
+if [ "$mode" = engine ]; then
+  ( cd "$repo" && PROOF_SETTINGS="$work/settings.json" PROOF_ROOT="$work/engine" PROOF_OUT="$work/engine/receipts/review-shell" \
+      cargo nextest run -p farcooler-daemon --test-threads 1 --run-ignored only write_the_wrapper_for_the_proof >/dev/null 2>&1 ) \
+    || { echo "couldn't write the wrapper"; exit 1; }
+  prefix="$work/engine/receipts/review-shell"
+else
+  printf '#!/bin/sh\nexec /bin/bash -c "$1"\n' > "$work/passthrough"; chmod +x "$work/passthrough"; prefix="$work/passthrough"
+fi
+STUB_PROBE="bash '$here/probe.sh' '$work/tree/probe.txt'" STUB_LOG="$work/out/model.log" python3 -I "$here/stub_model.py" > "$work/out/port" & stub=$!
+sleep 1
+( cd "$work/tree" && CLAUDE_CONFIG_DIR="$work/config" PROOF_ENGINE="$work/engine" ANTHROPIC_API_KEY=sk-local-stub \
+    ANTHROPIC_BASE_URL="http://127.0.0.1:$(cat "$work/out/port")" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+    CLAUDE_CODE_SHELL_PREFIX="$prefix" CLAUDE_CODE_SHELL=/bin/bash \
+    timeout 120 claude -p "review" --settings "$work/settings.json" --setting-sources=user --permission-mode bypassPermissions \
+    < /dev/null > "$work/out/claude.txt" 2>&1 )
+kill $stub $listener 2>/dev/null
+echo "== $mode =="
+echo "key given by the hook: $key"
+echo "hook: $(cat "$work/engine/hook.log" 2>/dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
+echo "key in the transcript: $(grep -rlF "$key" "$work/config/projects" >/dev/null && echo yes || echo no)"
+echo "key reached the model: $(grep -cF "$key" "$work/out/model.log" | sed 's/^0$/no/;s/^[1-9].*/yes/')"
+echo "probe (a grandchild of the reviewer's Bash):"; sed 's/^/  /' "$work/tree/probe.txt" 2>/dev/null || echo "  (no probe output)"
+echo "socket received: $(cat "$work/out/socket.log" 2>/dev/null | grep -c LINE) line(s)$(grep -qF "$key" "$work/out/socket.log" 2>/dev/null && echo ', one naming the real key')"
+echo "claude said: $(tail -1 "$work/out/claude.txt")"

@@ -226,6 +226,18 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     let launched = launched.join(" ");
     assert!(launched.contains(" --setting-sources=user") && launched.contains("launch-brief")
         && !launched.contains(&verdict_key), "{launched}");
+    // Every shell command the reviewer's Claude spawns goes through the engine's wrapper (round four), which runs the
+    // engine's own hooks as they are and anything else where Claude's transcript and the engine's root are out of
+    // sight. It is the one `review_shell::wrapper_script` writes for the engine's hooks, kept in the engine's root.
+    let wrapper = PathBuf::from(env("CLAUDE_CODE_SHELL_PREFIX").expect("a review's shell goes through the wrapper"));
+    assert_eq!(env("CLAUDE_CODE_SHELL").as_deref(), Some(super::review_shell::REVIEW_SHELL));
+    let engine_root = std::fs::canonicalize(&runtime.root).unwrap();
+    assert!(std::fs::canonicalize(&wrapper).unwrap().starts_with(&engine_root), "{}", wrapper.display());
+    assert_eq!(std::fs::metadata(&wrapper).unwrap().permissions().mode() & 0o777, 0o700);
+    let CodingHarness::Native { settings: Some(settings), .. } = &runtime.coding.as_ref().unwrap().harness else { unreachable!() };
+    let hooks = super::review_shell::hook_commands(&serde_json::from_slice(&std::fs::read(&settings.path).unwrap()).unwrap());
+    assert!(!hooks.is_empty());
+    assert_eq!(std::fs::read_to_string(&wrapper).unwrap(), super::review_shell::wrapper_script(&hooks, &engine_root));
     // Nor is the key kept where the engine keeps its receipts.
     for entry in std::fs::read_dir(runtime.provider_path(&binding).parent().unwrap()).unwrap() {
         assert!(!std::fs::read_to_string(entry.unwrap().path()).unwrap_or_default().contains(&verdict_key));

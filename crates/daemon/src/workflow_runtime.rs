@@ -94,6 +94,7 @@ pub use coding::{AGENT_REVIEWER, CodingConfigExt,CodingConfig, CodingCommand, Co
 pub(crate) use coding::PinnedDefinition;
 pub use coding_execute::{CodingReviewReceipt, CodingCiReceipt};
 mod verdict_key;
+mod review_shell;
 mod wire_commands;
 pub(crate) use wire_commands::{GetView, encode_plan_get};
 mod wire_history;

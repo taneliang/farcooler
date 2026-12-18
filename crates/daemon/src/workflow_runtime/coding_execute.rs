@@ -212,7 +212,7 @@ impl Exec {
         if bytes.len() > 8 * 1024 * 1024 { return Err(Error::Refused("oversized coding receipt")); }
         Ok(bytes)
     }
-    fn launch_file(&self, path: &Path, text: &str) -> Result<()> {
+    pub(super) fn launch_file(&self, path: &Path, text: &str) -> Result<()> {
         match self.bytes(path) {
             Ok(raw) if raw == text.as_bytes() => Ok(()),
             Ok(_) => Err(Error::Refused("foreign launch file")),
@@ -240,6 +240,10 @@ impl Exec {
                     let model = self.run_model(binding);
                     let preset = model.as_deref().unwrap_or(preset);
                     let agent = preset.split(':').next().unwrap_or("");
+                    let agent_review = matches!(kind, StageKind::Review(Reviewer::Agent));
+                    if launch && agent_review && let Some(why) = super::review_shell::review_agent_refusal(agent) {
+                        return Err(Error::Refused(why));
+                    }
                     // The hooks this agent runs with, as publication judges them (ov-1206).
                     match harness.agent_hooks(agent).filter(|_| launch) {
                         Some(AgentHooks::Settings(settings)) => settings.verify()?,
@@ -292,6 +296,13 @@ impl Exec {
                     command.environment.entry("COLORTERM".into()).or_insert_with(|| "truecolor".into());
                     command.environment.insert("FARCOOLER_NATIVE_SESSION".into(), Self::native_session(binding));
                     command.environment.insert("FARCOOLER_NATIVE_HOOK_SOCKET".into(), self.native_socket(binding).to_string_lossy().into_owned());
+                    // Every shell command a reviewer's Claude spawns goes through the engine's wrapper, which keeps all
+                    // but the engine's own hooks from Claude's transcript and the engine's root (ov-1947).
+                    if agent_review && agent == "claude" {
+                        let wrapper = self.review_shell(binding, settings.as_ref(), launch)?;
+                        command.environment.insert("CLAUDE_CODE_SHELL_PREFIX".into(), wrapper.to_string_lossy().into_owned());
+                        command.environment.insert("CLAUDE_CODE_SHELL".into(), super::review_shell::REVIEW_SHELL.into());
+                    }
                     command
                 }
             },
