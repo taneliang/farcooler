@@ -75,6 +75,7 @@ mod dependency_seed;
 mod disk_usage;
 mod hold_reconcile;
 mod owned_directories;
+mod agent_github;
 mod scratch_sweep;
 #[cfg(test)]
 mod repin_reply_tests;

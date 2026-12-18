@@ -477,6 +477,10 @@ impl Exec {
         // without requiring local output to survive recovery or an upgrade.
         let pinned_environment = command.environment.clone();
         self.attach_owned_directory(binding, owner, &mut command)?;
+        // An agent holds no GitHub credential of the owner's: the engine pushes (ov-1943).
+        if matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build | StageKind::Review(_))) {
+            super::agent_github::scope_step(&self.root, &mut command.environment)?;
+        }
         self.cap_tests(&binding.effect.kind, &binding.effect.machine_env, &mut command.environment);
         if let Err(error) = Self::budget_cargo(&binding.effect.kind, &mut command.environment) {
             tracing::warn!(effect = %binding.effect.id, %error, "the step's cargo runs outside the machine's CPU budget");
