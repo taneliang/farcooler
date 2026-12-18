@@ -498,7 +498,7 @@ def canary_trigger_problems(text):
             if step.startswith("- uses: actions/checkout") and not re.search(rf"^ref: {re.escape(sha)}$", step, re.M):
                 problems.append(f"`{job}` has a checkout without `ref: {sha}`, so it builds main's moving head")
         # Only the publishing jobs hold the feed's credentials.
-        if job not in PUBLISHERS and re.search(r"CLOUDFLARE_|wrangler", keys.get("steps", "")):
+        if job not in PUBLISHERS and re.search(r"CLOUDFLARE_|\bwrangler(@|\s+r2)|WRANGLER|bin/wrangler", keys.get("steps", "")):
             problems.append(f"`{job}` can write to the feed, but only {' and '.join(f'`{j}`' for j in PUBLISHERS)} may, after the CI gate")
     plan_steps = re.split(r"(?m)^(?=- )", plan.get("steps", ""))
     for step in plan_steps:
@@ -524,7 +524,7 @@ def canary_trigger_problems(text):
                 problems.append("`gate`'s step must have `id: gate`")
             if re.search(r"^(if|continue-on-error):", runs[0], re.M) or re.search(r"\|\|\s*(true|:|exit 0)", runs[0]):
                 problems.append("`gate`'s step has an `if`, continue-on-error or `|| true`, so a red CI can pass it")
-    built = {"publish-linux": "linux", "publish-mac": "mac-runner"}
+    built = {"publish-linux": "linux", "publish-mac": "mac-sign"}
     for name in PUBLISHERS:
         job = jobs.get(name)
         if job is None:
@@ -944,26 +944,26 @@ def self_test():
         ("the gate step with continue-on-error", "        id: gate\n", "        id: gate\n        continue-on-error: true\n", 1),
         ("the gate step with an if", "        id: gate\n", "        id: gate\n        if: always()\n", 1),
         ("the gate's id dropped", "        id: gate\n", "", 1),
-        ("a publish job run without the gate's output", "    needs: [plan, gate, mac-runner, publish-linux]\n    if: ${{ needs.gate.outputs.publish == 'true' }}\n", "    needs: [plan, gate, mac-runner, publish-linux]\n", 1),
-        ("a publish job run under always()", "    needs: [plan, gate, linux]\n    if: ${{ needs.gate.outputs.publish == 'true' }}\n", "    needs: [plan, gate, linux]\n    if: ${{ always() }}\n", 1),
-        ("a publish job that no longer needs the gate", "    needs: [plan, gate, linux]\n", "    needs: [plan, linux]\n", 1),
-        ("the Mac publish built from nothing", "    needs: [plan, gate, mac-runner, publish-linux]\n", "    needs: [plan, gate, publish-linux]\n", 1),
-        ("the Mac publish overlapping the Linux one", "    needs: [plan, gate, mac-runner, publish-linux]\n", "    needs: [plan, gate, mac-runner]\n", 1),
+        ("a publish job run without the gate's output", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n    if: ${{ needs.gate.outputs.publish == 'true' }}\n", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n", 1),
+        ("a publish job run under always()", "    needs: [plan, gate, linux, wrangler]\n    if: ${{ needs.gate.outputs.publish == 'true' }}\n", "    needs: [plan, gate, linux, wrangler]\n    if: ${{ always() }}\n", 1),
+        ("a publish job that no longer needs the gate", "    needs: [plan, gate, linux, wrangler]\n", "    needs: [plan, linux, wrangler]\n", 1),
+        ("the Mac publish built from nothing", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n", "    needs: [plan, gate, publish-linux, wrangler]\n", 1),
+        ("the Mac publish overlapping the Linux one", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n", "    needs: [plan, gate, mac-sign, wrangler]\n", 1),
         ("the gate job skippable", "    name: Wait for CI\n", "    name: Wait for CI\n    if: always()\n", 1),
         ("the gate not exporting its verdict", "      publish: ${{ steps.gate.outputs.publish }}\n", "      publish: 'true'\n", 1),
         ("the gate cancelling a green build", "      group: canary-publish\n      cancel-in-progress: false\n", "      group: canary-publish\n      cancel-in-progress: true\n", 1),
-        ("the Linux writer off the manifest group", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Test the Linux", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Test the Linux", 1),
-        ("the Mac writer off the manifest group", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed", 1),
+        ("the Linux writer off the manifest group", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4\n        with:\n          node-version-file: .nvmrc\n      - name: Test the Linux", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4\n        with:\n          node-version-file: .nvmrc\n      - name: Test the Linux", 1),
+        ("the Mac writer off the manifest group", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the locked wrangler", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the locked wrangler", 1),
         ("the feed's token in the Mac build", "      - name: Test the standalone runner package verifier\n",
          "      - name: Test the standalone runner package verifier\n        env:\n          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n", 1),
         ("a bare wrangler upload in the build job", "      - name: Test the standalone runner package verifier\n",
          "      - run: npx --yes wrangler@4 r2 object put x --file y\n      - name: Test the standalone runner package verifier\n", 1),
         ("the Linux publish skipping its package script", "          scripts/package-linux-runner.sh \"$RUNNER_TEMP/linux-runners\" \\\n            \"$RUNNER_TEMP/live-index\" \"$RUNNER_TEMP/standalone-linux-runner\"\n", "          true\n", 1),
-        ("a publish job with continue-on-error", "    needs: [plan, gate, mac-runner, publish-linux]\n", "    needs: [plan, gate, mac-runner, publish-linux]\n    continue-on-error: true\n", 1),
+        ("a publish job with continue-on-error", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n    continue-on-error: true\n", 1),
         ("the wire checkout's ref deleted", "          # The commit pushed, not main's head.\n          ref: ${{ needs.plan.outputs.sha }}\n", "", 1),
         ("the linux call's ref deleted", "      channel: canary\n      ref: ${{ needs.plan.outputs.sha }}\n", "      channel: canary\n", 1),
-        ("the mac runner's checkout ref deleted", "    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Set standalone build directories",
-         "    steps:\n      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - name: Set standalone build directories", 1),
+        ("the mac runner's checkout ref deleted", "    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Set standalone build directories",
+         "    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          fetch-depth: 0\n      - name: Set standalone build directories", 1),
         ("the gate checkout's ref deleted", "        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Wait for CI",
          "        with:\n          fetch-depth: 0\n      - name: Wait for CI", 1),
         ("main's head built", "          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Wait for CI",
