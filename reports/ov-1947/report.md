@@ -206,6 +206,66 @@ for `farcoolerd.sock`, and it shows the test would see the hole. `gate_tests::th
 checks that a service-mode launch hides the root's parent on top of round ten's list, and that no writable folder
 holds it.
 
+## Correction to the eleventh round
+
+Round eleven's residual said "every socket the engine and the agents it starts bind is in those folders ... other
+lanes' test sockets". That was false. Every lane's gate runs its tests with `TMPDIR` under `~/.cache/fct`
+(`scripts/test-leak-check.py`: `FC_TEST_TMP_ROOT`, else `~/.cache/fct`; `docs/ci/gate-flaky.md`). That folder is
+neither a build folder nor the daemon's temp, so it was visible read-only inside the sandbox, and nothing bound there
+later was masked. On this runner it holds live sockets of real test daemons and their hook sockets (65 when I looked:
+`round-12-real-layout.txt`). Tests also start real tmux servers there: `a_cutover_survives_every_crash` sets
+`TMUX_TMPDIR` under `scratch::short`, which is the gate's `~/.cache/fct/fcl-*/<pid>`. So a long-running sandboxed
+`build.rs` or test could wait for a new tmux socket there and run `tmux -S <it> run-shell CMD`. CMD runs unconfined,
+rewrites the hooks' program, and the next tool call gives the forged pass: round five's attack again. A test daemon's
+API was reachable the same way. The rest of the reason was cut short, and `workflow get` refused this session again
+(`scope denied: known caller required`), so this round follows the part I could read.
+
+**What round twelve does.** Rounds six to eleven each hid the folders where a socket had been found, and each left
+the next one. So the view is turned around rather than adding `~/.cache/fct` to the list. A socket can only be bound in
+a folder its binder can write. On Linux, every folder the user can write is now hidden (`review_shell::user_folders`):
+
+- the daemon's home folder, whole;
+- `/run` (the user's runtime folder, and every root service's socket a restart binds again), `/dev/shm`, `/var/tmp`;
+- every other folder the user can write, found by a scan from `/` at launch (`writable_folders`: outermost only, no
+  links followed, `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/snap` and home not walked). On this runner that is
+  `/mnt/build`, `/home/linuxbrew/.linuxbrew`, `/var/crash`, `/var/metrics`, `/var/lib/BrlAPI`, `/var/log/installer` and
+  `/usr/share/ppd/custom`. The walk takes about a second, so it is kept for five minutes; only root can make a new
+  folder the user can write outside those.
+
+What a build needs from them comes back read-only (`shown_folders`). That is the toolchains the daemon's environment
+names (`CARGO_HOME` or `~/.cargo`, `RUSTUP_HOME` or `~/.rustup`, `NVM_DIR`, `BUN_INSTALL`, `GOPATH`, `HOMEBREW_PREFIX`),
+every `PATH` folder, git's config (`~/.gitconfig`, `~/.config/git`), and the tree's git folder and its repository's
+common folder (`git_folders`). Each is shown at its own path, so a linked `~/.gitconfig` is still found. None is shown
+that is, leads into or holds a folder where the engine keeps sockets (its temp, `TMUX_TMPDIR`, runtime folder, build
+folders, root, data folder) or Claude's config folder. A `PATH` folder in `~/.claude` was the one this runner turned
+up. The tree, build folder, scratch and the review's own temp are bound back writable, as before. macOS is unchanged:
+its profile already refuses unix-socket connects outside the writable folders.
+
+This also takes the rest of home out of sight, not just out of write: `~/.ssh` (keys and ControlMaster sockets, which
+reach the owner's other machines), `~/.gnupg`, `~/.config`, other agents' scratchpads.
+
+Standing tests:
+
+- `review_shell::tests::a_socket_bound_later_anywhere_in_the_home_folder_is_out_of_reach` uses a test home with a
+  toolchain in it. Once the command says from inside that it started, the test binds a test daemon's socket under
+  `.cache/fct` in a folder that was there from the start, and then a tmux-like socket in a folder made after. With home
+  hidden the command connects to neither and the listener accepts nothing. Of home it sees only the toolchain, which
+  runs and can't be written. The control is round eleven's view of the same home (read-only, not hidden): there the
+  command connects and its bytes are accepted. That reproduces the send-back.
+- `the_folders_the_user_can_write_are_found` checks the scan. It finds the outermost writable folder only, passes over a
+  closed one, doesn't follow a link and skips what it's told to.
+- `only_toolchains_and_the_trees_git_folder_come_back` checks the shown list. A linked `.gitconfig` is shown at its own
+  path. A link into the engine's folders, a `PATH` folder in a build folder, a folder holding one, and a whole hidden
+  folder are refused.
+- `gate_tests::the_verdict_command_writes_the_receipt_the_gate_reads` checks that a launch hides round eleven's list
+  and then the user's folders, home first, and that no shown folder is in or holds an engine folder, in service mode
+  as well.
+- `evidence/verdict-proof/round-12-real-layout.txt` is this runner's real layout, from inside the wrapper the engine
+  would write here. None of the 71 host sockets and none of the 65 under `~/.cache/fct` is there inside, and
+  `~/.cache/fct` itself isn't. `/run`, `/dev/shm`, `/var/tmp` and `/mnt/build` are empty. cargo, rustc, node and git
+  work (`git log`, `git status`, `git config user.name`), `~/.cargo` can't be written, and
+  `cargo metadata --offline` and `cargo check -p farcooler-core` pass.
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -520,20 +580,51 @@ Standing regression tests:
   always has, so a candidate can tamper with the runner before its review ever starts. This ticket is about the
   review's verdict being forged by what the reviewer runs. Confining build steps is a larger change. Proposed
   follow-up: **"Engine: a build step's processes can't write the runner's binaries or hooks."**
-- **A socket bound after the command starts, outside the hidden folders.** The masks cover each socket that
-  `/proc/net/unix` lists when the command starts. The hidden folders are empty inside, so nothing bound in them later
-  can be reached either. Since round ten that includes the engine's real temp folder, runtime folder, `TMUX_TMPDIR` and
-  every lane's build folder, as the daemon sees them, whatever the command's `TMPDIR` says. A server the engine doesn't
-  start that binds a new socket later somewhere else (a user's own program in their home, say) would be reachable by a
-  command still running. Every socket the engine and the agents it starts bind is in those folders: the agents'
-  `cc-socks`, pane fanouts, other lanes' test sockets, tmux. The daemon's and hooks' sockets
-  are in the daemon's data folder, which is hidden since round eleven. A mask holds only until its socket is unlinked:
-  a socket outside the hidden folders that is unlinked and bound again at the same path while a command runs (a user's
-  own server restarting, say) is reachable by that command. Proposed follow-up if this matters: **"Engine: a review's
-  commands run with Landlock's unix-socket scope where the kernel has it."**
+- **A socket bound after the command starts, where a command can still see it.** Since round twelve, every folder the
+  user can write is hidden on Linux (home, `/run`, `/dev/shm`, `/var/tmp`, and every other one the launch's scan
+  finds), so no socket the user's other processes bind later is in sight: another lane's gate, its test daemons and
+  tmux servers, other agents, the user's own programs. What is still in sight:
+  - Sockets in the read-only shown folders: the toolchains, `PATH` folders, git's config and the repository's git
+    folder. Nothing the engine starts binds a socket in these. `git fsmonitor--daemon`, if someone enabled it, binds
+    one in the git folder, and it runs no commands.
+  - Sockets of root's services in system folders outside `/run` (say `/var/lib/...`). Those live when the command
+    starts are masked, but a mask holds only until its socket is unlinked: one bound again at the same path while a
+    command runs is reachable.
+  - A folder the user can write that root makes after the scan, which the next scan finds (within five minutes).
+
+  Proposed follow-up if those matter: **"Engine: a review's commands run with Landlock's unix-socket rules where the
+  kernel has them."** This runner's kernel (7.0, Landlock ABI 8) has no pathname unix-connect right: bits above
+  `IOCTL_DEV` are refused.
+- **Toolchains outside the shown list aren't there.** A `~/.local/bin` program that links into `~/.local/share` (say
+  `claude`), or a Homebrew program when `HOMEBREW_PREFIX` isn't set in the daemon's environment, won't run inside a
+  review. Cargo, rustup, Node, Bun and git do. A command that needs another tool sees it missing and fails. It is never
+  given more.
 - **macOS doesn't make temp private.** `sandbox-exec` can't mount, so on macOS `/tmp` and `$TMPDIR` stay writable
   (and count as writable for the hooks' check), but for every `claude-$UID` other than the review's own (round seven), and unix-socket connections are refused everywhere but under the
   tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.
+
+## Tests run (round twelve)
+
+`cargo nextest run -p farcooler-daemon --test-threads 4 --no-fail-fast -E 'test(review_shell) | test(gate_tests) | test(verdict)'`
+(load about 16 from other lanes): 50 run, 50 passed. That includes the three new `review_shell` tests and the changed
+gate test. In `a_socket_bound_later_anywhere_in_the_home_folder_is_out_of_reach`, the third case is the control: with
+home only read-only (round eleven's view), the command connects to a socket bound later under `.cache/fct` and the
+listener accepts its bytes. That reproduces the send-back. With home hidden, the same sequence connects to neither
+socket. After a clippy fix (a type alias for the scan's cache), `review_shell` again: 15 run, 15 passed. `cargo clippy
+-p farcooler-daemon --tests` reports nothing in the changed files.
+
+Full crate, `cargo nextest run -p farcooler-daemon --test-threads 4 --no-fail-fast`, with `FARCOOLER_*` unset (load
+about 17): 4471 run, 4461 passed, 10 failed. None of the ten is in code this round touched. Eight pass on a rerun once
+the hook CLI is built (`cargo build -p farcooler-cli --bin farcooler`, which five of them ask for) and this session's
+`GIT_*` variables are unset (`git_guard`'s test checks that `GIT_TERMINAL_PROMPT` is removed). The other one was a
+lease test under load. The remaining two, `people::tests::a_caller_detached_under_a_claude_neither_removes_nor_assigns`
+and `seat_tests::outside_the_runner_an_agent_is_still_an_agent`, read the caller's process tree. Here they run under
+this session's own Claude, and they see `Agent` where they expect `Unreadable`. I didn't run them on the commit before
+this round.
+
+The real layout (`round-12-real-layout.txt`) comes from the wrapper written by `write_the_wrapper_for_the_proof` with
+`PROOF_USER=1`, run by hand. No e2e run with the real `claude` this round: the wrapper's shape is the same (mount lists
+it already handles, plus one more list of read-only binds), and the new tests run the real wrapper and bwrap.
 
 ## Tests run (round eleven)
 

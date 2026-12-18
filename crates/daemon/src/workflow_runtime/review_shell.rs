@@ -161,7 +161,9 @@ pub(super) fn user_folders(home: &Path) -> Vec<PathBuf> {
 /// `writable_folders(/, skip)`, kept for a few minutes: the walk takes about a second, and only root makes a new folder
 /// the user can write outside the home folder.
 fn scanned_writable_folders(skip: &[PathBuf]) -> Vec<PathBuf> {
-    static SCAN: std::sync::Mutex<Option<(std::time::Instant, Vec<PathBuf>, Vec<PathBuf>)>> = std::sync::Mutex::new(None);
+    /// When it was walked, what it skipped, and what it found.
+    type Scan = (std::time::Instant, Vec<PathBuf>, Vec<PathBuf>);
+    static SCAN: std::sync::Mutex<Option<Scan>> = std::sync::Mutex::new(None);
     let mut scan = SCAN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, key, found)) = scan.as_ref() && key == skip && at.elapsed() < Duration::from_secs(300) {
         return found.clone();
