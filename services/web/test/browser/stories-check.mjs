@@ -21,8 +21,12 @@
 // change, run with --update (and --only, to take just that one) and commit the pictures it wrote; it also deletes
 // pictures whose story is gone.
 //
-// Pictures are drawn with DejaVu only (a fontconfig of the check's own), so they are the same on any Linux with
-// fonts-dejavu-core. Elsewhere the pictures are skipped and said to be; every other check runs.
+// Pictures are drawn the same on any Linux (ov-1956): by playwright-core's own Chromium (the build package-lock.json
+// pins), at device scale 1, with the DejaVu files in test/stories/fonts alone. A fontconfig of the check's own reads
+// only that folder and answers every family with DejaVu Sans, or DejaVu Sans Mono for those in --font-mono, so no
+// font of the machine's and no fallback is ever drawn. (Reading the system's DejaVu folder was not enough: CI's has
+// fonts-dejavu-extra too, and there "Segoe UI" fell back to DejaVu Serif.) Elsewhere, or with CHROME_PATH, the
+// pictures are skipped and said to be; every other check runs.
 //
 // A landing check passes FARCOOLER_WEB_TESTS (scripts/landing_policy.py): then only the story files whose bundle
 // reads a changed path run, and all of them if a stylesheet, index.html or the stories' own setup changed. CI runs
@@ -59,7 +63,7 @@ const FILES = [
   'test/stories/pane.stories.tsx',
 ]
 const SETUP = ['test/browser/stories-check.mjs', 'test/stories/harness.tsx', 'test/stories/story.ts', 'test/stories/stories.css',
-  'src/client/index.html', 'src/client/icons/sprite.svg', ...STYLESHEETS.filter(f => !f.startsWith('node_modules'))]
+  'src/client/index.html', 'src/client/icons/sprite.svg', ...readdirSync('test/stories/fonts').map(f => `test/stories/fonts/${f}`), ...STYLESHEETS.filter(f => !f.startsWith('node_modules'))]
 const SHOTS = 'test/stories/shots'
 // Failures found and filed, each by the story (a prefix of `file/Story`), the axe rule and the ticket that fixes it.
 // The check prints each one it meets; the ticket removes its line.
@@ -70,7 +74,7 @@ const KNOWN = [
 // The window's height at each width: a phone, a tablet upright and on its side, a laptop.
 const SIZES = { 390: 844, 768: 1024, 1024: 768, 1280: 800 }
 const THEMES = ['light', 'dark']
-const FONTS = '/usr/share/fonts/truetype/dejavu'
+const FONTS = 'test/stories/fonts'
 // A pixel differs when a channel moves by more than DELTA; a picture differs when more than PIXELS do.
 const DELTA = 24
 const PIXELS = 40
@@ -190,14 +194,19 @@ if (serve) {
 // ------------------------------------------------------------------ the checks
 
 async function check() {
-  const pictures = process.platform === 'linux' && existsSync(FONTS)
-  if (!pictures) console.log(`stories-check: NOT comparing pictures: they need Linux and ${FONTS} (fonts-dejavu-core)`)
+  const pictures = process.platform === 'linux' && !process.env.CHROME_PATH
+  if (!pictures) console.log('stories-check: NOT comparing pictures: they are drawn on Linux by playwright-core\'s own Chromium (no CHROME_PATH)')
   const fonts = mkdtempSync(join(tmpdir(), 'stories-fonts-'))
+  // Each family the page asks for, in its own lookup, gets DejaVu first and bound strongly, so Chromium takes it as
+  // the family's own font: the monospace stack's names DejaVu Sans Mono, every other name DejaVu Sans.
+  const mono = ['monospace', ...readFileSync('src/client/tokens.css', 'utf8').match(/--font-mono:([^;]*);/)[1].split(',').map(f => f.trim().replace(/^"|"$/g, ''))]
+  const prefer = (family, test = '') => `<match target="pattern">${test}<edit name="family" mode="prepend_first" binding="strong"><string>${family}</string></edit></match>`
   writeFileSync(join(fonts, 'fonts.conf'), `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
-  <dir>${FONTS}</dir>
+  <dir>${join(process.cwd(), FONTS)}</dir>
   <cachedir>${fonts}/cache</cachedir>
-  ${['sans-serif', 'system-ui', 'serif', 'monospace', 'ui-monospace'].map(f => `<alias><family>${f}</family><prefer><family>DejaVu Sans${f.includes('mono') ? ' Mono' : ''}</family></prefer></alias>`).join('\n  ')}
+  ${prefer('DejaVu Sans')}
+  ${[...new Set(mono)].map(f => prefer('DejaVu Sans Mono', `<test name="family" qual="any"><string>${f}</string></test>`)).join('\n  ')}
   <match target="font">
     <edit name="antialias" mode="assign"><bool>true</bool></edit>
     <edit name="hinting" mode="assign"><bool>false</bool></edit>
@@ -240,7 +249,7 @@ async function check() {
   for (const job of jobs) if (!job.walk && !job.engine) drawn.add(join(SHOTS, stem(job.file), `${job.name}.${job.theme}.${job.width}.png`))
   const run = async (job, attempt = 1) => {
     const id = `${stem(job.file)}/${job.name} ${job.theme} ${job.width}${job.walk ? ' keyboard' : ''}${job.engine ? ` ${job.engine}` : ''}`
-    const context = await (job.engine ? safari : browser).newContext({ viewport: { width: job.width, height: SIZES[job.width] }, colorScheme: job.theme, reducedMotion: 'reduce' })
+    const context = await (job.engine ? safari : browser).newContext({ viewport: { width: job.width, height: SIZES[job.width] }, deviceScaleFactor: 1, colorScheme: job.theme, reducedMotion: 'reduce' })
     await context.route(`${origin}/**`, async route => route.fulfill(await respond(new URL(route.request().url()).pathname, job.file)))
     const page = await context.newPage()
     // Generous: a busy machine (the landing check runs this beside other checks) loads a page slowly, not wrongly.

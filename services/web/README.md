@@ -118,8 +118,11 @@ node test/browser/stories-check.mjs --serve 6006             # browse them at ht
 **Accepting a change.** A picture that differs fails, and is written with a copy marking what moved under `--out`
 (by default `$TMPDIR/stories-check`; CI keeps it as the `stories-pictures` artifact). Look at it; if the change is
 meant, run with `--update` (and `--only` for just those) and commit the pictures. `--update` also deletes pictures
-whose story is gone. Pictures are drawn with DejaVu alone (`fonts-dejavu-core`), so they are the same on any Linux;
-on a Mac the check runs everything but the pictures.
+whose story is gone. The command is the same on carson and in CI, and so are the pictures: they are drawn by
+playwright-core's own Chromium (the build `package-lock.json` pins) at device scale 1, with the DejaVu files in
+`test/stories/fonts/` and no other font, each family the page names answered by DejaVu Sans (DejaVu Sans Mono for
+`--font-mono`) so nothing falls back to a font of the machine's (ov-1956). On a Mac, or with `CHROME_PATH` set, the
+check runs everything but the pictures.
 
 A new story file goes in the check's `FILES`, which the check holds to the folder. A failure found and filed rather
 than fixed goes in its `KNOWN`, with the ticket. The landing check runs only the story files whose bundle reads a
