@@ -108,8 +108,15 @@ function standInPage() {
     const token = crypto.getRandomValues(new Uint8Array(32))
     const sshd = new WebSocket(splice)
     sshd.binaryType = 'arraybuffer'
-    const stream = { token, channel: null, out: [], from: 0, arrived: 0, told: 0, waiting: [], expiry: null }
-    const say = bytes => stream.channel?.readyState === 'open' && stream.channel.send(bytes)
+    const stream = { token, channel: null, out: [], from: 0, arrived: 0, told: 0, waiting: [], unsent: [], expiry: null }
+    // A channel the runner is handed can still be `connecting`: what is said
+    // before it opens waits for it, as the runner's reliable, ordered SCTP
+    // channel (crates/rtc keep.rs) holds a HELLO sent at once (ov-1960).
+    const say = bytes => {
+      const channel = stream.channel
+      if (channel?.readyState === 'open') channel.send(bytes)
+      else if (channel?.readyState === 'connecting') stream.unsent.push(bytes)
+    }
     const end = () => {
       clearTimeout(stream.expiry)
       kept.delete(hexOf(token))
@@ -137,6 +144,10 @@ function standInPage() {
       clearTimeout(stream.expiry)
       const old = stream.channel
       stream.channel = channel
+      stream.unsent = []
+      channel.onopen = () => {
+        if (stream.channel === channel) stream.unsent.splice(0).forEach(bytes => channel.send(bytes))
+      }
       old?.close()
       if (has === undefined) say(frame(0x10, token))
       else {
