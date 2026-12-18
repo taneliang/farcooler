@@ -146,6 +146,20 @@ describe('a stream that moves between tunnels', () => {
     expect(t.sent).toEqual([Uint8Array.of(2)])
   })
 
+  it('is framed, and cannot move, when the hello was lost as the channel opened (ov-1960)', async () => {
+    const { s, told } = stream()
+    const t = tunnel()
+    s.start(t)
+    s.write(bytes('SSH-2.0-page'))
+    s.heard(t, data('SSH-2.0-sshd'))
+    expect(text(await s.read())).toBe('SSH-2.0-sshd')
+    // Framed, not the page's own bytes bare.
+    expect(t.sent).toEqual([data('SSH-2.0-page')])
+    expect(s.keeps).toBe(false)
+    s.dropped(t)
+    expect(told).toEqual({ lost: 0, ended: 1 })
+  })
+
   it('runs bare over a runner that keeps nothing, and ends with its tunnel', async () => {
     const { s, told } = stream()
     const t = tunnel()

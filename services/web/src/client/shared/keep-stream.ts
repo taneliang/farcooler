@@ -135,8 +135,13 @@ export class KeptStream implements TunnelConn {
     if (carrier !== this.carrier) return
     this.heardAt = this.now()
     if (this.bare === null) {
-      this.bare = message[0] !== HELLO
-      if (!this.bare) {
+      // A bare stream starts with sshd's own text, which is never a frame's
+      // kind. A runner that keeps the stream starts with HELLO; but that one
+      // message can be lost as the channel opens, and the first heard is then
+      // its data. That stream is framed all the same, with no token to take
+      // it up by: it ends with its tunnel, as a bare one does (ov-1960).
+      this.bare = message[0] !== HELLO && message[0] !== DATA
+      if (message[0] === HELLO) {
         this.token = message.slice(1)
         return this.flush()
       }
