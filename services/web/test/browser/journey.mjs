@@ -84,6 +84,12 @@ export function finish(failures) {
 /// on each line. `load` imports a part, from the walk's own folder.
 export async function journey(stages, load, { workers = {} } = {}) {
   const name = basename(process.argv[1], '.mjs')
+  // A walk drives its own disposable core, never the board of the agent session that started it: the CLI reads
+  // FARCOOLER_WORKSPACE and the native-session variables from the environment, so a gate run under a session
+  // otherwise filed its tasks in a workspace the walk's core doesn't have.
+  for (const key of Object.keys(process.env)) {
+    if (/^FARCOOLER_(WORKSPACE|NATIVE_|WORKFLOW_|RECEIPT|ITERATION|CANDIDATE|RESOURCE_GENERATION|POLICY_PIN|OPERATION_BINDING|DEFINITION_PIN)/.test(key)) delete process.env[key]
+  }
   const stage = args[0]
   if (!(stage in stages)) {
     console.error(`${name}: name a stage: ${Object.keys(stages).join(', ')}`)
