@@ -149,13 +149,37 @@ class BudgetTests(unittest.TestCase):
                 self.assertTrue(until(lambda: read(two, other) >= 2), "two's compilers get tokens")
                 self.assertLessEqual(len(one.held), 3)
 
-    def test_near_the_load_limit_nothing_is_lent_but_steps_go_on(self):
-        budget = self.budget(load=15.0)
-        with budget.step("cargo build"):
-            time.sleep(0.4)
-            self.assertEqual((budget.lent, held(self.folder)), (0, 1))
-            with budget.step("cargo check") as env:
+    def test_near_the_load_limit_each_keeps_its_share_and_lends_no_more(self):
+        one, two = self.budget(6, load=15.0), self.budget(6, load=15.0)
+        mine, other = [], []
+        def read(budget, into):
+            with contextlib.suppress(BlockingIOError):
+                into.append(os.read(budget.fifo, 1))
+            return len(into)
+        with one.step("cargo build"):
+            self.assertTrue(until(lambda: read(one, mine) == 5), "alone, its share is all of it, at any load")
+            with two.step("cargo check") if os.write(one.fifo, mine.pop()) else contextlib.nullcontext():
+                while mine:  # one's compilers end; what they give back beyond its share of 3 goes back at once
+                    os.write(one.fifo, mine.pop())
+                self.assertTrue(until(lambda: len(one.held) <= 3))
+                self.assertTrue(until(lambda: read(two, other) == 2), "two's compilers get their share")
+                time.sleep(0.4)
+                self.assertEqual((read(two, other), len(two.held)), (2, 3), "and no more near the limit")
+            with one.step("cargo check") as env:
                 self.assertIsNotNone(env)
+
+    def test_beyond_its_share_a_process_lends_one_token_a_ramp(self):
+        one, two = self.budget(6), self.budget(6)
+        mine = []
+        def read():
+            with contextlib.suppress(BlockingIOError):
+                mine.append(os.read(one.fifo, 1))
+            return len(mine)
+        with two.step("true"), one.step("cargo build"):
+            self.assertTrue(until(lambda: read() == 3), "its share of 3 and one more")
+            time.sleep(mb.RAMP / 2)
+            self.assertEqual(read(), 3)
+            self.assertTrue(until(lambda: read() == 4, 3 * mb.RAMP + 2), "then one a ramp, up to all two doesn't hold")
         over = self.budget(load=16.5)
         with over.step("true") as first:
             self.assertIsNotNone(first, "a gate's only step starts at any load")

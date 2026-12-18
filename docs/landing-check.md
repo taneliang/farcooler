@@ -152,8 +152,11 @@ holds slots from one machine-wide set (`scripts/machine_budget.py`), and so does
   step's build folder. In this repo it runs `scripts/cargo_budget.py`, so a cargo the agent runs that compiles
   holds slots and takes tokens like a gate's. However many slots are busy, builders compile no more at once than the
   budget has, and one alone may use all of it. `cargo metadata`, `cargo fmt` and the like run as they did.
-- **Near the load limit** (70% of it) no tokens are lent, and at 80% a gate starts a step only when it has none
-  running, so work outside the budget has room.
+- **A share at any load:** each process at work (a gate, a builder's cargo) lends up to an even share of the slots
+  whatever the load, all of them when it is alone. So load from outside the budget never drops a builder to one job.
+- **Beyond the share,** a process lends one more token a second at most, and only below 70% of the load limit. Past
+  that point it hands back at once what it lent beyond its share and nobody took. A token a compiler already holds
+  comes back when that compiler ends. At 80% a gate starts a step only when it has none running.
 
 A slot is a file lock, so a killed gate leaves none behind, and a gate the engine stopped isn't counted. The
 wait for slots is inside a step's time in the summary's timings file, not in its `Secs`. Run

@@ -19,9 +19,11 @@ in a shared FIFO would be lost with a killed compiler. Each process lends its sl
 back when nothing wants them. One that holds more than an even share gives some up when another is short. The
 slots of a process the engine has stopped for a landing check don't count, since it runs nothing (ov-1732).
 
-Near the load limit (LEND_BELOW) nothing is lent, and nearer still (START_BELOW) a gate starts a step only when it
-has none running. That leaves room for work outside the budget. A running step goes on with the one job Cargo
-always has, so a check slows down and never stops.
+Each process at work may lend up to an even share of the slots (all of them when it is alone) at any load: work
+outside the budget never pushes a builder or a check down to the one job Cargo always has (ov-1925). Beyond its
+share it lends one more token a RAMP at most, and only below LEND_BELOW of the load limit; past that it hands back
+at once what it lent beyond its share and nobody took. A token a compiler holds comes back when that compiler
+ends. Nearer the limit still (START_BELOW) a gate starts a step only when it has none running.
 
     scripts/machine_budget.py             # who holds what now
     scripts/machine_budget.py --self-test
@@ -50,6 +52,8 @@ LEAST = 4
 # Shares of the load limit, 14 and 16 on carson. The 1-minute load shows about a third of a change after 25 s, and a
 # compiler that has started runs to its end, so lending stops well short of the limit.
 LEND_BELOW, START_BELOW = 0.7, 0.8
+# Beyond its share, a process lends one more token this often at most: the load shows what it lent only later.
+RAMP = 1.0
 # The daemon's tests mostly wait: 4.5 busy cores at twelve threads (ov-1656).
 THREADS_PER_SLOT = 8 / 3
 TICK = 0.05
@@ -118,7 +122,7 @@ class Budget:
         self.held, self.lent = [], 0  # fds of every slot held; how many of them are in the FIFO or with a compiler
         self.waiting, self.running, self.compiling = [], 0, 0
         self.others, self.looked, self.overflow, self.counted = [], 0.0, 0, 0.0
-        self.closed, self.thread, self.note = False, None, None
+        self.closed, self.thread, self.note, self.ramped = False, None, None, 0.0
         self.tmp = Path(tempfile.mkdtemp(prefix="machine-budget-", dir=os.environ.get("FARCOOLER_SCRATCH") or None))
         fifo = self.tmp / "jobs"
         os.mkfifo(fifo)
@@ -225,19 +229,24 @@ class Budget:
                 request["ready"] = True
                 self.waiting.pop(0)
                 self.changed.notify_all()
-        near = load >= self.load_limit * LEND_BELOW
+        near, share, now = load >= self.load_limit * LEND_BELOW, self._share(), time.monotonic()
+        within = len(self.held) < share  # lent at any load
+        may = within or (not near and now - self.ramped >= RAMP)
         idle = self._unread()
-        if not self.waiting and self.compiling and not near and not idle and self.lent < self.most:
+        if not self.waiting and self.compiling and may and not idle and self.lent < self.most:
             if self._take():
                 self.lent += 1
                 os.write(self.fifo, b"+")
+                self.ramped = now if not within else self.ramped
             else:
                 short = True
-        elif idle > (1 if self.compiling and not near else 0):
+        elif near and len(self.held) > share and idle:
+            self._give_back(min(idle, len(self.held) - share))  # all of it at once
+        elif idle > (1 if self.compiling and (within or not near) else 0):
             self._give_back(1)
-        if len(self.held) > self._share() and self._another_is_short():
+        if len(self.held) > share and self._another_is_short():
             self._give_back(1)
-        self._say_short(short and len(self.held) < self._share())
+        self._say_short(short and len(self.held) < share)
 
     def _take(self):
         """One more slot of the machine's, if one is free and this process may have it."""

@@ -74,9 +74,46 @@ replays do show:
 - **A lone builder on a quiet machine gets the whole budget.** lone-budget-1 reached 15 rustc as soon as load fell
   under 14. The unit test shows the same.
 
+## After review: each builder keeps its share at any load
+
+Review found three faults in the replays above. five-budget-1 was +32%, lone-budget-1 took 115 s against 71 s, and
+five-budget-2 held load at 20 or more for 49 of 94 samples. The first two had one cause: above 70% of the limit
+nothing was lent. With the board at 15 to 18, every builder ran the one job it held, a lone one included.
+`scripts/machine_budget.py` now works like this:
+
+- **A share at any load.** Each process at work lends up to `slots // processes at work` whatever the load. A
+  builder alone has all 15 slots. Five have 3 each, which is still 15 in all. Load from outside the budget no longer
+  drops a builder to one job. That was the cause of +32% and 115 s.
+- **Beyond the share, slowly and only below 70%.** A process with others at work lends one token past its share per
+  second (`RAMP`), so its grant can't run ahead of the 1-minute load. At 70% or more it hands back at once every
+  token it lent past its share that no compiler took. Before, it handed back one token per tick and kept a spare.
+- **What can't change:** a token a running rustc holds comes back only when that rustc ends. In five-budget-2,
+  builder 1 was alone for 3 s, so the whole budget was its share. The others got their shares as its rustc ended,
+  with compiles at 15 in all throughout. Load above 20 there came from about 10 of load outside the budget, mostly
+  live builders whose cargo was still plain. The budget leaves 5 for that.
+
+**What is measured, and what isn't.** These replays can't run on carson. The charter forbids load runs there, and
+the orchestrator stopped the five-builder ones. A lone-builder pair, plain against budget at the same board load,
+was refused as well. So the comparison at matched load uses the budget's real code with the load faked, the same
+load on both sides of each check:
+
+| Check (same fake load on both sides) | Before this change | Now |
+|---|---|---|
+| Lone builder, load 6 against a limit of 5 (`cargo-budget-test`) | 1 job | 4 of 4, the same as at load 0 |
+| Three builders at that load | at most 3 | at most 4, the budget |
+| Alone at load 15 against 20, then a second arrives (`machine-budget-test`) | 0 tokens lent | all 5, then 3 each |
+| Beyond the share with another at work | all at once | one token a second |
+
+The live "after" hour is still not shown. It needs the runner rebuilt with this change and five builders on it,
+which can only happen after landing. Measure it then with `sample.py` and `hour.py` against the "before" table
+above. If it shows load over 20 with every builder's cargo in the budget, the cause is work outside cargo (test
+threads, agents). Fewer slots would not fix that.
+
 ## Tests
 
-- `scripts/cargo-budget-test.py` (6 tests, new; runs in `lane-gate.py --self-test`): three builders, each a real
+- `scripts/machine-budget-test.py`: near the limit a process keeps its share and lends no more; beyond its share
+  it lends one token a ramp. Both fail on the code before review.
+- `scripts/cargo-budget-test.py` (7 tests; the load test fails on the code before review, new; runs in `lane-gate.py --self-test`): three builders, each a real
   `cargo_budget.py` in front of a fake cargo that takes every jobserver token it can, never run more than the
   budget's 4 jobs between them. A builder alone gets all 4. Commands that compile nothing, a cargo inside a held
   step, and CI run as before. The exit status passes through.
@@ -93,7 +130,7 @@ replays do show:
 ## Follow-ups
 
 - The live "after" hour, once the runner ships this change. Run `sample.py` and `hour.py` from this folder.
-- If load still passes 20 with every builder's cargo in the budget, tune ov-1887's lending: stop lending sooner
-  after a quiet start, or count work outside the budget, rather than add more slots.
+- If load still passes 20 with every builder's cargo in the budget, count work outside the budget (test threads,
+  agents) rather than take away builders' shares or add slots.
 - Test threads and work outside cargo were most of this hour's load. ov-1857's cap of 4 test threads per step
   still allows 5 × 4 test processes, many of them multi-threaded.

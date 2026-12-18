@@ -50,7 +50,7 @@ with open(out + f".{os.getpid()}", "w") as f:
 '''
 
 # cargo_budget.py with the budget's folder and the load stood in for: the machine's own load is not the test's.
-RUN = ("import os, sys; sys.path.insert(0, {here!r}); os.getloadavg = lambda: (0.0, 0.0, 0.0)\n"
+RUN = ("import os, sys; sys.path.insert(0, {here!r}); os.getloadavg = lambda: (float(os.environ.get('FAKE_LOAD', 0)),) * 3\n"
        "import machine_budget as mb; from pathlib import Path; mb.FOLDER = Path({folder!r})\n"
        "import cargo_budget; sys.exit(cargo_budget.main(sys.argv[1:]))")
 
@@ -94,6 +94,15 @@ class CargoBudgetTests(unittest.TestCase):
         self.assertEqual(self.builder("test", "--workspace").wait(timeout=60), 0)
         [note] = self.notes()
         self.assertEqual((note["args"], note["jobs"]), (["test", "--workspace"], 4))
+
+    def test_heavy_load_outside_the_budget_leaves_each_builder_its_share(self):
+        # Load 6 against a limit of 5: past it, by work the budget doesn't hold. Dec 17's lone builder ran one job.
+        self.assertEqual(self.builder("build", FAKE_LOAD="6").wait(timeout=60), 0)
+        self.assertEqual([n["jobs"] for n in self.notes()], [4], "alone, all of it")
+        (self.dir / "out.count").unlink()
+        builders = [self.builder("build", "-p", f"crate{i}", FAKE_LOAD="6") for i in range(3)]
+        self.assertEqual([b.wait(timeout=60) for b in builders], [0, 0, 0])
+        self.assertLessEqual(self.most_at_once(), 4, "together, still within the budget")
 
     def test_what_compiles_nothing_or_holds_slots_already_runs_as_it_would(self):
         for args, env in ((["metadata"], {}), (["--version"], {}), (["build"], {"FC_MACHINE_BUDGET_HELD": "1"}),
