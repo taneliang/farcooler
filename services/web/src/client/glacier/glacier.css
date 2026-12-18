@@ -68,7 +68,7 @@
    as the page's one filled card and rows that open in place. Everything under
    a row's line starts where its title does. */
 .g-landings { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3) + var(--id-w) + var(--sp-3)); }
-.g-landings .g-body { position: relative; display: flex; flex-direction: column; }
+.g-landings .g-body { position: relative; display: flex; flex-direction: column; container: g-landings / inline-size; }
 .g-landings .g-body > * { flex: 1; min-height: 0; }
 .g-landings .g-body > .ui-empty, .g-landings .g-body > .ui-skeleton { position: absolute; z-index: 1; top: 0; left: 0; right: 0; margin: var(--sp-2) var(--list-inset); }
 .g-landings .v-row { left: var(--list-inset); right: var(--list-inset); }
@@ -109,6 +109,9 @@
 .g-landing-acts { display: flex; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .g-landings[data-phone] { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
 .g-landings[data-phone] .g-landing-line .g-key { display: none; }
+/* A narrow list (1280 with the orchestrator open is about 584 px; 768 is 640) gives the title the room: a closed row leaves its
+   review rounds out and an opened one says them, where the note gives way (ov-1978). 768 and 1024 keep them. */
+@container g-landings (width < 600px) { .g-landing-row:not([data-opened]) .g-landing-line .g-landing-rounds { display: none; } }
 /* A phone's row and commit keep their width for the title, as ov-1751's phone drawing drops a row's meta (ov-1978). */
 .g-landings[data-phone] .g-landing-rounds { display: none; }
 .g-landings[data-phone] :is(.g-landing-top, .g-landing-line) { min-height: calc(var(--touch-h) + var(--sp-1)); }
