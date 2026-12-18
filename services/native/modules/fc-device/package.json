@@ -1,0 +1,1 @@
+{ "name": "fc-device", "version": "0.0.1", "private": true, "main": "index.ts", "description": "The spike's device keys and passkeys (ov-1945)", "license": "UNLICENSED", "author": "Far Cooler", "homepage": "https://farcooler.dev" }

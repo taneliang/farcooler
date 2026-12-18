@@ -1,0 +1,109 @@
+package dev.farcooler.device
+
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.Signature
+import java.security.cert.X509Certificate
+import java.security.spec.ECGenParameterSpec
+
+/// The spike's device module (ov-1945): a session key that never leaves the
+/// Android Keystore, and passkeys through Credential Manager.
+class FcDeviceModule : Module() {
+  override fun definition() = ModuleDefinition {
+    Name("FcDevice")
+
+    Function("sessionKey") { alias: String ->
+      val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      val made = !store.containsAlias(alias)
+      if (made) {
+        try {
+          generate(alias, strongBox = true)
+        } catch (e: Exception) {
+          // No StrongBox on this device (StrongBoxUnavailableException, API 28+): the TEE, or software.
+          generate(alias, strongBox = false)
+        }
+      }
+      val entry = store.getEntry(alias, null) as KeyStore.PrivateKeyEntry
+      val info = KeyFactory.getInstance(entry.privateKey.algorithm, "AndroidKeyStore")
+        .getKeySpec(entry.privateKey, KeyInfo::class.java)
+      val level = if (Build.VERSION.SDK_INT >= 31) {
+        when (info.securityLevel) {
+          KeyProperties.SECURITY_LEVEL_STRONGBOX -> "strongbox"
+          KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> "tee"
+          KeyProperties.SECURITY_LEVEL_SOFTWARE -> "software"
+          else -> "unknown (${info.securityLevel})"
+        }
+      } else {
+        @Suppress("DEPRECATION")
+        if (info.isInsideSecureHardware) "hardware" else "software"
+      }
+      val chain = store.getCertificateChain(alias) ?: emptyArray()
+      mapOf(
+        "publicKey" to Base64.encodeToString(entry.certificate.publicKey.encoded, Base64.NO_WRAP),
+        "securityLevel" to level,
+        "hardware" to (level == "strongbox" || level == "tee" || level == "hardware"),
+        "chain" to chain.size,
+        "root" to ((chain.lastOrNull() as? X509Certificate)?.subjectX500Principal?.name ?: ""),
+        "made" to made,
+      )
+    }
+
+    Function("sign") { alias: String, data: String ->
+      val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      val entry = store.getEntry(alias, null) as KeyStore.PrivateKeyEntry
+      val signature = Signature.getInstance("SHA256withECDSA").apply {
+        initSign(entry.privateKey)
+        update(data.toByteArray(Charsets.UTF_8))
+      }.sign()
+      Base64.encodeToString(signature, Base64.NO_WRAP)
+    }
+
+    AsyncFunction("passkeyCreate") Coroutine { requestJson: String ->
+      val activity = appContext.currentActivity ?: throw CodedException("ERR_NO_ACTIVITY", "No activity to show the passkey sheet over", null)
+      try {
+        val response = CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(requestJson))
+        (response as CreatePublicKeyCredentialResponse).registrationResponseJson
+      } catch (e: Exception) {
+        throw CodedException("ERR_PASSKEY", "${e.javaClass.simpleName}: ${e.message}", e)
+      }
+    }
+
+    AsyncFunction("passkeyGet") Coroutine { requestJson: String ->
+      val activity = appContext.currentActivity ?: throw CodedException("ERR_NO_ACTIVITY", "No activity to show the passkey sheet over", null)
+      try {
+        val result = CredentialManager.create(activity)
+          .getCredential(activity, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(requestJson))))
+        (result.credential as PublicKeyCredential).authenticationResponseJson
+      } catch (e: Exception) {
+        throw CodedException("ERR_PASSKEY", "${e.javaClass.simpleName}: ${e.message}", e)
+      }
+    }
+  }
+
+  private fun generate(alias: String, strongBox: Boolean) {
+    val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+      .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+      .setDigests(KeyProperties.DIGEST_SHA256)
+      // Asks for a key attestation chain, which says where the key was made.
+      .setAttestationChallenge(alias.toByteArray(Charsets.UTF_8))
+      .apply { if (Build.VERSION.SDK_INT >= 28) setIsStrongBoxBacked(strongBox) }
+      .build()
+    KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply { initialize(spec) }.generateKeyPair()
+  }
+}

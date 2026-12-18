@@ -560,7 +560,7 @@ WEB_TESTS_ALL = (
 WEB_TESTS_GRAPH = ("services/web/src/", "services/web/test/", "services/common/", "test/fixtures/",
                    "services/relay/test/fixtures/", "crates/client/src/testdata/")
 # No web test imports or runs these, `?raw` imports aside (web_raw_importers).
-WEB_TESTS_NEVER = ("docs/", "reports/", ".claude/", ".config/", ".github/", "services/relay/",
+WEB_TESTS_NEVER = ("docs/", "reports/", ".claude/", ".config/", ".github/", "services/native/", "services/relay/",
                    "services/site/", "services/web/README.md", "services/web/.gitignore")
 # The host run execs plan_view_bin, farcooler-client's example: Rust it is built from runs all of that run.
 WEB_NEEDS_CRATE = "farcooler-client"

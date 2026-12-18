@@ -1,0 +1,40 @@
+{
+  "name": "farcooler-native",
+  "private": true,
+  "version": "0.0.1",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo run:android",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "fingerprint": "node scripts/fingerprint-check.mjs",
+    "updates:serve": "node updates/server.mjs",
+    "updates:publish": "node updates/publish.mjs"
+  },
+  "dependencies": {
+    "@base-ui/react": "1.9.0",
+    "@expo/metro-runtime": "~58.0.19",
+    "@react-navigation/native": "^7.1.0",
+    "@react-navigation/native-stack": "^7.3.0",
+    "expo": "58.1.4",
+    "expo-build-properties": "~58.0.12",
+    "expo-notifications": "~58.1.12",
+    "expo-status-bar": "~58.0.6",
+    "expo-updates": "~58.0.24",
+    "markdown-it": "15.0.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-web": "~0.21.4",
+    "react-native-webview": "14.0.1"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.2.0",
+    "typescript": "~5.9.0"
+  }
+}

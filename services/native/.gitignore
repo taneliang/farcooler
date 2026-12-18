@@ -1,0 +1,8 @@
+node_modules/
+# `expo prebuild` writes these; the spike keeps them generated (CNG), never committed.
+/android/
+/ios/
+/dist/
+.expo/
+# What `npm run updates:publish` stores for the local updates server.
+local/store/

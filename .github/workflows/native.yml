@@ -1,0 +1,130 @@
+# The native app spike (ov-1945, services/native). Beside CI, not inside it:
+# nothing here holds a landing.
+#
+# - fingerprint: says whether a change needs a new native build or whether an
+#   over-the-air update carries it (Expo's fingerprint, against the base).
+# - ios-simulator: builds the app for the iOS Simulator on a macOS runner,
+#   installs it, opens it on its device checks and passes when the app's first
+#   check reaches the local test setup. No signing, no Apple account, no
+#   secrets. Each step's time goes to the job summary and to timing.json, so
+#   the first run after landing measures what an iOS build costs.
+name: Native
+
+on:
+  push:
+    branches: [main]
+    paths: ['services/native/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['services/native/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'shared' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  fingerprint:
+    name: Native build needed?
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/native/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit -p .
+      - run: npm test
+      - name: Compare the fingerprint with the base
+        id: fingerprint
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=HEAD~1; fi
+          node scripts/fingerprint-check.mjs --base "$BASE"
+
+  ios-simulator:
+    name: iOS Simulator build and smoke test
+    runs-on: macos-latest
+    # Cold: about 10 minutes of pods and 15 to 25 of Xcode, by Expo's own
+    # numbers for a project this size; the first run replaces the guess.
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: services/native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/native/package-lock.json
+      - name: Start the clock
+        run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          echo "LAST=$(date +%s)" >> "$GITHUB_ENV"
+          echo '{}' > "$RUNNER_TEMP/timing.json"
+      - name: Install packages
+        run: |
+          npm ci --no-audit --no-fund
+          node scripts/lap.mjs install
+      - name: Prebuild and install pods
+        run: |
+          npx expo prebuild --platform ios --clean
+          node scripts/lap.mjs prebuild
+      - name: Build for the Simulator
+        run: |
+          set -o pipefail
+          workspace=$(ls -d ios/*.xcworkspace | head -1)
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -40
+          echo "APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/*.app | head -1)" >> "$GITHUB_ENV"
+          node scripts/lap.mjs xcodebuild
+      - name: Boot a Simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices
+            const ios = Object.entries(d).filter(([k]) => k.includes("iOS")).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
+            const phone = ios.flatMap(([, v]) => v).reverse().find(x => x.name.startsWith("iPhone"))
+            process.stdout.write(phone.udid)')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          node scripts/lap.mjs boot
+      - name: Smoke test
+        run: |
+          node local/server.mjs --port 8787 > "$RUNNER_TEMP/local.log" 2>&1 &
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl openurl "$UDID" 'farcooler-spike://device?run=1' || xcrun simctl launch "$UDID" dev.farcooler.spike
+          node scripts/smoke.mjs --url http://localhost:8787/log --want 'device: sessionKey' --seconds 240
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/ios-device.png"
+          node scripts/lap.mjs smoke
+      - name: Timing
+        if: always()
+        run: |
+          node -e '
+            const t = require(process.env.RUNNER_TEMP + "/timing.json")
+            const lines = ["### iOS Simulator job", "", "| Step | Seconds |", "|---|---|", ...Object.entries(t).map(([k, v]) => `| ${k} | ${v} |`)]
+            lines.push(`| total | ${Math.round(Date.now() / 1000) - Number(process.env.STARTED)} |`)
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n")'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator
+          path: |
+            ${{ runner.temp }}/timing.json
+            ${{ runner.temp }}/local.log
+            ${{ runner.temp }}/ios-device.png
+          if-no-files-found: ignore

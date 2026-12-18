@@ -146,7 +146,7 @@ NO_READER = (
     # Workflows other than ci.yml (judged by job below), and the other services. A fixtures
     # folder under services/ is not covered: list its files in READERS.
     ".github/workflows/", ".github/actionlint.yaml",
-    "services/common/", "services/relay/", "services/site/", "services/web/",
+    "services/common/", "services/native/", "services/relay/", "services/site/", "services/web/",
     "scripts/fixtures/", "scripts/site-proof-fixtures/", "scripts/actionlint/",
     # Deleted trees, still named by diffs against an older green commit.
     "apps/", "scripts/macos-entitlements-test.sh",

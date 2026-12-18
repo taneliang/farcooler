@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Far Cooler",
+    "slug": "farcooler-native-spike",
+    "version": "0.0.1",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "scheme": "farcooler-spike",
+    "runtimeVersion": { "policy": "fingerprint" },
+    "updates": {
+      "url": "http://10.0.2.2:8787/api/manifest",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
+    "ios": {
+      "bundleIdentifier": "dev.farcooler.spike",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "dev.farcooler.spike",
+      "permissions": ["android.permission.POST_NOTIFICATIONS"]
+    },
+    "plugins": [
+      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      "expo-notifications"
+    ]
+  }
+}
