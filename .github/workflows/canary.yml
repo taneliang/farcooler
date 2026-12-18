@@ -212,7 +212,7 @@ jobs:
           cp "$RUNNER_TEMP"/mac-unsigned/farcooler* "$RUNNER_TEMP/mac-signing/release/"
 
       - name: Sign and notarise the runner binaries
-        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash -p --noprofile --norc -eo pipefail {0}
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -408,7 +408,7 @@ jobs:
           node "$WRANGLER" r2 object get "farcooler-updates/canary/runner/arm64/latest" \
             --file "$RUNNER_TEMP/live-index" --remote
       - name: Sign and package the Linux runners
-        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash -p --noprofile --norc -eo pipefail {0}
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
@@ -504,7 +504,7 @@ jobs:
           node "$WRANGLER" r2 object get "farcooler-updates/canary/runner/arm64/latest" \
             --file "$RUNNER_TEMP/live-index" --remote
       - name: Sign and package the standalone Mac runner
-        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash -p --noprofile --norc -eo pipefail {0}
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |

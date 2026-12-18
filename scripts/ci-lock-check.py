@@ -71,6 +71,36 @@ INSTALL = re.compile(r"\bnpm\s+(ci|install|i)\b|\bnpx\b|\byarn\b|\bpnpm\b")
 SCRIPTY = re.compile(r"\bnpm\s+(test|run|exec)\b|\bnpx\b|\./build\.sh|\bcargo\b")
 
 
+def shell_runs_problems(name, job_id, n, sh):
+    """Run the step's shell string on a trivial script: bash takes long options
+    only before single-letter ones, so a misordered string dies at once."""
+    import os
+    import shlex
+    import subprocess
+    import tempfile
+    where = f"{name}: job {job_id}, step {n}"
+    if "{0}" not in sh or not os.path.exists("/bin/bash") or not os.path.exists("/usr/bin/env"):
+        return []
+    with tempfile.TemporaryDirectory() as d:
+        script = os.path.join(d, "t.sh")
+        with open(script, "w") as f:
+            f.write('echo "flags=$-"\nset -o | grep "^pipefail[[:space:]]*on" >/dev/null && echo pipefail=on\n')
+        try:
+            r = subprocess.run(shlex.split(sh.replace("{0}", script)), capture_output=True, text=True, timeout=20)
+        except OSError as e:
+            return [f"{where}: shell string does not run: {e}"]
+    m = re.search(r"flags=(\S*)", r.stdout)
+    if r.returncode != 0 or not m:
+        return [f"{where}: shell string fails on a trivial script (rc {r.returncode}): {r.stderr.strip()[:200]}"]
+    out = []
+    for flag, why in (("e", "errexit"), ("p", "privileged")):
+        if flag not in m.group(1):
+            out.append(f"{where}: shell string runs without {why}")
+    if "pipefail=on" not in r.stdout:
+        out.append(f"{where}: shell string runs without pipefail")
+    return out
+
+
 def tree_problems(name, job_id, job):
     out = []
     steps = [s for s in (job.get("steps") or []) if isinstance(s, dict)]
@@ -91,8 +121,10 @@ def tree_problems(name, job_id, job):
     for i, step in enumerate(steps):
         if SIGNING.search(str(step.get("env"))):
             sh = str(step.get("shell") or "")
-            if not re.search(r"-u\s+BASH_ENV\b.*-u\s+LD_PRELOAD\b.*\bbash\s+-p\b", sh):
+            if not re.search(r"-u\s+BASH_ENV\b.*-u\s+LD_PRELOAD\b.*\bbash\s+(--[\w-]+\s+)*-p\b", sh):
                 out.append(f"{name}: job {job_id}, step {i + 1}: a signing secret needs the scrubbed shell (env -u BASH_ENV -u LD_PRELOAD ... bash -p)")
+            else:
+                out.extend(shell_runs_problems(name, job_id, i + 1, sh))
     return out
 
 
@@ -281,6 +313,9 @@ def self_test():
     bad = check_doc("bad", yaml.safe_load(BAD))
     assert len(bad) == 8 + 4, bad
     assert check_doc("good", yaml.safe_load(GOOD)) == [], check_doc("good", yaml.safe_load(GOOD))
+    swapped = GOOD.replace("--noprofile --norc -p -eo", "-p --noprofile --norc -eo")
+    sw = check_doc("swapped", yaml.safe_load(swapped))
+    assert len(sw) == 1 and "fails on a trivial script" in sw[0], sw
     print("ci-lock-check self-test ok")
 
 
