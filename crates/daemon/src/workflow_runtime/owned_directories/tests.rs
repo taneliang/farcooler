@@ -39,9 +39,9 @@ async fn native_codex_build_review_and_landing_release_owned_output() {
     let (dir, mut runtime, fake) = super::super::coding_native::tests::native_in(dir, runtime, "pass", "codex-engine").await;
     drop(fake);
     // Codex's workspace-write sandbox reaches /tmp, where the runner puts scratch.
-    runtime.scratch_base = Some(Path::new("/tmp").canonicalize().unwrap()); // tmp-exempt: the probe needs a folder Codex's sandbox may write
+    runtime.seams.scratch_base = Some(Path::new("/tmp").canonicalize().unwrap()); // tmp-exempt: the probe needs a folder Codex's sandbox may write
     // The build folder is on the main disk, outside what Codex's sandbox writes by default; the engine adds it (ov-1768).
-    runtime.build_base = Some(std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/farcooler-builds-probe"));
+    runtime.seams.build_base = Some(std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/farcooler-builds-probe"));
     eprintln!("Native Codex probe in {}", dir.path().display());
     let home = dir.path().join("codex-home");
     std::fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
@@ -390,7 +390,7 @@ async fn a_landing_gates_tmp_check_passes_while_two_rust_builders_compile() {
     use crate::workflow_runtime::{coding_tests::{admitted, configured}, owned_directories::BUILD_ENV, tests::enqueue};
     let (dir, mut runtime) = configured(false, "pass").await;
     let cache = std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache").join(format!("farcooler-ov1768-{}", std::process::id()));
-    runtime.build_base = Some(cache.clone());
+    runtime.seams.build_base = Some(cache.clone());
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();

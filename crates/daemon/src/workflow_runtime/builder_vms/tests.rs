@@ -123,7 +123,7 @@ async fn ov_1604_a_scratch_home_leaves_room_for_a_vms_sockets() {
     let (_dir, mut runtime) = crate::workflow_runtime::coding_tests::configured(false, "pass").await;
     let short = farcooler_core::scratch::short("v");
     let base = short.path().canonicalize().unwrap();
-    runtime.scratch_base = Some(base.clone());
+    runtime.seams.scratch_base = Some(base.clone());
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
     runtime.pump(2).await.unwrap();

@@ -69,7 +69,7 @@ impl Exec {
 
     pub(super) fn available_bytes(&self, tree: &Path) -> std::io::Result<u64> {
         #[cfg(test)]
-        if let Some(bytes) = self.build_free_bytes { return Ok(bytes); }
+        if let Some(bytes) = self.seams.build_free_bytes { return Ok(bytes); }
         #[cfg(debug_assertions)]
         if let Some(free) = std::env::var(TEST_FREE_BYTES).ok().and_then(|v| v.parse::<u64>().ok()) {
             return Ok(free);
@@ -90,7 +90,7 @@ impl Exec {
 
     fn process_headroom(&self) -> Option<Headroom> {
         #[cfg(test)]
-        if let Some(headroom) = self.process_headroom { return Some(headroom); }
+        if let Some(headroom) = self.seams.process_headroom { return Some(headroom); }
         #[cfg(debug_assertions)]
         if let Some(used) = std::env::var(TEST_PROCESS_COUNT).ok().and_then(|v| v.parse::<usize>().ok()) {
             return Some(Headroom { used, limit: farcooler_core::process_limit::user_limit().unwrap_or(usize::MAX) });

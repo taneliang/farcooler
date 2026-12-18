@@ -29,7 +29,7 @@ async fn seeded(fails: bool) -> (tempfile::TempDir, Runtime) {
     // A Mac's APFS or a Linux btrfs clones for real. Linux CI's ext4 can't (ov-1524), so there the seed's files
     // are copied instead, and everything around the clone still runs; `a_disk_that_cant_clone_gets_no_seed`
     // is what the engine itself does on such a disk.
-    if !runtime.seeds_clone() { runtime.seed_clone = Some(copy_tree); }
+    if !runtime.seeds_clone() { runtime.seams.seed_clone = Some(copy_tree); }
     (dir, runtime)
 }
 
@@ -148,13 +148,13 @@ async fn a_seed_waits_until_a_landing_check_keeps_its_need_beside_a_full_seed() 
     let base = head(&runtime).await;
     // Room for a builder is not room for a seed, nor is a byte short of the seed's own need.
     for free in [min_free, seed_min_free - 1] {
-        runtime.build_free_bytes = Some(free);
+        runtime.seams.build_free_bytes = Some(free);
         seed_now(&runtime, &base).await;
         assert_eq!(runtime.seed_ledger().unwrap(), Ledger::default(), "a seed started with {free} bytes free");
         assert!(seeds(&runtime).is_empty(), "nothing was made: {:?}", seeds(&runtime));
         assert!(runtime.seed_warning().unwrap().contains("waiting for disk space"));
     }
-    runtime.build_free_bytes = Some(seed_min_free);
+    runtime.seams.build_free_bytes = Some(seed_min_free);
     seed_now(&runtime, &base).await;
     assert_eq!(runtime.seed_ledger().unwrap().current, Some(base));
     assert!(runtime.seed_warning().is_none());
@@ -209,7 +209,7 @@ async fn ov_1843_the_seed_waits_while_the_load_is_over_the_limit() {
     // What each reading found already started.
     let readings = Arc::new(Mutex::new(Vec::new()));
     let log = readings.clone();
-    runtime.seed_load = Some(Arc::new(move || {
+    runtime.seams.seed_load = Some(Arc::new(move || {
         let mut log = log.lock().unwrap();
         log.push(checkout.exists() || ran.exists());
         Some([30.0, 24.0, 27.5, 23.9][(log.len() - 1).min(3)])
@@ -254,7 +254,7 @@ async fn only_folders_the_ledger_names_are_removed_and_never_while_open() {
 #[tokio::test]
 async fn a_disk_that_cant_clone_gets_no_seed() {
     let (_dir, mut runtime) = seeded(false).await;
-    runtime.seed_clone = Some(|_, _| Err(std::io::Error::from_raw_os_error(libc::EOPNOTSUPP)));
+    runtime.seams.seed_clone = Some(|_, _| Err(std::io::Error::from_raw_os_error(libc::EOPNOTSUPP)));
     let base = head(&runtime).await;
     assert!(runtime.refresh_seed(&base).is_none(), "no seed starts where builders couldn't clone it");
     assert!(runtime.seed_warning().unwrap().contains("disk that can clone files"));

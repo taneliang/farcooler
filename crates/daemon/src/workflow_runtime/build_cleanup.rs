@@ -214,7 +214,7 @@ impl Exec {
     }
 
     async fn probe_open_files(&self, path: &Path, max_backoff: Duration) -> std::result::Result<(), ProbeRetry> {
-        let check = check_open_files(path, #[cfg(test)] self.cleanup_test_probe.as_ref());
+        let check = check_open_files(path, #[cfg(test)] self.seams.cleanup_test_probe.as_ref());
         match &self.open_file_checks {
             Some(checks) => checks.run(path, max_backoff, check).await,
             None => check.await.map_err(|reason| ProbeRetry::new(reason, CLEANUP_RETRY_INTERVAL)),
@@ -224,7 +224,7 @@ impl Exec {
     /// Which of these empty folders a process has open, as its working directory or by a handle.
     /// Plain names, so one `lsof` answers for many folders. Any answer it can't account for is an error.
     pub(super) async fn held_folders(&self, folders: &[PathBuf]) -> std::result::Result<BTreeSet<PathBuf>, String> {
-        let mut command = lsof(#[cfg(test)] self.cleanup_test_probe.as_ref());
+        let mut command = lsof(#[cfg(test)] self.seams.cleanup_test_probe.as_ref());
         command.args(["pn", "--"]).args(folders);
         let output = lsof_output(command).await?;
         // Status 1 says some name wasn't found open; 0 says all were.
@@ -569,7 +569,7 @@ impl Exec {
             None
         };
         #[cfg(test)]
-        if let Some(check) = &self.cleanup_check {
+        if let Some(check) = &self.seams.cleanup_check {
             check.0.notify_one();
             check.1.notified().await;
         }
@@ -587,7 +587,7 @@ impl Exec {
         let relative = relative.to_string_lossy().into_owned();
         let path = path.to_path_buf();
         #[cfg(test)]
-        let probe = self.cleanup_test_probe.clone();
+        let probe = self.seams.cleanup_test_probe.clone();
         let result = tokio::task::spawn_blocking(move || {
             // Blocking deletion can outlive a cancelled async caller; retain the fence here too.
             let _held = held;

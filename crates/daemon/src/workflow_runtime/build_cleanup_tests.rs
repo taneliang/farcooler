@@ -768,7 +768,7 @@ async fn build_cleanup_admits_a_new_start_while_the_open_file_check_is_slow() {
     let rpc = factory(&service, &runtime, Peer { client_id: None, scope: Scope::Control }, None);
     let handle = runtime.command_handle(&runtime.controller()).unwrap();
     let check = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-    runtime.cleanup_check = Some(check.clone());
+    runtime.seams.cleanup_check = Some(check.clone());
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let task = tokio::spawn(async move { runtime.run(shutdown).await.unwrap(); });
     tokio::time::timeout(Duration::from_secs(15), check.0.notified()).await.unwrap();
@@ -1152,7 +1152,7 @@ async fn legacy_cleanup_preserves_an_artifact_staged_during_inventory() {
     let artifact = tree.join(relative);
     let bytes = std::fs::read(&artifact).unwrap();
     let check = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-    runtime.cleanup_check = Some(check.clone());
+    runtime.seams.cleanup_check = Some(check.clone());
     let sweep = runtime.release_orphan_builds(std::slice::from_ref(&tree));
     let stage = async {
         check.0.notified().await;
@@ -1174,7 +1174,7 @@ async fn build_cleanup_preserves_repository_moved_into_output_during_open_file_c
     adapters::git(&new_repo, &["init", "--bare"]).await.unwrap();
     let nested = tree.join("target/new-repository");
     let check = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-    runtime.cleanup_check = Some(check.clone());
+    runtime.seams.cleanup_check = Some(check.clone());
     let move_repo = async {
         check.0.notified().await;
         std::fs::rename(&new_repo, &nested).unwrap();
@@ -1284,7 +1284,7 @@ async fn pane_echo_stays_under_100ms_during_cleanup() {
     let probe_started = program.with_extension("started");
     let probe_finished = program.with_extension("finished");
     let walking = Arc::new(AtomicBool::new(false));
-    engine.cleanup_test_probe = Some(build_cleanup::CleanupTestProbe { program, walking: walking.clone() });
+    engine.seams.cleanup_test_probe = Some(build_cleanup::CleanupTestProbe { program, walking: walking.clone() });
 
     let worktree = svc.list_worktrees().unwrap().remove(0);
     let terminal = svc.create_terminal(worktree.id, "Echo", "shell").await.unwrap();

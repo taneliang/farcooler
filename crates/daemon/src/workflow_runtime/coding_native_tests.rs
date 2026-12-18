@@ -625,7 +625,7 @@ async fn workflow_native_build_that_ends_its_turn_uncommitted_is_kept_for_its_ne
     let (dir, mut runtime, _fake) = native("background").await;
     let definition = runtime.configured_definition().unwrap(); enqueue(&mut runtime, "w", "one", definition);
     let waiting = std::sync::Arc::new(tokio::sync::Notify::new());
-    runtime.native_unfinished_waiting = Some(waiting.clone());
+    runtime.seams.native_unfinished_waiting = Some(waiting.clone());
     let run = finish(&mut runtime, "w");
     tokio::pin!(run);
     let state = tokio::select! {
@@ -878,7 +878,7 @@ async fn native_claude_build_reaches_its_turn_with_a_new_build_folder() {
     drop(fake);
     // A build folder in no trusted folder, new this run: what claude asked about when it was an `--add-dir`.
     let base = std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/farcooler-builds-probe");
-    runtime.build_base = Some(base.clone());
+    runtime.seams.build_base = Some(base.clone());
     eprintln!("Native Claude probe in {}", dir.path().display());
     let exe = std::env::current_exe().unwrap();
     let profile = farcooler_core::scratch::cargo_profile(&exe).unwrap();

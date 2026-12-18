@@ -57,6 +57,8 @@ mod coding_ci_rerun;
 mod coding_settle;
 mod close_run;
 mod effect_clock;
+#[cfg(test)]
+mod test_support;
 mod coding_pr;
 mod review_agent;
 mod fold_trees;
@@ -146,8 +148,6 @@ pub struct Exec {
     launched: Option<(i64, tokio::time::Instant)>,
     /// Time as this copy's waits read it. A test sets it (`Exec::on_clock`).
     clock: std::sync::Arc<dyn crate::clock::Clock>,
-    #[cfg(test)]
-    test_clock: Option<(crate::clock::TestClock, Duration)>,
     /// This sweep is draining its effects, either for shutdown or after a runner error.
     runner_interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Cleanup takes exclusive access to a tree. Dispatch only tries the lock, so other trees can proceed.
@@ -163,40 +163,9 @@ pub struct Exec {
     /// One first download of a landing remote's main at a time, per remote, shared by every copy (ov-1058 review 3):
     /// four Provisions starting together wait on one download instead of each fetching all of main, and share its failure.
     seeding: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, std::sync::Arc<coding_landing::Seeding>>>>,
-    /// A test's stand-in for the runner user's home, where git and ssh read their own configuration (ov-1026).
+    /// Every test stand-in, in one place (ov-1994); production code never names a field of it.
     #[cfg(test)]
-    pub(super) user_home: Option<PathBuf>,
-    #[cfg(test)]
-    pub(super) build_free_bytes: Option<u64>,
-    /// A test's build folder cap in bytes, under the workflow's whole gigabytes (ov-1776).
-    #[cfg(test)]
-    pub(super) target_cap_bytes: Option<u64>,
-    /// This user's processes and limit as a test sets them; `None` reads the machine's (ov-1501).
-    #[cfg(test)]
-    pub(super) process_headroom: Option<farcooler_core::process_limit::Headroom>,
-    /// A test's stand-in for the platform's file clone under the dependency seed (ov-1524).
-    #[cfg(test)]
-    pub(super) seed_clone: Option<fn(&Path, &Path) -> std::io::Result<()>>,
-    /// A test's stand-in for the load the dependency seed waits under; `None` reads as no load (ov-1843).
-    #[cfg(test)]
-    pub(super) seed_load: Option<std::sync::Arc<dyn Fn() -> Option<f64> + Send + Sync>>,
-    /// Where a test's scratch folders go; by default beside its engine root (ov-1516).
-    #[cfg(test)]
-    pub(super) scratch_base: Option<PathBuf>,
-    /// Where a test wants builders' output, apart from its scratch (ov-1768).
-    #[cfg(test)]
-    pub(super) build_base: Option<PathBuf>,
-    #[cfg(test)]
-    cleanup_check: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
-    #[cfg(test)]
-    cleanup_test_probe: Option<build_cleanup::CleanupTestProbe>,
-    /// Let the resumed-turn fixture observe the wait from its spawned effect.
-    #[cfg(test)]
-    native_unfinished_waiting: Option<std::sync::Arc<tokio::sync::Notify>>,
-    /// A test's stand-in for the machine's running boot; `None` reads the kernel's (ov-1620).
-    #[cfg(test)] pub(super) boot: Option<crate::boot_session::Boot>,
-    /// A test's runner for every native step's panes, in place of each step's private tmux server (ov-1858).
-    #[cfg(test)] pub(super) pane_runner: Option<std::sync::Arc<dyn crate::pane_runner::PaneRunner>>,
+    pub(super) seams: test_support::ExecSeams,
     open_file_checks: Option<build_cleanup::OpenFileChecks>,
     /// Builders pause while a landing gate runs, in every copy (ov-1214).
     pub(crate) yielding: crate::yielding::Yielding,
@@ -420,7 +389,7 @@ impl Runtime {
     /// ready now and waits for it; the service loop also starts follow-on effects as each ends.
     pub async fn pump(&mut self, now_ms: i64) -> Result<usize> {
         #[cfg(test)]
-        if let Some((clock, step)) = self.exec.test_clock.clone().filter(|(_, step)| !step.is_zero()) {
+        if let Some((clock, step)) = self.exec.seams.test_clock.clone().filter(|(_, step)| !step.is_zero()) {
             // The waits sleep on the test clock; it moves as they fall asleep, so a wait never takes real time.
             return tokio::select! { biased; swept = self.pump_on(now_ms) => swept, never = clock.drive(step) => match never {} };
         }

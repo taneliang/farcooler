@@ -38,7 +38,7 @@ async fn resolve(runtime: &Runtime) -> serde_json::Value {
 async fn a_run_with_nothing_to_date_it_by_is_not_from_an_earlier_boot() {
     let (_dir, mut runtime, _fake) = three_gates("subdir").await;
     let binding = held_review(&mut runtime).await;
-    runtime.boot = Some(boot("this boot", true));
+    runtime.seams.boot = Some(boot("this boot", true));
     assert!(!runtime.launched_in_earlier_boot(&binding).unwrap());
 }
 
@@ -51,7 +51,7 @@ async fn an_uncertain_review_runs_again_after_a_reboot() {
     runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 200).unwrap();
     let root = runtime.root.clone(); drop(runtime);
     let mut runtime = Runtime::open(&root).unwrap();
-    runtime.boot = Some(boot("this boot", false));
+    runtime.seams.boot = Some(boot("this boot", false));
     for time in 201..260 {
         if at(&runtime.state("w").unwrap().unwrap()).0 == "orchestrator-review" { break; }
         runtime.pump(time).await.unwrap();
@@ -69,7 +69,7 @@ async fn a_silent_hold_from_this_boot_still_proves_nothing() {
     let binding = held_review(&mut runtime).await;
     let socket = left_by_a_reboot(&runtime, &binding, Some("this boot"));
     runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 200).unwrap();
-    runtime.boot = Some(boot("this boot", false));
+    runtime.seams.boot = Some(boot("this boot", false));
     assert!(runtime.reconcile_coding(&binding).await.is_err());
     let result = resolve(&runtime).await;
     assert!(result["Err"].as_str().is_some_and(|why| why.contains("can't be resolved yet")), "{result}");
@@ -85,7 +85,7 @@ async fn resolve_settles_an_uncertain_review_after_a_reboot() {
     let binding = held_review(&mut runtime).await;
     left_by_a_reboot(&runtime, &binding, Some("the boot before"));
     runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 200).unwrap();
-    runtime.boot = Some(boot("this boot", false));
+    runtime.seams.boot = Some(boot("this boot", false));
     assert_eq!(resolve(&runtime).await, serde_json::json!({"Ok": null}));
     assert!(runtime.native_path(&binding, "settled").exists());
     runtime.pump(201).await.unwrap();
@@ -98,7 +98,7 @@ async fn a_cancel_ends_after_a_reboot() {
     let (_dir, mut runtime, _fake) = three_gates("never").await;
     let binding = held_review(&mut runtime).await;
     left_by_a_reboot(&runtime, &binding, Some("the boot before"));
-    runtime.boot = Some(boot("this boot", false));
+    runtime.seams.boot = Some(boot("this boot", false));
     let state = runtime.state("w").unwrap().unwrap();
     assert!(runtime.submit_now(&runtime.controller(), Request { id: "cancel".into(), workspace: "w".into(),
         expected_revision: state.revision, sequence: 2,
@@ -118,10 +118,10 @@ async fn an_uncertain_build_from_before_the_boot_settles() {
     let binding = admitted(&runtime).await;
     let socket = left_by_a_reboot(&runtime, &binding, None);
     runtime.observe("w", &binding.effect, Outcome::Uncertain, false, 3).unwrap();
-    runtime.boot = Some(boot("this boot", false));
+    runtime.seams.boot = Some(boot("this boot", false));
     assert!(runtime.reconcile_coding(&binding).await.is_err(), "an owner written in this boot proves nothing");
     assert!(socket.exists());
-    runtime.boot = Some(boot("this boot", true));
+    runtime.seams.boot = Some(boot("this boot", true));
     assert_eq!(resolve(&runtime).await, serde_json::json!({"Ok": null}));
     assert!(!socket.exists(), "the earlier boot's hold socket is gone");
     assert_ne!(runtime.reconcile_coding(&binding).await.unwrap(), Outcome::Uncertain);

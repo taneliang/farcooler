@@ -73,8 +73,8 @@ async fn a_running_builder_is_paused_while_a_landing_gate_runs_and_resumes_after
 #[tokio::test]
 async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_is_room() {
     let (dir, mut runtime) = configured(false, "pass").await;
-    runtime.build_free_bytes = Some(MIN_FREE - 1);
-    runtime.target_cap_bytes = Some(CAP);
+    runtime.seams.build_free_bytes = Some(MIN_FREE - 1);
+    runtime.seams.target_cap_bytes = Some(CAP);
     launched(dir.path());
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
@@ -85,8 +85,8 @@ async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_i
     drop(runtime);
     // The runner restarts with the build still short of space: it holds, spends no attempt, and says why on the ticket.
     let mut runtime = Runtime::open(&root).unwrap();
-    runtime.build_free_bytes = Some(MIN_FREE - 1);
-    runtime.target_cap_bytes = Some(CAP);
+    runtime.seams.build_free_bytes = Some(MIN_FREE - 1);
+    runtime.seams.target_cap_bytes = Some(CAP);
     for time in 200..210 { runtime.pump(time).await.unwrap(); }
     let state = runtime.state("w").unwrap().unwrap();
     let item = &state.items["one"];
@@ -98,11 +98,11 @@ async fn a_build_waits_on_its_ticket_while_disk_is_short_and_starts_once_there_i
     let view = runtime.wire_command("w", "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap().to_string();
     assert!(view.contains("Waiting for disk space") && view.contains("WaitingSlot"), "{view}");
     // A byte short of the floor and what this build may grow to, it still waits.
-    runtime.build_free_bytes = Some(STARTS_AT - 1);
+    runtime.seams.build_free_bytes = Some(STARTS_AT - 1);
     for time in 70_000..70_008 { runtime.pump(time).await.unwrap(); }
     assert!(!dir.path().join("started").exists(), "the new build's own growth is counted");
     // Space frees: the next look, a minute on, starts the build and the hold's words leave the ticket.
-    runtime.build_free_bytes = Some(STARTS_AT);
+    runtime.seams.build_free_bytes = Some(STARTS_AT);
     let state = finish_after(&mut runtime, 140_000).await;
     assert!(dir.path().join("started").exists());
     assert_eq!(state.items["one"].phase, Phase::Done);
@@ -116,8 +116,8 @@ async fn a_build_waits_on_the_disk_floor_its_workflow_sets() {
     use farcooler_workflow::machine::Machine;
     for (floor, margin, free, held) in [(100, 10, MIN_FREE, true), (20, 0, 33 << 30, false)] {
         let (dir, mut runtime) = configured(false, "pass").await;
-        runtime.build_free_bytes = Some(free);
-        runtime.target_cap_bytes = Some(CAP);
+        runtime.seams.build_free_bytes = Some(free);
+        runtime.seams.target_cap_bytes = Some(CAP);
         launched(dir.path());
         let mut definition = runtime.configured_definition().unwrap();
         definition.machine = Some(Machine { disk_floor_gib: Some(floor), disk_margin_gib: Some(margin), ..Default::default() });
@@ -134,7 +134,7 @@ async fn a_build_waits_on_the_disk_floor_its_workflow_sets() {
 
 pub(crate) async fn disk_held_build(ws: &str) -> (tempfile::TempDir, std::sync::Arc<Store>, State, serde_json::Value) {
     let (dir, mut runtime) = configured(false, "pass").await;
-    runtime.build_free_bytes = Some(63 << 30);
+    runtime.seams.build_free_bytes = Some(63 << 30);
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, ws, "one", definition);
     for time in 2..10 { runtime.pump(time).await.unwrap(); }
@@ -151,9 +151,9 @@ async fn disk_warning_uses_the_build_admission_threshold() {
     let (_service_dir, svc, repo) = crate::test_support::fixture().await;
     let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
     let (_dir, mut runtime) = configured(false, "pass").await;
-    runtime.target_cap_bytes = Some(CAP);
+    runtime.seams.target_cap_bytes = Some(CAP);
     for free in [STARTS_AT - 1, STARTS_AT] {
-        runtime.build_free_bytes = Some(free);
+        runtime.seams.build_free_bytes = Some(free);
         let rpc = factory(&svc, &runtime, Peer { client_id: None, scope: Scope::Control }, None);
         let mut req = request(workspace, &farcooler_protocol::workflow_commands::Action::Get);
         req.accepts.push(WORKFLOW_PLAN.into());
@@ -187,7 +187,7 @@ async fn a_build_waits_on_its_ticket_while_the_user_is_near_its_process_limit() 
     use farcooler_core::process_limit::Headroom;
     let (dir, mut runtime) = configured(false, "pass").await;
     let crowded = Headroom { used: 4000 - PROCESS_MARGIN + 1, limit: 4000 };
-    runtime.process_headroom = Some(crowded);
+    runtime.seams.process_headroom = Some(crowded);
     launched(dir.path());
     let definition = runtime.configured_definition().unwrap();
     enqueue(&mut runtime, "w", "one", definition);
@@ -202,7 +202,7 @@ async fn a_build_waits_on_its_ticket_while_the_user_is_near_its_process_limit() 
     let view = runtime.wire_command("w", "owner", farcooler_protocol::workflow_commands::Action::Get).unwrap().to_string();
     assert!(view.contains("Waiting for room under the process limit") && view.contains("WaitingSlot"), "{view}");
     // Exactly the margin left is room: the next look, a minute on, starts it and the hold's words leave the ticket.
-    runtime.process_headroom = Some(Headroom { used: 4000 - PROCESS_MARGIN, limit: 4000 });
+    runtime.seams.process_headroom = Some(Headroom { used: 4000 - PROCESS_MARGIN, limit: 4000 });
     let state = finish_after(&mut runtime, 70_000).await;
     assert!(dir.path().join("started").exists());
     assert_eq!(state.items["one"].phase, Phase::Done);
@@ -377,7 +377,7 @@ async fn a_low_disk_hold_never_touches_adopted_output() {
     let (_dir, mut runtime, tree, workspace) = adopted(false).await;
     std::fs::create_dir(tree.join("target")).unwrap();
     std::fs::write(tree.join("target/keep"), "personal output").unwrap();
-    runtime.build_free_bytes = Some(MIN_FREE - 1);
+    runtime.seams.build_free_bytes = Some(MIN_FREE - 1);
     for time in 2..20 { runtime.pump(time).await.unwrap(); }
     let state = runtime.state(&workspace).unwrap().unwrap();
     assert!(state.items["one"].start_wait().is_some(), "{:?}", state.items["one"]);
@@ -510,9 +510,9 @@ async fn waiting_adopted_worktree_checks_source_readers_and_external_processes()
         let shell = (!hold_source_file).then(|| tokio::process::Command::new("/bin/sleep")
             .arg("120").current_dir(&tree).kill_on_drop(true).spawn().unwrap());
         // A held tree must be refused before reaching the post-inventory check.
-        runtime.cleanup_check = Some(std::sync::Arc::new((Default::default(), Default::default())));
+        runtime.seams.cleanup_check = Some(std::sync::Arc::new((Default::default(), Default::default())));
         tokio::time::timeout(Duration::from_secs(60), wait_for_adopted_review(&mut runtime, &workspace)).await.unwrap();
-        runtime.cleanup_check = None;
+        runtime.seams.cleanup_check = None;
         let output = tree.join("target/debug/libcleanup_fixture.rlib");
         assert!(output.exists());
         assert!(runtime.next_cleanup.unwrap() > tokio::time::Instant::now() + Duration::from_secs(60));

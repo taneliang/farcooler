@@ -44,7 +44,7 @@ async fn remote_at(mode: &str, github: Option<(&str, &str)>) -> Remote {
     std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
     drop(runtime);
     let mut runtime = Runtime::open(&root).unwrap();
-    runtime.user_home = Some(home);
+    runtime.seams.user_home = Some(home);
     Remote { _dir: dir, runtime, bare, calls }
 }
 /// Test setup, as a person at a terminal would run it.
@@ -229,7 +229,7 @@ async fn config_an_agent_writes_in_the_shared_repository_steers_no_call_to_the_r
 #[tokio::test]
 async fn a_url_rewrite_in_the_users_own_config_stops_the_remote_before_any_call() {
     let mut r = remote("pass").await;
-    let home = r.runtime.user_home.clone().unwrap();
+    let home = r.runtime.seams.user_home.clone().unwrap();
     let mut config = std::fs::read_to_string(home.join(".gitconfig")).unwrap();
     config.push_str("[url \"ssh://elsewhere/\"]\n\tinsteadOf = ssh://git@farcooler-test/\n");
     std::fs::write(home.join(".gitconfig"), config).unwrap();

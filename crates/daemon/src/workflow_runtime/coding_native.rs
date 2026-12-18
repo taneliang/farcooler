@@ -265,7 +265,7 @@ impl Exec {
     /// What this binding's panes run on: its private tmux server, its holds listening in the runtime's root.
     pub(super) fn pane_runner(&self, binding: &Binding) -> Arc<dyn PaneRunner> {
         #[cfg(test)]
-        if let Some(runner) = self.pane_runner.clone().or_else(|| super::scripted_agent::runner(&self.root, terminal(binding))) { return runner; }
+        if let Some(runner) = self.seams.pane_runner.clone().or_else(|| super::scripted_agent::runner(&self.root, terminal(binding))) { return runner; }
         Arc::new(crate::runtime::step_panes(server(&self.root, binding), self.root.clone()))
     }
     /// A retained owner's pane, as its runner names it.
@@ -432,7 +432,7 @@ impl Exec {
         // Expiry tests use a short wait. The resumed-turn fixture instead
         // synchronizes on entry to the wait and is bounded by its turn limit.
         #[cfg(test)]
-        let unfinished_quiet = if self.native_unfinished_waiting.is_some() {
+        let unfinished_quiet = if self.seams.native_unfinished_waiting.is_some() {
             UNFINISHED_QUIET
         } else {
             Duration::from_secs(2)
@@ -518,7 +518,7 @@ impl Exec {
                             tracing::info!(effect = %binding.effect.id, "the build ended its turn without committing; waiting for its next turn");
                             unfinished = Some(now);
                             #[cfg(test)]
-                            if let Some(waiting) = &self.native_unfinished_waiting { waiting.notify_one(); }
+                            if let Some(waiting) = &self.seams.native_unfinished_waiting { waiting.notify_one(); }
                         }
                         let closing = settled && unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
                         match self.idle_claude_direction(binding, runner, &pane, &owner.tty, closing).await? {
@@ -976,7 +976,7 @@ impl Exec {
     /// The machine's running boot (ov-1620), or a test's stand-in for it.
     pub(super) fn boot(&self) -> Option<crate::boot_session::Boot> {
         #[cfg(test)]
-        if let Some(boot) = &self.boot { return Some(boot.clone()); }
+        if let Some(boot) = &self.seams.boot { return Some(boot.clone()); }
         crate::boot_session::current()
     }
     /// Whether the machine has started again since this step's agent was let out (ov-1620). Its launch kept the

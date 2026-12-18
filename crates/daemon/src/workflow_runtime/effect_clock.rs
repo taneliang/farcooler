@@ -27,10 +27,10 @@ impl Exec {
     /// Run this copy's waits on a clock that stands still until a test moves it.
     pub(crate) fn on_clock(&mut self, clock: &crate::clock::TestClock) {
         self.clock = std::sync::Arc::new(clock.clone());
-        self.test_clock = Some((clock.clone(), Duration::from_millis(20)));
+        self.seams.test_clock = Some((clock.clone(), Duration::from_millis(20)));
     }
     /// How far `pump` moves the test clock each time a wait falls asleep: zero leaves it standing still.
     pub(crate) fn drive_by(&mut self, step: Duration) {
-        if let Some((_, by)) = &mut self.test_clock { *by = step; }
+        if let Some((_, by)) = &mut self.seams.test_clock { *by = step; }
     }
 }

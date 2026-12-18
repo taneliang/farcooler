@@ -74,7 +74,7 @@ impl Exec {
     /// temporary root), it sits beside scratch, which is removed with its root.
     pub(super) fn build_base(&self) -> Result<PathBuf> {
         #[cfg(test)]
-        if let Some(base) = &self.build_base { return Ok(base.clone()); }
+        if let Some(base) = &self.seams.build_base { return Ok(base.clone()); }
         let scratch = self.scratch_base()?;
         #[cfg(not(test))]
         if scratch == Path::new("/tmp").canonicalize()? { // tmp-exempt: only to tell the real /tmp from a test's scratch
@@ -114,7 +114,7 @@ impl Exec {
     /// /tmp no recorded path would ever name them: 6,568 empty folders built up in three days (ov-1516).
     pub(super) fn scratch_base(&self) -> Result<PathBuf> {
         #[cfg(test)]
-        if let Some(base) = &self.scratch_base { return Ok(base.clone()); }
+        if let Some(base) = &self.seams.scratch_base { return Ok(base.clone()); }
         #[cfg(test)]
         if let Some(parent) = self.root.parent() { return Ok(parent.to_path_buf()); }
         // An integration test links this crate without `cfg(test)`, so its engine would fill the real

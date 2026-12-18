@@ -168,7 +168,7 @@ async fn an_owner_without_a_hold_is_closed_only_once_its_pane_is_dead_and_its_tt
         -> (std::sync::Arc<FakeRunner>, crate::pane_runner::Pane, NativeOwner) {
         let fake = std::sync::Arc::new(FakeRunner::new());
         fake.program("agent", move || Box::new(move |event, os: &mut Os<'_>| if ends && matches!(event, Event::Start) { os.exit(0); }));
-        runtime.pane_runner = Some(fake.clone());
+        runtime.seams.pane_runner = Some(fake.clone());
         let id = terminal(binding);
         let pane = fake.open(Open { worktree: id, terminal: id, title: "legacy", dir, command: "agent", held: false }).await.unwrap();
         let owner = NativeOwner { binding: binding.clone(), terminal: id, pane: pane.id.clone(), tty: tty.to_owned(), hold: false, supervisor: None };

@@ -123,7 +123,7 @@ async fn a_message_to_a_claude_build_at_its_prompt_beside_shells_is_submitted_at
         None
     })).await;
     let waiting = std::sync::Arc::new(tokio::sync::Notify::new());
-    runtime.native_unfinished_waiting = Some(waiting.clone());
+    runtime.seams.native_unfinished_waiting = Some(waiting.clone());
     let watcher = crate::watch::Watcher::new(svc.clone());
     let (_cancel, cancelled) = tokio::sync::watch::channel(false);
     let steer = async {
@@ -221,7 +221,7 @@ async fn an_idle_builder_with_an_unfinished_step_is_told_to_finish_it_and_does()
             at_prompt_of(name, leaves_it_for_a_person(mode == "shells", stop_heard, true)).await;
         super::super::native_messages::NUDGE_AFTER_FOR.set(Duration::from_secs(1));
         // The long quiet wait, as in a real build: only being told can finish this one inside its time limit.
-        runtime.native_unfinished_waiting = Some(Default::default());
+        runtime.seams.native_unfinished_waiting = Some(Default::default());
         let (_cancel, cancelled) = tokio::sync::watch::channel(false);
         let completion = runtime.exec.run_native(&binding, &command, cancelled).await.unwrap();
         let log = std::fs::read_to_string(runtime.process_log(&binding)).unwrap_or_default();
@@ -238,7 +238,7 @@ async fn an_idle_builder_is_told_to_finish_only_once() {
     let AtPrompt { dir, mut runtime, binding, command, fake: _fake, _service_dir, .. } =
         at_prompt(leaves_it_for_a_person(true, true, false)).await;
     super::super::native_messages::NUDGE_AFTER_FOR.set(Duration::from_secs(1));
-    runtime.native_unfinished_waiting = Some(Default::default());
+    runtime.seams.native_unfinished_waiting = Some(Default::default());
     let (cancel, cancelled) = tokio::sync::watch::channel(false);
     let watch = async {
         let again = super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(15),

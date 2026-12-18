@@ -325,7 +325,7 @@ pub(crate) async fn idle_board_fixture(
         dependencies: Default::default(), rotate_models: false, auto_queue: true,
     });
     let mut runtime = Runtime::open_service(&svc.root_dir().join("workflow"), svc.store.clone()).unwrap();
-    runtime.user_home = Some(config_dir.path().to_path_buf());
+    runtime.seams.user_home = Some(config_dir.path().to_path_buf());
     runtime.host = Some(svc.worktree_host().unwrap());
 
     // Seed a waiting candidate with its immutable adapter. The mock remote

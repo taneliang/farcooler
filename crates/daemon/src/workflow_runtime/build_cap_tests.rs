@@ -119,29 +119,29 @@ async fn four_builds_on_carson_keep_the_disk_above_the_floor() {
     let base = runtime.build_base().unwrap();
     let tree = runtime.root.clone();
     let cap = 10u64 << 30;
-    runtime.target_cap_bytes = Some(cap);
+    runtime.seams.target_cap_bytes = Some(cap);
     let floor = DiskFloor::default().min_free();
     assert_eq!(floor, 71 << 30);
     let dirs: Vec<PathBuf> = (0..4).map(|n| base.join(format!("farcooler-build-{n}"))).collect();
     for (free, expected) in [(83u64, 0), (95, 1), (96, 2), (109, 3), (121, 4)] {
-        runtime.build_free_bytes = Some(free << 30);
+        runtime.seams.build_free_bytes = Some(free << 30);
         assert_eq!(admitted_at(&runtime, &dirs, free << 30), expected, "{free} GB free");
     }
 
     // One running at 95 GB free: the second waits, saying what it needs.
-    runtime.build_free_bytes = Some(95 << 30);
+    runtime.seams.build_free_bytes = Some(95 << 30);
     let first = runtime.reserve_build(&dirs[0], &tree).unwrap().unwrap_or_else(|free| panic!("{free}"));
     assert_eq!(runtime.reserve_build(&dirs[1], &tree).unwrap().err(), Some(95 << 30));
     let said = runtime.low_disk(95 << 30);
     assert!(said.contains("starts at 96 GB") && said.contains("12.5 GB for running builds"), "{said}");
     // It has grown to 9 GB, measured: 3.5 GB of it is still set aside, and 86 GB free doesn't cover 87.
     runtime.live_builds.measured(&dirs[0], 9 << 30);
-    runtime.build_free_bytes = Some(86 << 30);
+    runtime.seams.build_free_bytes = Some(86 << 30);
     assert_eq!(runtime.reserve_build(&dirs[1], &tree).unwrap().err(), Some(86 << 30));
     assert!(runtime.low_disk(86 << 30).contains("3.5 GB for running builds"));
     // It finishes and its folder goes: the second starts.
     drop(first);
-    runtime.build_free_bytes = Some(95 << 30);
+    runtime.seams.build_free_bytes = Some(95 << 30);
     let second = runtime.reserve_build(&dirs[1], &tree).unwrap().unwrap_or_else(|free| panic!("{free}"));
     drop(second);
     assert_eq!(runtime.reserved_for_builds(), 0);
@@ -156,10 +156,10 @@ async fn a_cap_over_the_margin_is_counted_before_the_first_build_starts() {
     let base = runtime.build_base().unwrap();
     let dirs: Vec<PathBuf> = (0..4).map(|n| base.join(format!("farcooler-build-{n}"))).collect();
     for (cap, starts) in [(20u64, 96u64), (40, 121)] {
-        runtime.target_cap_bytes = Some(cap << 30);
+        runtime.seams.target_cap_bytes = Some(cap << 30);
         assert!(cap << 30 > DiskFloor::default().margin);
         for (free, expected) in [(71, 0), (starts - 1, 0), (starts, 1)] {
-            runtime.build_free_bytes = Some(free << 30);
+            runtime.seams.build_free_bytes = Some(free << 30);
             assert_eq!(admitted_at(&runtime, &dirs, free << 30), expected, "cap {cap} GB, {free} GB free");
         }
     }
@@ -169,7 +169,7 @@ async fn a_cap_over_the_margin_is_counted_before_the_first_build_starts() {
 #[tokio::test]
 async fn a_build_over_its_cap_while_cargo_builds_fails_saying_so() {
     let (dir, mut runtime) = configured(false, "pass").await;
-    runtime.target_cap_bytes = Some(2 * MB);
+    runtime.seams.target_cap_bytes = Some(2 * MB);
     // The build holds cargo's lock while its target grows past the cap, and runs on until it is stopped.
     Adapter::of(dir.path()).before("build", step(|call| async move {
         let profile = PathBuf::from(call.var("CARGO_TARGET_DIR").unwrap()).join("debug");
@@ -194,7 +194,7 @@ async fn a_build_over_its_cap_while_cargo_builds_fails_saying_so() {
 #[tokio::test]
 async fn a_build_over_its_cap_between_cargo_commands_is_cleared_and_carries_on() {
     let (dir, mut runtime) = configured(false, "pass").await;
-    runtime.target_cap_bytes = Some(2 * MB);
+    runtime.seams.target_cap_bytes = Some(2 * MB);
     // Between cargo commands the build's target grows past the cap; it waits for the runner to clear it.
     Adapter::of(dir.path()).before("build", step(|call| async move {
         let big = PathBuf::from(call.var("CARGO_TARGET_DIR").unwrap()).join("debug/deps/big");
@@ -254,7 +254,7 @@ fn over_the_cap_partly_outside_the_target_the_target_is_cleared() {
 #[tokio::test]
 async fn a_build_over_its_cap_outside_its_target_fails_saying_so() {
     let (dir, mut runtime) = configured(false, "pass").await;
-    runtime.target_cap_bytes = Some(2 * MB);
+    runtime.seams.target_cap_bytes = Some(2 * MB);
     // The build puts more than the cap in its build folder, outside the target, and runs on until it is stopped.
     Adapter::of(dir.path()).before("build", step(|call| async move {
         let data = PathBuf::from(call.var("CARGO_TARGET_DIR").unwrap()).parent().unwrap().join("data");
@@ -277,8 +277,8 @@ async fn a_build_over_its_cap_outside_its_target_fails_saying_so() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn builds_dispatched_together_with_room_for_one_run_one_at_a_time() {
     let (dir, mut runtime) = configured(false, "pass").await;
-    runtime.build_free_bytes = Some(90 << 30);
-    runtime.target_cap_bytes = Some(10 << 30);
+    runtime.seams.build_free_bytes = Some(90 << 30);
+    runtime.seams.target_cap_bytes = Some(10 << 30);
     // Each build notes that it launched, and whether another was running then.
     let shared = dir.path().to_owned();
     Adapter::of(dir.path()).before("build", step(move |_| {

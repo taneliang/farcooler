@@ -506,7 +506,7 @@ async fn a_wait_leaves_the_work_pool_alone() {
     runtime.continuous = true;
     // The clock stands still, so the wait stays held however long the test takes; the watcher moves it on at the end.
     runtime.drive_by(Duration::ZERO);
-    let (clock, _) = runtime.test_clock.clone().unwrap();
+    let (clock, _) = runtime.seams.test_clock.clone().unwrap();
     // Two's build is held until one's group is at its CI wait, then released: its check must run beside the wait.
     let send = runtime.send.clone();
     let watcher = tokio::spawn(async move {
@@ -1331,7 +1331,7 @@ async fn interrupted_ci_later_green_finishes_on_the_pushed_sha() {
     at_join(&mut runtime, "one", &definition).await;
     command(&runtime, Command::Queue { item: "one".into() });
     for time in 2..5 { runtime.pump(time).await.unwrap(); }
-    let (clock, _) = runtime.test_clock.clone().unwrap();
+    let (clock, _) = runtime.seams.test_clock.clone().unwrap();
     use crate::clock::Clock as _;
     let started = clock.now();
     let pushing = async {

@@ -254,14 +254,14 @@ impl Exec {
     /// The cap this run's workflow sets for a build folder, else this machine's default.
     pub(super) fn target_cap_bytes(&self) -> u64 {
         #[cfg(test)]
-        if let Some(bytes) = self.target_cap_bytes { return bytes; }
+        if let Some(bytes) = self.seams.target_cap_bytes { return bytes; }
         self.cap_of(self.machine.as_ref())
     }
 
     /// The cap `workspace` has published, for `workflow get`.
     pub(super) fn published_cap_bytes(&self, workspace: &str) -> u64 {
         #[cfg(test)]
-        if let Some(bytes) = self.target_cap_bytes { return bytes; }
+        if let Some(bytes) = self.seams.target_cap_bytes { return bytes; }
         if !self.service_mode { return self.target_cap_bytes(); }
         self.cap_of(super::machine_limits::published(&self.store, workspace).as_ref())
     }

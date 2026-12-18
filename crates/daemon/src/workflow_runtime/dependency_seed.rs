@@ -207,7 +207,7 @@ impl Exec {
     /// The machine's 5-minute load average, or a test's stand-in for it.
     fn seed_load_average(&self) -> Option<f64> {
         #[cfg(test)]
-        return self.seed_load.as_ref().and_then(|load| load());
+        return self.seams.seed_load.as_ref().and_then(|load| load());
         #[cfg(not(test))]
         {
             let mut load = [0.0f64; 2];
@@ -239,7 +239,7 @@ impl Exec {
     /// The platform clone, or a test's stand-in for it.
     fn clone_tree(&self, from: &Path, to: &Path) -> std::io::Result<()> {
         #[cfg(test)]
-        if let Some(clone) = self.seed_clone { return clone(from, to); }
+        if let Some(clone) = self.seams.seed_clone { return clone(from, to); }
         clone_tree(from, to)
     }
 

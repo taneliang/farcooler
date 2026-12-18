@@ -11,7 +11,7 @@ async fn sweeper() -> (tempfile::TempDir, Runtime, PathBuf) {
     let (dir, mut runtime) = configured(false, "pass").await;
     let base = dir.path().canonicalize().unwrap().join("scratch-base");
     std::fs::create_dir(&base).unwrap();
-    runtime.scratch_base = Some(base.clone());
+    runtime.seams.scratch_base = Some(base.clone());
     (dir, runtime, base)
 }
 
@@ -188,7 +188,7 @@ async fn nothing_goes_when_the_open_file_check_cannot_answer() {
         let program = dir.path().join("lsof");
         std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
-        runtime.cleanup_test_probe = Some(CleanupTestProbe { program, walking: Default::default() });
+        runtime.seams.cleanup_test_probe = Some(CleanupTestProbe { program, walking: Default::default() });
         assert_eq!(runtime.sweep_unowned_scratch(&BTreeSet::new(), later()).await.unwrap(), 0, "{script}");
         assert!(swept.exists(), "{script}");
     }
@@ -202,7 +202,7 @@ async fn the_runner_sweeps_at_start_and_again_every_ten_minutes() {
     let mut runtime = Runtime::open_service(&root.join("engine"), store).unwrap();
     let base = root.join("scratch-base");
     std::fs::create_dir(&base).unwrap();
-    runtime.scratch_base = Some(base.clone());
+    runtime.seams.scratch_base = Some(base.clone());
     let long_ago = SystemTime::now() - IDLE - Duration::from_secs(60);
     let make = |fill| { let path = folder(&base, &scratch_name(fill)); age(&path, long_ago); path };
 
@@ -243,7 +243,7 @@ async fn one_sweep_of_a_named_scratch_base() {
     let count = || std::fs::read_dir(&base).unwrap().filter_map(std::result::Result::ok)
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("farcooler-scratch-")).count();
     let (_dir, mut runtime, _) = sweeper().await;
-    runtime.scratch_base = Some(base.clone());
+    runtime.seams.scratch_base = Some(base.clone());
     let before = count();
     let started = std::time::Instant::now();
     let removed = runtime.sweep_unowned_scratch(&keep, SystemTime::now()).await.unwrap();
@@ -264,7 +264,7 @@ async fn a_folder_with_the_older_long_scratch_name_is_still_swept() {
 async fn an_idle_build_folder_on_the_main_disk_goes_too() {
     let (dir, mut runtime, _base) = sweeper().await;
     let build_base = dir.path().canonicalize().unwrap().join("builds-base");
-    runtime.build_base = Some(build_base.clone());
+    runtime.seams.build_base = Some(build_base.clone());
     // Not made yet: nothing to sweep, and no error.
     assert_eq!(runtime.sweep_unowned_scratch(&BTreeSet::new(), later()).await.unwrap(), 0);
     std::fs::create_dir(&build_base).unwrap();

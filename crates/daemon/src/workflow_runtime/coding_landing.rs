@@ -354,7 +354,7 @@ impl Exec {
     /// account's home directory.
     pub(super) fn user_home(&self) -> Result<PathBuf> {
         #[cfg(test)]
-        if let Some(home) = &self.user_home { return Ok(home.clone()); }
+        if let Some(home) = &self.seams.user_home { return Ok(home.clone()); }
         if let Some(home) = std::env::var_os("HOME").filter(|h| Path::new(h).is_absolute()) { return Ok(home.into()); }
         // SAFETY: getpwuid returns a pointer into static storage, read at once and copied.
         let entry = unsafe { libc::getpwuid(libc::geteuid()) };
