@@ -25,6 +25,7 @@ describe('the host a link opens', () => {
 
   it('is shown in its punycode form, so a lookalike letter is plain', () => {
     expect(noteFor('[apple.com](https://аpple.com/)')).toBe('xn--pple-43d.com')
+    expect(noteFor('[аpple.com](https://аpple.com/)')).toBe('xn--pple-43d.com')
   })
 
   it('is shown for a host that only starts like the words', () => {

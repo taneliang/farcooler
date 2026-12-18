@@ -57,13 +57,14 @@ export function safeLink(href: string | null): URL | null {
 /// shows one host and opens another. `text` is the link's words as plain text,
 /// or null when they hold more than text. The host is the URL parser's, so an
 /// internationalised name shows as its `xn--` form. Null when nothing needs
-/// saying: the words are an address on that very host, or a mail link.
+/// saying: the words are an address on that very host, or a mail link. Words with a non-ASCII letter always get the note: the parser
+/// folds them to the same `xn--` host as the href, which would hide a lookalike.
 export function hostNote(url: URL, text: string | null): string | null {
   if (url.protocol === 'mailto:') return null
   if (text !== null) {
     const words = text.trim()
     try {
-      if (new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(words) ? words : `https://${words}`).host === url.host && !/\s/.test(words)) return null
+      if (new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(words) ? words : `https://${words}`).host === url.host && !/\s/.test(words) && /^[\x00-\x7f]*$/.test(words)) return null
     } catch {
       // Not an address: the host is worth showing.
     }
