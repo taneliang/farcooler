@@ -598,6 +598,36 @@ IFS=$old_ifs
 exec /usr/bin/sandbox-exec -p "$profile" /bin/zsh -c "$c"
 "#;
 
+/// What every platform runs of this file: which hooks and programs the wrapper names, and which agents a review runs on.
+#[cfg(test)]
+mod shared_tests {
+    use super::*;
+
+    #[test]
+    fn hooks_are_every_command_hook_in_the_settings() {
+        let settings = serde_json::json!({"hooks": {
+            "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "'/x/farcooler' hook --event PreToolUse"}]}],
+            "Stop": [{"hooks": [{"command": "a 'b' \"c\""}, {"type": "prompt", "prompt": "no"}]}]}});
+        assert_eq!(hook_commands(&settings), vec!["'/x/farcooler' hook --event PreToolUse".to_string(), "a 'b' \"c\"".into()]);
+    }
+
+    #[test]
+    fn a_hooks_program_is_its_first_word() {
+        assert_eq!(hook_programs(&["'/a b/farcooler' hook --event X".into(), "/c/d --e".into(), "'/a b/farcooler' hook".into()]),
+            vec!["/a b/farcooler".to_string(), "/c/d".into()]);
+    }
+
+    #[test]
+    fn a_review_runs_only_on_claude() {
+        assert!(review_agent_refusal("claude").is_none());
+        for other in ["codex", "cursor", "shell"] { assert!(review_agent_refusal(other).is_some(), "{other}"); }
+    }
+}
+
+/// Linux only (ov-1987): these drive the wrapper through bwrap, which macOS hasn't, or test what only Linux's
+/// confinement hides (`engine_socket_folders`, which is empty on macOS, and the user's folders `user_folders` and
+/// `shown_folders` find, which macOS's confinement never asks for: its sandbox refuses unix socket connects outside the
+/// writable folders instead). macOS runs `shared_tests` and `macos_tests`.
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
@@ -606,14 +636,6 @@ mod tests {
     fn bwrap_works() -> bool {
         Command::new("bwrap").args(["--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--", "true"])
             .status().is_ok_and(|s| s.success())
-    }
-
-    #[test]
-    fn hooks_are_every_command_hook_in_the_settings() {
-        let settings = serde_json::json!({"hooks": {
-            "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "'/x/farcooler' hook --event PreToolUse"}]}],
-            "Stop": [{"hooks": [{"command": "a 'b' \"c\""}, {"type": "prompt", "prompt": "no"}]}]}});
-        assert_eq!(hook_commands(&settings), vec!["'/x/farcooler' hook --event PreToolUse".to_string(), "a 'b' \"c\"".into()]);
     }
 
     /// What the tests bind below an [`outside_temp`] folder: its own name (`/rs-xxxxxx`, 10 bytes) and at most
@@ -684,12 +706,6 @@ mod tests {
                 .env("TMPDIR", &self.temp).current_dir(&self.tree).output().unwrap();
             (format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), out.status.success())
         }
-    }
-
-    #[test]
-    fn a_hooks_program_is_its_first_word() {
-        assert_eq!(hook_programs(&["'/a b/farcooler' hook --event X".into(), "/c/d --e".into(), "'/a b/farcooler' hook".into()]),
-            vec!["/a b/farcooler".to_string(), "/c/d".into()]);
     }
 
     /// The wrapper, run as Claude runs it: a hook's command sees everything; any other command, and what it starts,
@@ -1230,12 +1246,6 @@ else: print('NEVER')""#,
         std::fs::write(var("PROOF_OUT"), wrapper_script(&hooks, &confinement)).unwrap();
         std::fs::set_permissions(var("PROOF_OUT"), std::fs::Permissions::from_mode(0o700)).unwrap();
     }
-
-    #[test]
-    fn a_review_runs_only_on_claude() {
-        assert!(review_agent_refusal("claude").is_none());
-        for other in ["codex", "cursor", "shell"] { assert!(review_agent_refusal(other).is_some(), "{other}"); }
-    }
 }
 
 /// What the Mac runs of this file (ov-1985): the Linux tests above drive bwrap, so they are Linux-only, and macOS
@@ -1250,5 +1260,12 @@ mod macos_tests {
         let script = wrapper_script(&[], &Confinement { root: "/r".into(), writable: vec![], protected: vec![], temp: "/t".into(),
             hidden: vec![], shown: vec![] });
         assert!(script.contains("/usr/bin/sandbox-exec"), "{script}");
+    }
+
+    /// Linux's `the_engines_socket_folders_are_the_daemons_not_the_commands`, as macOS has it: no folder is hidden for
+    /// its sockets, since its sandbox refuses unix socket connects outside the writable folders.
+    #[test]
+    fn no_socket_folder_is_hidden_on_macos() {
+        assert!(engine_socket_folders(Path::new("/Users/u/Library/Caches/farcooler-builds")).is_empty());
     }
 }

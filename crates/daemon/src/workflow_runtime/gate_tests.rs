@@ -251,7 +251,9 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     // (the review's own temp) says (round ten): the daemon's temp folder and every lane's build folders.
     let engine_folders = super::review_shell::engine_socket_folders(&runtime.build_base().unwrap());
     assert!(confinement.hidden.starts_with(&engine_folders), "{:?}", confinement.hidden);
-    assert!(confinement.hidden.contains(&std::env::temp_dir()) && !confinement.hidden.contains(&temp), "{:?}", confinement.hidden); // leak-exempt: compares the daemon's temp path, creates nothing
+    // On macOS nothing is hidden for sockets (`engine_socket_folders`): its sandbox refuses their connects instead.
+    assert!(cfg!(target_os = "macos") || confinement.hidden.contains(&std::env::temp_dir()), "{:?}", confinement.hidden); // leak-exempt: compares the daemon's temp path, creates nothing
+    assert!(!confinement.hidden.contains(&temp), "{:?}", confinement.hidden);
     // And every folder the user can write, the home folder first (round twelve): every lane's gate runs its tests, their
     // daemons and tmux servers under `~/.cache/fct`, which is none of the engine's. Only toolchains and the tree's git
     // folder come back, read-only, and none of them holds or is in a folder the engine keeps sockets in.
@@ -812,7 +814,8 @@ async fn a_review_with_a_check_beside_it_is_refused_and_runs_nothing() {
     // program its hooks run, which here is the test binary itself, so the test leaves that alone).
     let CodingHarness::Native { settings: Some(settings), .. } = &runtime.coding.as_ref().unwrap().harness else { unreachable!() };
     let hooks_file = settings.path.clone();
-    assert!(hooks_file.starts_with(dir.path()), "{}", hooks_file.display());
+    // The pinned path is canonical, and on macOS the test's temp folder is under a link (`/var` to `/private/var`).
+    assert!(hooks_file.starts_with(dir.path().canonicalize().unwrap()), "{}", hooks_file.display());
     let before = std::fs::read(&hooks_file).unwrap();
     // The check, as a candidate's build.rs would: it notes that it ran, and rewrites the hooks file.
     let script = dir.path().join("parallel.py");
