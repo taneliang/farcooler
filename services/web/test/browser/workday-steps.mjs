@@ -217,11 +217,18 @@ export async function followLanding(page, dir) {
   console.log('followed the runner’s landing through its gate on Landings')
 }
 
+/// The walk's own environment for the CLI: the agent session that runs a gate sets FARCOOLER_WORKSPACE and friends,
+/// which would point the CLI at a workspace the walk's runner doesn't have (ov-1952). Only FARCOOLER_HOME is the walk's.
+function sessionFreeEnv(runtime) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('FARCOOLER_')))
+  return { ...env, FARCOOLER_HOME: runtime }
+}
+
 /// The Plan over a real runner (ov-1758): two tickets made and moved to To Do at the runner come up in Next with no
 /// reload, Reorder opens the board's drag dialog, and the order a drag leaves is the Plan's.
 export async function orderPlan(page, cli, runtime) {
   const farcooler = (...args) => {
-    const { status, stdout, stderr } = spawnSync(cli, args, { env: { ...process.env, FARCOOLER_HOME: runtime }, encoding: 'utf8', timeout: 30_000 })
+    const { status, stdout, stderr } = spawnSync(cli, args, { env: sessionFreeEnv(runtime), encoding: 'utf8', timeout: 30_000 })
     assert(status === 0, `farcooler ${args.join(' ')}: ${stdout}${stderr}`)
     return stdout
   }
