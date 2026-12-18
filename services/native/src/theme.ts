@@ -1,6 +1,6 @@
 // Written by scripts/native-theme.mjs (services/web) from
 // services/web/src/client/tokens.css. Don't edit: change tokens.css and run
-// `npm run theme` here. token-lint and the native workflow fail on a stale one.
+// node scripts/native-theme.mjs in services/web. token-lint and the native workflow fail on a stale one.
 
 import { useColorScheme } from 'react-native'
 
