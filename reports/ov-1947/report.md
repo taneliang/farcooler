@@ -69,6 +69,41 @@ other agents. I reproduced it with the real `claude` (`control-r6` below). H-1 w
 (round seven). The reason came cut short again, and `workflow get` refused this session; `task show ov-1947` gave
 the whole of it.
 
+## Correction to the seventh round
+
+Rounds four to seven confined only the processes the review's Claude starts. The send-back showed that an agent review
+whose options pin a check (`ReviewOptions::check`, docs/light-review.md "overlap a ticket's gate and review") runs the
+candidate's check command at the same time, in the same tree, with none of that: `execute_coding` runs
+`review_check(binding)` (a `Run` copy of the review's binding) by `tokio::join!` beside the reviewer, and that command
+gets no shell prefix, no `bwrap` and no private temp. So a `build.rs` or test the check runs could do round four's
+attack directly: rewrite the hooks' program or the `--settings` hooks file, which Claude runs unconfined as its own
+child on the reviewer's next tool call, so `launched_agent()` passes, and that forges a pass which locks out the
+honest verdict. It also broke round six's rule that nothing outside the sandbox runs something for a process inside:
+a sandboxed command of the reviewer's could write source into the tree, and the unconfined check would build and run
+it. The report didn't mention the check beside the review at all. It is closed now (round eight). The reason came cut
+short again, and `workflow get` refused this session; `task show ov-1947` gave the whole of it.
+
+**What round eight does.** An agent review whose options pin a check fails once, before anything starts, with the
+reason (`review_shell::REVIEW_CHECK_REFUSAL`: remove `check` and run that check as a step of its own before the
+review). It is refused where the Codex refusal is, in `bound_command` on a launch, so neither the reviewer nor the
+check starts; `execute_coding` turns either refusal into the step's failure (`review_shell::is_review_refusal`). The
+send-back offered two fixes: confine the check as the reviewer's commands are, or refuse it until it can be. I chose
+refusing because the confinement doesn't fit a check as checks are written today. A check writes where its
+configuration says (its own `CARGO_TARGET_DIR`, the lane-gate log folder under the engine root), may need the network,
+and the overlap's tests coordinate through folders the sandbox would hide; and the wrapper's macOS branch is still
+unverified, so confining would put an unverified sandbox on macOS checks that work today. Refusing closes the hole with
+nothing new to get right. The cost: a workflow that overlaps a check with an agent review fails that review until the
+check is moved back to a step of its own. The overlap's machinery stays, and its tests still run it
+(`review_shell::CHECK_BESIDE_REVIEW_FOR_TESTS`, test builds only), for when the check can run in the review's sandbox.
+Proposed follow-up: **"Engine: a check beside an agent review runs in the review's sandbox."** docs/light-review.md
+says the overlap is refused for now.
+
+Standing test: `gate_tests::a_review_with_a_check_beside_it_is_refused_and_runs_nothing`. A review with `check:0`
+whose check, as a `build.rs` would, notes that it ran and rewrites the engine's hooks file. The review fails with
+the reason, the check never starts, the hooks file is unchanged, and no reviewer launched. Control: with the refusal
+taken out, the check runs and rewrites the hooks file, and the review passes to the landing group (the test fails at
+its first assertion, phase `WaitingJoin`).
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -385,6 +420,10 @@ Standing regression tests:
 - **macOS doesn't make temp private.** `sandbox-exec` can't mount, so on macOS `/tmp` and `$TMPDIR` stay writable
   (and count as writable for the hooks' check), but for every `claude-$UID` other than the review's own (round seven), and unix-socket connections are refused everywhere but under the
   tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.
+
+## Tests run (round eight)
+
+See the end of this report.
 
 ## Tests run (round six)
 

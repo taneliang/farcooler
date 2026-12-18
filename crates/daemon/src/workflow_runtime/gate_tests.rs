@@ -545,6 +545,9 @@ async fn parallel_fixture(fail: bool, parallel: bool) -> (tempfile::TempDir, Run
     use crate::landing_templates::Host;
     use farcooler_workflow::templates::{self, Gate, Plan, Template};
     let (dir, mut runtime, fake) = three_gates("subdir").await;
+    // A check beside a review is refused (ov-1947, `a_review_with_a_check_beside_it_is_refused_and_runs_nothing`). These
+    // tests keep the overlap's machinery working for when the check can run in the review's sandbox.
+    super::review_shell::CHECK_BESIDE_REVIEW_FOR_TESTS.with(|allowed| allowed.set(true));
     fake.agents().before("review", step(|agent| async move {
         std::fs::write(agent.shared("review-ready"), "").unwrap();
         let gate = agent.shared("gate-ready");
@@ -758,6 +761,36 @@ fn security_policy_refuses_misrouted_full_and_path_rules_bypass_at_admission() {
         assert!(runtime.state("w").unwrap().is_none(), "{attack}");
         assert!(!dir.path().join("reviews").exists(), "{attack}");
     });
+}
+
+/// ov-1947, round eight: a check beside an agent review would run the candidate's code outside the review's sandbox,
+/// in the same tree, while the reviewer runs. Its build.rs or tests could rewrite what the engine's hooks run, which
+/// Claude then runs unconfined on the reviewer's next tool call, and so give a verdict as the reviewer. So such a review
+/// fails once, with the reason, and neither the check nor the reviewer starts. Without the refusal the check below runs
+/// and rewrites the engine's hooks file.
+#[tokio::test]
+async fn a_review_with_a_check_beside_it_is_refused_and_runs_nothing() {
+    let (dir, mut runtime, _fake, d) = parallel_fixture(false, true).await;
+    super::review_shell::CHECK_BESIDE_REVIEW_FOR_TESTS.with(|allowed| allowed.set(false));
+    // The engine's hooks file, which Claude runs the engine's hooks from: round four's attack rewrites it (or the
+    // program its hooks run, which here is the test binary itself, so the test leaves that alone).
+    let CodingHarness::Native { settings: Some(settings), .. } = &runtime.coding.as_ref().unwrap().harness else { unreachable!() };
+    let hooks_file = settings.path.clone();
+    assert!(hooks_file.starts_with(dir.path()), "{}", hooks_file.display());
+    let before = std::fs::read(&hooks_file).unwrap();
+    // The check, as a candidate's build.rs would: it notes that it ran, and rewrites the hooks file.
+    let script = dir.path().join("parallel.py");
+    let original = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(&script, format!("import pathlib\npathlib.Path({ran:?}).touch()\npathlib.Path({hooks:?}).write_text('{{}}')\n{original}",
+        ran = dir.path().join("check-ran").display().to_string(), hooks = hooks_file.display().to_string())).unwrap();
+    enqueue(&mut runtime, "w", "one", d);
+    let state = settle(&mut runtime, 2).await;
+    let item = &state.items["one"];
+    assert_eq!(at(&state), ("light".into(), Phase::Failed), "{item:?}");
+    assert_eq!(item.failure.as_deref(), Some(super::review_shell::REVIEW_CHECK_REFUSAL));
+    assert!(!dir.path().join("check-ran").exists(), "the check never started");
+    assert_eq!(std::fs::read(&hooks_file).unwrap(), before, "the hooks file is as the engine wrote it");
+    assert!(!dir.path().join("reviews").exists(), "nor did the reviewer");
 }
 
 #[tokio::test]

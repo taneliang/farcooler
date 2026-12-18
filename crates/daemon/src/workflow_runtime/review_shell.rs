@@ -37,6 +37,10 @@
 //!
 //! A review that would run on any other agent is refused (`review_agent_refusal`): Codex has no such prefix and its
 //! sandbox can't keep a path from being read, so its session log, which holds the key, would be in reach.
+//!
+//! Round eight: so is a review whose options pin a check to run beside it (`review_check_refusal`). That check is the
+//! candidate's own command, run by the engine as a gate, outside this sandbox, in the same tree, while the reviewer
+//! runs: it could rewrite what the hooks run, and it would build what the reviewer's sandboxed commands wrote.
 use super::*;
 
 /// The file name a review's wrapper is kept under, beside its brief.
@@ -96,6 +100,33 @@ pub(super) fn hook_programs(hooks: &[String]) -> Vec<String> {
         .filter_map(|hook| shlex::split(hook).and_then(|words| words.into_iter().next())).collect();
     programs.into_iter().collect()
 }
+
+/// Why an agent review whose options pin a check (`ReviewOptions::check`) is refused (round eight). That check runs the
+/// candidate's own command beside the reviewer, in the same tree, as an ordinary gate: outside the review's sandbox.
+/// A `build.rs` or test it runs could rewrite the hooks' program or the hooks file, which Claude then runs unconfined
+/// as its own child on the reviewer's next tool call, and so give a verdict as the reviewer; and it would build and run
+/// whatever a sandboxed command of the reviewer's wrote into the tree. So nothing runs beside a review until that check
+/// can run in the review's sandbox too; the check goes back to being a step of its own, before the review.
+pub(super) const REVIEW_CHECK_REFUSAL: &str = "An agent's review can't run a check beside it (ov-1947): the check would \
+    run the candidate's code outside the review's sandbox, where it could give a verdict as the reviewer. Remove `check` \
+    from the review's options and run that check as a step of its own before the review.";
+
+#[cfg(test)]
+thread_local! {
+    /// Lets this thread's tests run a check beside a review, to keep the overlap's machinery tested until the check can
+    /// be confined. Never set outside tests.
+    pub(super) static CHECK_BESIDE_REVIEW_FOR_TESTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Why an agent review with these options can't run, or `None` if it pins no check.
+pub(super) fn review_check_refusal(options: Option<&crate::review_agent::ReviewOptions>) -> Option<&'static str> {
+    #[cfg(test)]
+    if CHECK_BESIDE_REVIEW_FOR_TESTS.with(|allowed| allowed.get()) { return None; }
+    options.is_some_and(|o| o.check.is_some()).then_some(REVIEW_CHECK_REFUSAL)
+}
+
+/// Whether `why` is a reason an agent review is refused before anything launches: it fails once, with the reason.
+pub(super) fn is_review_refusal(why: &str) -> bool { why == REVIEW_AGENT_REFUSAL || why == REVIEW_CHECK_REFUSAL }
 
 /// Why an agent review on another agent than Claude is refused. The step fails with it rather than trying again.
 pub(super) const REVIEW_AGENT_REFUSAL: &str = "An agent's review runs only on Claude, whose tool processes the engine \

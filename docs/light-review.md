@@ -56,6 +56,14 @@ policy. The example adds `private/**`. Omitting a mandatory path or matching it
 with `report_paths` cannot downgrade its review. Binary changes also take full
 review. Unreadable Git output fails the route rather than reducing review.
 
+**Refused for now (ov-1947).** An agent review whose options pin a `check`
+fails once, before anything starts, with the reason. The check runs the
+candidate's own code beside the reviewer, in the same tree, outside the
+sandbox the reviewer's commands run in, so it could rewrite what the engine's
+hooks run and give a verdict as the reviewer. Run the check as a step of its
+own before the review until the engine can run it in the review's sandbox.
+What follows describes the overlap for when it can.
+
 To overlap a ticket's gate and review, add `check` to the agent review's third
 operation argument (the existing review-options JSON):
 

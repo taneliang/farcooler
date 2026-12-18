@@ -241,7 +241,8 @@ impl Exec {
                     let preset = model.as_deref().unwrap_or(preset);
                     let agent = preset.split(':').next().unwrap_or("");
                     let agent_review = matches!(kind, StageKind::Review(Reviewer::Agent));
-                    if launch && agent_review && let Some(why) = super::review_shell::review_agent_refusal(agent) {
+                    if launch && agent_review && let Some(why) = super::review_shell::review_agent_refusal(agent)
+                        .or_else(|| super::review_shell::review_check_refusal(Self::review_options(binding).as_ref())) {
                         return Err(Error::Refused(why));
                     }
                     // The hooks this agent runs with, as publication judges them (ov-1206).
@@ -790,8 +791,9 @@ impl Exec {
                         tracing::warn!(%error, "landing gate preparation failed");
                         return Ok(Outcome::SafeFailure);
                     }
-                    // A review on an agent the engine can't confine fails with the reason, once (ov-1947).
-                    Err(Error::Refused(why)) if why == super::review_shell::REVIEW_AGENT_REFUSAL =>
+                    // A review the engine can't confine (another agent, or a check beside it) fails with the reason,
+                    // once (ov-1947).
+                    Err(Error::Refused(why)) if super::review_shell::is_review_refusal(why) =>
                         return Ok(Outcome::SafeFailureBecause(why.into())),
                     Err(error) => return Err(error),
                 };

@@ -253,6 +253,8 @@ pathlib.Path(__file__).with_name(sys.argv[1]).write_text(json.dumps([
     let mut definition = waiting_definition(&runtime, false);
     let mut review = runtime.coding.as_ref().unwrap().stage("review", StageKind::Review(Reviewer::Agent), "coding-review/v1", AGENT_REVIEWER);
     review.operation.arguments.push(ReviewOptions { check: Some(index), ..Default::default() }.argument());
+    // A check beside a review is refused (ov-1947); this test is about the base both see, so it lifts the refusal.
+    super::review_shell::CHECK_BESIDE_REVIEW_FOR_TESTS.with(|allowed| allowed.set(true));
     definition.stages.insert(3, review);
     at_join(&mut runtime, "ticket", &definition).await;
     let observed = |name| serde_json::from_slice::<Vec<String>>(&std::fs::read(dir.path().join(name)).unwrap()).unwrap();
