@@ -483,7 +483,12 @@ const sidebarLink = page => page.locator('.g-sidebar').last().getByRole('link', 
 await test('loaded on Needs you, the keys work at once', keysWork)
 
 await test('the list draws its focus ring when tabbed into, not when the screen gave it the focus', async page => {
-  const ring = () => page.evaluate(() => getComputedStyle(document.querySelector('.g-needs .v-list')).outlineStyle)
+  // The ring is on the current row, never on the list around it.
+  const ring = () => page.evaluate(() => {
+    const list = document.querySelector('.g-needs .v-list')
+    const row = list.querySelector('[aria-selected="true"]')
+    return getComputedStyle(list).outlineStyle === 'none' && row ? getComputedStyle(row).outlineStyle : 'list'
+  })
   assert.equal(await focused(page), 'listbox')
   assert.equal(await ring(), 'none')
   await page.keyboard.press('Shift+Tab')
