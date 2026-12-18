@@ -33,8 +33,12 @@ pub fn keep(receipt: &Path, shots: &[PathBuf]) -> Result<Option<String>> {
             && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
         if !plain { return Err(refused(format!("{}: name a screenshot with letters, digits, dots, dashes and underscores.", shot.display()))); }
         if read.iter().any(|(n, _): &(String, Vec<u8>)| *n == name) { return Err(refused(format!("Two screenshots are named {name}."))); }
-        let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(shot)
-            .map_err(|e| refused(format!("{}: {e}", shot.display())))?;
+        // The reviewer names files in folders the code under review can write, and this runs in the daemon's hook
+        // loop: a FIFO or a device put in a picture's place must not block the open (ov-1947). O_NONBLOCK returns at
+        // once for those, and the open file's own type is checked, so nothing but a regular file is ever read, and a
+        // regular file's read doesn't wait on anyone. O_NOCTTY so a terminal named here never becomes the daemon's.
+        let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(shot).map_err(|e| refused(format!("{}: {e}", shot.display())))?;
         if !file.metadata()?.is_file() { return Err(refused(format!("{} isn't a file.", shot.display()))); }
         let mut bytes = Vec::new();
         file.take(MAX_SHOT_BYTES + 1).read_to_end(&mut bytes)?;
@@ -97,6 +101,23 @@ mod tests {
             vec![dir.path().join("missing.png")], many] {
             assert!(keep(&receipt, &bad).is_err(), "{bad:?}");
         }
+        assert!(!dir.path().join("wf1:abc.shots").exists(), "nothing was kept");
+    }
+    /// A FIFO with no writer, put where a picture was named, is refused at once rather than blocking the open: this
+    /// runs in the daemon's hook loop, and a hung open would wedge the review's hooks and a daemon thread (ov-1947).
+    #[test]
+    fn a_fifo_in_a_pictures_place_is_refused_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let receipt = dir.path().join("wf1:abc.json");
+        let good = png(dir.path(), "good.png");
+        let fifo = dir.path().join("plan.png");
+        let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "{}", std::io::Error::last_os_error());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (r, shots) = (receipt.clone(), vec![good, fifo]);
+        std::thread::spawn(move || { let _ = tx.send(keep(&r, &shots).map_err(|e| e.to_string())); });
+        let said = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("keep returned without a writer");
+        assert!(said.unwrap_err().contains("isn't a file"));
         assert!(!dir.path().join("wf1:abc.shots").exists(), "nothing was kept");
     }
 }

@@ -307,6 +307,15 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, "--passed true"), false).unwrap());
     assert!(said.contains("didn't come from the reviewer this step launched"), "{said}");
     assert!(!runtime.recorded_verdict(&binding));
+    // A shot the code under review swapped for a FIFO with no writer (it can write every folder a shot is in) is
+    // refused at once, records nothing, and leaves the verdict to be given: the step's hook loop never waits on it.
+    let fifo = runtime.step_scratch(&binding).unwrap().join("plan.png");
+    let c = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "{}", std::io::Error::last_os_error());
+    let started = std::time::Instant::now();
+    let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, &format!("--passed true --shot {}", fifo.display())), true).unwrap());
+    assert!(started.elapsed() < std::time::Duration::from_secs(5) && said.starts_with("No verdict was recorded") && said.contains("isn't a file"), "{said}");
+    assert!(!runtime.recorded_verdict(&binding));
     // The verdict's call: recorded, over the forged file, and stopped.
     let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, "--passed true"), true).unwrap());
     assert!(said.starts_with("Your verdict is recorded: passed."), "{said}");
