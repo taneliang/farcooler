@@ -310,7 +310,7 @@ async fn a_route_step_with_rules_nobody_can_read_does_not_pin() {
 }
 
 fn routed_definition(runtime: &Runtime, rules: &[(&str, &str)], default: &str, approver: bool) -> Definition {
-    let rules = crate::path_routes::PathRules { default: default.into(), rules: rules.iter().map(|(g, r)| (g.to_string(), r.to_string())).collect() };
+    let rules = crate::path_routes::PathRules { default: default.into(), rules: rules.iter().map(|(g, r)| (g.to_string(), r.to_string())).collect(), labels: vec![] };
     let mut p = plan(Template::TicketPush, vec![Gate::Command(1)]);
     p.paths = Some(templates::PathRoutes { argument: rules.argument(), approver: approver.then(|| "owner".into()) });
     let definition = built(runtime, &p);

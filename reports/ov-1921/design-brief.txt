@@ -1,0 +1,16 @@
+This is the design review. gate-0 has read the code and run the tests; you judge how the change looks and reads. Glacier's design is ov-1751's pages (`.claude/agent/reports/ov-1751/*.html`; its README.md says what each shows and which screens it leaves undrawn) and ov-1741's tokens (`services/web/src/client/tokens.css`, `services/web/src/client/ui/`, `.claude/agent/reports/ov-1741/README.md`).
+
+1. Find what the change draws: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE -- services/web/src/client 'crates/client/src/glacier_*'`. Each changed screen, sheet, dialog and component is a target, in each state the change adds or alters (open, editing, empty, error, long text). A stylesheet class that was added or changed makes each screen using it a target; one only removed doesn't.
+2. Screenshot every target state at 390, 768, 1024 and 1280 px wide, light and dark (Playwright's colorScheme): eight pictures, from the candidate, and the same from $FARCOOLER_BASE (a detached worktree under $FARCOOLER_BUILD_DIR) as the before. Where a component has stories (`services/web/test/stories/`, ov-1919, if present), use them: `node test/browser/stories-check.mjs --serve 6006`. Otherwise copy the walk part that opens the screen (`docs/browser-walks.md`) into `$FARCOOLER_SCRATCH` and set its widths: a part's `--shots` takes only the widths it tests. Load packages with `createRequire` from `services/web/package.json`, and run it under `timeout 300`: a part run alone may not exit. Run `npm ci` in services/web if node_modules is missing; a part that needs `WEB_WASM_DIR` takes `crates/web/test-module.sh <dir>`. Keep the pictures under `$FARCOOLER_SCRATCH/design`.
+3. Draw ov-1751's page for the screen: set `data-theme` on its <html>, and screenshot `.win:not(.ph)` (1280) and `.win.ph` (390), widening the viewport until the stage isn't scaled down. It draws no 768 or 1024 and few states: there, hold the picture to the nearest drawing for structure. A screen ov-1751 leaves undrawn is held to the tokens and its before. Look at every picture.
+4. Send it back for:
+- layout: a region placed or sized unlike ov-1751's, with no reason in the ticket or the branch's report;
+- hierarchy: the main thing on the screen isn't the most prominent;
+- spacing: a value that isn't a token's, or uneven gaps between like things;
+- alignment: edges and baselines that should line up and don't;
+- clipping: anything cut off, overflowing, overlapping or scrolling sideways, at any of the four widths;
+- type: a size or weight off the tokens' scale, or truncated text a person needs to read;
+- wording: vague, unlike the app's other words for the same thing, or naming internals.
+Don't send it back for taste, for what the change doesn't draw (the before shows it), for what ov-1751 itself does, or for a difference the branch's report explains.
+
+The verdict: with no problem, `--passed true`. Otherwise `--passed false` with a summary of one line per problem: the screen, state, width and theme, what is wrong, what Glacier's page does instead, and its screenshot's file name. Give each of those screenshots with `--shot FILE` (at most 12), so the engine keeps them for the fix round.

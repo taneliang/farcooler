@@ -248,7 +248,7 @@ impl Exec {
 
     /// Read the paths the ticket's own change touches and answer the label its pinned rules give them.
     /// It only reads, so a crash before its fact is written reads again as a fresh attempt. A route no definition can take
-    /// yet (`pull_request`) answers `rejected`, which ends the run.
+    /// yet (`pull_request`) answers `rejected`, which ends the run; rules with labels of their own answer one of those.
     async fn route_paths(&self, binding: &Binding) -> Result<Outcome> {
         let text = binding.effect.operation.arguments.get(1).ok_or(Error::Refused("missing route rules"))?;
         if let Some(rules) = crate::review_agent::ReviewRoute::read(text) {
@@ -270,9 +270,8 @@ impl Exec {
         let changed = self.git_recorded(binding, &tree, &["--no-replace-objects", "-c", "core.quotepath=off", "diff", "--name-only",
             "--no-renames", "--ignore-submodules=none", "-z", &base, &candidate]).await?;
         let paths: Vec<String> = changed.split('\0').filter(|p| !p.is_empty()).map(String::from).collect();
-        let route = rules.route_of(&paths);
-        let label = match route { farcooler_core::charter_landing::Route::PullRequest => "rejected", other => crate::path_routes::label(other) };
-        self.write_fact(binding, label, &candidate, serde_json::json!({ "route": crate::path_routes::label(route), "base": base, "paths": paths }))?;
+        let (label, route) = rules.answer(&paths);
+        self.write_fact(binding, &label, &candidate, serde_json::json!({ "route": route, "base": base, "paths": paths }))?;
         self.reconcile_verb(binding, &StageKind::Route).await
     }
 

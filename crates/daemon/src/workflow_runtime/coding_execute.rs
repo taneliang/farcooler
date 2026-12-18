@@ -83,6 +83,14 @@ pub fn write_agent_verdict(env: impl Fn(&str) -> Option<String>, passed: bool) -
 }
 
 pub fn write_agent_verdict_with_summary(env: impl Fn(&str) -> Option<String>, passed: bool, summary: Option<String>) -> Result<PathBuf> {
+    write_agent_verdict_with_shots(env, passed, summary, &[])
+}
+
+/// As `write_agent_verdict_with_summary`, keeping `shots` beside the receipt first and ending the summary with where
+/// they are (ov-1921): a verdict never names pictures it didn't keep.
+pub fn write_agent_verdict_with_shots(env: impl Fn(&str) -> Option<String>, passed: bool, summary: Option<String>,
+    shots: &[PathBuf]) -> Result<PathBuf>
+{
     if !passed && summary.is_none() {
         return Err(Error::Domain(farcooler_core::error::DomainError::refused(
             "A rejected verdict requires a nonempty --summary describing the finding.".into())));
@@ -95,6 +103,17 @@ pub fn write_agent_verdict_with_summary(env: impl Fn(&str) -> Option<String>, pa
     let receipt = PathBuf::from(var("FARCOOLER_RECEIPT")?);
     let parent = receipt.parent().filter(|p| receipt.is_absolute() && p.is_dir())
         .ok_or(Error::Refused("not run by an agent's review gate"))?;
+    let summary = match super::verdict_shots::keep(&receipt, shots)? {
+        Some(line) => {
+            let text = summary.map_or(line.clone(), |s| format!("{s}\n\n{line}"));
+            if !farcooler_workflow::valid_rework_reason(&text) {
+                return Err(Error::Domain(farcooler_core::error::DomainError::refused(
+                    "The summary and the screenshots' folder must fit within 4096 bytes: shorten the summary.".into())));
+            }
+            Some(text)
+        }
+        None => summary,
+    };
     let body = serde_json::to_vec(&CodingReviewReceipt { binding: var("FARCOOLER_OPERATION_BINDING")?,
         identity: AGENT_REVIEWER.into(), candidate: var("FARCOOLER_CANDIDATE")?, passed, summary,
         base: env("FARCOOLER_BASE").filter(|base| sha(base)) })?;

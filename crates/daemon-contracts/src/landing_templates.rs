@@ -144,7 +144,7 @@ impl Options {
             rules.push((glob.to_string(), route.to_string()));
         }
         if !matches!(default.as_str(), "push" | "ask") { return Err(Error::BadRoute(default)); }
-        let paths = PathRules { default, rules };
+        let paths = PathRules { default, rules, labels: vec![] };
         PathRules::read(&paths.argument()).map(Some).ok_or(Error::BadRoute("too many routes".into()))
     }
 }

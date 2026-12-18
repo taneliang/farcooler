@@ -245,6 +245,11 @@ impl Pinned for CodingConfig {
                     let rules = stage.operation.arguments.get(1).filter(|a| crate::path_routes::PathRules::read(a).is_some()
                         || crate::review_agent::ReviewRoute::read(a).is_some())
                         .ok_or_else(|| problem("operation.arguments[1]", "unsound path rules"))?;
+                    // A label of the step's own that nothing routes would fail every ticket it answers (ov-1921).
+                    let own = crate::path_routes::PathRules::read(rules).map(|r| r.labels).unwrap_or_default();
+                    if own.iter().any(|label| !stage.routes.contains_key(label)) {
+                        return Err(problem("routes", "a label the route's rules answer has no route"));
+                    }
                     self.operation("coding-route/v1", rules)
                 },
                 StageKind::Join { group, .. } if built && !in_group => self.operation("coding-join/v1", group),

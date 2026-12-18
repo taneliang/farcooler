@@ -34,6 +34,7 @@ mod coding_review_policy;
 mod service_owner;
 mod publication_classes;
 mod coding_execute;
+mod verdict_shots;
 mod command_runner;
 mod ticket_brief;
 #[cfg(test)]
@@ -91,7 +92,7 @@ mod restart_pacing;
 mod recovery_backoff_tests;
 pub use coding::{AGENT_REVIEWER, CodingConfigExt,CodingConfig, CodingCommand, CodingHarness, CodingReviewer, CodingCi, CodingLanding, CodingPullRequest, LaunchFile, MAX_COMMAND_MS};
 pub(crate) use coding::PinnedDefinition;
-pub use coding_execute::{CodingReviewReceipt, CodingCiReceipt, write_agent_verdict, write_agent_verdict_with_summary};
+pub use coding_execute::{CodingReviewReceipt, CodingCiReceipt, write_agent_verdict, write_agent_verdict_with_summary, write_agent_verdict_with_shots};
 mod wire_commands;
 pub(crate) use wire_commands::{GetView, encode_plan_get};
 mod wire_history;
@@ -825,6 +826,8 @@ mod landing_templates_tests;
 mod coding_pr_tests;
 #[cfg(test)]
 mod gate_tests;
+#[cfg(test)]
+mod design_review_tests;
 #[cfg(test)]
 mod send_back_tests;
 #[cfg(test)]

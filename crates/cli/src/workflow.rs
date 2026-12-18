@@ -194,6 +194,9 @@ pub enum WorkflowCmd {
         /// A brief finding to keep with the verdict. Required when --passed is false.
         #[arg(long)]
         summary: Option<String>,
+        /// A screenshot (PNG) a summary line cites, kept beside the verdict for the fix round. Repeat for more, up to 12.
+        #[arg(long = "shot", value_name = "FILE")]
+        shots: Vec<std::path::PathBuf>,
     },
 }
 /// The workspace ID `WorkflowCmd::find` left where the word was.
@@ -615,8 +618,8 @@ async fn watch(mut link:crate::Link, workspace:Uuid, item:&str) -> Fallible {
     }
 }
 pub async fn workflow(runner:Option<&str>,cmd:WorkflowCmd,json:bool) -> Fallible {
-    if let WorkflowCmd::Verdict { passed, summary } = cmd {
-        farcooler_daemon::workflow_runtime::write_agent_verdict_with_summary(|key| std::env::var(key).ok(), passed, summary)
+    if let WorkflowCmd::Verdict { passed, summary, shots } = cmd {
+        farcooler_daemon::workflow_runtime::write_agent_verdict_with_shots(|key| std::env::var(key).ok(), passed, summary, &shots)
             .map_err(|error| match error {
                 farcooler_daemon::workflow_runtime::Error::Refused(_) => "This only works inside an agent the engine started to review a ticket.".to_string(),
                 error => format!("Couldn't record the verdict: {error}"),

@@ -259,6 +259,13 @@ fn approvers(definition: &Definition) -> Vec<String> {
             StageKind::Review(Reviewer::Person(p)) if p == "owner" => lines.push("You approve each ticket before it lands.".into()),
             StageKind::Review(Reviewer::Person(p)) => lines.push(format!("{} approves each ticket before it lands.", code(p))),
             StageKind::Review(Reviewer::Dispatch) => lines.push("The configured reviewer reviews each ticket.".into()),
+            // A review only the tickets a route's own label sends to (ov-1921): which, and by what rules.
+            StageKind::Review(Reviewer::Agent) if routed_to(definition, &s.id).is_some() => {
+                let (label, rules) = routed_to(definition, &s.id).expect("checked");
+                let entries = rules.rules.iter().map(|(glob, l)| format!("{}: {}", code(glob), code(l))).collect::<Vec<_>>().join(", ");
+                lines.push(format!("An agent reviews tickets routed to {} at {}, and it must give a verdict. Path rules (first match per file): {entries}; otherwise {}. The most careful file decides.",
+                    code(label), code(&s.id), code(&rules.default)));
+            }
             StageKind::Review(Reviewer::Agent) => lines.push("An agent reviews each ticket, and it must give a verdict.".into()),
             StageKind::Review(Reviewer::Orchestrator(_)) => lines.push("The orchestrator reviews each ticket.".into()),
             _ => {}
@@ -266,6 +273,15 @@ fn approvers(definition: &Definition) -> Vec<String> {
     }
     lines.dedup();
     lines
+}
+
+/// The label of a route's own that sends tickets to `step`, and the route's rules.
+fn routed_to<'a>(definition: &'a Definition, step: &str) -> Option<(&'a str, crate::path_routes::PathRules)> {
+    definition.stages.iter().filter(|r| matches!(r.kind, StageKind::Route)).find_map(|route| {
+        let rules = route.operation.arguments.iter().find_map(|a| crate::path_routes::PathRules::read(a)).filter(|r| !r.labels.is_empty())?;
+        let label = route.routes.iter().find(|(_, t)| matches!(t, farcooler_workflow::Target::Step(id) if id == step))?.0;
+        Some((label.as_str(), rules))
+    })
 }
 
 /// What changed about who decides, against the workflow in force: a gate that moves from you to an agent
