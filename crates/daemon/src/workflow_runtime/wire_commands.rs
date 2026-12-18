@@ -77,6 +77,9 @@ fn summarize(mut value:serde_json::Value) -> serde_json::Value {
 }
 
 /// Keep headroom for the protobuf envelope around a workflow reply's JSON.
+/// The refusal of a move to `decision` with no wait line (ov-1977), in the words `farcooler task ask` takes.
+pub(super) const NO_WAIT_LINE: &str = "A ticket waits on a person only with a wait line: ask with `farcooler task ask <ticket> --body <reason> --decider <who> --option <choice>`, which moves it.";
+
 const PLAN_WORKFLOW_BYTES: usize = farcooler_protocol::MAX_CONTROL_ENVELOPE_BYTES - 1024;
 
 pub(crate) enum GetView {
@@ -332,6 +335,16 @@ impl CommandHandle {
     }
 }
 impl Runtime {
+    /// Whether the card a ticket is has a wait line a move to `decision` may stand on (ov-1977).
+    pub(super) fn has_wait_line(&self, workspace: &str, item: &str) -> Result<bool> {
+        let Some(task) = self.store.workflow_item_task(workspace, item)? else { return Ok(false) };
+        match farcooler_store::wait_line::refuse_without(&self.store, task, farcooler_store::models::TaskStatus::NeedsDecision) {
+            Ok(()) => Ok(true),
+            Err(farcooler_core::DomainError::Conflict { what: "no_wait_line" }) => Ok(false),
+            Err(other) => Err(Error::Domain(other)),
+        }
+    }
+
     /// The step a waiting ticket's new model is for: the one named, or the published workflow's first build step
     /// that lists models. `Err` says why the model can't be picked.
     fn step_to_start_on(&self, workspace: &str, model: &str, step: Option<&str>) -> Result<std::result::Result<String, String>> {
@@ -372,7 +385,7 @@ impl Runtime {
         if let Action::Receipt { id } = &action { return self.exec.read_receipt(workspace, id); }
         let mutation = match &action {
             Action::PublicationGrant { mutation, .. } | Action::Rollback { mutation, .. } | Action::Publish { mutation, .. } | Action::Enqueue { mutation, .. }
-            | Action::Review { mutation, .. } | Action::Approve { mutation, .. } | Action::Cancel { mutation, .. } | Action::Retry { mutation, .. }
+            | Action::Review { mutation, .. } | Action::Approve { mutation, .. } | Action::Cancel { mutation, .. } | Action::Decline { mutation, .. } | Action::Retry { mutation, .. }
             | Action::Hold { mutation, .. } | Action::ResumeTicket { mutation, .. } | Action::SetRedMainFix { mutation, .. }
             | Action::ResolveCancellation { mutation, .. } | Action::Queue { mutation, .. } | Action::Leave { mutation, .. } | Action::Settle { mutation, .. } | Action::Resolve { mutation, .. }
             | Action::Track { mutation, .. } | Action::Move { mutation, .. } | Action::Start { mutation, .. }
@@ -450,6 +463,18 @@ impl Runtime {
                 Action::SetRedMainFix { item, enabled, .. } => {
                     let input = input(Command::SetRedMainFix { item:item.clone(),enabled:*enabled }, Grant::Controller);
                     self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
+                }
+                Action::Decline { item, run, pin, reason, .. } => {
+                    let reason = reason.trim();
+                    if !state.items.get(item).is_some_and(|i| &i.run == run && &i.pin == pin) {
+                        self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Stale))?
+                    } else if reason.is_empty() || reason.len() > 2000 {
+                        // A decline is the reason it gives: without one it is a cancel (ov-1977).
+                        self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Invalid))?
+                    } else {
+                        let input = input(Command::Cancel { item: item.clone(), reason: Some(format!("Declined: {reason}")) }, Grant::Controller);
+                        self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
+                    }
                 }
                 Action::Cancel { item, run, pin, .. } | Action::Hold { item, run, pin, .. }
                 | Action::ResumeTicket { item, run, pin, .. } => {
@@ -559,6 +584,9 @@ impl Runtime {
                         } else {
                             self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Evidence))?
                         }
+                    } else if to == "decision" && !self.has_wait_line(workspace, item)? {
+                        // Every stop for a person names its reason, who decides, and the choices (ov-1977).
+                        self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::TicketControl(NO_WAIT_LINE.into())))?
                     } else {
                         let input = input(Command::Move { item:item.clone(),to:to.clone() },Grant::Controller);
                         self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
@@ -998,6 +1026,28 @@ mod tests {
         ok(&runtime.wire_command("ws","owner",approve(m("approve",state.revision,2),item.run.clone(),pin.clone())).unwrap());
         runtime.pump(20).await.unwrap();
         assert_eq!(runtime.state("ws").unwrap().unwrap().items["a"].phase,Phase::Done);
+    }
+    /// ov-1977: a ticket waits on a person only with a wait line, and the orchestrator declines one with a reason in
+    /// one verb (the ov-1735 case, closed by a bare cancel that said nothing).
+    #[tokio::test]
+    async fn a_ticket_moves_to_decision_only_with_a_wait_line_and_is_declined_with_its_reason() {
+        let dir = tempfile::tempdir().unwrap(); let runtime = Runtime::create(&dir.path().join("fixture")).await.unwrap();
+        ok(&runtime.wire_command("ws","orchestrator",Action::Track { mutation:m("track",0,1),item:"a".into(),column:None }).unwrap());
+        let state = runtime.state("ws").unwrap().unwrap(); let item = &state.items["a"];
+        let to_decision = Action::Move { mutation:m("decision",state.revision,2),item:"a".into(),run:item.run.clone(),pin:item.pin.clone(),to:"decision".into() };
+        let refused = runtime.wire_command("ws","orchestrator",to_decision).unwrap();
+        assert!(refused.pointer("/receipt/result/Err/TicketControl").and_then(|e| e.as_str()).is_some_and(|e| e.contains("wait line")), "{refused}");
+        let state = runtime.state("ws").unwrap().unwrap(); let item = &state.items["a"];
+        assert_ne!(item.definition.stages[item.stage].id, "decision");
+        let decline = |id:&str,reason:&str| Action::Decline { mutation:m(id,state.revision,3),item:"a".into(),run:item.run.clone(),pin:item.pin.clone(),reason:reason.into() };
+        assert_eq!(decline("x","r").method(), "workflow.cancel", "a decline is a cancel that says why");
+        let bare = runtime.wire_command("ws","orchestrator",decline("bare","  ")).unwrap();
+        assert_eq!(bare.pointer("/receipt/result/Err").and_then(|e| e.as_str()), Some("Invalid"), "{bare}");
+        ok(&runtime.wire_command("ws","orchestrator",decline("declined","Superseded by ov-1977")).unwrap());
+        let state = runtime.state("ws").unwrap().unwrap();
+        let said = serde_json::to_string(&state).unwrap();
+        assert!(said.contains("Declined: Superseded by ov-1977"), "{said}");
+        assert!(state.items.get("a").is_none_or(|i| i.phase == Phase::Cancelled), "{said}");
     }
     #[tokio::test]
     async fn workflow_wire_tracks_moves_and_starts_a_ticket_through_the_engine() {

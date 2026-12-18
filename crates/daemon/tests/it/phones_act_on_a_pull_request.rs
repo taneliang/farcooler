@@ -110,7 +110,10 @@ const THREAD: &str = "https://github.com/acme/billing/pull/213#discussion_r987";
 async fn a_thread_card(client: &mut SocketClient, workspace: &pb::Workspace, link: Option<&str>) -> pb::Task {
     let card = a_card(client, workspace, "Refund endpoint").await;
     let mut note = request_for("task.note");
-    let extra = link.map(|l| serde_json::json!({ "thread": { "url": l, "reviewer": "bob" } }).to_string()).unwrap_or_default();
+    // A stop for a person names who decides and the choices (ov-1977).
+    let mut extra = serde_json::json!({ "decider": "owner", "options": ["Use a transaction", "Keep it"] });
+    if let Some(l) = link { extra["thread"] = serde_json::json!({ "url": l, "reviewer": "bob" }); }
+    let extra = extra.to_string();
     note.payload = Some(request::Payload::TaskNoteAppend(pb::TaskNoteAppend {
         task_id: card.id.clone(),
         kind: pb::TaskNoteKind::Question as i32,

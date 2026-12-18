@@ -75,6 +75,7 @@ mod subagent_notes;
 mod web_panes;
 mod pane_launches;
 pub use pane_launches::Launch;
+pub mod wait_line;
 pub mod waits;
 pub mod workers;
 pub mod workflow;

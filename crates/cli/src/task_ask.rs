@@ -45,8 +45,37 @@ pub(crate) fn ask_extra(
     Ok(if extra.is_empty() { String::new() } else { serde_json::Value::Object(extra).to_string() })
 }
 
+/// A wait line's three parts (ov-1977): the reason, who decides, and at least one choice. Refused in words
+/// before anything is written.
+pub(crate) fn wait_line_ok(body: &str, decider: &str, option: &[String]) -> Result<(), String> {
+    if body.trim().is_empty() { return Err("--body says why the ticket waits on a person".into()); }
+    if decider.trim().is_empty() { return Err("--decider names who decides: owner, or member:<handle>".into()); }
+    if !option.iter().any(|o| !o.trim().is_empty()) {
+        return Err("a ticket waits on a person only with its choices: pass --option at least once".into());
+    }
+    Ok(())
+}
+
+/// `extra` (an object, or empty) with who decides in it.
+pub(crate) fn with_decider(extra: &str, decider: &str) -> String {
+    let mut map: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(extra).ok().and_then(|v: serde_json::Value| v.as_object().cloned()).unwrap_or_default();
+    map.insert("decider".into(), serde_json::json!(decider.trim()));
+    serde_json::Value::Object(map).to_string()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_ask_names_its_decider_and_needs_a_choice() {
+        let opts = vec!["Ship".to_string()];
+        assert!(wait_line_ok("Which?", "owner", &opts).is_ok());
+        assert!(wait_line_ok("Which?", "owner", &[]).unwrap_err().contains("--option"));
+        assert!(wait_line_ok("Which?", " ", &opts).unwrap_err().contains("--decider"));
+        let extra: serde_json::Value = serde_json::from_str(&with_decider(&ask_extra(&opts, None, None, &[]).unwrap(), "owner")).unwrap();
+        assert_eq!(extra, serde_json::json!({ "options": ["Ship"], "decider": "owner" }));
+    }
+
     use super::*;
 
     #[test]

@@ -51,17 +51,35 @@ impl Runtime {
 
     /// Close each run landed with red CI once a main CI that includes its commits passes (ov-1958). The group
     /// pushed them, so they are on the target; only the store's verdicts are read, so this runs on every scan.
-    pub(in crate::workflow_runtime) fn close_landed_on_green(&self, workspaces: &[String], now_ms: i64) -> Result<usize> {
+    ///
+    /// A run failed at its join before ov-1958 marked it carries no landed commit, only the candidate its join took
+    /// from the group (ov-1919, ov-1942). It closes by itself too (ov-1977): once a recorded push of that commit has
+    /// a green main verdict since, the remote is read, once per run, and the run closes when the target holds it.
+    pub(in crate::workflow_runtime) async fn close_landed_on_green(&mut self, workspaces: &[String], now_ms: i64) -> Result<usize> {
         let mut closed = 0;
         for workspace in workspaces {
             let Some(state) = self.state(workspace)? else { continue };
-            let landed: Vec<(String, String)> = state.items.iter()
-                .filter_map(|(id, item)| item.landed_red_ci().map(|sha| (id.clone(), sha.to_owned()))).collect();
-            for (item, sha) in landed {
+            let landed: Vec<(String, String, Option<(String, String)>)> = state.items.iter().filter_map(|(id, item)| {
+                if let Some(sha) = item.landed_red_ci() { return Some((id.clone(), sha.to_owned(), None)) }
+                unmarked_landed(item).map(|sha| (id.clone(), sha.to_owned(), Some((item.run.clone(), item.pin.clone()))))
+            }).collect();
+            for (item, sha, unmarked) in landed {
+                if let Some((run, _)) = &unmarked && self.landed_unread.contains(&(workspace.clone(), item.clone(), run.clone())) { continue }
                 match self.store.workflow_green_since(workspace, &sha) {
                     Ok(true) => {}
                     Ok(false) => continue,
                     Err(error) => { tracing::warn!(%workspace, %item, %error, "could not read whether main went green"); continue; }
+                }
+                if let Some((run, pin)) = &unmarked {
+                    match self.landed_check(workspace, &item, run, pin, &sha).await {
+                        Ok(None) => {}
+                        Ok(Some(why)) => {
+                            tracing::info!(%workspace, %item, %why, "a run failed at its join is not on the target; it stays for a person");
+                            self.landed_unread.insert((workspace.clone(), item.clone(), run.clone()));
+                            continue;
+                        }
+                        Err(error) => { tracing::warn!(%workspace, %item, %error, "could not read the remote for a run failed at its join"); continue; }
+                    }
                 }
                 match self.internal(workspace, Command::Land { item: item.clone(), commit: sha }, Grant::Controller, now_ms)?.result {
                     Ok(_) => closed += 1,
@@ -119,4 +137,13 @@ impl Exec {
         observed?;
         Ok(green)
     }
+}
+
+/// The commit a run failed at its adopting join before ov-1958 holds, with no landed mark: the candidate its join took
+/// from its group, which that group pushed if any main verdict for a push of it exists (`workflow_green_since`).
+fn unmarked_landed(item: &farcooler_workflow::Item) -> Option<&str> {
+    let adopting = item.definition.stages.get(item.stage).is_some_and(|s| matches!(s.kind, StageKind::Join { adopt: true, .. }));
+    (item.phase == Phase::Failed && adopting && item.landed.is_none() && item.pending.is_none() && item.group_of.is_none()
+        && item.follows.is_none() && !item.definition.is_ticket()).then_some(item.candidate.as_deref()?)
+        .filter(|sha| super::coding::sha(sha))
 }

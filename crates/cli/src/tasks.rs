@@ -243,9 +243,13 @@ pub enum TaskCmd {
         /// What only the user can answer.
         #[arg(long)]
         body: String,
-        /// One answer worth offering. Repeatable.
+        /// One answer worth offering. Repeatable, and at least one: a stop for a
+        /// person names the choices (ov-1977).
         #[arg(long = "option")]
         option: Vec<String>,
+        /// Who decides: `owner` (the default), or `member:<handle>`.
+        #[arg(long, default_value = "owner")]
+        decider: String,
         /// The review thread this escalates, as its link: Needs You then shows a PR thread.
         #[arg(long)]
         thread: Option<String>,
@@ -672,10 +676,14 @@ pub async fn task(runner: Option<&str>, cmd: TaskCmd, json: bool) -> Fallible {
             }
         }
 
-        TaskCmd::Ask { key, body, option, thread, reviewer, repo, actor } => {
+        TaskCmd::Ask { key, body, option, decider, thread, reviewer, repo, actor } => {
             let actor = actor_for(actor.as_deref())?;
             let key = wanted_key(key)?;
+            // The wait line's three parts are checked before anything is written (ov-1977): the runner refuses
+            // the move without them, and a question it would not move on is one nobody looking at the board finds.
+            crate::task_ask::wait_line_ok(&body, &decider, &option)?;
             let extra = crate::task_ask::ask_extra(&option, thread.as_deref(), reviewer.as_deref(), &crate::task_ask::remote_hosts())?;
+            let extra = crate::task_ask::with_decider(&extra, &decider);
             let task = find_task(&mut link, repo.as_deref(), &key).await?;
             let id = uuid_of(&task.id);
 
@@ -1758,6 +1766,7 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "adopt_busy" => "a terminal is still running in that branch's worktree. close it, then adopt the branch",
         "actor" => "that is not an actor. use user, manager, or agent:<terminal id>",
         "status" => "that is not a status this board has",
+        "no_wait_line" => "a ticket waits on a person only with a wait line: the reason, who decides, and the choices. ask with `farcooler task ask <ticket> --body <reason> --decider <who> --option <choice>`, which moves it",
         "kind" => "that is not a kind of entry",
         "body" => "an entry needs something written in it",
         "acceptance" => "one of those acceptance lines is not something this board can store",

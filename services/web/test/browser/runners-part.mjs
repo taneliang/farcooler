@@ -9,7 +9,7 @@
 //   Plan shows its initiative, builder and tickets (ov-871, ov-1758, ov-1445);
 // - Needs you has the keyboard as it shows; Enter opens an item's ticket, a ticket
 //   on the Plan opens its page, where a note is added, and a decision is answered
-//   on Needs you (ov-1755);
+//   on Needs you (ov-1755); a decision's row reads its wait line (ov-1977);
 // - rows open what they name: an asking agent its ask, a review its changes,
 //   and a phone's Landings lights its own tab (ov-1894);
 // - stopped work says so and comes back (ov-1896): failed and exited agents are
@@ -175,7 +175,7 @@ async function workspaceWalk(page) {
   const picker = () => spaceOptions(page)
   // Needs you is every workspace's (ov-1755: the one place that lists everything waiting on the owner).
   const rows = () => page.$$eval('.g-needs .g-need .g-title', r => r.map(x => x.textContent))
-  const everything = ['Run the tests on studio?', 'Run the invoice tests?', 'Which invoice format first?']
+  const everything = ['Run the tests on studio?', 'Run the invoice tests?', 'Which invoice format first? · owner decides: PDF or CSV']
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   // Billing's agent first, then its shell: the Agents list's order (ov-1778).
   const billing = ['billing agent', 'billing shell']
@@ -300,6 +300,11 @@ async function detailWalk(page) {
   await page.locator('.g-sidebar').getByRole('link', { name: /Needs you/ }).click()
   await listTakesKeys(page, 'the sidebar')
   const decision = page.locator('.g-needs .g-need', { hasText: 'Which invoice format first?' })
+  // The row's text is its wait line (ov-1977): why it waits, who decides, and between what.
+  const waitLine = 'Which invoice format first? · owner decides: PDF or CSV'
+  const rowText = await decision.locator('.g-need-line .g-title').innerText({ timeout: 30_000 }).catch(() => '')
+  if (rowText !== waitLine) failures.push(`bil-7's row reads ${JSON.stringify(rowText)}, not its wait line ${JSON.stringify(waitLine)}`)
+  else console.log("bil-7's row reads its wait line: why, who decides, and the choices")
   await decision.locator('.g-need-line').click()
   await decision.locator('.g-need-ref', { hasText: 'bil-7' }).waitFor({ timeout: 30_000 })
   // The ticket itself is drawn, on its own workspace's Board: from Billing, and from Main, which goes to Billing. Back

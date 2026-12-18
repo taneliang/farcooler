@@ -84,6 +84,9 @@ async fn moving_a_task_into_needs_decision_announces_needs_you_changed() {
     let h = start(Scope::Control).await;
     let repo = a_repository(&h);
     let task = h.service.store.create_task(repo.workspace, "Pick a library", Actor::User).unwrap();
+    // Its wait line (ov-1977): the move stands on it.
+    h.service.store.add_note(task.id, NoteKind::Question, Actor::Manager, "Which library?",
+        serde_json::json!({ "decider": "owner", "options": ["serde", "toml_edit"] })).unwrap();
     let mut listener = connect(&h).await;
 
     let mut moved = request("task.set_status");
@@ -94,6 +97,26 @@ async fn moving_a_task_into_needs_decision_announces_needs_you_changed() {
     }));
     connect(&h).await.call(moved).await.expect("task.set_status");
     assert_eq!(needs_you_events(&mut listener, Duration::from_secs(1)).await, 1);
+}
+
+/// ov-1977: a move into Needs Decision with nothing saying why, who decides and between what is refused over the
+/// wire, and announces nothing.
+#[tokio::test]
+async fn a_move_into_needs_decision_without_a_wait_line_is_refused() {
+    let h = start(Scope::Control).await;
+    let repo = a_repository(&h);
+    let task = h.service.store.create_task(repo.workspace, "Pick a library", Actor::User).unwrap();
+    let mut listener = connect(&h).await;
+    let mut moved = request("task.set_status");
+    moved.payload = Some(payload::Payload::TaskSetStatus(pb::TaskSetStatus {
+        task_id: id(task.id),
+        status: pb::TaskStatus::NeedsDecision as i32,
+        actor: "manager".into(),
+    }));
+    let refused = connect(&h).await.call(moved).await.expect_err("no wait line, no move");
+    assert!(format!("{refused:?}").contains("no_wait_line"), "{refused:?}");
+    assert_eq!(h.service.store.get_task(task.id).unwrap().status, TaskStatus::Backlog);
+    assert_eq!(needs_you_events(&mut listener, Duration::from_millis(300)).await, 0);
 }
 
 #[tokio::test]

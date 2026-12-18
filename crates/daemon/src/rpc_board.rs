@@ -78,6 +78,10 @@ pub(crate) async fn dispatch(
             let Some(request::Payload::TaskSetStatus(p)) = req.payload else {
                 return Err(DomainError::InvalidArgument { what: "payload" });
             };
+            // Every stop for a person names its reason, who decides, and the choices (ov-1977).
+            if let (Ok(id), Some(to)) = (crate::task_ops::required_id(&p.task_id), crate::task_ops::status_from_wire(p.status)) {
+                farcooler_store::wait_line::refuse_without(&svc.store, id, to)?;
+            }
             // A person's hand never moves a card; an agent's does, through the engine, when the card is a
             // tracker-only ticket (ov-951). Anything else falls through to the store, which refuses an owned card.
             if let Ok(id) = crate::task_ops::required_id(&p.task_id)

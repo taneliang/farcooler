@@ -99,6 +99,9 @@ pub enum WorkflowCmd {
         #[arg(long)] evidence:std::path::PathBuf,#[arg(long)] reason:String,#[command(flatten)] identity:Identity },
     /// Request cancellation of the inspected run.
     Cancel { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
+    /// Decline a ticket: we won't do it, and --reason says why. Its run, or the ticket at rest, ends as cancelled
+    /// with the reason recorded (ov-1977).
+    Decline { workspace:String,item:String,#[arg(long)] reason:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Close an Uncertain cancellation after you have checked that its processes have ended and its external
     /// effects are accounted for. Owner in person only. --reason records what was lost and what you checked.
     /// Then reopen the ticket to run it again. A push must be settled with `settle` instead.
@@ -244,6 +247,10 @@ impl WorkflowCmd {
                 (workspace,Action::Close { mutation:identity.mutation(),item,run,pin,resolution })
             }
             Self::Cancel { workspace,item,run,pin,identity } => (workspace,Action::Cancel { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
+            Self::Decline { workspace,item,reason,run,pin,identity } => {
+                if reason.trim().is_empty() { return Err("--reason says why the ticket is declined".into()) }
+                (workspace,Action::Decline { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")?,reason })
+            }
             Self::Queue { workspace,item,run,pin,identity } => (workspace,Action::Queue { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::Leave { workspace,item,run,pin,identity } => (workspace,Action::Leave { mutation:identity.mutation()?,item,run:run.ok_or("missing --run")?,pin:pin.ok_or("missing --pin")? }),
             Self::Settle { workspace,item,run,pin,landed,identity } => (workspace,Action::Settle { mutation:identity.mutation(),item,run,pin,landed }),
@@ -284,7 +291,7 @@ impl WorkflowCmd {
             Self::Start { workspace, item, with, .. } => (workspace, std::iter::once(item).chain(with).collect()),
             Self::Close { workspace, item, continues_under, .. } => (workspace, std::iter::once(item).chain(continues_under).collect()),
             Self::Logs { workspace, item } | Self::Enqueue { workspace, item, .. } | Self::Approve { workspace, item, .. }
-            | Self::Review { workspace, item, .. } | Self::Rework { workspace, item, .. } | Self::Cancel { workspace, item, .. }
+            | Self::Review { workspace, item, .. } | Self::Rework { workspace, item, .. } | Self::Cancel { workspace, item, .. } | Self::Decline { workspace, item, .. }
             | Self::ResolveCancellation { workspace, item, .. } | Self::Retry { workspace, item, .. } | Self::SetRedMainFix { workspace, item, .. }
             | Self::Hold { workspace, item, .. } | Self::ResumeTicket { workspace, item, .. } | Self::Resolve { workspace, item, .. }
             | Self::Queue { workspace, item, .. } | Self::Leave { workspace, item, .. } | Self::Settle { workspace, item, .. }
@@ -321,7 +328,7 @@ impl WorkflowCmd {
         match self {
             Self::Queue {item,run,pin,identity,..} | Self::Leave {item,run,pin,identity,..}
             | Self::Hold {item,run,pin,identity,..} | Self::ResumeTicket {item,run,pin,identity,..}
-            | Self::Retry {item,run,pin,identity,..} | Self::Cancel {item,run,pin,identity,..}
+            | Self::Retry {item,run,pin,identity,..} | Self::Cancel {item,run,pin,identity,..} | Self::Decline {item,run,pin,identity,..}
             | Self::SendBack {item,run,pin,identity,..} | Self::Model {item,run,pin,identity,..} => Some((item,Some((run,pin)),None,identity)),
             Self::Start {item,run,pin,start_pin,identity,..} => Some((item,Some((run,pin)),Some(start_pin),identity)),
             Self::Track {item,identity,..} | Self::SetRedMainFix {item,identity,..} => Some((item,None,None,identity)),
@@ -412,7 +419,7 @@ async fn group_history(link:&mut crate::Link, workspace:Uuid, key:&str) -> Resul
 async fn run_routine(transport:&mut impl RoutineTransport, workspace:Uuid, cmd:&WorkflowCmd) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let target = match cmd {
         WorkflowCmd::Start { item, .. } => Some(RoutineTarget::Archive(item)),
-        WorkflowCmd::Cancel { item, .. } => Some(RoutineTarget::Group(item)),
+        WorkflowCmd::Cancel { item, .. } | WorkflowCmd::Decline { item, .. } => Some(RoutineTarget::Group(item)),
         _ => None,
     };
     for attempt in 0..=3 {
@@ -857,6 +864,19 @@ mod tests {
         let Some(request::Payload::WorkflowCommand(body))=request.payload else {panic!()};
         assert_eq!(body.json,format!(r#"{{"action":"Landed","mutation":{{"id":"same","revision":5,"epoch":1,"sequence":2}},"item":"ov-7","run":"run","pin":"pin","sha":"{sha}"}}"#));
         for bad in ["73974f8","not-a-hash-not-a-hash-not-a-hash-not-a-hash"] { assert!(action(&[&landed[..],&[bad]].concat()).is_err(),"{bad:?}"); }
+    }
+    /// ov-1977: `workflow decline` ends a ticket with its reason, under cancel's method; no reason, nothing is sent.
+    #[test]
+    fn workflow_decline_carries_its_reason_under_cancels_method() {
+        let ids=["--command-id","same","--revision","5","--epoch","1","--sequence","2"];
+        let action=|args:&[&str]| { let crate::Command::Workflow(cmd)=crate::Cli::try_parse_from(["farcooler","workflow"].iter().chain(args).chain(&ids)).unwrap().command else {panic!()}; cmd.action() };
+        let decline=["decline","00000000-0000-0000-0000-000000000000","ov-1735","--run","run","--pin","pin","--reason"];
+        let (workspace,sent)=action(&[&decline[..],&["Superseded by ov-1977"]].concat()).unwrap();
+        let request=super::request(workspace,&sent).unwrap();
+        assert_eq!(request.method,"workflow.cancel");
+        let Some(request::Payload::WorkflowCommand(body))=request.payload else {panic!()};
+        assert_eq!(body.json,r#"{"action":"Decline","mutation":{"id":"same","revision":5,"epoch":1,"sequence":2},"item":"ov-1735","run":"run","pin":"pin","reason":"Superseded by ov-1977"}"#);
+        assert!(action(&[&decline[..],&["  "]].concat()).is_err(),"a decline says why");
     }
     /// ov-966: `--model <step>=<model>` picks a step's model at Start, once per step.
     #[test]

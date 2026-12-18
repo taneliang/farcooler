@@ -510,8 +510,9 @@ fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
                 since_ms: question.map_or(task.status_since, |q| q.at),
                 subject: Subject::Task(task.id),
                 terminal: None,
+                // The wait line is the row's text (ov-1977): why, who decides, and between what.
                 question: question
-                    .map(|q| q.body.clone())
+                    .map(|q| farcooler_store::wait_line::of_note(q).map_or_else(|| q.body.clone(), |line| line.row_text()))
                     .filter(|b| !b.trim().is_empty())
                     .unwrap_or_else(|| "Needs a decision".to_string()),
                 detail: None,
@@ -1278,6 +1279,18 @@ mod tests {
         assert_eq!(items[0].question, "Which PDF library?");
         let actions: Vec<_> = items[0].actions.iter().map(|a| (a.id.as_str(), a.title.as_str())).collect();
         assert_eq!(actions, [("printpdf", "printpdf"), ("typst", "typst"), ("wkhtmltopdf", "wkhtmltopdf")]);
+    }
+
+    /// ov-1977: a decision's row reads its wait line: why, who decides, and between what.
+    #[test]
+    fn a_decisions_wait_line_is_its_rows_text() {
+        let mut fleet = Fleet::new();
+        let task = fleet.task(TaskStatus::NeedsDecision, MINUTE);
+        fleet.note(task, NoteKind::Question, "Which PDF library?\nAll three render our invoices.",
+            serde_json::json!({ "decider": "owner", "options": ["printpdf", "typst"] }), MINUTE);
+        let items = fleet.items();
+        assert_eq!(items[0].question, "Which PDF library? · owner decides: printpdf or typst\n\nAll three render our invoices.");
+        assert_eq!(items[0].actions.len(), 2);
     }
 
     #[test]

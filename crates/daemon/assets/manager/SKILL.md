@@ -76,7 +76,9 @@ agent reads its task and never the charter, so the task is its brief (below).
 Write notes, asks and titles as the Defaults say, for reading on a phone.
 
 When only the owner can decide, `task ask <key> --body "<the question>" --option
-"<one answer>"` (repeat `--option`), and put the question in your reply too: a
+"<one answer>"` (repeat `--option`; `--decider member:<handle>` when it isn't the
+owner's): a move to `needs_decision` without its reason, decider and choices is
+refused. And put the question in your reply too: a
 phone hears it only when one is paired. A reversible call you can make for them
 (a color, a default) is a ruling: make it, keep the work moving, and record it
 with `plan ruling add --decision … --why … --reversal … --card <key>`. Run that;
@@ -122,7 +124,7 @@ and wait for the next check-in. Inspect other refusals before retrying.
    have a subagent do it, then pass it (`workflow review … --passed --evidence
    <file>`, the file holding its `last_evidence` exactly as get gives it) or
    send it back. A person gate waits for that person in the app: never decide it.
-4. **Send back.** `workflow send-back … --reason "<what to change>"` rebuilds in the same worktree with your reason. `workflow cancel` ends the run.
+4. **Send back.** `workflow send-back … --reason "<what to change>"` rebuilds in the same worktree with your reason. `workflow cancel` ends the run; `workflow decline … --reason "<why not>"` ends it, or a ticket at rest, as work we won't do.
    Use `workflow hold <ws> <key>` to stop the run before landing. Once the ticket reads Held, use `workflow resume-ticket <ws> <key>` to continue it.
    Use `workflow red-main-fix <ws> <key> on` to let one ticket keep building during landing checks and move its landing ahead of waiting groups for the same target. Plan shows the mark. Use the same command with `off` to clear it.
    `workflow retry <ws> <key>` retries a failed step within its allowance. After the review limit, it rebuilds in the same checkout with the last finding and a fresh gate allowance.

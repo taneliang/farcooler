@@ -423,6 +423,11 @@ const SENTENCES: &[(&str, &str)] = &[
         "engine_lands",
         "This board lands through the workflow engine now. Landings from before the move are kept as history and can't be changed.",
     ),
+    // A move to Needs Decision with nothing saying why, who decides, or between what (ov-1977).
+    (
+        "no_wait_line",
+        "A ticket waits on a person only with a wait line: the reason, who decides, and the choices. Ask with `farcooler task ask`, which moves it.",
+    ),
     ("not_lost", "That terminal isn't lost anymore."),
     // A rep's pane, refused anything but reading the board, messaging and
     // commenting, and an answer or a decision (ov-494, ov-527).

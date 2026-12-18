@@ -41,6 +41,9 @@ pub enum Action {
     Review { mutation: Mutation, item: String, run: String, pin: String, evidence: farcooler_workflow::Evidence, passed: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")] reason: Option<String> },
     Cancel { mutation: Mutation, item: String, run: String, pin: String },
+    /// Decline a ticket: its run, or the ticket at rest, ends as cancelled with `reason` recorded as why (ov-1977).
+    /// One verb for "we won't do this", where cancelling said nothing about it (ov-1735).
+    Decline { mutation: Mutation, item: String, run: String, pin: String, reason: String },
     /// The owner confirms an uncertain cancellation is quiescent after checking processes and external effects.
     /// The reason records what was lost and what was checked; this never asserts success.
     ResolveCancellation { mutation: Mutation, item: String, run: String, pin: String, reason: String },
@@ -120,6 +123,8 @@ impl Action {
             Self::Approve { .. } => "workflow.approve",
             Self::Review { .. } => "workflow.review",
             Self::Cancel { .. } => "workflow.cancel",
+            // A decline is a cancel that says why: the same method, under the same authority.
+            Self::Decline { .. } => "workflow.cancel",
             Self::ResolveCancellation { .. } => "workflow.resolve_cancellation",
             Self::Close { .. } => "workflow.close",
             Self::Retry { .. } => "workflow.retry",

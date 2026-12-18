@@ -33,7 +33,7 @@ pub fn opening_prompt(cli: &str, key: &str) -> String {
          {cli} task show{arg}. The task is your whole brief: work to its acceptance items and \
          within its constraints. Record each decision as you make it with {cli} task note{arg} \
          --kind decision --body \"<what, and why>\". If only the owner can decide something, \
-         ask with {cli} task ask{arg} --body \"<the question>\" and stop. When you're done, \
+         ask with {cli} task ask{arg} --body \"<the question>\" --option \"<one answer>\" and stop. When you're done, \
          move the task the way it says, or if it doesn't say, to review with {cli} task \
          set{arg} --status in_review. Then, and whenever you're stuck or need a decision \
          from your orchestrator, tell it in one line: {cli} message orchestrator \"<what \

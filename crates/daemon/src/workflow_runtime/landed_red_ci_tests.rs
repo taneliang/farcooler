@@ -69,3 +69,41 @@ async fn a_run_whose_group_pushed_then_went_red_closes_once_main_is_green_or_a_p
     let manual = &runtime.state("w").unwrap().unwrap().items["manual"];
     assert_eq!((manual.phase.clone(), manual.landed.as_deref()), (Phase::Done, Some(pushed.as_str())));
 }
+
+/// ov-1977, today's shape: a run failed at its join before ov-1958 marked it, so it carries no landed commit, only
+/// the candidate its group pushed. Its group's CI was red; main is green now. It closes as landed by itself, with no
+/// move: the push of its commit has a green main verdict since, and the remote, read once, holds the commit.
+#[tokio::test]
+async fn an_unmarked_run_whose_commit_is_on_main_closes_by_itself_once_main_is_green() {
+    let (dir, mut runtime) = lander("pass").await;
+    let control = dir.path().to_owned();
+    Adapter::of(dir.path()).before("ci", step(move |call| {
+        let candidate = call.var("FARCOOLER_CANDIDATE").unwrap();
+        let (attempt, conclusion) = if control.join("red").exists() { (1, "failure") } else { (2, "success") };
+        ci_receipt(&call, serde_json::json!({"id": 92, "run_attempt": attempt, "name": "configured-check",
+            "head_sha": candidate, "status": "completed", "conclusion": conclusion, "html_url": "fixture://ci/92",
+            "created_at": "2026-12-18T00:00:00Z", "event": "push"}), serde_json::Value::Null);
+        std::future::ready(Some(0))
+    }));
+    std::fs::write(dir.path().join("red"), "").unwrap();
+    let definition = batched_push(&runtime, "any", 30_000);
+    at_join(&mut runtime, "old", &definition).await;
+    assert!(command(&runtime, Command::Queue { item: "old".into() }).result.is_ok());
+    until(&mut runtime, |s| phase_of(s, "old") == Some(Phase::Failed)).await;
+    let pushed = remote_head(&runtime).await;
+    // As ov-1919 and ov-1942 were: no landed mark, only the candidate.
+    farcooler_store::testing::exec_for_tests(&runtime.store,
+        "UPDATE workflow_states SET state = json_remove(state, '$.items.old.landed') WHERE workspace = 'w'");
+    let old = &runtime.state("w").unwrap().unwrap().items["old"];
+    assert_eq!((old.landed.as_deref(), old.candidate.as_deref(), old.landed_red_ci()), (None, Some(pushed.as_str()), None));
+
+    // Group CI red, main red: it stays for now.
+    for time in 300..306 { runtime.pump(time).await.unwrap(); }
+    assert_eq!(phase_of(&runtime.state("w").unwrap().unwrap(), "old"), Some(Phase::Failed));
+
+    // Main turns green: it closes as landed with the commit its group pushed, by itself.
+    std::fs::remove_file(dir.path().join("red")).unwrap();
+    let state = until(&mut runtime, |s| phase_of(s, "old") == Some(Phase::Done)).await;
+    let old = &state.items["old"];
+    assert_eq!((old.candidate.as_deref(), old.landed.as_deref()), (Some(pushed.as_str()), Some(pushed.as_str())));
+}

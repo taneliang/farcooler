@@ -202,7 +202,8 @@ fn waiting(typed_log: &Path, runner: &str) -> NeedsYouList {
                 rank: 3,
                 workspace_id: id_bytes(BILLING),
                 workspace_name: "Billing".into(),
-                question: "Which invoice format first?".into(),
+                // The wait line, as the runner writes a decision's question (ov-1977: `wait_line::WaitLine::row_text`).
+                question: "Which invoice format first? · owner decides: PDF or CSV".into(),
                 task: Some(TaskRef { id: id_bytes(TASK), key: "bil-7".into(), title: "Invoice export".into(), ..Default::default() }),
                 actions: vec![action("PDF", "PDF", true), action("CSV", "CSV", false)],
                 ..Default::default()
