@@ -43,7 +43,7 @@ jobs:
             target: aarch64-unknown-linux-musl
             musl_sha256: 0fc483607d9ed83bdf75e7539bacc66721d7e37ca606377aed6a90cef82e45da
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ inputs.ref || github.ref }}
           # Tags as well as the commit: with no `channel` input the step below
@@ -71,7 +71,7 @@ jobs:
       # writing one entry is still last-writer-wins over two different
       # `target/<triple>` trees, which is a cache that mostly misses. ci.yml
       # keys its own matrix on `matrix.os` for the same reason.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
 
@@ -171,7 +171,7 @@ jobs:
       - name: Package
         run: tar -czf "farcooler-$(scripts/version.sh)-${{ matrix.arch }}-linux.tar.gz" -C dist "${{ matrix.arch }}-linux"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-${{ matrix.arch }}
           path: '*.tar.gz'

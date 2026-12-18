@@ -127,7 +127,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Wait for one of the two proof slots
         env:
           GH_TOKEN: ${{ github.token }}
@@ -143,7 +143,7 @@ jobs:
       coverage: ${{ steps.plan.outputs.coverage }}
       replay: ${{ steps.plan.outputs.replay }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Write the request to warm the cache
@@ -161,7 +161,7 @@ jobs:
         run: python3 scripts/test-proof.py dispatch-request --out .test-proof/request.json
       - id: plan
         run: python3 scripts/test-proof.py plan --request .test-proof/request.json --out "$RUNNER_TEMP/request/request.json" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-proof-request
           path: ${{ runner.temp }}/request/request.json
@@ -181,17 +181,17 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.plan.outputs.mutants) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: tool
       # The head and base are parents of the pushed commit, or pushed commits
       # for a dispatch; the base gives the diff whose lines are mutated.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           path: src
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: test-proof-request
           path: ${{ runner.temp }}/request
@@ -202,14 +202,14 @@ jobs:
           git -C src checkout -qf "$(jq -r .head "$RUNNER_TEMP/request/request.json")"
       # Restores the dependencies the nightly run built on main. A cache a
       # proof branch saved no other branch could read, so only that run saves.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src -> target
           shared-key: test-proof-mutants
           save-if: ${{ github.event_name == 'schedule' }}
       # The cargo-mutants docs/research/low-confidence-deletions.md used, and
       # CI's nextest, pinned so every proof uses the same ones.
-      - uses: taiki-e/install-action@v2.87.28
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.148
       - name: cargo mutants
@@ -218,7 +218,7 @@ jobs:
         env:
           CARGO_INCREMENTAL: "1"
         run: python3 tool/scripts/test-proof.py mutants --request "$RUNNER_TEMP/request/request.json" --shard ${{ matrix.shard }} --src src --out "$RUNNER_TEMP/out"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: mutants-head-${{ matrix.shard }}
@@ -239,15 +239,15 @@ jobs:
       max-parallel: 1
       matrix: ${{ fromJSON(needs.plan.outputs.coverage) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: tool
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           path: src
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: test-proof-request
           path: ${{ runner.temp }}/request
@@ -256,18 +256,18 @@ jobs:
           tool/scripts/test-proof-setup.sh
           tool/scripts/test-proof.py toolchains --request "$RUNNER_TEMP/request/request.json" --src src --component llvm-tools-preview
           git -C src checkout -qf "$(jq -r .head "$RUNNER_TEMP/request/request.json")"
-      - uses: taiki-e/install-action@v2.87.28
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-llvm-cov@0.9.1
       - name: cargo llvm-cov
         run: python3 tool/scripts/test-proof.py coverage --request "$RUNNER_TEMP/request/request.json" --package ${{ matrix.package }} --src src --out "$RUNNER_TEMP/out"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: coverage-base-${{ matrix.package }}
           path: ${{ runner.temp }}/out/base
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: coverage-head-${{ matrix.package }}
@@ -283,15 +283,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: tool
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           path: src
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: test-proof-request
           path: ${{ runner.temp }}/request
@@ -299,14 +299,14 @@ jobs:
         run: |
           tool/scripts/test-proof-setup.sh
           rustup toolchain install --profile minimal --no-self-update "$(cd src && git show "$(jq -r .head "$RUNNER_TEMP/request/request.json"):rust-toolchain")"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src -> target
           shared-key: test-proof-mutants
           save-if: false
       - name: Revert each fix on head and run its tests
         run: python3 tool/scripts/test-proof.py replay --request "$RUNNER_TEMP/request/request.json" --src src --out "$RUNNER_TEMP/out"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: replay
@@ -320,10 +320,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: ${{ runner.temp }}/artifacts
       - name: Compare base and head
@@ -333,7 +333,7 @@ jobs:
           python3 scripts/test-proof.py table --request "$RUNNER_TEMP/artifacts/test-proof-request/request.json" \
             --artifacts "$RUNNER_TEMP/artifacts" --repo . --out "$RUNNER_TEMP/table" --run-url "$RUN_URL"
           cat "$RUNNER_TEMP/table/table.md" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-proof-table
           path: ${{ runner.temp }}/table

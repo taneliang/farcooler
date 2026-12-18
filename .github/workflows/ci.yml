@@ -68,7 +68,7 @@ jobs:
       # The `wire` self-tests that read nothing in this change (ov-1721). Empty runs them all.
       skip_self_tests: ${{ steps.changes.outputs.skip_self_tests }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       # Main's successful CI runs. When gh fails the step
@@ -131,7 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       # The lint's own tests first. Before the first release there is no
@@ -195,7 +195,7 @@ jobs:
       - run: python3 scripts/ci-test-bundle.py --self-test
       # Builders' dependency seed keeps third-party units only (ov-1516).
       - run: ./scripts/dependency-seed.py --self-test
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
       # Reproduce a gate launched by scripts/heavy: private test queues must
@@ -335,7 +335,7 @@ jobs:
       # cached by version (the cargo install is skipped when it is already there), the script
       # rewrites the TypeScript wire types, and a difference from what is
       # checked in (or a generated file that is not checked in at all) fails the run.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cargo/bin/typeshare
           key: typeshare-1.13.4-${{ runner.os }}
@@ -429,7 +429,7 @@ jobs:
         # change somebody makes, not one GitHub makes for every lane at once.
         os: [ubuntu-24.04]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Install and report the pinned Rust toolchain
@@ -437,7 +437,7 @@ jobs:
           rustup toolchain install --profile minimal --no-self-update --component clippy "$(cat rust-toolchain)"
           rustup target add --toolchain "$(cat rust-toolchain)" aarch64-apple-darwin
           rustc --version
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # The key names what this job builds, not only where (ov-1165): the
           # dev/test profile with clippy, at default features, and the Apple
@@ -455,7 +455,7 @@ jobs:
       # by tag, the tool by `tool: name@version`, which it downloads as a
       # prebuilt binary (no compile). Settings, and the groups of tests that
       # must not run beside each other, are in `.config/nextest.toml`.
-      - uses: taiki-e/install-action@v2.87.28
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-nextest@0.9.148
 
@@ -472,7 +472,7 @@ jobs:
       # `scripts/ci-install-tmux.sh` for which, why, and how to move one.
       - name: Cache the pinned tmux build
         if: runner.os == 'macOS'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/tmux
           key: tmux-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-install-tmux.sh') }}
@@ -573,7 +573,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: ./scripts/ci-beside.sh wait canary-runner
       # Even when a lint above failed: linux-runner runs when this job fails.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() && steps.canary-runner.outcome == 'success' }}
         with:
           name: linux-runner-canary
@@ -601,12 +601,12 @@ jobs:
       CARGO_PROFILE_DEV_STRIP: symbols
       CARGO_PROFILE_TEST_STRIP: symbols
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: rust-test-archive
-      - uses: taiki-e/install-action@v2.87.28
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-nextest@0.9.148
       - name: Build the runtime binaries and test archive
@@ -616,7 +616,7 @@ jobs:
       # Extracted outside target/, which the cache below this job saves.
       - name: Prove partition coverage
         run: python3 scripts/rust-shards.py --archive target/rust-tests.tar.zst --out target/shard-inventories --extract-to "$RUNNER_TEMP/proof"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: rust-inventory
@@ -642,7 +642,7 @@ jobs:
           else
             echo "::warning::could not download fish for the shards"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rust-tests
           overwrite: true
@@ -674,8 +674,8 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       FARCOOLER_TEST_SHELL: /bin/sh
     steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@v2.87.28
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
         with:
           tool: cargo-nextest@0.9.148
       # Tests start within 30 s of the job (ov-1725): the toolchain installs
@@ -693,7 +693,7 @@ jobs:
           wait "$toolchain"
       - name: Cache the pinned tmux build
         if: runner.os == 'macOS'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/tmux
           key: tmux-rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-install-tmux.sh') }}
@@ -793,10 +793,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # The standalone runner is canary-only. `rust` builds it beside Clippy
       # (ov-1966); an artifact keeps no file modes, so they are put back.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: linux-runner-canary
           path: target/canary/debug
@@ -819,8 +819,8 @@ jobs:
       run:
         working-directory: services/relay
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -854,8 +854,8 @@ jobs:
       run:
         working-directory: services/site
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -878,21 +878,21 @@ jobs:
       run:
         working-directory: services/web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # build.sh asks scripts/version.sh which channel the tree stamps,
           # and that reads tags and the commit count.
           fetch-depth: 0
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
       - run: rustup target add --toolchain "$(cat "$GITHUB_WORKSPACE/rust-toolchain")" wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # The repo's own workspace too, for the client core's wasm32 check
           # below: one crate tree, built for one target.
           workspaces: |
             crates/web
             .
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -991,7 +991,7 @@ jobs:
         run: ../../scripts/ci-beside.sh wait stories
       - name: Keep the stories' changed pictures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: stories-pictures
           path: ${{ runner.temp }}/stories
@@ -1018,23 +1018,23 @@ jobs:
       BINARYEN_VERSION: version_133
       BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # build.sh asks scripts/version.sh which channel the tree stamps,
           # and that reads tags and the commit count.
           fetch-depth: 0
       - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: crates/web
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: services/web/package-lock.json
       - name: Cache wasm-bindgen and wasm-opt
         id: wasm-tools
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/wasm-tools
           key: wasm-tools-${{ env.WASM_BINDGEN_VERSION }}-${{ env.BINARYEN_VERSION }}-${{ env.WASM_BINDGEN_SHA256 }}-${{ env.BINARYEN_SHA256 }}
@@ -1064,14 +1064,14 @@ jobs:
       # dist/ now holds the canary build, as it did for the checks when they
       # ran in this job. Uploaded before the size gate and the dry-run, which
       # only read it: the walks wait for it, not for this job (ov-1966).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-canary-dist
           path: services/web/dist
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 3
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-canary-wasm
           path: ${{ runner.temp }}/wasm-canary
@@ -1104,23 +1104,23 @@ jobs:
       BINARYEN_VERSION: version_133
       BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # build.sh asks scripts/version.sh which channel the tree stamps,
           # and that reads tags and the commit count.
           fetch-depth: 0
       - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: crates/web
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: services/web/package-lock.json
       - name: Cache wasm-bindgen and wasm-opt
         id: wasm-tools
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/wasm-tools
           key: wasm-tools-${{ env.WASM_BINDGEN_VERSION }}-${{ env.BINARYEN_VERSION }}-${{ env.WASM_BINDGEN_SHA256 }}-${{ env.BINARYEN_SHA256 }}
@@ -1168,7 +1168,7 @@ jobs:
       run:
         working-directory: services/web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # crates/protocol's build.rs asks scripts/version.sh which channel
           # the tree stamps, and that reads tags and the commit count.
@@ -1178,7 +1178,7 @@ jobs:
       # ov-1655. rust-cache keeps dependencies only, keyed by the toolchain,
       # Cargo.lock and this job; the workspace's own crates are always
       # compiled from the checkout.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # work_view_bin reads no bundle, so it builds from here, beside the setup
       # below (ov-1966). The ticket's walk builds it again, which waits on
       # Cargo's lock, finds it built and says what failed.
@@ -1187,7 +1187,7 @@ jobs:
           ../../scripts/ci-beside.sh start ahead-work-view <<'STEP'
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-client --example work_view_bin
           STEP
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -1203,11 +1203,11 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 install -y openssh-server
           fi
           /usr/sbin/sshd -V 2>&1 | head -1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web-canary-dist
           path: services/web/dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web-canary-wasm
           path: ${{ runner.temp }}/wasm-canary
@@ -1271,13 +1271,13 @@ jobs:
       run:
         working-directory: services/web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # crates/protocol's build.rs asks scripts/version.sh which channel
           # the tree stamps, and that reads tags and the commit count.
           fetch-depth: 0
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: crates/web
       # The fake daemon, and the TURN server the paths walks use, read no
@@ -1295,7 +1295,7 @@ jobs:
           ../../scripts/ci-beside.sh start ahead-turnsrv <<'STEP'
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-turnsrv
           STEP
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -1319,7 +1319,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ../../scripts/ci-await-artifacts.sh --job 'Web bundles' web-canary-dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web-canary-dist
           path: services/web/dist
@@ -1404,14 +1404,14 @@ jobs:
       run:
         working-directory: services/web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # crates/protocol's build.rs asks scripts/version.sh which channel
           # the tree stamps, and that reads tags and the commit count.
           fetch-depth: 0
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
       # farcoolerd's and farcooler's dependencies (ov-1655); see web-browser-checks.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # The binaries the walks run read no bundle, so they build from here,
       # beside the setup below (ov-1966). "Build the workday binaries" runs the
       # same commands again, which wait on Cargo's lock, find them built and
@@ -1425,7 +1425,7 @@ jobs:
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --bin farcoolerd --example web_workday_runner
           cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-cli --bin farcooler
           STEP
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -1466,11 +1466,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ../../scripts/ci-await-artifacts.sh --job 'Web bundles' web-canary-dist web-canary-wasm
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web-canary-dist
           path: services/web/dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web-canary-wasm
           path: ${{ runner.temp }}/wasm-canary

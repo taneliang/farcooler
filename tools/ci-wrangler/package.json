@@ -1,0 +1,8 @@
+{
+  "name": "farcooler-ci-wrangler",
+  "private": true,
+  "description": "The one wrangler that CI jobs holding Cloudflare credentials run (ov-1949). Locked, installed without scripts in a job with no secrets, handed over as an artifact.",
+  "devDependencies": {
+    "wrangler": "3.114.17"
+  }
+}

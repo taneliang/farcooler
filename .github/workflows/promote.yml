@@ -55,7 +55,7 @@ jobs:
     outputs:
       tag: ${{ steps.pick.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Every tag, because picking the next preview number means reading the
           # ones that exist. A shallow clone would silently restart at 1 and
@@ -64,19 +64,24 @@ jobs:
 
       - name: Pick the tag
         id: pick
+        # Inputs reach the script as environment variables, never as text pasted
+        # into it (ov-1949, L-2): a confirm_version with a quote in it is a value.
+        env:
+          CONFIRM_VERSION: ${{ inputs.confirm_version }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
           version="$(./scripts/version.sh)"
 
           # The typed confirmation. Cheap, and the failure it prevents is
           # permanent.
-          if [ "${{ inputs.confirm_version }}" != "$version" ]; then
-            echo "You typed '${{ inputs.confirm_version }}' but Cargo.toml says '$version'." >&2
+          if [ "$CONFIRM_VERSION" != "$version" ]; then
+            echo "You typed '$CONFIRM_VERSION' but Cargo.toml says '$version'." >&2
             echo "Move the version in an ordinary pull request first, or fix the typo." >&2
             exit 1
           fi
 
-          if [ "${{ inputs.channel }}" = "preview" ]; then
+          if [ "$CHANNEL" = "preview" ]; then
             # Highest existing preview plus one, NOT a count: counting regenerates
             # a number that already exists the moment any preview tag is deleted
             # or made by hand.
@@ -112,13 +117,14 @@ jobs:
           echo "Tagging $tag"
 
       - name: Create the tag
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ steps.pick.outputs.tag }}" \
-            -m "Far Cooler ${{ steps.pick.outputs.tag }}"
-          git push origin "${{ steps.pick.outputs.tag }}"
+          git tag -a "$TAG" -m "Far Cooler $TAG"
+          git push origin "$TAG"
 
   build:
     name: Build ${{ inputs.channel }}
@@ -184,12 +190,13 @@ jobs:
       # that lands on main in that window would be recorded as if the tag had
       # carried it. A wire change made during the build would become the
       # baseline, and the shipped app's meaning would be owed nothing.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
       - name: Commit the baseline this channel now owes compatibility to
         env:
           TAG: ${{ needs.tag.outputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
           BASELINE: proto/baseline/${{ inputs.channel }}.proto
         run: |
           set -euo pipefail
@@ -216,7 +223,7 @@ jobs:
               echo "baseline unchanged"
               exit 0
             fi
-            git commit -m "chore: ${{ inputs.channel }} wire baseline at ${{ needs.tag.outputs.tag }}
+            git commit -m "chore: $CHANNEL wire baseline at $TAG
 
           What this channel now owes compatibility to. Recorded by the promotion
           that shipped it rather than derived from git history — see
@@ -224,7 +231,7 @@ jobs:
             if git push origin HEAD:main; then
               exit 0
             fi
-            echo "::warning::push of the ${{ inputs.channel }} baseline was rejected (attempt $attempt); retrying from the new main"
+            echo "::warning::push of the $CHANNEL baseline was rejected (attempt $attempt); retrying from the new main"
           done
-          echo "::error::could not push the ${{ inputs.channel }} baseline after three attempts" >&2
+          echo "::error::could not push the $CHANNEL baseline after three attempts" >&2
           exit 1

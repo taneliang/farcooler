@@ -65,7 +65,7 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
     steps:
       # Main, whole: the script checks the commit is in its history.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           fetch-depth: 0
@@ -101,7 +101,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # The commit pushed, not main's head.
           ref: ${{ needs.plan.outputs.sha }}
@@ -152,7 +152,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
@@ -162,7 +162,7 @@ jobs:
         run: |
           echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
       - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: standalone-mac-runner
       - name: Build the Mac runner and CLI
@@ -205,7 +205,7 @@ jobs:
         run: python3 scripts/mac-runner-package-test.py
 
       - name: Upload the signed binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: canary-mac-binaries
           path: |
@@ -242,7 +242,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
@@ -275,17 +275,17 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - name: Test the Linux runner package
         run: python3 scripts/linux-runner-package-test.py
       - name: Fetch the Linux runner archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: linux-*
           merge-multiple: true
@@ -327,7 +327,7 @@ jobs:
           npx --yes wrangler@4 r2 object put "$prefix/arm64/latest" \
             --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
       - name: Upload the Linux runners
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: canary-linux-runner
           path: ${{ runner.temp }}/standalone-linux-runner/
@@ -357,15 +357,15 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
       - name: Fetch the signed binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: canary-mac-binaries
           path: ${{ runner.temp }}/mac-binaries
@@ -409,7 +409,7 @@ jobs:
           npx --yes wrangler@4 r2 object put "$prefix/$(uname -m)/latest" \
             --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
       - name: Upload the standalone runner
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: canary-mac-runner
           path: ${{ runner.temp }}/standalone-mac-runner/

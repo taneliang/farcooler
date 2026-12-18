@@ -90,12 +90,12 @@ jobs:
       BINARYEN_VERSION: version_133
       BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - run: python3 "$GITHUB_WORKSPACE/scripts/web-deploy-gate.py" --self-test
       - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -119,7 +119,7 @@ jobs:
       - run: ../../crates/web/build.sh --channel canary --out "$RUNNER_TEMP/wasm"
       - run: WEB_WASM_DIR="$RUNNER_TEMP/wasm" ./build.sh --channel canary --build "$GITHUB_SHA"
       - run: node scripts/size-gate.mjs dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-dist-${{ github.sha }}
           path: services/web/dist
@@ -160,7 +160,7 @@ jobs:
       SHA: ${{ github.event.workflow_run.head_sha || inputs.ci_commit || github.sha }}
     steps:
       # The gate as main has it; the commit to deploy is checked out after.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Did ci.yml pass, and is this the newest?
         id: gate
         env:
@@ -170,11 +170,11 @@ jobs:
           # ci.yml's request is judged as a push is: only the newest commit deploys.
           EVENT: ${{ inputs.ci_commit != '' && 'ci_web' || github.event_name }}
         run: python3 scripts/web-deploy-gate.py
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.gate.outputs.deploy == 'true'
         with:
           ref: ${{ env.SHA }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: steps.gate.outputs.deploy == 'true'
         with:
           node-version-file: .nvmrc
@@ -183,7 +183,7 @@ jobs:
       - run: npm ci
         if: steps.gate.outputs.deploy == 'true'
         working-directory: services/web
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: steps.gate.outputs.deploy == 'true'
         with:
           name: web-dist-${{ env.SHA }}
