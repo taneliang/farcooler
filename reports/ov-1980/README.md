@@ -54,3 +54,9 @@ Done lines are true only once the list below is applied. Someone who may write n
         ov-1798 ov-1799 ov-1800 ov-1802 ov-1803 ov-1804
 
 Then `plan` should show no "open cards without a theme" line, and Web first and Linux dev box have no open cards.
+
+## Pass 3 (Dec 18)
+
+`task set --status` was denied again by the auto-mode classifier, so the board is unchanged. I queued a
+message to the orchestrator asking it to run the Pass 2 list with `--actor manager`. Until that runs, the
+Web first and Linux dev box Done lines and the unthemed-card count on `plan` are NOT yet true.
