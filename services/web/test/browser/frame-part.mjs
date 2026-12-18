@@ -381,6 +381,40 @@ for (const [width, touch] of [[1280, false], [390, true]]) {
   }))
 }
 
+for (const [width, touch] of [[1280, false], [390, true]]) {
+  await test(`${width}: opening a terminal or clicking a row leaves no ring round a region; a lone pane has none, a split has the hairline`, () => withPage({ width, height: width === 390 ? 844 : 800, touch }, async page => {
+    const rings = () => page.evaluate(() => {
+      const ring = el => !!el && getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0
+      const list = document.querySelector('.g-page .v-list')
+      return { list: ring(list), regions: [...document.querySelectorAll('[data-region], .workspace-leaf')].some(ring) }
+    })
+    // The terminal's leaf, as index.html lays it out, under the real stylesheet: focused, alone, then beside a second pane.
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', '<div class="workspace-panes"><section class="workspace-leaf" id="workspace-main" tabindex="0" data-focused="true"></section><section class="workspace-leaf" id="workspace-side" tabindex="0" hidden></section></div>')
+      document.getElementById('workspace-main').focus()
+    })
+    await key(page, 'Tab')
+    await page.evaluate(() => document.getElementById('workspace-main').focus())
+    assert.equal((await rings()).regions, false, 'a lone terminal pane has no ring round it')
+    await page.evaluate(() => { document.getElementById('workspace-side').hidden = false })
+    const split = await page.evaluate(() => getComputedStyle(document.getElementById('workspace-main')).outlineStyle)
+    assert.notEqual(split, 'none', 'two panes show the hairline on the focused one')
+    await page.evaluate(() => document.querySelector('.workspace-panes').remove())
+    await key(page, 'g')
+    await key(page, 'b')
+    await page.locator('.g-page .v-row').first().click()
+    const clicked = await rings()
+    assert.deepEqual([clicked.regions, clicked.list], [false, false], 'a click on a row leaves no ring round a region or the list')
+    await key(page, 'j')
+    const row = await page.evaluate(() => {
+      const list = document.querySelector('.g-page .v-list')
+      const sel = list?.querySelector('.v-row[aria-selected="true"]')
+      return { focused: document.activeElement === list, ring: !!sel && getComputedStyle(sel).outlineStyle !== 'none' }
+    })
+    if (row.focused) assert.equal(row.ring, true, 'the current row has the ring while the list has the keyboard')
+  }))
+}
+
 await test('⌘K reaches every screen, every agent and every workspace; ⌘J goes to the composer and back', () => withPage({ width: 1280 }, async page => {
   await page.evaluate(() => { window.__same = 1 })
   for (const [name, view] of [['Needs you', 'needs'], ['Plan', 'plan'], ['Landings', 'landings'], ['Board', 'board']]) {

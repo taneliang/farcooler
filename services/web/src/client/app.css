@@ -229,8 +229,9 @@ button.danger { color: var(--danger-text); }
 .workspace-main-area > .link-note { margin: var(--sp-2); }
 .workspace-panes { display: flex; flex: 1; min-height: 0; }
 .workspace-leaf { position: relative; overflow: hidden; }
-.workspace-leaf[data-focused="true"] { outline: var(--hairline) solid var(--accent); outline-offset: calc(-1 * var(--hairline)); }
-.workspace-leaf:focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: calc(-1 * var(--focus-w)); }
+/* A lone pane is never ringed. The hairline tells two panes apart, and the focus ring is on the control inside, never on the leaf. */
+.workspace-panes:has(#workspace-side:not([hidden])) .workspace-leaf[data-focused="true"] { outline: var(--hairline) solid var(--accent); outline-offset: calc(-1 * var(--hairline)); }
+.workspace-leaf:focus, .workspace-leaf:focus-visible { outline: none; }
 #workspace-side { border-left: var(--hairline) solid var(--border); }
 .workspace-leaf > .plan-sheet { position: static; width: 100%; height: auto; flex: 1; min-height: 0; border: 0; }
 #close-split { margin-left: auto; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-body); white-space: nowrap; }
