@@ -228,8 +228,11 @@ struct Assertions {
     tamper: Tamper,
     /// The last assertion, as the browser hands it to the page:
     /// authenticatorData, clientDataJSON and the DER signature.
-    made: std::sync::Mutex<Option<(Vec<u8>, Vec<u8>, Vec<u8>)>>,
+    made: std::sync::Mutex<Option<Made>>,
 }
+
+/// authenticatorData, clientDataJSON and the DER signature.
+type Made = (Vec<u8>, Vec<u8>, Vec<u8>);
 
 #[derive(Debug)]
 struct Unsent;

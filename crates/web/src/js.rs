@@ -583,6 +583,7 @@ impl WebRunner {
     /// this connection in, when it verified the person (ov-1968), and else
     /// through `assert`, a second prompt. The runner takes a key no other way.
     #[wasm_bindgen(js_name = enrollSessionKey)]
+    #[allow(clippy::too_many_arguments)]
     pub async fn enroll_session_key(
         &self,
         line: String,

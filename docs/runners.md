@@ -668,19 +668,22 @@ you load from app.farcooler.com is trusted as much as the runner's own login is.
 Whoever can change that page could have it ask your passkey to add a key. Two
 things make that hard and visible: the runner adds a key from a browser only
 after a passkey prompt that verifies you (a fingerprint, face or PIN, not only a
-touch), signed over exactly that key; each new device or session key on a runner
+touch), either signed over exactly that key or the sign-in that key comes with,
+taken once; each new device or session key on a runner
 is pushed to the phones on the account that paired it. Deploying the page with
 credentials of its own, behind a person's approval, is the third part, and is
 the owner's to set up (`reports/ov-1948/report.md` has the steps).
 
 ### Session keys
 
-The first time a browser opens a runner it asks for your passkey, and then once
-more to verify it's you, with your fingerprint, face or PIN. It then opens
-that runner without asking for 7 days, with a **session key** it made and the
+The first time a browser opens a runner it asks for your passkey, and the
+prompt verifies it's you, with your fingerprint, face or PIN. A passkey that
+can't verify you, a security key without a PIN for instance, is asked once
+more to approve the key. The browser then opens that runner without asking for 7 days, with a **session key** it made and the
 runner enrolled. Your phone is told each time a browser adds one. The key allows whatever that browser's passkey does, so anyone
-who can use that browser in those 7 days can open the runner. After 7 days the
-browser asks for the passkey once more. The key can't extend itself.
+who can use that browser in those 7 days can open the runner. After 7 days, or
+once the key is revoked, the browser asks for the passkey once more, which makes
+the next key. The key can't extend itself.
 
 To end one sooner, open **Settings** > **Devices and Session Keys** and choose
 **Revoke**. That browser is disconnected and needs its passkey to come back. To

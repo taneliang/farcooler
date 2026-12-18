@@ -493,7 +493,7 @@ fn ssh_login(session_id: &[u8], user: &str, point: &[u8]) -> Vec<u8> {
         key.extend_from_slice(field);
     }
     let mut out = Vec::new();
-    let mut string = |out: &mut Vec<u8>, field: &[u8]| {
+    let string = |out: &mut Vec<u8>, field: &[u8]| {
         out.extend_from_slice(&(field.len() as u32).to_be_bytes());
         out.extend_from_slice(field);
     };
