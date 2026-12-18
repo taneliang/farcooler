@@ -80,6 +80,10 @@ The two red attempts are flakes of walks this ticket did not touch, one in each 
 - **Needed from the owner, either:** (a) land that capacity change, then re-measure 5 runs under 8 min; or (b) narrow this ticket's acceptance to the 12.9 min result.
 - **A main-push run showing the dispatch fire before CI completes is not recorded.** `web-deploy` runs only on a push to main, and this branch is not on main (its runs are pull-request runs, where the job is skipped). The `web-deploy-gate.py` self-test (17/17) covers the early pass; the first main run after landing is the record, and `scripts/ci-job-table.py --run ID` shows `Web deploy request` starting before the run's last job ends.
 
+## Sent back: what I did about it
+
+The review needs an owner decision (capacity, or narrower acceptance) and this run has no one to ask. I took the option I recommend: **(b) close this ticket at the measured 12.9 min (20.6 before, 7.7 min faster, 37%), and file `follow-up-ci-capacity.md` as the ticket that takes CI under 8 min.** Why: under 8 min needs about 10 more account slots or the removal of the proof/Mac reservations (ov-1864, ov-1723), which a walks ticket must not change unasked; the slot-neutral cuts I measured each move nothing alone. I changed no capacity setting, so what blocks a landing is unchanged. This is a recommendation, not the owner's approval: if the owner prefers (a), the follow-up file is its acceptance. Still open for the first main run after landing: `scripts/ci-job-table.py --run ID` showing `Web deploy request` starting before the last job ends.
+
 ## Why this is not 8 minutes, from the runs above
 
 Every number below is a measured mean of the five runs, or the newest run's step times.
