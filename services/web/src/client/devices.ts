@@ -20,6 +20,9 @@ export interface DeviceRow {
   here: boolean
   /// The runners that admit it, when the sheet lists more than the front one.
   runners?: string[]
+  /// When it last opened a connection to each runner that admits it (ms, 0 for none noted), by runner name (ov-1911).
+  used?: Record<string, number>
+  lastUsedAt?: number
 }
 
 /// One browser's session key on a runner (crates/web `session_key::Row`).
@@ -137,8 +140,11 @@ export class DevicesSheet {
         const mine = runner === front ? await runner.devices() : await runner.devices().catch(() => [])
         for (const row of mine) {
           const held = merged.get(row.clientId)
-          if (held) held.runners?.push(runner.grant.label)
-          else merged.set(row.clientId, { ...row, runners: [runner.grant.label] })
+          const used = { [runner.grant.label]: row.lastUsedAt ?? 0 }
+          if (held) {
+            held.runners?.push(runner.grant.label)
+            Object.assign(held.used ?? {}, used)
+          } else merged.set(row.clientId, { ...row, runners: [runner.grant.label], used })
         }
       }
       rows = [...merged.values()]
@@ -157,6 +163,14 @@ export class DevicesSheet {
           const where = document.createElement('small')
           where.textContent = ` · ${row.runners.join(', ')}`
           item.append(where)
+        }
+        // When it last signed in on each runner, so a passkey nothing uses is seen as stale.
+        const now = Date.now()
+        for (const [runnerName, at] of Object.entries(row.used ?? {})) {
+          const used = document.createElement('small')
+          used.className = 'device-used'
+          used.textContent = ` · ${all.length > 1 ? `${runnerName}: ` : ''}${say({ say: 'device_used', at, now })}`
+          item.append(used)
         }
         if (!row.here) {
           const button = document.createElement('button')

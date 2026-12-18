@@ -1778,6 +1778,8 @@ fn enrolled_client_json(
         "addedBy": client.added_by,
         // A browser's session keys on this runner (ov-1899), on its passkey's row.
         "sessionKeys": client.session_keys.iter().map(session_keys::key_json).collect::<Vec<_>>(),
+        // When it last opened a connection to this runner, ms; 0 for never seen (ov-1911).
+        "lastUsedAt": client.last_used_at,
     })
 }
 

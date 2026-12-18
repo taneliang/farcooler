@@ -504,6 +504,7 @@ mod tests {
             added_by: String::new(),
             passkey: false,
             session_keys: Vec::new(),
+            last_used_at: 0,
         }
     }
 

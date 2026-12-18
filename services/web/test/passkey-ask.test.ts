@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Passkey } from '../src/client/device'
 
 const passkey: Passkey = { id: new Uint8Array([1]), spki: new Uint8Array() }
-const answer = { rawId: new ArrayBuffer(1), response: { authenticatorData: new ArrayBuffer(37), clientDataJSON: new ArrayBuffer(2), signature: new ArrayBuffer(2) } }
+const answer = { rawId: new Uint8Array([1]).buffer, response: { authenticatorData: new ArrayBuffer(37), clientDataJSON: new ArrayBuffer(2), signature: new ArrayBuffer(2) } }
 
 let asked: string[]
 let trips: (o: PublicKeyCredentialRequestOptions) => boolean

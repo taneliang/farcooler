@@ -263,6 +263,9 @@ impl RpcFactory {
         peer: Peer,
     ) -> Self {
         let session = service.sessions().open(peer.client_id.clone());
+        if let Some(id) = peer.client_id.as_deref() {
+            crate::client_last_used::note(service.root_dir(), id, crate::client_last_used::now());
+        }
         let (push, pushes) = farcooler_transport::push_queue(crate::resync::TERMINAL_BACKLOG_BYTES);
         Self {
             workflow: service.workflow_handle(),

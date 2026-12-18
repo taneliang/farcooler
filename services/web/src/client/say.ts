@@ -26,6 +26,7 @@ export type Say =
   | { say: 'invitation'; by: string | null; name: string; level: 'viewer' | 'member' }
   | { say: 'devices_title' | 'devices_detail'; runner: string | null }
   | { say: 'this_browser_row'; label: string }
+  | { say: 'device_used'; at: number; now: number }
   | { say: 'remove_button'; confirming: boolean }
   | { say: 'remove_label'; confirming: boolean; device: string }
   | { say: 'removing'; device: string; runner: string }

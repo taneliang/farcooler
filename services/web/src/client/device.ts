@@ -23,7 +23,7 @@ import { type Assertion, verifyAssertion } from './pins'
 import { type Ask, asking } from './passkey-ask'
 import { noting } from './passkey-errors'
 import type { KeyStore, SessionKey } from './session-key'
-import { alsoAllowed, answeredBy, SwitchedPasskey } from './other-passkeys'
+import { alsoAllowed, answeredBy, same, SwitchedPasskey } from './other-passkeys'
 import { type Prf, prfExtension, prfOf } from './vault'
 
 export interface Granted {
@@ -236,15 +236,22 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
       publicKey: {
         challenge: challenge as Uint8Array<ArrayBuffer>,
         rpId,
-        allowCredentials: [passkey, ...alsoAllowed.passkeys].map(p => ({ type: 'public-key' as const, id: p.id as Uint8Array<ArrayBuffer> })),
+        // After a refused prompt the next one names nothing, so the browser lists every Far Cooler
+        // passkey its managers registered, not only the ids this page knows (other-passkeys.ts `open`).
+        allowCredentials: alsoAllowed.open ? [] : [passkey, ...alsoAllowed.passkeys].map(p => ({ type: 'public-key' as const, id: p.id as Uint8Array<ArrayBuffer> })),
         userVerification: ask.userVerification,
         timeout: 120_000,
         ...(ask.prf && { extensions: prfExtension() }),
       },
     }))) as PublicKeyCredential
   } catch (e) {
+    if (declined(e)) alsoAllowed.open = true
     throw new Error(declined(e) ? 'declined' : 'failed')
   }
+  const unlisted = alsoAllowed.open && !!credential.rawId && !same(new Uint8Array(credential.rawId), passkey.id) && !answeredBy(credential.rawId, passkey)
+  alsoAllowed.open = false
+  // An open prompt may be answered by a passkey that isn't one the account's runners admit.
+  if (unlisted) throw new Error('failed')
   // Another of the account's passkeys answered: the SSH key offered was this
   // one's, so this signature can't log in (other-passkeys.ts, ov-1911).
   const other = answeredBy(credential.rawId, passkey)

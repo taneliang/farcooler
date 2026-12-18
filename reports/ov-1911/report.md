@@ -32,6 +32,17 @@ entry for `lPwZhm4N` get registered (open 1Password on the phone, let it finish 
 Password Options, turn 1Password off and on as the AutoFill provider so it re-registers its identities), or add the
 iPhone as a new device in Account, which creates a passkey on the phone itself and registers it at creation.
 
+### What the evidence is, and is not
+
+- **Credential id the page asks for:** the one this browser remembers. The page's Details record (ov-1903) prints it,
+  but no Details text from the owner's iPhone is in the ticket or on Carson, so I cannot quote it. The fence names it
+  by key fingerprint instead: a login by the remembered id is `lPwZhm4N` (the only key with logins on Dec 17).
+- **What 1Password returns when picked by hand:** the sshd line at 13:35, `lPwZhm4N`, the same key. 1Password's own
+  entry ids are not readable from here (1Password shows no ids), so "which of the three entries" cannot be named.
+- **Keys Carson's fence lists:** four passkey lines, in the table above.
+- Still an inference, not a measurement: that the iPhone's identity store lacks `lPwZhm4N`. The Details text
+  step 4 of the taps is how the owner settles it.
+
 ## The change
 
 - `src/client/other-passkeys.ts` (new): the prompt now names every passkey the account's runners admit that the page
@@ -49,40 +60,52 @@ iPhone as a new device in Account, which creates a passkey on the phone itself a
   "Seen N ago" (the relay's last use). These are the same 8 characters in the fence's names
   (`farcooler-Chrome-on-Mac-lPwZhm4N`).
 - Devices sheet: lists every connected runner's devices, each once with the runners that admit it.
-- Not added: a per-runner "last used" in Settings. The only record of a passkey's last sign-in on a runner is sshd's
-  own log, which the daemon does not read and the fence (untouched here) does not store; `client.list` has no such
-  field. The table above is that record for Carson. Follow-up to file: the daemon records last sign-in per client id
-  and `client.list` returns it, so Account can show it per runner.
+- **Aimed at the stated cause (iOS's store lacks the remembered id):** a prompt that is refused (on iOS, backing out
+  of "no passkeys saved") makes the next one name no ids (`alsoAllowed.open`). With no list, iOS shows every Far Cooler
+  passkey its managers registered, including 1Password's entries that iOS does know, not only the ids the page
+  remembers. Whatever answers must be one the account admits and is verified against the key the pin names, else the
+  sign-in fails; it is then adopted as above. It asks once: the prompt after it names the ids again. Same touch, same
+  runner security: the runner still checks the signature against the key offered, and who may log in is unchanged.
+  If iOS's store holds none of the admitted passkeys, no page change can surface one; the phone steps below do.
+- **Last sign-in per runner (daemon, not the fence):** the daemon notes a device's connection as it is accepted
+  (`client_last_used.rs`, one JSON file in the runner root, at most one write a minute per device) and `client.list`
+  returns it as `last_used_at` (proto field 11). The Devices sheet shows it under each device, for each runner that
+  admits it: "Last signed in 3 hours ago" or "No sign-in noted yet". A runner notes it only from the day it runs this
+  build, so "none noted" on a runner that has not been restarted on it is not "never". Account's relay "Seen N ago"
+  is unchanged.
 
 ## Test
 
-`services/web/test/other-passkeys.test.ts`: two tests that fail without the change and pass with it (the prompt names
-the admitted passkeys and not a revoked one; an answer from another passkey ends the sign-in and is adopted). The
-web suite passes (63 files, 739 tests).
+`services/web/test/other-passkeys.test.ts` (5 tests; the three before plus: after a refused prompt the next names no
+ids, an answer from another admitted passkey switches, and the prompt after names the ids again; an open prompt
+answered by a passkey the account does not admit is refused). Rust: `client_last_used` (noted once a minute, read
+back), `a_device_says_when_it_last_signed_in_on_a_runner`, and `lastUsedAt` in the `client.list` JSON.
 
 ## Which to keep and which are stale
 
-Judged only from the log above, and only the four **passkey** rows (the ones named `farcooler-Chrome-on-Mac-…`,
-kind Browser). The app rows (iPhone app `hiz3pF96`, Pixel `MQD1Ta6+`, the Mac apps) are different keys and are not
-in this list: do not remove them.
+Keep the passkey this browser ends up using, not a fixed one: after the switch flow the page adopts whichever passkey
+the iPhone answers with, and Account's "This browser" row shows its fingerprint. Removing the row that says "This
+browser" would remove the passkey just adopted, so the steps below remove only rows that are not it.
 
-- **Keep `lPwZhm4N`.** It carries 65 of 66 passkey logins, including the last one before the report. In Account its
-  row should read "This browser" on the iPhone (if the badge shows another fingerprint, stop: the page's remembered
-  id is not the one in use, and send the Details text).
-- **Stale: `s6rn2NC6` and `dEpQK5Gn`.** Neither has a single accepted login in the retained log. Remove those two rows.
-- **Unclear: `vZHVVqjM`.** One login (Dec 15 10:01). It may be another browser's passkey that is in use; leave it
-  unless you know it is not.
-- **1Password entry:** 1Password does not show a fingerprint, so the entry cannot be named from here. Order in the
-  fence file says `lPwZhm4N` was added first, so the oldest of the three Far Cooler entries (the Nov 27 one) is the
-  likeliest match; treat that as a guess. A safe order: remove the two stale rows in Account first (no 1Password
-  change), tap Connect and read which fingerprint "This browser" shows, and only then delete 1Password entries other
-  than the one you tapped for that sign-in.
+From the log (only the four **passkey** rows, `farcooler-Chrome-on-Mac-…`; the app rows are different keys, leave
+them): `lPwZhm4N` carries 65 of 66 logins and is the likely one to keep; `s6rn2NC6` and `dEpQK5Gn` have no accepted
+login; `vZHVVqjM` has one (Dec 15) and may be another browser's, so leave it unless you know.
+
+- If "This browser" ends `lPwZhm4N`: remove `s6rn2NC6` and `dEpQK5Gn`.
+- If it ends `s6rn2NC6` or `dEpQK5Gn` (the iPhone answered with one of those, so it is the one iOS holds): keep that
+  one and `lPwZhm4N`, remove the other of the two. Do not remove the row marked "This browser".
+- 1Password does not show a fingerprint, so a 1Password entry cannot be named from here. Remove 1Password entries
+  only after the first sheet lists a passkey and the sign-in works, and keep the one you just used.
 
 ## What the owner taps
 
-1. Open the canary page on the iPhone and tap Connect. The first sheet should now list a Far Cooler passkey.
+1. Open the canary page on the iPhone and tap Connect. If the sheet says "no passkeys saved", back out of it (don't
+   pick 1Password), then tap Connect again: this prompt names no ids and lists every Far Cooler passkey iOS has.
 2. If the page says "Your device answered with another of your Far Cooler passkeys", tap Connect once more. That is
-   the one-time switch.
-3. Open Account (Settings). Confirm "This browser" ends `lPwZhm4N`. Remove only the `s6rn2NC6` and `dEpQK5Gn`
-   rows. Leave app rows and `vZHVVqjM` alone.
-4. If the sheet still says "no passkeys saved", send the Details text: it names the ids.
+   the one-time switch; from then on the first sheet names that passkey.
+3. Open Settings > Account and read "This browser" (the fingerprint). Then open Devices: each device shows its last
+   sign-in per runner. Remove only rows with "No sign-in noted yet" or an old date that are not "This browser", by the
+   rules above.
+4. If the second prompt also says "no passkeys saved", iOS's store has none of them. On the phone: open 1Password and
+   let it sync, then Settings > Passwords > Password Options, turn 1Password off and on as the AutoFill provider.
+   Then tap Connect again. The Details text names the ids the page asked for; send it if this still fails.

@@ -61,6 +61,9 @@ pub enum Say {
     DevicesDetail { runner: Option<String> },
     NoRunnerToList,
     ThisBrowserRow { label: String },
+    /// When a device last opened a connection to a runner (ov-1911); `at` is 0
+    /// for none noted, both in milliseconds.
+    DeviceUsed { at: i64, now: i64 },
     RemoveButton { confirming: bool },
     RemoveLabel { confirming: bool, device: String },
     Removing { device: String, runner: String },
@@ -181,6 +184,7 @@ pub fn words(say: Say) -> String {
             format!("These can open {}. Remove one you’ve lost or no longer use: it stops opening it at once.", named(runner))
         }
         Say::NoRunnerToList => "Connect to a runner to see its devices.".into(),
+        Say::DeviceUsed { at, now } => device_used(at, now),
         Say::ThisBrowserRow { label } => format!("{label} (this browser)"),
         Say::RemoveButton { confirming } => remove_button(confirming).into(),
         Say::RemoveLabel { confirming, device } => format!("{} {device}", remove_button(confirming)),
@@ -267,6 +271,25 @@ fn invitation(by: Option<String>, name: &str, level: &str) -> String {
         "{who} invited you to {name} as {level}. The invitation doesn’t let you in by itself. \
          Choose Open in This Browser for the command that {name} has to run."
     )
+}
+
+/// Said beside a device on a runner's list, so a passkey that never signs in
+/// there can be told from one that does. A runner notes it from the day it
+/// had this build, so "none noted" is not "never".
+fn device_used(at: i64, now: i64) -> String {
+    if at <= 0 {
+        return "No sign-in noted yet".into();
+    }
+    let minutes = (now - at).div_euclid(60_000);
+    let ago = |n: i64, unit: &str| format!("Last signed in {n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    match minutes {
+        ..2 => "Last signed in just now".into(),
+        2..120 => ago(minutes, "minute"),
+        _ => match minutes / 60 {
+            hours @ ..48 => ago(hours, "hour"),
+            hours => ago(hours / 24, "day"),
+        },
+    }
 }
 
 fn last_heard(at: Option<i64>, now: i64) -> String {
@@ -365,6 +388,17 @@ mod tests {
         assert_eq!(row(7 * 24 * 60 * MIN - 1), "Chrome on Mac on studio, expires in 6 days");
         assert_eq!(said(r#"{"say":"revoke_label","device":"Chrome on Mac","runner":"studio"}"#), "Revoke Chrome on Mac on studio");
         assert_eq!(said(r#"{"say":"revoked","device":"Chrome on Mac","runner":"studio"}"#), "Chrome on Mac needs its passkey to open studio again.");
+    }
+
+    #[test]
+    fn a_device_says_when_it_last_signed_in_on_a_runner() {
+        const MIN: i64 = 60_000;
+        let at = |ago: i64| words(Say::DeviceUsed { at: 10_000 * MIN - ago * MIN, now: 10_000 * MIN });
+        assert_eq!(words(Say::DeviceUsed { at: 0, now: 10_000 * MIN }), "No sign-in noted yet");
+        assert_eq!(at(1), "Last signed in just now");
+        assert_eq!(at(90), "Last signed in 90 minutes ago");
+        assert_eq!(at(3 * 60), "Last signed in 3 hours ago");
+        assert_eq!(at(50 * 60), "Last signed in 2 days ago");
     }
 
     #[test]

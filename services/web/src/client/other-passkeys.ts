@@ -48,7 +48,14 @@ export function admittedOthers(pins: PinRecord[], devices: unknown, own: Passkey
 
 /// What the page names beside this browser's own passkey: set when the page
 /// loads (app.ts), read by each sign-in (device.ts `assertWith`).
-export const alsoAllowed: { passkeys: Passkey[] } = { passkeys: [] }
+///
+/// `open`: the last prompt was refused, so the next names no ids and lets the
+/// browser list every Far Cooler passkey its managers hold. A manager whose
+/// identity store lacks the id the page remembers (iOS says "no passkeys
+/// saved" for it) may still hold another the account admits. Whatever answers
+/// must still be one the account admits, and is verified like any other
+/// (`answeredBy`, `verifyAssertion`); who may log in does not change.
+export const alsoAllowed: { passkeys: Passkey[]; open: boolean } = { passkeys: [], open: false }
 
 /// A sign-in was answered by another of the account's passkeys than the one
 /// it offered the runner.
@@ -58,7 +65,7 @@ export class SwitchedPasskey extends Error {
   }
 }
 
-const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i])
+export const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i])
 
 /// The passkey that answered, if it is one of the others.
 export function answeredBy(rawId: ArrayBuffer, own: Passkey): Passkey | undefined {

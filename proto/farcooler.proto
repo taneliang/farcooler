@@ -3337,6 +3337,11 @@ message EnrolledClient {
   // `client.revoke_session` removes one. An expired one isn't listed: sshd
   // refuses it, and the next write here takes its line out.
   repeated BrowserSessionKey session_keys = 11;
+  // When this device last opened a connection to this runner, in milliseconds
+  // since the epoch; 0 for never seen (ov-1911). The daemon notes it as the
+  // connection is accepted, at most once a minute, so it is a day-to-day
+  // "does this key still sign in", not an audit trail.
+  int64 last_used_at = 12;
 }
 
 // One browser's session key on this runner: what logs it in without a passkey

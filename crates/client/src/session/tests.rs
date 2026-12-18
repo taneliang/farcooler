@@ -432,6 +432,7 @@ fn a_line_far_cooler_did_not_write_grants_nothing_and_names_nobody() {
         added_by: String::new(),
         passkey: false,
         session_keys: Vec::new(),
+        last_used_at: 0,
     };
     let json = enrolled_client_json(&hand_written);
     assert_eq!(json["foreign"], true);
@@ -439,6 +440,7 @@ fn a_line_far_cooler_did_not_write_grants_nothing_and_names_nobody() {
     assert_eq!(json["scope"], "unspecified", "reading an unscoped line as admin would lie");
     assert_eq!(json["enrolledAt"], 0);
     assert_eq!(json["shellAccess"], false);
+    assert_eq!(json["lastUsedAt"], 0, "never seen is 0, not a time");
 }
 
 /// The two lines of one Mac are distinguishable in the JSON three apps decode.
@@ -464,6 +466,7 @@ fn a_mac_s_two_lines_are_told_apart_by_the_field_the_rows_need() {
         added_by: String::new(),
         passkey: false,
         session_keys: Vec::new(),
+        last_used_at: 0,
     };
     let restricted = farcooler_protocol::v1::EnrolledClient {
         fingerprint: "SHA256:a".into(),
@@ -473,6 +476,7 @@ fn a_mac_s_two_lines_are_told_apart_by_the_field_the_rows_need() {
         added_by: String::new(),
         passkey: false,
         session_keys: Vec::new(),
+        last_used_at: 0,
         ..plain.clone()
     };
     let plain = enrolled_client_json(&plain);

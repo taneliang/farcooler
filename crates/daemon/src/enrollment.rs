@@ -43,7 +43,12 @@ pub use session_keys::{enroll_session_key, revoke_session_key};
 pub async fn list(svc: &Service) -> Result<ClientList> {
     let path = svc.authorized_keys().to_path_buf();
     let listed = blocking(move || Ok(listing(&read(&path)?))).await?;
-    Ok(added::with_added_by(svc, listed))
+    let mut listed = added::with_added_by(svc, listed);
+    let used = crate::client_last_used::all(svc.root_dir());
+    for item in listed.items.iter_mut() {
+        item.last_used_at = used.get(&item.client_id).copied().unwrap_or(0);
+    }
+    Ok(listed)
 }
 
 /// The name `client_id` was enrolled under, from its line's comment.

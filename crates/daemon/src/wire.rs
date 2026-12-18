@@ -209,6 +209,7 @@ pub fn enrolled_client(entry: &farcooler_fence::Entry, enrolled_at: i64) -> wire
         // says Far Cooler wrote a plain one on purpose and manages it.
         shell_access: entry.shell_access,
         added_by: String::new(),
+        last_used_at: 0,
         passkey: farcooler_fence::passkey_point(entry).is_some(),
         // `enrollment::list` fills these in from the lines beside this one.
         session_keys: Vec::new(),

@@ -45,6 +45,7 @@ let devices: { keyA: string; state: string }[]
 let asked: Uint8Array[][]
 let answerWith: Uint8Array
 let forged: boolean
+let refuse: boolean
 let mod: typeof import('../src/client/other-passkeys')
 let device: typeof import('../src/client/device')
 
@@ -59,6 +60,7 @@ beforeEach(async () => {
   ]
   asked = []
   forged = false
+  refuse = false
   answerWith = own.id
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
   vi.stubGlobal('navigator', {
@@ -66,6 +68,7 @@ beforeEach(async () => {
     credentials: {
       get: async ({ publicKey: o }: { publicKey: PublicKeyCredentialRequestOptions }) => {
         asked.push((o.allowCredentials ?? []).map(c => new Uint8Array(c.id as ArrayBuffer)))
+        if (refuse) throw new DOMException('refused', 'NotAllowedError')
         const response = await (forged ? signers[1] : signers[answerWith[0]])(new Uint8Array(o.challenge as ArrayBuffer))
         return { rawId: answerWith.buffer, response }
       },
@@ -111,6 +114,33 @@ describe('the prompt a sign-in makes', () => {
     answerWith = newer.id
     const error = await device.assertWith(own, RP, new Uint8Array(1)).catch((e: Error) => e)
     expect(error).not.toBeInstanceOf(mod.SwitchedPasskey)
+    expect((error as Error).message).toBe('failed')
+  })
+
+  it('after a refused prompt names no ids, so the browser lists every passkey its managers hold', async () => {
+    // iOS shows "no passkeys saved" for a list of ids its manager didn't register; the person cancels.
+    refuse = true
+    const refused = await device.assertWith(own, RP, new Uint8Array(1)).catch((e: Error) => e)
+    expect((refused as Error).message).toBe('declined')
+    refuse = false
+    asked.length = 0
+    // The open prompt shows what the manager registered: here, another passkey the account admits.
+    answerWith = newer.id
+    const error = await device.assertWith(own, RP, new Uint8Array(1)).catch((e: Error) => e)
+    expect(asked).toEqual([[]])
+    expect(error).toBeInstanceOf(mod.SwitchedPasskey)
+    // Asked once: the next prompt names the ids again.
+    answerWith = own.id
+    await device.assertWith(own, RP, new Uint8Array(1))
+    expect(asked[1]).toEqual([own.id, newer.id])
+  })
+
+  it('refuses an open prompt answered by a passkey the account does not admit', async () => {
+    refuse = true
+    await device.assertWith(own, RP, new Uint8Array(1)).catch(() => {})
+    refuse = false
+    answerWith = revoked.id
+    const error = await device.assertWith(own, RP, new Uint8Array(1)).catch((e: Error) => e)
     expect((error as Error).message).toBe('failed')
   })
 })

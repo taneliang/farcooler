@@ -8,7 +8,7 @@ import { assertWith, type Passkey, verifyWith } from '../src/client/device'
 import { endWord, onPasskeyDetails, passkeyDetails, withPasskeyDetail } from '../src/client/passkey-errors'
 
 const passkey: Passkey = { id: new Uint8Array([1, 2, 3]), spki: new Uint8Array() }
-const answer = { rawId: new ArrayBuffer(3), response: { authenticatorData: new ArrayBuffer(37), clientDataJSON: new ArrayBuffer(2), signature: new ArrayBuffer(2) } }
+const answer = { rawId: new Uint8Array([1, 2, 3]).buffer, response: { authenticatorData: new ArrayBuffer(37), clientDataJSON: new ArrayBuffer(2), signature: new ArrayBuffer(2) } }
 
 function browser(get: () => Promise<unknown>, isActive = true) {
   vi.stubGlobal('navigator', { credentials: { get }, userActivation: { isActive } })

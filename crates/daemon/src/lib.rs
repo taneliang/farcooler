@@ -30,6 +30,7 @@ pub mod claude_sign_in;
 pub mod claude_mailbox;
 pub mod claude_registry;
 pub mod codex_trust;
+pub mod client_last_used;
 pub mod enrollment;
 pub mod fanout;
 pub mod file_diff;
