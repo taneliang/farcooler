@@ -92,7 +92,7 @@ mod restart_pacing;
 mod recovery_backoff_tests;
 pub use coding::{AGENT_REVIEWER, CodingConfigExt,CodingConfig, CodingCommand, CodingHarness, CodingReviewer, CodingCi, CodingLanding, CodingPullRequest, LaunchFile, MAX_COMMAND_MS};
 pub(crate) use coding::PinnedDefinition;
-pub use coding_execute::{CodingReviewReceipt, CodingCiReceipt, write_agent_verdict, write_agent_verdict_with_summary, write_agent_verdict_with_shots};
+pub use coding_execute::{CodingReviewReceipt, CodingCiReceipt, VerdictLine, VerdictReply, VerdictRequest, give_agent_verdict};
 mod wire_commands;
 pub(crate) use wire_commands::{GetView, encode_plan_get};
 mod wire_history;

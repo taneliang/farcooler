@@ -185,10 +185,13 @@ pub enum WorkflowCmd {
     Answer { workspace:String,item:String,
         /// An option's number, or words of your own for the question's "Type something" option.
         answer:String },
-    /// For an agent the engine started to review a ticket: record your verdict. Only this counts; what you
-    /// say in your turn doesn't. Run it before you end your turn, or the review runs again. Writes the step's
-    /// receipt locally and talks to no runner.
+    /// For an agent the engine started to review a ticket: record your verdict, with the key your brief gave.
+    /// Only this counts; what you say in your turn doesn't, and only the first verdict is taken. Run it before
+    /// you end your turn, or the review runs again. Goes to the review step itself, never to a runner.
     Verdict {
+        /// The review's key, as the brief names it. Without it no verdict is taken.
+        #[arg(long, required = true)]
+        key: String,
         #[arg(long, action = clap::ArgAction::Set, required = true)]
         passed: bool,
         /// A brief finding to keep with the verdict. Required when --passed is false.
@@ -268,7 +271,7 @@ impl WorkflowCmd {
             Self::Pause { .. } | Self::Resume { .. } | Self::Answer { .. } => return Err("steering is a live step command".into()),
             Self::Resolve { workspace,item,run,pin,identity } => (workspace,Action::Resolve { mutation:identity.mutation(),item,run,pin }),
             Self::Watch { .. } => return Err("watch is a stream, not a command".into()),
-            Self::Verdict { .. } => return Err("a verdict is written where the review step reads it, not sent".into()),
+            Self::Verdict { .. } => return Err("a verdict goes to the review step itself, not to a runner".into()),
         };
         Ok((found(&workspace)?, action))
     }
@@ -618,8 +621,9 @@ async fn watch(mut link:crate::Link, workspace:Uuid, item:&str) -> Fallible {
     }
 }
 pub async fn workflow(runner:Option<&str>,cmd:WorkflowCmd,json:bool) -> Fallible {
-    if let WorkflowCmd::Verdict { passed, summary, shots } = cmd {
-        farcooler_daemon::workflow_runtime::write_agent_verdict_with_shots(|key| std::env::var(key).ok(), passed, summary, &shots)
+    if let WorkflowCmd::Verdict { key, passed, summary, .. } = cmd {
+        tokio::task::spawn_blocking(move || farcooler_daemon::workflow_runtime::give_agent_verdict(|name| std::env::var(name).ok(), &key, passed, summary))
+            .await.map_err(|error| error.to_string())?
             .map_err(|error| match error {
                 farcooler_daemon::workflow_runtime::Error::Refused(_) => "This only works inside an agent the engine started to review a ticket.".to_string(),
                 error => format!("Couldn't record the verdict: {error}"),

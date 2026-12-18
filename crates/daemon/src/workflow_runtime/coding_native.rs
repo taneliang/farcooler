@@ -395,7 +395,7 @@ impl Exec {
             && self.bytes(&self.provider_path(binding)).ok()
                 .and_then(|raw| serde_json::from_slice::<CodingReviewReceipt>(&raw).ok())
                 .is_some_and(|r| r.binding == digest(binding) && r.identity == AGENT_REVIEWER
-                    && binding.effect.candidate.as_ref() == Some(&r.candidate))
+                    && binding.effect.candidate.as_ref() == Some(&r.candidate) && self.sealed_verdict(binding, &r))
     }
     async fn native_turn(&self, listener: &tokio::net::UnixListener, binding: &Binding, runner: &dyn PaneRunner,
         heard_from: &std::sync::atomic::AtomicBool, clock: &super::native_control::ActiveClock) -> Result<(bool, Vec<HookLine>, Option<String>)> {
@@ -571,12 +571,32 @@ impl Exec {
                 }
             };
             if peer_uid(&stream) != Some(unsafe { libc::getuid() }) { continue; }
+            // Kept with a verdict's record, so a review can say which process gave it.
+            let peer = stream.peer_cred().ok().and_then(|cred| cred.pid());
             let mut stream = tokio::io::BufReader::new(stream);
             let mut raw = Vec::new();
             // Bounded by the overall turn deadline as well as this connection.
             use tokio::io::AsyncReadExt;
             let n = tokio::time::timeout(Duration::from_secs(1), (&mut stream).take(hook_limit + 1).read_until(b'\n', &mut raw)).await;
             if !matches!(n, Ok(Ok(_))) || raw.len() as u64 > hook_limit || raw.last() != Some(&b'\n') { continue; }
+            // The reviewer's verdict, with its brief's key (ov-1947): the step writes it, once, and says so.
+            if let Ok(super::coding_execute::VerdictLine { verdict: request }) = serde_json::from_slice(&raw) {
+                let by = peer.map(|pid| format!("{pid} {}", crate::proc_table::name_of(pid).unwrap_or_default()));
+                let reply = match self.record_agent_verdict(binding, &request) {
+                    Ok(_) => {
+                        tracing::info!(effect = %binding.effect.id, passed = request.passed, by = ?by, "the reviewer's verdict was recorded");
+                        super::coding_execute::VerdictReply { recorded: true, why: None }
+                    }
+                    Err(why) => {
+                        tracing::warn!(effect = %binding.effect.id, %why, by = ?by, "a verdict was refused");
+                        super::coding_execute::VerdictReply { recorded: false, why: Some(why) }
+                    }
+                };
+                let mut answer = serde_json::to_vec(&reply)?;
+                answer.push(b'\n');
+                let _ = stream.get_mut().write_all(&answer).await;
+                continue;
+            }
             let Ok(line) = serde_json::from_slice::<HookLine>(&raw) else { continue };
             // Never grant permissions or tool-fence bypass from this host. A hook that isn't gating has hung up
             // before this answer (crates/cli/src/hook.rs, `first_contact`), so a failed write is its news, not ours:
