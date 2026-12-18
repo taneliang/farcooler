@@ -508,10 +508,10 @@ function restoredPage(): boolean {
 async function work(session: Session, alone = false): Promise<void> {
   const granted = session.device.runners ?? []
   const added = takeAdded()
-  // A reopened page with no runner named goes where this browser last was (ov-1930).
+  if (!added && !await linkNames(session)) return
+  // A reopened page (names resolved first, for a restored tab's readable address) with no runner named goes where this browser last was (ov-1930).
   const back = added || alone || session.local ? null : placeToReopen(localStorage, session.device.account, links.here(), id => runners.some(r => r.id === id && r.why === ''), restoredPage())
   if (back && back.href !== links.here().href) moveUrl(history.state, back, false)
-  if (!added && !await linkNames(session)) return
   const wanted = linkedRunner()
   const target = added
     ? granted.find(r => r.id === added.id && r.why === '')

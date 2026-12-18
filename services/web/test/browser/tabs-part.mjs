@@ -267,21 +267,40 @@ await appWalk(async () => {
     await listed.waitFor({ timeout: 30_000 })
     return asked
   })
-  // Choosing another runner changes where the next reopen lands.
-  const first = new URL(page.url()).searchParams.get('runner')
+  // Choosing another runner changes where the next reopen lands. The address
+  // names a runner readably, so the runner kept is read from what the page kept.
+  const kept = () => page.evaluate(() => {
+    try {
+      return new URL(JSON.parse(localStorage.getItem('fc-last-place')).href, location.origin).searchParams.get('runner')
+    } catch {
+      return null
+    }
+  })
+  const keeps = async (id, what) => {
+    for (let i = 0; i < 300 && (await kept()) !== id; i++) await new Promise(r => setTimeout(r, 100))
+    if ((await kept()) !== id) failures.push(`${what}: the page kept ${await kept()}, not ${id}`)
+  }
+  const first = await kept()
   await costs('choosing the second runner', async () => {
     await page.goto(`${origin}/?runner=r2`)
     return await arrive(page).catch(() => true)
   }, { free: false })
-  await page.waitForFunction(() => new URL(location.href).searchParams.get('runner') === 'r2', null, { timeout: 30_000 }).catch(() => failures.push('choosing the second runner did not open it'))
-  await page.goto(origin)
-  await page.waitForFunction(() => new URL(location.href).searchParams.get('runner') === 'r2', null, { timeout: 30_000 }).catch(() => failures.push(`a reopen after choosing the second runner did not return to it, but to ${first}`))
-  await arrive(page).catch(() => {})
-  await page.goto(`${origin}/?runner=${first}`)
-  await arrive(page).catch(() => {})
-  await page.goto(origin)
-  await page.waitForFunction(id => new URL(location.href).searchParams.get('runner') === id, first, { timeout: 30_000 }).catch(() => failures.push('choosing the first runner again did not make it the one reopened'))
-  await arrive(page).catch(() => {})
+  await keeps('r2', 'choosing the second runner')
+  await costs('a reopen after choosing the second runner', async () => {
+    await page.goto(origin)
+    return await arrive(page)
+  })
+  await keeps('r2', 'a reopen after choosing the second runner')
+  await costs('choosing the first runner again', async () => {
+    await page.goto(`${origin}/?runner=${first}`)
+    return await arrive(page).catch(() => true)
+  }, { free: false })
+  await keeps(first, 'choosing the first runner again')
+  await costs('a reopen after choosing the first runner again', async () => {
+    await page.goto(origin)
+    return await arrive(page)
+  })
+  await keeps(first, 'a reopen after choosing the first runner again')
   await open()
 
   // Sign Out in one tab ends the login for both, and forgets the last place.
