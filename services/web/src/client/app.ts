@@ -491,16 +491,16 @@ async function work(session: Session, alone = false): Promise<void> {
   const added = takeAdded()
   if (!added && !await linkNames(session)) return
   // A reopened page (names resolved first, for a restored tab's readable address) with no runner named goes where this browser last was (ov-1930).
-  const openable = (id: string) => runners.some(r => r.id === id && r.why === '')
+  const openable = (id: string) => granted.some(r => r.id === id && r.why === '')
   const reopening = !(added || alone || session.local)
   const back = reopening ? placeToReopen(localStorage, session.device.account, links.here(), openable, restoredPage()) : null
   // The last runner is gone or refuses: say so and offer the chooser; never another runner on its own.
   const gone = reopening && !back ? goneRunner(localStorage, session.device.account, links.here(), openable, restoredPage()) : null
   if (gone) {
-    const refusing = runners.find(r => r.id === gone)
+    const refusing = granted.find(r => r.id === gone)
     const name = refusing?.label ?? 'The runner you used last'
     status(refusing ? unreachable(refusing.why, name, refusing.cause) : `${name} is no longer available to this browser`, 'Choose a runner to open instead.',
-      { label: 'Add Again', run: () => void addAgain(session) }, () => void addRunner(session), say({ say: 'add_runner' }))
+      { label: 'Add Again', run: () => void addAgain(session) }, () => void addNew(session), say({ say: 'add_new_runner' }))
     offerRunners(session, null)
     return
   }
@@ -759,7 +759,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     if (quiet && word === 'passkey_declined') {
       leave()
       status(`Connect to ${target.label}`, 'You’ll touch your passkey to sign in.', { label: 'Connect', run: () => void connectTo(session, target) },
-        () => void addRunner(session), say({ say: 'add_runner' }))
+        () => void addNew(session), say({ say: 'add_new_runner' }))
       offerRunners(session, target, { down: w => cantConnect(session, target, w) })
       return
     }

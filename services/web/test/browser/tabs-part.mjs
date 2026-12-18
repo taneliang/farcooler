@@ -123,8 +123,9 @@ await appWalk(async () => {
   // at once on the runner and page that were open, asking the passkey once and
   // never showing Connect. A quiet reopen the browser refuses (Safari
   // wants a click) falls back to the plain Connect screen with the chooser,
-  // and never asks again by itself. Without ov-1899 session keys on main, a
-  // cold tab with no shared login costs 1 touch, not none.
+  // and never asks again by itself. A cold tab costs 1 touch here because the
+  // fake daemon takes no session keys (ov-1899); with a real runner's session
+  // key it costs none.
   const coldTab = async (what, { restored, refuse = false }) => {
     const want = here(page.url())
     const tab = await context.newPage()
