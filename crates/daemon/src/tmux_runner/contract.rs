@@ -901,6 +901,46 @@ async fn a_step_runner_holds_its_pane_at_the_steps_socket() {
     runner.reap();
 }
 
+/// ov-1947: what a review's key is given by. A process started under a pane's agent (its hook) was started under the
+/// pane; one an earlier pane's agent left behind, in a session of its own with its parent gone, is not, though it is
+/// the same user's and knows the same socket. Nor is the daemon, nor the pane's own program.
+#[tokio::test]
+async fn only_what_a_panes_agent_started_was_started_under_it() {
+    let scratch = farcooler_core::scratch::short("su");
+    let dir = scratch.to_path_buf();
+    let tmux = TmuxServer::in_dir(&format!("rc-{}", Uuid::now_v7().simple()), Uuid::now_v7(), &dir);
+    let hold = crate::test_binary::daemon_binary().expect("build farcoolerd before this test");
+    let runner = TmuxRunner::for_step(tmux, Some(hold), dir.clone());
+    let pid = |name: &str| -> i32 { std::fs::read_to_string(dir.join(name)).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0) };
+    let open = |terminal, command| Open { worktree: terminal, terminal, title: "step", dir: &dir, command, held: true };
+    // The first launch's agent leaves a process behind as a daemon does, and goes on.
+    let first = runner.open(open(Uuid::now_v7(), "read -r go; ( setsid sh -c 'echo $$ > left; exec sleep 600' & ); exec sleep 600")).await.unwrap();
+    runner.send_text(&first, "\n").await.unwrap();
+    // The second launch's agent starts a child, as claude starts a hook.
+    let second = runner.open(open(Uuid::now_v7(), "read -r go; echo $$ > agent; sh -c 'echo $$ > hook; exec sleep 600' & wait")).await.unwrap();
+    runner.send_text(&second, "\n").await.unwrap();
+    let until = std::time::Instant::now() + PANE_PATIENCE;
+    while [pid("left"), pid("agent"), pid("hook")].contains(&0) && std::time::Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (left, agent, hook) = (pid("left"), pid("agent"), pid("hook"));
+    assert!(left > 0 && agent > 0 && hook > 0, "{left} {agent} {hook}");
+    assert!(runner.started_under(&second, hook).await, "the agent's hook");
+    assert!(runner.started_under(&second, agent).await, "the agent");
+    assert!(!runner.started_under(&second, left).await, "what the first launch left");
+    assert!(!runner.started_under(&first, hook).await, "another pane's hook");
+    assert!(!runner.started_under(&second, std::process::id() as i32).await, "the daemon");
+    let program = runner.pid(&second).await.unwrap() as i32;
+    assert!(!runner.started_under(&second, program).await, "the pane's own program");
+    // A pane that is gone started nothing that is left.
+    assert!(runner.end(&second).await);
+    assert!(!runner.started_under(&second, hook).await, "a pane that ended");
+    // SAFETY: `kill` takes no pointers; `left` is the process this test's pane left, which nothing has reaped.
+    unsafe { libc::kill(left, libc::SIGKILL); }
+    assert!(runner.end(&first).await);
+    runner.reap();
+}
+
 /// Without `farcoolerd` there is nothing to hold an agent, so a held pane isn't opened, and the step's receipt says why.
 #[tokio::test]
 async fn a_step_runner_without_its_hold_opens_nothing_held() {

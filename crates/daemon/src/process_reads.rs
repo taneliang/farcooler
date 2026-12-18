@@ -359,6 +359,42 @@ fn read_linux_stat(pid: i32) -> Option<Vec<String>> {
     Some(after.split_whitespace().map(str::to_string).collect())
 }
 
+/// Whether `pid` was started under `ancestor`: its chain of parents, read now, reaches it (ov-1947). Each step is the
+/// parent the kernel holds for a live process, which that process can't change; a process that left its parent (a
+/// daemon that double-forks, or `setsid` and its parent exits) is adopted by a subreaper or by init, and its chain no
+/// longer reaches anything it left. `false` when the chain can't be read in time.
+pub(crate) fn started_by(pid: i32, ancestor: i32) -> bool {
+    if pid <= 1 || ancestor <= 1 || pid == ancestor { return false; }
+    DETAILS.read(move || {
+        let mut at = pid;
+        // A bound, in case reused numbers ever made the chain a loop.
+        for _ in 0..256 {
+            match read_parent(at) {
+                Some(parent) if parent == ancestor => return true,
+                Some(parent) if parent > 1 => at = parent,
+                _ => return false,
+            }
+        }
+        false
+    }).unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn read_parent(pid: i32) -> Option<i32> { read_linux_stat(pid)?.get(1)?.parse().ok() }
+
+#[cfg(target_os = "macos")]
+fn read_parent(pid: i32) -> Option<i32> {
+    // SAFETY: a plain C struct of integers, for which all zeroes is valid.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: `info` is `size` bytes, and the kernel writes at most that.
+    let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    (got == size).then(|| info.pbi_ppid as i32)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn read_parent(_pid: i32) -> Option<i32> { None }
+
 #[cfg(test)]
 mod tests {
     use super::{Lane, Load, MAX_STRETCH};

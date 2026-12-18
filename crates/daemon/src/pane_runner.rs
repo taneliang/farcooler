@@ -122,6 +122,9 @@ pub(crate) trait PaneRunner: Send + Sync {
     async fn life_noted(&self, pane: &Pane) -> Result<PaneLife> { self.life(pane).await }
     /// The pid of the program the pane started.
     async fn pid(&self, pane: &Pane) -> Result<u32>;
+    /// Whether the process `pid` was started under the program this pane started, while the pane is open: one of its
+    /// descendants, not the program itself (ov-1947). A process an earlier pane left behind is not, whatever it knows.
+    async fn started_under(&self, pane: &Pane, pid: i32) -> bool;
     /// Type `text` as characters. tmux takes a `;` at the very end of it for its own, so end with something else, or
     /// use [`PaneRunner::send_bytes`].
     async fn send_text(&self, pane: &Pane, text: &str) -> Result<()>;

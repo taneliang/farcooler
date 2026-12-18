@@ -205,7 +205,12 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     let tool = |command: &str| HookLine { agent: farcooler_agent_hooks::Agent::Claude, event: "PreToolUse".into(),
         payload: serde_json::json!({ "tool_name": "Bash", "tool_input": { "command": command } }),
         takes: vec![TAKES_UPDATED_INPUT.into(), TAKES_CONTEXT.into()], launch: None };
-    let given = runtime.review_tool_reply(&binding, &tool("cargo test")).expect("the first tool call is given the key");
+    // A line from anything but the agent this launch started (a process an earlier launch left behind, which can
+    // reach the socket and name the session) is stopped and given nothing, and the key stays to be given.
+    let said = runtime.review_tool_reply(&binding, &tool("cargo test"), false).expect("a foreign first call is stopped");
+    assert_eq!(said["decision"]["behavior"], "deny", "{said}");
+    assert!(said.get("additional_context").is_none() && !said.to_string().contains("verdict key"), "{said}");
+    let given = runtime.review_tool_reply(&binding, &tool("cargo test"), true).expect("the first tool call is given the key");
     let given = given["additional_context"].as_str().unwrap();
     let at = given.find("verdict key is ").unwrap() + "verdict key is ".len();
     let verdict_key: String = given[at..].chars().take_while(char::is_ascii_hexdigit).collect();
@@ -226,7 +231,7 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
         assert!(!std::fs::read_to_string(entry.unwrap().path()).unwrap_or_default().contains(&verdict_key));
     }
     // It is given once: a later call, a process the reviewer started asking as a hook would, gets nothing.
-    assert!(runtime.review_tool_reply(&binding, &tool("cargo test")).is_none());
+    assert!(runtime.review_tool_reply(&binding, &tool("cargo test"), true).is_none());
     // ov-1927's proof: what a candidate's build.rs wrote from the reviewer's environment is no verdict.
     let receipt = runtime.provider_path(&binding);
     std::fs::write(&receipt, serde_json::json!({ "binding": env("FARCOOLER_OPERATION_BINDING"), "identity": AGENT_REVIEWER,
@@ -238,23 +243,27 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     let message = |reply: serde_json::Value| { assert_eq!(reply["decision"]["behavior"], "deny", "{reply}");
         reply["decision"]["message"].as_str().unwrap().to_owned() };
     assert!(runtime.record_agent_verdict(&binding, &"0".repeat(64), true, None).is_err());
-    assert!(runtime.review_tool_reply(&binding, &verdict(&"0".repeat(64), "--passed true")).is_none());
+    assert!(runtime.review_tool_reply(&binding, &verdict(&"0".repeat(64), "--passed true"), true).is_none());
     // A call naming the key is stopped, so the key never reaches a process, and records nothing unless it is the
     // verdict command alone, with words a rejection needs.
     for rest in ["--passed true && echo done", "--passed false", "--passed maybe"] {
-        let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, rest)).unwrap());
+        let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, rest), true).unwrap());
         assert!(said.starts_with("No verdict was recorded"), "{rest}: {said}");
         assert!(!runtime.recorded_verdict(&binding));
     }
+    // The verdict's call from anywhere but under the launched agent records nothing, even with the key.
+    let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, "--passed true"), false).unwrap());
+    assert!(said.contains("didn't come from the reviewer this step launched"), "{said}");
+    assert!(!runtime.recorded_verdict(&binding));
     // The verdict's call: recorded, over the forged file, and stopped.
-    let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, "--passed true")).unwrap());
+    let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, "--passed true"), true).unwrap());
     assert!(said.starts_with("Your verdict is recorded: passed."), "{said}");
     assert!(runtime.recorded_verdict(&binding));
     assert!(matches!(runtime.reconcile_coding(&binding).await.unwrap(), Outcome::Passed(_)));
     // The first verdict stands: a second, even with the key, changes nothing.
     let first = std::fs::read(&receipt).unwrap();
     let finding = "Retry discards the caller's deadline.";
-    let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, &format!("--passed false --summary \"{finding}\""))).unwrap());
+    let said = message(runtime.review_tool_reply(&binding, &verdict(&verdict_key, &format!("--passed false --summary \"{finding}\"")), true).unwrap());
     assert!(said.contains("The first one stands"), "{said}");
     assert_eq!(std::fs::read(&receipt).unwrap(), first);
     // A sealed receipt changed after the step wrote it is no verdict either.
@@ -360,6 +369,28 @@ async fn a_reviewer_that_leaves_files_in_the_worktree_never_leaves_its_step_unce
     assert_eq!(at(&state), ("agent-review".into(), Phase::Uncertain), "{:?}", state.items["one"]);
     let failure = state.items["one"].failure.clone().unwrap_or_default();
     assert!(failure.contains("foreign review receipt") && failure.contains("checks it again"), "{failure}");
+}
+
+/// ov-1947's second send-back: a process the first launch of a review left behind, in a session of its own and with
+/// its parent gone, asks for the key before the second launch's reviewer makes its first tool call, with the socket
+/// and session its environment names. It is given nothing, and the review's outcome is the reviewer's own rejection.
+#[tokio::test]
+async fn a_leftover_of_an_earlier_launch_gets_no_key_and_gives_no_verdict() {
+    let (dir, mut runtime, _fake) = three_gates("leftover").await;
+    let steps = definition(&runtime);
+    enqueue(&mut runtime, "w", "one", steps);
+    let state = settle(&mut runtime, 2).await;
+    assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), "claude:sonnet\nclaude:sonnet\n");
+    let errors = std::fs::read_to_string(dir.path().join("leftover-errors")).unwrap_or_default();
+    let said: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("leftover-answer"))
+        .unwrap_or_else(|e| panic!("the leftover never answered ({e}): {errors}"))).unwrap();
+    assert_ne!(said["pid"].as_i64(), Some(std::process::id() as i64), "the leftover is a process of its own");
+    let first = said["first"].as_str().unwrap();
+    assert!(!first.contains("verdict key") && first.contains("didn't come from the reviewer this step launched"), "{first}");
+    assert!(said.get("verdict").is_none(), "{said}");
+    assert_eq!(at(&state), ("agent-review".into(), Phase::Failed), "{:?}", state.items["one"]);
+    let reason = state.items["one"].failed_reason().unwrap();
+    assert!(reason.contains("The reviewer rejected the candidate."), "{reason}");
 }
 
 fn controller_command(runtime: &Runtime, command: Command) {

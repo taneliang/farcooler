@@ -3,12 +3,16 @@
 //! The reviewer's brief reaches it on its command line, and every process it starts inherits its environment, so
 //! neither may hold what lets a verdict count. Instead the step keeps a key for each review and gives it only in its
 //! answer to the reviewer's first tool call. No process the reviewer starts can exist before that answer, since a tool
-//! call's hook is answered before its tool runs. The reviewer gives its verdict as a tool call naming the key, and the
-//! step takes it from that call's hook and stops the call, so the key never reaches a process's argv or environment.
+//! call's hook is answered before its tool runs. The socket and the session are no secret, and every field of a hook's
+//! line is its sender's to write, so the step answers only a line whose sender the kernel says was started under the
+//! agent this launch put in its pane (`Exec::launched_agent`): a process an earlier launch left behind is given no key
+//! and gives no verdict, whatever it sends and whenever. The reviewer gives its verdict as a tool call naming the key,
+//! and the step takes it from that call's hook and stops the call, so the key never reaches a process's argv or
+//! environment.
 //! The step writes the receipt itself and seals it with the key, and the first verdict stands.
 //!
-//! What is left (reports/ov-1947/report.md): under the one-uid posture a process that goes looking can read the
-//! reviewer's transcript, which holds the key, or this engine's receipts.
+//! What is left (reports/ov-1947/report.md): under the one-uid posture a process this launch's reviewer started that
+//! goes looking can read its transcript, which holds the key, or change the harness's own settings.
 use super::*;
 use super::coding_execute::{CodingReviewReceipt, verdict_words};
 use farcooler_agent_hooks::{Agent, wire::HookLine};
@@ -28,7 +32,7 @@ impl Exec {
         held.strip_prefix("wf1:").is_some_and(|hex| hex.len() == KEY_LEN && hex.bytes().all(|b| b.is_ascii_hexdigit()))
             .then_some(held)
     }
-    fn is_agent_review(binding: &Binding) -> bool {
+    pub(super) fn is_agent_review(binding: &Binding) -> bool {
         matches!(binding.effect.kind, EffectKind::Execute(StageKind::Review(Reviewer::Agent)))
     }
 
@@ -109,12 +113,21 @@ impl Exec {
     /// The step's answer to a reviewer's tool call, when it is the step's to give (ov-1947): the key, on the first call
     /// of a review that hasn't given one; or, for a call that names the key, the verdict it gives, recorded, and the
     /// call stopped so the key never reaches a process. `None` leaves the call to the step's usual answer.
-    pub(super) fn review_tool_reply(&self, binding: &Binding, line: &HookLine) -> Option<serde_json::Value> {
+    ///
+    /// `launched` says the line was sent from under the agent this launch started ([`Exec::launched_agent`]). Every
+    /// field of a line is the sender's to write, and the socket and the session are in every child's environment, so
+    /// a line from anywhere else is given no key and gives no verdict, however it reads: it is stopped.
+    pub(super) fn review_tool_reply(&self, binding: &Binding, line: &HookLine, launched: bool) -> Option<serde_json::Value> {
         if !Self::is_agent_review(binding) || line.event != "PreToolUse" || !line.takes_updated_input()
             || !matches!(line.agent, Agent::Claude | Agent::Codex) { return None; }
         let context = line.agent == Agent::Claude
             && line.takes.iter().any(|t| t == farcooler_agent_hooks::wire::TAKES_CONTEXT);
         let deny = |message: String| serde_json::json!({"decision": {"behavior": "deny", "message": message}});
+        if !launched {
+            tracing::warn!(effect = %binding.effect.id, "a tool call's hook came from outside the reviewer this step launched; it gets nothing");
+            return Some(deny("This tool call didn't run: it didn't come from the reviewer this step launched. \
+                If you are that reviewer, make it again.".into()));
+        }
         match self.verdict_key_digest(binding) {
             // The first call: the key goes with the answer. A subagent's call waits for the reviewer's own.
             None if line.payload.get("agent_id").is_none() => {

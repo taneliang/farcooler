@@ -103,6 +103,11 @@ impl PaneRunner for TmuxRunner {
 
     async fn pid(&self, pane: &Pane) -> Result<u32> { self.tmux.pane_pid(&pane.id).await }
 
+    async fn started_under(&self, pane: &Pane, pid: i32) -> bool {
+        let Ok(program) = self.tmux.pane_pid(&pane.id).await else { return false };
+        i32::try_from(program).is_ok_and(|program| crate::process_reads::started_by(pid, program))
+    }
+
     async fn send_text(&self, pane: &Pane, text: &str) -> Result<()> { self.tmux.send_literal(&pane.id, text).await }
 
     async fn send_bytes(&self, pane: &Pane, bytes: &[u8]) -> Result<()> {

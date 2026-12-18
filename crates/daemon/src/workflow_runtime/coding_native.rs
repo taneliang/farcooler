@@ -571,6 +571,8 @@ impl Exec {
                 }
             };
             if peer_uid(&stream) != Some(unsafe { libc::getuid() }) { continue; }
+            // Who sent the line, as the kernel saw it connect: what a review's key is given by (ov-1947).
+            let peer = stream.peer_cred().ok().and_then(|cred| cred.pid());
             let mut stream = tokio::io::BufReader::new(stream);
             let mut raw = Vec::new();
             // Bounded by the overall turn deadline as well as this connection.
@@ -625,7 +627,12 @@ impl Exec {
             // Keep accepting direction while a deferred Stop or an unfinished build can resume.
             let waiting = check_claude || (ended && building && self.unfinished_build(binding, &tree).await.ok().flatten().is_some());
             // An agent review's key, or the verdict a tool call gives with it, is the step's own answer (ov-1947).
-            let review_reply = self.review_tool_reply(binding, &line);
+            // Only to a line sent from under this launch's agent: the socket and the session are no secret, and a
+            // process an earlier launch left behind can reach the one and name the other.
+            let review_reply = if Self::is_agent_review(binding) && line.event == "PreToolUse" {
+                let launched = match peer { Some(pid) => self.launched_agent(binding, runner, pid).await, None => false };
+                self.review_tool_reply(binding, &line, launched)
+            } else { None };
             let followup = if review_reply.is_some() { Followup::NoMessage } else if prompted && (ended || line.event == "PreToolUse") {
                 self.native_followup(binding, &line, stream.get_mut(), ended && !waiting).await?
             } else { Followup::NoMessage };
@@ -671,6 +678,13 @@ impl Exec {
                 }
             }
         }
+    }
+    /// Whether `pid` was started under the agent this launch put in its pane (ov-1947): its hooks are, and a process
+    /// the reviewer started is too once a tool runs. Anything an earlier launch of the step left behind is not.
+    async fn launched_agent(&self, binding: &Binding, runner: &dyn PaneRunner, pid: i32) -> bool {
+        let Ok(raw) = self.bytes(&self.native_path(binding, "owner")) else { return false };
+        let Ok(owner) = serde_json::from_slice::<NativeOwner>(&raw) else { return false };
+        owner.binding == *binding && runner.started_under(&self.owner_pane(&owner), pid).await
     }
     /// The end of what the agent's terminal has printed, as bytes: enough to hold its latest state report.
     fn log_end(&self, binding: &Binding) -> Vec<u8> {

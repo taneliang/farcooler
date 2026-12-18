@@ -776,6 +776,12 @@ impl PaneRunner for FakeRunner {
 
     async fn pid(&self, pane: &Pane) -> Result<u32> { self.on(pane, |pane| pane.pid as u32) }
 
+    /// A scripted agent runs in this test's own process, and its hooks with it: a live pane's agent is this process,
+    /// and a process of any other number was started by nothing here.
+    async fn started_under(&self, pane: &Pane, pid: i32) -> bool {
+        matches!(self.life(pane).await, Ok(PaneLife::Live)) && pid == std::process::id() as i32
+    }
+
     async fn send_text(&self, pane: &Pane, text: &str) -> Result<()> {
         // tmux takes the last `;` of an argument for the end of a command.
         self.send_bytes(pane, text.strip_suffix(';').unwrap_or(text).as_bytes()).await
