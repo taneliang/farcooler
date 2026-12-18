@@ -80,11 +80,12 @@ export function restoredPage(): boolean {
 
 /// Keeps the runner in front with the address each time either changes; the
 /// returned function names the runner once connected.
-export function keepPlaceWith(store: Store, signingOut: () => boolean, here: () => URL): (account: string, runner: string) => void {
+export function keepPlaceWith(store: Store, signingOut: () => boolean, here: () => URL, watch?: (told: () => void) => void): (account: string, runner: string) => void {
   let placed: { account: string; runner: string } | null = null
   const keep = () => placed && !signingOut() && rememberPlace(store, placed.account, placed.runner, here())
   window.addEventListener(URL_MOVED, keep)
   window.addEventListener('popstate', keep)
+  watch?.(keep)
   return (account, runner) => {
     placed = { account, runner }
     keep()

@@ -109,6 +109,13 @@ await appWalk(async () => {
     if (here(page.url()) !== want) failures.push(`${what} landed on ${here(page.url())}, not ${want}`)
   }
   await reopens('a reload at the last place', () => page.reload())
+  // Moving inside the app after connecting (the shell's own navigator, not a
+  // goto) moves where the next cold reopen lands.
+  const atFirst = here(page.url())
+  await showNeeds(page)
+  for (let i = 0; i < 100 && here(page.url()) === atFirst; i++) await new Promise(r => setTimeout(r, 100))
+  if (here(page.url()) === atFirst) failures.push('opening Needs you inside the app left the address as it was')
+  await reopens('a cold reopen at the bare address after moving inside the app', () => page.goto(origin))
   await reopens('a cold reopen at the bare address', () => page.goto(origin))
 
   // A browser started afresh holds no shared login (its worker is new): a tab

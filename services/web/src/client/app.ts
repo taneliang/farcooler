@@ -497,8 +497,9 @@ async function work(session: Session, alone = false): Promise<void> {
   // The last runner is gone or refuses: say so and offer the chooser; never another runner on its own.
   const gone = reopening && !back ? goneRunner(localStorage, session.device.account, links.here(), openable, restoredPage()) : null
   if (gone) {
-    const name = runners.find(r => r.id === gone)?.label ?? 'The runner you used last'
-    status(`${name} is no longer available to this browser`, 'Choose a runner to open instead.',
+    const refusing = runners.find(r => r.id === gone)
+    const name = refusing?.label ?? 'The runner you used last'
+    status(refusing ? unreachable(refusing.why, name, refusing.cause) : `${name} is no longer available to this browser`, 'Choose a runner to open instead.',
       { label: 'Add Again', run: () => void addAgain(session) }, () => void addRunner(session), say({ say: 'add_runner' }))
     offerRunners(session, null)
     return
@@ -1318,7 +1319,7 @@ function signOutForgets(session: () => Session | null): void {
 }
 
 /// The runner in front, kept with the address each time either changes (ov-1930).
-const keepPlace = keepPlaceWith(localStorage, () => isSigningOut(), () => links.here())
+const keepPlace = keepPlaceWith(localStorage, () => isSigningOut(), () => links.here(), told => links.watch(told))
 
 /// The session boot made, for Sign Out.
 let signedIn: Session | null = null

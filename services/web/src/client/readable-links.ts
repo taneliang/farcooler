@@ -236,6 +236,15 @@ export class ReadableLinks {
     const { history } = this.win()
     if (push) history.pushState(kept, '', this.readable(exact).href)
     else history.replaceState(kept, '', this.readable(exact).href)
+    for (const told of this.watchers) told()
+  }
+
+  private readonly watchers = new Set<() => void>()
+
+  /// Told after every write of the address, whoever made it (the frame's navigator
+  /// writes here too, without `URL_MOVED`). Sends no event, so nothing loops.
+  watch(told: () => void): void {
+    this.watchers.add(told)
   }
 
   /// Something was learned: say the same address the readable way, in place.
