@@ -23,6 +23,13 @@
 //! temp, each with its `.git` read-only, and the wrapper refuses every command if a hook's program or the hooks file
 //! is in one of those.
 //!
+//! Round six: the hooks' program is safe only if nothing outside the sandbox runs a command for one inside. A tmux
+//! server does (`run-shell` runs its line as the server's child, unconfined), and so would the user's systemd or
+//! D-Bus, or another agent's messaging socket. So a command reaches no same-user server: /tmp and `$TMPDIR` are its
+//! own empty folders (but Claude's own files there), the runtime folder and `$TMUX_TMPDIR` are hidden, every other live
+//! socket on the machine has `/dev/null` bound over it, it has a network namespace of its own (no abstract sockets,
+//! nothing on the host's loopback), and `TMUX` and the like aren't in its environment.
+//!
 //! A review that would run on any other agent is refused (`review_agent_refusal`): Codex has no such prefix and its
 //! sandbox can't keep a path from being read, so its session log, which holds the key, would be in reach.
 use super::*;
@@ -64,8 +71,8 @@ impl Exec {
 }
 
 /// Where a review's commands run (ov-1947). The whole filesystem is read-only to them but for `writable` (the tree
-/// under review, its build folder and scratch; the wrapper adds `/tmp` and `$TMPDIR`), with `root` and Claude's
-/// config folder hidden. `protected` is what the engine's hooks run and read outside the sandbox: their programs and
+/// under review, its build folder and scratch; the wrapper adds Claude's own files in `/tmp` and `$TMPDIR`, which are
+/// otherwise the command's own), with `root`, Claude's config folder and where same-user servers keep sockets hidden. `protected` is what the engine's hooks run and read outside the sandbox: their programs and
 /// the hooks file. The wrapper refuses every command if one of them would be writable inside.
 #[derive(Clone, Debug)]
 pub(super) struct Confinement { pub root: PathBuf, pub writable: Vec<PathBuf>, pub protected: Vec<String> }
@@ -123,10 +130,13 @@ pub(super) fn wrapper_script(hooks: &[String], confinement: &Confinement) -> Str
         _ => ("''".into(), "''".into(), "refuse \"a path it names holds a newline\"\n"),
     };
     let confine = if cfg!(target_os = "macos") { MACOS_CONFINE } else { LINUX_CONFINE };
+    // On macOS /tmp and $TMPDIR can't be made the command's own, so they stay writable, and the hooks' check counts them.
+    let shared = if cfg!(target_os = "macos") { "1" } else { "''" };
     format!(r#"#!/bin/sh
 # Far Cooler: every shell command an agent review's Claude spawns comes here (ov-1947). Its own hooks run as they
-# are; anything else runs where it can't see Claude's config folder or the engine's root, and can write only in its
-# tree, its build folder, scratch and temp. What the hooks run and read is never in one of those.
+# are; anything else runs where it can't see Claude's config folder or the engine's root, can write only in its
+# tree, its build folder, scratch and temp, and reaches no other process's socket. What the hooks run and read is
+# never in one of those.
 if {hook_test}; then exec /bin/sh -c "$1"; fi
 c=$1
 hide_root={root}
@@ -135,23 +145,56 @@ nl='
 '
 refuse() {{ echo "Far Cooler can't confine this review: $1" >&2; exit 126; }}
 {unnamed}set -f
+shared_temps={shared}
 baked_writable={writable}
 baked_protected={protected}
 real() {{ [ -d "$1" ] && (cd "$1" 2>/dev/null && pwd -P); }}
 # A path as the kernel finds it from its folder: the folder resolved, the last name as it is.
 placed() {{ d=$(real "$(dirname "$1")") || return 1; b=$(basename "$1"); [ "$d" = / ] && d=; printf '%s/%s' "$d" "$b"; }}
 hidden=
-for d in "$HOME/.claude" "$claude_dir" "$hide_root"; do
+uid=$(id -u)
+# Claude's config folder and the engine root; and where same-user servers keep their sockets (round six): the
+# runtime folder (the user's systemd and D-Bus, agents, Claude's messaging sockets) and tmux's own folder.
+for d in "$HOME/.claude" "$claude_dir" "$hide_root" "/run/user/$uid" ${{XDG_RUNTIME_DIR:+"$XDG_RUNTIME_DIR"}} \
+    ${{TMUX_TMPDIR:+"$TMUX_TMPDIR"}}; do
   r=$(real "$d") || continue
+  [ "$r" = / ] && refuse "it would hide /"
   case "$nl$hidden$nl" in *"$nl$r$nl"*) continue ;; esac
   hidden="$hidden$nl$r"
 done
-writable=
+# /tmp and $TMPDIR, where the user's tmux, the daemon and other agents keep sockets. On Linux each is a fresh folder
+# of the command's own, with only Claude's own files there bound back: its folder and the file its Bash line writes
+# its working folder to. sandbox-exec can't do that, so on macOS they stay writable and sockets are refused instead.
+temps=
+for d in /tmp ${{TMPDIR:-/tmp}}; do
+  case "$d" in /*) ;; *) refuse "a temp folder isn't a full path: $d" ;; esac
+  case "$d" in *"$nl"*) refuse "a temp folder holds a newline" ;; esac
+  r=$(real "$d") || continue
+  [ "$r" = / ] && refuse "it would make / writable"
+  case "$nl$temps$nl" in *"$nl$r$nl"*) continue ;; esac
+  temps="$temps$nl$r"
+done
+own=
 old_ifs=$IFS
 IFS=$nl
-for d in $baked_writable /tmp ${{TMPDIR:-/tmp}}; do
+for t in $temps; do
+  [ -d "$t/claude-$uid" ] && [ ! -L "$t/claude-$uid" ] && own="$own$nl$t/claude-$uid"
+done
+IFS=$old_ifs
+cwd_file=${{c##*' && pwd -P >| '}}
+if [ "$cwd_file" != "$c" ]; then
+  case "$cwd_file" in */claude-*-cwd) ;; *) cwd_file= ;; esac
+  case "$cwd_file" in *[!A-Za-z0-9/._-]*) cwd_file= ;; esac
+  if [ -n "$cwd_file" ] && cwd_dir=$(real "$(dirname "$cwd_file")") && case "$nl$temps$nl" in *"$nl$cwd_dir$nl"*) true ;; *) false ;; esac; then
+    f="$cwd_dir/$(basename "$cwd_file")"
+    if [ ! -L "$f" ] && {{ [ -f "$f" ] || : >> "$f"; }} 2>/dev/null; then own="$own$nl$f"; fi
+  fi
+fi
+writable=
+IFS=$nl
+for d in $baked_writable $own ${{shared_temps:+$temps}}; do
   case "$d" in /*) ;; *) refuse "a writable folder isn't a full path: $d" ;; esac
-  r=$(real "$d") || continue
+  if [ -d "$d" ]; then r=$(real "$d") || continue; else r=$(placed "$d") || continue; [ -f "$r" ] || continue; fi
   [ "$r" = / ] && refuse "it would make / writable"
   case "$nl$writable$nl" in *"$nl$r$nl"*) continue ;; esac
   writable="$writable$nl$r"
@@ -177,32 +220,67 @@ IFS=$old_ifs
 {confine}"#)
 }
 
-/// bwrap: the whole filesystem read-only, the writable folders bound back writable but for their `.git`, an empty
-/// tmpfs over each hidden folder, and the shell snapshots back read-only.
-const LINUX_CONFINE: &str = r#"set -- --ro-bind / / --dev-bind /dev /dev --die-with-parent --new-session --unshare-pid --proc /proc
+/// bwrap: the whole filesystem read-only; an empty tmpfs over each hidden folder and over /tmp and `$TMPDIR`; the
+/// writable folders bound back writable but for their `.git`; the shell snapshots back read-only. Mounts go parents
+/// first, so a writable folder under /tmp or the runtime folder is still there. Then every live unix socket the
+/// command could still reach by its path (read from `/proc/net/unix`: the user's tmux, the daemon, systemd, D-Bus,
+/// another agent) has `/dev/null` bound over it, so `connect` finds no socket; and the command gets a network
+/// namespace of its own, so it reaches no abstract socket and nothing listening on the host's loopback (round six).
+const LINUX_CONFINE: &str = r#"[ -r /proc/net/unix ] || refuse "it can't read /proc/net/unix to hide the sockets"
+mounts=
 IFS=$nl
+for r in $hidden $temps; do mounts="$mounts$nl${#r} 1 $r"; done
 for w in $writable; do
-  set -- "$@" --bind "$w" "$w"
-  [ -e "$w/.git" ] && set -- "$@" --ro-bind "$w/.git" "$w/.git"
+  mounts="$mounts$nl${#w} 2 $w"
+  [ -d "$w" ] && [ -e "$w/.git" ] && mounts="$mounts$nl$((${#w} + 5)) 3 $w/.git"
 done
 for r in $hidden; do
-  set -- "$@" --tmpfs "$r"
-  [ -d "$r/shell-snapshots" ] && set -- "$@" --ro-bind "$r/shell-snapshots" "$r/shell-snapshots"
+  [ -d "$r/shell-snapshots" ] && mounts="$mounts$nl$((${#r} + 16)) 3 $r/shell-snapshots"
+done
+mounts=$(printf '%s\n' "$mounts" | sed '/^$/d' | sort -s -k1,1n -k2,2n)
+set -- --ro-bind / / --dev-bind /dev /dev --die-with-parent --new-session --unshare-pid --unshare-net --proc /proc
+for m in $mounts; do
+  p=${m#* * }; k=${m#* }; k=${k%% *}
+  case "$k" in 1) set -- "$@" --tmpfs "$p" ;; 2) set -- "$@" --bind "$p" "$p" ;; *) set -- "$@" --ro-bind "$p" "$p" ;; esac
+done
+# Whether `$1` is still there inside: the deepest mount that holds it isn't an empty tmpfs.
+shown() {
+  best=0; kind=2
+  for m in $mounts; do
+    p=${m#* * }; k=${m#* }; k=${k%% *}
+    case "$1" in "$p"|"$p"/*) [ ${#p} -ge $best ] && { best=${#p}; kind=$k; } ;; esac
+  done
+  [ "$kind" != 1 ]
+}
+sockets=$(sed -n 's|^[^ ]*: [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* \(/.*\)$|\1|p' /proc/net/unix | sort -u)
+for s in $sockets; do
+  [ -S "$s" ] && [ ! -L "$s" ] && shown "$s" && set -- "$@" --ro-bind /dev/null "$s"
 done
 IFS=$old_ifs
+for v in TMUX TMUX_PANE STY SSH_AUTH_SOCK DBUS_SESSION_BUS_ADDRESS DBUS_SYSTEM_BUS_ADDRESS XDG_RUNTIME_DIR; do
+  set -- "$@" --unsetenv "$v"
+done
 command -v bwrap >/dev/null 2>&1 || { echo "Far Cooler runs an agent review's commands in bwrap, which isn't installed here." >&2; exit 126; }
 exec bwrap "$@" -- /bin/bash -c "$c"
 "#;
 
 /// sandbox-exec: writes refused but in the writable folders (not their `.git`) and `/dev`; reads, writes and socket
-/// connections refused under each hidden folder; snapshots readable. The last rule that matches wins.
+/// connections refused under each hidden folder; snapshots readable. The last rule that matches wins. Round six: no
+/// unix socket can be reached but under the tree, build folder and scratch (not /tmp or `$TMPDIR`, where tmux and the
+/// daemon keep theirs), and nothing on the host's loopback. Unverified: this runner is Linux.
 const MACOS_CONFINE: &str = r#"for p in $writable $hidden; do
   case "$p" in *'"'*|*'\'*) refuse "a path holds a quote" ;; esac
 done
 profile='(version 1)(allow default)(deny file-write* (subpath "/"))(allow file-write* (subpath "/dev"))'
+profile="$profile(deny network-outbound (remote unix-socket))(deny network-outbound (remote ip \"localhost:*\"))"
 IFS=$nl
 for w in $writable; do
   profile="$profile(allow file-write* (subpath \"$w\"))(deny file-write* (subpath \"$w/.git\") (literal \"$w/.git\"))"
+done
+for w in $baked_writable; do
+  case "$w" in *'"'*|*'\'*) refuse "a path holds a quote" ;; esac
+  w=$(real "$w") || continue
+  profile="$profile(allow network-outbound (remote unix-socket (subpath \"$w\")))"
 done
 for r in $hidden; do
   profile="$profile(deny file-read* file-write* (subpath \"$r\"))(deny network-outbound (remote unix-socket (subpath \"$r\")))(allow file-read* (subpath \"$r/shell-snapshots\"))"
@@ -382,18 +460,98 @@ mod tests {
             let (seen, ok) = setup.run(&confinement, &setup.hook);
             assert!(ok && seen.contains("KEY"), "{seen}");
         }
-        // Through `$TMPDIR` too, which Claude's environment names.
+        // A `$TMPDIR` that holds the runner is the command's own empty folder (round six), so the runner isn't there
+        // to write, and the command still runs.
         let script = setup.scratch.path().join("review-shell");
         std::fs::write(&script, wrapper_script(std::slice::from_ref(&setup.hook), &setup.confinement())).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let out = Command::new(&script).arg("echo RAN").env("HOME", &setup.home).env("TMPDIR", &setup.home)
-            .current_dir(&setup.tree).output().unwrap();
-        assert!(!out.status.success() && !String::from_utf8_lossy(&out.stdout).contains("RAN"));
+        let out = Command::new(&script).arg(format!("ls -A \"$TMPDIR\"; printf x >> {}/releases/1/farcooler; echo RAN", setup.runner.display()))
+            .env("HOME", &setup.home).env("TMPDIR", &setup.home).current_dir(&setup.tree).output().unwrap();
+        let seen = String::from_utf8_lossy(&out.stdout);
+        assert!(seen.contains("RAN") && !seen.contains(".local"), "{seen}");
+        assert!(std::fs::read_to_string(setup.runner.join("releases/1/farcooler")).unwrap().starts_with("#!/bin/sh\ncat"));
         // A path with a newline can't be named to the loop, so nothing runs.
         let mut confinement = setup.confinement();
         confinement.writable.push(setup.scratch.path().join("a\nb"));
         let (seen, ok) = setup.run(&confinement, "echo RAN");
         assert!(!ok && !seen.contains("RAN"), "{seen}");
+    }
+
+    /// Round six: no command reaches a same-user server that would run something for it outside the sandbox. A tmux
+    /// server's `run-shell` runs its command as the server's child, unconfined, so a `build.rs` that reached one could
+    /// replace the hook's program. Each server here is a local one the test starts: by name (`-L`, under
+    /// `/tmp/tmux-$UID` or `$TMUX_TMPDIR`), in `$TMPDIR`, in a folder the command can only read, and in the tree it may
+    /// write. Each runs the same command from outside, so the test would see an escape. Nor does a command reach an
+    /// abstract socket or a port on the host's loopback, and it isn't told where tmux is.
+    #[test]
+    fn no_command_reaches_a_server_that_runs_things_outside() {
+        if !bwrap_works() { eprintln!("bwrap can't run here; skipped"); return; }
+        if Command::new("tmux").arg("-V").output().is_err() { eprintln!("tmux isn't installed; skipped"); return; }
+        let Some(setup) = Setup::new() else { eprintln!("the build folder is under a temp folder; skipped"); return; };
+        let elsewhere = setup.scratch.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let named = format!("fc-review-shell-test-{}", std::process::id());
+        let servers: Vec<Vec<String>> = vec![
+            vec!["-L".into(), named.clone()],
+            vec!["-S".into(), setup.temp.join("t.sock").display().to_string()],
+            vec!["-S".into(), elsewhere.join("t.sock").display().to_string()],
+            vec!["-S".into(), setup.tree.join("t.sock").display().to_string()],
+        ];
+        struct Servers(Vec<Vec<String>>);
+        impl Drop for Servers {
+            fn drop(&mut self) { for s in &self.0 { let _ = Command::new("tmux").args(s).arg("kill-server").output(); } }
+        }
+        let _servers = Servers(servers.clone());
+        for s in &servers {
+            let up = Command::new("tmux").args(s).args(["-f", "/dev/null", "new-session", "-d", "sleep 120"]).env_remove("TMUX").status().unwrap();
+            assert!(up.success(), "{s:?}");
+        }
+        let abstract_name = format!("fc-review-shell-test-{}", std::process::id());
+        let _abstract = {
+            use std::os::linux::net::SocketAddrExt;
+            std::os::unix::net::UnixListener::bind_addr(&std::os::unix::net::SocketAddr::from_abstract_name(abstract_name.as_bytes()).unwrap()).unwrap()
+        };
+        let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        let escaped = setup.scratch.path().join("escaped");
+        let quote = |s: &str| farcooler_core::shell::shell_quote(s);
+        for (i, s) in servers.iter().enumerate() {
+            let words = s.iter().map(|w| quote(w)).collect::<Vec<_>>().join(" ");
+            let mark = escaped.join(format!("{i}"));
+            std::fs::create_dir_all(&escaped).unwrap();
+            let line = format!("tmux {words} run-shell {} 2>&1; tmux {words} send-keys -t 0 x 2>&1; echo done",
+                quote(&format!("touch {}", mark.display())));
+            // From outside, the server runs it.
+            let out = Command::new("/bin/sh").arg("-c").arg(&line).env_remove("TMUX").output().unwrap();
+            assert!(mark.exists(), "the test's own server {s:?} didn't run it: {}", String::from_utf8_lossy(&out.stdout));
+            std::fs::remove_file(&mark).unwrap();
+            // From inside, nothing reaches it.
+            let (seen, _) = setup.run(&setup.confinement(), &line);
+            assert!(seen.contains("done"), "{seen}");
+            assert!(!mark.exists(), "{s:?} ran a sandboxed command's line outside: {seen}");
+        }
+        let probe = format!(r#"echo "tmux=${{TMUX-unset}} pane=${{TMUX_PANE-unset}}";
+            python3 -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect(b'\0{abstract_name}'); print('ABSTRACT')" 2>/dev/null;
+            python3 -c "import socket; socket.create_connection(('127.0.0.1', {port}), 2); print('LOOPBACK')" 2>/dev/null;
+            ls -A /tmp; echo end"#);
+        let script = setup.scratch.path().join("review-shell");
+        std::fs::write(&script, wrapper_script(std::slice::from_ref(&setup.hook), &setup.confinement())).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let out = Command::new(&script).arg(&probe).env("HOME", &setup.home).env("TMPDIR", &setup.temp)
+            .env("TMUX", "/tmp/tmux-0/default,1,0").env("TMUX_PANE", "%0").current_dir(&setup.tree).output().unwrap();
+        let seen = String::from_utf8_lossy(&out.stdout);
+        assert!(seen.contains("tmux=unset pane=unset"), "{seen}");
+        assert!(!seen.contains("ABSTRACT") && !seen.contains("LOOPBACK"), "{seen}");
+        assert!(seen.trim_end().ends_with("end") && !seen.contains("tmux-"), "/tmp is the command's own: {seen}");
+        // Inside, tests and builds still make and use sockets of their own, in the tree and in temp.
+        let own = r#"python3 -c "
+import socket, os
+for d in ('.', os.environ['TMPDIR'], '/tmp'):
+    p = os.path.join(d, 'own.sock'); l = socket.socket(socket.AF_UNIX); l.bind(p); l.listen()
+    c = socket.socket(socket.AF_UNIX); c.connect(p); os.unlink(p)
+t = socket.create_server(('127.0.0.1', 0)); socket.create_connection(t.getsockname()); print('OWN-OK')""#;
+        let (seen, ok) = setup.run(&setup.confinement(), own);
+        assert!(ok && seen.contains("OWN-OK"), "{seen}");
     }
 
     /// For the end-to-end proof with the real `claude` (reports/ov-1947/evidence/verdict-proof/e2e.sh): writes the
