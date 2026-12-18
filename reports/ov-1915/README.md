@@ -73,18 +73,16 @@ What did land, measured: main's CI is about 7.7 minutes shorter (20.6 to 12.9), 
 
 The two red attempts are flakes of walks this ticket did not touch, one in each shard half: attempt 3, `walk-ticket.mjs runner` part `workday` ("build-box dropped the connection while Far Cooler was signing in", Web workday walks); attempt 6, `walk-device.mjs daemon` part `enroll` ("Can't connect to studio", Web walks on a fake daemon (device-sleep)). Main's own last 40 CI runs: 4 failed, 36 green; here 2 of 7. Both parts were already in those jobs before the shards, with the same sshd and daemon, and the other five runs passed them. I did not touch them; they are for the flake tally.
 
-## Status of the acceptance, and the decision this ticket cannot make
+## Status of the acceptance
 
-- **Under 8 minutes: not met, and not reachable inside this ticket.** Measured 12.9 min (20.6 before). The gap is capacity, not walk length: it needs about 21 concurrent ci.yml jobs against the 11 the account's 20-job budget allows, or less work (PROOF_SLOTS, the Mac lane), which ov-1723 and ov-1864 decided. That is the owner's call.
-- **Follow-up for the owner:** `reports/ov-1915/follow-up-ci-capacity.md` is the ticket with the capacity proposal (give ci.yml about 10 more slots, or cut the proof reservation), the measured numbers, and a re-measure plan of 5 runs under 8 min. This sandbox has no ticket-filing command, so the ticket is the file, to be filed as it stands.
-- **Needed from the owner, either:** (a) land that capacity change, then re-measure 5 runs under 8 min; or (b) narrow this ticket's acceptance to the 12.9 min result.
-- **A main-push run showing the dispatch fire before CI completes is not recorded.** `web-deploy` runs only on a push to main, and this branch is not on main (its runs are pull-request runs, where the job is skipped). The `web-deploy-gate.py` self-test (17/17) covers the early pass; the first main run after landing is the record, and `scripts/ci-job-table.py --run ID` shows `Web deploy request` starting before the run's last job ends.
+The ticket's acceptance was changed by the manager's ruling on the ticket (Dec 18 00:10, decision `74c94084`): **main's CI at or under 13 min over 5 runs before and after, as measured in this report; the 8-minute target moves to a new ticket.** Against that:
 
-## Sent back: what I did about it
+- **At or under 13 min over 5 runs: met.** Before 20.6 min (mean of 10 main runs); after 12.9 min (mean of 5 green runs: 13.0, 12.6, 13.2, 12.3, 13.5), 7.7 min or 37% faster. The ruling's number is the mean of the five, as the report measures it.
+- **The 8-minute target** is not this ticket's any more. `reports/ov-1915/follow-up-ci-capacity.md` is the text of the ticket it moves to: it needs about 10 more ci.yml slots or less held work (owner decisions of ov-1723 and ov-1864), and this change touched no capacity setting.
+- **Kept, as the ruling says:** the two-shard walks (every walk and part still runs once), the early web-deploy dispatch with the `web-deploy-gate.py` NEEDED logic, and `scripts/ci-job-table.py`.
+- **Still open for the first main run after landing:** a main-push run showing `Web deploy request` starting before the run's last job ends. `web-deploy` runs only on a push to main, and this branch's runs are pull-request runs where it is skipped; the `web-deploy-gate.py` self-test (17/17) covers the early pass. `scripts/ci-job-table.py --run ID` on that run is the record.
 
-The review needs an owner decision (capacity, or narrower acceptance) and this run has no one to ask. I took the option I recommend: **(b) close this ticket at the measured 12.9 min (20.6 before, 7.7 min faster, 37%), and file `follow-up-ci-capacity.md` as the ticket that takes CI under 8 min.** Why: under 8 min needs about 10 more account slots or the removal of the proof/Mac reservations (ov-1864, ov-1723), which a walks ticket must not change unasked; the slot-neutral cuts I measured each move nothing alone. I changed no capacity setting, so what blocks a landing is unchanged. This is a recommendation, not the owner's approval: if the owner prefers (a), the follow-up file is its acceptance. Still open for the first main run after landing: `scripts/ci-job-table.py --run ID` showing `Web deploy request` starting before the last job ends.
-
-## Why this is not 8 minutes, from the runs above
+## Why this is not 8 minutes, from the runs above (for the follow-up ticket)
 
 Every number below is a measured mean of the five runs, or the newest run's step times.
 

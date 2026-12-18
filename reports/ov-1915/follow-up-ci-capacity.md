@@ -14,7 +14,7 @@ ov-1915 sharded the web walks and made the web deploy start early. Main's CI wen
 Pick one:
 1. Give ci.yml about 10 more of the account's slots (raise the account budget, or move ci.yml's share of the 20).
 2. Cut the work that holds slots: the test-proof reservation (`PROOF_SLOTS = 2`, 7 of the 20, ov-1864) or the Mac lane's 2 (ov-1723).
-3. Narrow ov-1915's acceptance to the 12.9 min result.
+3. Leave main at about 12.9 min. (ov-1915 itself was closed at 13 min by the manager's ruling, decision 74c94084.)
 
 ## Acceptance (if 1 or 2)
 - `scripts/ci-macos-capacity.py --self-test` passes with the new split.
