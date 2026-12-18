@@ -817,6 +817,18 @@ lets that user read the database and every worktree. Treat a runner's Unix
 user as its owner. A proof names the relay it was printed for, so one made for
 staging does nothing at production.
 
+**A device is who sshd says it is, not who a socket connection says** (ov-1950).
+A connection to the daemon's socket that names a device is admitted only from
+`farcoolerd --stdio` running under root's `sshd`, with that device's `--client`
+and `--scope` on its own command line, and it is served at no more than that
+device's `authorized_keys` line grants. A pane, an agent or a script that
+writes a phone's name on the socket is refused, `script` and `tmux new -d`
+included. This is still not a boundary against the Unix user: that user can
+`ssh localhost` with a key that has no forced command and run the relay naming
+any device (capped at that device's line), or attach a debugger to a real
+relay. It keeps the records honest about which device acted; it doesn't make
+the runner's own user anyone less than its owner.
+
 A remote client is granted `host_admin`, the same as a local one, because it has
 already proved it is the Unix user who owns that runner's database and worktrees —
 someone who could read them directly regardless. The daemon runs as that user
