@@ -150,6 +150,14 @@ jobs:
           paths=(services/site)
           [ -d services/common ] && paths+=(services/common)
           tar -cf "$RUNNER_TEMP/handoff/site.tar" "${paths[@]}"
+      # Uploaded here, before setup-node, npm ci, tsc or the suite: nothing
+      # that runs later can rewrite site.tar or flags (ov-1949, M-1).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: site-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/handoff
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
@@ -162,13 +170,6 @@ jobs:
       # Before the deploy, so a red suite never ships.
       - run: npm test
         working-directory: services/site
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: site-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/handoff
-          if-no-files-found: error
-          retention-days: 1
 
   # The tree the deploy job executes: `npm ci --ignore-scripts` from the
   # composed source's lockfile, then nothing. No test, no build, no secret

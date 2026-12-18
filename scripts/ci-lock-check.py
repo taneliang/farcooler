@@ -124,10 +124,37 @@ def handoff_problems(name, jobs):
             have = set(ATOM.findall(str(jobs[src].get("if", ""))))
             if need - have:
                 out.append(f"{name}: job {jid} downloads from {src}, which is skipped when {sorted(need - have)} holds; give {src} the same `if:` conditions")
+            out += upload_order_problems(name, src, jobs[src], str(w.get("name", "")), jid)
             a, b = (job.get("env") or {}).get("SHA"), (jobs[src].get("env") or {}).get("SHA")
             if a != b:
                 out.append(f"{name}: job {jid} and {src} (which it downloads from) check out different SHA expressions: {a!r} vs {b!r}")
     return out
+
+
+RUNS_CODE = re.compile(r"\bnpx\b|\bnpm\s+(test|run|exec|start)\b|\./build\.sh|\bcargo\b|\bmake\b|\byarn\b|\bpnpm\b")
+
+
+def runs_project_code(step):
+    """A step after which the workspace or $RUNNER_TEMP can't be trusted."""
+    r = step.get("run")
+    if not isinstance(r, str):
+        return False
+    for line in r.splitlines():
+        if re.search(r"\bnpm\s+(ci|install|i)\b", line) and "--ignore-scripts" not in line:
+            return True
+    return RUNS_CODE.search(r) is not None
+
+
+def upload_order_problems(name, src, job, art, downloader):
+    """The artifact a secret-holding job downloads must be uploaded before any
+    step of the uploader that runs scripts or project code, or that code can
+    rewrite what is handed over."""
+    for st in job.get("steps") or []:
+        if str(st.get("uses", "")).startswith("actions/upload-artifact@") and str((st.get("with") or {}).get("name", "")) == art:
+            return []
+        if runs_project_code(st):
+            return [f"{name}: job {src} uploads {art!r} (downloaded by secret-holding {downloader}) after a step that runs scripts or project code; upload it first"]
+    return []
 
 
 def pin_problem(name, where, uses):
@@ -225,7 +252,28 @@ jobs:
 """
 
 
+LATE_BAD = """
+jobs:
+  up:
+    steps:
+      - run: npm ci
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: h}
+  dep:
+    needs: up
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: h}
+      - run: ./deploy
+        env: {T: "${{ secrets.CLOUDFLARE_API_TOKEN }}"}
+"""
+
+
 def self_test():
+    late = check_doc("late", yaml.safe_load(LATE_BAD))
+    assert len(late) == 1 and "after a step" in late[0], late
+    early = LATE_BAD.replace("      - run: npm ci\n", "").replace("with: {name: h}\n  dep", "with: {name: h}\n      - run: npm ci\n  dep", 1)
+    assert check_doc("early", yaml.safe_load(early)) == [], check_doc("early", yaml.safe_load(early))
     hb = check_doc("hb", yaml.safe_load(HANDOFF_BAD))
     assert len(hb) == 2, hb
     fixed = HANDOFF_BAD.replace("if: github.event_name == 'workflow_run'\n    env: {SHA: \"${{ github.sha }}\"}", "if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.ci_commit != '')\n    env: {SHA: \"${{ inputs.ci_commit || github.sha }}\"}")
