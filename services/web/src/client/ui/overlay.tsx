@@ -91,6 +91,30 @@ export function Dialog({ title, open, onClose, children, primary, onSubmit, busy
   </BaseDialog.Root>
 }
 
+/// A bottom sheet for touch: a title, a close button and a body that scrolls. Escape and the scrim close it,
+/// and focus goes back to the opener (ov-1931).
+export function Sheet({ title, open, onClose, closeLabel, className, children }: {
+  title: string
+  open: boolean
+  onClose: () => void
+  closeLabel: string
+  className?: string
+  children: ReactNode
+}) {
+  return <BaseDialog.Root open={open} onOpenChange={next => { if (!next) onClose() }}>
+    <BaseDialog.Portal>
+      <BaseDialog.Backdrop className="ui-scrim" />
+      <BaseDialog.Popup className={className} data-ui="sheet">
+        <header className={className && `${className}-head`}>
+          <BaseDialog.Title className={className && `${className}-title`}>{title}</BaseDialog.Title>
+          <BaseDialog.Close render={<IconButton icon="x" label={closeLabel} />} />
+        </header>
+        {children}
+      </BaseDialog.Popup>
+    </BaseDialog.Portal>
+  </BaseDialog.Root>
+}
+
 /// How long the pointer rests before a tooltip shows. Keyboard focus shows it
 /// at once.
 export const TOOLTIP_DELAY_MS = 500
