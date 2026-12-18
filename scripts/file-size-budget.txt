@@ -7,7 +7,6 @@
 8719 crates/daemon/src/watch.rs
 4770 crates/cli/src/tasks.rs
 3657 crates/cli/src/main.rs
-3346 services/relay/src/index.ts
 3070 crates/store/src/tasks.rs
 2852 crates/client/src/ffi.rs
 1962 crates/client/src/session.rs
