@@ -348,7 +348,8 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
     let label = if draft.is_some() { "Workflow draft" } else { kind_label(kind) };
     // The open item's faint line: what it is, named once, and the ticket it is on (linked).
     let about = if ticket.is_some() { format!("{label} on") } else { label.to_string() };
-    let mut body = question.to_string();
+    // The row's title already says the question's first line (ov-1933): the open body is what comes after it.
+    let mut body = question.trim_start().strip_prefix(summary).unwrap_or(question).trim().to_string();
     if let Some(detail) = item["detail"].as_str().filter(|d| !d.trim().is_empty() && kind != "review") {
         body = if body.is_empty() { detail.to_string() } else { format!("{body}\n\n{detail}") };
     }
@@ -421,10 +422,13 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
     if let Some(workspace) = item["workspace_id"].as_str() { row["workspace"] = json!(workspace) }
     // The pane's card (ov-1751): who asks, and what it adds to the question.
     if answerable {
-        let who = match (ticket, item["terminal"]["label"].as_str()) {
-            (Some(key), _) => format!("{key}'s agent asks"),
-            (None, Some(label)) if !label.is_empty() => format!("{label} asks"),
-            _ => "An agent asks".to_string(),
+        // Only a terminal makes it an agent's question (ov-1933): from the CLI it is the ticket's own.
+        let who = match (ticket, terminal, item["terminal"]["label"].as_str()) {
+            (Some(key), Some(_), _) => format!("{key}'s agent asks"),
+            (None, Some(_), Some(label)) if !label.is_empty() => format!("{label} asks"),
+            (None, Some(_), _) => "An agent asks".to_string(),
+            (Some(key), None, _) => format!("{key} asks"),
+            (None, None, _) => "A question".to_string(),
         };
         row["who"] = json!(who);
         if let Some(detail) = item["detail"].as_str().filter(|d| !d.is_empty()) { row["detail"] = json!(detail) }
@@ -744,7 +748,7 @@ mod tests {
         assert_eq!((a["group"].as_str(), a["key"].as_str(), a["link"].as_str()),
             (Some("yours"), Some("#213"), Some("https://github.com/acme/billing/pull/213")));
         assert!(a.get("headed").is_none() && a["answers"] == json!([]) && a["counted"] == true);
-        assert_eq!(a["body"], "Add retries\n\nacme/billing #213 \u{b7} bob", "the detail says where it is");
+        assert_eq!(a["body"], "acme/billing #213 \u{b7} bob", "the detail says where it is, and the question is the title's alone");
         let g = row("studio|pr-review:g");
         assert_eq!((g["group"].as_str(), g["key"].as_str(), g["link"].as_str()),
             (Some("elsewhere"), Some("#7"), Some("https://github.com/acme/web/pull/7")));
@@ -760,6 +764,23 @@ mod tests {
         // Only a pull request's or a thread's link is carried.
         let other = needs(&json!({ "items": [{ "id": "d", "kind": "decision", "task": { "id": "t" }, "question": "?", "link": "https://github.com/x" }] }));
         assert!(rows(&other)[0].get("link").is_none());
+    }
+
+    /// ov-1933: the open item says its question once, and only a terminal makes the asker an agent.
+    #[test]
+    fn a_question_is_said_once_and_its_asker_is_named_rightly() {
+        let ask = |terminal: Option<Value>, task: Option<Value>| {
+            let mut item = json!({ "id": "q", "kind": "decision", "rank": 1, "question": "Run the deployment checks?\nThey take 4 minutes.",
+                "actions": [{ "id": "yes", "title": "Yes" }] });
+            if let Some(t) = terminal { item["terminal"] = t }
+            if let Some(t) = task { item["task"] = t }
+            rows(&needs(&json!({ "items": [item] })))[0].clone()
+        };
+        let task = || Some(json!({ "id": "t1", "key": "wo-1", "title": "Deploy" }));
+        let cli = ask(None, task());
+        assert_eq!((cli["title"].as_str(), cli["body"].as_str()), (Some("Run the deployment checks?"), Some("They take 4 minutes.")));
+        assert_eq!(cli["who"], "wo-1 asks");
+        assert_eq!(ask(Some(json!({ "id": "tm" })), task())["who"], "wo-1's agent asks");
     }
 
     #[test]

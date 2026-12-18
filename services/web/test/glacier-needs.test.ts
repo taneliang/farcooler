@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { Changes, Entity } from '../src/client/glacier/protocol/messages'
 import { PushTransport, type PushLink, type TopicRead } from '../src/client/glacier/protocol/push'
 import { glyphOf, needCount, orchestratorUrgent } from '../src/client/glacier/select/agents'
+import { groupCounts } from '../src/client/glacier/select/board'
 import { ageIn, answersOf, needLines, nextOpen } from '../src/client/glacier/select/needs'
 import { Store } from '../src/client/glacier/store/store'
 import { Actions } from '../src/client/glacier/sync/actions'
@@ -141,5 +142,22 @@ describe('an answer', () => {
     await settle()
     expect([...store.read().server.need.byId.keys()].sort()).toEqual(['k', 'n'])
     sync.dispose()
+  })
+})
+
+describe('one count (ov-1933)', () => {
+  const ticket = (id: string, group: string): Entity<'ticket'> =>
+    ({ id, v: 1, key: id, title: id, group, since: 0, rank: 0, glyph: 'ask', detail: '' }) as Entity<'ticket'>
+
+  it('is the same in the sidebar, the tab bar and the Board\'s Needs you group for a runner with a review-ready ticket', () => {
+    // The core files a ticket in review under Needs you (glacier_board.rs), and its review item counts (glacier_shell.rs).
+    const store = storeWith({
+      need: { put: [need('decision:wo-2', 0, 'yours', { ticket: 'wo-2' }), need('review:wo-4', 1, 'yours', { ticket: 'wo-4', title: 'Ready for review: Deploy' })] },
+      ticket: { put: [ticket('wo-2', 'needs'), ticket('wo-4', 'needs'), ticket('wo-5', 'progress')] },
+      group: { put: [{ id: 'needs', v: 1, title: 'Needs you', tab: 'active', tabTitle: 'Active', order: 0 }, { id: 'progress', v: 1, title: 'In progress', tab: 'active', tabTitle: 'Active', order: 1 }] },
+    })
+    const state = store.read()
+    expect(needCount(state)).toBe(2)
+    expect(groupCounts(state, 'active', '').needs).toBe(needCount(state))
   })
 })

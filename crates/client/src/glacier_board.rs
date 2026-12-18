@@ -69,8 +69,9 @@ pub fn groups() -> Vec<Value> {
 /// today. None for a status the Board doesn't show.
 fn group_of(status: &str, since: i64, today: i64) -> Option<&'static str> {
     Some(match status {
-        "needs_decision" => "needs",
-        "in_progress" | "in_review" => "progress",
+        // A ticket ready for review waits on the owner, so it is one of Needs you's count (ov-1933).
+        "needs_decision" | "in_review" => "needs",
+        "in_progress" => "progress",
         "todo" => "next",
         "backlog" => "backlog",
         "done" if since >= today => "landed",
@@ -85,7 +86,7 @@ fn glyph_of(status: &str) -> (&'static str, &'static str) {
     match status {
         "needs_decision" => ("ask", "Needs you"),
         "in_progress" => ("run", "In progress"),
-        "in_review" => ("run", "In review"),
+        "in_review" => ("ask", "Ready for review"),
         "done" => ("done", "Landed"),
         "cancelled" => ("fail", "Canceled"),
         "backlog" => ("todo", "Backlog"),
@@ -185,7 +186,7 @@ mod tests {
         let put = out["changes"]["ticket"]["put"].as_array().unwrap();
         let group = |id: &str| put.iter().find(|t| t["id"] == id).map(|t| t["group"].as_str().unwrap().to_string());
         assert_eq!(group("a").as_deref(), Some("needs"));
-        assert_eq!(group("b").as_deref(), Some("progress"));
+        assert_eq!(group("b").as_deref(), Some("needs"));
         assert_eq!(group("c").as_deref(), Some("next"));
         assert_eq!(group("d").as_deref(), Some("landed"));
         assert_eq!(group("e").as_deref(), Some("done"));
