@@ -138,6 +138,7 @@ jobs:
     if: >-
       !cancelled() &&
       (needs.build.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && inputs.ci_commit != '') ||
        (github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
@@ -145,7 +146,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      SHA: ${{ github.event.workflow_run.head_sha || inputs.ci_commit || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

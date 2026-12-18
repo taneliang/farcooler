@@ -43,6 +43,7 @@ UNLOCKED = [
 def check_doc(name, doc):
     problems = []
     jobs = (doc or {}).get("jobs") or {}
+    problems += handoff_problems(name, jobs)
     for job_id, job in jobs.items():
         if not isinstance(job, dict):
             continue
@@ -92,6 +93,40 @@ def tree_problems(name, job_id, job):
             sh = str(step.get("shell") or "")
             if not re.search(r"-u\s+BASH_ENV\b.*-u\s+LD_PRELOAD\b.*\bbash\s+-p\b", sh):
                 out.append(f"{name}: job {job_id}, step {i + 1}: a signing secret needs the scrubbed shell (env -u BASH_ENV -u LD_PRELOAD ... bash -p)")
+    return out
+
+
+ATOM = re.compile(r"github\.event_name\s*==\s*'\w+'|inputs\.\w+\s*[!=]=\s*''")
+
+
+def handoff_problems(name, jobs):
+    """A job holding a secret that downloads an artifact another job of this
+    workflow uploads must not run in a case where the uploader is skipped: the
+    uploader's `if:` must carry every event/input condition the downloader's
+    does, and both must check out the same SHA."""
+    out = []
+    ups = {}
+    for jid, job in jobs.items():
+        for st in (job.get("steps") or []) if isinstance(job, dict) else []:
+            if str(st.get("uses", "")).startswith("actions/upload-artifact@"):
+                ups[str((st.get("with") or {}).get("name", ""))] = jid
+    for jid, job in jobs.items():
+        if not isinstance(job, dict) or not SECRET.search(str(job)):
+            continue
+        for st in job.get("steps") or []:
+            w = st.get("with") or {}
+            if not str(st.get("uses", "")).startswith("actions/download-artifact@") or w.get("run-id"):
+                continue
+            src = ups.get(str(w.get("name", "")))
+            if src is None or src == jid:
+                continue
+            need = set(ATOM.findall(str(job.get("if", ""))))
+            have = set(ATOM.findall(str(jobs[src].get("if", ""))))
+            if need - have:
+                out.append(f"{name}: job {jid} downloads from {src}, which is skipped when {sorted(need - have)} holds; give {src} the same `if:` conditions")
+            a, b = (job.get("env") or {}).get("SHA"), (jobs[src].get("env") or {}).get("SHA")
+            if a != b:
+                out.append(f"{name}: job {jid} and {src} (which it downloads from) check out different SHA expressions: {a!r} vs {b!r}")
     return out
 
 
@@ -170,7 +205,31 @@ jobs:
 """
 
 
+HANDOFF_BAD = """
+jobs:
+  up:
+    if: github.event_name == 'workflow_run'
+    env: {SHA: "${{ github.sha }}"}
+    steps:
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: "nm-${{ github.run_id }}"}
+  dep:
+    needs: up
+    if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.ci_commit != '')
+    env: {SHA: "${{ inputs.ci_commit || github.sha }}"}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {name: "nm-${{ github.run_id }}"}
+      - run: ./deploy
+        env: {T: "${{ secrets.CLOUDFLARE_API_TOKEN }}"}
+"""
+
+
 def self_test():
+    hb = check_doc("hb", yaml.safe_load(HANDOFF_BAD))
+    assert len(hb) == 2, hb
+    fixed = HANDOFF_BAD.replace("if: github.event_name == 'workflow_run'\n    env: {SHA: \"${{ github.sha }}\"}", "if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.ci_commit != '')\n    env: {SHA: \"${{ inputs.ci_commit || github.sha }}\"}")
+    assert check_doc("hf", yaml.safe_load(fixed)) == [], check_doc("hf", yaml.safe_load(fixed))
     bad = check_doc("bad", yaml.safe_load(BAD))
     assert len(bad) == 8 + 4, bad
     assert check_doc("good", yaml.safe_load(GOOD)) == [], check_doc("good", yaml.safe_load(GOOD))
