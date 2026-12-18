@@ -371,10 +371,12 @@ jobs:
   # advisories (vitest, vite, wrangler's ws and sharp, zod) run on a developer
   # machine or here, not in a deployed Worker or browser bundle (ov-1927's
   # Dependencies table). `npm audit` reads the lockfile and installs nothing, so
-  # no package script runs. The tool is pinned, like nextest below.
+  # no package script runs. The tool is pinned, like nextest below. It waits for
+# rust-tests, as relay and site do, so a landing's 20 jobs still hold it
+# (scripts/ci-macos-capacity.py).
   dependency-audit:
     name: Dependency advisories
-    needs: changes
+    needs: [changes, rust-tests]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
