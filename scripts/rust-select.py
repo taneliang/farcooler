@@ -99,6 +99,7 @@ READERS = {
     "services/relay/test/fixtures/ceremony-reply.json": "ceremony",
     "services/relay/test/fixtures/device-proof.json": "client",
     "services/relay/test/fixtures/runner-proof.json": "daemon",
+    "services/web/test/fixtures/core-needs.json": "client",  # glacier_shell.rs writes and reads it (ov-1933).
     "test/fixtures/agent-rows-harness.json": "client",
     "test/fixtures/agent-rows-hint.json": "client",
     "test/fixtures/agent-rows-ov893-producer.json": "client",
