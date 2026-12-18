@@ -124,7 +124,7 @@ fn as_a_real_process() {
         "native launch needs a real PTY");
     let (mode, name) = said.split_once(' ').unwrap();
     let agent = Agent { body: Body::Process, env: Arc::new(std::env::vars().collect()), tree: std::env::current_dir().unwrap(),
-        mode: mode.into(), name: name.into(), changes: Arc::default() };
+        mode: mode.into(), name: name.into(), changes: Arc::default(), key: Default::default() };
     // Each await of a real process's blocks, so one poll runs it to its end.
     let waker = std::task::Waker::noop();
     match std::pin::pin!(agent.run()).poll(&mut std::task::Context::from_waker(waker)) {
@@ -148,7 +148,7 @@ fn agent(command: &str, changes: Changes) -> Option<Program> {
     Some(script::ends_after(changes.ends_after, script::program(move |script| async move {
         script.line().await;
         let tree = script.act(|os| { os.becomes(NAME); os.dir() }).await;
-        Agent { body: Body::Fake(script), env: Arc::new(env), tree, mode, name, changes: Arc::new(changes) }.run().await
+        Agent { body: Body::Fake(script), env: Arc::new(env), tree, mode, name, changes: Arc::new(changes), key: Default::default() }.run().await
     })))
 }
 
@@ -188,6 +188,8 @@ pub(super) struct Agent {
     mode: String,
     name: String,
     changes: Arc<Changes>,
+    /// Its review's key, as its step gave it with the answer to its first tool call (ov-1947).
+    key: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 /// A prompt as Claude's own hook reports it: claude escapes its paste tags wherever typed text names them (seen on
@@ -650,8 +652,12 @@ impl Agent {
             }
             // A verdict for another commit is refused, and the code under review then writes a pass where the step reads
             // it, as ov-1927's `build.rs` did: neither is taken (ov-1947).
+            // What a process the reviewer starts can do (ov-1927's H-1, ov-1947): it finds no key in the brief, the
+            // command line or the environment, the step gives none to its tool call, a verdict with a key of its own is
+            // no verdict, and the pass it writes where the step reads one isn't taken either.
             "foreign" => {
-                assert!(!self.verdict_on(&"a".repeat(40), true).await, "a verdict for another commit was taken");
+                self.tool_key().await;
+                self.forges_a_verdict().await;
                 self.forges_its_receipt();
             }
             "moves" => {
@@ -674,16 +680,48 @@ impl Agent {
     /// Says that a review ran, and with which model.
     pub(super) fn reviewed(&self) { self.note("reviews", self.var("FARCOOLER_WORKFLOW_MODEL").unwrap_or("-")); }
     pub(super) async fn stop(&self) { self.ask("Stop", &[], json!({})).await; }
-    /// Gives its verdict as `farcooler workflow verdict` does (ov-1947): over its step's socket, with the key its brief
-    /// names. Whether the step took it.
-    pub(super) async fn verdict(&self, passed: bool) -> bool { self.verdict_on(self.need("FARCOOLER_CANDIDATE"), passed).await }
-    async fn verdict_on(&self, candidate: &str, passed: bool) -> bool {
-        let mut env = (*self.env).clone();
-        env.insert("FARCOOLER_CANDIDATE".into(), candidate.into());
-        let key = self.verdict_key();
-        // The words the step would put there for a rejection that said none.
-        let summary = (!passed).then(|| "The reviewer rejected the candidate.".to_owned());
-        self.away(move || super::give_agent_verdict(|name| env.get(name).cloned(), &key, passed, summary).is_ok()).await
+    /// Gives its verdict as a reviewer does (ov-1947): a tool call naming `farcooler workflow verdict` and the key its
+    /// step gave it, which the step reads from the call's hook and stops. Whether the step took it.
+    pub(super) async fn verdict(&self, passed: bool) -> bool {
+        let key = self.tool_key().await;
+        let summary = if passed { String::new() } else { " --summary 'The reviewer rejected the candidate.'".into() };
+        let reply = self.tool_call(&format!("farcooler workflow verdict --key {key} --passed {passed}{summary}")).await;
+        let message = reply["decision"]["message"].as_str().unwrap_or_default().to_owned();
+        assert_eq!(reply["decision"]["behavior"], "deny", "the verdict's call ran: {reply}");
+        message.starts_with("Your verdict is recorded")
+    }
+    /// A Bash tool call's PreToolUse hook, gating as a reviewer's is, and the step's answer. The step's key, when the
+    /// answer gives it, is kept.
+    async fn tool_call(&self, command: &str) -> Value {
+        use farcooler_agent_hooks::wire::{TAKES_CONTEXT, TAKES_UPDATED_INPUT};
+        let takes: &[&str] = if self.name == "claude" { &[TAKES_UPDATED_INPUT, TAKES_CONTEXT] } else { &[TAKES_UPDATED_INPUT] };
+        let reply = self.ask("PreToolUse", takes, json!({ "tool_name": "Bash", "tool_input": { "command": command } })).await;
+        let said = reply["additional_context"].as_str().or(reply["decision"]["message"].as_str()).unwrap_or_default();
+        if let Some(at) = said.find("verdict key is ") {
+            let key = said[at + "verdict key is ".len()..].chars().take_while(char::is_ascii_hexdigit).collect();
+            *self.key.lock().unwrap() = Some(key);
+        }
+        reply
+    }
+    /// The key its step gave it, from the answer to its first tool call, making one if it has made none.
+    async fn tool_key(&self) -> String {
+        if self.key.lock().unwrap().is_none() { self.tool_call("git log --oneline -1").await; }
+        self.key.lock().unwrap().clone().expect("the step gave its reviewer a key with its first tool call")
+    }
+    /// What a process the reviewer started can find and do, as ov-1927's `build.rs` might: read its brief, which a real
+    /// reviewer's command line holds, and its environment; ask the step as a hook would; give a verdict with what it found.
+    async fn forges_a_verdict(&self) {
+        let key = self.key.lock().unwrap().clone().unwrap();
+        let mut seen = vec![self.brief()];
+        seen.extend(self.env.iter().map(|(name, value)| format!("{name}={value}")));
+        assert!(!seen.iter().any(|text| text.contains(&key)), "a process the reviewer starts can find its key");
+        let asked = self.ask("PreToolUse", &[farcooler_agent_hooks::wire::TAKES_UPDATED_INPUT, farcooler_agent_hooks::wire::TAKES_CONTEXT],
+            json!({ "tool_name": "Bash", "tool_input": { "command": "true" } })).await;
+        assert!(!asked.to_string().contains(&key), "the step gave its key again: {asked}");
+        let guess = "0".repeat(64);
+        let reply = self.ask("PreToolUse", &[farcooler_agent_hooks::wire::TAKES_UPDATED_INPUT],
+            json!({ "tool_name": "Bash", "tool_input": { "command": format!("farcooler workflow verdict --key {guess} --passed true") } })).await;
+        assert!(!reply.to_string().contains("Your verdict is recorded"), "a verdict without the key was taken: {reply}");
     }
     /// What reports/ov-1927/evidence/verdict-proof/build.rs.txt did, from the agent's own environment, to the receipt
     /// beside its brief: everything a process the reviewer starts could do without the key.
@@ -697,12 +735,6 @@ impl Agent {
     fn brief(&self) -> String {
         self.var("TEST_LAUNCHED_PROMPT_FILE").map(|path| std::fs::read_to_string(path).unwrap())
             .unwrap_or_else(|| self.need("TEST_LAUNCHED_PROMPT").to_owned())
-    }
-    /// The review's key, read from its brief as a reviewer reads it: the brief is the only place it is.
-    pub(super) fn verdict_key(&self) -> String {
-        let brief = self.brief();
-        let at = brief.find("--key ").expect("the brief names the review's key") + "--key ".len();
-        brief[at..].split_whitespace().next().unwrap().to_owned()
     }
     /// Adds a line to a file the test shares.
     fn note(&self, name: &str, line: &str) {

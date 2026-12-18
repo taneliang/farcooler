@@ -197,8 +197,8 @@ fn claude_extra_flags(extras: &LaunchExtras) -> String {
         flag("--settings", &extras.settings),
         flag("--plugin-dir", &extras.plugin_dir),
         orchestrator_flags(crate::orchestrator::Harness::Claude, extras),
-        crate::shared_logins::claude_flags(extras)
-    )
+        crate::shared_logins::claude_flags(extras),
+    ) + if extras.user_settings_only { " --setting-sources=user" } else { "" }
 }
 
 /// `--add-dir <dir>` for each folder Codex's sandbox must also write (`LaunchExtras::writable_dirs`).
@@ -3428,7 +3428,7 @@ impl Service {
         if is_codex(preset) && self.forked_this_worktree(Path::new(worktree)) {
             crate::codex_trust::trust_for_worktree(&self.root, Path::new(worktree)).await;
         }
-        LaunchExtras { settings, plugin_dir, trust_workspace, prompt: None, orchestrator: None, rep: None, claude_dir: None, shared: None, codex_home: None, codex_hooks: None, writable_dirs: Vec::new() }
+        LaunchExtras { settings, plugin_dir, trust_workspace, prompt: None, orchestrator: None, rep: None, claude_dir: None, shared: None, codex_home: None, codex_hooks: None, writable_dirs: Vec::new(), user_settings_only: false }
     }
 
     /// Whether `worktree` is one this install made for a new task: a real
@@ -5933,6 +5933,23 @@ mod preset_tests {
         let extras = LaunchExtras { settings: Some(s.into()), plugin_dir: Some(p.into()), ..LaunchExtras::NONE };
         let command = preset_command_with_hooks("claude", None, &extras);
         assert_eq!(claude_argv_through_both_shells(&command), format!(",--settings,{s},--plugin-dir,{p}"));
+    }
+
+    /// An agent's review loads no settings from the tree it reviews (ov-1947), fresh or resumed, and every other
+    /// launch keeps claude's own choice of sources.
+    #[cfg(unix)]
+    #[test]
+    fn a_reviewer_loads_only_the_users_settings_and_its_own() {
+        let s = "/fixture/My Runner/hooks.json";
+        let extras = LaunchExtras { settings: Some(s.into()), user_settings_only: true, ..LaunchExtras::NONE };
+        let command = preset_command_with_hooks("claude", None, &extras);
+        assert_eq!(claude_argv_through_both_shells(&command), format!(",--settings,{s},--setting-sources=user"));
+        let sid = "018f5b2c-0000-7000-8000-00000000000e";
+        for resumable in [false, true] {
+            assert!(terminal_mode_command("claude", sid, resumable, &extras).contains(" --setting-sources=user"));
+        }
+        let plain = LaunchExtras { settings: Some(s.into()), ..LaunchExtras::NONE };
+        assert!(!preset_command_with_hooks("claude", None, &plain).contains("--setting-sources"));
     }
 
     /// `--plugin-dir` is claude's and cursor's, measured for both. codex has no
@@ -10404,7 +10421,7 @@ mod launch_hook_install_tests {
         assert_eq!(setters, ["launch_command_with_prompt", "prompt_argument", "terminal_mode_command"]);
         // And the extras every launch path starts from carry none.
         assert!(
-            production.contains("LaunchExtras { settings, plugin_dir, trust_workspace, prompt: None, orchestrator: None, rep: None, claude_dir: None, shared: None, codex_home: None, codex_hooks: None, writable_dirs: Vec::new() }")
+            production.contains("LaunchExtras { settings, plugin_dir, trust_workspace, prompt: None, orchestrator: None, rep: None, claude_dir: None, shared: None, codex_home: None, codex_hooks: None, writable_dirs: Vec::new(), user_settings_only: false }")
         );
     }
 }

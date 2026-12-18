@@ -64,6 +64,11 @@ pub struct LaunchExtras {
     /// (a step's build folder on the main disk, ov-1768). Claude gets none: it asks the owner to trust each new
     /// `--add-dir` folder and has no runner sandbox (ov-1774).
     pub writable_dirs: Vec<PathBuf>,
+    /// Claude loads the user's settings and the `--settings` file only (`--setting-sources=user`): none from the
+    /// worktree's `.claude/settings.json` or `.claude/settings.local.json`. Set for an agent's review (ov-1947), whose
+    /// worktree holds the code under review: hooks it committed there would run in its reviewer before the reviewer
+    /// does anything, and see every tool call it makes.
+    pub user_settings_only: bool,
 }
 
 /// An agent's first message, and how it reaches the agent's argv.
@@ -98,6 +103,7 @@ impl LaunchExtras {
         codex_home: None,
         codex_hooks: None,
         writable_dirs: Vec::new(),
+        user_settings_only: false,
     };
 }
 

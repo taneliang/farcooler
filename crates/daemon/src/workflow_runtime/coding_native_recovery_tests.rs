@@ -432,8 +432,8 @@ async fn workflow_native_review_vanished_server_keeps_output_and_recorded_verdic
         let binding = held_review(&mut runtime).await;
         let (runner, _, _) = owned_by(&runtime, &fake, &binding, false, idles).await;
         let finding = "The candidate still drops the caller's deadline.";
-        runtime.record_agent_verdict(&binding, &super::super::VerdictRequest { key: runtime.verdict_key(&binding).unwrap(),
-            candidate: binding.effect.candidate.clone().unwrap(), passed, summary: (!passed).then(|| finding.into()) }).unwrap();
+        let key = runtime.hand_verdict_key(&binding).unwrap();
+        runtime.record_agent_verdict(&binding, &key, passed, (!passed).then(|| finding.into())).unwrap();
         std::fs::write(runtime.process_log(&binding), b"saved reviewer output").unwrap();
         // The server and its panes go. What is left of the owner is a terminal of the fake's, which nothing is on.
         runner.reap();
@@ -521,8 +521,8 @@ async fn workflow_native_review_recovers_from_its_recorded_verdict_after_a_crash
     let binding = admitted(&runtime).await;
     let root = runtime.root.clone();
     let (runner, pane, _) = owned_by(&runtime, &fake, &binding, true, idles).await;
-    runtime.record_agent_verdict(&binding, &super::super::VerdictRequest { key: runtime.verdict_key(&binding).unwrap(),
-        candidate: binding.effect.candidate.clone().unwrap(), passed: true, summary: None }).unwrap();
+    let key = runtime.hand_verdict_key(&binding).unwrap();
+    runtime.record_agent_verdict(&binding, &key, true, None).unwrap();
     let log = runtime.process_log(&binding);
     durable(&log, b"evidence saved before the crash\n").unwrap();
     drop(runtime);

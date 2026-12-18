@@ -79,34 +79,8 @@ pub struct CodingReviewReceipt {
     pub seal: Option<String>,
 }
 
-/// What `farcooler workflow verdict` sends its review step over the step's own socket (ov-1947). The key is the one
-/// the reviewer's brief gave it: the engine never puts it in an environment, so nothing the reviewer starts (a build,
-/// a test, a `build.rs`) inherits it, and without it no verdict is taken.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VerdictRequest {
-    pub key: String,
-    pub candidate: String,
-    pub passed: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
-}
-/// One line on the step's socket; a hook's line has no `verdict` field, so neither is taken for the other.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VerdictLine { pub verdict: VerdictRequest }
-/// The step's answer: recorded, or why not, in words for the reviewer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct VerdictReply {
-    pub recorded: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub why: Option<String>,
-}
-
-fn refused(text: String) -> Error { Error::Domain(farcooler_core::error::DomainError::refused(text)) }
-
 /// The checks a verdict's words must pass, on both ends: a rejection says what to fix.
-fn verdict_words(passed: bool, summary: Option<&str>) -> std::result::Result<(), String> {
+pub(super) fn verdict_words(passed: bool, summary: Option<&str>) -> std::result::Result<(), String> {
     if !passed && summary.is_none() {
         return Err("A rejected verdict requires a nonempty --summary describing the finding.".into());
     }
@@ -114,28 +88,6 @@ fn verdict_words(passed: bool, summary: Option<&str>) -> std::result::Result<(),
         return Err("A verdict summary must contain text and fit within 4096 bytes.".into());
     }
     Ok(())
-}
-
-/// Give an agent gate's verdict to its step (ov-969, ov-1947): `farcooler workflow verdict`, run by the reviewing agent
-/// with the key its brief named. `env` reads the agent's environment, which says where the step listens and which
-/// commit it reviews; it holds nothing that lets a process record a verdict. The step writes the receipt itself, and
-/// only the first verdict it is given.
-pub fn give_agent_verdict(env: impl Fn(&str) -> Option<String>, key: &str, passed: bool, summary: Option<String>) -> Result<()> {
-    use std::io::{BufRead, Write};
-    verdict_words(passed, summary.as_deref()).map_err(refused)?;
-    let var = |key: &str| env(key).filter(|v| !v.is_empty()).ok_or(Error::Refused("not run by an agent's review gate"));
-    let socket = PathBuf::from(var("FARCOOLER_NATIVE_HOOK_SOCKET")?);
-    if !socket.is_absolute() { return Err(Error::Refused("not run by an agent's review gate")); }
-    let line = VerdictLine { verdict: VerdictRequest { key: key.trim().into(), candidate: var("FARCOOLER_CANDIDATE")?, passed, summary } };
-    let mut stream = std::os::unix::net::UnixStream::connect(&socket)?;
-    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
-    let mut bytes = serde_json::to_vec(&line)?;
-    bytes.push(b'\n');
-    stream.write_all(&bytes)?;
-    let mut answer = String::new();
-    std::io::BufReader::new(stream).read_line(&mut answer)?;
-    let reply: VerdictReply = serde_json::from_str(&answer)?;
-    if reply.recorded { Ok(()) } else { Err(refused(reply.why.unwrap_or_else(|| "The step didn't take the verdict.".into()))) }
 }
 
 /// The provider hook must supply a real provider observation (offline tests use
@@ -195,76 +147,6 @@ impl Exec {
     }
     pub(super) fn provider_path(&self, binding: &Binding) -> PathBuf {
         self.root.join("receipts").join(format!("{}.provider.json", digest(&binding.effect)))
-    }
-    /// An agent review's key (ov-1947): random, made once per effect so a relaunch's brief is the same brief, and
-    /// given to the reviewer only in that brief. Never in an environment, so a process the reviewer starts has none.
-    fn verdict_key_path(&self, binding: &Binding) -> PathBuf {
-        self.root.join("receipts").join(format!("{}.verdict-key", digest(&binding.effect)))
-    }
-    pub(super) fn verdict_key(&self, binding: &Binding) -> Result<String> {
-        let path = self.verdict_key_path(binding);
-        if let Some(key) = self.existing_verdict_key(binding) { return Ok(key); }
-        let mut random = [0u8; 32];
-        std::io::Read::read_exact(&mut File::open("/dev/urandom")?, &mut random)?;
-        let key: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        match durable(&path, key.as_bytes()) {
-            Ok(()) => Ok(key),
-            // Another launch of the same effect made it first: its key is the one.
-            Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists =>
-                self.existing_verdict_key(binding).ok_or(Error::Refused("unreadable verdict key")),
-            Err(error) => Err(error),
-        }
-    }
-    fn existing_verdict_key(&self, binding: &Binding) -> Option<String> {
-        let key = String::from_utf8(self.bytes(&self.verdict_key_path(binding)).ok()?).ok()?;
-        (key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())).then_some(key)
-    }
-    fn verdict_seal(key: &str, receipt: &CodingReviewReceipt) -> String {
-        digest(&("agent-verdict/v1", key, CodingReviewReceipt { seal: None, ..receipt.clone() }))
-    }
-    /// Whether an agent's receipt is one this step wrote for its key: anything else that put a file there is no verdict.
-    pub(super) fn sealed_verdict(&self, binding: &Binding, receipt: &CodingReviewReceipt) -> bool {
-        self.existing_verdict_key(binding)
-            .is_some_and(|key| receipt.seal.as_deref() == Some(Self::verdict_seal(&key, receipt).as_str()))
-    }
-    /// Take an agent's verdict from its step's socket (ov-1947), and write the receipt the gate reads. The first verdict
-    /// stands: a later one, from the reviewer or from anything it left running, is refused and changes nothing.
-    pub(super) fn record_agent_verdict(&self, binding: &Binding, request: &VerdictRequest) -> std::result::Result<PathBuf, String> {
-        if !matches!(binding.effect.kind, EffectKind::Execute(StageKind::Review(Reviewer::Agent))) {
-            return Err("This step isn't an agent's review.".into());
-        }
-        let key = self.existing_verdict_key(binding).ok_or("This review has no key, so it takes no verdict.")?;
-        // Digests compared, so how long the comparison takes says nothing about the key.
-        if digest(&request.key) != digest(&key) {
-            return Err("That isn't this review's key. Use the command exactly as your brief gives it.".into());
-        }
-        let candidate = binding.effect.candidate.clone().ok_or("This review has no candidate.")?;
-        if request.candidate != candidate {
-            return Err(format!("This review is of {candidate}, not {}.", request.candidate));
-        }
-        verdict_words(request.passed, request.summary.as_deref())?;
-        let base = self.review_base(binding).ok().flatten().unwrap_or_else(|| binding.base.clone());
-        let mut receipt = CodingReviewReceipt { binding: digest(binding), identity: AGENT_REVIEWER.into(), candidate,
-            passed: request.passed, summary: request.summary.clone(), base: Some(base).filter(|b| sha(b)), seal: None };
-        receipt.seal = Some(Self::verdict_seal(&key, &receipt));
-        let path = self.provider_path(binding);
-        let bytes = serde_json::to_vec(&receipt).map_err(|e| e.to_string())?;
-        for _ in 0..2 {
-            match durable(&path, &bytes) {
-                Ok(()) => return Ok(path),
-                Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let sealed = self.bytes(&path).ok()
-                        .and_then(|raw| serde_json::from_slice::<CodingReviewReceipt>(&raw).ok())
-                        .is_some_and(|earlier| self.sealed_verdict(binding, &earlier));
-                    if sealed { return Err("A verdict is already recorded for this review. The first one stands.".into()); }
-                    // Something other than the step wrote there: it's no verdict, and it doesn't stand in the way of one.
-                    tracing::warn!(effect = %binding.effect.id, "an unsealed review receipt was replaced by the reviewer's verdict");
-                    std::fs::remove_file(&path).map_err(|e| format!("The verdict couldn't be written: {e}"))?;
-                }
-                Err(error) => return Err(format!("The verdict couldn't be written: {error}")),
-            }
-        }
-        Err("The verdict couldn't be written: its file kept coming back.".into())
     }
     /// The Run gate's ledger of what it changed in a named tree (ov-979). Kept per tree, so the gate that runs
     /// again after a crash, a new effect, finds what the dead one left.
@@ -386,6 +268,9 @@ impl Exec {
                         plugin_dir: plugin_dir.clone(), prompt: Some(crate::service::LaunchPrompt::File(brief)),
                         // Codex's sandbox writes the worktree and /tmp only; the build folder is on the main disk (ov-1768). Claude never gets it (ov-1774).
                         writable_dirs: if matches!(binding.effect.kind, EffectKind::Execute(StageKind::Build | StageKind::Review(_))) { vec![self.step_build_dir(binding)?] } else { Vec::new() },
+                        // A reviewer loads no settings from the tree it reviews (ov-1947): hooks the candidate committed
+                        // there would run before the reviewer's first tool call, when the step gives its key.
+                        user_settings_only: matches!(kind, StageKind::Review(Reviewer::Agent)),
                         ..Default::default() };
                     let mut launch_command = crate::service::preset_command_with_hooks(preset, Some(&Self::native_session(binding)), &extras);
                     let mut command = process.clone();
@@ -437,21 +322,24 @@ impl Exec {
         self.ticket_prompt(binding, prompt)
     }
 
-    /// An agent gate's brief (ov-969). Fixed text for its key, so a recovery rebuilds the same command. The verdict is
-    /// what `farcooler workflow verdict` gives the step with that key (ov-1947): whatever the agent says in its turn
-    /// decides nothing, and nothing it starts holds the key.
-    pub(super) fn reviewing(item: &str, key: &str) -> String {
+    /// An agent gate's brief (ov-969). Fixed text, so a recovery rebuilds the same command. It holds no key: the brief
+    /// reaches the agent on its command line, which any process it starts can read (ov-1947). The step gives the key
+    /// with its answer to the reviewer's first tool call, and takes the verdict from the reviewer's tool call that names
+    /// it, before that command runs (`verdict_key`): whatever the agent says in its turn decides nothing.
+    pub(super) fn reviewing(item: &str) -> String {
         let scratch = super::owned_directories::SCRATCH_PROMPT;
         format!("You are reviewing ticket {item}. The ticket is included below. The work under review is \
             the commits from $FARCOOLER_BASE to $FARCOOLER_CANDIDATE in this worktree. Review it against the ticket. Don't \
             change, commit or stage anything here.\n\n{scratch}\n\n{NO_QUESTIONS}\n\nRun builds and tests in the foreground, or keep your turn open until they finish.\n\n\
             When you've decided, record your verdict with \
-            `farcooler workflow verdict --key {key} --passed true` or \
-            `farcooler workflow verdict --key {key} --passed false --summary \"What needs to change\"`, then end your turn. \
+            `farcooler workflow verdict --key <key> --passed true` or \
+            `farcooler workflow verdict --key <key> --passed false --summary \"What needs to change\"`, then end your turn. \
+            The step gives you the key, once, when you first use a tool. Give the command as a tool call of its own: the step \
+            reads your verdict from that call and stops it before it runs, so the key never reaches a process. Don't put the \
+            key anywhere else, in a file, a variable or another command: the code under review runs here too. \
             The rejection summary becomes a finding on the ticket so the next agent knows what to fix. \
-            Only that command's verdict counts, and only the first one you give: it can't be changed after. The key is \
-            for that command alone: don't write it to a file or an environment variable, or hand it to anything else you \
-            run, since the code under review runs too. If the step finishes without a verdict, the review runs again.")
+            Only that command's verdict counts, and only the first one you give: it can't be changed after. \
+            If the step finishes without a verdict, the review runs again.")
     }
     /// The published prompt, led by the card this run is for. `ticket_prompt` adds the pinned card text,
     /// so learning the job never depends on a CLI lookup.
@@ -874,7 +762,10 @@ impl Exec {
                     if matches!(kind, StageKind::Run) && tree.try_exists()? { self.settle_run_tree(binding, &tree).await?; }
                     if !matches!(kind, StageKind::Build) { self.verify_candidate(binding, &tree).await?; }
                     if matches!(kind, StageKind::Ci) { self.verify_landing(binding).await?; }
-                    if matches!(kind, StageKind::Review(Reviewer::Agent)) { self.choose_review_model(binding, &tree).await?; }
+                    if matches!(kind, StageKind::Review(Reviewer::Agent)) {
+                        self.choose_review_model(binding, &tree).await?;
+                        self.new_review_launch(binding)?;
+                    }
                     if matches!(kind, StageKind::Build | StageKind::Review(Reviewer::Agent)) { self.install_codex_hooks(binding, &tree).await?; }
                     self.coding_command(binding)
                 }.await;

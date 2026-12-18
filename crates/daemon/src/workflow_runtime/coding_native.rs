@@ -571,32 +571,12 @@ impl Exec {
                 }
             };
             if peer_uid(&stream) != Some(unsafe { libc::getuid() }) { continue; }
-            // Kept with a verdict's record, so a review can say which process gave it.
-            let peer = stream.peer_cred().ok().and_then(|cred| cred.pid());
             let mut stream = tokio::io::BufReader::new(stream);
             let mut raw = Vec::new();
             // Bounded by the overall turn deadline as well as this connection.
             use tokio::io::AsyncReadExt;
             let n = tokio::time::timeout(Duration::from_secs(1), (&mut stream).take(hook_limit + 1).read_until(b'\n', &mut raw)).await;
             if !matches!(n, Ok(Ok(_))) || raw.len() as u64 > hook_limit || raw.last() != Some(&b'\n') { continue; }
-            // The reviewer's verdict, with its brief's key (ov-1947): the step writes it, once, and says so.
-            if let Ok(super::coding_execute::VerdictLine { verdict: request }) = serde_json::from_slice(&raw) {
-                let by = peer.map(|pid| format!("{pid} {}", crate::proc_table::name_of(pid).unwrap_or_default()));
-                let reply = match self.record_agent_verdict(binding, &request) {
-                    Ok(_) => {
-                        tracing::info!(effect = %binding.effect.id, passed = request.passed, by = ?by, "the reviewer's verdict was recorded");
-                        super::coding_execute::VerdictReply { recorded: true, why: None }
-                    }
-                    Err(why) => {
-                        tracing::warn!(effect = %binding.effect.id, %why, by = ?by, "a verdict was refused");
-                        super::coding_execute::VerdictReply { recorded: false, why: Some(why) }
-                    }
-                };
-                let mut answer = serde_json::to_vec(&reply)?;
-                answer.push(b'\n');
-                let _ = stream.get_mut().write_all(&answer).await;
-                continue;
-            }
             let Ok(line) = serde_json::from_slice::<HookLine>(&raw) else { continue };
             // Never grant permissions or tool-fence bypass from this host. A hook that isn't gating has hung up
             // before this answer (crates/cli/src/hook.rs, `first_contact`), so a failed write is its news, not ours:
@@ -644,11 +624,17 @@ impl Exec {
             let check_claude = ended && agent == Agent::Claude && !self.recorded_verdict(binding);
             // Keep accepting direction while a deferred Stop or an unfinished build can resume.
             let waiting = check_claude || (ended && building && self.unfinished_build(binding, &tree).await.ok().flatten().is_some());
-            let followup = if prompted && (ended || line.event == "PreToolUse") {
+            // An agent review's key, or the verdict a tool call gives with it, is the step's own answer (ov-1947).
+            let review_reply = self.review_tool_reply(binding, &line);
+            let followup = if review_reply.is_some() { Followup::NoMessage } else if prompted && (ended || line.event == "PreToolUse") {
                 self.native_followup(binding, &line, stream.get_mut(), ended && !waiting).await?
             } else { Followup::NoMessage };
             let continued = matches!(followup, Followup::Sent(_));
-            if matches!(followup, Followup::NoMessage)
+            if let Some(reply) = &review_reply {
+                if !send_native_reply(binding, &line, stream.get_mut(), &serde_json::to_vec(reply)?).await? {
+                    tracing::warn!(effect = %binding.effect.id, "the reviewer's hook hung up before the step's answer");
+                }
+            } else if matches!(followup, Followup::NoMessage)
                 && !crate::watch::answer_wake::engine::context_reply(terminal(binding), &line, stream.get_mut()).await {
                 let _ = stream.get_mut().write_all(b"{}\n").await;
             }

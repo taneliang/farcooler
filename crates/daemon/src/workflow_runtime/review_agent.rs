@@ -115,7 +115,7 @@ impl Exec {
     }
     /// An agent gate's brief, and the workflow's own words for its reviewer after it.
     pub(super) fn review_prompt(&self, binding: &Binding) -> Result<String> {
-        let mut brief = Self::reviewing(&binding.effect.item, &self.verdict_key(binding)?);
+        let mut brief = Self::reviewing(&binding.effect.item);
         if let Some(base) = self.review_base(binding)? {
             let candidate = binding.effect.candidate.as_deref().ok_or(Error::Refused("missing review candidate"))?;
             brief.push_str(&format!("\n\nThe engine gave you review range `{base}..{candidate}`. Include this range in a rejection summary."));

@@ -185,11 +185,12 @@ pub enum WorkflowCmd {
     Answer { workspace:String,item:String,
         /// An option's number, or words of your own for the question's "Type something" option.
         answer:String },
-    /// For an agent the engine started to review a ticket: record your verdict, with the key your brief gave.
-    /// Only this counts; what you say in your turn doesn't, and only the first verdict is taken. Run it before
-    /// you end your turn, or the review runs again. Goes to the review step itself, never to a runner.
+    /// For an agent the engine started to review a ticket: record your verdict, with the key the step gave you.
+    /// Give it as a tool call of its own: the step reads the verdict from that call and stops it before it runs.
+    /// Only this counts; what you say in your turn doesn't, and only the first verdict is taken. Give it before
+    /// you end your turn, or the review runs again. Run for real, it records nothing.
     Verdict {
-        /// The review's key, as the brief names it. Without it no verdict is taken.
+        /// The review's key, as the step gave it. Without it no verdict is taken.
         #[arg(long, required = true)]
         key: String,
         #[arg(long, action = clap::ArgAction::Set, required = true)]
@@ -271,7 +272,7 @@ impl WorkflowCmd {
             Self::Pause { .. } | Self::Resume { .. } | Self::Answer { .. } => return Err("steering is a live step command".into()),
             Self::Resolve { workspace,item,run,pin,identity } => (workspace,Action::Resolve { mutation:identity.mutation(),item,run,pin }),
             Self::Watch { .. } => return Err("watch is a stream, not a command".into()),
-            Self::Verdict { .. } => return Err("a verdict goes to the review step itself, not to a runner".into()),
+            Self::Verdict { .. } => return Err("a verdict is taken from the reviewer's tool call, not sent".into()),
         };
         Ok((found(&workspace)?, action))
     }
@@ -621,15 +622,14 @@ async fn watch(mut link:crate::Link, workspace:Uuid, item:&str) -> Fallible {
     }
 }
 pub async fn workflow(runner:Option<&str>,cmd:WorkflowCmd,json:bool) -> Fallible {
-    if let WorkflowCmd::Verdict { key, passed, summary, .. } = cmd {
-        tokio::task::spawn_blocking(move || farcooler_daemon::workflow_runtime::give_agent_verdict(|name| std::env::var(name).ok(), &key, passed, summary))
-            .await.map_err(|error| error.to_string())?
-            .map_err(|error| match error {
-                farcooler_daemon::workflow_runtime::Error::Refused(_) => "This only works inside an agent the engine started to review a ticket.".to_string(),
-                error => format!("Couldn't record the verdict: {error}"),
-            })?;
-        println!("{}", if passed { "Recorded: passed." } else { "Recorded: not passed." });
-        return Ok(());
+    if let WorkflowCmd::Verdict { .. } = cmd {
+        // The review step takes a verdict from the reviewer's tool call that names this command, and stops that call
+        // before it runs (ov-1947). So when it runs, the step didn't see it, and nothing is sent: what it would send,
+        // its key, is on this process's command line, where anything running beside it can read it.
+        return Err("No verdict was recorded. The review step takes your verdict from your tool call itself and stops \
+            the call before the command runs; it didn't see this one. Give the command again as a tool call of its own, \
+            exactly as the step gave it, with nothing before or after it. Outside an agent the engine started to review a \
+            ticket, this command does nothing.".into());
     }
     let mut cmd = cmd;
     let routine = match cmd.routine() {

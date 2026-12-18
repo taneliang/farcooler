@@ -98,9 +98,8 @@ mod tests {
                 let base = runtime.coding.as_ref().unwrap().base.as_str();
                 let candidate = binding.effect.candidate.as_deref().unwrap();
                 assert!(brief.contains(&format!("`{base}..{candidate}`")));
-                let request = super::super::VerdictRequest { key: runtime.verdict_key(&binding).unwrap(),
-                    candidate: candidate.to_string(), passed: false, summary: Some("A review finding".into()) };
-                let path = runtime.record_agent_verdict(&binding, &request).unwrap();
+                let key = runtime.hand_verdict_key(&binding).unwrap();
+                let path = runtime.record_agent_verdict(&binding, &key, false, Some("A review finding".into())).unwrap();
                 let verdict: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
                 assert_eq!(verdict["base"], base);
                 assert_eq!(verdict["candidate"], candidate);
