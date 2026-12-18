@@ -114,6 +114,12 @@ pub enum Say {
     NotHereTitle,
     ConnectTo,
     ConnectToRunner { name: String },
+    // Reopening to the last runner (ov-1930): the plain Connect screen's line, and the page for one that is gone or refuses.
+    TouchToSignIn,
+    LastRunner,
+    ChooseInstead,
+    AddAgain,
+    RunnerGone { name: String },
     CantConnect { name: String },
     /// `yes`, `no`, `unlisted` (the account says it doesn't take this
     /// browser), `checking`, or anything else for a check that didn't work.
@@ -233,6 +239,11 @@ pub fn words(say: Say) -> String {
         Say::NotHereTitle => "Not Set Up in This Browser".into(),
         Say::ConnectTo => "Connect".into(),
         Say::ConnectToRunner { name } => format!("Connect to {name}"),
+        Say::TouchToSignIn => "You’ll touch your passkey to sign in.".into(),
+        Say::LastRunner => "The runner you used last".into(),
+        Say::ChooseInstead => "Choose a runner to open instead.".into(),
+        Say::AddAgain => "Add Again".into(),
+        Say::RunnerGone { name } => format!("{name} is no longer available to this browser"),
         Say::CantConnect { name } => format!("Can’t connect to {name}"),
         Say::RunnerAnswers { answer } => runner_answers(&answer).into(),
         Say::OrAnotherRunner => "Or connect to another of your runners below.".into(),
@@ -433,6 +444,8 @@ mod tests {
         assert_eq!(of("checking"), "Checking…");
         assert_eq!(of("unchecked"), "Couldn’t check");
         assert_eq!(said(r#"{"say":"connect_to_runner","name":"carson"}"#), "Connect to carson");
+        assert_eq!(said(r#"{"say":"runner_gone","name":"carson"}"#), "carson is no longer available to this browser");
+        assert_eq!(said(r#"{"say":"touch_to_sign_in"}"#), "You’ll touch your passkey to sign in.");
     }
 
     #[test]

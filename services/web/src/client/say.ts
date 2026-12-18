@@ -9,6 +9,7 @@ type Plain =
   | 'runners_title' | 'not_here_title' | 'connect_to' | 'or_another_runner'
   | 'finding_runner' | 'which_runner' | 'open_runner'
   | 'session_keys_detail' | 'revoke_button'
+  | 'touch_to_sign_in' | 'last_runner' | 'choose_instead' | 'add_again'
   | 'connect_first' | 'choose_runner' | 'reply_not_sent' | 'invitations' | 'decline' | 'connect_malformed'
 
 export type Say =
@@ -40,7 +41,7 @@ export type Say =
   | { say: 'connect_origin'; created_at: number; now: number; place: string | null }
   | { say: 'connect_refused'; word: 'wrong' | 'limited' | 'offline'; command: string }
   | { say: 'connected_from'; place: string }
-  | { say: 'connect_to_runner' | 'cant_connect'; name: string }
+  | { say: 'connect_to_runner' | 'cant_connect' | 'runner_gone'; name: string }
   | { say: 'which_runner_detail'; count: number; name: string }
   | { say: 'open_runner_at'; name: string; at: string }
   | { say: 'runner_answers'; answer: 'yes' | 'no' | 'unlisted' | 'checking' | 'unchecked' }

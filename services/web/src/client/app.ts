@@ -498,9 +498,9 @@ async function work(session: Session, alone = false): Promise<void> {
   const gone = reopening && !back ? goneRunner(localStorage, session.device.account, links.here(), openable, restoredPage()) : null
   if (gone) {
     const refusing = granted.find(r => r.id === gone)
-    const name = refusing?.label ?? 'The runner you used last'
-    status(refusing ? unreachable(refusing.why, name, refusing.cause) : `${name} is no longer available to this browser`, 'Choose a runner to open instead.',
-      { label: 'Add Again', run: () => void addAgain(session) }, () => void addNew(session), say({ say: 'add_new_runner' }))
+    const name = refusing?.label ?? say({ say: 'last_runner' })
+    status(refusing ? unreachable(refusing.why, name, refusing.cause) : say({ say: 'runner_gone', name }), say({ say: 'choose_instead' }),
+      { label: say({ say: 'add_again' }), run: () => void addAgain(session) }, () => void addNew(session), say({ say: 'add_new_runner' }))
     offerRunners(session, null)
     return
   }
@@ -552,7 +552,7 @@ async function work(session: Session, alone = false): Promise<void> {
   }
   status(
     connectToIt,
-    'You’ll touch your passkey to sign in.',
+    say({ say: 'touch_to_sign_in' }),
     { label: 'Connect', run: () => void connectTo(session, target) },
     () => void addNew(session),
     say({ say: 'add_new_runner' }),
@@ -758,7 +758,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     // A browser that won't prompt for a passkey without a click (Safari) refuses a quiet reopen: that is no failure, so the plain Connect screen asks with a click.
     if (quiet && word === 'passkey_declined') {
       leave()
-      status(`Connect to ${target.label}`, 'You’ll touch your passkey to sign in.', { label: 'Connect', run: () => void connectTo(session, target) },
+      status(say({ say: 'connect_to_runner', name: target.label }), say({ say: 'touch_to_sign_in' }), { label: 'Connect', run: () => void connectTo(session, target) },
         () => void addNew(session), say({ say: 'add_new_runner' }))
       offerRunners(session, target, { down: w => cantConnect(session, target, w) })
       return
