@@ -93,11 +93,10 @@ try {
 
       // WebKit's click is too old by then for a prompt by itself.
       await connectSlowly(context, `${engine} late`, { ms: LATE_MS }, engine === 'webkit' ? useWhenAsked : () => {})
-      if (engine === 'chromium') {
-        // Its login outlives the page (ov-1898): the next signs in alone.
-        await context.addInitScript(() => void (window.name = 'alone'))
-        await context.addInitScript(alone)
-      }
+      // Its login can outlive the page (ov-1898), and a page that joined it would ask nothing: the next
+      // signs in alone. Chromium's always does, and Firefox's did once on a loaded host (ov-1984).
+      await context.addInitScript(() => void (window.name = 'alone'))
+      await context.addInitScript(alone)
       await connectSlowly(context, `${engine} dismissed`, { ms: LATE_MS, dismiss: true }, useWhenAsked)
       // What the last one left out of its prompt is kept for a week.
       const clear = await context.newPage()

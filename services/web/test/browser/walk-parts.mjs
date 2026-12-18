@@ -64,11 +64,18 @@ export async function scratchSshd(scratch, fakeDaemon, settings = []) {
   const pidFile = join(dir, 'sshd.pid')
   const typedLog = join(dir, 'typed')
   writeFileSync(keys, '')
-  writeFileSync(
-    join(dir, 'sshd_config'),
-    [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(dir, 'host')}`, `AuthorizedKeysFile ${keys}`, `PidFile ${pidFile}`, 'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'MaxSessions 10', 'LogLevel DEBUG1', ...settings, ''].join('\n'),
-  )
-  const started = spawnSync('/usr/sbin/sshd', ['-f', join(dir, 'sshd_config'), '-E', join(dir, 'sshd.log')])
+  const config = join(dir, 'sshd_config')
+  const lines = [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(dir, 'host')}`, `AuthorizedKeysFile ${keys}`, `PidFile ${pidFile}`, 'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'MaxSessions 10', 'LogLevel DEBUG1', ...settings]
+  // OpenSSH 9.8 and later refuse an address for a while once its logins run
+  // past LoginGraceTime (PerSourcePenalties: 10 s for each, enforced once 15 s
+  // have built up). Every login here comes from 127.0.0.1, and a walk that
+  // outlasts a short LoginGraceTime on purpose (slow-passkey-part.mjs) does so
+  // two or three times in 20 s: refused, its next dial ends in
+  // `handshake_failed` (ov-1984). An older sshd doesn't know the word, and
+  // has no penalties to turn off.
+  writeFileSync(config, [...lines, 'PerSourcePenalties no', ''].join('\n'))
+  if (spawnSync('/usr/sbin/sshd', ['-t', '-f', config]).status !== 0) writeFileSync(config, [...lines, ''].join('\n'))
+  const started = spawnSync('/usr/sbin/sshd', ['-f', config, '-E', join(dir, 'sshd.log')])
   if (started.status !== 0) throw new Error(`sshd did not start: ${started.stderr}`)
   let pid = 0
   for (let i = 0; i < 200 && !pid; i++) {
