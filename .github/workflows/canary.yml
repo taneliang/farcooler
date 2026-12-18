@@ -169,7 +169,50 @@ jobs:
         run: |
           test "$(scripts/version.sh channel)" = canary
           scripts/build-mac-runner.sh
+      # Unsigned, and unsigned only: this job compiles 500 third-party crates, 75
+      # of them with build scripts, so it holds no secret (ov-1949, M-1). `mac-sign`
+      # takes it from here.
+      - name: Upload the unsigned binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: canary-mac-unsigned
+          path: |
+            ${{ env.CARGO_TARGET_DIR }}/release/farcooler
+            ${{ env.CARGO_TARGET_DIR }}/release/farcoolerd
+            ${{ env.CARGO_TARGET_DIR }}/release/farcooler-lfs-filter
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs and notarises what `mac-runner` built. It holds the Apple secrets and
+  # compiles nothing: no cargo, no rust-cache, no third-party code but the
+  # pinned Actions. In the Mac slot's queue, like the build before it.
+  mac-sign:
+    name: Sign the Mac runner
+    runs-on: xcode-27
+    timeout-minutes: 45
+    needs: [plan, mac-runner]
+    concurrency:
+      group: background-macos
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+      - name: Fetch the unsigned binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: canary-mac-unsigned
+          path: ${{ runner.temp }}/mac-unsigned
+      - name: Set the binary directory
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/mac-signing" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/mac-signing/release"
+          cp "$RUNNER_TEMP"/mac-unsigned/farcooler* "$RUNNER_TEMP/mac-signing/release/"
+
       - name: Sign and notarise the runner binaries
+        shell: env -u BASH_ENV bash --noprofile --norc -eo pipefail {0}
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -253,6 +296,53 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
         run: ./scripts/canary-gate.py
 
+  # The one wrangler the publish jobs run, installed here from
+  # tools/ci-wrangler's lockfile (integrity hashes, no install scripts) in a job
+  # that holds no secret, then handed over as a tarball (ov-1949, H-2). The
+  # publish jobs install nothing: they used to fetch whatever wrangler 4 was
+  # newest from the registry, with its whole tree, beside the signing key. One
+  # tree per platform, because esbuild and workerd are native.
+  wrangler:
+    name: Locked wrangler
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # After the gate, so it never competes with the Linux builds for runners.
+    needs: [plan, gate]
+    if: ${{ needs.gate.outputs.publish == 'true' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          sparse-checkout: |
+            tools/ci-wrangler
+            .nvmrc
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Install the locked tree for each publishing platform
+        working-directory: tools/ci-wrangler
+        run: |
+          set -euo pipefail
+          for target in linux-x64 darwin-arm64; do
+            rm -rf node_modules
+            npm ci --ignore-scripts --os="${target%%-*}" --cpu="${target##*-}"
+            mkdir -p "$RUNNER_TEMP/ci-wrangler/$target"
+            tar -cf "$RUNNER_TEMP/ci-wrangler/$target/ci-wrangler.tar" node_modules
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-wrangler-linux-x64
+          path: ${{ runner.temp }}/ci-wrangler/linux-x64/ci-wrangler.tar
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-wrangler-darwin-arm64
+          path: ${{ runner.temp }}/ci-wrangler/darwin-arm64/ci-wrangler.tar
+          if-no-files-found: error
+          retention-days: 1
+
   # The Linux runner archives, published once the gate has passed. This job
   # replaces only the Linux lines of the one signed manifest at arm64/latest and
   # signs the whole with the same key and namespace, so a Mac signing or
@@ -263,7 +353,7 @@ jobs:
     name: Publish the Linux runner
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [plan, gate, linux]
+    needs: [plan, gate, linux, wrangler]
     if: ${{ needs.gate.outputs.publish == 'true' }}
     # `release`, not `deploy`: it signs with the Sparkle key as well as
     # writing to R2 (ov-1942).
@@ -284,6 +374,16 @@ jobs:
           node-version-file: .nvmrc
       - name: Test the Linux runner package
         run: python3 scripts/linux-runner-package-test.py
+      - name: Fetch the locked wrangler
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ci-wrangler-linux-x64
+          path: ${{ runner.temp }}/ci-wrangler-tar
+      - name: Unpack the locked wrangler
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-wrangler"
+          tar -C "$RUNNER_TEMP/ci-wrangler" -xf "$RUNNER_TEMP/ci-wrangler-tar/ci-wrangler.tar"
+          echo "WRANGLER=$RUNNER_TEMP/ci-wrangler/node_modules/wrangler/bin/wrangler.js" >> "$GITHUB_ENV"
       - name: Fetch the Linux runner archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -299,9 +399,10 @@ jobs:
           # it against the pinned key and keeps every non-Linux line as it is;
           # a missing or unverifiable manifest stops the job before anything
           # is uploaded.
-          npx --yes wrangler@4 r2 object get "farcooler-updates/canary/runner/arm64/latest" \
+          node "$WRANGLER" r2 object get "farcooler-updates/canary/runner/arm64/latest" \
             --file "$RUNNER_TEMP/live-index" --remote
       - name: Sign and package the Linux runners
+        shell: env -u BASH_ENV bash --noprofile --norc -eo pipefail {0}
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
@@ -321,10 +422,10 @@ jobs:
           archives=("$out"/*/*.tar.gz)
           test "${#archives[@]}" -eq 2
           for archive in "${archives[@]}"; do
-            npx --yes wrangler@4 r2 object put "$prefix/${archive#"$out/"}" \
+            node "$WRANGLER" r2 object put "$prefix/${archive#"$out/"}" \
               --file "$archive" --content-type application/gzip --remote
           done
-          npx --yes wrangler@4 r2 object put "$prefix/arm64/latest" \
+          node "$WRANGLER" r2 object put "$prefix/arm64/latest" \
             --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
       - name: Upload the Linux runners
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -344,7 +445,7 @@ jobs:
     # After the Linux publish, which also writes the one signed manifest: the
     # two read, merge and replace it, so they must not overlap. A Linux failure
     # therefore holds the Mac line back; a Mac failure never holds Linux back.
-    needs: [plan, gate, mac-runner, publish-linux]
+    needs: [plan, gate, mac-sign, publish-linux, wrangler]
     if: ${{ needs.gate.outputs.publish == 'true' }}
     # `release`, as publish-linux: the Sparkle key and R2 (ov-1942).
     environment: release
@@ -364,6 +465,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
+      - name: Fetch the locked wrangler
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ci-wrangler-darwin-arm64
+          path: ${{ runner.temp }}/ci-wrangler-tar
+      - name: Unpack the locked wrangler
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-wrangler"
+          tar -C "$RUNNER_TEMP/ci-wrangler" -xf "$RUNNER_TEMP/ci-wrangler-tar/ci-wrangler.tar"
+          echo "WRANGLER=$RUNNER_TEMP/ci-wrangler/node_modules/wrangler/bin/wrangler.js" >> "$GITHUB_ENV"
       - name: Fetch the signed binaries
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -378,9 +489,10 @@ jobs:
           # read would publish over the other job's newer lines. The package
           # script verifies it against the pinned key and merges only this
           # job's line into it; if it is missing or fails, nothing ships.
-          npx --yes wrangler@4 r2 object get "farcooler-updates/canary/runner/arm64/latest" \
+          node "$WRANGLER" r2 object get "farcooler-updates/canary/runner/arm64/latest" \
             --file "$RUNNER_TEMP/live-index" --remote
       - name: Sign and package the standalone Mac runner
+        shell: env -u BASH_ENV bash --noprofile --norc -eo pipefail {0}
         env:
           CANARY_SPARKLE_KEY: ${{ secrets.CANARY_SPARKLE_KEY }}
         run: |
@@ -403,10 +515,10 @@ jobs:
           archives=("$out"/*/*.tar.gz)
           test "${#archives[@]}" -eq 1
           for archive in "${archives[@]}"; do
-            npx --yes wrangler@4 r2 object put "$prefix/${archive#"$out/"}" \
+            node "$WRANGLER" r2 object put "$prefix/${archive#"$out/"}" \
               --file "$archive" --content-type application/gzip --remote
           done
-          npx --yes wrangler@4 r2 object put "$prefix/$(uname -m)/latest" \
+          node "$WRANGLER" r2 object put "$prefix/$(uname -m)/latest" \
             --file "$out/latest" --content-type text/plain --cache-control 'max-age=60' --remote
       - name: Upload the standalone runner
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

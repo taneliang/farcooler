@@ -32,6 +32,15 @@ RECORDER = "canary-baseline.yml"
 # They stay out of the 20-job total, and may not grow past the two archives.
 CANARY = "canary.yml"
 CANARY_LINUX_MAX = 2
+# The publish-mac job's opening lines, for the self-test below: unique in
+# canary.yml because of the darwin tool it fetches.
+PUBLISH_MAC_HEAD = (
+    "      group: {{group}}\n      cancel-in-progress: false\n      queue: max\n    steps:\n"
+    "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{{{ needs.plan.outputs.sha }}}}\n          fetch-depth: 0\n"
+    "      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4\n        with:\n          node-version-file: .nvmrc\n"
+    "      - name: Fetch the locked wrangler\n        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4\n        with:\n          name: ci-wrangler-darwin-arm64"
+).replace("{{group}}", "{group}")
+
 RETRY_CONTROLLERS = ("ci-runner-retry.yml", "ci-runner-retry-recover.yml")
 RETRY_GROUP = "group: ci-runner-retry\ncancel-in-progress: false\nqueue: max"
 # Ubuntu-only workflows outside the background queue, with the concurrency
@@ -313,7 +322,7 @@ def main():
             ("Nightly pending run replacement", "nightly.yml", "  queue: max\n", ""),
             ("Nightly pending shard replacement", "nightly.yml", "      queue: max\n", ""),
             ("Nightly cancels shipping", "nightly.yml", "      cancel-in-progress: false", "      cancel-in-progress: true"),
-            ("publish-mac off the manifest queue", "canary.yml", "      group: canary-runner-manifest\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed", "      group: other\n      cancel-in-progress: false\n      queue: max\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: .nvmrc\n      - name: Fetch the signed"),
+            ("publish-mac off the manifest queue", "canary.yml", PUBLISH_MAC_HEAD.format(group="canary-runner-manifest"), PUBLISH_MAC_HEAD.format(group="other")),
             ("a second Nightly Mac", "nightly.yml", "    runs-on: ubuntu-latest", "    runs-on: xcode-27"),
         ]
         cases += [

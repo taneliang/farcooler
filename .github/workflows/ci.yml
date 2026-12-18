@@ -168,6 +168,12 @@ jobs:
       # fixture equals the golden file, and nothing outside its markers moves
       # (ov-499).
       - run: ./scripts/site-proof.py --self-test
+      # The release path's workflow hygiene (ov-1949): every Action pinned by a
+      # full commit SHA, no input interpolated into a shell script, no tool
+      # fetched unlocked. The self-test first, so a check that stopped matching
+      # cannot pass the tree.
+      - run: ./scripts/ci-lock-check.py --self-test
+      - run: ./scripts/ci-lock-check.py
       # The test-refactor proof's table: kill rates, lost lines, an incomplete run (ov-1844).
       - run: ./scripts/test-proof.py --self-test
       # Which paths let a push skip the code jobs (ov-507): the allowlist against
