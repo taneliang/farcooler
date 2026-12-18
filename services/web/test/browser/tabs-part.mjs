@@ -114,8 +114,10 @@ await appWalk(async () => {
   // A browser started afresh holds no shared login (its worker is new): a tab
   // restored at its address, and one opened at the bare address, both go in
   // at once on the runner and page that were open, asking the passkey once and
-  // never showing Connect. A refusal gives the one-line failure and the
-  // chooser, with no second ask.
+  // never showing Connect. A quiet reopen the browser refuses (Safari
+  // wants a click) falls back to the plain Connect screen with the chooser,
+  // and never asks again by itself. Without ov-1899 session keys on main, a
+  // cold tab with no shared login costs 1 touch, not none.
   const coldTab = async (what, { restored, refuse = false }) => {
     const want = here(page.url())
     const tab = await context.newPage()
@@ -128,10 +130,11 @@ await appWalk(async () => {
     const before = { touches, logins: logins() }
     await tab.goto(restored ? `${origin}${want}` : origin)
     if (refuse) {
-      await tab.waitForFunction(() => document.getElementById('status')?.textContent?.includes('didn’t get your passkey'), null, { timeout: 30_000 }).catch(() => failures.push(`${what}: a refusal never said so in one line`))
+      await tab.waitForFunction(() => document.getElementById('status')?.textContent?.includes('Connect to'), null, { timeout: 30_000 }).catch(() => failures.push(`${what}: a refused quiet reopen never fell back to the plain Connect screen`))
       await tab.waitForSelector('#runner-choice:not([hidden])', { timeout: 10_000 }).catch(() => failures.push(`${what}: a refusal never offered the chooser`))
       await new Promise(r => setTimeout(r, 2_000))
       if (touches !== before.touches) failures.push(`${what}: a refusal was followed by ${touches - before.touches} more touches`)
+      if (!await tab.locator('#status-action', { hasText: /^Connect$/ }).count()) failures.push(`${what}: the Connect screen has no Connect button`)
       if (await tab.locator('#status-action', { hasText: /^Use Passkey$/ }).count()) failures.push(`${what}: a refusal offered a second ask`)
     } else {
       const asked = await arrive(tab)
