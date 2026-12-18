@@ -144,14 +144,6 @@ pub fn runtime_health(host: &farcooler_protocol::v1::Host) -> String {
     }
 }
 
-pub fn attention(count: usize) -> Option<String> {
-    match count {
-        0 => None,
-        1 => Some("1 item needs your attention".into()),
-        n => Some(format!("{n} items need your attention")),
-    }
-}
-
 /// The branch diff review surface uses the shared Changes RPCs, like native.
 pub fn review_files(changes: &serde_json::Value) -> serde_json::Value {
     serde_json::json!({
@@ -247,12 +239,5 @@ mod tests {
         assert_eq!(up(r#"{"kind":"up","path":"direct"}"#), "Connected directly");
         assert_eq!(up(r#"{"kind":"up","path":"relay"}"#), "Connected through a relay");
         assert_eq!(up(r#"{"kind":"up","path":null}"#), "Connected");
-    }
-
-    #[test]
-    fn attention_has_an_accessible_label_only_while_work_is_waiting() {
-        assert_eq!(attention(0), None);
-        assert_eq!(attention(1).as_deref(), Some("1 item needs your attention"));
-        assert_eq!(attention(2).as_deref(), Some("2 items need your attention"));
     }
 }
