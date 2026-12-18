@@ -14,7 +14,10 @@
 //! The key is in the reviewer's transcript, so no process the reviewer starts may read that: every shell command its
 //! Claude spawns but the engine's own hooks runs where Claude's files and the engine's root are out of sight
 //! (`review_shell`), and that hides the sockets too (reports/ov-1947/report.md).
-use super::*;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use farcooler_workflow::{EffectKind, Reviewer, StageKind, digest};
+use super::{AGENT_REVIEWER, Binding, Error, Exec, Result, durable};
 use super::coding_execute::{CodingReviewReceipt, verdict_words};
 use farcooler_agent_hooks::{Agent, wire::HookLine};
 

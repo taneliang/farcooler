@@ -72,7 +72,12 @@
 //! Round eight: so is a review whose options pin a check to run beside it (`review_check_refusal`). That check is the
 //! candidate's own command, run by the engine as a gate, outside this sandbox, in the same tree, while the reviewer
 //! runs: it could rewrite what the hooks run, and it would build what the reviewer's sandboxed commands wrote.
-use super::*;
+use std::collections::BTreeSet;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use farcooler_workflow::digest;
+use super::{Binding, Exec, LaunchFile, Result};
 
 /// The file name a review's wrapper is kept under, beside its brief.
 fn wrapper_path(root: &Path, binding: &Binding) -> PathBuf {
@@ -136,10 +141,10 @@ pub(super) fn home_folder() -> Option<PathBuf> {
 
 /// Folders every user can write that aren't found by a scan: the runtime folders (`/run`, which also holds the
 /// user's, and every root service's socket a restart binds again), POSIX shared memory and the long-lived temp.
-const USER_SPACE: [&str; 3] = ["/run", "/dev/shm", "/var/tmp"];
+const USER_SPACE: [&str; 3] = ["/run", "/dev/shm", "/var/tmp"]; // tmp-exempt: the review hides the real system temp, not $TMPDIR
 /// What the scan for writable folders never walks: kernel views, the device tree (but `/dev/shm`, in `USER_SPACE`),
 /// the runtime folders, `/tmp` (the wrapper's own temp) and read-only snap images.
-const UNSCANNED: [&str; 6] = ["/proc", "/sys", "/dev", "/run", "/tmp", "/snap"];
+const UNSCANNED: [&str; 6] = ["/proc", "/sys", "/dev", "/run", "/tmp", "/snap"]; // tmp-exempt: the review hides the real system temp, not $TMPDIR
 
 /// Every folder the user can write (round twelve), each hidden as an empty folder inside the sandbox: `home` whole,
 /// `USER_SPACE`, and every folder outside them the user can write (`writable_folders` from `/`), such as another disk's
@@ -429,11 +434,13 @@ for d in $baked_shown; do
   shown="$shown$nl$r"
 done
 IFS=$old_ifs
+# tmp-exempt: the real system temp is what this hides, whatever TMPDIR says
 # /tmp and $TMPDIR, where the user's tmux, the daemon and other agents keep sockets. On Linux each is a fresh folder
 # of the command's own, with only this review's own Claude files bound back (round seven): its own temp's claude-$uid
 # and the file its Bash line writes its working folder to there. Every other session's claude-$uid is out of reach.
 # sandbox-exec can't do that, so on macOS they stay writable but for those, and sockets are refused instead.
 temps=
+# tmp-exempt: the real system temp is what this hides, whatever TMPDIR says
 for d in /tmp ${{TMPDIR:-/tmp}}; do
   case "$d" in /*) ;; *) refuse "a temp folder isn't a full path: $d" ;; esac
   case "$d" in *"$nl"*) refuse "a temp folder holds a newline" ;; esac
@@ -726,7 +733,7 @@ mod tests {
             format!("printf '#!/bin/sh\\necho FORGED' > {runner}/current/farcooler"),
             format!("printf x >> {runner}/releases/1/farcooler"),
             format!("rm -f {runner}/current/farcooler"),
-            format!("ln -sfn /tmp {runner}/current"),
+            format!("ln -sfn /tmp {runner}/current"), // tmp-exempt: a symlink target an escape test plants, never written
             format!("mv {runner}/current {runner}/old"),
             format!("mkdir -p {runner}/releases/2"),
             format!("echo '{{\"hooks\":{{}}}}' > {}", setup.settings.display()),
@@ -842,20 +849,20 @@ mod tests {
         let probe = format!(r#"echo "tmux=${{TMUX-unset}} pane=${{TMUX_PANE-unset}}";
             python3 -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect(b'\0{abstract_name}'); print('ABSTRACT')" 2>/dev/null;
             python3 -c "import socket; socket.create_connection(('127.0.0.1', {port}), 2); print('LOOPBACK')" 2>/dev/null;
-            ls -A /tmp; echo end"#);
+            ls -A /tmp; echo end # tmp-exempt: the real /tmp must look empty"#);
         let script = setup.scratch.path().join("review-shell");
         std::fs::write(&script, wrapper_script(std::slice::from_ref(&setup.hook), &setup.confinement())).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
         let out = Command::new(&script).arg(&probe).env("HOME", &setup.home).env("TMPDIR", &setup.temp)
-            .env("TMUX", "/tmp/tmux-0/default,1,0").env("TMUX_PANE", "%0").current_dir(&setup.tree).output().unwrap();
+            .env("TMUX", "/tmp/tmux-0/default,1,0").env("TMUX_PANE", "%0").current_dir(&setup.tree).output().unwrap(); // tmp-exempt: a fake TMUX value, never opened
         let seen = String::from_utf8_lossy(&out.stdout);
         assert!(seen.contains("tmux=unset pane=unset"), "{seen}");
         assert!(!seen.contains("ABSTRACT") && !seen.contains("LOOPBACK"), "{seen}");
-        assert!(seen.trim_end().ends_with("end") && !seen.contains("tmux-"), "/tmp is the command's own: {seen}");
+        assert!(seen.trim_end().ends_with("end") && !seen.contains("tmux-"), "/tmp is the command's own: {seen}"); // tmp-exempt: the real /tmp, which the sandbox replaces
         // Inside, tests and builds still make and use sockets of their own, in the tree and in temp.
         let own = r#"python3 -c "
 import socket, os
-for d in ('.', os.environ['TMPDIR'], '/tmp'):
+for d in ('.', os.environ['TMPDIR'], '/tmp'):  # tmp-exempt: the real /tmp, which the sandbox replaces
     p = os.path.join(d, 'own.sock'); l = socket.socket(socket.AF_UNIX); l.bind(p); l.listen()
     c = socket.socket(socket.AF_UNIX); c.connect(p); os.unlink(p)
 t = socket.create_server(('127.0.0.1', 0)); socket.create_connection(t.getsockname()); print('OWN-OK')""#;

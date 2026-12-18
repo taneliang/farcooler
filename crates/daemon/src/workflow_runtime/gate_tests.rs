@@ -251,7 +251,7 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     // (the review's own temp) says (round ten): the daemon's temp folder and every lane's build folders.
     let engine_folders = super::review_shell::engine_socket_folders(&runtime.build_base().unwrap());
     assert!(confinement.hidden.starts_with(&engine_folders), "{:?}", confinement.hidden);
-    assert!(confinement.hidden.contains(&std::env::temp_dir()) && !confinement.hidden.contains(&temp), "{:?}", confinement.hidden);
+    assert!(confinement.hidden.contains(&std::env::temp_dir()) && !confinement.hidden.contains(&temp), "{:?}", confinement.hidden); // leak-exempt: compares the daemon's temp path, creates nothing
     // And every folder the user can write, the home folder first (round twelve): every lane's gate runs its tests, their
     // daemons and tmux servers under `~/.cache/fct`, which is none of the engine's. Only toolchains and the tree's git
     // folder come back, read-only, and none of them holds or is in a folder the engine keeps sockets in.
