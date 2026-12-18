@@ -100,6 +100,7 @@
    "person_access",
    "person_access_change",
    "registry_binding",
+   "relay_proof",
    "rendezvous",
    "runner_key",
    "sessions",

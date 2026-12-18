@@ -50,24 +50,9 @@ pub trait Procs {
     fn uid(&self, pid: i32) -> Option<u32>;
 }
 
-/// The live process table.
+/// The live process table. Its reads are in `caller_seat`, which walks the
+/// same table and is this layer's one reader of `proc_table`.
 pub struct Live;
-
-impl Procs for Live {
-    fn command(&self, pid: i32) -> Option<(String, String)> {
-        crate::proc_table::command_of(pid)
-    }
-    fn parent(&self, pid: i32) -> Option<i32> {
-        let table = crate::proc_table::topology()?;
-        crate::caller_seat::procs(&table).get(&pid).map(|row| row.ppid)
-    }
-    fn name(&self, pid: i32) -> Option<String> {
-        crate::proc_table::name_of(pid)
-    }
-    fn uid(&self, pid: i32) -> Option<u32> {
-        crate::proc_table::uid_of(pid)
-    }
-}
 
 /// The programs that serve an ssh session (as `caller_seat` knows them).
 const SSHD: [&str; 2] = ["sshd", "sshd-session"];

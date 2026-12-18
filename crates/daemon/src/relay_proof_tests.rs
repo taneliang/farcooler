@@ -110,6 +110,7 @@ fn a_relay_proves_only_its_own_command_line() {
 fn only_roots_sshd_and_the_relay_itself_stand() {
     let copy = Table::default()
         .with(900, "/usr/bin/tmux", "tmux", 1, USER)
+        // tmp-exempt: a fake process table's path for a user's copy of sshd; nothing is written
         .with(910, "/tmp/x/sshd", "sshd", 900, USER)
         .with(RELAY, "/home/me/.local/bin/farcoolerd", "farcoolerd --stdio --client phone-o --scope host_admin", 910, USER);
     assert!(!proves(&said("host_admin", "phone-o"), Some(RELAY), &copy, false), "a user's copy named sshd");

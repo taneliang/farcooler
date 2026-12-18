@@ -500,3 +500,21 @@ fn is_agent(registry: &farcooler_core::activity::Registry, exe: &str, args: &str
 #[cfg(test)]
 #[path = "caller_seat_tests.rs"]
 mod tests;
+
+/// The live table a socket preamble's relay is proved against (ov-1950,
+/// `relay_proof::proves`), read here beside the seat walk that reads it too.
+impl crate::relay_proof::Procs for crate::relay_proof::Live {
+    fn command(&self, pid: i32) -> Option<(String, String)> {
+        crate::proc_table::command_of(pid)
+    }
+    fn parent(&self, pid: i32) -> Option<i32> {
+        let table = crate::proc_table::topology()?;
+        procs(&table).get(&pid).map(|row| row.ppid)
+    }
+    fn name(&self, pid: i32) -> Option<String> {
+        crate::proc_table::name_of(pid)
+    }
+    fn uid(&self, pid: i32) -> Option<u32> {
+        crate::proc_table::uid_of(pid)
+    }
+}
