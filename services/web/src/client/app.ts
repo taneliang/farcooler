@@ -497,12 +497,10 @@ async function work(session: Session, alone = false): Promise<void> {
   // The last runner is gone or refuses: say so and offer the chooser; never another runner on its own.
   const gone = reopening && !back ? goneRunner(localStorage, session.device.account, links.here(), openable, restoredPage()) : null
   if (gone) {
-    const refusing = granted.find(r => r.id === gone)
-    const name = refusing?.label ?? say({ say: 'last_runner' })
+    const refusing = granted.find(r => r.id === gone), name = refusing?.label ?? say({ say: 'last_runner' })
     status(refusing ? unreachable(refusing.why, name, refusing.cause) : say({ say: 'runner_gone', name }), say({ say: 'choose_instead' }),
       { label: say({ say: 'add_again' }), run: () => void addAgain(session) }, () => void addNew(session), say({ say: 'add_new_runner' }))
-    offerRunners(session, null)
-    return
+    return void offerRunners(session, null)
   }
   if (back && back.href !== links.here().href) moveUrl(history.state, back, false)
   const wanted = linkedRunner()
@@ -758,10 +756,8 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     // A browser that won't prompt for a passkey without a click (Safari) refuses a quiet reopen: that is no failure, so the plain Connect screen asks with a click.
     if (quiet && word === 'passkey_declined') {
       leave()
-      status(say({ say: 'connect_to_runner', name: target.label }), say({ say: 'touch_to_sign_in' }), { label: 'Connect', run: () => void connectTo(session, target) },
-        () => void addNew(session), say({ say: 'add_new_runner' }))
-      offerRunners(session, target, { down: w => cantConnect(session, target, w) })
-      return
+      status(say({ say: 'connect_to_runner', name: target.label }), say({ say: 'touch_to_sign_in' }), { label: 'Connect', run: () => void connectTo(session, target) }, () => void addNew(session), say({ say: 'add_new_runner' }))
+      return void offerRunners(session, target, { down: w => cantConnect(session, target, w) })
     }
     cantConnect(session, target, word, leave)
     offerRunners(session, target, { failed: word })
