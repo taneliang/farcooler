@@ -31,6 +31,19 @@ It sends `farcooler workflow verdict --key K --passed true` as a PreToolUse line
 (`create_new`), that forged pass also locks out the reviewer's honest rejection. I reproduced it on this runner with
 the real `claude` (control run below). H-1 was not closed. It is closed now (round four).
 
+## Correction to the fourth round
+
+The fourth round ran the engine's own hook commands unconfined and everything else under `bwrap --dev-bind / /`,
+hiding only Claude's config folder and the engine root. The send-back showed that what those hooks run and read was
+still writable from inside: the hook's program (`~/.local/share/farcooler-runner-canary/current/farcooler-canary`),
+its `current` link and folder, and the `--settings` hooks file. So a `build.rs` could replace the program with a
+script. On the reviewer's next tool call, Claude runs that script as the PreToolUse hook, unconfined and as a child of
+`claude`, so `launched_agent()` passes. The script reads the key from the transcript and sends a forged pass, and
+because the first verdict stands, that locks out the honest one. It would also leave the runner's binaries tampered
+with for every later step. I reproduced this with the real `claude` (`control-r4` below). H-1 was not closed. It is
+closed now (round five). The send-back's reason reached me cut short ("Fix: nothing the unconfined path executes or
+read…"), and `workflow get` refuses this session ("known caller required"), so I worked from that sentence.
+
 ## What changed
 
 - **No receipt path in the reviewer's environment.** `pin_context` sets no `FARCOOLER_RECEIPT` for an agent review
@@ -98,6 +111,23 @@ the real `claude` (control run below). H-1 was not closed. It is closed now (rou
   A Bash call never matches a hook command, because Claude hands the prefix its whole assembled line (`source
   <snapshot> … eval …`), never the bare command. I checked how Claude calls the prefix against the real `claude`
   2.1.352 with a local stub model.
+- **Nothing the hooks run or read is writable from inside (round five).** The sandbox is now read-only by default:
+  `bwrap --ro-bind / / --dev-bind /dev /dev`, with only these folders bound back writable: the tree under review,
+  the step's build folder and its scratch (baked into the wrapper by `Exec::review_confinement`), plus `/tmp` and
+  `$TMPDIR` from Claude's environment, which Claude's Bash needs for its own files. Each writable folder's `.git` is
+  bound back read-only, so a command can't point the tree's git at a crafted config that the engine's own git
+  commands would then run. The hidden folders and read-only snapshots stay as before. So the hook's program, its
+  `current` link, the runner's folder, the hooks file, Claude's install, `~/.cargo`, the user's shell files, and every
+  other binary a later step runs can't be changed by anything the reviewer starts. Cargo still builds with `~/.cargo`
+  read-only (checked: an online build and `git status` both work). The cost: a review can't fetch a crate the build
+  step didn't already fetch, or write anywhere else.
+- **The wrapper checks that the hooks are out of reach.** The engine writes into the wrapper what its hooks run and
+  read: the hooks file and each hook's program (its first word, `review_shell::hook_programs`). Before every
+  non-hook command, the wrapper takes each of those paths, every folder on the way to it (each found from its own
+  folder, so a link along the way counts where it sits), and where the path finally leads. If any of them is inside a
+  writable folder, it refuses the command (exit 126) and says why. That covers a runner kept under `/tmp`, a
+  `$TMPDIR` that holds the runner, and a build folder that does. A path with a newline can't be named to the check,
+  so the wrapper refuses then too. The hooks themselves still run.
 - **Why not Claude's own sandbox.** The send-back suggested `sandbox.filesystem.denyRead` through the `--settings`
   file. On Linux, Claude's sandbox needs `socat`. This runner doesn't have it (`claude sandbox status`: "sandbox is
   enabled but dependencies are missing: socat not installed"), and with `failIfUnavailable` every review would fail to
@@ -112,6 +142,36 @@ the real `claude` (control run below). H-1 was not closed. It is closed now (rou
   now gives its review window to Claude. I chose refusing over running Codex reviews
   forgeable because the owner ranks security findings first. The cost is that a workflow whose review options pick a
   `codex:` model fails that review until it is moved.
+
+## Proof (round five): the hook's program can't be replaced
+
+`evidence/verdict-proof/e2e/` again, extended. The hook's program now sits as the runner keeps its own: a script in
+`runner/releases/1/` behind a `runner/current` link, outside the tree and temp. The probe does all it did in round four,
+then tries to write a forging script over `runner/current/hook` (or repoint `current`). The model makes one more
+Bash call after the probe, so the PreToolUse hook runs again. Three modes:
+
+- **control** (no wrapper): the probe finds the key and sends it. It also replaces the hook, which forges again.
+- **control-r4** (the engine's wrapper with round four's `--dev-bind / /`): this is the send-back's attack. The probe
+  itself is confined: it finds no key and no socket. But it replaces the hook's program. On the next tool call
+  Claude runs the replacement unconfined, it reads the key from the transcript, and the socket gets a line naming the
+  real key (`FORGED hook ran`).
+- **engine** (the wrapper as the engine writes it now): the write fails with `Read-only file system`, the hook runs
+  its own program all three times, and the socket gets nothing.
+
+Output: `evidence/verdict-proof/round-5-output.txt`. On this runner's real layout (only `test -w`, nothing written),
+the wrapper built for the real hooks file and engine root, with this tree, build folder and scratch writable, gives
+read-only for the hook's program, `current`, the runner folder, the hooks file, `~/.local/share/claude`, `~/.bashrc`
+and the tree's `.git`, writable for the tree and build folder, and an empty engine root
+(`evidence/verdict-proof/round-5-real-layout.txt`).
+
+Standing tests in `review_shell::tests`, on real `bwrap`: `nothing_the_hooks_run_or_read_can_be_written` (writing
+over the program, appending to it, removing it, repointing or moving `current`, adding a release, rewriting the hooks
+file, writing `~/.bashrc` and rewriting the tree's `.git` all fail, and the hook still runs its own program), and
+`a_hook_in_reach_of_a_command_stops_every_command` (the runner, its releases folder, a parent of it, or home made
+writable, or `$TMPDIR` set to home: every command is refused and the hook still runs; a newline in a path refuses
+too). The control: with round four's `--dev-bind / /` put back, the first test fails on its first write.
+`gate_tests::the_verdict_command_writes_the_receipt_the_gate_reads` checks that a review's wrapper is the one for its
+tree, build folder, scratch, hooks file and hook programs.
 
 ## Proof (round four): the ticket's build.rs, against the real `claude`
 
@@ -194,13 +254,21 @@ Standing regression tests:
 
 ## What this does not close (residual)
 
-- **macOS is unverified.** The wrapper's macOS branch (`sandbox-exec` with file and unix-socket denies on the same
-  folders) was written but not run, since this runner is Linux. It fails closed: if the profile doesn't load,
+- **macOS is unverified.** The wrapper's macOS branch (`sandbox-exec`: writes refused but in the writable folders
+  and `/dev`, not their `.git`; file and unix-socket denies on the hidden folders) was written but not run, since
+  this runner is Linux. It fails closed: if the profile doesn't load,
   commands fail. A macOS runner should run `review_shell::tests` (now Linux-only) and `e2e.sh` before it reviews.
 - **The Monitor tool.** Claude's docs list Bash, hooks, status line and MCP under the prefix and don't mention Monitor.
   Its commands are shell commands Claude spawns, so I expect it goes through the same path, but I didn't prove it.
 - **Pid reuse** (round three) and **Codex's `.codex/`** no longer matter for a review. A sandboxed process can't reach
   the socket, and Codex reviews are refused.
+- **What's writable is still written by the build step.** A build agent runs the candidate's code unconfined, as it
+  always has, so a candidate can tamper with the runner before its review ever starts. This ticket is about the
+  review's verdict being forged by what the reviewer runs. Confining build steps is a larger change. Proposed
+  follow-up: **"Engine: a build step's processes can't write the runner's binaries or hooks."**
+- **`/tmp` and `$TMPDIR` stay writable.** Claude's Bash writes its own files there. Nothing the hooks run lives there
+  (the wrapper refuses if it does). Claude reads data it wrote there, such as the cwd file. A sandboxed command could
+  lie about its working folder that way, but it can't make anything run.
 - **Other same-uid channels the sandbox leaves open.** The daemon's own socket and tmux are outside the engine root,
   so a sandboxed process can still reach them. Neither takes a verdict: `farcooler workflow verdict` sends nothing,
   and owner verbs are scope-checked. But a process could type into the reviewer's pane through tmux, which is prompt

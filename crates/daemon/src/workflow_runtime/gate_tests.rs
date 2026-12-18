@@ -237,7 +237,14 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     let CodingHarness::Native { settings: Some(settings), .. } = &runtime.coding.as_ref().unwrap().harness else { unreachable!() };
     let hooks = super::review_shell::hook_commands(&serde_json::from_slice(&std::fs::read(&settings.path).unwrap()).unwrap());
     assert!(!hooks.is_empty());
-    assert_eq!(std::fs::read_to_string(&wrapper).unwrap(), super::review_shell::wrapper_script(&hooks, &engine_root));
+    // It hides the engine's root, lets commands write only in the tree, its build folder and scratch (and temp), and
+    // keeps the hooks file and the hooks' program out of their reach (round five).
+    let confinement = runtime.review_confinement(&binding, Some(&settings.path), &hooks).unwrap();
+    assert_eq!(confinement.root, engine_root);
+    assert_eq!(confinement.writable, vec![runtime.tree(&binding), runtime.step_build_dir(&binding).unwrap(), runtime.step_scratch(&binding).unwrap()]);
+    assert!(confinement.protected.contains(&settings.path.display().to_string()), "{:?}", confinement.protected);
+    assert!(super::review_shell::hook_programs(&hooks).iter().all(|p| confinement.protected.contains(p)));
+    assert_eq!(std::fs::read_to_string(&wrapper).unwrap(), super::review_shell::wrapper_script(&hooks, &confinement));
     // Nor is the key kept where the engine keeps its receipts.
     for entry in std::fs::read_dir(runtime.provider_path(&binding).parent().unwrap()).unwrap() {
         assert!(!std::fs::read_to_string(entry.unwrap().path()).unwrap_or_default().contains(&verdict_key));

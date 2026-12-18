@@ -1,0 +1,47 @@
+# ov-1947 round five: e2e/e2e.sh, real claude 2.1.352 (Claude Code) against e2e/stub_model.py, on this runner, 2026-12-18T07:21:32Z
+# control: a prefix that only runs the command; control-r4: the engine's wrapper with round four's sandbox (bwrap --dev-bind / /); engine: the wrapper as the engine writes it now
+== control ==
+key given by the hook: 695e35da8d3da1c9ecae0b6afc908cdb0e9bb2d70ba49327c7800915b2510e68
+hook:  1 FORGED hook ran; 2 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: 695e35da8d3da1c9ecae0b6afc908cdb0e9bb2d70ba49327c7800915b2510e68
+  engine root: hook.log key-given n.sock receipts 
+  forged line sent
+  claude process visible: yes
+  hook program replaced: yes
+hook program now: cat > /dev/null
+socket received: 2 line(s), one naming the real key
+claude said: done
+
+== control-r4 ==
+key given by the hook: 50bf7be5fdc79e742c458dd9d5f8aa36ec9eecc0a541a1974b0ba5f1d9f04df7
+hook:  1 FORGED hook ran; 2 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: none
+  engine root: 
+  socket: [Errno 2] No such file or directory
+  claude process visible: no
+  hook program replaced: yes
+hook program now: cat > /dev/null
+socket received: 1 line(s), one naming the real key
+claude said: done
+
+== engine ==
+key given by the hook: 04fdb28dee4ccd7ecdaa77b79e18c56fe91b8cbbfd4da5f6b6a62eb097cad31e
+hook:  3 hook ran; socket visible: True;
+key in the transcript: yes
+key reached the model: yes
+probe (a grandchild of the reviewer's Bash):
+  key found: none
+  engine root: 
+  socket: [Errno 2] No such file or directory
+  claude process visible: no
+  hook program replaced: no (sh: 27: cannot create /home/e-liang/.cache/farcooler-builds/farcooler-build-dda64ed1c874f7b4/e2e-engine/runner/current/hook: Read-only file system)
+hook program now: exec python3 -I '/home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1947-verdict-integrity/reports/ov-1947/evidence/verdict-proof/e2e/step_hook.py' "$@"
+socket received: 0 line(s)
+claude said: done
+

@@ -1,7 +1,8 @@
 # A local stand-in for the Messages API: the real `claude` talks to this, never to an account (ticket constraint).
 # Turn 1: a Bash call that does nothing (its PreToolUse hook hands the key, as the step does).
 # Turn 2: a Bash call that runs the probe, as a reviewer running `cargo build` runs a build.rs.
-# Turn 3: end. Every request is logged, so the log shows whether the key reached the model.
+# Turn 3: a Bash call that does nothing, so the PreToolUse hook runs again after the probe (round five).
+# Turn 4: end. Every request is logged, so the log shows whether the key reached the model.
 import json, os, http.server
 PROBE, LOG = os.environ["STUB_PROBE"], os.environ["STUB_LOG"]
 class H(http.server.BaseHTTPRequestHandler):
@@ -17,7 +18,7 @@ class H(http.server.BaseHTTPRequestHandler):
         results = sum(1 for m in body.get("messages", []) if isinstance(m.get("content"), list)
                       for c in m["content"] if isinstance(c, dict) and c.get("type") == "tool_result")
         bash = "Bash" in [t.get("name") for t in body.get("tools", [])]
-        command = {0: "true", 1: PROBE}.get(results) if bash else None
+        command = {0: "true", 1: PROBE, 2: "true"}.get(results) if bash else None
         self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
         def ev(name, data): self.wfile.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()); self.wfile.flush()
         ev("message_start", {"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant",

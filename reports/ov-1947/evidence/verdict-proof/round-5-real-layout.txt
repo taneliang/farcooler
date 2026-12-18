@@ -1,0 +1,10 @@
+read-only /home/e-liang/.local/share/farcooler-runner-canary/current/farcooler-canary
+read-only /home/e-liang/.local/share/farcooler-runner-canary/current
+read-only /home/e-liang/.local/share/farcooler-runner-canary
+read-only /home/e-liang/.local/share/farcoolercanary/workflow-claude-hooks-40a68a729822e66c.json
+read-only /home/e-liang/.local/share/claude
+read-only /home/e-liang/.bashrc
+read-only /home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1947-verdict-integrity/.git
+writable /home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1947-verdict-integrity
+writable /home/e-liang/.cache/farcooler-builds/farcooler-build-dda64ed1c874f7b4
+0
