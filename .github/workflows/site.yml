@@ -84,8 +84,11 @@ jobs:
           echo "channels=$channels" >> "$GITHUB_OUTPUT"
           echo "Deploying $channels"
 
-  deploy:
-    name: Deploy ${{ matrix.channel }}
+  # Checks out, installs, type-checks and tests. No secrets (ov-1949, M-1): the
+  # locked install is handed to `deploy` as a tarball, which keeps symlinks and
+  # execute bits an artifact zip would drop.
+  build:
+    name: Build ${{ matrix.channel }}
     needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -96,11 +99,6 @@ jobs:
       fail-fast: false
       matrix:
         channel: ${{ fromJSON(needs.plan.outputs.channels) }}
-    # One deploy at a time per site, and never cancel one halfway: the older
-    # commit must not be the one that finishes last.
-    concurrency:
-      group: site-${{ matrix.channel }}
-      cancel-in-progress: false
     steps:
       # Every tag, so www can find the newest stable one.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -157,20 +155,67 @@ jobs:
       - run: npm test
         working-directory: services/site
 
+      - name: Hand the composed, installed site to the deploy job
+        env:
+          FLAGS: ${{ steps.compose.outputs.flags }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/handoff"
+          printf '%s' "$FLAGS" > "$RUNNER_TEMP/handoff/flags"
+          paths=(services/site)
+          [ -d services/common ] && paths+=(services/common)
+          tar -cf "$RUNNER_TEMP/handoff/site.tar" "${paths[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: site-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/handoff
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy ${{ matrix.channel }}
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.plan.outputs.channels) }}
+    # One deploy at a time per site, and never cancel one halfway: the older
+    # commit must not be the one that finishes last.
+    concurrency:
+      group: site-${{ matrix.channel }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .nvmrc
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      # No install: the tree is what `build` composed and tested.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: site-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/handoff
+      - name: Unpack the tested site
+        run: tar -C "$GITHUB_WORKSPACE" -xf "$RUNNER_TEMP/handoff/site.tar"
+
       # Production is the top level of wrangler.toml, as in the relay's, so it
       # is spelled as no --env.
       - name: Deploy
         working-directory: services/site
         env:
           CHANNEL: ${{ matrix.channel }}
-          FLAGS: ${{ steps.compose.outputs.flags }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          FLAGS="$(cat "$RUNNER_TEMP/handoff/flags")"
           if [ "$CHANNEL" = "production" ]; then
             # shellcheck disable=SC2086 # FLAGS is a list of arguments
-            npx wrangler deploy $FLAGS
+            ./node_modules/.bin/wrangler deploy $FLAGS
           else
-            npx wrangler deploy --env "$CHANNEL"
+            ./node_modules/.bin/wrangler deploy --env "$CHANNEL"
           fi

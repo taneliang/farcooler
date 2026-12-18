@@ -87,8 +87,12 @@ concurrency:
   queue: max
 
 jobs:
-  deploy:
-    name: Deploy
+  # Installs, type-checks and tests. No secrets here, so a build script or a
+  # test that misbehaves holds nothing worth stealing (ov-1949, M-1). It hands
+  # the locked node_modules to `deploy` as a tarball, which keeps symlinks and
+  # execute bits an artifact zip would drop.
+  verify:
+    name: Verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # A fork's push must not try to deploy to the upstream account. Gated on the
@@ -145,6 +149,40 @@ jobs:
       # been touched yet.
       - run: npm test
 
+      - name: Hand the locked install to the deploy job
+        working-directory: ${{ github.workspace }}
+        run: tar -C services/relay -cf "$RUNNER_TEMP/relay-node-modules.tar" node_modules
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: relay-node-modules-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/relay-node-modules.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the Cloudflare token. It installs nothing and runs no project script:
+  # it unpacks what `verify` built from the lockfile and runs that wrangler.
+  deploy:
+    name: Deploy
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: vars.RELAY_DEPLOY == 'true'
+    defaults:
+      run:
+        working-directory: services/relay
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: relay-node-modules-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/handoff
+      - name: Unpack the locked install
+        run: tar -C . -xf "$RUNNER_TEMP/handoff/relay-node-modules.tar"
       # The account the deploy writes to is pinned in wrangler.toml, and that pin
       # wins over CLOUDFLARE_ACCOUNT_ID: wrangler reads `config.account_id` first
       # and consults the environment only when the file names none. So a secret
@@ -173,9 +211,11 @@ jobs:
       # with no arguments meaning what it has always meant.
       - name: Choose the environment
         id: env
+        env:
+          CHANNEL: ${{ inputs.environment || 'canary' }}
         run: |
           set -euo pipefail
-          channel="${{ inputs.environment || 'canary' }}"
+          channel="$CHANNEL"
           case "$channel" in
             stable)  echo "flag=" >> "$GITHUB_OUTPUT"; echo "db=farcooler" >> "$GITHUB_OUTPUT" ;;
             preview) echo "flag=--env preview" >> "$GITHUB_OUTPUT"; echo "db=farcooler-preview" >> "$GITHUB_OUTPUT" ;;
@@ -194,14 +234,19 @@ jobs:
       # migrating the WRONG CHANNEL'S data — the one mistake here that is not
       # recoverable by deploying again.
       - name: Apply migrations
-        run: npx wrangler d1 migrations apply ${{ steps.env.outputs.db }} --remote ${{ steps.env.outputs.flag }}
+        # shellcheck disable=SC2086 # FLAG is a list of arguments, or empty
+        run: ./node_modules/.bin/wrangler d1 migrations apply "$DB" --remote $FLAG
         env:
+          DB: ${{ steps.env.outputs.db }}
+          FLAG: ${{ steps.env.outputs.flag }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy
-        run: npx wrangler deploy ${{ steps.env.outputs.flag }}
+        # shellcheck disable=SC2086 # FLAG is a list of arguments, or empty
+        run: ./node_modules/.bin/wrangler deploy $FLAG
         env:
+          FLAG: ${{ steps.env.outputs.flag }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # Secrets — the APNs key, the WorkOS API key, the FCM service account —

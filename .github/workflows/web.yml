@@ -127,6 +127,17 @@ jobs:
           include-hidden-files: true
           overwrite: true
           retention-days: 14
+      # The locked install, for `deploy`, which holds the Cloudflare token and so
+      # installs nothing itself (ov-1949, M-1). A tarball keeps the symlinks and
+      # execute bits a zip would drop.
+      - run: tar -cf "$RUNNER_TEMP/web-node-modules.tar" node_modules
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-node-modules-${{ github.sha }}
+          path: ${{ runner.temp }}/web-node-modules.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   deploy:
     name: Deploy ${{ inputs.environment || 'canary' }}
@@ -180,9 +191,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: services/web/package-lock.json
-      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.gate.outputs.deploy == 'true'
+        with:
+          name: web-node-modules-${{ env.SHA }}
+          path: ${{ runner.temp }}/handoff
+          run-id: ${{ steps.gate.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Unpack the locked install
         if: steps.gate.outputs.deploy == 'true'
         working-directory: services/web
+        run: tar -xf "$RUNNER_TEMP/handoff/web-node-modules.tar"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: steps.gate.outputs.deploy == 'true'
         with:
@@ -196,4 +215,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --env canary
+        run: ./node_modules/.bin/wrangler deploy --env canary
