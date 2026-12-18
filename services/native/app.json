@@ -6,7 +6,9 @@
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "scheme": "farcooler-spike",
-    "runtimeVersion": { "policy": "fingerprint" },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
     "updates": {
       "url": "http://10.0.2.2:8787/api/manifest",
       "checkAutomatically": "ON_LOAD",
@@ -18,11 +20,23 @@
     },
     "android": {
       "package": "dev.farcooler.spike",
-      "permissions": ["android.permission.POST_NOTIFICATIONS"]
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS"
+      ]
     },
     "plugins": [
-      ["expo-build-properties", { "android": { "usesCleartextTraffic": true } }],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
       "expo-notifications"
-    ]
+    ],
+    "experiments": {
+      "tsconfigPaths": false
+    }
   }
 }
