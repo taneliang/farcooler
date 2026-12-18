@@ -58,6 +58,10 @@ def scope(path, aliases=None, seen=(), roots=()):
     return 'packages', None
 
 
+LINUX_ONLY_TESTS = re.compile(r'#\[cfg\(all\(test,\s*target_os\s*=\s*"linux"\)\)\]\s*mod\s+\w+')
+MAC_TESTS = re.compile(r'#\[cfg\(all\(test,\s*target_os\s*=\s*"macos"\)\)\]')
+
+
 def covered(selection, package, kind, name):
     if package in selection['packages']:
         return True
@@ -191,6 +195,10 @@ def check(root, selection):
             if MAC.search(content):
                 kind, name = scope(source, aliases, roots=roots)
                 file = (crate / source).relative_to(root).as_posix()
+                if LINUX_ONLY_TESTS.search(content) and not MAC_TESTS.search(content) and file not in covered_by:
+                    # ov-1985: selecting a module whose tests are all Linux-only matches no test on the Mac.
+                    errors.append(f'{file}: its tests are Linux-only; add a macOS test module or name `covered_by`')
+                    continue
                 if covered(selection, package, kind, name):
                     continue
                 if kind == 'modules' and file in covered_by and stands_in(selection, package, name, covered_by[file]):

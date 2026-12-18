@@ -1237,3 +1237,18 @@ else: print('NEVER')""#,
         for other in ["codex", "cursor", "shell"] { assert!(review_agent_refusal(other).is_some(), "{other}"); }
     }
 }
+
+/// What the Mac runs of this file (ov-1985): the Linux tests above drive bwrap, so they are Linux-only, and macOS
+/// CI selects this module so the file's macOS cfg is covered by a test that exists there.
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use super::*;
+
+    #[test]
+    fn the_review_shell_is_zsh_and_its_wrapper_confines_with_sandbox_exec() {
+        assert_eq!(REVIEW_SHELL, "/bin/zsh");
+        let script = wrapper_script(&[], &Confinement { root: "/r".into(), writable: vec![], protected: vec![], temp: "/t".into(),
+            hidden: vec![], shown: vec![] });
+        assert!(script.contains("/usr/bin/sandbox-exec"), "{script}");
+    }
+}
