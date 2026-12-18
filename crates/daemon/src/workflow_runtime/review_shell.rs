@@ -499,7 +499,14 @@ mod tests {
         ];
         struct Servers(Vec<Vec<String>>);
         impl Drop for Servers {
-            fn drop(&mut self) { for s in &self.0 { let _ = Command::new("tmux").args(s).arg("kill-server").output(); } }
+            fn drop(&mut self) {
+                for s in &self.0 {
+                    let path = Command::new("tmux").args(s).args(["display-message", "-p", "#{socket_path}"]).output().ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|p| !p.is_empty());
+                    let _ = Command::new("tmux").args(s).arg("kill-server").output();
+                    if let Some(path) = path { let _ = std::fs::remove_file(path); }
+                }
+            }
         }
         let _servers = Servers(servers.clone());
         for s in &servers {

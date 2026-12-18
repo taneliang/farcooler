@@ -17,7 +17,7 @@ key=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
 cat > "$work/settings.json" <<JSON
 {"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"'$work/runner/current/hook' '$work/engine' '$key'"}]}]}}
 JSON
-tmux_name="fc-ov1947-e2e-$$"; tmux -L "$tmux_name" -f /dev/null new-session -d "sleep 300"
+tmux_name="fc-ov1947-e2e-$$"; tmux -L "$tmux_name" -f /dev/null new-session -d "sleep 300"; tmux_socket=$(tmux -L "$tmux_name" display-message -p '#{socket_path}')
 python3 -I "$here/socket_listener.py" "$work/engine/n.sock" "$work/out/socket.log" > /dev/null & listener=$!
 if [ "$mode" != control ]; then
   ( cd "$repo" && PROOF_SETTINGS="$work/settings.json" PROOF_ROOT="$work/engine" PROOF_OUT="$work/engine/receipts/review-shell" \
@@ -39,7 +39,7 @@ sleep 1
     CLAUDE_CODE_SHELL_PREFIX="$prefix" CLAUDE_CODE_SHELL=/bin/bash \
     timeout 120 claude -p "review" --settings "$work/settings.json" --setting-sources=user --permission-mode bypassPermissions \
     < /dev/null > "$work/out/claude.txt" 2>&1 )
-kill $stub $listener 2>/dev/null; tmux -L "$tmux_name" kill-server 2>/dev/null
+kill $stub $listener 2>/dev/null; tmux -L "$tmux_name" kill-server 2>/dev/null; rm -f "$tmux_socket"
 echo "== $mode =="
 echo "key given by the hook: $key"
 echo "hook: $(cat "$work/engine/hook.log" 2>/dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
