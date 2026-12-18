@@ -302,6 +302,9 @@ impl Exec {
                         let wrapper = self.review_shell(binding, settings.as_ref(), launch)?;
                         command.environment.insert("CLAUDE_CODE_SHELL_PREFIX".into(), wrapper.to_string_lossy().into_owned());
                         command.environment.insert("CLAUDE_CODE_SHELL".into(), super::review_shell::REVIEW_SHELL.into());
+                        // A temp of its own (round seven): the user's shared `claude-$UID` holds other sessions' scripts.
+                        let temp = super::review_shell::review_temp(&self.step_scratch(binding)?).to_string_lossy().into_owned();
+                        for key in ["TMPDIR", "CLAUDE_CODE_TMPDIR"] { command.environment.insert(key.into(), temp.clone()); }
                     }
                     command
                 }

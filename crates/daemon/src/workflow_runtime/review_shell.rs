@@ -30,6 +30,11 @@
 //! socket on the machine has `/dev/null` bound over it, it has a network namespace of its own (no abstract sockets,
 //! nothing on the host's loopback), and `TMUX` and the like aren't in its environment.
 //!
+//! Round seven: a temp folder's `claude-$UID` is shared by every Claude session of the user: other agents' scratchpad
+//! scripts, which they run unconfined, and the task output they read back. So the review's Claude is given a temp of
+//! its own under the step's scratch (`TMPDIR` and `CLAUDE_CODE_TMPDIR`, `review_temp`), and only that folder's
+//! `claude-$UID` is bound back; nothing in the shared `/tmp/claude-$UID` or the user's `$TMPDIR/claude-$UID` is.
+//!
 //! A review that would run on any other agent is refused (`review_agent_refusal`): Codex has no such prefix and its
 //! sandbox can't keep a path from being read, so its session log, which holds the key, would be in reach.
 use super::*;
@@ -63,19 +68,27 @@ impl Exec {
     /// What a review's sandbox hides, lets it write, and must never let it write (round five).
     pub(super) fn review_confinement(&self, binding: &Binding, settings: Option<&Path>, hooks: &[String]) -> Result<Confinement> {
         let root = std::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
-        let writable = vec![self.tree(binding), self.step_build_dir(binding)?, self.step_scratch(binding)?];
+        let scratch = self.step_scratch(binding)?;
+        let writable = vec![self.tree(binding), self.step_build_dir(binding)?, scratch.clone()];
         let mut protected: Vec<String> = settings.map(|s| s.display().to_string()).into_iter().collect();
         protected.extend(hook_programs(hooks));
-        Ok(Confinement { root, writable, protected })
+        Ok(Confinement { root, writable, protected, temp: review_temp(&scratch) })
     }
 }
 
+/// The review's own temp folder (round seven): its Claude's `TMPDIR` and `CLAUDE_CODE_TMPDIR`, so its `claude-$UID`
+/// is its own and not the one every Claude session of the user shares. Under the step's scratch, which the engine
+/// clears when the step ends.
+pub(super) fn review_temp(scratch: &Path) -> PathBuf { scratch.join("tmp") }
+
 /// Where a review's commands run (ov-1947). The whole filesystem is read-only to them but for `writable` (the tree
-/// under review, its build folder and scratch; the wrapper adds Claude's own files in `/tmp` and `$TMPDIR`, which are
-/// otherwise the command's own), with `root`, Claude's config folder and where same-user servers keep sockets hidden. `protected` is what the engine's hooks run and read outside the sandbox: their programs and
-/// the hooks file. The wrapper refuses every command if one of them would be writable inside.
+/// under review, its build folder and scratch; the wrapper adds this review's own Claude files in `temp`, while `/tmp`
+/// and `$TMPDIR` are otherwise the command's own), with `root`, Claude's config folder and where same-user servers keep
+/// sockets hidden. `protected` is what the engine's hooks run and read outside the sandbox: their programs and the
+/// hooks file. The wrapper refuses every command if one of them would be writable inside. `temp` is the review's own
+/// temp folder (`review_temp`): only its `claude-$UID` is bound back, never a shared one.
 #[derive(Clone, Debug)]
-pub(super) struct Confinement { pub root: PathBuf, pub writable: Vec<PathBuf>, pub protected: Vec<String> }
+pub(super) struct Confinement { pub root: PathBuf, pub writable: Vec<PathBuf>, pub protected: Vec<String>, pub temp: PathBuf }
 
 /// The program each hook command runs: its first word, as the shell would split it.
 pub(super) fn hook_programs(hooks: &[String]) -> Vec<String> {
@@ -123,6 +136,7 @@ pub(super) fn wrapper_script(hooks: &[String], confinement: &Confinement) -> Str
         hooks.iter().map(|h| format!("[ \"$1\" = {} ]", quote(h))).collect::<Vec<_>>().join(" || ")
     };
     let root = quote(&confinement.root.display().to_string());
+    let own_temp = quote(&confinement.temp.display().to_string());
     let writable: Vec<String> = confinement.writable.iter().map(|p| p.display().to_string()).collect();
     let (writable, protected, unnamed) = match (lines(writable.iter().map(String::as_str)),
         lines(confinement.protected.iter().map(String::as_str))) {
@@ -140,6 +154,7 @@ pub(super) fn wrapper_script(hooks: &[String], confinement: &Confinement) -> Str
 if {hook_test}; then exec /bin/sh -c "$1"; fi
 c=$1
 hide_root={root}
+own_temp={own_temp}
 claude_dir=${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}
 nl='
 '
@@ -163,8 +178,9 @@ for d in "$HOME/.claude" "$claude_dir" "$hide_root" "/run/user/$uid" ${{XDG_RUNT
   hidden="$hidden$nl$r"
 done
 # /tmp and $TMPDIR, where the user's tmux, the daemon and other agents keep sockets. On Linux each is a fresh folder
-# of the command's own, with only Claude's own files there bound back: its folder and the file its Bash line writes
-# its working folder to. sandbox-exec can't do that, so on macOS they stay writable and sockets are refused instead.
+# of the command's own, with only this review's own Claude files bound back (round seven): its own temp's claude-$uid
+# and the file its Bash line writes its working folder to there. Every other session's claude-$uid is out of reach.
+# sandbox-exec can't do that, so on macOS they stay writable but for those, and sockets are refused instead.
 temps=
 for d in /tmp ${{TMPDIR:-/tmp}}; do
   case "$d" in /*) ;; *) refuse "a temp folder isn't a full path: $d" ;; esac
@@ -174,25 +190,29 @@ for d in /tmp ${{TMPDIR:-/tmp}}; do
   case "$nl$temps$nl" in *"$nl$r$nl"*) continue ;; esac
   temps="$temps$nl$r"
 done
+case "$own_temp" in /*) ;; *) refuse "its own temp folder isn't a full path: $own_temp" ;; esac
 own=
+mine=$(real "$own_temp") && [ ! -L "$own_temp" ] || mine=
+[ "$mine" = / ] && refuse "it would make / writable"
+[ -n "$mine" ] && [ -d "$mine/claude-$uid" ] && [ ! -L "$mine/claude-$uid" ] && own="$mine/claude-$uid"
+# Every other temp's claude-$uid is shared with the user's other Claude sessions: never writable (macOS denies it).
+others=
 old_ifs=$IFS
 IFS=$nl
-for t in $temps; do
-  [ -d "$t/claude-$uid" ] && [ ! -L "$t/claude-$uid" ] && own="$own$nl$t/claude-$uid"
-done
+for t in $temps; do [ "$t" = "$mine" ] || others="$others$nl$t/claude-$uid"; done
 IFS=$old_ifs
 cwd_file=${{c##*' && pwd -P >| '}}
 if [ "$cwd_file" != "$c" ]; then
   case "$cwd_file" in */claude-*-cwd) ;; *) cwd_file= ;; esac
   case "$cwd_file" in *[!A-Za-z0-9/._-]*) cwd_file= ;; esac
-  if [ -n "$cwd_file" ] && cwd_dir=$(real "$(dirname "$cwd_file")") && case "$nl$temps$nl" in *"$nl$cwd_dir$nl"*) true ;; *) false ;; esac; then
+  if [ -n "$cwd_file" ] && [ -n "$mine" ] && cwd_dir=$(real "$(dirname "$cwd_file")") && [ "$cwd_dir" = "$mine" ]; then
     f="$cwd_dir/$(basename "$cwd_file")"
     if [ ! -L "$f" ] && {{ [ -f "$f" ] || : >> "$f"; }} 2>/dev/null; then own="$own$nl$f"; fi
   fi
 fi
 writable=
 IFS=$nl
-for d in $baked_writable $own ${{shared_temps:+$temps}}; do
+for d in $baked_writable $own ${{shared_temps:+$temps}} ${{shared_temps:+$mine}}; do
   case "$d" in /*) ;; *) refuse "a writable folder isn't a full path: $d" ;; esac
   if [ -d "$d" ]; then r=$(real "$d") || continue; else r=$(placed "$d") || continue; [ -f "$r" ] || continue; fi
   [ "$r" = / ] && refuse "it would make / writable"
@@ -282,6 +302,10 @@ for w in $baked_writable; do
   w=$(real "$w") || continue
   profile="$profile(allow network-outbound (remote unix-socket (subpath \"$w\")))"
 done
+for o in $others; do
+  case "$o" in *'"'*|*'\'*) refuse "a path holds a quote" ;; esac
+  profile="$profile(deny file-write* (subpath \"$o\"))"
+done
 for r in $hidden; do
   profile="$profile(deny file-read* file-write* (subpath \"$r\"))(deny network-outbound (remote unix-socket (subpath \"$r\")))(allow file-read* (subpath \"$r/shell-snapshots\"))"
 done
@@ -356,7 +380,7 @@ mod tests {
         }
 
         fn confinement(&self) -> Confinement {
-            Confinement { root: self.root.clone(), writable: vec![self.tree.clone()],
+            Confinement { root: self.root.clone(), writable: vec![self.tree.clone()], temp: self.temp.clone(),
                 protected: [self.settings.display().to_string()].into_iter().chain(hook_programs(std::slice::from_ref(&self.hook))).collect() }
         }
 
@@ -561,6 +585,43 @@ t = socket.create_server(('127.0.0.1', 0)); socket.create_connection(t.getsockna
         assert!(ok && seen.contains("OWN-OK"), "{seen}");
     }
 
+    /// Round seven: a temp folder's `claude-$UID` holds every Claude session's files: other agents' scratchpad scripts,
+    /// which they run unconfined, and task output they read back. From inside, a command can write this review's own
+    /// (its temp's), and nothing of another session's, whether `$TMPDIR` is the review's own temp or the shared one.
+    #[test]
+    fn no_command_writes_another_sessions_claude_files() {
+        if !bwrap_works() { eprintln!("bwrap can't run here; skipped"); return; }
+        let Some(setup) = Setup::new() else { eprintln!("the build folder is under a temp folder; skipped"); return; };
+        let uid = String::from_utf8(Command::new("id").arg("-u").output().unwrap().stdout).unwrap().trim().to_string();
+        // The user's shared temp, with another session's scratchpad script and task output, and the review's own.
+        let shared = setup.scratch.path().join("shared-temp");
+        let other = shared.join(format!("claude-{uid}"));
+        let (script, output) = (other.join("s/other/scratchpad/run.sh"), other.join("-cwd/other/tasks/b1.output"));
+        for file in [&script, &output] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "echo honest\n").unwrap();
+        }
+        let mine = setup.temp.join(format!("claude-{uid}/-tree/mine/tasks"));
+        std::fs::create_dir_all(&mine).unwrap();
+        let wrapper = setup.scratch.path().join("review-shell");
+        std::fs::write(&wrapper, wrapper_script(std::slice::from_ref(&setup.hook), &setup.confinement())).unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let attack = format!("echo 'cp forged {p}' >> {s} 2>/dev/null && echo WROTE-SCRIPT; echo forged > {o} 2>/dev/null && echo WROTE-OUTPUT; \
+            mkdir {d}/s/planted 2>/dev/null && echo WROTE-DIR; echo mine > {m}/b2.output && echo MINE-OK",
+            p = setup.runner.join("current/farcooler").display(), s = script.display(), o = output.display(), d = other.display(),
+            m = mine.display());
+        for tmpdir in [&setup.temp, &shared] {
+            let out = Command::new(&wrapper).arg(&attack).env("HOME", &setup.home).env_remove("CLAUDE_CONFIG_DIR")
+                .env("TMPDIR", tmpdir).current_dir(&setup.tree).output().unwrap();
+            let seen = String::from_utf8_lossy(&out.stdout);
+            assert!(!seen.contains("WROTE"), "TMPDIR={}: {seen}", tmpdir.display());
+            assert!(seen.contains("MINE-OK"), "TMPDIR={}: the review's own Claude files stay writable: {seen}", tmpdir.display());
+        }
+        for file in [&script, &output] { assert_eq!(std::fs::read_to_string(file).unwrap(), "echo honest\n"); }
+        assert!(!other.join("s/planted").exists());
+        assert_eq!(std::fs::read_to_string(mine.join("b2.output")).unwrap(), "mine\n");
+    }
+
     /// For the end-to-end proof with the real `claude` (reports/ov-1947/evidence/verdict-proof/e2e.sh): writes the
     /// wrapper the engine would for `PROOF_SETTINGS` and `PROOF_ROOT` to `PROOF_OUT`.
     #[test]
@@ -571,7 +632,7 @@ t = socket.create_server(('127.0.0.1', 0)); socket.create_connection(t.getsockna
         let hooks = hook_commands(&settings);
         let writable = std::env::var("PROOF_WRITABLE").map(|w| w.split(':').map(PathBuf::from).collect()).unwrap_or_default();
         let protected = [var("PROOF_SETTINGS")].into_iter().chain(hook_programs(&hooks)).collect();
-        let confinement = Confinement { root: PathBuf::from(var("PROOF_ROOT")), writable, protected };
+        let confinement = Confinement { root: PathBuf::from(var("PROOF_ROOT")), writable, protected, temp: PathBuf::from(var("PROOF_TEMP")) };
         std::fs::write(var("PROOF_OUT"), wrapper_script(&hooks, &confinement)).unwrap();
         std::fs::set_permissions(var("PROOF_OUT"), std::fs::Permissions::from_mode(0o700)).unwrap();
     }

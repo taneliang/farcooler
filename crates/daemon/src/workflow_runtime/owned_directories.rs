@@ -49,6 +49,10 @@ impl Exec {
             return Err(error.into());
         }
         if key == SCRATCH_ENV { super::builder_vms::homes(&path, &mut command.environment); }
+        // An agent review's own temp (ov-1947 round seven), private as Claude requires of `CLAUDE_CODE_TMPDIR`.
+        if key == SCRATCH_ENV && matches!(binding.effect.kind, EffectKind::Execute(StageKind::Review(super::Reviewer::Agent))) {
+            std::fs::DirBuilder::new().mode(0o700).create(super::review_shell::review_temp(&path))?;
+        }
         if key == BUILD_ENV { command.environment.insert("CARGO_TARGET_DIR".into(), path.join("target").to_string_lossy().into_owned()); }
         command.environment.insert(key.into(), path_text);
         Ok(())

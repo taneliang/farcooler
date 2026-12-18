@@ -243,6 +243,12 @@ async fn the_verdict_command_writes_the_receipt_the_gate_reads() {
     assert_eq!(confinement.root, engine_root);
     assert_eq!(confinement.writable, vec![runtime.tree(&binding), runtime.step_build_dir(&binding).unwrap(), runtime.step_scratch(&binding).unwrap()]);
     assert!(confinement.protected.contains(&settings.path.display().to_string()), "{:?}", confinement.protected);
+    // Its Claude has a temp of its own under the step's scratch, private, and only its `claude-$UID` is bound back
+    // (round seven): the user's shared one holds other sessions' scripts.
+    let temp = super::review_shell::review_temp(&runtime.step_scratch(&binding).unwrap());
+    assert_eq!(confinement.temp, temp);
+    for key in ["TMPDIR", "CLAUDE_CODE_TMPDIR"] { assert_eq!(env(key).map(PathBuf::from), Some(temp.clone()), "{key}"); }
+    assert_eq!(std::fs::metadata(&temp).unwrap().permissions().mode() & 0o777, 0o700);
     assert!(super::review_shell::hook_programs(&hooks).iter().all(|p| confinement.protected.contains(p)));
     assert_eq!(std::fs::read_to_string(&wrapper).unwrap(), super::review_shell::wrapper_script(&hooks, &confinement));
     // Nor is the key kept where the engine keeps its receipts.
