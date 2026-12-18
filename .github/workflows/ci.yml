@@ -193,6 +193,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: python3 scripts/macos-rust-tests.py --self-test --check
+      # Every time, as a product change alone can break it and skips the lane
+      # tests that also run it (ov-1946).
+      - run: python3 scripts/landing-policy-test.py LandingReachTests.test_services_read_nothing_outside_the_folders_listed
       - run: python3 scripts/landing-gate-test.py
         if: ${{ !contains(needs.changes.outputs.skip_self_tests, ' landing-gate-test.py ') }}
       # Reproduce a gate launched by scripts/heavy: private test queues must

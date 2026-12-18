@@ -40,7 +40,8 @@ ENGINE_CHECK = ("test/browser/walk-ticket.mjs", "engine")
 # The Rust that makes the page the Engine view's check draws: the client core's view, and the daemon test that writes it.
 ENGINE_SOURCE = re.compile(r"crates/(?:client|daemon)/src/(?:\w+/)*engine_(?:view|page)")
 # What each service's tests and bundle read outside its own folder; landing-policy-test.py lists their `../` paths.
-SERVICES = {"relay": ("services/relay/", "services/common/", "test/fixtures/"),
+SERVICES = {"relay": ("services/relay/", "services/common/", "test/fixtures/",
+                      "services/web/src/web-push-worker.ts"),  # test/e2e/push-walk.mjs runs it
             "site": ("services/site/", "services/common/", "services/relay/wrangler.toml", "test/fixtures/")}
 # Paths no other service reads. Anything else (a script the gate runs them with, a workflow) runs them.
 NO_SERVICE = ("crates/", "proto/", "docs/", "reports/", ".claude/", ".cargo/", "services/", "test/", ".config/",
