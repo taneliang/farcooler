@@ -25,7 +25,9 @@ is nothing to draw yet.
   sizes and the real line at 390; the spinner's places. The grid check failed at all five sizes before the fix.
 - `walk-reconnect.mjs daemon --part sleep`: every case fails if a notice with nothing to tap is ever shown.
 - `reconnect.test.ts` and `glacier-pane.test.ts` (the real line parses as one paragraph).
-- No `cargo mutants` proof: no Rust file changed, and no test was moved or deleted.
+- All passed: `npm test`; `shared-core-lint.py` and `copy-lint.py`; `layout-check.mjs page`; the page, daemon, dist,
+  runner and three-browser engines stages of the walks. The walk ticket's `engine` stage was not run.
+- The final proof is that run. No `cargo mutants` proof: no Rust file changed, and no test was moved or deleted.
 
 ## Not done
 
