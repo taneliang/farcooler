@@ -456,9 +456,25 @@ Standing regression tests:
   (and count as writable for the hooks' check), but for every `claude-$UID` other than the review's own (round seven), and unix-socket connections are refused everywhere but under the
   tree, build folder and scratch, and loopback is refused. Unverified, like the rest of the macOS branch.
 
+## Tests run (round nine)
+
+`cargo nextest run -p farcooler-daemon --test-threads 4 --no-fail-fast` (load about 18 from other lanes): 4465 run,
+4460 passed, 5 failed. Three are the known ones that read the calling process's ancestry under `claude` (listed under
+round four). `plan_layer_over_the_socket::the_boards_wire_reads_are_the_same_bytes_without_the_layer` is round six's
+time-dependent Needs You rank. `coding_setup_rerun_tests::nov16_runner_outage_reruns_2895s_ci_while_2924_lands`
+passed on a rerun. This ticket changes neither of those last two. All 38 `review_shell` and `gate_tests` tests passed in
+that run, with `a_socket_that_comes_and_goes_stops_no_command` running beside the others. Before that, `review_shell`
+alone passed three times in a row (9 of 9). The control (bound at one try) failed as described above. By hand: killing
+the wrapper left no process of the command's behind, and 30 runs of `exit 7` each exited 7. `e2e.sh` in `engine` and
+`control-r6` modes gave round seven's result with the new wrapper
+(`evidence/verdict-proof/round-9-output.txt`).
+
 ## Tests run (round eight)
 
-See the end of this report.
+Round eight's report pointed here but never recorded what it ran. Its commit names the standing test
+`gate_tests::a_review_with_a_check_beside_it_is_refused_and_runs_nothing` and its control (with the refusal taken
+out, the test fails at its first assertion, phase `WaitingJoin`). I don't have that run's output, so I don't list
+more. Round nine's full run above covers round eight's code too.
 
 ## Tests run (round six)
 
