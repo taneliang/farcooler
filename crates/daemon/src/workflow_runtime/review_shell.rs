@@ -1217,7 +1217,7 @@ else: print('NEVER')""#,
     fn the_engines_socket_folders_are_the_daemons_not_the_commands() {
         let base = Path::new("/home/u/.cache/farcooler-builds");
         let folders = engine_socket_folders(base);
-        assert_eq!(folders.first(), Some(&std::env::temp_dir()), "{folders:?}");
+        assert_eq!(folders.first(), Some(&std::env::temp_dir()), "{folders:?}"); // leak-exempt: compares a path, makes nothing
         assert_eq!(folders.last().map(PathBuf::as_path), Some(base), "{folders:?}");
         assert!(folders.iter().all(|f| f.is_absolute()), "{folders:?}");
     }
