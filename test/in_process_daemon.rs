@@ -70,7 +70,7 @@ pub async fn serve(root: &Path) -> InProcess {
     let server = tokio::spawn(async move {
         listener
             .serve_with_pid(move |preamble, pid| {
-                let peer = admit_preamble(&service, preamble.as_ref())?;
+                let peer = admit_preamble(&service, preamble.as_ref(), pid)?;
                 Some((
                     HandshakeConfig { daemon_version: farcooler_protocol::BUILD.to_string() },
                     RpcFactory::new(service.clone(), watcher.clone(), shutdown.clone(), peer).with_socket_caller(pid),
