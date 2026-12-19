@@ -738,6 +738,43 @@ async fn a_passkey_assertion_must_be_this_apps_and_verified() {
     assert!(lines(&r).contains(&"tv-c".to_string()));
 }
 
+/// An assertion made through Android's Credential Manager (ov-1965) says it
+/// came from `android:apk-key-hash:<the app's certificate>`, with the app's
+/// package after it, as Play services writes it. The runner takes that origin
+/// only when the app host's list names the certificate, and every other check
+/// still holds.
+#[test]
+fn an_android_apps_assertion_counts_only_for_a_listed_certificate() {
+    let web = Device::new("phone-a", 16);
+    let host = farcooler_fence::app_host();
+    let print = (0u8..32).map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+    let android = farcooler_protocol::android_apps::android_origin(&print).unwrap();
+    let listed = vec![format!("https://{host}"), android.clone()];
+    let page_only = vec![format!("https://{host}")];
+    let pins = vec!["SHA256:pin".to_string()];
+    let assertion = |origin: &str, flags: u8| {
+        let req = web.assert("SHA256:pin", revoke_req("pad-b", false), &[3; 32], flags, 1, origin);
+        let mut step_up = req.step_up.unwrap();
+        // Play services' shape: its own key after the origin, signed over.
+        let json = String::from_utf8(step_up.client_data_json.to_vec()).unwrap().replace("\"}", "\",\"androidPackageName\":\"dev.farcooler.app\"}");
+        let mut signed = step_up.authenticator_data.to_vec();
+        signed.extend_from_slice(&Sha256::digest(json.as_bytes()));
+        step_up.signature = web.sign(&signed).into();
+        step_up.client_data_json = json.into_bytes().into();
+        step_up
+    };
+    let check = |step_up: &pb::StepUp, origins: &[String]| {
+        verify(ALG_WEBAUTHN, &web.public(), step_up, &Context { client_id: "phone-a", host_pins: &pins, app_host: host, origins })
+    };
+    assert_eq!(check(&assertion(&android, UP_UV), &listed).unwrap(), Some(1), "a listed app's verified assertion");
+    assert!(check(&assertion(&android, UP_UV), &page_only).is_err(), "an app the host didn't list");
+    assert!(check(&assertion(&android, 0x01), &listed).is_err(), "a listed app's, nobody verified");
+    let other = farcooler_protocol::android_apps::android_origin(&print.replace("00:", "FF:")).unwrap();
+    assert!(check(&assertion(&other, UP_UV), &listed).is_err(), "another certificate");
+    // What this build lists: the page, then only what proto/android-apps.json names.
+    assert_eq!(app_origins()[0], format!("https://{host}"));
+}
+
 /// Decision 2: a browser's passkey takes access away and adds none. It
 /// revokes and removes; it enrolls, approves and proposes nothing, and its
 /// refusal leaves everything where it was.

@@ -24,6 +24,13 @@
 //! to a 404 (`services/web/test/headers.test.ts`). Never add a subdomain under
 //! an app host, or that file.
 //!
+//! **The one delegation is `assetlinks.json`** (ov-1965): the host names the
+//! owner's own Android builds, by their signing certificate, and Play services
+//! then lets those apps use the passkey. Its list is `proto/android-apps.json`
+//! (`farcooler_protocol::android_apps`), the same list the runner and this
+//! module take an `android:apk-key-hash:` origin from. Only release
+//! certificates the owner holds; it starts empty.
+//!
 //! **What an assertion must say before it is sent** ([`signature_blob`]). sshd
 //! checks the signature against its own copy of the signed data and the
 //! line's application, so a wrong assertion would only fail there. These are
@@ -126,13 +133,20 @@ struct ClientData {
 /// ```
 ///
 /// Refused, with why, unless the assertion is for [`rp_id`] with the person's
-/// touch, over exactly `data`, from `https://` + [`rp_id`] in a top-level page.
+/// touch, over exactly `data`, from `https://` + [`rp_id`] in a top-level page,
+/// or from an Android build the host lists.
 pub fn signature_blob(data: &[u8], assertion: &Assertion) -> Result<Vec<u8>, String> {
     signature_blob_for(rp_id(), data, assertion)
 }
 
 /// [`signature_blob`] as a build for `rp_id` would answer.
 pub fn signature_blob_for(rp_id: &str, data: &[u8], assertion: &Assertion) -> Result<Vec<u8>, String> {
+    signature_blob_from(rp_id, &farcooler_protocol::android_apps::passkey_origins(rp_id), data, assertion)
+}
+
+/// [`signature_blob_for`], taking an assertion from any of `origins`: the
+/// page's, and the Android builds the host lists (ov-1965).
+pub fn signature_blob_from(rp_id: &str, origins: &[String], data: &[u8], assertion: &Assertion) -> Result<Vec<u8>, String> {
     let auth = &assertion.authenticator_data;
     if auth.len() < 37 {
         return Err(format!("the authenticator data is {} bytes, shorter than 37", auth.len()));
@@ -153,9 +167,8 @@ pub fn signature_blob_for(rp_id: &str, data: &[u8], assertion: &Assertion) -> Re
     if client.challenge != Base64UrlUnpadded::encode_string(data) {
         return Err("the assertion signed something other than this login".into());
     }
-    let origin = format!("https://{rp_id}");
-    if client.origin != origin {
-        return Err(format!("the assertion came from {}, not {origin}", client.origin));
+    if !origins.contains(&client.origin) {
+        return Err(format!("the assertion came from {}, not https://{rp_id}", client.origin));
     }
     if client.cross_origin || client.top_origin.is_some() {
         return Err("the assertion came from a page inside a frame".into());

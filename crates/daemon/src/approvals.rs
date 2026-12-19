@@ -300,7 +300,7 @@ pub fn grant(svc: &Service, peer: &Peer, p: pb::ApprovalGrant) -> Result<result:
         ..Default::default()
     };
     // The statement names the Mac, not the phone: the phone approves for it.
-    let context = Context { client_id: &a.device, host_pins: &pins, app_host: farcooler_fence::app_host() };
+    let context = Context { client_id: &a.device, host_pins: &pins, app_host: farcooler_fence::app_host(), origins: &crate::step_up::app_origins() };
     step_up::verify(ALG_DEVICE, &key.public_key, &signed, &context).inspect_err(|_| tracing::warn!(device = me, "refused: an approval that didn't verify"))?;
     if !svc.sessions().approvals.advance(&a.id, Phase::Pending, Phase::Granted, now) {
         return Err(DomainError::Conflict { what: "approval_expired" });

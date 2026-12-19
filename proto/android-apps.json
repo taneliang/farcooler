@@ -1,0 +1,7 @@
+{
+  "about": "The Android builds each app host's passkeys may sign for (ov-1965). The app host serves these as /.well-known/assetlinks.json (services/web), and a runner takes a passkey's assertion from android:apk-key-hash:<SHA-256 of the certificate> only for a certificate listed here (crates/protocol android_apps). Only the owner's release signing certificates: never a debug keystore's. Empty: no Android build signs in, and the host serves no file.",
+  "hosts": {
+    "app.farcooler.com": [],
+    "app.canary.farcooler.com": []
+  }
+}

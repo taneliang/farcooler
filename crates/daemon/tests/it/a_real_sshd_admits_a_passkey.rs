@@ -104,12 +104,41 @@ async fn a_verified_passkey_login_is_the_proof_the_runner_reads() {
             signature: signature.into(),
             ..Default::default()
         };
-        let read = login_proof(&point, &proof, host());
+        let read = login_proof(&point, &proof, host(), &[format!("https://{}", host())]);
         assert_eq!(read.is_ok(), proves, "a {tamper:?} login: {read:?}");
         if let Ok(session_id) = read {
             assert_eq!(session_id.len(), 32, "the session id of a SHA-256 key exchange");
         }
     }
+}
+
+/// An Android build's passkey login (ov-1965): sshd takes the app's origin,
+/// since it checks only that the client data names the origin the signature
+/// carries, and the runner reads it as a login proof only for an app the host
+/// lists (`proto/android-apps.json`).
+#[tokio::test]
+async fn an_android_apps_passkey_login_passes_sshd_and_the_runner_reads_it_only_when_listed() {
+    use farcooler_daemon::step_up::login_proof;
+    use farcooler_protocol::v1::StepUp;
+
+    let passkey = Passkey::new();
+    let point = passkey.key.verifying_key().to_sec1_point(false).as_bytes().to_vec();
+    let runner = real_sshd::start_with(Some(&passkey.public_line()), DEVICE, Scope::Control).await;
+    let mut session = connect(&runner).await;
+    let mut signer = passkey.signer(Tamper::Android);
+    let auth = session.authenticate_publickey_with(user(), passkey.public_key(), None, &mut signer).await.expect("the auth exchange");
+    assert!(auth.success(), "sshd refused the Android app's passkey: {auth:?}");
+    let (authenticator_data, client_data_json, signature) = signer.made.lock().unwrap().take().expect("an assertion");
+    let proof = StepUp {
+        alg: farcooler_daemon::step_up::ALG_PASSKEY_LOGIN.into(),
+        authenticator_data: authenticator_data.into(),
+        client_data_json: client_data_json.into(),
+        signature: signature.into(),
+        ..Default::default()
+    };
+    let page = format!("https://{}", host());
+    assert!(login_proof(&point, &proof, host(), &[page.clone(), android_origin()]).is_ok(), "a listed app's login");
+    assert!(login_proof(&point, &proof, host(), &[page]).is_err(), "an app the host doesn't list");
 }
 
 /// The same assertion with one bit of `s` flipped is refused: sshd verifies
@@ -191,6 +220,17 @@ enum Tamper {
     OtherRpId,
     /// The person verified as well as present (ov-1968).
     Verified,
+    /// Made through Android's Credential Manager for an app (ov-1965), the
+    /// person verified: its origin is the app's certificate, and Play
+    /// services adds the package after it.
+    Android,
+}
+
+/// The made-up certificate a [`Tamper::Android`] assertion's app is signed
+/// with: 00, 01, … 1F.
+fn android_origin() -> String {
+    let print = (0u8..32).map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+    farcooler_protocol::android_apps::android_origin(&print).unwrap()
 }
 
 impl Passkey {
@@ -267,14 +307,17 @@ impl Assertions {
     /// `webauthn-sk-ecdsa-sha2-nistp256@openssh.com` over `data`, the SSH
     /// session's signed data, which a browser passes as the challenge.
     fn assertion(&self, data: &[u8]) -> Vec<u8> {
-        let origin = format!("https://{}", host());
+        let (origin, after) = match self.tamper {
+            Tamper::Android => (android_origin(), r#","androidPackageName":"dev.farcooler.app""#),
+            _ => (format!("https://{}", host()), r#","crossOrigin":false"#),
+        };
         let client_data = format!(
-            r#"{{"type":"webauthn.get","challenge":"{}","origin":"{origin}","crossOrigin":false}}"#,
+            r#"{{"type":"webauthn.get","challenge":"{}","origin":"{origin}"{after}}}"#,
             base64(data, URL_SAFE, false)
         );
         let flags = match self.tamper {
             Tamper::NoTouch => 0,
-            Tamper::Verified => USER_PRESENT | 0x04,
+            Tamper::Verified | Tamper::Android => USER_PRESENT | 0x04,
             _ => USER_PRESENT,
         };
         let counter: u32 = 1;

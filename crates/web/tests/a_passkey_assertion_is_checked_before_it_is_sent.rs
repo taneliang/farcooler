@@ -71,6 +71,25 @@ fn an_assertion_from_another_origin_is_refused() {
     assert!(refusal(Tamper::OtherOrigin).contains("came from https://canary.farcooler.com"));
 }
 
+/// An Android build's assertion (ov-1965) is taken from an app the host
+/// lists, and from no other: this build lists none until the owner adds a
+/// release certificate to proto/android-apps.json.
+#[test]
+fn an_android_apps_assertion_is_taken_only_from_a_listed_app() {
+    let assertion = SoftPasskey::with(Tamper::Android).assertion(RP, DATA);
+    let app = farcooler_protocol::android_apps::android_origin(&soft_passkey::android_cert()).unwrap();
+    let listed = [format!("https://{RP}"), app.clone()];
+    let blob = passkey::signature_blob_from(RP, &listed, DATA, &assertion).expect("a listed app's assertion");
+    // The origin sshd is told is the app's, beside the client data that names it.
+    let mut origin = (app.len() as u32).to_be_bytes().to_vec();
+    origin.extend_from_slice(app.as_bytes());
+    assert!(blob.windows(origin.len()).any(|w| w == origin));
+    let refused = passkey::signature_blob_from(RP, &listed[..1], DATA, &assertion).expect_err("an unlisted app");
+    assert!(refused.contains("came from android:apk-key-hash:"), "{refused}");
+    let shipped = farcooler_protocol::android_apps::passkey_origins(RP);
+    assert_eq!(passkey::signature_blob_for(RP, DATA, &assertion).is_ok(), shipped.contains(&app));
+}
+
 #[test]
 fn an_assertion_from_a_framed_page_is_refused() {
     assert!(refusal(Tamper::CrossOrigin).contains("inside a frame"));

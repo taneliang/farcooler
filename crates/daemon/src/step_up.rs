@@ -310,6 +310,20 @@ pub struct Context<'a> {
     pub host_pins: &'a [String],
     /// The app host a passkey signs for (`fence::passkey::app_host`).
     pub app_host: &'a str,
+    /// The origins an assertion for it may come from: its page, and the
+    /// Android builds its `assetlinks.json` names
+    /// (`farcooler_protocol::android_apps::passkey_origins`, ov-1965).
+    pub origins: &'a [String],
+}
+
+/// Whether clientDataJSON's `origin` is one of `origins`.
+fn origin_in(origin: Option<&str>, origins: &[String]) -> bool {
+    origin.is_some_and(|origin| origins.iter().any(|o| o == origin))
+}
+
+/// This build's origins for its app host.
+pub fn app_origins() -> Vec<String> {
+    farcooler_protocol::android_apps::passkey_origins(farcooler_fence::app_host())
 }
 
 /// The signature of `step_up` against `key`, over what `step_up` and `context`
@@ -332,7 +346,7 @@ pub fn verify(alg: &str, public_key: &[u8], step_up: &StepUp, context: &Context)
             Ok(None)
         }
         ALG_WEBAUTHN | ALG_PASSKEY_LINE => {
-            let count = webauthn_checks(step_up, &statement, context.app_host)?;
+            let count = webauthn_checks(step_up, &statement, context.app_host, context.origins)?;
             let mut signed = step_up.authenticator_data.to_vec();
             signed.extend_from_slice(&Sha256::digest(&step_up.client_data_json));
             key.verify_prehash(&Sha256::digest(&signed), &signature).map_err(|_| failed())?;
@@ -344,12 +358,12 @@ pub fn verify(alg: &str, public_key: &[u8], step_up: &StepUp, context: &Context)
 
 /// What a passkey's assertion must say before its signature means anything
 /// (S6): answers the counter.
-fn webauthn_checks(step_up: &StepUp, statement: &[u8], app_host: &str) -> Result<u32> {
+fn webauthn_checks(step_up: &StepUp, statement: &[u8], app_host: &str, origins: &[String]) -> Result<u32> {
     let data: serde_json::Value = serde_json::from_slice(&step_up.client_data_json).map_err(|_| failed())?;
     let field = |name: &str| data.get(name).and_then(|v| v.as_str());
     let challenge = Base64UrlUnpadded::encode_string(&Sha256::digest(statement));
     let from_here = field("type") == Some("webauthn.get")
-        && field("origin") == Some(format!("https://{app_host}").as_str())
+        && origin_in(field("origin"), origins)
         && field("challenge") == Some(challenge.as_str())
         && data.get("topOrigin").is_none()
         && data.get("crossOrigin").is_none_or(|v| v == &serde_json::Value::Bool(false));
@@ -461,7 +475,8 @@ pub async fn admit(svc: &Service, peer: &Peer, session: &Session, req: Request, 
     if pins.is_empty() {
         return Err(DomainError::Conflict { what: "step_up_unavailable" });
     }
-    let context = Context { client_id: device, host_pins: &pins, app_host: farcooler_fence::app_host() };
+    let origins = app_origins();
+    let context = Context { client_id: device, host_pins: &pins, app_host: farcooler_fence::app_host(), origins: &origins };
     let counter = verify(&key.alg, &key.public_key, step_up, &context).inspect_err(|_| tracing::warn!(device, method = %req.method, "refused: a step-up that didn't verify"))?;
     let browser = key.alg == ALG_WEBAUTHN;
     if browser && !DEFENSIVE.contains(&req.method.as_str()) {
@@ -509,7 +524,8 @@ fn admit_passkey_line(svc: &Service, peer: &Peer, session: &Session, req: Reques
     if pins.is_empty() {
         return Err(DomainError::Conflict { what: "step_up_unavailable" });
     }
-    let context = Context { client_id: device, host_pins: &pins, app_host: farcooler_fence::app_host() };
+    let origins = app_origins();
+    let context = Context { client_id: device, host_pins: &pins, app_host: farcooler_fence::app_host(), origins: &origins };
     // The counter isn't kept: a synced passkey sends none, sshd keeps none for
     // this line, and the spent nonce is what refuses a replay.
     verify(ALG_PASSKEY_LINE, &point, step_up, &context).inspect_err(|_| tracing::warn!(device, "refused: a browser's approval that didn't verify"))?;
@@ -571,7 +587,7 @@ fn admit_passkey_login(svc: &Service, session: &Session, req: Request, device: &
         return Err(failed());
     }
     let point = line_passkey(svc, device)?;
-    let session_id = login_proof(&point, step_up, farcooler_fence::app_host())
+    let session_id = login_proof(&point, step_up, farcooler_fence::app_host(), &app_origins())
         .inspect_err(|_| tracing::warn!(device, "refused: a login proof that didn't verify"))?;
     if !svc.store.spend_login_proof(device, &session_id)? {
         tracing::warn!(device, "refused: a login proof already spent");
@@ -586,12 +602,12 @@ fn admit_passkey_login(svc: &Service, session: &Session, req: Request, device: &
 /// The SSH session id of the login `step_up` carries, once its assertion is
 /// the passkey `point`'s, verified, over an SSH login for that same passkey
 /// ([`admit_passkey_login`]). Reads neither the store nor the clock.
-pub fn login_proof(point: &[u8], step_up: &StepUp, app_host: &str) -> Result<Vec<u8>> {
+pub fn login_proof(point: &[u8], step_up: &StepUp, app_host: &str, origins: &[String]) -> Result<Vec<u8>> {
     let key = verifying_key(point).map_err(|_| failed())?;
     let data: serde_json::Value = serde_json::from_slice(&step_up.client_data_json).map_err(|_| failed())?;
     let field = |name: &str| data.get(name).and_then(|v| v.as_str());
     let from_here = field("type") == Some("webauthn.get")
-        && field("origin") == Some(format!("https://{app_host}").as_str())
+        && origin_in(field("origin"), origins)
         && data.get("topOrigin").is_none()
         && data.get("crossOrigin").is_none_or(|v| v == &serde_json::Value::Bool(false));
     let signed_data = field("challenge").and_then(|c| Base64UrlUnpadded::decode_vec(c).ok());
@@ -673,7 +689,8 @@ fn admit_local(svc: &Service, session: &Session, req: Request, now_ms: i64) -> R
     }
     let executed = signed_request(&req, &step_up.action_bytes)?;
     let pins = [LOCAL_PIN.to_string()];
-    let context = Context { client_id: LOCAL_APP, host_pins: &pins, app_host: farcooler_fence::app_host() };
+    let origins = app_origins();
+    let context = Context { client_id: LOCAL_APP, host_pins: &pins, app_host: farcooler_fence::app_host(), origins: &origins };
     verify(&key.alg, &key.public_key, step_up, &context).inspect_err(|_| tracing::warn!(method = %req.method, "refused: the Mac app's step-up didn't verify"))?;
     let digest: [u8; 32] = Sha256::digest(&step_up.action_bytes).into();
     Ok((executed, Some(Stepped { method: req.method.clone(), digest, device: LOCAL_APP.to_string(), browser: false, key: key.public_key.clone() })))

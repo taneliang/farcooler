@@ -11,11 +11,14 @@
 /// - `POST /api/relay/<route>`: api.ts.
 /// - `/a/<name>.<hash>.<ext>` and `/version.json`: assets.ts.
 /// - `POST /csp`: csp-report.ts.
+/// - `GET /.well-known/assetlinks.json`: assetlinks.ts, when an Android build
+///   is listed for this host.
 
 import { sameOrigin } from '../../common/origin'
 import { Caller, configured, exchange, visitorOf, withinLimit, type Configured } from '../../common/relay'
 import { clearSession, clearSignIn, cookie, newCsrf, newSignIn, readSession, readSignIn, returnPath, SESSION_COOKIE, sessionCookie, sessionId, signInCookie } from '../../common/session'
 import { api } from './api'
+import { assetLinks } from './assetlinks'
 import { pushWorker } from './web-push-worker'
 import { asset, isAsset, version } from './assets'
 import { cspReport } from './csp-report'
@@ -46,6 +49,12 @@ async function route(request: Request, url: URL, env: WebEnv): Promise<Response>
     return (isAsset(path) && (await asset(env.ASSETS, url, method))) || page(notFoundPage(), 404)
   }
   if (path === '/version.json') return await version(env.ASSETS, url)
+  if (path === '/.well-known/assetlinks.json') {
+    // Public, as Play services fetches it: no cookie, no flag.
+    const links = method === 'GET' || method === 'HEAD' ? assetLinks(url.hostname) : null
+    if (!links) return page(notFoundPage(), 404)
+    return withHeaders(JSON.stringify(links), 200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' })
+  }
   if (path === '/csp') return method === 'POST' ? await cspReport(request) : withHeaders(null, 405, { allow: 'POST' })
   if (path === '/sign-out') return method === 'POST' ? signOut(request, url) : withHeaders(null, 405, { allow: 'POST' })
 

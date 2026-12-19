@@ -44,6 +44,15 @@ pub enum Tamper {
     BadDer,
     /// One bit of `s` flipped: well formed, and false.
     FlipS,
+    /// Made through Android's Credential Manager for an app (ov-1965): the
+    /// origin is the app's certificate, with Play services' package after it.
+    Android,
+}
+
+/// The made-up certificate an [`Tamper::Android`] assertion's app is signed
+/// with: 00, 01, … 1F.
+pub fn android_cert() -> String {
+    (0u8..32).map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
 }
 
 pub struct SoftPasskey {
@@ -88,12 +97,14 @@ impl SoftPasskey {
         };
         let origin = match t {
             Tamper::OtherOrigin => "https://canary.farcooler.com".to_string(),
+            Tamper::Android => farcooler_protocol::android_apps::android_origin(&android_cert()).unwrap(),
             _ => format!("https://{rp_id}"),
         };
         let kind = if t == Tamper::Create { "webauthn.create" } else { "webauthn.get" };
         let framed = match t {
             Tamper::CrossOrigin => r#","crossOrigin":true"#.to_string(),
             Tamper::TopOrigin => r#","crossOrigin":false,"topOrigin":"https://evil.example""#.to_string(),
+            Tamper::Android => r#","androidPackageName":"dev.farcooler.app""#.to_string(),
             _ => r#","crossOrigin":false"#.to_string(),
         };
         let client_data_json =
