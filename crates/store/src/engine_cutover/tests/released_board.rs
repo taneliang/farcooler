@@ -251,17 +251,23 @@ fn released_engine_moves_the_card_it_owns_and_leaves_the_catalog_as_it_was() {
 }
 
 #[test]
-fn released_empty_workspace_with_landing_history_says_why_it_stays() {
+fn released_empty_workspace_with_old_landing_rows_is_deleted_and_the_fences_stand_again() {
     let r = released();
     let s = &r.store;
-    let repo: uuid::Uuid = s.conn().query_row("SELECT repository_id FROM workspaces WHERE id=?1", [r.ws.as_bytes().as_slice()], |x| Ok(uuid::Uuid::from_slice(&x.get::<_, Vec<u8>>(0)?).unwrap())).unwrap();
-    let empty = s.create_workspace(repo, "Empty", "EM").unwrap();
-    assert!(s.delete_workspace(empty.id).is_ok(), "no landing history: it goes");
-    let kept = s.create_workspace(repo, "Kept", "KP").unwrap();
-    s.conn().execute_batch("DROP TRIGGER engine_fence_landings_i").unwrap();
-    s.conn().execute("INSERT INTO landings(id,workspace_id,number,route,base,pushed_sha,state,state_since,title,collecting,actor,created_at,resource_version) VALUES(x'03030303030303030303030303030303',?1,1,'push','main','sha','landed',2,'t',0,'user',1,1)", [kept.id.as_bytes().as_slice()]).unwrap();
-    let err = s.delete_workspace(kept.id).unwrap_err();
-    assert!(matches!(err, farcooler_core::DomainError::InvalidArgument { what: "landing_history" }), "not the not-empty copy: {err:?}");
+    let repo = s.get_workspace(r.ws).unwrap().repository_id;
+    let gone = s.create_workspace(repo, "Gone", "GO").unwrap().id;
+    // A landing whose ticket has since moved off the board: both fenced tables cascade.
+    s.conn().execute_batch("DROP TRIGGER engine_fence_landings_i; DROP TRIGGER engine_fence_landing_tickets_i").unwrap();
+    s.conn().execute("INSERT INTO landings(id,workspace_id,number,route,base,state,state_since,title,collecting,actor,created_at,resource_version) VALUES(x'03030303030303030303030303030303',?1,1,'push','main','landed',2,'t',0,'user',1,1)", [gone.as_bytes().as_slice()]).unwrap();
+    s.conn().execute("INSERT INTO landing_tickets(landing_id,task_id,added_at) VALUES(x'03030303030303030303030303030303',?1,1)", [r.free.as_bytes().as_slice()]).unwrap();
+    let fences = || -> Vec<String> { s.conn().prepare("SELECT sql FROM sqlite_schema WHERE type='trigger' ORDER BY name").unwrap()
+        .query_map([], |x| x.get(0)).unwrap().map(|x| x.unwrap()).collect() };
+    let before = fences();
+    s.delete_workspace(gone).unwrap();
+    assert!(matches!(s.get_workspace(gone), Err(farcooler_core::DomainError::NotFound)));
+    assert_eq!(fences(), before, "every fence is back, byte for byte");
+    let refused = s.conn().execute("DELETE FROM landings", []).unwrap_err().to_string();
+    assert!(refused.contains("legacy execution authority retired"), "{refused}");
 }
 
 /// A new card the engine holds as a ticket with no run, on a released board.
@@ -334,6 +340,6 @@ fn the_landing_pushed_before_release_stays_out_of_the_plan() {
     let pushed = uuid::Uuid::from_bytes([2; 16]);
     let plan = s.plan(r.ws, 0).unwrap();
     assert!(plan.landings.iter().all(|v| v.landing.id != pushed));
-    let after = s.landing(pushed).unwrap();
+    let after = s.landings(r.ws).unwrap().into_iter().find(|l| l.id == pushed).unwrap();
     assert_eq!((after.state, after.pushed_sha.as_deref()), (LandingState::Pushed, Some("exact-sha")), "and the landing is kept as it was");
 }

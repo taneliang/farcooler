@@ -108,7 +108,7 @@ FORBIDDEN = [
                r"|lane_cards|record_lane_agent|set_plan|plan_events|add_ruling|set_ruling|ruling"
                r"|start_train|set_train|train|train_named|trains_following_ci|record_ci|keep_ci|ci_read|set_budget|train_events|lane_train_events|holds_untold|record_hold_told|workspaces_with_integrating_trains"
                r"|put_on_line|ensure_on_line|update_line|set_line_order|ticket_line|ticket_lines|start_landing|update_landing"
-               r"|landing_of|landings|landing_numbered|landings_following_ci|collect_ready_tickets)\s*\("),
+               r"|landing_of|landings|landings_following_ci|collect_ready_tickets)\s*\("),
 ]
 
 # Task-shaped proto messages: their fields never name the layer.

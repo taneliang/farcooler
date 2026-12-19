@@ -667,22 +667,6 @@ fn a_group_whose_tickets_a_later_one_took_is_over() {
 }
 
 #[test]
-fn a_stored_red_landing_is_over_once_its_ticket_is_done() {
-    let (store, ws, tasks) = board_with_group(group(2, Phase::Running, None, &[]), &["grouped"]);
-    let task = store.create_task(ws, "old", Actor::User).unwrap();
-    let id = Uuid::now_v7();
-    store.conn().execute("INSERT INTO landings(id,workspace_id,number,route,base,state,state_since,title,collecting,actor,created_at,resource_version)
-        VALUES(?1,?2,1,'push','','red',5,'',0,'manager',5,1)", params![id.as_bytes().as_slice(), ws.as_bytes().as_slice()]).unwrap();
-    store.conn().execute("INSERT INTO landing_tickets VALUES(?1,?2,1)", params![id.as_bytes().as_slice(), task.id.as_bytes().as_slice()]).unwrap();
-    let read = || store.landing_history(ws).unwrap().0.remove(0);
-    assert_eq!(read().phase, LandingPhase::CiFailed);
-    set_status(&store, task.id, "done");
-    assert_eq!(read().phase, LandingPhase::Dropped);
-    assert_eq!(store.landing(id).unwrap().state, LandingState::Red, "the row is as it was");
-    let _ = tasks;
-}
-
-#[test]
 fn a_done_card_left_at_the_landing_stage_is_not_stuck_landing() {
     let store = Store::open_in_memory().unwrap().legacy_for_tests();
     let repo = store.register_repository_for_test("Line");

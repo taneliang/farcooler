@@ -83,8 +83,4 @@ impl Board<'_> {
         crate::plan::add_theme_cards(self.conn, id, cards, self.actor).unwrap();
     }
 
-    /// `testing::old_landing`, in this transaction.
-    pub fn old_landing(&self, number: u32, state: &str, tickets: &[Uuid], state_since: i64) -> Uuid {
-        super::old_landing_in(self.conn, self.workspace.id, number, state, None, tickets, state_since)
-    }
 }

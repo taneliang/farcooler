@@ -1,4 +1,4 @@
-//! `farcooler landing` (ov-309, ov-872): landings by number, against the plan
+//! `farcooler landing` (ov-309, ov-872): landings by group UUID, against the plan
 //! tests' fake runner.
 
 use super::*;
@@ -50,23 +50,22 @@ fn a_ci_read_says_unknown_once_and_how_old_it_is() {
     assert!(landing::landing_line(&plan, &plan.landings[0]).contains("1 of 3 jobs failed · as of 3h ago · ov-1"));
 }
 
-/// `landing show` takes the number however it's written and reads the
-/// landing's own timeline.
+/// `landing show` takes an engine group's UUID, and reads the timeline only
+/// of one closed by hand.
 #[tokio::test]
-async fn show_takes_the_number_and_reads_the_timeline() {
-    for number in ["9", "#9", "Landing-9", "landing9"] {
-        let mut link = runner();
-        link.events = vec![plan_event(NOW - HOUR, "state", "Pushed.", json!({ "to": "pushed" }))];
-        let text = landing_say(&mut link, &format!("show {number}")).await.unwrap_or_else(|e| panic!("{number}: {e}"));
-        assert!(text.ends_with("\n\nTimeline\n  1h ago  Pushed."), "{number}: {text}");
-        let Some(request::Payload::PlanEvents(p)) = &last(&link).payload else { panic!() };
-        assert_eq!(p.subject, Some(pb::plan_events_request::Subject::LandingId(tid(0x6001))));
-    }
+async fn show_takes_the_uuid_and_reads_the_timeline_of_a_closed_one() {
+    let id = uuid::Uuid::from_u128(0x6001);
+    let mut plan = the_plan();
+    plan.landings[0].reason = Some("Closed by manager: superseded".into());
+    let mut link = Runner { plan: Some(plan), events: vec![plan_event(NOW - HOUR, "closed", "Closed: superseded", json!({}))], ..runner() };
+    let text = landing_say(&mut link, &format!("show {id}")).await.unwrap();
+    assert!(text.ends_with("\n\nTimeline\n  1h ago  Closed: superseded"), "{text}");
+    let Some(request::Payload::PlanEvents(p)) = &last(&link).payload else { panic!() };
+    assert_eq!(p.subject, Some(pb::plan_events_request::Subject::LandingId(tid(0x6001))));
     let mut link = runner();
-    assert_eq!(landing_say(&mut link, "show 12").await.unwrap_err().to_string(), "No landing here is number 12. `farcooler landing list` shows them.");
-    assert_eq!(landing_say(&mut link, "show soon").await.unwrap_err().to_string(), "Use a historical landing number or an engine group UUID from `farcooler landing list`. Got \"soon\".");
-    let json: Value = serde_json::from_str(&landing_in(&mut link, "show 9", true).await.unwrap()).unwrap();
-    assert_eq!((json["number"].as_u64(), json["events"].as_array().map(Vec::len)), (Some(9), Some(0)));
+    let other = uuid::Uuid::from_u128(0x6fff);
+    assert_eq!(landing_say(&mut link, &format!("show {other}")).await.unwrap_err().to_string(), format!("No engine landing here has ID {other}. `farcooler landing list` shows them."));
+    assert_eq!(landing_say(&mut link, "show 9").await.unwrap_err().to_string(), "Use an engine group UUID from `farcooler landing list`. Got \"9\".");
 }
 
 /// The engine lands (ov-960): `landing start`, `set` and `move` are gone, and
@@ -81,7 +80,7 @@ async fn landings_are_only_read_here() {
 }
 
 #[tokio::test]
-async fn an_engine_uuid_and_a_historical_number_select_different_landings() {
+async fn an_engine_group_reads_no_timeline_unless_closed_by_hand() {
     let mut plan = the_plan();
     let group_id = uuid::Uuid::from_u128(0x6002);
     plan.landings.insert(0, pb::Landing {
@@ -96,14 +95,6 @@ async fn an_engine_uuid_and_a_historical_number_select_different_landings() {
     assert_eq!(engine["id"], group_id.to_string());
     assert_eq!(engine["events"], serde_json::json!([]));
     assert_eq!(last(&link).method, "plan.get");
-    let by_zero = landing_in(&mut link, "show 0", true).await.unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&by_zero).unwrap(), engine);
-
-    let historical = landing_in(&mut link, "show 9", true).await.unwrap();
-    let historical: Value = serde_json::from_str(&historical).unwrap();
-    assert_eq!(historical["number"], 9);
-    assert_ne!(historical["id"], engine["id"]);
-    assert_eq!(last(&link).method, "plan.events");
 }
 
 /// `landing close` sends the landing's id and the reason (ov-1891); the list
@@ -111,7 +102,7 @@ async fn an_engine_uuid_and_a_historical_number_select_different_landings() {
 #[tokio::test]
 async fn close_sends_the_reason_and_settled_landings_list_last() {
     let mut link = runner();
-    let _ = landing_say(&mut link, "close 9 --reason superseded").await;
+    let _ = landing_say(&mut link, &format!("close {} --reason superseded", uuid::Uuid::from_u128(0x6001))).await;
     assert_eq!(last(&link).method, "landing.close");
     let Some(request::Payload::LandingClose(p)) = &last(&link).payload else { panic!() };
     assert_eq!((p.landing_id.clone(), p.reason.as_str()), (tid(0x6001), "superseded"));

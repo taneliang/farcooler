@@ -30,7 +30,6 @@
 //! | `task_prefix_taken` | another workspace holds it, in any case |
 //! | `name` | an empty name |
 //! | `main_workspace` | deleting Main |
-//! | `landing_history` | deleting a workspace whose landings the engine keeps as history |
 //! | `workspace_not_empty` | deleting a workspace a task, worktree or terminal still names |
 //! | `other_repository` | moving a task, or giving a worktree or terminal, to a workspace in another repository |
 //! | `main_checkout` | assigning a repository's main checkout to a workspace other than Main |
@@ -434,10 +433,14 @@ impl Store {
         if holds > 0 {
             return Err(DomainError::InvalidArgument { what: "workspace_not_empty" });
         }
-        // After release landing history is kept, and the delete would cascade into it.
-        if !crate::engine_cutover::legacy_authority(&tx) {
-            let kept = crate::landings::has_history(&tx, id)?;
-            if kept { return Err(DomainError::InvalidArgument { what: "landing_history" }); }
+        // The delete cascades into the old landing rows, which the released board fences (ov-2004).
+        // Lift those delete fences for this transaction and put them back from their stored text.
+        let fences: Vec<(String, String)> = tx
+            .prepare("SELECT name, sql FROM sqlite_schema WHERE name IN ('engine_fence_landings_d', 'engine_fence_landing_tickets_d')")
+            .and_then(|mut stmt| stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(map_err)?;
+        for (name, _) in &fences {
+            tx.execute_batch(&format!("DROP TRIGGER {name}")).map_err(map_err)?;
         }
         tx.execute("DELETE FROM workspaces WHERE id = ?1", params![uuid_blob(id)]).map_err(|e| {
             match map_err(e) {
@@ -446,6 +449,9 @@ impl Store {
                 other => other,
             }
         })?;
+        for (_, sql) in &fences {
+            tx.execute_batch(sql).map_err(map_err)?;
+        }
         tx.commit().map_err(map_err)
     }
 

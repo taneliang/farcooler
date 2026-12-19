@@ -1,10 +1,82 @@
 //! The old landings as history (ov-960): read, never moved.
 
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
 use super::*;
+use crate::error::map_err;
+use crate::models::{get_optional_uuid, get_uuid, uuid_blob};
+use crate::store::Store;
+use farcooler_core::{DomainError, Result};
 
 use crate::models::Actor;
 use crate::testing::old_landing;
 use crate::ticket_lines::{LineUpdate, NewTicketLine, Stage};
+
+// The stored rows, read back for the tests that check what a migration wrote.
+const COLS: &str = "id, workspace_id, number, route, base, pushed_sha, state, state_since, lander_id, title, collecting, \
+     actor, created_at, landed_at, resource_version";
+
+fn row_to_landing(r: &Row) -> rusqlite::Result<Landing> {
+    let route: String = r.get(3)?;
+    let state: String = r.get(6)?;
+    Ok(Landing {
+        id: get_uuid(r, 0)?,
+        workspace_id: get_uuid(r, 1)?,
+        number: r.get::<_, i64>(2)?.clamp(0, u32::MAX as i64) as u32,
+        route: Route::parse(&route).unwrap_or(Route::Ask),
+        base: r.get(4)?,
+        pushed_sha: r.get(5)?,
+        // A word from a newer build reads as open: unsettled, so nothing
+        // treats it as done.
+        state: LandingState::parse(&state).unwrap_or(LandingState::Open),
+        state_since: r.get(7)?,
+        lander_id: get_optional_uuid(r, 8)?,
+        title: r.get(9)?,
+        collecting: r.get::<_, i64>(10)? != 0,
+        actor: r.get(11)?,
+        created_at: r.get(12)?,
+        landed_at: r.get(13)?,
+        resource_version: r.get::<_, i64>(14)?.max(0) as u64,
+        tickets: Vec::new(),
+    })
+}
+
+fn landing_in(conn: &Connection, id: Uuid) -> Result<Landing> {
+    let mut landing = conn
+        .query_row(&format!("SELECT {COLS} FROM landings WHERE id = ?1"), params![uuid_blob(id)], row_to_landing)
+        .optional()
+        .map_err(map_err)?
+        .ok_or(DomainError::NotFound)?;
+    let mut stmt = conn
+        .prepare("SELECT task_id FROM landing_tickets WHERE landing_id = ?1 ORDER BY added_at, task_id")
+        .map_err(map_err)?;
+    landing.tickets = stmt
+        .query_map(params![uuid_blob(id)], |r| get_uuid(r, 0))
+        .map_err(map_err)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(map_err)?;
+    Ok(landing)
+}
+
+fn landings_where(conn: &Connection, filter: &str, id: Uuid) -> Result<Vec<Landing>> {
+    let ids: Vec<Uuid> = {
+        let mut stmt = conn
+            .prepare(&format!("SELECT id FROM landings WHERE {filter} ORDER BY number, id"))
+            .map_err(map_err)?;
+        stmt.query_map(params![uuid_blob(id)], |r| get_uuid(r, 0))
+            .map_err(map_err)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(map_err)?
+    };
+    ids.into_iter().map(|id| landing_in(conn, id)).collect()
+}
+
+
+impl Store {
+    pub(crate) fn landings(&self, workspace: Uuid) -> Result<Vec<Landing>> {
+        landings_where(&self.conn(), "workspace_id = ?1", workspace)
+    }
+}
 
 fn board() -> (Store, Uuid, Uuid) {
     let store = Store::open_in_memory().unwrap().legacy_for_tests();
@@ -18,9 +90,9 @@ fn board() -> (Store, Uuid, Uuid) {
     (store, main, task)
 }
 
-/// Historical rows remain readable but never enter the Plan, whatever their state or age.
+/// Historical rows never enter the Plan, whatever their state or age.
 #[test]
-fn old_landings_remain_available_without_entering_the_plan() {
+fn old_landings_do_not_enter_the_plan() {
     let (store, main, task) = board();
     let now = crate::tasks::now_millis();
     for (n, state) in LandingState::WORDS.iter().enumerate() {
@@ -28,22 +100,6 @@ fn old_landings_remain_available_without_entering_the_plan() {
     }
     assert!(store.plan(main, 0).unwrap().landings.is_empty());
     assert_eq!(store.landings(main).unwrap().len(), LandingState::WORDS.len());
-    let kept = store.landing_numbered(main, 1).unwrap();
-    assert_eq!((kept.pushed_sha.as_deref(), kept.tickets.as_slice()), (Some("abcdef1"), &[task][..]));
-    assert!(has_history(&store.conn(), main).unwrap());
-}
-
-/// History follows the most recent move first, breaking ties by id.
-#[test]
-fn landing_history_is_ordered_by_last_move() {
-    let (store, main, task) = board();
-    let older = old_landing(&store, main, 3, "open", None, &[task], 100);
-    let first = old_landing(&store, main, 1, "open", None, &[task], 200);
-    let second = old_landing(&store, main, 2, "open", None, &[task], 200);
-    let mut tied = [first, second];
-    tied.sort();
-    let (history, _) = store.landing_history(main).unwrap();
-    assert_eq!(history.iter().map(|view| view.landing.id).collect::<Vec<_>>(), [tied[0], tied[1], older]);
 }
 
 /// Review B2: on a board that never cut over, a ticket left on an open old

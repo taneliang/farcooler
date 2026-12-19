@@ -161,9 +161,6 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                 return Ok(result::Value::Plan(partial));
             }
             if let Some(query) = p.detail {
-                if matches!(query.subject, Some(pb::plan_detail_read::Subject::Landings(_))) {
-                    add_landing_history(svc, workspace, &mut plan)?;
-                }
                 plan = detail::page(plan, query)?;
             } else {
                 if !p.include_closed {
@@ -224,7 +221,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                     let id = required_id(&id)?;
                     // An engine group has no stored row: only what closed it (ov-1891).
                     if svc.store.landing_closures(id)?.is_empty() {
-                        svc.store.landing(id)?;
+                        return Err(DomainError::NotFound);
                     }
                     LineSubject::Landing(id)
                 }
@@ -752,16 +749,6 @@ pub(crate) fn pb_status(status: TaskStatus) -> i32 {
 
 fn pb_card(c: &CardRef) -> pb::PlanCard {
     pb::PlanCard { task_id: id_bytes(c.task_id), key: c.key.clone(), title: c.title.clone(), status: pb_status(c.status) }
-}
-
-/// The stored landings from before the engine, which only a `Landings` detail
-/// read carries (`landing list` and `landing show`). They join before paging.
-fn add_landing_history(svc: &Service, workspace: Uuid, plan: &mut pb::Plan) -> Result<()> {
-    let (landings, cards) = svc.store.landing_history(workspace)?;
-    plan.landings.extend(landings.iter().map(crate::rpc_landings::pb_landing_view));
-    let named: HashSet<_> = plan.cards.iter().map(|card| card.task_id.clone()).collect();
-    plan.cards.extend(cards.iter().map(pb_card).filter(|card| !named.contains(&card.task_id)));
-    Ok(())
 }
 
 /// The plan as the wire carries it. The cards are every card a theme, ticket,

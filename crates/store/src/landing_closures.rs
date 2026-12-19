@@ -127,7 +127,6 @@ impl Store {
             .plan(workspace, i64::MIN)?
             .landings
             .into_iter()
-            .chain(self.landing_history(workspace)?.0)
             .find(|v| v.landing.id == landing)
             .ok_or(DomainError::NotFound)?;
         if !stuck(view.phase) {

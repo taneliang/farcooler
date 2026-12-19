@@ -13,7 +13,6 @@ mod a_waiter_ends_with_its_builder;
 mod a_waiter_hands_over_a_message;
 mod an_agent_records_its_verdict;
 mod enrolling_a_device_from_a_terminal;
-mod landing_history_over_the_socket;
 mod plan_json_carries_landing_groups;
 mod plan_large_board;
 mod removing_asks_for_its_name;

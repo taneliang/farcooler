@@ -2,31 +2,15 @@
 //! workflow engine landed them.
 //!
 //! The old landing code is gone (ov-960). The engine lands now (its groups
-//! draw as landings, `workflow_overlay.rs`), and the rows here are history:
-//! nothing writes them, and every read takes each as where it ended
-//! (`landing_phase::history`). `landing show` still prints one with its
-//! timeline.
+//! draw as landings, `workflow_overlay.rs`). The old rows stay in the tables
+//! and nothing reads them (ov-2004); this file keeps the landing's shape.
 //!
 //! Not to be confused with `landing.rs`, which keeps how each workspace lands
 //! (`workspace_landing`).
 //!
 //! The tables are made by `line_migration.rs`.
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
-
-use farcooler_core::{DomainError, Result};
-
-use crate::error::map_err;
-use crate::models::{get_optional_uuid, get_uuid, uuid_blob};
-use crate::store::Store;
-
-/// Whether any landing was recorded for this workspace, so the board can refuse a delete that
-/// would cascade into landing history without naming the landings table itself (ov-268).
-pub(crate) fn has_history(conn: &Connection, workspace: Uuid) -> Result<bool> {
-    conn.query_row("SELECT EXISTS(SELECT 1 FROM landings WHERE workspace_id = ?1)", params![uuid_blob(workspace)], |r| r.get(0))
-        .map_err(map_err)
-}
 
 /// How a ticket gets into the product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,94 +127,9 @@ pub struct Landing {
     pub tickets: Vec<Uuid>,
 }
 
-const COLS: &str = "id, workspace_id, number, route, base, pushed_sha, state, state_since, lander_id, title, collecting, \
-     actor, created_at, landed_at, resource_version";
-
-fn row_to_landing(r: &Row) -> rusqlite::Result<Landing> {
-    let route: String = r.get(3)?;
-    let state: String = r.get(6)?;
-    Ok(Landing {
-        id: get_uuid(r, 0)?,
-        workspace_id: get_uuid(r, 1)?,
-        number: r.get::<_, i64>(2)?.clamp(0, u32::MAX as i64) as u32,
-        route: Route::parse(&route).unwrap_or(Route::Ask),
-        base: r.get(4)?,
-        pushed_sha: r.get(5)?,
-        // A word from a newer build reads as open: unsettled, so nothing
-        // treats it as done.
-        state: LandingState::parse(&state).unwrap_or(LandingState::Open),
-        state_since: r.get(7)?,
-        lander_id: get_optional_uuid(r, 8)?,
-        title: r.get(9)?,
-        collecting: r.get::<_, i64>(10)? != 0,
-        actor: r.get(11)?,
-        created_at: r.get(12)?,
-        landed_at: r.get(13)?,
-        resource_version: r.get::<_, i64>(14)?.max(0) as u64,
-        tickets: Vec::new(),
-    })
-}
-
-pub(crate) fn landing_in(conn: &Connection, id: Uuid) -> Result<Landing> {
-    let mut landing = conn
-        .query_row(&format!("SELECT {COLS} FROM landings WHERE id = ?1"), params![uuid_blob(id)], row_to_landing)
-        .optional()
-        .map_err(map_err)?
-        .ok_or(DomainError::NotFound)?;
-    let mut stmt = conn
-        .prepare("SELECT task_id FROM landing_tickets WHERE landing_id = ?1 ORDER BY added_at, task_id")
-        .map_err(map_err)?;
-    landing.tickets = stmt
-        .query_map(params![uuid_blob(id)], |r| get_uuid(r, 0))
-        .map_err(map_err)?
-        .collect::<rusqlite::Result<_>>()
-        .map_err(map_err)?;
-    Ok(landing)
-}
-
-fn landings_where(conn: &Connection, filter: &str, id: Uuid) -> Result<Vec<Landing>> {
-    let ids: Vec<Uuid> = {
-        let mut stmt = conn
-            .prepare(&format!("SELECT id FROM landings WHERE {filter} ORDER BY number, id"))
-            .map_err(map_err)?;
-        stmt.query_map(params![uuid_blob(id)], |r| get_uuid(r, 0))
-            .map_err(map_err)?
-            .collect::<rusqlite::Result<_>>()
-            .map_err(map_err)?
-    };
-    ids.into_iter().map(|id| landing_in(conn, id)).collect()
-}
-
 /// "Landing 12", or the title the orchestrator wrote.
 pub fn landing_title(landing: &Landing) -> String {
     if landing.title.is_empty() { format!("Landing {}", landing.number) } else { landing.title.clone() }
-}
-
-impl Store {
-    /// A landing by id.
-    pub fn landing(&self, id: Uuid) -> Result<Landing> {
-        landing_in(&self.conn(), id)
-    }
-
-    /// A board's landing by its number.
-    pub fn landing_numbered(&self, workspace: Uuid, number: u32) -> Result<Landing> {
-        let conn = self.conn();
-        let id: Uuid = conn
-            .query_row(
-                "SELECT id FROM landings WHERE workspace_id = ?1 AND number = ?2",
-                params![uuid_blob(workspace), number],
-                |r| get_uuid(r, 0),
-            )
-            .optional()
-            .map_err(map_err)?
-            .ok_or(DomainError::NotFound)?;
-        landing_in(&conn, id)
-    }
-
-    /// Every landing on `workspace`'s board, by number.
-    pub fn landings(&self, workspace: Uuid) -> Result<Vec<Landing>> {
-        landings_where(&self.conn(), "workspace_id = ?1", workspace)
-    }
 }
 
 impl Landing {

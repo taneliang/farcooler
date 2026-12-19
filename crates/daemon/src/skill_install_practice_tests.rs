@@ -194,7 +194,7 @@ fn the_engine_lands_and_the_orchestrator_cleans_up() {
             "The group folds, gates, pushes and watches CI",
             "`workflow queue` puts a ticket waiting at its landing step into the group",
             "look at the target yourself, then `workflow settle … --landed true`",
-            "Use `landing list` to find each engine group UUID or historical landing number, then pass it to `landing show`.",
+            "Use `landing list` to find each engine group UUID, then pass it to `landing show`.",
             "**Changing the workflow.** You publish your workspace's workflow",
             "needs a person, as does all of it once the owner reserves publishing",
             "farcooler workspace workflow-draft <ws> batched-push --reason",
@@ -273,7 +273,7 @@ fn plan_writes(text: &str) -> Vec<&str> {
 
 #[test]
 fn landing_reads_are_exempt_but_untagged_writes_are_still_checked() {
-    let commands = "farcooler landing show 1 --repo overnight\n\
+    let commands = "farcooler landing show 00000000-0000-0000-0000-000000000001 --repo overnight\n\
         farcooler landing list --repo overnight\n\
         farcooler plan --repo overnight\n\
         farcooler plan ticket set ov-1 --stage landing\n\

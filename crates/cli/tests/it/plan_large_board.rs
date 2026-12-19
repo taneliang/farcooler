@@ -63,7 +63,6 @@ async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
     let h = start_legacy(Scope::Control).await;
     let repo = a_repository(&h);
     let store = &h.service.store;
-    let now = farcooler_store::testing::now_millis();
     let tasks = seed_board(store, repo.workspace, Actor::Manager, |board| {
         let mut tasks = Vec::new();
         for n in 0..1500 {
@@ -82,12 +81,6 @@ async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
             board.theme(&format!("Theme {n}"), "Keep the board readable", "Now on the board", "Next on the board",
                 n as u32 + 1, cards);
         }
-        for (n, cards) in tasks.chunks(15).take(99).enumerate() {
-            board.old_landing(n as u32 + 1, "landed", cards, now + n as i64);
-        }
-        board.old_landing(100, "landed", &tasks[1200..], now + 99);
-        // Enough more that the history outgrows one page.
-        board.old_landing(101, "landed", &tasks[..300], now + 100);
         tasks
     });
 
@@ -169,12 +162,9 @@ async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
     let commands = [
         vec!["plan"],
         vec!["plan", "theme", "show", "Theme 0"],
-        vec!["landing", "show", "1"],
         vec!["plan", "ticket", "show", &closed],
         vec!["plan", "ticket", "set", &waiting, "--reason", "Updated on the large board"],
         vec!["plan", "set", &waiting],
-        vec!["landing", "show", "100"],
-        vec!["landing", "list"],
     ];
     let mut failures = Vec::new();
     for (i, args) in commands.iter().enumerate() {
@@ -205,32 +195,12 @@ async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
                 let last_card = store.get_task(tasks[299]).unwrap().key;
                 assert_eq!(cards[299]["key"], last_card);
             }
-            2 => assert_eq!(response["number"], 1),
-            3 => assert_eq!(response["key"], closed),
-            4 => assert_eq!(response["reason"], "Updated on the large board"),
-            5 => assert_eq!(store.ticket_line(tasks[0]).unwrap().plan_rank, Some(1)),
-            6 => {
-                assert_eq!(response["number"], 100);
-                assert!(response["summary"].as_str().unwrap().len() > 64 * 1024);
-            }
-            7 => {
-                assert_eq!(response["landings"].as_array().unwrap().len(), 101);
-            }
+            2 => assert_eq!(response["key"], closed),
+            3 => assert_eq!(response["reason"], "Updated on the large board"),
+            4 => assert_eq!(store.ticket_line(tasks[0]).unwrap().plan_rank, Some(1)),
             _ => unreachable!(),
         }
     }
-    // What `landing list` asks for.
-    let mut get = farcooler_transport::request("plan.get");
-    get.payload = Some(payload::Payload::PlanGet(pb::PlanGetRequest {
-        workspace_id: id(repo.workspace), include_closed: true,
-        detail: Some(pb::PlanDetailRead {
-            subject: Some(pb::plan_detail_read::Subject::Landings(pb::PlanLandingQuery { number: None })),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }));
-    let result::Value::Plan(first) = connect(&h).await.call(get).await.unwrap().value.unwrap() else { panic!("wrong result") };
-    assert!(first.next_offset.is_some(), "stored history is paged, so `landing list` above read several pages");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

@@ -32,7 +32,7 @@ async fn plan(link: &mut Link, workspace: Uuid) -> pb::Plan {
 }
 
 /// Landing 373, left pushed and waiting on CI when the engine took over,
-/// remains stored but does not appear in `plan.get`.
+/// does not appear in `plan.get`.
 #[tokio::test]
 async fn a_landing_left_waiting_for_ci_stays_out_of_the_plan() {
     let h = start_legacy(Scope::Read).await;
@@ -43,7 +43,4 @@ async fn a_landing_left_waiting_for_ci_stays_out_of_the_plan() {
     let mut link = connect(&h).await;
     let read = plan(&mut link, repo.workspace).await;
     assert!(read.landings.is_empty());
-    let stored = h.service.store.landings(repo.workspace).unwrap();
-    assert_eq!(stored.len(), 1);
-    assert_eq!((stored[0].number, stored[0].pushed_sha.as_deref()), (373, Some("abcdef1")));
 }
