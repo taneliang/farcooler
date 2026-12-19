@@ -11,7 +11,8 @@
     "core": "node scripts/core-module.mjs",
     "fingerprint": "node scripts/fingerprint-check.mjs",
     "updates:serve": "node local/server.mjs",
-    "updates:publish": "node local/publish.mjs"
+    "updates:publish": "node local/publish.mjs",
+    "walk:runner": "node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types scripts/runner-walk.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
