@@ -461,8 +461,7 @@ impl Rpc {
                 Ok(result::Value::PaneGroupList(wire::pane_group_list(worktree, &groups)))
             }
 
-            // `required_scope` already rejected anything not listed there, so
-            // reaching here means the two lists disagree.
+            // Not a worktree method: hand it to the next family in the chain.
             _ => self.dispatch_workspace(req).await,
         }
     }

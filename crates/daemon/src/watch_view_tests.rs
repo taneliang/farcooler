@@ -17,7 +17,7 @@ fn this_module_has_no_way_to_type_or_resize() {
     // The door in hands out a Runtime; what it is used for here is `attach`, which only reads.
     // If anyone wires an input verb into the watch path, this goes red.
     let source = include_str!("watch_view.rs");
-    let rpc = include_str!("rpc.rs");
+    let rpc = include_str!("rpc/dispatch_workspace.rs");
     let start = rpc.find("\"workflow.watch\" =>").unwrap();
     let end = rpc[start..].find("\"workflow.cutover\" =>").unwrap();
     // The dispatch arm, and the handler it calls (R-111 moved it out of `rpc.rs`).
