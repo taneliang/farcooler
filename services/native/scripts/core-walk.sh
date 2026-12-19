@@ -13,6 +13,12 @@
 #   scripts/core-walk.sh <apk> <shots dir>
 #
 # Each wait is on the log, not the clock: the emulator may run in software.
+# Run the emulator at the engine's own priority, not `nice`d below it: a
+# software guest starved of CPU never finishes starting system_server, whose
+# watchdog kills it again and again (on Carson: at nice 19 it booted once in
+# 72 minutes and then crash-looped; at the engine's nice 10, with a 540x1200
+# screen, it came up in 23 minutes and stayed up). The APK is pushed and
+# installed apart: a streamed install over the slow guest's binder breaks.
 set -euo pipefail
 apk=$1
 shots=$2
@@ -31,7 +37,7 @@ want() {
 shot() { adb exec-out screencap -p > "$shots/$1.png"; echo "shot $1"; }
 open() { adb shell am start -W -a android.intent.action.VIEW -d "$1" $pkg >/dev/null; }
 
-adb install -r "$apk"
+[ "${SKIP_INSTALL:-}" ] || { adb push "$apk" /data/local/tmp/app.apk && adb shell pm install -r /data/local/tmp/app.apk; }
 adb shell settings put global hide_error_dialogs 1
 
 started=$(count 'core: start')
