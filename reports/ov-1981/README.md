@@ -19,9 +19,13 @@ In short:
 - **Not reached, twice:** the acceptance's Android and iOS Simulator
   screenshots. Carson can run neither, and nothing on it can reach a host
   that can (see "What this doesn't show"). The device proof is now one
-  script, `scripts/pane-device-shots.sh`, for the Mac runner or a host with
+  script, `services/native/scripts/pane-device-shots.sh`, for the Mac runner or a host with
   KVM. **Acceptance item 1 stays open until it is run there, or until the
   owner accepts the react-native-web renders and amends the acceptance.**
+- **Escalated (third pass, Dec 19):** nothing has changed, and every Mac and
+  the Pixel are offline on Tailscale. [ESCALATION.md](ESCALATION.md) lists
+  what the owner has to unblock: kvm for the engine's user, a valid
+  GH_TOKEN, a reachable Mac, or an amended acceptance.
 
 ## What changed in the app
 
@@ -175,7 +179,7 @@ So the screenshots still can't be taken from Carson, and this report can't
 close acceptance item 1. One of these has to happen first:
 
 - someone with the Mac runner or a KVM host runs
-  `scripts/pane-device-shots.sh`, or
+  `services/native/scripts/pane-device-shots.sh`, or
 - the owner amends the acceptance to accept the react-native-web renders, or
 - the engine's user is added to `kvm` here (`sudo usermod -aG kvm e-liang`,
   then a new login), with an Android SDK installed.
