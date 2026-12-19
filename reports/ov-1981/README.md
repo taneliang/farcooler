@@ -16,8 +16,12 @@ In short:
   - The runner refused it, and the pane said why in the core's own sentence.
 - **Drawn:** the app's own components, through react-native-web, docked at
   744 upright, 1133 landscape and 1376. On a phone they are their own screen.
-- **Not reached:** the acceptance's Android and iOS Simulator screenshots.
-  There is no emulator or simulator on Carson (see "What this doesn't show").
+- **Not reached, twice:** the acceptance's Android and iOS Simulator
+  screenshots. Carson can run neither, and nothing on it can reach a host
+  that can (see "What this doesn't show"). The device proof is now one
+  script, `scripts/pane-device-shots.sh`, for the Mac runner or a host with
+  KVM. **Acceptance item 1 stays open until it is run there, or until the
+  owner accepts the react-native-web renders and amends the acceptance.**
 
 ## What changed in the app
 
@@ -145,18 +149,59 @@ Simulator. Neither can run on Carson:
   guest was starved at this load and never stayed up long enough to install
   the app. The load was 15 to 20 during this run.
 
+When the ticket was sent back (Dec 19), every way to a device was checked
+again from Carson:
+
+- `/dev/kvm` is still `root:kvm` with mode 0660, and the engine's user isn't
+  in `kvm`. `sudo` asks for a password.
+- No Android SDK or emulator is installed any more, and the load was 12 on 12
+  cores. ov-1963 and ov-1965 each ran a software guest here, and its
+  system_server died before the APK installed. A third try wasn't made.
+- No Mac is reachable over SSH from here.
+- `.github/workflows/native.yml` has a macOS Simulator job, but `gh` can't
+  dispatch it: the token in `GH_TOKEN` is invalid. A push alone doesn't start
+  the job (it runs on main and on pull requests).
+
 The durable fix is the same as ov-1963's:
 
 - **Android:** KVM for the engine's user, or a real phone.
 - **iOS:** the Mac runner.
 
-To take them there:
+To take them there, install the app built from this branch on a booted
+device, start the local test setup, and run the script once per device:
 
-- Open the app with its runner link, `farcooler-spike://runner?at=<address>`
-  (ov-1964).
-- On an iPad, or a tablet emulator 744 dp wide or more, any page shows the
-  pane docked beside it.
-- On a phone, the Orchestrator screen is the pane.
+```sh
+cd services/native
+node local/server.mjs --port 8787 &
+scripts/pane-device-shots.sh ios     <runner address> shots tablet   # an iPad Simulator
+scripts/pane-device-shots.sh ios     <runner address> shots phone    # an iPhone Simulator
+scripts/pane-device-shots.sh android <runner address> shots tablet   # a Pixel Tablet AVD, or a tablet
+scripts/pane-device-shots.sh android <runner address> shots phone    # a phone AVD, or a phone
+```
+
+- It opens `farcooler-spike://runner?at=<address>` (ov-1964). `<address>` is
+  a `farcooler web` address the device can reach.
+- It waits on the app's own log lines, not the clock:
+  - `runner: thread`: the pane read the orchestrator's thread.
+  - `runner: dock`: the window's size and the pane's width. This change adds
+    it.
+  - `runner: sent`: a send from the pane, and the runner's answer. This
+    change adds it too.
+- **On a tablet:** shots upright with the thread read, then after a send,
+  then turned to landscape. Each waits for `runner: dock` to say the pane is
+  docked at that size.
+- **On a phone:** Needs you with no pane, then the Orchestrator screen, read
+  and after a send.
+- **Android** taps the box and Send by their test ids (`pane-box`,
+  `pane-send`, which this change adds) and types with `adb shell input`.
+- **iOS** turns the Simulator with ⌘← and ⌘→. `simctl` can't tap, so the
+  person running the script types the message the script names.
+- It writes `local-log-<platform>-<form>.json` beside the shots.
+
+What was checked here: the script parses (`bash -n`). Its log waits were
+run against the real local test setup with posted notes: a dock line posted
+after 4 s was waited for, and one that never came timed out. The device half
+(adb, simctl, osascript) hasn't run anywhere.
 
 What the render above does not cover:
 

@@ -228,7 +228,10 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   const dark = useColorScheme() === 'dark'
   const t = useTheme()
   // From 744 px the pane is docked beside the page; under it, it is the Orchestrator screen.
-  const dock = paneWidth(useWindowDimensions().width)
+  const win = useWindowDimensions()
+  const dock = paneWidth(win.width)
+  // The pane's width each time the window turns, for the local test setup's log (the device walk waits on it).
+  useEffect(() => { if (source) void note('runner: dock', { width: win.width, height: win.height, pane: dock }) }, [source, win.width, win.height, dock])
   const nav = useNavigationContainerRef<Screens>()
   const [page, setPage] = useState<string | undefined>(undefined)
   // Docked by turning a phone-sized window wider: the pane's own screen gives way to the page under it.
@@ -239,7 +242,7 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   const onOpenTicket = useCallback((key: string) => { if (nav.isReady()) nav.navigate('Ticket', { key }) }, [nav])
   const pane = (
     <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
-      onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} />
+      onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} log={source ? note : undefined} />
   )
   return (
     <GlacierContext.Provider value={glacier}>

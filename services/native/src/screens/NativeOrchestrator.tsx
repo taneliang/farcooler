@@ -47,6 +47,8 @@ export interface NativeOrchestratorProps {
   age(ms: number): string
   /// Why an answer wasn't taken, as a sentence.
   notTaken: string
+  /// Each send's outcome, for the local test setup's log (the device walk waits on it).
+  log?(what: string, detail: Record<string, unknown>): void
 }
 
 export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
@@ -73,11 +75,12 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
     actions.draft(workspace, { sending: true, notSent: false, notAttached: null })
     // The words go as typed (ov-1739): nothing trimmed or rewrapped.
     const why = await actions.say(terminal, text, [])
+    props.log?.('runner: sent', { ok: why === null, why })
     const now = draftOf(workspace)(store.read()).text
     if (why !== null) return actions.draft(workspace, { sending: false, notSent: true, why, ...(now ? {} : { text }) })
     // Words typed while it was going wait for the next message.
     actions.draft(workspace, { sending: false, ...(now === text ? { text: '', pasted: [] } : {}) })
-  }, [actions, store, workspace, terminal, seat])
+  }, [actions, store, workspace, terminal, seat, props.log])
   const submit = useCallback(() => void send(draftOf(workspace)(store.read()).text), [send, store, workspace])
   const stop = async (): Promise<void> => {
     if (!terminal) return
@@ -151,6 +154,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       <View style={styles.composer}>
         <TextInput
           ref={box}
+          testID="pane-box"
           style={styles.box}
           value={draft.text}
           onChangeText={text => actions.draft(workspace, { text, pasted: [], notSent: false })}
@@ -167,7 +171,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
             <View style={styles.stopMark} />
           </Pressable>
         ) : (
-          <Pressable onPress={submit} accessibilityRole="button" accessibilityLabel={words.send}
+          <Pressable onPress={submit} accessibilityRole="button" accessibilityLabel={words.send} testID="pane-send"
             disabled={!says.live || !draft.text.trim() || draft.sending} style={[styles.send, (!says.live || !draft.text.trim()) && styles.off]}>
             {draft.sending ? <ActivityIndicator color={theme.onAccent} /> : <Text style={styles.sendMark}>↑</Text>}
           </Pressable>
