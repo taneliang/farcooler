@@ -20,7 +20,7 @@
 
 import type { Changes, Kind, Message, Outcome, Page, Repair, RowFile, Topic } from './messages'
 import { topicKey } from './messages'
-import type { LandingAt, Limits, Transport, Write } from './transport'
+import type { LandingAt, Limits, Transport, Write, WriterState } from './transport'
 
 /// What a `PushLink`'s subscription says, as crates/client's `event_json`
 /// writes it: the runner's `Event`, named by its field, with the ids that say
@@ -76,6 +76,9 @@ export interface PushLink {
   /// `Transport.repairs` and `Transport.repair`. After a repair the runner took, the topic is read again.
   repairs?(at: LandingAt, failed: boolean): Promise<Repair[]>
   repair?(at: LandingAt, repair: Repair | null, reason?: string): Promise<Outcome>
+  /// `Transport.takeOver` and `Transport.watchWriter`, on this connection.
+  takeOver?(terminal: string): Promise<boolean>
+  watchWriter?(terminal: string, told: (state: WriterState) => void): () => void
 }
 
 /// The one timer this needs, from outside: a failed read is tried again.
@@ -147,6 +150,8 @@ export class PushTransport implements Transport {
   private readonly answered = new Map<string, number>()
   /// The link to ask `local`, kept after it is lost: what it holds still is.
   private last: PushLink | null = null
+  /// Who is told of each terminal's input lease, and what stops their watch on the link in use.
+  private readonly writers = new Map<object, { terminal: string; told: (state: WriterState) => void; stop: (() => void) | null }>()
 
   constructor(private readonly delay: Delay) {}
 
@@ -158,6 +163,11 @@ export class PushTransport implements Transport {
     this.connected = true
     link.subscribe(json => this.hear(link, JSON.parse(json) as RunnerEvent))
     if (this.link !== link) return
+    // A lease is held by a connection: on a new one, each watch starts again.
+    for (const watch of this.writers.values()) {
+      watch.stop?.()
+      watch.stop = link.watchWriter?.(watch.terminal, watch.told) ?? null
+    }
     // Topics opened before the first connection have only to be read; after
     // that, whatever is held may be out of date.
     if (again) this.resetAll()
@@ -237,6 +247,19 @@ export class PushTransport implements Transport {
     const open = this.topics.get(topicKey({ kind: 'landings', workspace: at.workspace }))
     if (open) void this.read(open)
     return outcome
+  }
+
+  takeOver(terminal: string): Promise<boolean> {
+    return this.link?.takeOver?.(terminal) ?? Promise.resolve(false)
+  }
+
+  watchWriter(terminal: string, told: (state: WriterState) => void): () => void {
+    const key = {}
+    this.writers.set(key, { terminal, told, stop: this.link?.watchWriter?.(terminal, told) ?? null })
+    return () => {
+      this.writers.get(key)?.stop?.()
+      this.writers.delete(key)
+    }
   }
 
   private readNeeds(): void {

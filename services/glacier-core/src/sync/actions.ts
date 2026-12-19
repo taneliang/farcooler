@@ -41,8 +41,29 @@ export class Actions {
   /// person's message, as typed. Nothing is shown before the runner takes it:
   /// the message comes back as the thread's own row, and until then the words
   /// stay in the box. Null once taken, else the word it was refused with.
-  say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = []): Promise<string | null> {
-    return this.plain({ action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}) })
+  ///
+  /// Sending is writing: a terminal another device writes to is taken from it, and the message goes (ov-2034). That
+  /// device keeps its draft and only watches, until it sends.
+  async say(terminal: string, text: string, pasted: readonly string[] = [], files: readonly Attachment[] = []): Promise<string | null> {
+    const write: Write = { action: 'say', terminal, text, pasted, ...(files.length ? { files } : {}) }
+    const refused = await this.plain(write)
+    if (refused !== 'writer_busy' && refused !== 'writer_taken_over') return refused
+    if (!(await this.transport.takeOver?.(terminal).catch(() => false))) return refused
+    return this.plain(write)
+  }
+
+  /// Keep `ui.viewing` for `terminal` as this device's hold on its input moves. Returns the function that stops it.
+  watchWriter(terminal: string): () => void {
+    const stop = this.transport.watchWriter?.(terminal, state => {
+      const { [terminal]: was, ...others } = this.store.read().ui.viewing
+      const now = state.writable ? undefined : [state.label, state.reason].filter(Boolean).join(' · ')
+      if (now !== was) this.store.ui({ viewing: now === undefined ? others : { ...others, [terminal]: now } })
+    })
+    return () => {
+      stop?.()
+      const { [terminal]: was, ...others } = this.store.read().ui.viewing
+      if (was !== undefined) this.store.ui({ viewing: others })
+    }
   }
 
   /// Put `files` beside `workspace`'s message: each that the runner will take

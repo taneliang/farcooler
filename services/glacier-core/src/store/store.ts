@@ -108,6 +108,9 @@ export interface UiState {
   /// The thread's calls and the landings opened to their detail, by row id: a
   /// row scrolled out of the DOM and back is as it was left.
   readonly opened: Readonly<Record<string, true>>
+  /// Why this device only watches a terminal it wrote to, by the terminal's id, while another device writes there
+  /// ("Viewer · Another client took over this terminal."). Its next message takes the terminal back (ov-2034).
+  readonly viewing: Readonly<Record<string, string>>
 }
 
 export interface Refusal {
@@ -138,7 +141,7 @@ export function initialState(): State {
   for (const kind of KINDS) server[kind] = { byId: new Map() }
   return {
     server: server as ServerState,
-    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, launches: {}, repairs: {}, opened: {} },
+    ui: { active: {}, paneHome: null, sheet: false, paneHold: false, sidebarFolded: false, sidebarOver: false, refused: [], drafts: {}, replies: {}, launches: {}, repairs: {}, opened: {}, viewing: {} },
     topics: {},
   }
 }

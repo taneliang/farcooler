@@ -42,8 +42,8 @@
 ///
 /// Nothing here polls.
 
-import type { LandingAt, Limits, Outcome, PushLink, Repair, Topic, TopicRead, Write } from './glacier/app'
-import { eventFeed } from './runner-events'
+import type { LandingAt, Limits, Outcome, PushLink, Repair, Topic, TopicRead, Write, WriterState } from './glacier/app'
+import { eventFeed, writerFeed, type WriterSource } from './runner-events'
 import { BoardLink, type BoardCore, type BoardRunner } from './glacier-board-link'
 import { LandingsLink, type LandingsRunner } from './glacier-landings-link'
 import { PlanLink } from './glacier-plan-link'
@@ -80,7 +80,15 @@ export interface LinkedRunner extends BoardRunner, LandingsRunner {
   /// Whether this browser may restart and start (ov-1896), and the call that does it (work_view's `Intent`).
   may_operate?(): boolean
   work_intent?(intent: string): Promise<string | undefined>
+  /// A terminal's input lease (`terminal-writer.ts` draws the same for the old pages): read, watch or take it, and
+  /// hear when it moves.
+  terminal_writer?(terminal: string, action: 'status' | 'watch' | 'take-over'): Promise<string>
+  on_terminal_writer_change?(listener?: (terminal: string | null) => void): void
 }
+
+/// The terminals each runner's connection has written to through the pane, so watches: a link made again over the
+/// same connection (a runner behind it came or went) knows it still does.
+const wrote = new WeakMap<LinkedRunner, Set<string>>()
 
 /// A runner connected behind the one in front, by the id its items carry;
 /// `name` is what Needs you calls it (an item with no ticket or terminal,
@@ -141,6 +149,22 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     heard?.(JSON.stringify({ kind: 'fleet_changed' }))
     return true
   }
+  // The input lease (ov-2034). A pane that has written to a terminal watches its lease, so the runner tells it when
+  // another device takes the terminal; one that never has says nothing of it, since its Send takes it anyway.
+  const watchers = new Map<string, Set<(action: 'status' | 'watch') => void>>()
+  const writtenTo = wrote.get(runner) ?? new Set<string>()
+  wrote.set(runner, writtenTo)
+  // A write taken, or a lease taken over: the first registers the watch; after that, the runner tells everyone of
+  // the move but the device that made it, so it reads its own hold again (a viewer that sent is the writer now).
+  const writing = (terminal: string): void => {
+    const first = !writtenTo.has(terminal)
+    writtenTo.add(terminal)
+    for (const read of watchers.get(terminal) ?? []) read(first ? 'watch' : 'status')
+  }
+  const lease = async (terminal: string, action: 'status' | 'watch' | 'take-over'): Promise<WriterState | null> => {
+    if (!runner.terminal_writer) return null
+    return JSON.parse(await runner.terminal_writer(terminal, action)) as WriterState | null
+  }
   const writes: { [A in Write['action']]?: (write: Extract<Write, { action: A }>) => Promise<true | undefined> } = {
     restart: write => launch({ action: 'restart', terminal: write.terminal }),
     rename: write => launch({ action: 'rename', terminal: write.terminal, name: write.name }),
@@ -179,10 +203,12 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         const images = files.filter(file => file.image).map(({ mime, data }) => ({ mime, data }))
         const others = files.filter(file => !file.image).map(({ name: called, data }) => ({ name: called, data }))
         await runner.composeImages(write.terminal, write.text, images, [...write.pasted], others)
+        writing(write.terminal)
         return true
       }
       if (!runner.compose) return undefined
       await runner.compose(write.terminal, write.text, [...write.pasted])
+      writing(write.terminal)
       return true
     },
     stop: async write => {
@@ -309,6 +335,36 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       return outcome
     },
     limits: () => (runner.composeLimits ? JSON.parse(runner.composeLimits()) as Limits : null),
+    async takeOver(terminal) {
+      const state = await lease(terminal, 'take-over')
+      if (!state?.writable) return false
+      writing(terminal)
+      return true
+    },
+    watchWriter(terminal, told) {
+      if (!runner.terminal_writer || !runner.on_terminal_writer_change) return () => {}
+      let live = true
+      // Reads one at a time, so the last answer told is the newest.
+      let queue = Promise.resolve()
+      const read = (action: 'status' | 'watch'): void => {
+        queue = queue.then(async () => {
+          const state = live ? await lease(terminal, action).catch(() => null) : null
+          if (live && state && writtenTo.has(terminal)) told(state)
+        })
+      }
+      const reads = watchers.get(terminal) ?? new Set()
+      watchers.set(terminal, reads.add(read))
+      const stop = writerFeed(runner as WriterSource).listen(moved => {
+        if (writtenTo.has(terminal) && (moved === null || moved === terminal)) read('status')
+      })
+      // Watch registers this connection with the runner, which an empty lease would also grant: only once written.
+      read(writtenTo.has(terminal) ? 'watch' : 'status')
+      return () => {
+        live = false
+        reads.delete(read)
+        stop()
+      }
+    },
     async write(action) {
       const done = await writes[action.action]?.(action as never)
       if (done === undefined) throw new Error('unsupported')

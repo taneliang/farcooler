@@ -26,6 +26,20 @@ export interface Transport {
   repairs?(at: LandingAt, failed: boolean): Promise<Repair[]>
   /// Send one of them, with the person's reason where it asks for one, or (null) run its failed tickets again.
   repair?(at: LandingAt, repair: Repair | null, reason?: string): Promise<Outcome>
+  /// Take `terminal`'s input from the device that writes to it, so a message sent here goes (ov-2034). False when
+  /// the runner keeps no lease for it or refused.
+  takeOver?(terminal: string): Promise<boolean>
+  /// Tell `told` how this device holds `terminal`'s input each time that moves, once this device has written to it:
+  /// so a device another took the terminal from says it only watches now. Returns the function that stops it.
+  watchWriter?(terminal: string, told: (state: WriterState) => void): () => void
+}
+
+/// This device's hold on a terminal's input: whether it writes, and if not, its label and why, in the core's words
+/// ("Viewer", "Another client took over this terminal.").
+export interface WriterState {
+  readonly writable: boolean
+  readonly label: string
+  readonly reason: string
 }
 
 export interface LandingAt { readonly workspace: string; readonly landing: string }

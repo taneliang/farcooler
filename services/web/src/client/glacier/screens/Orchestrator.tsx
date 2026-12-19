@@ -66,6 +66,8 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
   // Set while nothing runs in the orchestrator's place (ov-1896): its thread stays, and nothing can be sent.
   const seat = useSelector(useMemo(() => seatOf(workspace), [workspace]))
   const live = seat ? null : terminal
+  // Another device took the orchestrator: this one only watches, with its draft kept, until it sends (ov-2034).
+  const viewing = useSelector(state => live ? state.ui.viewing[live] : undefined)
   const compose = useCompose(workspace, live ? (text, pasted, files) => actions.say(live, text, pasted, files) : null)
   const { box, draft, send } = compose
 
@@ -133,6 +135,7 @@ export function Orchestrator(props: OrchestratorProps): ReactNode {
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} />}
       {!seat && view.doing && <p className="g-doing" role="status">{view.doing}…</p>}
+      {viewing && <p className="g-doing" data-viewer role="status">{viewing}</p>}
       <Composer compose={compose} label={words.composer} sendLabel={words.send} disabled={!live} frame files={words}
         instead={stopping ? <IconButton icon="square" label={words.stop} className="g-send" data-stop onClick={() => void stop()} /> : undefined} />
       {said && <NotSent compose={compose} said={said} retry={words.retry} />}

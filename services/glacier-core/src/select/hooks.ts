@@ -37,6 +37,8 @@ export interface Glacier {
     answer(need: string, press: Sends): Promise<boolean>
     retry(ticket: string): Promise<boolean>
     say(terminal: string, text: string, pasted?: readonly string[], files?: readonly Attachment[]): Promise<string | null>
+    /// Keep `ui.viewing` for `terminal` while this device's hold on its input moves; returns what stops it.
+    watchWriter(terminal: string): () => void
     attach(workspace: string, files: readonly File[]): Promise<void>
     detach(workspace: string, id: number): void
     open(row: string, on: boolean): void

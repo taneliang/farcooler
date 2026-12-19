@@ -115,6 +115,8 @@ export function Shell(props: ShellProps): ReactNode {
   // opens as a sheet or docks again, so reopening the pane reads nothing (ov-1500).
   const orchestrator = useSelector(useCallback(state => orchestratorTerminal(state, props.workspace), [props.workspace]))
   useTopic(props.bare || !orchestrator ? null : { kind: 'thread', terminal: orchestrator })
+  // And so is its input lease: a device another took the orchestrator from says it only watches (ov-2034).
+  useEffect(() => props.bare || !orchestrator ? undefined : actions.watchWriter(orchestrator), [actions, orchestrator, props.bare])
   useTopic(props.bare ? null : { kind: 'landings', workspace: props.workspace })
 
   // First run takes over the landing only (props.firstRun: the Terminals page with no orchestrator), read from the URL as it
