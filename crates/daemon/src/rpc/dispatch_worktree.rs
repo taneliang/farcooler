@@ -1,7 +1,8 @@
 //! The repository, worktree, branch and layout methods.
 //!
 //! One link of `Rpc::dispatch`'s chain: it takes the arms for its family and
-//! hands anything else to the next link (ov-1995).
+//! hands anything else back through `unclaimed`, for `dispatch` to try the next
+//! link (ov-1995). It never awaits that link itself (ov-2012).
 
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::{Request, request, result};
@@ -12,7 +13,7 @@ use super::status_work;
 use crate::wire;
 
 impl Rpc {
-    pub(super) async fn dispatch_worktree(&self, req: Request) -> Result<result::Value> {
+    pub(super) async fn dispatch_worktree(&self, req: Request, unclaimed: &mut Option<Request>) -> Result<result::Value> {
         let svc = &self.service;
         let scope = self.peer.scope;
         match req.method.as_str() {
@@ -462,7 +463,7 @@ impl Rpc {
             }
 
             // Not a worktree method: hand it to the next family in the chain.
-            _ => self.dispatch_workspace(req).await,
+            _ => super::unclaimed(req, unclaimed),
         }
     }
 }

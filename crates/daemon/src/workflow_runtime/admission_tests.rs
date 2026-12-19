@@ -203,8 +203,10 @@ pub(super) async fn alices_pane_as(svc: &Arc<Service>, repo: Uuid, workspace: Uu
 /// One `workflow.*` call through dispatch, handed to the runtime if it got
 /// that far. `None` in the second place when nothing reached the inbox.
 pub(super) async fn sent(runtime: &mut Runtime, rpc: &RpcFactory, workspace: Uuid, action: &Action) -> (pb::Response, bool) {
-    let pending = rpc.handle(request(workspace, action));
-    tokio::pin!(pending);
+    // Boxed (ov-2012): unboxed, the reply future sat inline in this one, and an
+    // unoptimized test body that awaits `sent` twenty times kept a stack slot
+    // for each copy (700 KB of ov1179's frame).
+    let mut pending = Box::pin(rpc.handle(request(workspace, action)));
     let reached = tokio::time::timeout(Duration::from_secs(10), async {
         tokio::select! {
             message = runtime.inbox.recv() => Ok(message.unwrap()),

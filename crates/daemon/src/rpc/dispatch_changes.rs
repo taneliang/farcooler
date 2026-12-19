@@ -1,7 +1,7 @@
 //! The reading methods: changes, inbox, reports, usage, stacks and PR refresh.
 //!
-//! One link of `Rpc::dispatch`'s chain: it takes the arms for its family and
-//! hands anything else to the next link (ov-1995).
+//! The last link of `Rpc::dispatch`'s chain (ov-1995): what no other link
+//! claimed, so its last arm says what no arm did.
 
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::{Request, Scope, request, result};

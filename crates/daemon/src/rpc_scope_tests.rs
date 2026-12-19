@@ -299,3 +299,20 @@ async fn ov_1499_an_abandoned_compose_is_logged() {
     assert_eq!(rows.len(), 1, "{logged}");
     assert!(rows[0].contains("outcome=\"abandoned\""), "{logged}");
 }
+
+/// No family link awaits another (ov-2012): `dispatch_families` runs them one
+/// after another. Nested, an unoptimized build stacked every link's poll frame
+/// (300-400 KB each) and a `workflow.*` call overflowed a test thread's 2 MiB.
+#[test]
+fn family_links_never_nest() {
+    for (name, source) in [
+        ("dispatch_terminal", include_str!("rpc/dispatch_terminal.rs")),
+        ("dispatch_worktree", include_str!("rpc/dispatch_worktree.rs")),
+        ("dispatch_workspace", include_str!("rpc/dispatch_workspace.rs")),
+        ("dispatch_changes", include_str!("rpc/dispatch_changes.rs")),
+    ] {
+        for link in ["dispatch_terminal(", "dispatch_worktree(", "dispatch_workspace(", "dispatch_changes("] {
+            assert!(!source.contains(&format!("self.{link}")), "{name} calls {link}");
+        }
+    }
+}

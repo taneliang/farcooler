@@ -29,6 +29,14 @@ mod dispatch_terminal;
 mod dispatch_worktree;
 mod dispatch_workspace;
 mod dispatch_changes;
+
+/// A family link's last arm: the request back, for `dispatch_families` to hand
+/// to the next link. The `Err` is never seen: `unclaimed` being set is the answer.
+fn unclaimed(req: Request, into: &mut Option<Request>) -> Result<result::Value> {
+    *into = Some(req);
+    Err(DomainError::NotFound)
+}
+
 use error_response::error_response;
 use scope::{satisfies, scope_name};
 #[cfg(test)]
@@ -799,6 +807,23 @@ impl Rpc {
             .write(id, &self.session, &self.push, generation).await
     }
 
+    /// The family links, tried one after another (ov-2012). A link that awaited
+    /// the next nested every link's poll inside the one before it, and an
+    /// unoptimized build gives each poll one stack slot per temporary of every
+    /// arm (dispatch_terminal's alone is about 390 KB on x86_64). Four deep, a
+    /// `workflow.*` call overflowed a test's 2 MiB thread on Linux CI. In
+    /// sequence, only one link's frame is ever on the stack.
+    async fn dispatch_families(&self, req: Request) -> Result<result::Value> {
+        let mut unclaimed = None;
+        let answer = self.dispatch_terminal(req, &mut unclaimed).await;
+        let Some(req) = unclaimed.take() else { return answer };
+        let answer = self.dispatch_worktree(req, &mut unclaimed).await;
+        let Some(req) = unclaimed.take() else { return answer };
+        let answer = self.dispatch_workspace(req, &mut unclaimed).await;
+        let Some(req) = unclaimed.take() else { return answer };
+        self.dispatch_changes(req).await
+    }
+
     async fn dispatch(&self, req: Request) -> Result<result::Value> {
         let svc = &self.service;
         let scope = self.peer.scope;
@@ -1062,9 +1087,9 @@ impl Rpc {
                 };
                 Ok(result::Value::TaskList(crate::workspace_ops::move_tasks(svc, &self.watcher, &p)?))
             }
-            // The families' arms live beside this one, each handing on what it does
+            // The families' arms live beside this one, each handing back what it does
             // not own, so the last of them says what no arm did (ov-1995).
-            _ => self.dispatch_terminal(req).await,
+            _ => self.dispatch_families(req).await,
         }
     }
 

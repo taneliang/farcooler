@@ -1,7 +1,8 @@
 //! The `terminal.*` methods: a pane's life, its screen and its writers.
 //!
 //! One link of `Rpc::dispatch`'s chain: it takes the arms for its family and
-//! hands anything else to the next link (ov-1995).
+//! hands anything else back through `unclaimed`, for `dispatch` to try the next
+//! link (ov-1995). It never awaits that link itself (ov-2012).
 
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::{Empty, Request, request, result};
@@ -12,7 +13,7 @@ use super::screen_revision::screen_revision;
 use crate::wire;
 
 impl Rpc {
-    pub(super) async fn dispatch_terminal(&self, req: Request) -> Result<result::Value> {
+    pub(super) async fn dispatch_terminal(&self, req: Request, unclaimed: &mut Option<Request>) -> Result<result::Value> {
         let svc = &self.service;
         match req.method.as_str() {
 
@@ -572,7 +573,7 @@ impl Rpc {
                 ).await?;
                 self.terminal_result(id).await
             }
-            _ => self.dispatch_worktree(req).await,
+            _ => super::unclaimed(req, unclaimed),
         }
     }
 }
