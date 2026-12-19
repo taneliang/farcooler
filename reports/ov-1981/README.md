@@ -148,6 +148,21 @@ runner:
 Turned upright again after all of those, the pane is 340 wide with its box
 and its refusal as they were.
 
+### Rebased onto ov-2005 and ov-1965
+
+On the rebase, Needs you is ov-2005's one shared screen (`shared/Needs.tsx`),
+not `NativeNeeds` and its reply sheet, and the Glacier `WebNeeds` route is
+gone. The orchestrator keeps its place right after it. Two fixes came with it:
+
+- `NativeOrchestrator` takes its theme from `shared/theme`, where ov-2005
+  moved it.
+- The web stand-in for `fc-device` refuses ov-1965's two new calls,
+  `signBytes` and `forgetSessionKey`, as it does the rest.
+
+`npm run shots:pane` was run again on the rebased code (9 of 9, no page
+errors); the shots above are that run. `npm test` (32 pass), `tsc --noEmit`
+and `native-theme.mjs --check` pass.
+
 ### What this doesn't show: the acceptance's device screenshots
 
 The first acceptance item asks for screenshots on Android and the iOS
