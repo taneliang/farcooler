@@ -91,6 +91,7 @@ READERS = {
     "scripts/install-linux-runner.sh": "cli",
     "scripts/install-mac-runner.sh": "cli",
     "scripts/version.sh": EVERY,  # protocol/build.rs runs it.
+    "services/native/test/fixtures/android-signin.json": "daemon",  # session_keys_tests.rs (ov-1965).
     "services/relay/test/fixtures/account-change.json": "",
     "services/relay/test/fixtures/passkey-proof.json": "",
     "services/relay/test/fixtures/ceremony-reply.json": "ceremony",
