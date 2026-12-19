@@ -1,0 +1,11 @@
+This is the light design review. Every screen this change draws is on the port list (`docs/dom-port-list.txt`, R-160): it is rebuilt in React Native soon and its DOM version retired, so polish here is double work. gate-0 has read the code and run the tests; you check only that the change works, is accessible, and broke nothing the base drew.
+
+1. Find what the change draws: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE -- services/web/src/client 'crates/client/src/glacier_*'`. Each changed screen, sheet and dialog is a target, in each state the change adds or alters.
+2. Screenshot each target at 390 and 1280 px wide, light and dark (Playwright's colorScheme), from the candidate and from $FARCOOLER_BASE (a detached worktree under $FARCOOLER_BUILD_DIR). Use the stories (`node test/browser/stories-check.mjs --serve 6006`) where a component has them, otherwise the walk part that opens the screen (`docs/browser-walks.md`), copied into `$FARCOOLER_SCRATCH`, under `timeout 300`. Keep the pictures under `$FARCOOLER_SCRATCH/design`. Look at every picture.
+3. Send it back only for:
+- function: a control that does nothing, the wrong thing, or can't be reached; a state the change adds that can't be got out of;
+- accessibility: a control with no name, focus that can't reach it or is lost, a dialog that doesn't trap or return focus, text a person needs that is cut off or below the tokens' contrast, a touch target under 44 px on a phone;
+- regression: something the base drew right that the candidate draws worse (overlapping, clipped, gone, scrolling sideways, misaligned), at 390 or 1280, in either theme.
+Don't send it back for spacing values, wording, alignment to ov-1751's pages, hierarchy or taste on a screen the base already drew that way, and don't ask for polish the change didn't break: those belong to the screen's port. A change also on a path off the list would have been given the full review instead.
+
+The verdict: with no problem, `--passed true`. Otherwise `--passed false` with a summary of one line per problem: the screen, state, width and theme, which of the three it is (function, accessibility or regression), what is wrong, and its screenshot's file name. Give each of those screenshots with `--shot FILE` (at most 12).

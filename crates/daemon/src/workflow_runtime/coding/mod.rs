@@ -59,6 +59,8 @@ pub(super) mod design_review_tests;
 #[cfg(test)]
 pub(super) mod arch_security_review_tests;
 #[cfg(test)]
+pub(super) mod light_review_tests;
+#[cfg(test)]
 pub(super) mod send_back_tests;
 #[cfg(test)]
 pub(super) mod script_hooks_tests;

@@ -828,7 +828,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     controller(input)?;
                     // A failed run does not own its resource, so a retry queues like new work.
                     if item.phase != Phase::Failed || item.group_of.is_some() { return Err(Refusal::Phase); }
-                    if item.rescope_wait().is_some() {
+                    if item.rescope_due() {
                         return Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
                     }
                     if matches!(command, Command::RestartReview { .. }) { model_reducer::back_to_build(&mut item)?; }
@@ -837,7 +837,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 }
                 Command::Rescope { brief, .. } => {
                     controller(input)?;
-                    if item.rescope_wait().is_none() { return Err(Refusal::Phase); }
+                    if !item.rescope_due() { return Err(Refusal::Phase); }
                     if !valid_rework_reason(brief) { return Err(Refusal::Invalid); }
                     model_reducer::back_to_build(&mut item)?;
                     item.brief = Some(brief.clone());
@@ -1290,7 +1290,7 @@ fn finish(item: &mut Item, id: &str, input: &Input, passed: bool, evidence: &Evi
         if matches!(item.definition.stages[item.stage].kind, StageKind::Review(_))
             && item.definition.rework_target.is_some()
         {
-            fail_review_limit(item, item.definition.max_reworks, Some(evidence));
+            fail_review_limit(item, id, item.definition.max_reworks, Some(evidence));
         } else {
             fail(item, cause, Some(evidence));
         }
@@ -1391,7 +1391,7 @@ fn take_route(item: &mut Item, id: &str, input: &Input, answer: (&str, Option<&E
     if !split && is_back_edge(item, &target) {
         if taken >= limit {
             if reviewed {
-                fail_review_limit(item, limit, evidence);
+                fail_review_limit(item, id, limit, evidence);
             } else {
                 fail(item, &back_edge_failure(label, limit), evidence);
             }
@@ -1418,14 +1418,17 @@ fn count_review_round(item: &mut Item, id: &str, evidence: Option<&Evidence>) ->
     if item.group_of.is_some() { return false; }
     item.review_rounds = item.review_rounds.saturating_add(1);
     if item.review_rounds < RESCOPE_AFTER_ROUNDS { return false; }
-    let cause = rescope_cause(id, item.review_rounds, &item.open_items());
+    let cause = rescope_cause(id, RescopeWhy::Rounds(item.review_rounds), &item.open_items());
     fail(item, &cause, evidence);
     item.failure = Some(cause);
     true
 }
 
-fn fail_review_limit(item: &mut Item, limit: u8, evidence: Option<&Evidence>) {
-    let cause = review_limit_cause(limit);
+/// A gate out of send-backs stops the run for a re-scope too (ov-2029): a retry there gave the gate a fresh allowance,
+/// which is how ov-1760 went round again after its design limit. A ticket in a landing group keeps the plain failure.
+fn fail_review_limit(item: &mut Item, id: &str, limit: u8, evidence: Option<&Evidence>) {
+    let cause = if item.group_of.is_none() { rescope_cause(id, RescopeWhy::Limit(limit), &item.open_items()) }
+        else { review_limit_cause(limit) };
     fail(item, &cause, evidence);
     item.failure = Some(cause);
 }

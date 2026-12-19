@@ -113,22 +113,22 @@ fails. Without `fallbacks`, nothing changes models by itself.
 ## A run its reviews keep sending back
 
 Each "changes requested" from a review gate is a review round. The third on a
-run stops it at that review instead of sending it back again: its line reads
+run stops it at that review instead of sending it back again (ov-1978), and so
+does a gate's send-back limit if it comes first (ov-2029). Its line reads
 `Waiting for a re-scope:`, with the open items the last review named. Retry is
-refused there, since it would only send the run round again (ov-1978). Restart
-it one of two ways:
+refused there, since it would only send the run round the same loop again, and
+so is a move to another model. Only a re-brief or a split restarts it:
 
 ```sh
 farcooler workflow rescope <workspace> <key>           # re-brief
 farcooler workflow rescope <workspace> <key> --split   # narrow it to the open items
-farcooler workflow model <workspace> <key> claude:opus # a stronger model
 ```
 
 A rescope sends the run back to its build in the same worktree and branch,
 with a fresh agent, and puts the open items in the ticket's acceptance: a
 re-brief adds them to the lines it had, and a split replaces them, keeping the
 old lines in a decision note. Either way the run's rounds count from none
-again. A retry at a gate's send-back limit keeps the count.
+again. A model can be changed once the rescoped build is running.
 
 The Landings page shows each ticket's review rounds, and `farcooler report`
 lists the tickets whose reviews requested changes three times or more in its

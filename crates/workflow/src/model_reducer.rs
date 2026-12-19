@@ -19,7 +19,7 @@ pub(super) fn spend_retry(item: &mut Item) -> Result<(), Refusal> {
 pub(super) fn back_to_build(item: &mut Item) -> Result<(), Refusal> {
     let build = item.review_restart_stage().ok_or(Refusal::Phase)?;
     // A new scope or a new model is a new approach: its reviews count from none (ov-1978). A Retry keeps them.
-    if item.rescope_wait().is_some() { item.review_rounds = 0; }
+    if item.rescope_due() { item.review_rounds = 0; }
     let prior = item.last_run();
     item.history.push(prior);
     let spent = if item.definition.schema == 2 {
@@ -121,6 +121,8 @@ pub(super) fn set_model(item: &mut Item, id: &str, input: &Input, model: &str, s
     let here = item.definition.stages[item.stage].id == step;
     if item.phase == Phase::Failed {
         if item.pending.is_some() { return Err(Refusal::Phase); }
+        // Out of review rounds, only a re-brief or a split restarts it (ov-2029): a model move would run it again.
+        if item.rescope_due() { return Err(Refusal::TicketControl(crate::RESCOPE_NOT_RETRY.into())); }
         // As Retry would: out of review rounds, it builds again with a fresh allowance.
         if item.review_restart_stage().is_some() { back_to_build(item)?; }
         else { spend_retry(item)?; }

@@ -397,13 +397,19 @@ impl Item {
         (has_cause(&failure) || has_cause(&previous)).then_some(failure)
     }
 
-    /// A run its reviews sent back `RESCOPE_AFTER_ROUNDS` times, stopped at the review until it is re-scoped
-    /// (ov-1978): the wait line it reads, open items included. Retry is refused here; `Rescope` or a move to
-    /// another model restarts it.
+    /// A run stopped at a review until it is re-scoped: its reviews sent it back `RESCOPE_AFTER_ROUNDS` times
+    /// (ov-1978), or a gate's send-back limit was reached (ov-2029). The wait line it reads, open items included.
     pub fn rescope_wait(&self) -> Option<&str> {
-        if self.phase != Phase::Failed || self.review_rounds < RESCOPE_AFTER_ROUNDS || self.group_of.is_some() { return None; }
+        if self.phase != Phase::Failed || self.group_of.is_some() { return None; }
         if !matches!(self.definition.stages.get(self.stage)?.kind, StageKind::Review(_)) { return None; }
         self.failure.as_deref().filter(|failure| failure.starts_with(RESCOPE_WAIT))
+    }
+
+    /// Only a re-brief or a split restarts this run (ov-2029): it waits for a re-scope, or an earlier engine stopped it
+    /// at a gate's send-back limit. Retry, RestartReview and a move to another model are refused, since each sent it
+    /// round the same loop again (ov-1760 was retried past its design limit by hand).
+    pub fn rescope_due(&self) -> bool {
+        self.rescope_wait().is_some() || (self.group_of.is_none() && self.review_limit_failure().is_some())
     }
 
     /// What the last review asked for, one item a line, from the brief it left for the build (ov-1978). Bullets and
@@ -564,14 +570,21 @@ fn bullet(line: &str) -> Option<&str> {
     rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")).map(str::trim)
 }
 
-/// The wait line of a run stopped for a re-scope: how many reviews sent it back, its open items, and the verbs that
-/// restart it. Items past what a reason holds are counted, not said.
-pub(crate) fn rescope_cause(item: &str, rounds: u8, open: &[String]) -> String {
+/// Why a run stops for a re-scope: its third round (ov-1978), or a gate's send-back limit reached first (ov-2029).
+pub(crate) enum RescopeWhy { Rounds(u8), Limit(u8) }
+
+/// The wait line of a run stopped for a re-scope: why, its open items, and the only verbs that restart it, a re-brief
+/// or a split. Items past what a reason holds are counted, not said.
+pub(crate) fn rescope_cause(item: &str, why: RescopeWhy, open: &[String]) -> String {
+    let why = match why {
+        RescopeWhy::Rounds(rounds) => format!("reviews requested changes {rounds} times"),
+        RescopeWhy::Limit(limit) => format!("the review reached its send-back limit of {limit}"),
+    };
     fitted(open, |items| {
         let items = if items.is_empty() { "none written; read the ticket's newest findings".to_owned() } else { items.join(" ") };
-        format!("{RESCOPE_WAIT} reviews requested changes {rounds} times, so it is not sent back again. Open items: {items}. \
-            Restart it with `farcooler workflow rescope <workspace> {item}` (add --split to narrow it to the open items), \
-            or move it to a stronger model with `farcooler workflow model`.")
+        format!("{RESCOPE_WAIT} {why}, so it is not sent back or retried again. Open items: {items}. \
+            Restart it as a re-brief with `farcooler workflow rescope <workspace> {item}`, or as a split with \
+            `farcooler workflow rescope <workspace> {item} --split`, which narrows it to the open items.")
     }, |n, text| format!("({n}) {text}"))
 }
 
@@ -993,10 +1006,10 @@ pub fn back_edge_budgets(item: &Item) -> BTreeMap<String, BackEdgeBudget> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackEdgeBudget { pub used: u8, pub limit: u8 }
 
-/// Why a run stopped for a re-scope refuses Retry (ov-1978).
-pub const RESCOPE_NOT_RETRY: &str = "Reviews requested changes on this run three times, so a retry would only send it round again. \
-    Run `farcooler workflow rescope <workspace> <key>` to restart it with the open items as its acceptance (--split narrows it \
-    to them), or `farcooler workflow model` to move it to a stronger model.";
+/// Why a run stopped for a re-scope refuses Retry, RestartReview and a model move (ov-1978, ov-2029).
+pub const RESCOPE_NOT_RETRY: &str = "This run's reviews reached their limit, so a retry would only send it round the same loop again. \
+    Restart it as a re-brief, `farcooler workflow rescope <workspace> <key>`, which puts the open items in its acceptance, \
+    or as a split, `farcooler workflow rescope <workspace> <key> --split`, which narrows its acceptance to them.";
 
 #[cfg(test)]
 mod rebase_brief_tests {

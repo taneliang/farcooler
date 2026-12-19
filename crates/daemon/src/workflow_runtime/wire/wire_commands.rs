@@ -536,7 +536,7 @@ impl Runtime {
                                 Write::Refuse(Refusal::TicketControl(reason)))?;
                             return Ok(command_reply(receipt));
                         }
-                        if state.items[item].rescope_wait().is_some() {
+                        if state.items[item].rescope_due() {
                             let receipt = self.store.workflow_wire_write_by(workspace, &id, &payload, actor,
                                 Write::Refuse(Refusal::TicketControl(farcooler_workflow::RESCOPE_NOT_RETRY.into())))?;
                             return Ok(command_reply(receipt));
@@ -637,8 +637,8 @@ impl Runtime {
                 Action::Rescope { item, run, pin, split, .. } => {
                     match state.items.get(item).filter(|i| &i.run == run && &i.pin == pin) {
                         None => self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::Stale))?,
-                        Some(current) if current.rescope_wait().is_none() => {
-                            let why = "This run isn't waiting for a re-scope: that is a run its reviews sent back three times. Use `farcooler workflow retry` or `send-back` instead.";
+                        Some(current) if !current.rescope_due() => {
+                            let why = "This run isn't waiting for a re-scope: that is a run its reviews sent back three times, or to a gate's send-back limit. Use `farcooler workflow retry` or `send-back` instead.";
                             self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::TicketControl(why.into())))?
                         }
                         Some(current) => {

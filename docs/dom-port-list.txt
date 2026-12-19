@@ -1,0 +1,26 @@
+# DOM screens due to be ported (R-160, ov-2029).
+#
+# The design-review routing reads this list: a change to these paths gets the light design review (it works, it is
+# accessible, nothing regressed against the base, and no new polish asks), because each screen here is rebuilt in
+# React Native (services/native, served to the web through react-native-web) by ov-1945's plan, phase 2, and its DOM
+# version is then retired. Polish belongs in the port, not here.
+#
+# One glob a line, first match per file, as a route step's rules read them. A ticket that also changes a UI path not
+# on this list still gets the full design review: the most careful file decides. Not on the list, so still the full
+# review: tokens.css and the design system (ui/, components.css), which the native theme and every screen read; the
+# Changes view and the terminal itself, which stay DOM components (plan 13, 16); the sign-in, enrollment and device
+# pages, which the plan doesn't port; and Glacier's words in crates/client, which native shares.
+#
+# When a screen's port lands and its DOM version is gone, take its line out. When the plan adds a screen, add it.
+# Republish with reports/ov-2029/add-light-review.py, which pins this list into the workflow's `ui` route.
+
+services/web/src/client/glacier/screens/**        # Board, Plan, Landings, the ticket page, the orchestrator pane (plan 9-14)
+services/web/src/client/glacier/shell/**          # Glacier's frame: sidebar, tab bar, pane, palette (plan 15)
+services/web/src/client/glacier/components/**     # the parts those screens are made of
+services/web/src/client/glacier/route/**          # their routes
+services/web/src/client/glacier/*.css             # their stylesheets: glacier.css, pane.css, shell.css
+services/web/src/client/glacier/app.tsx           # the screens' root
+services/web/src/client/glacier-*.ts              # the DOM links that feed those screens
+services/web/src/client/glacier-*.tsx             # the DOM host that mounts them
+services/web/src/client/shell/**                  # the old frame's host of the old pages, which ov-1760 retires
+services/web/src/client/shell.css                 # its stylesheet

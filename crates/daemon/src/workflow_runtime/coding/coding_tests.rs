@@ -67,31 +67,31 @@ async fn configured_as(review: bool, mode: &str, process: bool) -> (tempfile::Te
 }
 
 #[tokio::test]
-async fn review_limit_keeps_the_finding_and_retries_engine_work() {
-    check_review_limit_restart(Reviewer::Dispatch, false).await;
+async fn review_limit_keeps_the_finding_refuses_a_retry_and_rescopes_engine_work() {
+    check_review_limit_rescope(Reviewer::Dispatch, false).await;
 }
 
 #[tokio::test]
-async fn review_limit_keeps_the_finding_and_retries_adopted_work() {
-    check_review_limit_restart(Reviewer::Dispatch, true).await;
+async fn review_limit_keeps_the_finding_refuses_a_retry_and_rescopes_adopted_work() {
+    check_review_limit_rescope(Reviewer::Dispatch, true).await;
 }
 
 #[tokio::test]
-async fn review_limit_keeps_the_persons_finding_and_retries_engine_work() {
-    check_review_limit_restart(Reviewer::Person("owner".into()), false).await;
+async fn review_limit_keeps_the_persons_finding_refuses_a_retry_and_rescopes_engine_work() {
+    check_review_limit_rescope(Reviewer::Person("owner".into()), false).await;
 }
 
 #[tokio::test]
-async fn review_limit_keeps_the_orchestrators_finding_and_retries_adopted_work() {
-    check_review_limit_restart(Reviewer::Orchestrator("orchestrator".into()), true).await;
+async fn review_limit_keeps_the_orchestrators_finding_refuses_a_retry_and_rescopes_adopted_work() {
+    check_review_limit_rescope(Reviewer::Orchestrator("orchestrator".into()), true).await;
 }
 
-async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
+async fn check_review_limit_rescope(reviewer: Reviewer, adopted: bool) {
     use farcooler_protocol::workflow_commands::{Action, Mutation};
     use farcooler_store::models::{Actor, NoteKind};
 
-    // One send-back at the gate: its second rejection fails at the limit, and a retry restarts it. The third, on the
-    // restarted run, is the third review round, which stops it for a re-scope (ov-1978).
+    // One send-back at the gate: its second rejection reaches the limit, which stops it for a re-scope (ov-2029). A
+    // retry is refused there; a rescope restarts it.
     const LIMIT: u8 = 1;
 
     /// Reject the reviews `rounds` numbers, in a row; a dispatch reviewer rejects on its own until the run stops.
@@ -202,9 +202,18 @@ async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
     let finding = "Finding at review round 1";
     assert!(notes.iter().any(|note| note.body == finding && note.extra["run"] == item.run
         && (principal.is_none() || note.extra["receipt"] == item.last_evidence.as_ref().unwrap().receipt)), "{notes:?}");
-    let notes = runtime.store.notes_for(card.id, Some(NoteKind::Decision)).unwrap();
-    assert!(notes.iter().any(|note| note.body.starts_with(&format!("{gate}:"))
-        && note.body.contains("send-back limit of 1")), "{notes:?}");
+    // The limit stops it for a re-scope (ov-2029), its line naming the open item, as the third round would.
+    let open = notes.last().unwrap().body.clone();
+    assert!(reason.starts_with(&format!("{gate}: Waiting for a re-scope:")) && reason.contains(&format!("Open items: (1) {open}.")), "{reason}");
+    assert!(item.rescope_wait().is_some() && item.rescope_due(), "{item:?}");
+    let decisions = runtime.store.notes_for(card.id, Some(NoteKind::Decision)).unwrap();
+    assert!(decisions.iter().any(|note| note.body.starts_with(farcooler_workflow::RESCOPE_WAIT)
+        && note.body.contains("send-back limit of 1")), "{decisions:?}");
+    // The card asks the owner with the only verbs that restart it, not a retry it would refuse.
+    let asked = runtime.store.notes_for(card.id, Some(NoteKind::Question)).unwrap();
+    let asked = asked.last().expect("the stop asks on the card");
+    assert!(asked.body.contains(farcooler_workflow::RESCOPE_WAIT) && asked.body.contains(&open), "{}", asked.body);
+    assert_eq!(asked.extra["options"], serde_json::json!(["Re-scope", "Split", "Decline"]), "{:?}", asked.extra);
 
     let outbox = || runtime.store.workflow_outbox(&workspace).unwrap();
     let effects = outbox();
@@ -213,67 +222,32 @@ async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
     let checkout = runtime.effect_tree(&workspace, &last_effect);
     let head = adapters::git(&checkout, &["rev-parse", "HEAD"]).await.unwrap();
     assert_eq!(item.candidate.as_deref(), Some(head.as_str()));
-    let retry = Action::Retry {
-        mutation: Mutation { id: "retry-review-limit".into(), revision: failed.revision, epoch: failed.epoch,
-            sequence: failed.revision + 1 },
-        item: key.clone(), run: item.run.clone(), pin: item.pin.clone(),
-    };
-    let reply = runtime.wire_command(&workspace, "owner", retry.clone()).unwrap();
-    assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
-    assert_eq!(runtime.wire_command(&workspace, "owner", retry).unwrap(), reply);
-    let state = runtime.state(&workspace).unwrap().unwrap();
-    let restarted = &state.items[key];
-    assert_ne!(restarted.run, item.run);
-    assert!(!restarted.back_edges.contains_key(&gate));
-    assert_eq!(restarted.history.last().unwrap().reason.as_deref(), Some(reason));
-    let effect = outbox().into_iter().find(|stored| stored.active).unwrap().effect;
-    assert_eq!(effect.kind, EffectKind::Execute(StageKind::Build));
-    assert_eq!(runtime.effect_tree(&workspace, &effect), checkout);
-    assert!(Exec::briefed("", &effect, restarted.iteration).contains(finding));
 
-    assert_eq!(restarted.review_rounds, 2, "a retry keeps the rounds");
-
-    // The third "changes requested" stops it at the review, its line naming the open item, not sent back again.
-    let stopped_state = reject(&mut runtime, &workspace, key, principal, 2..3).await;
-    let stopped = &stopped_state.items[key];
-    assert_eq!(stopped.phase, Phase::Failed);
-    assert_eq!((stopped.definition.stages[stopped.stage].id.as_str(), stopped.review_rounds), (gate.as_str(), 3));
-    let new_head = stopped.candidate.as_deref().unwrap();
-    assert_ne!(new_head, head);
-    adapters::git(&checkout, &["merge-base", "--is-ancestor", &head, new_head]).await.unwrap();
-    let findings = runtime.store.notes_for(card.id, Some(NoteKind::Finding)).unwrap();
-    assert_eq!(findings.len(), 3, "{findings:?}");
-    assert_eq!(runtime.store.review_rounds(card.id).unwrap(), 3);
-    let open = findings.last().unwrap().body.clone();
-    let get = runtime.wire_command(&workspace, "owner", Action::Get).unwrap();
-    let line = get["state"]["items"][key]["reason"].as_str().unwrap();
-    assert!(line.starts_with(&format!("{gate}: Waiting for a re-scope:")) && line.contains(&format!("Open items: (1) {open}.")), "{line}");
-    let decisions = runtime.store.notes_for(card.id, Some(NoteKind::Decision)).unwrap();
-    assert!(decisions.iter().any(|note| note.body.starts_with(farcooler_workflow::RESCOPE_WAIT)), "{decisions:?}");
-    // The card asks the owner with the verbs that restart it, not a retry it would refuse.
-    let asked = runtime.store.notes_for(card.id, Some(NoteKind::Question)).unwrap();
-    let asked = asked.last().expect("the stop asks on the card");
-    assert!(asked.body.contains(farcooler_workflow::RESCOPE_WAIT) && asked.body.contains(&open), "{}", asked.body);
-    assert_eq!(asked.extra["options"], serde_json::json!(["Re-scope", "Split", "Stronger model", "Decline"]), "{:?}", asked.extra);
-
-    // A retry would only send it round again: refused. The rescope restarts its build in the same tree, with a
-    // fresh agent told the open item, now in the ticket's acceptance.
+    // A plain retry would send it round the same loop again (ov-1760's, after its design limit): refused, with the way
+    // out, and nothing changes.
     let mutation = |id: &str, state: &State| Mutation { id: id.into(), revision: state.revision, epoch: state.epoch, sequence: state.revision + 1 };
-    let again = runtime.wire_command(&workspace, "owner", Action::Retry { mutation: mutation("retry-loop", &stopped_state),
-        item: key.clone(), run: stopped.run.clone(), pin: stopped.pin.clone() }).unwrap();
-    assert!(again.pointer("/receipt/result/Err/TicketControl").and_then(|w| w.as_str()).is_some_and(|w| w.contains("workflow rescope")), "{again}");
+    let again = runtime.wire_command(&workspace, "owner", Action::Retry { mutation: mutation("retry-review-limit", &failed),
+        item: key.clone(), run: item.run.clone(), pin: item.pin.clone() }).unwrap();
+    assert_eq!(again.pointer("/receipt/result/Err/TicketControl").and_then(|w| w.as_str()),
+        Some(farcooler_workflow::RESCOPE_NOT_RETRY), "{again}");
     let state = runtime.state(&workspace).unwrap().unwrap();
+    assert_eq!((&state.items[key].run, &state.items[key].phase), (&item.run, &Phase::Failed));
+
+    // The rescope restarts its build in the same tree, with a fresh agent told the open item, now in the ticket's
+    // acceptance, and its rounds from none.
     let rescope = runtime.wire_command(&workspace, "owner", Action::Rescope { mutation: mutation("rescope", &state),
-        item: key.clone(), run: stopped.run.clone(), pin: stopped.pin.clone(), split: false }).unwrap();
+        item: key.clone(), run: item.run.clone(), pin: item.pin.clone(), split: false }).unwrap();
     assert!(rescope.pointer("/receipt/result/Ok").is_some(), "{rescope}");
     let acceptance = runtime.store.get_task(card.id).unwrap().acceptance;
     assert!(acceptance.iter().any(|line| line.text == open && !line.met), "{acceptance:?}");
     let state = runtime.state(&workspace).unwrap().unwrap();
-    assert_eq!(state.items[key].review_rounds, 0);
-    let effect = runtime.store.workflow_outbox(&workspace).unwrap().into_iter().find(|stored| stored.active).unwrap().effect;
+    let restarted = &state.items[key];
+    assert_eq!(restarted.review_rounds, 0);
+    assert!(!restarted.back_edges.contains_key(&gate));
+    let effect = outbox().into_iter().find(|stored| stored.active).unwrap().effect;
     assert_eq!(effect.kind, EffectKind::Execute(StageKind::Build));
     assert_eq!(runtime.effect_tree(&workspace, &effect), checkout);
-    let brief = Exec::briefed("", &effect, state.items[key].iteration);
+    let brief = Exec::briefed("", &effect, restarted.iteration);
     assert!(brief.contains("fresh agent") && brief.contains(&format!("- {open}")), "{brief}");
 }
 

@@ -1,0 +1,586 @@
+{
+  "definition": {
+    "schema": 2,
+    "source": "landing/batched-push",
+    "stages": [
+      {
+        "id": "provision",
+        "kind": "Provision",
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-worktree/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            ""
+          ],
+          "environment": {}
+        }
+      },
+      {
+        "id": "build",
+        "kind": "Build",
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-harness/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            ""
+          ],
+          "environment": {}
+        }
+      },
+      {
+        "id": "quick-checks",
+        "kind": "Check",
+        "progression": "Automatic",
+        "max_attempts": 1,
+        "operation": {
+          "adapter_version": "coding-check/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "1"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          }
+        },
+        "limit": 4
+      },
+      {
+        "id": "clippy",
+        "kind": "Check",
+        "progression": "Automatic",
+        "max_attempts": 1,
+        "operation": {
+          "adapter_version": "coding-check/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "2"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          }
+        },
+        "limit": 4
+      },
+      {
+        "id": "gate-0",
+        "kind": {
+          "Review": "Agent"
+        },
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-review/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "agent",
+            "{\"prompt\":\"Review it against the lane rules in /Users/e-liang/Dev/overnight/.claude/agent/reports/lanes/rules.md as well as the ticket. Every acceptance item is met and shown by a test that fails without the change. Nothing breaks the rules: no cargo fmt churn, stash, amend or `add -A`; heavy runs went through `scripts/heavy`; tests that build git repos pass under CI-like git. For UI work, judge polish from the captures in .claude/agent/reports/<ticket>/ at the narrowest width with long real content, light and dark, not just whether it works, and a UI change with no captures isn't ready. Net hand-written app lines should go down. Pass only what you'd land on main.\",\"models\":[[\"crates/workflow/**\",\"claude:opus\"],[\"crates/daemon/src/workflow_runtime/**\",\"claude:opus\"],[\"crates/daemon/src/workflow_runtime.rs\",\"claude:opus\"],[\"crates/daemon/src/workflow_*.rs\",\"claude:opus\"],[\"crates/protocol/src/workflow_*.rs\",\"claude:opus\"],[\"crates/store/src/workflow*\",\"claude:opus\"],[\"crates/daemon/src/landing_templates.rs\",\"claude:opus\"],[\"crates/daemon/src/path_routes.rs\",\"claude:opus\"],[\"crates/daemon/src/review_agent.rs\",\"claude:opus\"],[\"crates/transport/**\",\"claude:opus\"],[\"crates/fence/**\",\"claude:opus\"],[\"crates/ceremony/**\",\"claude:opus\"],[\"services/relay/**\",\"claude:opus\"],[\"crates/daemon/src/*key*\",\"claude:opus\"],[\"crates/daemon/src/*sign_in*\",\"claude:opus\"],[\"crates/daemon/src/*grant*\",\"claude:opus\"],[\"crates/daemon/src/*scope*\",\"claude:opus\"],[\"crates/daemon/src/*trust*\",\"claude:opus\"],[\"crates/daemon/src/member_*\",\"claude:opus\"],[\"crates/daemon/src/people_roles*\",\"claude:opus\"],[\"crates/daemon/src/tunnel_gate*\",\"claude:opus\"],[\"crates/cli/src/node_key*\",\"claude:opus\"]]}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          }
+        },
+        "limit": 4
+      },
+      {
+        "id": "ui",
+        "kind": "Route",
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-route/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "{\"default\":\"skip\",\"labels\":[\"skip\",\"light\",\"design\"],\"rules\":[[\"services/web/src/client/generated/**\",\"skip\"],[\"services/web/src/client/glacier/protocol/**\",\"skip\"],[\"services/web/src/client/glacier/sync/**\",\"skip\"],[\"services/web/src/client/glacier/screens/**\",\"light\"],[\"services/web/src/client/glacier/shell/**\",\"light\"],[\"services/web/src/client/glacier/components/**\",\"light\"],[\"services/web/src/client/glacier/route/**\",\"light\"],[\"services/web/src/client/glacier/*.css\",\"light\"],[\"services/web/src/client/glacier/app.tsx\",\"light\"],[\"services/web/src/client/glacier-*.ts\",\"light\"],[\"services/web/src/client/glacier-*.tsx\",\"light\"],[\"services/web/src/client/shell/**\",\"light\"],[\"services/web/src/client/shell.css\",\"light\"],[\"services/web/src/client/**\",\"design\"],[\"crates/client/src/glacier_*.rs\",\"design\"],[\"crates/client/src/glacier_*/**\",\"design\"]]}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "design": {
+            "Step": "design"
+          },
+          "skip": {
+            "Step": "arch"
+          },
+          "light": {
+            "Step": "light"
+          }
+        }
+      },
+      {
+        "id": "light",
+        "kind": {
+          "Review": "Agent"
+        },
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-review/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "agent",
+            "{\"prompt\":\"This is the light design review. Every screen this change draws is on the port list (`docs/dom-port-list.txt`, R-160): it is rebuilt in React Native soon and its DOM version retired, so polish here is double work. gate-0 has read the code and run the tests; you check only that the change works, is accessible, and broke nothing the base drew.\\n\\n1. Find what the change draws: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE -- services/web/src/client 'crates/client/src/glacier_*'`. Each changed screen, sheet and dialog is a target, in each state the change adds or alters.\\n2. Screenshot each target at 390 and 1280 px wide, light and dark (Playwright's colorScheme), from the candidate and from $FARCOOLER_BASE (a detached worktree under $FARCOOLER_BUILD_DIR). Use the stories (`node test/browser/stories-check.mjs --serve 6006`) where a component has them, otherwise the walk part that opens the screen (`docs/browser-walks.md`), copied into `$FARCOOLER_SCRATCH`, under `timeout 300`. Keep the pictures under `$FARCOOLER_SCRATCH/design`. Look at every picture.\\n3. Send it back only for:\\n- function: a control that does nothing, the wrong thing, or can't be reached; a state the change adds that can't be got out of;\\n- accessibility: a control with no name, focus that can't reach it or is lost, a dialog that doesn't trap or return focus, text a person needs that is cut off or below the tokens' contrast, a touch target under 44 px on a phone;\\n- regression: something the base drew right that the candidate draws worse (overlapping, clipped, gone, scrolling sideways, misaligned), at 390 or 1280, in either theme.\\nDon't send it back for spacing values, wording, alignment to ov-1751's pages, hierarchy or taste on a screen the base already drew that way, and don't ask for polish the change didn't break: those belong to the screen's port. A change also on a path off the list would have been given the full review instead.\\n\\nThe verdict: with no problem, `--passed true`. Otherwise `--passed false` with a summary of one line per problem: the screen, state, width and theme, which of the three it is (function, accessibility or regression), what is wrong, and its screenshot's file name. Give each of those screenshots with `--shot FILE` (at most 12).\"}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          },
+          "passed": {
+            "Step": "arch"
+          }
+        },
+        "limit": 3
+      },
+      {
+        "id": "design",
+        "kind": {
+          "Review": "Agent"
+        },
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-review/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "agent",
+            "{\"prompt\":\"This is the design review. gate-0 has read the code and run the tests; you judge how the change looks and reads. Glacier's design is ov-1751's pages (`.claude/agent/reports/ov-1751/*.html`; its README.md says what each shows and which screens it leaves undrawn) and ov-1741's tokens (`services/web/src/client/tokens.css`, `services/web/src/client/ui/`, `.claude/agent/reports/ov-1741/README.md`).\\n\\n1. Find what the change draws: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE -- services/web/src/client 'crates/client/src/glacier_*'`. Each changed screen, sheet, dialog and component is a target, in each state the change adds or alters (open, editing, empty, error, long text). A stylesheet class that was added or changed makes each screen using it a target; one only removed doesn't.\\n2. Screenshot every target state at 390, 768, 1024 and 1280 px wide, light and dark (Playwright's colorScheme): eight pictures, from the candidate, and the same from $FARCOOLER_BASE (a detached worktree under $FARCOOLER_BUILD_DIR) as the before. Where a component has stories (`services/web/test/stories/`, ov-1919, if present), use them: `node test/browser/stories-check.mjs --serve 6006`. Otherwise copy the walk part that opens the screen (`docs/browser-walks.md`) into `$FARCOOLER_SCRATCH` and set its widths: a part's `--shots` takes only the widths it tests. Load packages with `createRequire` from `services/web/package.json`, and run it under `timeout 300`: a part run alone may not exit. Run `npm ci` in services/web if node_modules is missing; a part that needs `WEB_WASM_DIR` takes `crates/web/test-module.sh <dir>`. Keep the pictures under `$FARCOOLER_SCRATCH/design`.\\n3. Draw ov-1751's page for the screen: set `data-theme` on its <html>, and screenshot `.win:not(.ph)` (1280) and `.win.ph` (390), widening the viewport until the stage isn't scaled down. It draws no 768 or 1024 and few states: there, hold the picture to the nearest drawing for structure. A screen ov-1751 leaves undrawn is held to the tokens and its before. Look at every picture.\\n4. Send it back for:\\n- layout: a region placed or sized unlike ov-1751's, with no reason in the ticket or the branch's report;\\n- hierarchy: the main thing on the screen isn't the most prominent;\\n- spacing: a value that isn't a token's, or uneven gaps between like things;\\n- alignment: edges and baselines that should line up and don't;\\n- clipping: anything cut off, overflowing, overlapping or scrolling sideways, at any of the four widths;\\n- type: a size or weight off the tokens' scale, or truncated text a person needs to read;\\n- wording: vague, unlike the app's other words for the same thing, or naming internals.\\nDon't send it back for taste, for what the change doesn't draw (the before shows it), for what ov-1751 itself does, or for a difference the branch's report explains.\\n\\nThe verdict: with no problem, `--passed true`. Otherwise `--passed false` with a summary of one line per problem: the screen, state, width and theme, what is wrong, what Glacier's page does instead, and its screenshot's file name. Give each of those screenshots with `--shot FILE` (at most 12), so the engine keeps them for the fix round.\"}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          }
+        },
+        "limit": 3
+      },
+      {
+        "id": "arch",
+        "kind": "Route",
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-route/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "{\"default\":\"skip\",\"labels\":[\"skip\",\"architecture\"],\"rules\":[[\"reports/**\",\"skip\"],[\"**/*_tests.rs\",\"skip\"],[\"**/test*/**\",\"skip\"],[\"**/fixtures/**\",\"skip\"],[\"crates/core/captures/**\",\"skip\"],[\"crates/workflow/**\",\"architecture\"],[\"crates/daemon-contracts/**\",\"architecture\"],[\"crates/daemon/src/workflow_runtime/**\",\"architecture\"],[\"crates/daemon/src/workflow_*\",\"architecture\"],[\"crates/daemon/src/engine_*\",\"architecture\"],[\"crates/protocol/**\",\"architecture\"],[\"crates/transport/**\",\"architecture\"],[\"crates/store/**\",\"architecture\"],[\"crates/core/**\",\"architecture\"],[\"crates/agent-core/**\",\"architecture\"],[\"services/glacier-core/**\",\"architecture\"]]}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "architecture": {
+            "Step": "architecture"
+          },
+          "skip": {
+            "Step": "sec"
+          }
+        }
+      },
+      {
+        "id": "architecture",
+        "kind": {
+          "Review": "Agent"
+        },
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-review/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "agent",
+            "{\"prompt\":\"This is the architecture review. gate-0 has checked the change against the ticket, the tests and the lane rules; you judge whether it keeps the engine, the protocol, the store and the shared core sound. The ticket took this review because it changes one of them: the workflow engine (`crates/workflow`, the daemon's `workflow_*` and `engine_*`, `crates/daemon-contracts`), the wire (`crates/protocol`, `crates/transport`), the store (`crates/store`) or the shared core (`crates/core`, `crates/agent-core`, `services/glacier-core`).\\n\\n1. Read what changed there: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE --stat`, then the diff of those paths. Read the code around each changed item, its callers and what it calls, not only the hunk. The branch's report (`reports/<ticket>/` or `.claude/agent/reports/<ticket>/`), if there is one, says what the change meant to do.\\n2. Look for a way it breaks:\\n- state: a state the engine can enter and never leave, or loses across a restart or a recovery; a fact recorded twice, or never; an order it assumes between steps, pumps or concurrent tickets that nothing enforces;\\n- compatibility: a wire, stored or pinned shape that changed with no migration or version, so an older runner, client, database or published definition reads it wrongly or is refused;\\n- layering: a lower layer that now knows a higher one (the core or the store reaching into the daemon, the protocol into the runtime), a new dependency between crates, or a second owner for state that had one;\\n- invariants: a rule a type, a validation or a publication check enforced, that the change lets through; a function whose callers now get a different meaning under the same name;\\n- failure: an error swallowed or turned into success, a panic on input from disk, git or the wire, a retry that repeats a side effect.\\n3. Send it back only for a concrete failure path: the input or sequence of events, where in the code it goes wrong (file:line), and the state it leaves or what the person sees. Show it with a test or a command where you can, and say whether you ran it. Don't send it back for style, naming, a structure you'd prefer, a risk you can't trace to a sequence, or code the change doesn't touch.\\n\\nThe verdict: with no failure path, `--passed true`; say in your turn \\\"No failure path found\\\" and what you checked. Otherwise `--passed false` with a summary of one line per failure path: file:line, the sequence that triggers it, and what breaks.\"}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          }
+        },
+        "limit": 3
+      },
+      {
+        "id": "sec",
+        "kind": "Route",
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-route/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "{\"default\":\"skip\",\"labels\":[\"skip\",\"security\"],\"rules\":[[\"reports/**\",\"skip\"],[\"**/*_tests.rs\",\"skip\"],[\"**/*.test.ts\",\"skip\"],[\"**/test*/**\",\"skip\"],[\"**/Cargo.*\",\"security\"],[\"**/package*.json\",\"security\"],[\"crates/fence/**\",\"security\"],[\"crates/ceremony/**\",\"security\"],[\"services/relay/**\",\"security\"],[\"services/common/**\",\"security\"],[\"crates/web/src/**\",\"security\"],[\"crates/daemon/src/enrollment/**\",\"security\"],[\"**/*enroll*\",\"security\"],[\"crates/**/*key*.rs\",\"security\"],[\"**/*sign_in*\",\"security\"],[\"**/sign-*\",\"security\"],[\"**/*login*\",\"security\"],[\"**/*access*\",\"security\"],[\"**/*scope*\",\"security\"],[\"**/*grant*\",\"security\"],[\"**/*seal*\",\"security\"],[\"**/*ssh*\",\"security\"],[\"**/*passkey*\",\"security\"],[\"**/*vault*\",\"security\"],[\"**/*session-key*\",\"security\"],[\"**/*secret*\",\"security\"],[\"crates/core/src/redact.rs\",\"security\"],[\"services/web/src/*.ts\",\"security\"],[\"crates/cli/src/local_web.rs\",\"security\"],[\"**/wrangler.toml\",\"security\"],[\".github/**\",\"security\"]]}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "security": {
+            "Step": "security"
+          },
+          "skip": {
+            "Step": "route"
+          }
+        }
+      },
+      {
+        "id": "security",
+        "kind": {
+          "Review": "Agent"
+        },
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-review/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "agent",
+            "{\"prompt\":\"This is the security review. gate-0 has checked the change against the ticket, the tests and the lane rules; you look for a way to attack it. The ticket took this review because it changes auth, keys, the fence, the relay, the content policy, crypto, secrets or a dependency.\\n\\n1. Read the change: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE --stat`, then the diff of the paths that brought it here, and the code around each changed item, its callers and what it calls. The branch's report (`reports/<ticket>/` or `.claude/agent/reports/<ticket>/`), if there is one, says what the change meant to do.\\n2. Name who can reach the changed code: a visitor with no session, a page on another origin, a signed-in member of the same account or of another one, a device enrolled with read scope, someone holding an old or revoked key, the relay's operator, a network path between them, an agent or the code it runs in a worktree, or what comes in from git, a ticket or an agent's output.\\n3. Look for:\\n- auth: a request served without the check it needs (session, Origin, scope, role, account), or a check that trusts a field the caller sets;\\n- keys and crypto: key material logged, kept in plain text, sent off the device or used for two purposes; a signature or seal used before it is verified, or verified against the wrong key or the wrong bytes; a nonce or token reused; a primitive written by hand where a library's exists; secrets compared in time that depends on their contents;\\n- the fence: a path, command, host or scope it no longer confines;\\n- the relay: a message one account can read, forge or replay into another's; a rate or size limit removed;\\n- the content policy: a script, connect, frame or form source widened, a security header dropped, or HTML built from input without escaping;\\n- secrets: a token, key or credential in the repository, a log, an error, a URL, a report, or the environment a child process inherits;\\n- a dependency: a crate or package that is new to Cargo.lock or a package-lock.json. Name who publishes it, whether it is maintained, what it runs at build or install time, and whether the workspace already has one that does the job. A manifest edit that adds no package, or a lockfile that only moves packages already there, is not new: say so and move on.\\n4. Send it back only for a concrete exploit path: the attacker from step 2, what they send or do, where in the code it gets through (file:line), and what they get. Show it with a test or a command where you can, and say whether you ran it. Don't send it back for hardening you'd like, a weakness no one in step 2 can reach, or code the change doesn't touch.\\n\\nThe verdict: with no exploit path, `--passed true`; say in your turn \\\"No exploit path found\\\" and what you checked. Otherwise `--passed false` with a summary of one line per exploit path: the attacker, file:line, what they do and what they get.\"}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          }
+        },
+        "limit": 3
+      },
+      {
+        "id": "route",
+        "kind": "Route",
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-route/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "{\"default\":\"push\",\"rules\":[[\"services/site/public/**\",\"ask\"]]}"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "ask": {
+            "Step": "approve"
+          },
+          "push": {
+            "Step": "join"
+          }
+        }
+      },
+      {
+        "id": "approve",
+        "kind": {
+          "Review": {
+            "Person": "owner"
+          }
+        },
+        "progression": "Automatic",
+        "max_attempts": 2,
+        "operation": {
+          "adapter_version": "coding-review/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "person:owner"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          }
+        },
+        "limit": 2
+      },
+      {
+        "id": "join",
+        "kind": {
+          "Join": {
+            "group": "landing",
+            "adopt": true
+          }
+        },
+        "progression": "Automatic",
+        "max_attempts": 1,
+        "operation": {
+          "adapter_version": "coding-join/v1",
+          "arguments": [
+            "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+            "landing"
+          ],
+          "environment": {}
+        },
+        "routes": {
+          "rejected": {
+            "Step": "build"
+          }
+        },
+        "limit": 1
+      }
+    ],
+    "max_reworks": 0,
+    "rework_target": null,
+    "groups": {
+      "landing": {
+        "exclusive": "wf1:56ecfe65962e6f7819367ba4aec32310c64b305032b8e642c09bc657364f6156",
+        "steps": [
+          {
+            "id": "base",
+            "kind": "AwaitBase",
+            "progression": "Automatic",
+            "max_attempts": 5,
+            "operation": {
+              "adapter_version": "coding-await-base/v1",
+              "arguments": [
+                "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+                "green",
+                "60000",
+                "10800000"
+              ],
+              "environment": {}
+            },
+            "routes": {
+              "timeout": "Fail"
+            }
+          },
+          {
+            "id": "fold",
+            "kind": "Fold",
+            "progression": "Automatic",
+            "max_attempts": 2,
+            "operation": {
+              "adapter_version": "coding-fold/v1",
+              "arguments": [
+                "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+                ""
+              ],
+              "environment": {}
+            },
+            "routes": {
+              "conflict": {
+                "Split": {
+                  "step": "base",
+                  "otherwise": "Fail"
+                }
+              }
+            }
+          },
+          {
+            "id": "gate-0",
+            "kind": "Run",
+            "progression": "Automatic",
+            "max_attempts": 2,
+            "operation": {
+              "adapter_version": "coding-gate/v1",
+              "arguments": [
+                "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+                "0"
+              ],
+              "environment": {}
+            },
+            "routes": {
+              "rejected": {
+                "Split": {
+                  "step": "base",
+                  "otherwise": "Fail"
+                }
+              }
+            }
+          },
+          {
+            "id": "push",
+            "kind": "Push",
+            "progression": "Automatic",
+            "max_attempts": 2,
+            "operation": {
+              "adapter_version": "coding-push/v1",
+              "arguments": [
+                "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+                "refs/heads/main"
+              ],
+              "environment": {}
+            },
+            "routes": {
+              "base_moved": {
+                "Step": "base"
+              }
+            },
+            "limit": 2
+          },
+          {
+            "id": "ci",
+            "kind": "AwaitCi",
+            "progression": "Automatic",
+            "max_attempts": 5,
+            "operation": {
+              "adapter_version": "coding-await-ci/v1",
+              "arguments": [
+                "wf1:e5aa796034a2ccdec6cc62e601bc10855be67db7434130487815900825622205",
+                "taneliang/farcooler",
+                "60000",
+                "10800000",
+                "[\"Web\",\"Doc comments\"]"
+              ],
+              "environment": {}
+            }
+          }
+        ]
+      }
+    },
+    "models": {
+      "build": [
+        "claude:sonnet",
+        "claude:opus",
+        "claude:haiku",
+        "codex:gpt-6.2-sol",
+        "codex:gpt-6.1-sol",
+        "codex:gpt-6.1-terra",
+        "codex:gpt-6-luna"
+      ],
+      "gate-0": [
+        "claude:sonnet",
+        "claude:opus",
+        "codex:gpt-6.2-sol",
+        "codex:gpt-6.1-sol",
+        "codex:gpt-6.1-terra",
+        "codex:gpt-6-luna"
+      ],
+      "design": [
+        "claude:opus",
+        "claude:sonnet"
+      ],
+      "architecture": [
+        "claude:opus",
+        "claude:sonnet"
+      ],
+      "security": [
+        "claude:opus",
+        "claude:sonnet"
+      ],
+      "light": [
+        "claude:sonnet",
+        "claude:opus"
+      ]
+    }
+  },
+  "adapter": {
+    "version": "coding/v1",
+    "config": {
+      "repository": "/Users/e-liang/Dev/overnight",
+      "base": "3f78754f936855710dfec920fe3d492f879b610d",
+      "landing_ref": "refs/heads/main",
+      "landing": {
+        "job": "landing-main",
+        "repository": "ssh://git@github.com/taneliang/farcooler.git",
+        "target": "refs/heads/main",
+        "config_digest": ""
+      },
+      "harness": {
+        "Native": {
+          "preset": "claude",
+          "settings": {
+            "path": "/Users/e-liang/Library/Application Support/com.farcooler.FarCoolerCanary/workflow-claude-hooks-71c940a353627bea.json",
+            "digest": "wf1:71c940a353627bea46c91ad7cc00d14bc4b15a976abfbc4054402715b2097941"
+          },
+          "project_hooks": null,
+          "plugin_dir": null,
+          "prompt": "Work this ticket to its acceptance items and within its constraints. First read the lane rules in /Users/e-liang/Dev/overnight/.claude/agent/reports/lanes/rules.md and follow them: no cargo fmt, git stash or autostash; every heavy run (a full crate's tests, gradle, xcodebuild, swift test) through `scripts/heavy`; tests that build git repos also pass under CI-like git (a scratch HOME whose .gitconfig sets init.defaultBranch = master); UI captures at the narrowest width with long real content, light and dark, in .claude/agent/reports/<ticket>/; and net hand-written app lines going down. Run the tests your change can affect, each new one seen failing first. Commit your work on this branch, with a message that names the ticket, and don't push. The rules' report goes in your last message: the SHAs, net app lines per language, tests red then green, and anything unverified. Then end your turn.",
+          "process": {
+            "argv": [],
+            "environment": {
+              "HOME": "/Users/e-liang",
+              "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/Users/e-liang/.local/bin:/Users/e-liang/.cargo/bin"
+            },
+            "timeout_ms": 10800000
+          },
+          "codex_hooks": {
+            "path": "/Users/e-liang/Library/Application Support/com.farcooler.FarCoolerCanary/workflow-codex-hooks-6676013d8597ebc6.json",
+            "digest": "wf1:6676013d8597ebc6e54321f98d50ecc05a51ce8238166f42fbca20e47082e31e"
+          }
+        }
+      },
+      "checks": [
+        {
+          "argv": [
+            "/bin/sh",
+            "-c",
+            "scripts/landing-gate"
+          ],
+          "environment": {
+            "ANDROID_HOME": "/Users/e-liang/Library/Android/sdk",
+            "CARGO_BUILD_JOBS": "4",
+            "HEAVY_LOAD_LIMIT": "20",
+            "HOME": "/Users/e-liang",
+            "JAVA_HOME": "/opt/homebrew/opt/openjdk@17",
+            "PATH": "/opt/homebrew/opt/python@3/libexec/bin:/opt/homebrew/bin:/Users/e-liang/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          },
+          "timeout_ms": 10800000
+        },
+        {
+          "argv": [
+            "/usr/bin/env",
+            "python3",
+            "scripts/lane-gate.py",
+            "--quick-only"
+          ],
+          "environment": {
+            "HOME": "/Users/e-liang",
+            "PATH": "/opt/homebrew/opt/python@3/libexec/bin:/opt/homebrew/bin:/Users/e-liang/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          },
+          "timeout_ms": 600000
+        },
+        {
+          "argv": [
+            "/usr/bin/nice",
+            "-n",
+            "10",
+            "/usr/bin/env",
+            "python3",
+            "scripts/lane-gate.py",
+            "--clippy-only"
+          ],
+          "environment": {
+            "CARGO_BUILD_JOBS": "4",
+            "HOME": "/Users/e-liang",
+            "PATH": "/opt/homebrew/opt/python@3/libexec/bin:/opt/homebrew/bin:/Users/e-liang/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          },
+          "timeout_ms": 10800000
+        }
+      ],
+      "reviewer": null,
+      "ci": {
+        "repository": "taneliang/farcooler",
+        "workflow": "CI",
+        "event": "push",
+        "command": {
+          "argv": [
+            "/bin/sh",
+            "-c",
+            "out=$(\"$CI_GH\" api \"repos/$CI_REPOSITORY/actions/runs?head_sha=$FARCOOLER_CANDIDATE&event=$CI_EVENT&per_page=50\" --jq '[.workflow_runs[] | select(.name == (env.FARCOOLER_CI_WORKFLOW // env.CI_WORKFLOW))] | max_by(.id) // empty | {binding: env.FARCOOLER_OPERATION_BINDING, repository: env.CI_REPOSITORY, run: {id, name, head_sha, status, conclusion, html_url, created_at, display_title, event, updated_at}}') || exit 1\n[ -n \"$out\" ] || exit 0\nprintf '%s\\n' \"$out\" > \"$FARCOOLER_RECEIPT\""
+          ],
+          "environment": {
+            "CI_EVENT": "push",
+            "CI_GH": "/opt/homebrew/bin/gh",
+            "CI_REPOSITORY": "taneliang/farcooler",
+            "CI_WORKFLOW": "CI",
+            "HOME": "/Users/e-liang",
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/Users/e-liang/.cargo/bin"
+          },
+          "timeout_ms": 120000
+        }
+      }
+    }
+  }
+}

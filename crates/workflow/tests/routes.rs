@@ -382,32 +382,28 @@ fn published_limits_override_retries_back_edges_and_model_counts() {
     assert_eq!(step(&state, &retry(&state)), Err(Refusal::Limit));
 }
 
+fn changes(state: &State) -> Input {
+    let item = &state.items["item"];
+    observe(state, Outcome::ReviewRejected { evidence: evidence(item),
+        summary: "Changes needed:\n- Bound the retry loop\n2. Add a test for the third round".into(), receipt: "review-receipt".into() })
+}
+
 /// ov-1978: the third "changes requested" stops the run at its review, its line listing the open items, instead of
 /// sending it back again. Retry is refused there; a rescope restarts its build in the same tree with a fresh brief,
-/// and its rounds count from none. A restart at the review limit no longer resets the count.
+/// and its rounds count from none.
 #[test]
 fn the_third_changes_requested_stops_for_a_rescope_and_a_rescope_restarts_the_build() {
     let mut definition = routed();
-    definition.stages[3].limit = 1;
+    definition.stages[3].limit = 5;
     let mut state = to_check(start(definition));
-    let changes = |state: &State| {
-        let item = &state.items["item"];
-        observe(state, Outcome::ReviewRejected { evidence: evidence(item),
-            summary: "Changes needed:\n- Bound the retry loop\n2. Add a test for the third round".into(), receipt: "review-receipt".into() })
-    };
-    // Round 1 goes back to the build; round 2 spends the gate's one send-back and fails at its limit.
-    state = go(state.clone(), pass(&state));
-    assert_eq!(stage(&state), "stage-3");
-    state = go(state.clone(), changes(&state));
-    assert_eq!((stage(&state), state.items["item"].review_rounds), ("stage-1".into(), 1));
-    state = to_check(state);
-    state = go(state.clone(), pass(&state));
-    state = go(state.clone(), changes(&state));
-    assert!(state.items["item"].review_limit_failure().is_some());
-    // The restart at the limit keeps the rounds: the third stops it, whatever allowance the gate has left.
-    state = go(state.clone(), input(&state, Command::RestartReview { item: "item".into() }, Grant::Controller));
-    assert_eq!(state.items["item"].review_rounds, 2);
-    state = to_check(state);
+    // Rounds 1 and 2 go back to the build; the third stops it, whatever allowance the gate has left.
+    for round in 1..=2 {
+        state = go(state.clone(), pass(&state));
+        assert_eq!(stage(&state), "stage-3");
+        state = go(state.clone(), changes(&state));
+        assert_eq!((stage(&state), state.items["item"].review_rounds), ("stage-1".into(), round));
+        state = to_check(state);
+    }
     state = go(state.clone(), pass(&state));
     state = go(state.clone(), changes(&state));
 
@@ -448,4 +444,70 @@ fn open_items_are_the_findings_lines_without_bullets_and_fit_a_reason() {
     let long: Vec<String> = (0..MAX_OPEN_ITEMS).map(|n| format!("{n} {}", "x".repeat(390))).collect();
     let brief = rescope_brief(3, &long, true);
     assert!(valid_rework_reason(&brief) && brief.contains("more on the ticket)"), "{}", brief.len());
+}
+
+/// ov-2029: a gate's send-back limit stops the run for a re-scope as the third round does, so a plain retry can't send
+/// it round again (ov-1760 was retried past its design limit by hand and drew two more findings). Retry, RestartReview
+/// and a model move are refused with the way out; only a re-brief or a split restarts it.
+#[test]
+fn a_gates_send_back_limit_offers_only_a_rebrief_or_a_split_and_refuses_a_plain_retry() {
+    let mut definition = routed();
+    definition.stages[3].limit = 1;
+    definition.models.insert("stage-1".into(), vec!["claude:opus".into(), "claude:sonnet".into()]);
+    let mut state = to_check(start(definition));
+    // Round 1 spends the gate's one send-back; round 2 reaches its limit, before the third round would.
+    state = go(state.clone(), pass(&state));
+    state = go(state.clone(), changes(&state));
+    state = to_check(state);
+    state = go(state.clone(), pass(&state));
+    state = go(state.clone(), changes(&state));
+
+    let stopped = &state.items["item"];
+    assert_eq!((stopped.phase.clone(), stage(&state), stopped.review_rounds), (Phase::Failed, "stage-3".into(), 2));
+    assert!(stopped.rescope_due());
+    let wait = stopped.rescope_wait().expect("waiting for a re-scope at the limit");
+    assert!(wait.starts_with(RESCOPE_WAIT) && wait.contains("send-back limit of 1") && wait.contains("--split")
+        && wait.contains("Open items: (1) Bound the retry loop (2) Add a test for the third round.")
+        && !wait.contains("workflow model"), "{wait}");
+
+    let refused = Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
+    assert!(RESCOPE_NOT_RETRY.contains("re-brief") && RESCOPE_NOT_RETRY.contains("--split"), "{RESCOPE_NOT_RETRY}");
+    assert_eq!(step(&state, &retry(&state)), refused);
+    assert_eq!(step(&state, &input(&state, Command::RestartReview { item: "item".into() }, Grant::Controller)), refused);
+    let model = Command::SetModel { item: "item".into(), model: "claude:sonnet".into(), step: Some("stage-1".into()) };
+    assert_eq!(step(&state, &input(&state, model, Grant::Controller)), refused);
+
+    for split in [false, true] {
+        let brief = rescope_brief(stopped.review_rounds, &stopped.open_items(), split);
+        let transition = step(&state, &input(&state, Command::Rescope { item: "item".into(), brief: brief.clone() }, Grant::Controller)).unwrap();
+        let restarted = &transition.state.items["item"];
+        assert_eq!((restarted.phase.clone(), stage(&transition.state)), (Phase::Running, "stage-1".into()));
+        assert_eq!((restarted.review_rounds, restarted.back_edges.get("stage-3")), (0, None));
+        assert_eq!(restarted.brief.as_deref(), Some(brief.as_str()));
+    }
+}
+
+/// A run an earlier engine stopped at a gate's limit, with the old line, is held to the same rule (ov-2029): no plain
+/// retry, and a rescope restarts it.
+#[test]
+fn a_run_stopped_at_its_limit_by_an_earlier_engine_refuses_a_retry_and_takes_a_rescope() {
+    let mut definition = routed();
+    definition.stages[3].limit = 1;
+    let mut state = to_check(start(definition));
+    state = go(state.clone(), pass(&state));
+    state = go(state.clone(), changes(&state));
+    state = to_check(state);
+    state = go(state.clone(), pass(&state));
+    state = go(state.clone(), changes(&state));
+    // As an earlier engine left it: the plain limit failure, and rounds it never counted.
+    let item = state.items.get_mut("item").unwrap();
+    let cause = "The review rejected the candidate after reaching its send-back limit of 1.";
+    item.failure = Some(cause.into());
+    item.reason = Some(format!("stage-3: {cause}"));
+    item.review_rounds = 0;
+    assert!(item.rescope_wait().is_none() && item.review_limit_failure().is_some() && item.rescope_due());
+
+    assert_eq!(step(&state, &retry(&state)), Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into())));
+    let transition = step(&state, &input(&state, Command::Rescope { item: "item".into(), brief: "Re-scoped.".into() }, Grant::Controller)).unwrap();
+    assert_eq!((transition.state.items["item"].phase.clone(), stage(&transition.state)), (Phase::Running, "stage-1".into()));
 }

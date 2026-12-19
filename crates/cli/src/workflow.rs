@@ -112,13 +112,13 @@ pub enum WorkflowCmd {
     Close { workspace:String,item:String,#[arg(long)] run:String,#[arg(long)] pin:String,
         #[arg(long,required_unless_present="continues_under",conflicts_with="continues_under")] sha:Option<String>,
         #[arg(long,required_unless_present="sha")] continues_under:Option<String>,#[command(flatten)] identity:Identity },
-    /// Retry a failed step within its published retry allowance. After the review send-back limit,
-    /// rebuild in the existing checkout with the last finding and a fresh allowance at that gate.
+    /// Retry a failed step within its published retry allowance. A run stopped at a review's send-back limit, or
+    /// after three "changes requested", refuses a retry: restart it with `workflow rescope` (a re-brief or --split).
     Retry { workspace:String,item:String,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
-    /// Restart a run its reviews stopped after three "changes requested" (its line reads "Waiting for a re-scope"),
-    /// where a retry would only send it round again. It goes back to its build in the same worktree and branch, with a
-    /// fresh agent, and the last review's open items join the ticket's acceptance. --split narrows the acceptance to
-    /// the open items instead, keeping the lines it had in a note. `workflow model` is the other way out: a stronger model.
+    /// Restart a run its reviews stopped after three "changes requested" or at a gate's send-back limit (its line reads
+    /// "Waiting for a re-scope"), where a retry would only send it round again. It goes back to its build in the same
+    /// worktree and branch, with a fresh agent, and the last review's open items join the ticket's acceptance (a
+    /// re-brief). --split narrows the acceptance to the open items instead, keeping the lines it had in a note.
     Rescope { workspace:String,item:String,#[arg(long)] split:bool,#[arg(long)] run:Option<String>,#[arg(long)] pin:Option<String>,#[command(flatten)] identity:RoutineIdentity },
     /// Mark or clear the ticket addressing a red landing target.
     #[command(name = "red-main-fix")]

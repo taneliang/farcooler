@@ -182,8 +182,10 @@ fn an_unlisted_model_is_refused_with_the_listed_ones_and_so_is_a_finished_ticket
         Grant::Decision { principal: "owner".into() }), Err(Refusal::Unauthorized));
 }
 
+/// Out of review rounds, a model move is refused as a retry is (ov-2029): only a rescope restarts it, and the model
+/// can move once its build runs again.
 #[test]
-fn a_run_out_of_review_rounds_moves_as_retry_would_back_to_its_build() {
+fn a_run_out_of_review_rounds_takes_a_new_model_only_after_its_rescope() {
     let mut d = coding();
     d.stages.push({ let mut s = d.stages[1].clone(); s.id = "review".into(); s.kind = StageKind::Review(Reviewer::Orchestrator("orchestrator".into())); s });
     d.max_reworks = 1;
@@ -196,10 +198,12 @@ fn a_run_out_of_review_rounds_moves_as_retry_would_back_to_its_build() {
         log.try_run(Command::Review { item: "ov-1".into(), run, evidence: ev(round), passed: false, reason: Some("Again.".into()) },
             Grant::Decision { principal: "orchestrator".into() }).unwrap();
     }
-    assert!(log.item().review_restart_stage().is_some(), "{:?}", log.item());
-    log.model("claude:opus").unwrap();
+    assert!(log.item().review_restart_stage().is_some() && log.item().rescope_due(), "{:?}", log.item());
+    assert_eq!(log.model("claude:opus").err(), Some(Refusal::TicketControl(RESCOPE_NOT_RETRY.into())));
+    log.try_run(Command::Rescope { item: "ov-1".into(), brief: "Re-scoped.".into() }, Grant::Controller).unwrap();
     assert_eq!((log.item().stage, log.item().phase.clone(), log.item().iteration), (0, Phase::Running, 0));
-    assert_eq!(log.effects[0].model.as_deref(), Some("claude:opus"));
+    log.model("claude:opus").unwrap();
+    assert_eq!(log.item().models["build"], "claude:opus");
 }
 
 /// A ticket waiting its turn to start has no run yet. Its pick is kept for the run, over the start policy's own.
