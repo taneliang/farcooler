@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { androidOrigin, multipart, newestManifest, passkeyOrigins, sha256 } from '../local/server.mjs'
+import { androidOrigin, multipart, newestManifest, passkeyOrigins, serve, sha256 } from '../local/server.mjs'
 import { signUpdate } from '../local/signing.mjs'
 
 const b64url = buf => Buffer.from(buf).toString('base64url')
@@ -48,6 +48,45 @@ test('serves the newest update for the runtime asked, with protocol 1 hashes', (
   const boundary = type.split('boundary=')[1]
   assert.match(body, new RegExp(`^--${boundary}\r\nContent-Disposition: form-data; name="manifest"`))
   assert.ok(body.endsWith(`--${boundary}--\r\n`))
+})
+
+test('a platform or runtime header naming a path outside the store reads nothing', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'fc-updates-'))
+  const store = join(base, 'store')
+  publish(store, 'rt', 'u1', 'bundle')
+  mkdirSync(join(base, 'outside'))
+  writeFileSync(join(base, 'outside/creds.json'), JSON.stringify({ id: 'secret', private_key: 'leaked' }))
+  // The reported request: the platform climbs out of the update folder.
+  const climb = 'x/../../../../outside/creds'
+  assert.equal(newestManifest(store, climb, 'rt'), null)
+  assert.equal(newestManifest(store, 'android', '..'), null)
+  assert.equal(newestManifest(store, 'android', '.'), null)
+  assert.equal(newestManifest(store, 'android', '../outside'), null)
+  assert.equal(newestManifest(store, 'android', 'rt/../rt'), null)
+  assert.equal(newestManifest(store, 'web', 'rt'), null)
+  assert.ok(newestManifest(store, 'android', 'rt'))
+
+  const { server } = serve({ port: 0, store })
+  await new Promise(done => server.once('listening', done))
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/api/manifest`
+    const ask = headers => fetch(url, { headers: { 'expo-protocol-version': '1', ...headers } })
+    for (const headers of [
+      { 'expo-platform': climb, 'expo-runtime-version': 'rt' },
+      { 'expo-platform': '../../outside/creds', 'expo-runtime-version': '..' },
+      { 'expo-platform': 'android', 'expo-runtime-version': '..' },
+    ]) {
+      const res = await ask(headers)
+      const text = await res.text()
+      assert.ok([204, 400].includes(res.status), `${JSON.stringify(headers)} gave ${res.status}`)
+      assert.ok(!text.includes('leaked'))
+    }
+    const ok = await ask({ 'expo-platform': 'android', 'expo-runtime-version': 'rt' })
+    assert.equal(ok.status, 200)
+    assert.match(await ok.text(), /id-u1/)
+  } finally {
+    server.close()
+  }
 })
 
 /// The stand-in runner's passkey and session-key rules are walked in

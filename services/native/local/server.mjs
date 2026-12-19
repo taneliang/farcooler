@@ -27,7 +27,7 @@
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { dirname, extname, join, normalize, resolve } from 'node:path'
+import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -48,12 +48,24 @@ const TYPES = { '.hbc': 'application/javascript', '.bundle': 'application/javasc
 /// `expo-signature` value over them, or null for the signature when it went
 /// unsigned. Null when nothing was published for it. The server holds no key
 /// and builds no manifest: what it serves is what was signed (ov-2007).
+///
+/// Both come from the request's headers, so they are checked before they
+/// name a path: the platform is one expo-updates sends, the runtime one
+/// plain name, and the folder must lie inside the store. Anything else is
+/// null, as nothing published, so no header reads a file outside it.
+export const PLATFORMS = new Set(['ios', 'android'])
+const RUNTIME = /^[A-Za-z0-9._-]+$/
 export function newestManifest(store, platform, runtime) {
-  const dir = join(store, runtime)
+  if (!PLATFORMS.has(platform)) return null
+  if (typeof runtime !== 'string' || !RUNTIME.test(runtime) || runtime === '.' || runtime === '..') return null
+  const root0 = resolve(store)
+  const dir = resolve(root0, runtime)
+  if (!dir.startsWith(root0 + sep)) return null
   if (!existsSync(dir)) return null
   const updates = readdirSync(dir).filter(name => existsSync(join(dir, name, `manifest-${platform}.json`))).sort()
   if (!updates.length) return null
   const root = join(dir, updates.at(-1))
+  if (!resolve(root).startsWith(dir + sep)) return null
   const sig = join(root, `manifest-${platform}.sig`)
   return {
     body: readFileSync(join(root, `manifest-${platform}.json`), 'utf8'),
