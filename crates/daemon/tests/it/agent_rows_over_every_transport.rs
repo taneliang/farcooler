@@ -1,11 +1,9 @@
 //! `agent.rows` and `agent.rows_follow` (ov-366) against a real `farcoolerd`,
 //! on the transports it serves, across a restart.
 //!
-//! - **The socket**: what the CLI speaks, and the Mac's FFI on its own runner.
+//! - **The socket**: what the CLI speaks.
 //! - **`--stdio`, relayed into the running daemon**: what a phone's ssh
-//!   session (and the Mac's, on another runner) lands on.
-//! - **The FFI's JSON**, the phones' and the Mac's `core.call`, is the
-//!   client crate's `ffi/rows_phone_tests.rs`, against this same binary.
+//!   session lands on.
 //!
 //! Each pages back through a claude pane's rows, follows a record appended to
 //! its transcript, and after the daemon is killed and started again finds
