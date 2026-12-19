@@ -10,6 +10,7 @@
 //! A card now on another board is left out of every list (`prune_moved` in
 //! `plan.rs` removes its theme row on the next write).
 
+use crate::plan::ThemeState;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::{Connection, params};
@@ -123,6 +124,9 @@ pub struct ThemeView {
     /// rulings and its cards' status moves, whichever is newest. 0 for a theme
     /// nothing has touched.
     pub last_moved_at: i64,
+    /// The `done` or `cancelled` tickets its Next line or story names
+    /// (ov-2028); empty on a theme that isn't active or paused.
+    pub closed_named: Vec<String>,
 }
 
 /// What agents spent, from the runner's own record of their turns.
@@ -292,6 +296,10 @@ impl Store {
             }
         }
         let mut named: BTreeMap<Uuid, ()> = BTreeMap::new();
+        let mut keys = crate::closed_named::Keys::default();
+        for card in statuses.values() {
+            keys.add(&card.key, card.status);
+        }
 
         let mut themes = Vec::new();
         {
@@ -324,7 +332,12 @@ impl Store {
                         named.insert(id, ());
                     }
                 }
+                let closed_named = match theme.state {
+                    ThemeState::Active | ThemeState::Paused => keys.closed_in(&[&theme.next, &theme.story]),
+                    ThemeState::Done | ThemeState::Dropped => Vec::new(),
+                };
                 themes.push(ThemeView {
+                    closed_named,
                     theme,
                     tasks,
                     counts,

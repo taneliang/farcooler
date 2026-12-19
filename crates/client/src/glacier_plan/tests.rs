@@ -82,6 +82,23 @@ fn the_four_sections_in_order_with_their_counts() {
 }
 
 #[test]
+fn a_theme_naming_closed_tickets_says_it_is_stale() {
+    let sub = |closed: Value, at: usize| {
+        let mut request = whole();
+        request["initiatives"]["initiatives"][at]["closed"] = closed;
+        let out = plan(&request);
+        out["changes"]["planRow"]["put"].as_array().unwrap().iter().find(|r| r["id"] == ["a", "b", "c"][at])
+            .map(|r| r["sub"].as_str().unwrap().to_string())
+    };
+    assert_eq!(sub(json!(["ov-5"]), 0).unwrap(), "Stale, names closed ov-5 · Next: ov-1742, the shell");
+    assert_eq!(sub(json!(["ov-5", "ov-6"]), 1).unwrap(), "Stale, names closed ov-5 and ov-6 · Waiting on you: ov-1747's run");
+    assert_eq!(sub(json!(["ov-1", "ov-2", "ov-3", "ov-4"]), 0).unwrap(), "Stale, names closed ov-1, ov-2 and 2 more · Next: ov-1742, the shell");
+    // A theme whose tickets are all done is left out, unless its words are stale.
+    assert_eq!(sub(json!([]), 2), None);
+    assert_eq!(sub(json!(["ov-5"]), 2).unwrap(), "Stale, names closed ov-5 · No next step yet");
+}
+
+#[test]
 fn only_the_row_that_changed_gets_another_version() {
     let before = plan(&whole());
     let mut moved = whole();

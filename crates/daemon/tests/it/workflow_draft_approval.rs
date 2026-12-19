@@ -510,7 +510,7 @@ async fn an_approved_draft_announces_its_publication_to_the_owner() {
     assert_eq!(notice.event, "new");
     assert!(notice.member.is_empty() && notice.author.is_empty(), "owner must hear the publication");
     let task = host.service.store.get_task(Uuid::from_slice(&notice.task_id).unwrap()).unwrap();
-    assert_eq!(task.status, TaskStatus::InReview);
+    assert_eq!(task.status, TaskStatus::Done);
     assert!(host.service.store.notes_for(task.id, None).unwrap().iter().any(|n| n.body.contains("Gate every push.")));
     drop(link);
     host.close().await;

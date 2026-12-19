@@ -309,13 +309,15 @@ pub fn plan(request: &Value) -> Value {
     let mut initiatives = 0;
     for theme in list("initiatives", "initiatives") {
         let (done, total) = (theme["done"].as_u64().unwrap_or(0), theme["total"].as_u64().unwrap_or(0));
-        // Every ticket is done: it has nothing to say about order.
-        if total > 0 && done >= total { continue; }
+        let closed: Vec<&str> = theme["closed"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        // Every ticket is done: it has nothing to say about order, unless its words are stale.
+        if total > 0 && done >= total && closed.is_empty() { continue; }
         let (ask, next) = (text(&theme, "ask"), text(&theme, "next"));
         let sub = if !ask.is_empty() { format!("Waiting on you: {ask}") }
             else if !next.is_empty() { format!("Next: {next}") }
             else if theme["paused"] == true { "Paused".into() }
             else { "No next step yet".into() };
+        let sub = if closed.is_empty() { sub } else { format!("{} · {sub}", stale(&closed)) };
         out.row("initiatives", initiatives, PlanRow {
             id: theme["id"].clone(), title: theme["name"].clone(), icon: Some("route"), sub, meta: Some(format!("{done} of {total}")),
             detail: (!text(&theme, "outcome").is_empty()).then(|| theme["outcome"].clone()),
@@ -342,6 +344,16 @@ pub fn plan(request: &Value) -> Value {
         out.section("rulings", 3, "Decided for you", count(total), None, Head { keep_all: Some(request["keep"] == true && total > 1), ..Head::default() });
     }
     json!({ "changes": { "planSection": { "put": out.sections }, "planRow": { "put": out.rows } } })
+}
+
+/// What a row says of a theme whose words name closed tickets (ov-2028).
+fn stale(keys: &[&str]) -> String {
+    let which = match keys {
+        [one] => (*one).into(),
+        [first @ .., last] if keys.len() <= 3 => format!("{} and {last}", first.join(", ")),
+        _ => format!("{}, {} and {} more", keys[0], keys[1], keys.len() - 2),
+    };
+    format!("Stale, names closed {which}")
 }
 
 fn count(n: u64) -> String { if n == 0 { String::new() } else { n.to_string() } }

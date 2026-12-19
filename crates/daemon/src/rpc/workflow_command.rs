@@ -92,7 +92,7 @@ impl Rpc {
         Ok(result::Value::WorkflowReply(WorkflowReply { schema: 1, json }))
     }
 
-    /// Every successful publication path announces the receipt's owner-facing review card.
+    /// Every successful publication path announces the receipt's owner-facing log card.
     pub(crate) fn announce_workflow_publication(&self, value: &serde_json::Value) {
         if let Some(id) = value
             .pointer("/receipt/change/notice_task")

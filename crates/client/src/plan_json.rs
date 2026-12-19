@@ -345,7 +345,7 @@ fn counts_json(c: &pb::PlanStatusCounts) -> Value {
 fn theme_json(plan: &pb::Plan, view: &pb::BoardThemeView) -> Value {
     let t = view.theme.clone().unwrap_or_default();
     let c = view.counts.unwrap_or_default();
-    json!({
+    let mut out = json!({
         "id": id_text(&t.id),
         "short": short(&t.id),
         "name": t.name,
@@ -362,7 +362,12 @@ fn theme_json(plan: &pb::Plan, view: &pb::BoardThemeView) -> Value {
         "budget_tokens": view.budget_tokens,
         "trend_tokens": view.trend_tokens,
         "last_moved_at": view.last_moved_at,
-    })
+    });
+    // Only on a theme whose words are stale (ov-2028).
+    if !view.closed_named.is_empty() {
+        out["closed_named"] = json!(view.closed_named);
+    }
+    out
 }
 
 /// A pull request stage as the JSON carries it (ov-312): the words the runner

@@ -4936,6 +4936,10 @@ message BoardThemeView {
   // What was spent on its cards (ov-306): each of its tickets' spend summed,
   // finished tickets included.
   Spend spend = 8;
+  // The `done` or `cancelled` tickets its Next line or story names, so its
+  // words are stale (ov-2028). Empty on a theme that is done, and from a runner
+  // before it.
+  repeated string closed_named = 9;
 }
 
 // How far a pull request has come (ov-312): the runner names the stage once so
@@ -6517,6 +6521,8 @@ message PlanInitiative {
   string owner_ask = 5;
   bool paused = 6;
   PlanStatusCounts counts = 7;
+  // As `BoardThemeView.closed_named` (ov-2028).
+  repeated string closed_named = 8;
 }
 
 // `landing.close` (ov-1891), at `control`, behind `landing_close`: close a

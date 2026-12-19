@@ -346,15 +346,16 @@ fn publication_change(tx: &Transaction<'_>, workspace: &str, previous: Option<&s
         "notifications_changed":previous.map(|p|component(p,"SELECT policy FROM workflow_notification_policies WHERE bundle_pin=?1")).transpose()?.flatten()!=component(pin,"SELECT policy FROM workflow_notification_policies WHERE bundle_pin=?1")?});
     let at = crate::tasks::now_millis();
     let mut change = serde_json::json!({"kind":"publication","previous":previous,"pin":pin,"reason":reason,"at":at,"diff":diff});
-    // Authenticated publications notify through a review card in the same transaction. Internal
+    // Authenticated publications are logged on a card in the same transaction. It opens `done`: the manager may
+    // publish without asking (R-156), so there is nothing to review and no one to review it (ov-2028). Internal
     // fixture/bootstrap publications without a caller do not manufacture owner-facing board work.
     if notify && let Ok(ws) = uuid::Uuid::parse_str(workspace) {
         let row: Option<(Vec<u8>, String)> = tx.query_row("SELECT repository_id,task_prefix FROM workspaces WHERE id=?1", [ws.as_bytes().as_slice()], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
         if let Some((repo, prefix)) = row {
             let id = uuid::Uuid::now_v7();
             let key = crate::tasks::next_key_under(tx, &prefix)?;
-            let title = "Workflow published — review change";
-            tx.execute("INSERT INTO tasks(id,repository_id,workspace_id,key,title,status,status_since,created_at,resource_version,intent) VALUES(?1,?2,?3,?4,?5,'in_review',?6,?6,1,?7)",
+            let title = "Workflow published";
+            tx.execute("INSERT INTO tasks(id,repository_id,workspace_id,key,title,status,status_since,created_at,resource_version,intent) VALUES(?1,?2,?3,?4,?5,'done',?6,?6,1,?7)",
                 params![id.as_bytes().as_slice(),repo,ws.as_bytes().as_slice(),key,title,at,format!("{reason}\nPrevious: {}\nPublished: {pin}\nRestore with: farcooler workflow rollback {workspace}",previous.unwrap_or("none"))])?;
             crate::tasks::insert_note(tx,id,crate::models::NoteKind::Created,crate::models::Actor::Manager,reason,&serde_json::json!({"workflow_publication_notice":true,"change":change}),None)
                 .map_err(|e| WorkflowError::Board(e.to_string()))?;

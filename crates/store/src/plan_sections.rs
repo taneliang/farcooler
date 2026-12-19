@@ -44,6 +44,8 @@ pub struct Initiative {
     pub owner_ask: String,
     pub paused: bool,
     pub counts: StatusCounts,
+    /// The `done` or `cancelled` tickets its Next line or story names (ov-2028).
+    pub closed_named: Vec<String>,
 }
 
 impl Store {
@@ -104,9 +106,20 @@ impl Store {
                 counts.entry(theme).or_default().add(status);
             }
         }
+        let mut keys = crate::closed_named::Keys::default();
+        {
+            let mut stmt = conn.prepare_cached("SELECT key, status FROM tasks WHERE workspace_id = ?1").map_err(map_err)?;
+            let rows = stmt
+                .query_map(params![uuid_blob(workspace)], |r| Ok((r.get::<_, String>(0)?, get_status(r, 1)?)))
+                .map_err(map_err)?;
+            for row in rows {
+                let (key, status) = row.map_err(map_err)?;
+                keys.add(&key, status);
+            }
+        }
         let mut stmt = conn
             .prepare_cached(
-                "SELECT id, name, outcome, next, owner_ask, state = 'paused' FROM board_themes
+                "SELECT id, name, outcome, next, owner_ask, state = 'paused', story FROM board_themes
                   WHERE workspace_id = ?1 AND state IN ('active', 'paused')
                   ORDER BY state = 'paused', ordinal, created_at, id",
             )
@@ -114,11 +127,13 @@ impl Store {
         let rows = stmt
             .query_map(params![uuid_blob(workspace)], |r| {
                 let id = get_uuid(r, 0)?;
+                let (next, story): (String, String) = (r.get(3)?, r.get(6)?);
                 Ok(Initiative {
+                    closed_named: keys.closed_in(&[&next, &story]),
                     id,
                     name: r.get(1)?,
                     outcome: r.get(2)?,
-                    next: r.get(3)?,
+                    next,
                     owner_ask: r.get(4)?,
                     paused: r.get(5)?,
                     counts: counts.remove(&id).unwrap_or_default(),

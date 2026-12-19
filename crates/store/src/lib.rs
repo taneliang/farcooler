@@ -24,6 +24,7 @@ pub mod board_reads;
 pub mod board_summary;
 mod member_marks;
 mod compat;
+mod closed_named;
 mod crash_signatures;
 mod error;
 pub mod landing;

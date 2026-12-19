@@ -570,6 +570,7 @@ fn theme_view(svc: &Service, theme: BoardTheme) -> Result<pb::BoardThemeView> {
         budget_tokens: None,
         trend: [0; 7],
         last_moved_at: 0,
+        closed_named: Vec::new(),
     })))
 }
 
@@ -653,6 +654,7 @@ fn pb_theme_view(v: &ThemeView) -> pb::BoardThemeView {
         budget_tokens: v.budget_tokens,
         trend_tokens: v.trend.to_vec(),
         last_moved_at: (v.last_moved_at > 0).then_some(v.last_moved_at),
+        closed_named: v.closed_named.clone(),
     }
 }
 

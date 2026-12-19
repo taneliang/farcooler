@@ -66,8 +66,21 @@ fn theme(n: u128, name: &str, cards: &[u128], done: u32) -> pb::BoardThemeView {
         spend: None,
         budget_tokens: None,
         trend_tokens: vec![],
+        closed_named: vec![],
         last_moved_at: None,
     }
+}
+
+/// The orchestrator reads a stale theme under "Worth a look", in the theme's own page and in `--json` (ov-2028).
+#[test]
+fn a_theme_naming_a_closed_key_is_said_in_the_plan() {
+    let mut view = theme(1, "Visual language", &[], 0);
+    view.closed_named = vec!["ov-7".into(), "ov-9".into()];
+    let plan = pb::Plan { themes: vec![view.clone()], ..Default::default() };
+    let said = "Stale: its Next line or story names closed ov-7, ov-9.";
+    assert!(overview(&plan, NOW).ends_with(&format!("Worth a look\n  Visual language  {said}")), "{}", overview(&plan, NOW));
+    assert!(theme_text(&view, &plan, &[], NOW).contains(said));
+    assert_eq!(theme_json(&plan, &view, &[])["closed_named"], serde_json::json!(["ov-7", "ov-9"]));
 }
 
 /// Two rulings (ov-304): R-2 standing on ov-1 and the theme, R-1 confirmed.

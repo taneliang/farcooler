@@ -1000,6 +1000,12 @@ fn theme_row(view: &pb::BoardThemeView) -> String {
     row
 }
 
+/// What is said of a theme whose Next line or story names closed tickets
+/// (ov-2028).
+pub(super) fn stale_words(view: &pb::BoardThemeView) -> String {
+    format!("Stale: its Next line or story names closed {}.", view.closed_named.join(", "))
+}
+
 fn state_of_theme(state: i32) -> &'static str {
     match pb::BoardThemeState::try_from(state) {
         Ok(pb::BoardThemeState::Active) => "active",
@@ -1027,6 +1033,9 @@ fn theme_text(view: &pb::BoardThemeView, plan: &pb::Plan, events: &[pb::PlanEven
     }
     if !t.next.is_empty() {
         out.push(format!("Next: {}", t.next));
+    }
+    if !view.closed_named.is_empty() {
+        out.push(stale_words(view));
     }
     if !t.owner_ask.is_empty() {
         out.push(format!("Needs you: {}", t.owner_ask));

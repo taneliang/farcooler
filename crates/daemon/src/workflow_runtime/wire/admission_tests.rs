@@ -398,7 +398,7 @@ async fn ov1179_only_the_granted_workspace_orchestrator_publishes() {
     assert_eq!(audit["receipt"]["actor"]["orchestrator"],true);
     assert_eq!(audit["receipt"]["change"]["reason"],"Make the board track work");
     let notice = Uuid::parse_str(audit.pointer("/receipt/change/notice_task").unwrap().as_str().unwrap()).unwrap();
-    assert_eq!(svc.store.get_task(notice).unwrap().status, farcooler_store::models::TaskStatus::InReview);
+    assert_eq!(svc.store.get_task(notice).unwrap().status, farcooler_store::models::TaskStatus::Done);
     let mut announced = false;
     while let Ok(event) = events.try_recv() {
         if let Some(pb::event::Payload::TaskChanged(changed)) = event.payload {

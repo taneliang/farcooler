@@ -10,7 +10,7 @@ use farcooler_protocol::v1 as pb;
 
 use super::{
     NOTHING_PLANNED, age, agent, cost, count, is_live, is_open, landing, role_word, ruling, short_bytes, spend_words,
-    stage_word, status_word, theme_row,
+    stage_word, stale_words, status_word, theme_row,
 };
 
 /// A card's key from the plan, or its short id for one the plan doesn't list.
@@ -201,6 +201,10 @@ pub(super) fn overview(plan: &pb::Plan, now: i64) -> String {
 /// `off_the_line`.
 pub(super) fn checks(plan: &pb::Plan) -> Vec<String> {
     let mut out = Vec::new();
+    for view in plan.themes.iter().filter(|v| !v.closed_named.is_empty()) {
+        let name = view.theme.as_ref().map_or("", |t| t.name.as_str());
+        out.push(format!("{name}  {}", stale_words(view)));
+    }
     for c in plan.cards.iter().filter(|c| is_open(c.status)) {
         let stage = plan.lines.iter().find(|l| l.task_id == c.task_id).map(|l| l.stage);
         if stage == Some(pb::TicketStage::Landed as i32) {

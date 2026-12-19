@@ -401,7 +401,7 @@ fn ov1179_a_publication_notice_is_informational_not_engine_work() {
         expected_pin:None,definition:&definition,adapter:None,notifications:None,revision:0 }).unwrap();
     assert!(receipt.result.is_ok());
     let notice=uuid::Uuid::parse_str(receipt.change.unwrap()["notice_task"].as_str().unwrap()).unwrap();
-    assert_eq!(store.get_task(notice).unwrap().status,TaskStatus::InReview);
+    assert_eq!(store.get_task(notice).unwrap().status,TaskStatus::Done);
     assert!(store.untracked_tickets(None).unwrap().is_empty(),"an informational publication notice must not advance the engine revision");
 }
 

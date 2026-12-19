@@ -64,6 +64,36 @@ fn live_initiatives_count_their_tickets() {
     assert_eq!((live[0].counts.done, live[0].counts.total(), live[0].next.as_str()), (1, 2, "the shell"));
 }
 
+/// A Next line or story that names a `done` or `cancelled` ticket is stale (ov-2028), on both reads of the plan.
+#[test]
+fn a_theme_naming_a_closed_key_is_flagged() {
+    let (store, main, t) = board(4);
+    let new = NewTheme { name: "Calm UI".into(), outcome: String::new() };
+    // The tickets it names needn't be its own.
+    let theme = store.create_theme(main, &new, &[], Actor::Manager).unwrap().id;
+    let words = ThemeUpdate {
+        next: Some(format!("{}, then {} and {}.", t[0].key.to_uppercase(), t[1].key, t[0].key)),
+        story: Some(format!("({}) waits on {}'s fix, not {}0.", t[2].key, t[3].key, t[0].key)),
+        ..Default::default()
+    };
+    store.update_theme(theme, &words, Actor::Manager).unwrap();
+    let said = || {
+        let plan = store.plan(main, i64::MIN).unwrap().themes.remove(0).closed_named;
+        let section = store.live_initiatives(main).unwrap().into_iter().next().map(|i| i.closed_named);
+        assert!(section.is_none_or(|s| s == plan), "both reads say the same");
+        plan
+    };
+    assert!(said().is_empty(), "every ticket it names is open");
+
+    store.set_task_status(t[0].id, TaskStatus::Done, Actor::User).unwrap();
+    store.set_task_status(t[3].id, TaskStatus::Cancelled, Actor::User).unwrap();
+    assert_eq!(said(), [t[0].key.clone(), t[3].key.clone()]);
+
+    // A theme that is over names what it finished.
+    store.update_theme(theme, &ThemeUpdate { state: Some(ThemeState::Done), ..Default::default() }, Actor::Manager).unwrap();
+    assert!(said().is_empty());
+}
+
 /// The newest that stand, and how many stand in all; one that was kept is gone and the next takes its place.
 #[test]
 fn standing_rulings_are_two_at_a_time() {
