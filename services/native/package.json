@@ -7,7 +7,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.mjs",
+    "test": "node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types --test test/*.test.mjs",
     "core": "node scripts/core-module.mjs",
     "fingerprint": "node scripts/fingerprint-check.mjs",
     "updates:serve": "node local/server.mjs",
