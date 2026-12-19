@@ -42,14 +42,20 @@ that nominates at once, as the measurements now use: 0.82 s with the first
 fix alone, 0.50 s with both. Relayed ICE round trips read 200 to 400 ms
 before, 15 ms after. reports/ov-1543 has the runs.
 
-Drop this copy and the patch once upstream releases the fix.
+Upstream has since released the fix: webrtc 0.21.4 (2026-12-14) drains the
+relayer again after the core's writes, hands relayed data to the core before
+the loop sleeps, and writes again after reading. That is from reading its
+source; we have not measured it. Drop this copy by moving to 0.21.4 or later.
 
 ## rtc-sctp 0.21.1
 
 `rtc-sctp-0.21.1/` is rtc-sctp 0.21.1 exactly as crates.io ships it, minus
-its examples and dev-dependencies (its in-source `*_test.rs` modules are kept;
-they build only under `cfg(test)`), used through `[patch.crates-io]`. The
-pristine copy is its own commit; the fix (ov-1653) is in
+its examples, dev-dependencies and `*_test.rs` files, used through
+`[patch.crates-io]`. The test files are the one exception to the copy being
+pristine (ov-2001): our builds never compiled them, so they and the five
+`mod` lines naming them are deleted. The `cfg(test)` blocks inside other files
+stay as upstream has them. The copy as shipped is its own commit; the fix
+(ov-1653) is in
 `src/association/mod.rs` and `src/association/timer.rs`, each part marked
 "Patched (farcooler ov-1653)".
 
@@ -83,3 +89,54 @@ upstream (53 s with only the first fix) and 1.0 s patched.
 
 Drop this copy once upstream re-arms T3 and resets its backoff on a path
 that came back.
+
+## Text to file upstream
+
+Checked against the 0.21.4 crates and the default branches on 2026-12-19.
+
+### TURN flush: nothing to file
+
+webrtc 0.21.4 has the fix (above), so a report now would be about a fixed bug.
+If a measurement on 0.21.4 still shows the delay, file this at
+<https://github.com/webrtc-rs/webrtc/issues>:
+
+> **Relayed (TURN) packets wait for the driver's next wake**
+>
+> On a relayed candidate pair, packets can sit in the TURN relayer until the
+> peer connection driver next wakes, about 200 ms on an idle connection, in
+> both directions. Outbound: `poll_writes` drains the relayer before the
+> core's writes queue packets into it. Inbound: a packet unwrapped by the
+> relayer must reach the core, and the core's reply be written, before the
+> driver sleeps. Writes made while handling events and reads (SCTP INIT, DCEP
+> ACK) need a further write pass. In 0.21.1, over a loopback TURN server, an
+> echo took 202 ms; with all three fixed, 0.2 ms.
+
+### T3-rtx: file this
+
+At <https://github.com/webrtc-rs/rtc/issues>:
+
+> **rtc-sctp: a data channel does not recover after a path outage (T3-rtx stops, and backoff outlives the outage)**
+>
+> While a path is down (ICE restart, network change, sleeping device) with
+> DATA in flight, two things keep the association from carrying anything once
+> the path is back. Both are in 0.21.4.
+>
+> 1. `TimerConfig::default()` sets `max_t3_rtx_retrans` to
+>    `PATH_MAX_RETRANS` (5), though the field's doc says "Defaults to
+>    unlimited". The sixth expiry, about a minute in, reaches
+>    `on_retransmission_failure`, which only logs for T3-rtx, and
+>    `handle_timeout` does not re-arm the timer. The lost DATA, and everything
+>    ordered behind it, is not retransmitted by T3 again. Suggested fix:
+>    default to `NO_MAX_RETRANS`.
+> 2. When the path returns, the next retransmission still waits out the
+>    backed-off RTO, up to 60 s. Suggested fix: when a packet arrives from the
+>    peer while DATA is in flight and T3-rtx has expired at least twice with
+>    nothing acknowledged, set the RTO back to the one the measured RTT gives
+>    and fire T3-rtx at once. Check this before handling the packet's chunks,
+>    since its SACK may reset the count.
+>
+> Measured on 0.21.1 with a session writing every 200 ms, held with no path
+> and then moved: after 8 s, an echo took 5.1 s before and 0 ms after; after
+> 68 s, 25 s before (53 s with only fix 1) and 1.0 s after. We have the two
+> fixes as a small patch and can open a pull request. We have not run these
+> measurements on 0.21.4, whose RACK/probe timers are newer than what we ran.
