@@ -620,3 +620,88 @@ async fn a_verified_login_enrolls_the_next_key_with_no_second_prompt() {
     assert!(matches!(renewed, Ok(result::Value::ClientEnrollSession(_))), "{renewed:?}");
     assert_eq!(session_lines(&r).iter().map(|e| e.fingerprint.clone()).collect::<Vec<_>>().len(), 1);
 }
+
+/// What the Android app's sign-in code made (ov-1965): its passkey's line, a
+/// verified assertion from `android:apk-key-hash:<its certificate>` over an
+/// SSH login for that passkey, its Keystore session key's line, and that
+/// key's signature over a reconnect. The app's own test replays the file
+/// (services/native/test/signin-fixture.test.mjs), so it is what that code
+/// makes today; crates/web reads the same file.
+const ANDROID: &str = include_str!("../../../../services/native/test/fixtures/android-signin.json");
+
+/// The fixture's sign-in for this build's app host, and the list that names
+/// the fixture's build for it.
+fn android() -> (serde_json::Value, String) {
+    let all: serde_json::Value = serde_json::from_str(ANDROID).unwrap();
+    let case = all["hosts"][fence::app_host()].clone();
+    let list = serde_json::json!({ "hosts": { fence::app_host(): [{ "package": all["package"], "sha256_cert_fingerprints": [all["cert"]] }] } });
+    (case, list.to_string())
+}
+
+fn fixture_bytes(v: &serde_json::Value) -> Vec<u8> {
+    Base64::decode_vec(v.as_str().expect("base64")).unwrap()
+}
+
+/// The app's login as ov-1968's login proof: `req` carrying its assertion.
+fn android_login(req: Request, app: &serde_json::Value) -> Request {
+    let step_up = pb::StepUp {
+        alg: crate::step_up::ALG_PASSKEY_LOGIN.into(),
+        signature: fixture_bytes(&app["signature"]).into(),
+        authenticator_data: fixture_bytes(&app["authenticator_data"]).into(),
+        client_data_json: fixture_bytes(&app["client_data_json"]).into(),
+        ..Default::default()
+    };
+    Request { step_up: Some(step_up), ..req }
+}
+
+/// The app's real output through the runner's own code: `login_proof` reads
+/// its assertion as an SSH login for its passkey, and `client.enroll_session`
+/// with that login writes its Keystore key beside the passkey's line, once,
+/// only while the host lists the app; the key then verifies the app's
+/// reconnect signature.
+#[tokio::test]
+async fn the_android_apps_login_enrolls_its_keystore_key() {
+    use p256::ecdsa::signature::Verifier as _;
+    let _offer = offering().await;
+    let (case, list) = android();
+    let app = &case["app"];
+    let r = runner().await;
+    let line = fence::render(app["passkey_line"].as_str().unwrap(), "Pixel", WEB, Scope::Control, fence::Grant::FarCooler).unwrap();
+    let lines: Vec<String> = entries(&r).into_iter().map(|e| if e.client_id == WEB { line.clone() } else { e.line }).collect();
+    write(&r, &lines);
+    let point = fixture_bytes(&app["passkey_spki"])[26..].to_vec();
+
+    // The proof alone: the session id of the login the app's assertion signed.
+    let origins = farcooler_protocol::android_apps::passkey_origins_in(&list, fence::app_host()).unwrap();
+    let step_up = android_login(Request::default(), app).step_up.unwrap();
+    let session_id = crate::step_up::login_proof(&point, &step_up, fence::app_host(), &origins).expect("the app's login proof");
+    assert_eq!(session_id, fixture_bytes(&case["inputs"]["session_id"]));
+    assert!(crate::step_up::login_proof(&point, &step_up, fence::app_host(), &crate::step_up::app_origins()).is_err(), "the shipped list names no build");
+
+    let session_line = app["session_line"].as_str().unwrap();
+    let mine = enroll(session_line, "");
+    // The shipped list names no Android build: refused, nothing written.
+    let refused = refusal(call(&r.conn(WEB), android_login(mine.clone(), app)).await);
+    assert!(refused.ends_with("step_up_failed"), "an unlisted build: {refused}");
+    assert!(session_lines(&r).is_empty());
+
+    let _listed = crate::step_up::tests::listing(list);
+    let done = call(&r.conn(WEB), android_login(mine.clone(), app)).await.expect("the listed app's login enrolls its key");
+    let result::Value::ClientEnrollSession(done) = done else { panic!("{done:?}") };
+    let key = done.key.expect("the key");
+    let written = session_lines(&r);
+    assert_eq!(written.len(), 1);
+    let expected = ssh_key::PublicKey::from_openssh(session_line).unwrap().fingerprint(ssh_key::HashAlg::Sha256).to_string();
+    assert_eq!((written[0].fingerprint.as_str(), key.fingerprint.as_str()), (expected.as_str(), expected.as_str()), "the app's own key");
+    assert_eq!(written[0].scope, Scope::Control);
+    // Once: the same login enrolls nothing more.
+    let again = refusal(call(&r.conn(WEB), android_login(enroll(&browser_key(41), ""), app)).await);
+    assert!(again.ends_with("challenge_expired"), "a replay: {again}");
+
+    // That key (crates/web checks the line is this point's) verifies the
+    // app's reconnect: its r then s, as the Keystore's DER became in the app.
+    let verifier = p256::ecdsa::VerifyingKey::from_sec1_bytes(&fixture_bytes(&app["session_point"])).unwrap();
+    let raw = fixture_bytes(&app["reconnect_signature"]);
+    let signature = p256::ecdsa::Signature::from_slice(&raw).unwrap();
+    verifier.verify(&fixture_bytes(&case["inputs"]["reconnect"]), &signature).expect("the app's reconnect signature");
+}

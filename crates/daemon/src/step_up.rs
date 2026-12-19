@@ -323,6 +323,12 @@ fn origin_in(origin: Option<&str>, origins: &[String]) -> bool {
 
 /// This build's origins for its app host.
 pub fn app_origins() -> Vec<String> {
+    // A test's own list, which names a made-up build (ov-1965): the shipped
+    // one names none, so only this lets an Android sign-in through `admit`.
+    #[cfg(test)]
+    if let Some(json) = tests::LISTED.with(|listed| listed.borrow().clone()) {
+        return farcooler_protocol::android_apps::passkey_origins_in(&json, farcooler_fence::app_host()).expect("the test's list reads");
+    }
     farcooler_protocol::android_apps::passkey_origins(farcooler_fence::app_host())
 }
 

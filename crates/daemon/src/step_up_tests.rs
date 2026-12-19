@@ -16,6 +16,24 @@ use farcooler_store::access::Access;
 use crate::rpc_people::tests::set;
 pub(crate) use crate::rpc_people::tests::{call, factory};
 
+thread_local! {
+    /// `proto/android-apps.json` as [`app_origins`] reads it on this test's
+    /// thread, in place of the shipped list ([`listing`]).
+    pub(crate) static LISTED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The Android apps list reads as `json` on this thread until the guard drops.
+pub(crate) fn listing(json: String) -> impl Drop {
+    struct Unlisted;
+    impl Drop for Unlisted {
+        fn drop(&mut self) {
+            LISTED.with(|listed| listed.borrow_mut().take());
+        }
+    }
+    LISTED.with(|listed| *listed.borrow_mut() = Some(json));
+    Unlisted
+}
+
 pub(crate) fn key(n: u8) -> String {
     use ssh_key::public::{Ed25519PublicKey, KeyData};
     ssh_key::PublicKey::new(KeyData::Ed25519(Ed25519PublicKey([n; 32])), "x").to_openssh().unwrap()

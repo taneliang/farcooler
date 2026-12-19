@@ -1,0 +1,60 @@
+// The device module as fc-device answers on a phone with Play services, for
+// the sign-in tests (ov-1965): signin.test.mjs walks the app's code over it
+// against the stand-in, and signin-fixture.test.mjs records what the app's
+// code makes over it for the runner's own Rust to check.
+
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+
+import { androidOrigin, sha256 } from '../local/server.mjs'
+
+/// The made-up certificate this build is signed with.
+export const CERT = Array.from({ length: 32 }, (_, i) => (i * 7 + 3).toString(16).toUpperCase().padStart(2, '0').slice(-2)).join(':')
+export const b64url = buf => Buffer.from(buf).toString('base64url')
+
+/// The device module, as fc-device answers on a phone with Play services:
+/// Credential Manager's JSON, Play services' client data (its origin is the
+/// app's certificate, its package after it), and Keystore keys that sign DER.
+export function phone({ cert = CERT, verifies = true, refuse } = {}) {
+  const passkeys = new Map()
+  const keys = new Map()
+  const asked = []
+  const clientData = (type, challenge) => b64url(JSON.stringify({ type, challenge, origin: androidOrigin(cert), androidPackageName: 'dev.farcooler.spike' }))
+  return {
+    asked,
+    keys,
+    async passkeyCreate(json) {
+      asked.push(['create', JSON.parse(json)])
+      if (refuse) throw new Error(refuse)
+      const o = JSON.parse(json)
+      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+      const id = b64url(randomBytes(16))
+      passkeys.set(id, { privateKey, rpId: o.rp.id })
+      return JSON.stringify({
+        id, rawId: id, type: 'public-key', authenticatorAttachment: 'platform',
+        response: { clientDataJSON: clientData('webauthn.create', o.challenge), publicKey: b64url(publicKey.export({ format: 'der', type: 'spki' })), publicKeyAlgorithm: -7, transports: ['internal', 'hybrid'] },
+      })
+    },
+    async passkeyGet(json) {
+      const o = JSON.parse(json)
+      asked.push(['get', o])
+      const id = o.allowCredentials[0]?.id
+      const passkey = passkeys.get(id)
+      if (!passkey || passkey.rpId !== o.rpId) throw new Error('NoCredentialException: no credentials available')
+      const flags = 0x01 | (verifies && o.userVerification !== 'discouraged' ? 0x04 : 0)
+      const auth = Buffer.concat([sha256(Buffer.from(o.rpId)), Buffer.from([flags]), Buffer.alloc(4)])
+      const clientDataJSON = clientData('webauthn.get', o.challenge)
+      const signature = sign('sha256', Buffer.concat([auth, sha256(Buffer.from(clientDataJSON, 'base64url'))]), passkey.privateKey)
+      return JSON.stringify({ id, rawId: id, type: 'public-key', response: { clientDataJSON, authenticatorData: b64url(auth), signature: b64url(signature), userHandle: b64url('owner') } })
+    },
+    sessionKey(alias) {
+      if (!keys.has(alias)) keys.set(alias, generateKeyPairSync('ec', { namedCurve: 'P-256' }))
+      return { publicKey: keys.get(alias).publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), securityLevel: 'strongbox', hardware: true, chain: 4, made: true }
+    },
+    signBytes(alias, data) {
+      const key = keys.get(alias)
+      if (!key) throw new Error(`No session key named ${alias}`)
+      return sign('sha256', Buffer.from(data, 'base64'), key.privateKey).toString('base64')
+    },
+    forgetSessionKey: alias => keys.delete(alias),
+  }
+}

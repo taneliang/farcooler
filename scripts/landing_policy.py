@@ -686,6 +686,11 @@ def web_unreached(repo, changes, load_module):
         metadata = json.loads(shadow.capture(repo, "cargo", "metadata", "--locked", "--offline",
                                              "--format-version", "1", "--all-features", "--no-deps"))
         names, _unplaced = shadow.changed_area(repo, metadata, changes)
+        # crates/web is a workspace of its own, so changed_area never names what its tests
+        # include_str!: the relay's passkey proof, the Android app's sign-in (ov-1965).
+        web_reads = shadow.includes(repo, {"farcooler-web": "crates/web/"})
+        if any((repo / path).resolve() in web_reads for _, path in changes):
+            return False
         return not set(names) & web_crates(repo, metadata)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         return False
