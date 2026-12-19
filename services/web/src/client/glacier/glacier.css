@@ -292,6 +292,8 @@ button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool {
 .g-term-bar > span:first-child { flex: 1; min-width: 0; }
 .g-term-note { margin: 0; padding: 0 var(--page-pad) var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); }
 .g-term-note[role=alert] { color: var(--danger-text); }
+/* A gone terminal's page has no meta line: its sentence is the first under the head, and starts where that would. */
+.g-head + .g-term-note { padding-top: var(--sp-3); }
 .g-term-host { flex: 1; min-height: 0; min-width: 0; box-sizing: border-box; margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: calc(var(--win-radius) - var(--sp-0)); background: var(--terminal); overflow: hidden; }
 .g-changes { flex: 1; min-height: 0; padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; overflow-wrap: anywhere; }
 

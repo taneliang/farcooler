@@ -116,6 +116,10 @@ try {
     const line = await note.boundingBox()
     assert.ok(Math.abs(line.width - panel.width) <= 1, `the note is ${line.width}px of ${panel.width}px`)
     assert.ok(line.y - panel.y < 100 && line.height < 80, `the note is ${line.height}px tall, ${line.y - panel.y}px down`)
+    // It starts as far under the head as a live page's first line.
+    const top = await note.evaluate(p => ({ gap: p.getBoundingClientRect().top + parseFloat(getComputedStyle(p).paddingTop) - p.previousElementSibling.getBoundingClientRect().bottom,
+      want: parseFloat(getComputedStyle(p).getPropertyValue('--sp-3')) }))
+    assert.ok(top.want > 0 && Math.abs(top.gap - top.want) <= 1, `the sentence starts ${top.gap}px under the head, not ${top.want}px`)
     for (const scheme of out ? ['light', 'dark'] : []) {
       await page.emulateMedia({ colorScheme: scheme })
       await page.screenshot({ path: join(out, `missing-${scheme}-${width}.png`) })
