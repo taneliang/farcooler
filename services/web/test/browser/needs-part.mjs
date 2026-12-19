@@ -180,6 +180,25 @@ await test('R held opens the reply empty', async page => {
   assert.equal(await field.inputValue(), 'rr')
 })
 
+// An empty reply's Send is the system's disabled button, as ui/Button's was:
+// dimmed by :disabled, and no Tab stop between the reply and Cancel (ov-2005).
+await test('an empty reply\'s Send is disabled and out of the tab order', async page => {
+  await focusList(page)
+  await page.keyboard.press('r')
+  const field = page.getByRole('textbox', { name: 'Your reply' })
+  await field.waitFor()
+  const send = page.locator('.g-need-reply .ui-button', { hasText: 'Send' })
+  assert.equal(await send.evaluate(el => el.matches(':disabled')), true, 'an empty reply\'s Send is not :disabled')
+  assert.ok(await send.evaluate(el => Number(getComputedStyle(el).opacity) < 1), 'an empty reply\'s Send is not dimmed')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Cancel', 'Tab from an empty reply did not skip Send')
+  await field.focus()
+  await page.keyboard.type('go')
+  assert.equal(await send.evaluate(el => el.matches(':disabled')), false, 'Send stayed disabled with words in the reply')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Send', 'Tab from a written reply did not reach Send')
+})
+
 await test('an Open is offered, and numbered, only where this page can open the terminal', async page => {
   const answers = [
     { id: 'open', title: 'Open', press: { how: 'open', terminal: 't-x' } },

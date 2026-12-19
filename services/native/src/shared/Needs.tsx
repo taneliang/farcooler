@@ -421,6 +421,9 @@ function GroupHead(props: { group: string; title: string; s: Styles }): ReactNod
 function Action(props: { label: string; variant: 'primary' | 'secondary' | 'ghost'; destructive?: boolean; shortcut?: string; disabled?: boolean; data?: Web['data']; s: Styles; onPress(): void }): ReactNode {
   const { s, variant } = props
   if (WEB) {
+    // role="button" makes react-native-web draw a <button>, and on one it turns
+    // aria-disabled into the native disabled attribute too: dimmed by
+    // components.css's :disabled, and no Tab stop, as ui/Button's was (needs-part checks it).
     return (
       <View ref={tip(props.shortcut)} {...look(undefined, {
         c: 'ui-button', role: 'button', onClick: props.onPress, 'aria-keyshortcuts': props.shortcut, 'aria-disabled': props.disabled || undefined,
