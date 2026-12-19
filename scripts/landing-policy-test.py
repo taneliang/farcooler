@@ -1721,6 +1721,10 @@ class LandingNarrowingTests(unittest.TestCase):
         self.assertFalse(self.web("crates/daemon/src/lib.rs")["needs"])
         self.assertTrue(self.web("services/web/src/client/needs-present.ts")["needs"], "setup imports it")
 
+    def test_the_android_apps_list_relates_to_the_worker_that_serves_it(self):
+        # ov-1965: assetlinks.ts imports proto/android-apps.json, which the runner's Rust reads too.
+        self.assertIn("proto/android-apps.json", self.web("proto/android-apps.json")["related"])
+
     def test_raw_imports_add_the_importing_test(self):
         self.assertIn("services/web/test/reconnect.test.ts", self.web("services/web/src/client/app.ts")["related"])
         self.assertEqual(self.web("services/site/wrangler.toml")["related"], ["services/web/test/config.test.ts"])

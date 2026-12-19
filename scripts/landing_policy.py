@@ -550,7 +550,9 @@ WEB_TESTS_ALL = (
 # Files vitest's import graph can relate to a test.
 # services/native/src/shared holds the screens the web draws too (ov-2005), imported as @farcooler/screens.
 WEB_TESTS_GRAPH = ("services/web/src/", "services/web/test/", "services/common/", "services/glacier-core/", "services/native/src/shared/", "test/fixtures/",
-                   "services/relay/test/fixtures/", "crates/client/src/testdata/")
+                   "services/relay/test/fixtures/", "crates/client/src/testdata/",
+                   # The Worker's assetlinks.json imports it, as the runner reads it (ov-1965).
+                   "proto/android-apps.json")
 # No web test imports or runs these, `?raw` imports aside (web_raw_importers).
 WEB_TESTS_NEVER = ("docs/", "reports/", ".claude/", ".config/", ".github/", "services/native/", "services/relay/",
                    "services/site/", "services/web/README.md", "services/web/.gitignore")
