@@ -18,7 +18,10 @@
 #        has no Play services, Credential Manager answers no_provider, which
 #        is the walk's expected answer there.
 #
-#   scripts/signin-walk.sh <release apk> <out dir> [--play]
+#   scripts/signin-walk.sh <release apk> <out dir> [--play | --apk-only]
+#
+# --apk-only runs steps 1 and 2 alone, with no device: what a host with no
+# emulator can check of a release build.
 #
 # --play says the image has Play services and a signed-in Google account, so
 # a passkey sign-in is expected. A passkey for app.canary.farcooler.com also
@@ -41,16 +44,22 @@ mkdir -p "$out"
 # 1. R8 kept the provider.
 dex=$(mktemp -d "${FARCOOLER_SCRATCH:-$out}/dex.XXXX")
 unzip -q -o "$apk" 'classes*.dex' -d "$dex"
-if ! for f in "$dex"/classes*.dex; do "$tools/dexdump" "$f"; done | grep -q "Class descriptor  : 'Landroidx/credentials/playservices/CredentialProviderPlayServicesImpl;'"; then
+# Dumped whole first: under pipefail, grep -q's early exit would fail dexdump
+# with SIGPIPE, and a kept class would read as stripped.
+for f in "$dex"/classes*.dex; do "$tools/dexdump" "$f"; done > "$dex/dump.txt"
+if ! grep -q "Class descriptor  : 'Landroidx/credentials/playservices/CredentialProviderPlayServicesImpl;'" "$dex/dump.txt"; then
   echo "R8 stripped androidx.credentials.playservices from $apk" >&2
   exit 1
 fi
 echo "R8 kept CredentialProviderPlayServicesImpl"
 
 # 2. The certificate.
-cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr a-f A-F | sed 's/../&:/g; s/:$//')
+# Older apksigners say `Signer #1 certificate`, build-tools 37's `V2 Signer: certificate`.
+cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n -E 's/^(Signer #1|V[0-9]+ Signer:) certificate SHA-256 digest: //p' | head -1 | tr a-f A-F | sed 's/../&:/g; s/:$//')
+[ -n "$cert" ] || { echo "apksigner named no signing certificate for $apk" >&2; exit 1; }
 echo "signed by $cert"
 echo "{\"sha256_cert_fingerprints\":[\"$cert\"]}" > "$out/cert.json"
+[ "$play" = --apk-only ] && exit 0
 
 # 3. The device.
 node "$here/local/server.mjs" --android-cert "$cert" > "$out/server.log" 2>&1 &
