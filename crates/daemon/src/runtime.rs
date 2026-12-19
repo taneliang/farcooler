@@ -900,8 +900,8 @@ pub(crate) fn replay(
 ///   moment at which those clients are holding an open one.
 /// - `stream` (the Mac) writes it to a pipe, which is where the splitting
 ///   happens and where the marker earns its keep. A link that dies after the
-///   opening marker leaves the update open, and the Mac is the client that
-///   drives `farcooler_vt_flush_sync`, so it releases it 150ms later. That
+///   opening marker leaves the update open, and a client that drives
+///   `flush_expired_sync` releases it 150ms later. That
 ///   deadline is the backstop and not the mechanism: the two markers are in one
 ///   buffer written by one `write_all`, so separating them takes a transport
 ///   that delivers a strict prefix of it and then dies — and a client whose

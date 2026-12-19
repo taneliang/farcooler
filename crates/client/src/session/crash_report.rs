@@ -68,7 +68,7 @@ pub(crate) fn payload_of(args: &Value) -> Result<pb::CrashReport, SessionError> 
 }
 
 impl Session {
-    /// `crash.report`, as `ffi::dispatch` passes it: answers `{count, task}`.
+    /// `crash.report`: answers `{count, task}`.
     pub async fn crash_report(&self, args: &Value) -> Result<Value, SessionError> {
         require(self.capabilities(), CRASH_REPORTS, "crash.report")?;
         let payload = request::Payload::CrashReport(payload_of(args)?);

@@ -15,7 +15,7 @@ use super::results::wrong;
 use super::{Session, SessionError, require};
 
 impl Session {
-    /// The two PR verbs, as `ffi::dispatch` passes them. `pr.ready` takes
+    /// The two PR verbs. `pr.ready` takes
     /// `{task, pr_number?}` and answers `{number, url, already_ready}`.
     /// `pr.thread_reply` takes `{task, body?, send?, note_id?, digest?}` and answers
     /// `{repository, number, login, sent, in_thread, note_id, digest}`: with `send` false it

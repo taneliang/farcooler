@@ -88,7 +88,7 @@ pub(super) fn build(method: &str, args: &serde_json::Value) -> Result<farcooler_
             request::Payload::MemberSetRole(farcooler_protocol::v1::MemberSetRole { handle: need("handle")?, role: need("role")? })
         }
         // The owner's answer, signed so it says they were there (ov-974): an
-        // answer only, built as the plain one is (`ffi::task_note_of`).
+        // answer only, built as the plain one is.
         "task.note" => {
             let task = need("task")?.parse::<uuid::Uuid>().map_err(|_| SessionError::Protocol("task.note needs a task".into()))?;
             if text("kind") != "answer" {

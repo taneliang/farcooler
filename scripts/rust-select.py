@@ -98,13 +98,7 @@ READERS = {
     "services/relay/test/fixtures/device-proof.json": "client",
     "services/relay/test/fixtures/runner-proof.json": "daemon",
     "services/web/test/fixtures/core-needs.json": "client",  # glacier_shell.rs writes and reads it (ov-1933).
-    "test/fixtures/agent-rows-harness.json": "client",
-    "test/fixtures/agent-rows-hint.json": "client",
-    "test/fixtures/agent-rows-ov893-producer.json": "client",
-    "test/fixtures/agent-rows-polish.json": "client",
-    "test/fixtures/agent-rows.json": "client",
     "test/fixtures/ci/": "daemon",
-    "test/fixtures/connect-trouble.json": "client",
     "test/fixtures/contracts/notify/": "daemon",
     "test/fixtures/contracts/runner/": "daemon",
     "test/fixtures/conversation-words.json": "client",

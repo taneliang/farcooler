@@ -675,9 +675,7 @@ pub(crate) mod tests {
     /// One of every failure, for the tests that hold each to its word.
     ///
     /// The `match` below has no wildcard, so a new variant does not compile
-    /// until it is added here too — and then to
-    /// `test/fixtures/connect-trouble.json`, which `ffi`'s
-    /// `the_connect_words_are_the_shared_fixture` holds this list to.
+    /// until it is added here too.
     pub(crate) fn every_ssh_error() -> Vec<SshError> {
         fn listed(e: &SshError) {
             match e {

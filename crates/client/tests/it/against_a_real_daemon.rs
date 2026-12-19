@@ -863,7 +863,7 @@ async fn a_client_learns_what_this_session_may_ask_for() {
 // contents — a stub would agree with whatever this test believed on the day it
 // was written, including about a shape no daemon ever produces.
 
-/// A device's public key, as a phone's `farcooler_client_generate_key` emits
+/// A device's public key, as a phone emits
 /// one. A real ed25519 key: the daemon rebuilds the line from decoded key
 /// material, so a plausible-looking string enrolls nothing.
 const A_DEVICE_KEY: &str =

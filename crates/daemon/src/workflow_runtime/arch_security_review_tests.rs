@@ -115,7 +115,6 @@ fn the_route_rules_send_engine_protocol_store_and_core_to_architecture_and_auth_
         ("crates/daemon/src/claude_sign_in.rs", "skip", "security"),
         ("crates/daemon/src/person_access.rs", "skip", "security"),
         ("crates/daemon/src/rpc/scope.rs", "skip", "security"),
-        ("crates/client/src/ffi/sealed_reply.rs", "skip", "security"),
         ("crates/client/src/ssh.rs", "skip", "security"),
         ("services/web/src/client/passkey-ask.ts", "skip", "security"),
         ("services/web/src/client/vault.ts", "skip", "security"),

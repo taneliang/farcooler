@@ -981,11 +981,10 @@ pub mod capability {
 /// had never heard of, because its scope match stopped one row short of this
 /// crate's, and the FFI never routed the model and config pickers at all.
 ///
-/// So the other tables are matches on `Method` with no wildcard: the daemon's
-/// scope (`rpc::scope_of`) and the FFI's route (`ffi::route`). A row added
-/// here is a compile error in each until it has been given a scope and a route,
-/// and the tests that enumerate `Method::ALL` cover what the compiler cannot,
-/// that the daemon dispatches it and the FFI's arm exists.
+/// So the other table is a match on `Method` with no wildcard: the daemon's
+/// scope (`rpc::scope_of`). A row added here is a compile error there until it
+/// has been given a scope, and the tests that enumerate `Method::ALL` cover
+/// what the compiler cannot, that the daemon dispatches it.
 pub mod method {
     /// Declares `Method` and everything read straight off its row.
     macro_rules! methods {
