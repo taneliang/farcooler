@@ -16,13 +16,18 @@ In short:
   - The runner refused it, and the pane said why in the core's own sentence.
 - **Drawn:** the app's own components, through react-native-web, docked at
   744 upright, 1133 landscape and 1376. On a phone they are their own screen.
-- **Acceptance, as amended by the manager (Dec 19, 07:48):** item 1 is met
-  by react-native-web renders of the pane against a real runner, and item 2
-  by renders in both orientations from 744 px. Both are below. Screenshots on
-  Android and the iOS Simulator move to a follow-up ticket.
+- **Acceptance, as amended by the manager (Dec 19, 07:48, decision note
+  8612f469) and now written into ov-1981's own Acceptance:**
+  1. The orchestrator pane runs against a real runner, shown by
+     react-native-web renders of the native app's pane.
+  2. From 744 px it stays docked beside the page in both orientations, shown
+     by react-native-web renders upright and landscape.
+
+  Both are shown below. The Android and iOS Simulator screenshots are
+  ov-2031.
 - **Proven on a device: nothing yet.** Carson can run neither platform (see
   "What this doesn't show"). The device proof is one script,
-  `services/native/scripts/pane-device-shots.sh`, for the follow-up to run on
+  `services/native/scripts/pane-device-shots.sh`, for ov-2031 to run on
   the Mac runner or a host with KVM.
 - **One test proof at the end:** both runs below were taken again on Dec 19
   on this branch's final code (with the `runner: dock` and `runner: sent`
@@ -178,8 +183,10 @@ When it was sent back a second time (Dec 19, 07:27), nothing had changed:
 
 So the screenshots can't be taken from Carson. The manager amended the
 acceptance (Dec 19, 07:48) so the renders above close items 1 and 2, and
-moved the device screenshots to a follow-up ticket. The emulator wasn't
-tried again: ov-1963's never reached the app here. For the follow-up, one of
+moved the device screenshots to a follow-up ticket, ov-2031. The emulator
+wasn't tried again: ov-1963's never reached the app here. A fourth check on
+Dec 19 found the same: no `kvm` group, `GH_TOKEN` invalid, and the Pixel and
+every Mac offline on Tailscale. For ov-2031, one of
 these is needed:
 
 - someone with the Mac runner or a KVM host runs
