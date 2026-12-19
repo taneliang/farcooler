@@ -19,7 +19,7 @@ const BUSY = 'Another client is writing to this terminal.'
 /// One runner's lease on terminal `orch`, as farcoolerd keeps it (terminal_writers.rs): a write with no writer takes
 /// it, Watch registers and claims an empty one, Take Over moves it and tells the other watchers.
 function runnerWithLease() {
-  const lease = { writer: null as string | null, watching: new Set<string>(), displaced: new Set<string>() }
+  const lease = { writer: null as string | null, watching: new Set<string>(), displaced: new Set<string>(), agentDown: false }
   const told = new Map<string, (terminal: string | null) => void>()
   const sent: [string, string][] = []
   const calls: [string, string][] = []
@@ -42,6 +42,8 @@ function runnerWithLease() {
         throw Object.assign(new Error('refused'), { what: lease.displaced.has(me) ? 'writer_taken_over' : 'writer_busy' })
       }
       if (!lease.writer) take(me)
+      // farcoolerd admits the write to the lease before the agent's checks.
+      if (lease.agentDown) throw Object.assign(new Error('refused'), { what: 'not_running' })
       sent.push([me, text])
       return false
     },
@@ -111,6 +113,22 @@ describe('the orchestrator from any device', () => {
     const phone = on(older)
     expect(await phone.actions.say('orch', 'Anything blocked?')).toBe('writer_busy')
     expect(fake.sent).toEqual([])
+  })
+
+  it('counts a message the agent refused as written: the lease was the device’s all the same', async () => {
+    const fake = runnerWithLease()
+    fake.lease.agentDown = true
+    const laptop = on(fake.device('laptop'))
+    const phone = on(fake.device('phone'))
+    laptop.actions.watchWriter('orch')
+    phone.actions.watchWriter('orch')
+    expect(await laptop.actions.say('orch', 'one')).toBe('not_running')
+    // Past the lease, the phone meets what the laptop met: the agent's own answer, not the lease's.
+    expect(await phone.actions.say('orch', 'two')).toBe('not_running')
+    await settle()
+    expect(fake.lease.writer).toBe('phone')
+    expect(laptop.viewing()).toBe(`Viewer · ${TOOK}`)
+    expect(phone.viewing()).toBeUndefined()
   })
 
   it('stops saying viewer once the pane no longer watches', async () => {

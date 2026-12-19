@@ -30,8 +30,11 @@ import { join } from 'node:path'
 
 import { appWalk, authenticator, enrolling, expireKey, freshBrowser, launch, me, origin, runner, second, session, shots, startSecond, statusSays, touches, workdayCli } from '../../../services/web/test/browser/app-host.mjs'
 import { mod } from '../../../services/web/test/browser/frame-steps.mjs'
+import { flag } from '../../../services/web/test/browser/journey.mjs'
 
 if (!shots) throw new Error('--shots OUT is required')
+// `--only orchestrator`: sign the three devices in, then walk Talk to the orchestrator alone (ov-2034).
+const only = flag('--only') ?? null
 const DEVICES = {
   phone: { width: 390, height: 844, touch: true },
   tablet: { width: 820, height: 1180, touch: true },
@@ -448,12 +451,21 @@ await appWalk(async stub => {
     f.note('observe', `after: Needs you counts phone ${after.phone}, tablet ${after.tablet}, laptop ${after.laptop}`)
     f.end()
   }
-  await answer('phone', phone, 'Run the deployment checks?', 'Run checks')
-  await answer('tablet', tablet, 'Keep the pane at 456', 'Keep 456')
-  await answer('laptop', laptop, 'Call them Browsers or Devices?', 'Browsers')
+  if (!only) {
+    await answer('phone', phone, 'Run the deployment checks?', 'Run checks')
+    await answer('tablet', tablet, 'Keep the pane at 456', 'Keep 456')
+    await answer('laptop', laptop, 'Call them Browsers or Devices?', 'Browsers')
+  }
 
   // ---------------------------------------------------------------- 4. Talk to the orchestrator
-  const orchestrate = async (device, page, message, start) => {
+  // The laptop starts it and sends; then the phone sends, then the tablet (ov-2034). Each Send from a device that
+  // isn't the writer should take the orchestrator, and the device it was taken from should say Viewer with its
+  // draft kept. What the runner answered each send is the composer's own line: a message it took leaves the box.
+  const SAID = /(The orchestrator isn’t running[^.]*\.|Another client is writing[^.]*\.|Another client took over[^.]*\.)/
+  const pane = page => page.locator('.g-orch').locator('visible=true')
+  const said = async page => ((await page.locator('.g-orch .g-not-sent').locator('visible=true').first().innerText({ timeout: 2000 }).catch(() => '')) || '').replace(/\s+/g, ' ')
+  const viewer = async page => (await page.locator('.g-orch [data-viewer]').locator('visible=true').first().innerText({ timeout: 2000 }).catch(() => '')).trim()
+  const orchestrate = async (device, page, message, start, before) => {
     const f = new Flow('Talk to the orchestrator', device, page)
     await reach(f, device === 'phone' ? 'Home' : 'Board')
     const composer = page.locator('.g-pane .g-composer textarea, .g-composer textarea').locator('visible=true')
@@ -463,41 +475,83 @@ await appWalk(async stub => {
       else await f.act('key', `${mod}+J`, () => page.keyboard.press(`${mod}+j`))
     }
     await settle(800)
+    if (device === 'phone') {
+      // ov-1918 P9: once the orchestrator runs, the phone's Home is still the Glacier pane, not the old terminal page.
+      const glacier = await pane(page).count()
+      const old = await page.locator('.page[data-screen="work"] #terminal-manage').locator('visible=true').count()
+      f.note(glacier && !old ? 'observe' : 'dead-end', glacier && !old ? 'Home is the Glacier pane, with the orchestrator running' : `Home is not the Glacier pane (pane ${glacier}, old terminal page ${old})`)
+    }
     const startButton = page.locator('.g-pane, .g-orchestrator, .g-seat, main').getByRole('button', { name: /^Start/ }).locator('visible=true')
     if (start && (await startButton.count())) {
       await tapOn(f, 'tap', `“${(await startButton.first().innerText()).trim()}”`, startButton)
       await f.wait('the orchestrator to start', () => page.locator('.g-seat button:has-text("Start")').waitFor({ state: 'detached', timeout: 45_000 }))
     } else if (start) f.note('observe', 'no Start: the orchestrator is already there, or this screen does not offer it')
-    if (!(await composer.count())) { f.note('dead-end', 'no composer to write to the orchestrator in'); await f.shot('no composer'); f.end(); return }
-    await f.act('type', `“${message}”`, async () => { await composer.first().click(); await page.keyboard.type(message) })
+    if (!(await composer.count())) { f.note('dead-end', 'no composer to write to the orchestrator in'); await f.shot('no composer'); f.end(); return f }
+    const was = await viewer(page)
+    if (was) f.note('observe', `before sending, the pane says “${was}”`)
+    await f.act('type', `“${message}”`, async () => { await composer.first().click(); await composer.first().fill(''); await page.keyboard.type(message) })
     const send = page.getByRole('button', { name: /^Send/ }).locator('visible=true')
+    const tapsAtSend = f.count.tap + f.count.key
     if (await send.count()) await tapOn(f, 'tap', 'Send', send)
     else await f.act('key', 'Enter', () => page.keyboard.press('Enter'))
-    await f.wait('my message in the thread', () => page.getByText(message).locator('visible=true').first().waitFor({ timeout: 20_000 }))
-    await f.wait('a reply', () => page.waitForFunction(m => {
-      const thread = document.querySelector('.g-thread, .g-pane')
-      return thread && thread.innerText.split(m)[1]?.trim().length > 20
-    }, message, { timeout: 30_000 }), 35_000)
-    const said = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ')
-    const error = said.match(/(The orchestrator isn’t running[^.]*\.|Another client is writing[^.]*\.)/)?.[1]
-    if (error) {
+    // The runner's answer: the message leaves the box for the thread, or the box keeps it under why.
+    await f.wait('the runner’s answer', () => page.waitForFunction(m => {
+      const box = document.querySelector('.g-orch .g-composer textarea')
+      return (box && box.value !== m) || document.querySelector('.g-orch .g-not-sent')
+    }, message, { timeout: 30_000 }))
+    await settle(1500)
+    let answer = await said(page)
+    let error = answer.match(SAID)?.[1]
+    if (error && /Another client/.test(error)) {
       f.note('dead-end', `the composer kept the message and says “${error}”`)
-      const takeOver = page.getByRole('button', { name: /^Take Over/ }).locator('visible=true')
-      if (/Another client/.test(error) && await takeOver.count()) await tapOn(f, 'tap', 'Take Over', takeOver)
-      else if (/Another client/.test(error)) f.note('dead-end', 'no Take Over beside it: only Retry, which tries the same thing again')
-      const retry = page.getByRole('button', { name: /^Retry/ }).locator('visible=true')
-      if (await retry.count()) {
-        await tapOn(f, 'tap', 'Retry', retry)
+      const takeOver = page.locator('.g-orch').getByRole('button', { name: /^Take [Oo]ver/ }).locator('visible=true')
+      if (await takeOver.count()) {
+        await tapOn(f, 'tap', 'Take over here', takeOver)
         await settle(3000)
-        const after = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ')
-        f.note('observe', `after Retry it says: “${after.match(/(The orchestrator isn’t running[^.]*\.|Another client is writing[^.]*\.)/)?.[1] ?? 'no error'}”`)
-      }
+        answer = await said(page)
+        error = answer.match(SAID)?.[1]
+      } else f.note('dead-end', 'no Take over beside it: only Retry, which tries the same thing again')
     }
+    f.extraTaps = f.count.tap + f.count.key - tapsAtSend - 1
+    if (!error) f.note('observe', 'the runner took the message: it left the box for the thread')
+    else if (/isn’t running/.test(error)) f.note('observe', `past the lease: the runner's own gate answered “${error}”, as it does the device that started it (the fixture's orchestrator is a stub, which takes no message)`)
+    f.note('observe', `extra taps after Send: ${f.extraTaps}`)
+    f.answer = error ?? 'taken'
+    // The device it was taken from: Viewer, with its draft kept.
+    if (before) {
+      await settle(1500)
+      const v = await viewer(before.page)
+      const draft = await before.page.locator('.g-orch .g-composer textarea').locator('visible=true').first().inputValue().catch(() => null)
+      f.note(v ? 'observe' : 'dead-end', v ? `the ${before.device} says “${v}”` : `the ${before.device} doesn't say it only watches`)
+      f.note(draft === before.draft ? 'observe' : 'dead-end', draft === before.draft ? `the ${before.device} kept its draft “${draft}”` : `the ${before.device}'s draft was “${before.draft}”, now “${draft}”`)
+      f.viewer = { device: before.device, says: v, draftKept: draft === before.draft }
+      const shot = `${slug(f.name)}-${f.device}-${String(f.steps.length).padStart(2, '0')}-the-${before.device}-as-viewer.png`
+      await before.page.screenshot({ path: join(shots, shot), timeout: 15_000 }).catch(() => {})
+      f.notes.push({ kind: 'shot', text: shot, at: f.steps.length })
+    }
+    // Left in the box for the next device's send to keep.
+    const draft = `a draft on the ${device}`
+    await composer.first().fill(draft).catch(() => {})
+    f.end()
+    return { f, page, device, draft }
+  }
+  const atLaptop = await orchestrate('laptop', laptop, 'What needs me today?', true, null)
+  const atPhone = await orchestrate('phone', phone, 'Anything blocked?', true, atLaptop)
+  await orchestrate('tablet', tablet, 'Summarise the board', true, atPhone)
+  // The phone's Home after it: still the pane (ov-1918 P9), the tablet now the writer.
+  {
+    const f = new Flow('Talk to the orchestrator: Home again', 'phone', phone)
+    await reach(f, 'Board')
+    await reach(f, 'Home')
+    await settle(1500)
+    const glacier = await pane(phone).count()
+    f.note(glacier ? 'observe' : 'dead-end', glacier ? `Home is the Glacier pane; it says “${await viewer(phone)}”` : 'Home is not the Glacier pane')
     f.end()
   }
-  await orchestrate('laptop', laptop, 'What needs me today?', true)
-  await orchestrate('phone', phone, 'Anything blocked?', true)
-  await orchestrate('tablet', tablet, 'Summarise the board', true)
+  if (only === 'orchestrator') {
+    writeFileSync(join(shots, 'flows.json'), JSON.stringify(flows.map(({ page, ...f }) => f), null, 2))
+    return
+  }
 
   // ---------------------------------------------------------------- 5. Follow a ticket from start to landing
   {

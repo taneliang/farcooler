@@ -198,16 +198,20 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     start: write => launch({ action: 'start_orchestrator', workspace: write.workspace, harness: write.agent }),
     say: async write => {
       const { files = [] } = write
-      if (files.length) {
-        if (!runner.composeImages) return undefined
-        const images = files.filter(file => file.image).map(({ mime, data }) => ({ mime, data }))
-        const others = files.filter(file => !file.image).map(({ name: called, data }) => ({ name: called, data }))
-        await runner.composeImages(write.terminal, write.text, images, [...write.pasted], others)
-        writing(write.terminal)
-        return true
+      if (files.length ? !runner.composeImages : !runner.compose) return undefined
+      try {
+        if (files.length) {
+          const images = files.filter(file => file.image).map(({ mime, data }) => ({ mime, data }))
+          const others = files.filter(file => !file.image).map(({ name: called, data }) => ({ name: called, data }))
+          await runner.composeImages!(write.terminal, write.text, images, [...write.pasted], others)
+        } else await runner.compose!(write.terminal, write.text, [...write.pasted])
+      } catch (error) {
+        // The runner grants the lease before the agent's own checks: a message it refused for the agent's sake
+        // (not running, a dialog) still made this device the writer.
+        const { what } = error as { what?: string }
+        if (what && what !== 'writer_busy' && what !== 'writer_taken_over') writing(write.terminal)
+        throw error
       }
-      if (!runner.compose) return undefined
-      await runner.compose(write.terminal, write.text, [...write.pasted])
       writing(write.terminal)
       return true
     },
