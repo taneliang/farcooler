@@ -9,3 +9,7 @@ local/store/
 modules/*/android/build/
 # fc-web for the hidden core (scripts/core-module.mjs).
 .fc-web/
+# The update-signing key lives on the owner's machine, never here (README.md).
+# Only the certificate (public) is committed, as certs/certificate.pem.
+keys/
+*private-key*.pem

@@ -4,7 +4,9 @@
 //
 //   GET  /api/manifest            a self-hosted expo-updates server, protocol 1:
 //                                 the newest update published for the runtime
-//                                 version the app asks with (local/publish.mjs)
+//                                 version the app asks with (local/publish.mjs),
+//                                 its manifest and signature as they were signed
+//                                 off this host (local/signing.mjs, ov-2007)
 //   GET  /store/...               that update's bundle and assets
 //   POST /passkey/register/options, /passkey/register,
 //        /passkey/login/options, /passkey/login
@@ -41,51 +43,35 @@ export const sha256 = buf => createHash('sha256').update(buf).digest()
 
 const TYPES = { '.hbc': 'application/javascript', '.bundle': 'application/javascript', '.js': 'application/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.ttf': 'font/ttf', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json' }
 
-/// The newest update in `store` for `platform` and `runtime`, as the manifest
-/// expo-updates reads; null when none was published for it.
-export function newestManifest(store, platform, runtime, origin) {
+/// The newest update in `store` for `platform` and `runtime`: its manifest as
+/// the exact bytes signed where the key lives (local/signing.mjs) and the
+/// `expo-signature` value over them, or null for the signature when it went
+/// unsigned. Null when nothing was published for it. The server holds no key
+/// and builds no manifest: what it serves is what was signed (ov-2007).
+export function newestManifest(store, platform, runtime) {
   const dir = join(store, runtime)
   if (!existsSync(dir)) return null
-  const updates = readdirSync(dir).filter(name => existsSync(join(dir, name, 'metadata.json'))).sort()
+  const updates = readdirSync(dir).filter(name => existsSync(join(dir, name, `manifest-${platform}.json`))).sort()
   if (!updates.length) return null
-  const id = updates.at(-1)
-  const root = join(dir, id)
-  const metadata = JSON.parse(readFileSync(join(root, 'metadata.json'), 'utf8'))
-  const files = metadata.fileMetadata?.[platform]
-  if (!files) return null
-  const asset = (path, ext) => {
-    const bytes = readFileSync(join(root, path))
-    return {
-      hash: b64url(sha256(bytes)),
-      key: createHash('md5').update(bytes).digest('hex'),
-      fileExtension: `.${ext}`,
-      contentType: TYPES[`.${ext}`] ?? 'application/octet-stream',
-      url: `${origin}/store/${runtime}/${id}/${path}`,
-    }
-  }
-  const launch = asset(files.bundle, 'bundle')
-  launch.contentType = 'application/javascript'
-  const published = JSON.parse(readFileSync(join(root, 'published.json'), 'utf8'))
+  const root = join(dir, updates.at(-1))
+  const sig = join(root, `manifest-${platform}.sig`)
   return {
-    id: published.id,
-    createdAt: published.createdAt,
-    runtimeVersion: runtime,
-    launchAsset: launch,
-    assets: files.assets.map(a => asset(a.path, a.ext)),
-    metadata: {},
-    extra: { expoClient: published.expoClient },
+    body: readFileSync(join(root, `manifest-${platform}.json`), 'utf8'),
+    signature: existsSync(sig) ? readFileSync(sig, 'utf8').trim() : null,
   }
 }
 
-/// The manifest as protocol 1's multipart body.
-export function multipart(manifest) {
+/// The manifest as protocol 1's multipart body, its signature on the manifest
+/// part as expo-updates reads it.
+export function multipart({ body: manifest, signature }) {
   const boundary = `fc-${randomUUID()}`
   const body = [
     `--${boundary}`,
     'Content-Disposition: form-data; name="manifest"',
     'Content-Type: application/json; charset=utf-8',
+    ...(signature ? [`expo-signature: ${signature}`] : []),
     '',
-    JSON.stringify(manifest),
+    manifest,
     `--${boundary}`,
     'Content-Disposition: form-data; name="extensions"',
     'Content-Type: application/json',
@@ -255,15 +241,15 @@ export function serve({ port = 8787, rpId = 'app.canary.farcooler.com', store = 
   const runner = makeRunner(rpId, { origins: passkeyOrigins(rpId, undefined, androidCerts) })
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`)
-    const origin = `http://${req.headers.host}`
     const json = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
     try {
       if (url.pathname === '/api/manifest') {
         const platform = req.headers['expo-platform'] ?? url.searchParams.get('platform')
         const runtime = req.headers['expo-runtime-version'] ?? url.searchParams.get('runtime-version')
         const current = req.headers['expo-current-update-id']
-        const manifest = platform && runtime ? newestManifest(store, platform, runtime, origin) : null
-        runner.note('manifest asked', { platform, runtime, current, served: manifest?.id ?? null })
+        const manifest = platform && runtime ? newestManifest(store, platform, runtime) : null
+        const served = manifest ? JSON.parse(manifest.body).id : null
+        runner.note('manifest asked', { platform, runtime, current, served, signed: manifest ? Boolean(manifest.signature) : null, expectSignature: req.headers['expo-expect-signature'] ?? null })
         if (!manifest) {
           res.writeHead(204, { 'expo-protocol-version': '1', 'expo-sfv-version': '0', 'cache-control': 'private, max-age=0' })
           return res.end()

@@ -9,7 +9,11 @@
 #   4. the over-the-air check: change only src/build-note.ts, publish it, and
 #      relaunch until the installed build runs it
 #
-#   scripts/android-walk.sh <apk> <shots dir>
+#   FC_UPDATE_SIGNING_KEY=<private-key.pem> scripts/android-walk.sh <apk> <shots dir>
+#
+# The APK pins certs/certificate.pem (ov-2007), so step 4's update is signed
+# with the key that goes with it, kept outside this repository (README.md);
+# an unsigned one the app refuses.
 #
 # Each wait is on the local test setup's log, not the clock: the emulator may
 # be running in software (no KVM), where everything is slow.
@@ -26,6 +30,7 @@
 set -euo pipefail
 apk=$1
 shots=$2
+: "${FC_UPDATE_SIGNING_KEY:?the private key for the certificate the APK pins (README.md)}"
 here=$(cd "$(dirname "$0")/.." && pwd)
 pkg=dev.farcooler.spike
 mkdir -p "$shots"

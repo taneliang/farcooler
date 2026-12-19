@@ -152,9 +152,9 @@ version and platform the app sends, as multipart with a manifest part, and
 `/store/...` serves its bundle and assets. `local/publish.mjs` runs
 `expo export` and files the result under the fingerprint runtime version. The
 app's `runtimeVersion` policy is `fingerprint`, so an update reaches only
-builds whose native side matches it. Production would add code signing
-(`expo-expect-signature` with a key the owner holds) and channels; that is
-plan ticket 17.
+builds whose native side matches it. Code signing is in place since ov-2007
+(the app pins the owner's certificate; the key stays off the host: see
+`services/native/README.md`); channels are plan ticket 17.
 
 **Reached the installed build without a rebuild.** On the emulator above:
 the DOM components' width fix and a new `BUILD_NOTE` were published with

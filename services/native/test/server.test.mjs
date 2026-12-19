@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { androidOrigin, multipart, newestManifest, passkeyOrigins, sha256 } from '../local/server.mjs'
+import { signUpdate } from '../local/signing.mjs'
 
 const b64url = buf => Buffer.from(buf).toString('base64url')
 
@@ -24,6 +25,7 @@ function publish(store, runtime, name, bundle) {
     fileMetadata: { android: { bundle: '_expo/static/js/android/index.hbc', assets: [{ path: 'assets/abc', ext: 'png' }] } },
   }))
   writeFileSync(join(dir, 'published.json'), JSON.stringify({ id: `id-${name}`, createdAt: '2026-12-17T00:00:00.000Z', expoClient: { name: 'Far Cooler' } }))
+  signUpdate(dir, { runtime, origin: 'http://10.0.2.2:8787', privateKeyPem: null })
 }
 
 test('serves the newest update for the runtime asked, with protocol 1 hashes', () => {
@@ -31,16 +33,18 @@ test('serves the newest update for the runtime asked, with protocol 1 hashes', (
   publish(store, 'rt1', '2026-12-17T01', 'old')
   publish(store, 'rt1', '2026-12-17T02', 'new')
   publish(store, 'rt2', '2026-12-17T03', 'other runtime')
-  const manifest = newestManifest(store, 'android', 'rt1', 'http://10.0.2.2:8787')
+  const stored = newestManifest(store, 'android', 'rt1')
+  assert.equal(stored.signature, null)
+  const manifest = JSON.parse(stored.body)
   assert.equal(manifest.id, 'id-2026-12-17T02')
   assert.equal(manifest.runtimeVersion, 'rt1')
   assert.equal(manifest.launchAsset.hash, b64url(sha256(Buffer.from('new'))))
   assert.equal(manifest.launchAsset.key, createHash('md5').update('new').digest('hex'))
   assert.equal(manifest.launchAsset.url, 'http://10.0.2.2:8787/store/rt1/2026-12-17T02/_expo/static/js/android/index.hbc')
   assert.deepEqual(manifest.assets.map(a => [a.fileExtension, a.contentType]), [['.png', 'image/png']])
-  assert.equal(newestManifest(store, 'android', 'rt9', 'http://x'), null)
-  assert.equal(newestManifest(store, 'ios', 'rt1', 'http://x'), null)
-  const { body, type } = multipart(manifest)
+  assert.equal(newestManifest(store, 'android', 'rt9'), null)
+  assert.equal(newestManifest(store, 'ios', 'rt1'), null)
+  const { body, type } = multipart(stored)
   const boundary = type.split('boundary=')[1]
   assert.match(body, new RegExp(`^--${boundary}\r\nContent-Disposition: form-data; name="manifest"`))
   assert.ok(body.endsWith(`--${boundary}--\r\n`))

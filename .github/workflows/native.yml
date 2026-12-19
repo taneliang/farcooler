@@ -86,6 +86,14 @@ jobs:
           node scripts/lap.mjs install
       - name: Prebuild and install pods
         run: |
+          # app.json pins the update-signing certificate (ov-2007). Until the
+          # owner commits theirs (README.md), this never-distributed build pins
+          # a throwaway one whose key is dropped with the runner.
+          if [ ! -f certs/certificate.pem ]; then
+            npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
+              --certificate-output-directory certs --certificate-validity-duration-years 1 \
+              --certificate-common-name 'Far Cooler CI (throwaway)'
+          fi
           npx expo prebuild --platform ios --clean
           node scripts/lap.mjs prebuild
       - name: Build for the Simulator
