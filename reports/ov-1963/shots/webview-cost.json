@@ -1,0 +1,81 @@
+{
+  "where": "headless Chrome, CDP in place of Android's bridge",
+  "chrome": "Chrome/159.0.8154.58",
+  "pageMs": 182,
+  "loadMs": 37.200000047683716,
+  "rounds": 50,
+  "summary": [
+    {
+      "call": "glacierWords",
+      "n": 50,
+      "inBytes": 0,
+      "outBytes": 6229,
+      "roundMs": {
+        "p50": 1.52,
+        "p95": 2.83
+      },
+      "computeMs": {
+        "p50": 0.4,
+        "p95": 0.8
+      },
+      "bridgeMs": {
+        "p50": 1.06,
+        "p95": 1.97
+      }
+    },
+    {
+      "call": "glacierNeeds",
+      "n": 50,
+      "inBytes": 10656,
+      "outBytes": 20814,
+      "roundMs": {
+        "p50": 3.59,
+        "p95": 5.78
+      },
+      "computeMs": {
+        "p50": 1.5,
+        "p95": 2.2
+      },
+      "bridgeMs": {
+        "p50": 2.08,
+        "p95": 3.3
+      }
+    },
+    {
+      "call": "glacierBoard",
+      "n": 50,
+      "inBytes": 8293,
+      "outBytes": 12985,
+      "roundMs": {
+        "p50": 3.23,
+        "p95": 11.21
+      },
+      "computeMs": {
+        "p50": 1,
+        "p95": 1.6
+      },
+      "bridgeMs": {
+        "p50": 2.12,
+        "p95": 10.21
+      }
+    },
+    {
+      "call": "glacierBoardWords",
+      "n": 50,
+      "inBytes": 0,
+      "outBytes": 210,
+      "roundMs": {
+        "p50": 0.49,
+        "p95": 1.39
+      },
+      "computeMs": {
+        "p50": 0,
+        "p95": 0.1
+      },
+      "bridgeMs": {
+        "p50": 0.47,
+        "p95": 1.39
+      }
+    }
+  ]
+}
