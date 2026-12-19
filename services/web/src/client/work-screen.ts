@@ -59,7 +59,6 @@ export interface WorkView {
     close: string
     refresh: string
     emptyTree: string
-    review?: string | null
   }
   create: { open: string; submit: string; name: string; branch: string; disabled: string | null } | null
   start: { preset: string; model: string; submit: string; presets: Preset[]; disabled: string | null } | null
@@ -93,7 +92,6 @@ interface Options {
   current: () => WorkRunner | null
   project: (inventory: string, selection: string) => string | Promise<string>
   select: (view: WorkView, terminal: WorkTerminal | undefined, open: boolean, replace?: string, historyMode?: 'pushState' | 'replaceState') => void
-  review?: (worktree: string) => void
   started: () => void
   /** The runner was asked and doesn't have `terminal`, which this screen was showing. */
   gone?: (terminal: string) => void
@@ -287,9 +285,6 @@ export function mountWork(options: Options) {
         dialog.showModal()
         workNote.hidden = !noteShows(workNote.textContent ?? '')
       },
-    })
-    action(get('work-review'), options.review ? view.labels.review ?? undefined : undefined, () => {
-      if (view.worktree) options.review?.(view.worktree)
     })
     action(get('work-done'), view.labels.close, () => dialog.close())
     action(refreshButton, view.labels.refresh, () => void refresh())

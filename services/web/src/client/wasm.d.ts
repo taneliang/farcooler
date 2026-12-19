@@ -203,8 +203,6 @@ declare module 'fc-web' {
     board_intent(workspace: string, intent: string): Promise<void>
     /** JSON `{ words, alert }`. */
     runtime_health(): Promise<string>
-    review_files(worktree: string): Promise<string>
-    review_patch(worktree: string, path: string): Promise<string>
     work_inventory(): Promise<string>
     work_intent(intent: string): Promise<string | undefined>
     workflow_call(method: string, args: string): Promise<string>

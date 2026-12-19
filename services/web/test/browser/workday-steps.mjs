@@ -157,17 +157,22 @@ export async function answerNeed(page) {
   console.log('answered Needs you')
 }
 
-/// Read the checkout's committed diff.
+/// Review the ticket in review from Needs you (ov-2032): its item's Review Changes opens the ticket's Changes, the
+/// checkout's committed diff, and Approve there moves it to Done, which takes it off Needs you.
 export async function reviewChanges(page) {
-  const work = newTerminal(page)
-  await terminalRows(page).first().click()
-  await chooseCheckout(page)
-  await work.getByRole('button', { name: 'Review Changes' }).click()
-  const changes = page.getByRole('dialog', { name: 'Review Changes' })
-  await changes.locator('pre').filter({ hasText: '+Verified deployment plan' }).waitFor(wait)
-  await changes.getByRole('button', { name: 'Done' }).click()
-  await work.getByRole('button', { name: 'Done' }).click()
-  console.log('read the committed diff')
+  await showNeeds(page)
+  const item = page.locator('.g-needs .g-need:not([data-need*="|"])').filter({ hasText: 'Ready for review: Prepare the deployment' })
+  await item.locator('.g-need-line').click(wait)
+  await item.getByRole('button', { name: 'Review Changes', exact: true }).click(wait)
+  const changes = page.locator('.g-changes')
+  await changes.locator('.review-diff').filter({ hasText: 'Verified deployment plan' }).waitFor(wait)
+  assert(new URL(page.url()).searchParams.get('tab') === 'changes', `the diff is the ticket's Changes, at ${page.url()}`)
+  assert(await page.locator('dialog[open], [role="dialog"]').count() === 0, 'nothing is stacked over the diff')
+  await changes.getByRole('button', { name: 'Approve', exact: true }).click(wait)
+  await changes.getByRole('status').filter({ hasText: /^Approved\. .+ is done\.$/ }).waitFor(wait)
+  await showNeeds(page)
+  await item.waitFor({ state: 'detached', ...wait })
+  console.log('read the committed diff from Needs you and approved it')
 }
 
 /// ⌘K finds the runner's ticket by words of its title, then by its key, and opens it (ov-1897).

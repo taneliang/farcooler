@@ -615,16 +615,6 @@ impl Runner {
         Ok(self.session.keep_all_rulings(workspace).await?)
     }
 
-    pub async fn review_files(&self, worktree: Uuid) -> Result<serde_json::Value, WebError> {
-        let changes = self.session.change_set(worktree, true).await?;
-        Ok(farcooler_client::workday::review_files(&changes))
-    }
-
-    pub async fn review_patch(&self, worktree: Uuid, path: &str) -> Result<String, WebError> {
-        let diff = self.session.file_diff(worktree, path, "branch", 0).await?;
-        Ok(farcooler_client::workday::review_patch(&diff))
-    }
-
     /// Attach a pane: a second channel carrying the terminal's bytes.
     ///
     /// `output` gets every byte the terminal prints, starting with the replay

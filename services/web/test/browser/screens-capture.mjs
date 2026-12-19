@@ -113,15 +113,10 @@ function arrange(name) {
       open('saved-copies')
       break
     }
-    case 'changes':
-      $('work-changes-title').textContent = 'Changes in ov-1741-glacier-tokens'
-      $('work-changes').querySelector('pre').textContent = ' services/web/src/client/tokens.css | 120 +++++-----\n services/web/src/client/app.css    |  88 ++++---'
-      open('work-changes')
-      break
   }
 }
 
-const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'devices', 'sign-out', 'saved-copies', 'changes']
+const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'devices', 'sign-out', 'saved-copies']
 const failures = []
 for (const scheme of ['light', 'dark']) {
   for (const width of [1280, 320]) {

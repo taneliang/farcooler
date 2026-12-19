@@ -69,6 +69,46 @@ pub enum Request {
 pub enum Edit {
     Review { reviewed: bool },
     Comment { body: String },
+    /// The owner's verdict on a ticket in review (ov-2032): the candidate is
+    /// good. Moves the ticket to Done, unless its workflow decides (`approval`).
+    Approve,
+    /// The owner's verdict: what should change. It goes to the ticket's agent
+    /// and onto the ticket, which goes back to In progress unless its workflow
+    /// holds it.
+    Request { body: String },
+}
+
+/// What the owner can say of a ticket in review, from its Changes (ov-2032).
+/// `approve` is absent when the workflow's own Approve (`approval`) stands
+/// in for it. `send` names where Request changes goes: the agent, or the
+/// ticket when none is working on it.
+pub fn verdict(approve: bool, agent: bool) -> Value {
+    json!({
+        "approve": approve.then_some("Approve"),
+        "request": "Request changes",
+        "field": "What should change",
+        "send": if agent { "Send to the agent" } else { "Add to the ticket" },
+        "cancel": "Cancel",
+    })
+}
+
+/// What the Changes view says once a verdict is taken. `refused`: the agent's
+/// compose gate's words when it didn't take the message.
+pub fn verdict_said(edit: &Edit, key: &str, moved: bool, agent: Option<Result<(), String>>) -> String {
+    match (edit, agent) {
+        (Edit::Approve, _) if moved => format!("Approved. {key} is done."),
+        (Edit::Approve, _) => format!("Approved {key}."),
+        (Edit::Request { .. }, Some(Ok(()))) => format!("Sent to {key}’s agent."),
+        (Edit::Request { .. }, Some(Err(why))) => format!("Added to {key}. Its agent didn’t take it: {why}"),
+        (Edit::Request { .. }, None) => format!("Added to {key}. No agent is working on it."),
+        _ => String::new(),
+    }
+}
+
+/// The message Request changes sends the ticket's agent, and the note it
+/// leaves on the ticket.
+pub fn request_message(key: &str, body: &str) -> String {
+    format!("Changes requested on {key}: {}", body.trim())
 }
 
 pub struct Candidate<'a> {
@@ -208,6 +248,7 @@ impl<'a> Candidate<'a> {
         scope: &str,
         marks: &Marks,
         approval: Option<(&str, &Action)>,
+        verdict: Option<Value>,
     ) -> Value {
         let reviewed = |id: &str| marks.candidate == self.id && marks.files.contains(id);
         let file_id = self.file_id(&self.position.file);
@@ -335,6 +376,7 @@ impl<'a> Candidate<'a> {
                 .then_some(json!({"label":"Inline comment", "submit":"Post comment"})),
             "workflow": "Workflow Runs",
             "approval": approval.map(|(item, action)| json!({"item":item, "action":action})),
+            "verdict": verdict,
         })
     }
 }
@@ -396,6 +438,8 @@ pub fn failure(word: &str, code: &str, what: &str) -> &'static str {
         (_, _, "review_incomplete") => "The full diff is required to mark this file reviewed.",
         (_, _, "review_worktree") => "The ticket’s worktree is no longer available.",
         (_, _, "review_comment") => "Enter an inline comment.",
+        (_, _, "review_request") => "Say what should change.",
+        (_, _, "review_settled") => "This ticket is no longer in review. Refresh to see where it is.",
         (_, "not-found", _) => "The ticket or path is no longer available.",
         (_, "capability-unsupported", _) | ("runner_too_old", _, _) => {
             "Update Far Cooler on the runner to use this view."
@@ -451,7 +495,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let first_view = first.view(Some(&patch), &[], "control", &Marks::default(), None);
+        let first_view = first.view(Some(&patch), &[], "control", &Marks::default(), None, None);
         let [old, new] = [
             &first_view["diff"]["hunks"][0]["lines"][0],
             &first_view["diff"]["hunks"][0]["lines"][1],
@@ -471,7 +515,7 @@ mod tests {
             body: "Keep this check.".into(),
             ..Default::default()
         }];
-        let view = current.view(Some(&patch), &notes, "read", &marks, None);
+        let view = current.view(Some(&patch), &notes, "read", &marks, None, None);
         assert_eq!(view["files"][0]["reviewed"], "Reviewed");
         assert_eq!(
             view["diff"]["hunks"][0]["lines"][1]["comments"][0]["body"],
@@ -483,7 +527,7 @@ mod tests {
         let replacement = Candidate::new(tree, &changes, position);
         assert!(replacement.stale);
         assert_eq!(replacement.position.file, "src/main.rs");
-        let view = replacement.view(Some(&patch), &notes, "control", &marks, None);
+        let view = replacement.view(Some(&patch), &notes, "control", &marks, None, None);
         assert_eq!(view["position"]["line"], "");
         assert_eq!(view["diff"]["hunks"][0]["lines"][1]["comments"], json!([]));
         assert!(view["files"][0]["reviewed"].is_null());
@@ -521,14 +565,14 @@ mod tests {
             next_hunk: Some(1),
             ..Default::default()
         };
-        let first = candidate.view(Some(&patch), &[], "control", &Marks::default(), None);
+        let first = candidate.view(Some(&patch), &[], "control", &Marks::default(), None, None);
         assert!(first["mark"].is_null());
         assert_eq!(first["diff"]["next"][0], "Next diff page");
         let position = serde_json::from_value(first["diff"]["next"][1].clone()).unwrap();
         let last = Candidate::new(tree, &changes, position);
         patch.truncated = None;
         patch.next_hunk = None;
-        let view = last.view(Some(&patch), &[], "control", &Marks::default(), None);
+        let view = last.view(Some(&patch), &[], "control", &Marks::default(), None, None);
         assert!(view["mark"].is_null());
         assert!(view["diff"]["next"].is_null());
         assert!(view["diff"]["notice"].is_string());

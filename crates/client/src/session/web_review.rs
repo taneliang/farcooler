@@ -27,7 +27,8 @@ impl Session {
         let (detail, terminals, trees) =
             tokio::try_join!(self.task_record(ticket), self.terminals(), self.worktrees(),)?;
         let task = on_board(&detail, workspace)?;
-        let (_, tree) = web_board::destinations(task, &terminals, &trees);
+        let in_review = task.status == pb::TaskStatus::InReview as i32;
+        let (agent, tree) = web_board::destinations(task, &terminals, &trees);
         let tree = tree.ok_or_else(|| refused(ErrorCode::NotFound, "review_worktree"))?;
         let key = task.key.clone();
         let place = FilesPlace::Worktree(tree);
@@ -91,6 +92,19 @@ impl Session {
                     Some(patch)
                 };
                 let mut notes = detail.notes;
+                // A verdict reads the workflow first: when it decides this candidate, its Approve stands in for ours,
+                // and the card is the workflow's to move.
+                let approval = if self.can(capability::WORKFLOW_COMMANDS)
+                    && view.position.comparison.scope() == "branch"
+                    && !changes.base_commit.is_empty()
+                {
+                    self.web_review_approval(workspace, &key, &changes.head_commit)
+                        .await
+                } else {
+                    None
+                };
+                let mut in_review = in_review;
+                let mut said = None;
                 match edit {
                     Some(Edit::Review { reviewed }) => {
                         let patch = patch.as_ref().ok_or_else(stale)?;
@@ -110,26 +124,85 @@ impl Session {
                         note.extra_json = view.comment_extra();
                         notes.push(self.task_note_record(note).await?);
                     }
+                    Some(verdict @ (Edit::Approve | Edit::Request { .. })) => {
+                        if !in_review || matches!(view.position.comparison, web_review::Comparison::Local) {
+                            return Err(refused(ErrorCode::InvalidArgument, "review_settled"));
+                        }
+                        let (note, words, moved) = self
+                            .web_review_verdict(ticket, &key, &changes.head_commit, agent, approval.is_some(), &verdict)
+                            .await?;
+                        notes.push(note);
+                        said = Some(words);
+                        in_review = !moved;
+                    }
                     None => {}
                 }
-                let approval = if self.can(capability::WORKFLOW_COMMANDS)
-                    && view.position.comparison.scope() == "branch"
-                    && !changes.base_commit.is_empty()
-                {
-                    self.web_review_approval(workspace, &key, &changes.head_commit)
-                        .await
-                } else {
-                    None
-                };
-                Ok(view.view(
+                // Ours only on the candidate: the branch against its base, with something in it.
+                let verdict = (in_review && matches!(view.position.comparison, web_review::Comparison::Branch)
+                    && !changes.base_commit.is_empty() && !changes.files.is_empty())
+                    .then(|| web_review::verdict(approval.is_none(), agent.is_some()));
+                let mut out = view.view(
                     patch.as_ref(),
                     &notes,
                     scope,
                     &marks,
                     approval.as_ref().map(|a| (key.as_str(), a)),
-                ))
+                    verdict,
+                );
+                if let Some(said) = said {
+                    out["said"] = said.into();
+                }
+                Ok(out)
             }
         }
+    }
+
+    /// Take the owner's verdict on the candidate at `head` (ov-2032): Request changes goes to `agent` first, then
+    /// both move the card, unless its workflow holds it (`owned`), and leave a note on it. Answers the note, what the
+    /// page says, and whether the card moved.
+    async fn web_review_verdict(
+        &self,
+        ticket: Uuid,
+        key: &str,
+        head: &str,
+        agent: Option<Uuid>,
+        owned: bool,
+        verdict: &Edit,
+    ) -> Result<(pb::TaskNote, String, bool), SessionError> {
+        let head = head.get(..12).unwrap_or(head);
+        let (body, to, told) = match verdict {
+            // The workflow's own Approve stands in for this one, and the page offers only that.
+            Edit::Approve if owned => return Err(refused(ErrorCode::InvalidArgument, "review_settled")),
+            Edit::Request { body } if body.trim().is_empty() => {
+                return Err(refused(ErrorCode::InvalidArgument, "review_request"));
+            }
+            Edit::Request { body } => {
+                let message = web_review::request_message(key, body);
+                // What the agent was told is what the note on the ticket says.
+                let told = match agent {
+                    Some(terminal) => Some(self.compose(terminal, &message, &[]).await.map(|_| ()).map_err(|e| e.to_string())),
+                    None => None,
+                };
+                (format!("{message} (at {head})"), pb::TaskStatus::InProgress, told)
+            }
+            _ => (format!("Approved at {head}."), pb::TaskStatus::Done, None),
+        };
+        let moved = !owned;
+        if moved {
+            self.web_review_move(ticket, to).await?;
+        }
+        let note = self.task_note_record(task_note_append(ticket, pb::TaskNoteKind::Decision, &body)).await?;
+        Ok((note, web_review::verdict_said(verdict, key, moved, told), moved))
+    }
+
+    /// The owner's verdict moves the card, as the owner: `task.set_status`.
+    async fn web_review_move(&self, ticket: Uuid, to: pb::TaskStatus) -> Result<(), SessionError> {
+        let payload = pb::request::Payload::TaskSetStatus(pb::TaskSetStatus {
+            task_id: bytes::Bytes::copy_from_slice(ticket.as_bytes()),
+            status: to as i32,
+            actor: "user".into(),
+        });
+        self.value("task.set_status", Some(ticket), Some(payload)).await.map(|_| ())
     }
 
     async fn web_review_approval(&self, workspace: Uuid, key: &str, head: &str) -> Option<Action> {

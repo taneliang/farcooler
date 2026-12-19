@@ -11,7 +11,9 @@ type Position = {
 export type ReviewRoute = { view: 'directory' | 'file'; path: string } | { view: 'changes'; position?: Position }
 export type ReviewLinks = { files?: string | null; changes?: string | null; loading: string }
 type Approval = { item: string; action: WorkflowAction }
-type Edit = { action: 'review'; reviewed: boolean } | { action: 'comment'; body: string }
+type Edit = { action: 'review'; reviewed: boolean } | { action: 'comment'; body: string } | { action: 'approve' } | { action: 'request'; body: string }
+/// The owner's verdict on a ticket in review (ov-2032). No `approve` when the workflow's own Approve (`approval`) stands in.
+type Verdict = { approve?: string | null; request: string; field: string; send: string; cancel: string }
 type Line = {
   id: string; label: string; kind: string; sign: string; text: string; noNewline: boolean
   oldNumber?: number; newNumber?: number; position: Position; comments: { actor: string; body: string }[]
@@ -25,6 +27,9 @@ type ChangeView = {
   mark?: { label: string; edit: Edit }
   editor?: { label: string; submit: string }
   approval?: Approval
+  verdict?: Verdict
+  /// What a verdict just did.
+  said?: string
 }
 type FileView = {
   title: string; path: string; root: string; refresh: string
@@ -119,7 +124,7 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
         keep(marksKey, view.marks)
         resolved = { view: 'changes', position: view.position }
         renderChanges(view, ticket)
-        report(outcome || view.notice || '')
+        report(outcome || view.said || view.notice || '')
       } else {
         const view = JSON.parse(raw) as FileView
         resolved = { view: request.view, path: view.path }
@@ -184,6 +189,7 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
   function renderChanges(view: ChangeView, ticket: string): void {
     const article = shell(view.title, ticket)
     const go = (position: Position) => options.navigate(ticket, { view: 'changes', position })
+    if (view.verdict || view.approval) article.append(verdictBar(view))
     article.append(el('p', view.branch, 'review-branch'), el('p', view.summary, 'board-meta'))
     if (view.baseWarning) article.append(el('p', view.baseWarning, 'board-meta'))
     const actions = el('div', undefined, 'board-actions')
@@ -193,7 +199,6 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
       actions.append(choice)
     }
     actions.append(button(view.refresh, () => void read()), button(view.workflow, options.openWorkflow))
-    if (view.approval) actions.append(button(view.approval.action.label, () => void read(undefined, view.approval), ''))
     article.append(actions)
     if (!view.files.length) {
       article.append(el('p', view.empty))
@@ -256,6 +261,36 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
     }
     columns.append(diff)
     article.append(columns)
+  }
+
+  /// Approve and Request changes, first on the page so the verdict is one tap from the diff on every width. Request
+  /// changes opens its field in place: nothing is stacked over the ticket.
+  function verdictBar(view: ChangeView): HTMLElement {
+    const bar = el('div', undefined, 'board-actions review-verdict')
+    const { verdict, approval } = view
+    if (approval) bar.append(button(approval.action.label, () => void read(undefined, approval), ''))
+    else if (verdict?.approve) bar.append(button(verdict.approve, () => void read({ action: 'approve' }), ''))
+    if (!verdict) return bar
+    const form = el('form', undefined, 'review-note')
+    form.hidden = true
+    const label = el('label', verdict.field)
+    const input = el('textarea')
+    input.required = true
+    label.append(input)
+    form.append(label, el('button', verdict.send), button(verdict.cancel, () => { form.hidden = true; ask.hidden = false }))
+    form.onsubmit = event => {
+      event.preventDefault()
+      void read({ action: 'request', body: input.value })
+    }
+    const ask = button(verdict.request, () => {
+      ask.hidden = true
+      form.hidden = false
+      input.focus()
+    })
+    bar.append(ask)
+    const wrap = el('div')
+    wrap.append(bar, form)
+    return wrap
   }
 
   function show(workspace: string, ticket: string, route: ReviewRoute, labels: ReviewLinks | null): void {

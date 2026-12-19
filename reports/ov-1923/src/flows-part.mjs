@@ -30,6 +30,10 @@
 // each lands on that runner's Board and no screen shows a UUID (ov-2035).
 //
 // It writes OUT/<flow>-<device>-<nn>-<step>.png and OUT/flows.json.
+//
+// FLOWS=review walks only the devices' sign-in and Review a change (ov-2032's
+// acceptance), and writes OUT/review.json: per device, the taps from Needs you
+// to the diff and to Approve, and whether anything was stacked over the diff.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -63,6 +67,9 @@ const settle = ms => new Promise(r => setTimeout(r, ms))
 const within = (p, ms, what) => Promise.race([p, settle(ms).then(() => { throw new Error(`${what}: no answer in ${ms / 1000} s`) })])
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('FARCOOLER_') || k === 'FARCOOLER_CHANNEL'))
 const flows = []
+/// Which of the flows after the devices' sign-in to walk: all, or `review` alone (ov-2032).
+const only = process.env.FLOWS ?? ''
+const walks = name => !only || only.split(',').includes(name)
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
 
 const cli = (target, args, input) => {
@@ -465,8 +472,8 @@ await appWalk(async stub => {
   }
 
   // The runner's state: tickets in several statuses and a question for each device to answer.
-  const make = (title, status) => {
-    const r = cli(runner, ['task', 'create', '--json', '--title', title])
+  const make = (title, status, worktree) => {
+    const r = cli(runner, ['task', 'create', '--json', '--title', title, ...(worktree ? ['--worktree', worktree] : [])])
     let key = null
     try { const j = JSON.parse(r.stdout); key = j.task?.key ?? j.key } catch {}
     if (key && status) cli(runner, ['task', 'set', key, '--status', status])
@@ -476,7 +483,13 @@ await appWalk(async stub => {
   const ask = (key, body, options) => cli(runner, ['task', 'ask', key, '--body', body, ...options.flatMap(o => ['--option', o])])
   if (!quick) {
   const tReconnect = make('Fix flaky reconnect after sleep', 'in_progress')
-  make('Landings page shows the wrong step after a retry', 'in_review')
+  // Each device approves its own ticket in review, on the checkout that holds a commit (ov-2032).
+  const reviews = {
+    laptop: 'Landings page shows the wrong step after a retry',
+    tablet: 'Keep the runner line in step after a reconnect',
+    phone: 'Name the landing row by its ticket',
+  }
+  for (const title of Object.values(reviews)) make(title, 'in_review', 'Review checkout')
   make('Write the release notes for 0.42', 'backlog')
   const tPane = make('Decide whether the pane keeps its width at 1100 px', 'todo')
   const tCopy = make('Pick the words for the runner sheet', 'todo')
@@ -484,6 +497,7 @@ await appWalk(async stub => {
   if (tCopy) ask(tCopy, 'Call them Browsers or Devices?', ['Browsers', 'Devices'])
   await settle(5000)
 
+  if (walks('answer')) {
   // ---------------------------------------------------------------- 3. See what needs me and answer it
   const answer = async (device, page, question, choice) => {
     const f = new Flow('See what needs me and answer it', device, page)
@@ -731,38 +745,67 @@ await appWalk(async stub => {
     }
     tf.end()
   }
+  }
 
-  // ---------------------------------------------------------------- 6. Review a change
+  // ---------------------------------------------------------------- 6. Review a change (ov-2032)
+  // From Needs you: open the ticket's Ready for review, its Review Changes (the ticket's Changes tab: files, then
+  // hunks), then Approve. Counted from Needs you: the tap that reaches Needs you is the start, not one of them.
+  const reviewed = {}
   for (const [device, page] of [['laptop', laptop], ['tablet', tablet], ['phone', phone]]) {
     const f = new Flow('Review a change', device, page)
-    await reach(f, 'Board')
-    const inReview = page.getByText('Landings page shows the wrong step after a retry').locator('visible=true')
-    if (await inReview.count()) {
-      await tapOn(f, 'tap', 'the ticket in review', inReview)
-      await settle(800)
-      const changes = page.getByRole('tab', { name: /^Changes/ })
-      if (await changes.count()) await tapOn(f, 'tap', 'Changes', changes)
-      else f.note('dead-end', 'the ticket in review has no Changes: its diff can’t be read from it')
+    const title = reviews[device]
+    const r = (reviewed[device] = { ticket: title, toDiff: null, toApprove: null, stacked: [], diffAt: '', said: '' })
+    await reach(f, 'Needs you')
+    const from = f.count.tap
+    await f.wait('the list', () => page.locator('.g-needs .g-need').first().waitFor({ timeout: 20_000 }))
+    const item = page.locator('.g-needs .g-need').filter({ hasText: `Ready for review: ${title}` })
+    if (!(await item.count())) { f.note('dead-end', `“Ready for review: ${title}” is not on Needs you`); f.end(); continue }
+    await tapOn(f, 'tap', `open “Ready for review: ${title.slice(0, 24)}…”`, item.locator('.g-need-line'))
+    const button = item.getByRole('button', { name: 'Review Changes', exact: true })
+    if (!(await button.count())) { f.note('dead-end', 'the open item has no Review Changes'); f.end(); continue }
+    await tapOn(f, 'tap', 'Review Changes', button)
+    const changes = page.locator('.g-changes')
+    if (await f.wait('the diff', () => changes.locator('.review-diff .review-line').filter({ hasText: 'Verified deployment plan' }).first().waitFor({ timeout: 30_000 }))) {
+      r.toDiff = f.count.tap - from
     }
-    // Today’s way: New Terminal’s Review Changes, on a checkout.
+    r.diffAt = new URL(page.url()).search.replace(/=[0-9a-f-]{20,}/g, '=…')
+    r.files = await changes.locator('.review-files li').count()
+    r.hunks = await changes.locator('.review-hunk').count()
+    // Anything modal over the diff: a dialog, or a sheet.
+    r.stacked = await page.locator('dialog[open], [role="dialog"], [aria-modal="true"]').locator('visible=true')
+      .evaluateAll(es => es.map(e => `${e.tagName.toLowerCase()} “${(e.getAttribute('aria-label') || e.innerText || '').trim().slice(0, 40)}”`))
+    if (r.stacked.length) f.note('dead-end', `over the diff: ${r.stacked.join(', ')}`)
+    const actions = await changes.locator('.review-verdict button').allInnerTexts()
+    f.note('observe', `the diff is at ${r.diffAt}: ${r.files} file(s), ${r.hunks} hunk(s); its verdict offers ${JSON.stringify(actions)}`)
+    const approve = changes.getByRole('button', { name: 'Approve', exact: true })
+    if (!(await approve.count())) { f.note('dead-end', 'the diff has no Approve'); f.end(); continue }
+    await tapOn(f, 'tap', 'Approve', approve)
+    const said = changes.locator('[role="status"]').filter({ hasText: /^Approved\./ })
+    if (await f.wait('approved', () => said.waitFor({ timeout: 30_000 }))) {
+      r.toApprove = f.count.tap - from
+      r.said = (await said.innerText()).trim()
+    }
+    await settle(1500)
+    r.offNeeds = !(await page.locator('.g-needs .g-need').filter({ hasText: `Ready for review: ${title}` }).count())
+    f.end()
+  }
+  // New Terminal's Review Changes is gone: its dialog offers no way to a diff.
+  {
+    const f = new Flow('New Terminal has no Review Changes', 'laptop', laptop)
     await search(f, 'New Terminal')
-    const work = page.getByRole('dialog', { name: 'New Terminal' })
+    const work = laptop.getByRole('dialog', { name: 'New Terminal' })
     await f.act('tap', 'Repository: workday', () => work.getByLabel('Repository').selectOption({ label: 'workday' }))
     await f.act('tap', 'Worktree: Review checkout', async () => {
       const wt = work.getByLabel('Worktree', { exact: true })
       await wt.selectOption(await wt.locator('option').filter({ hasText: 'Review checkout' }).getAttribute('value'))
     })
-    await tapOn(f, 'tap', 'Review Changes', work.getByRole('button', { name: 'Review Changes' }))
-    const diff = page.getByRole('dialog', { name: 'Review Changes' })
-    await f.wait('the diff', () => diff.locator('pre').filter({ hasText: '+Verified deployment plan' }).waitFor({ timeout: 30_000 }))
-    const box = await diff.boundingBox().catch(() => null)
-    if (box && box.width > DEVICES[device].width) f.note('confusion', `the diff dialog is ${Math.round(box.width)} px wide on a ${DEVICES[device].width} px screen`)
-    const approve = diff.getByRole('button', { name: /Approve|Land|Accept|Merge/ })
-    if (!(await approve.count())) f.note('dead-end', 'the diff has no Approve, Land or comment: reading it is all the owner can do here')
-    await tapOn(f, 'tap', 'Done (diff)', diff.getByRole('button', { name: 'Done' }))
+    reviewed.newTerminal = await work.getByRole('button', { name: /Review Changes/ }).count()
+    f.note('observe', `New Terminal offers ${reviewed.newTerminal} Review Changes`)
     await tapOn(f, 'tap', 'Done (New Terminal)', work.getByRole('button', { name: 'Done' }))
     f.end()
   }
+  writeFileSync(join(shots, 'review.json'), JSON.stringify(reviewed, null, 2))
+  if (!walks('runner')) return
   }
 
   // ---------------------------------------------------------------- 7. Add a runner

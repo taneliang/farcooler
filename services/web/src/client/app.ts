@@ -35,7 +35,6 @@ import { type BoardView, pageTitle } from './needs'
 import { PlanList } from './plan-list'
 import { optionLabel, type Space } from './scope'
 import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
-import { openChanges } from './changes-view'
 import { saveSpace, savedSpace } from './space-picker'
 import { ownAddress, placeOn } from './runner-place'
 import { forgetPlace, goneRunner, keepPlaceWith, placeToReopen, restoredPage } from './last-place'
@@ -950,13 +949,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     current: liveRunner,
     inventory,
     project: workView,
-    review: worktree => {
-      const runner = liveRunner()
-      if (runner) void openChanges(runner, worktree, $<HTMLDialogElement>('work-changes'), error => {
-        const { code, what } = error as Error & { code?: string; what?: string }
-        return workFailure(error.message, code ?? '', what ?? '')
-      })
-    },
     prefer: () => savedSpace(target.id),
     openTerminal: id => openTerminal(id),
     failure: e => workFailure(e.message, e.code ?? '', e.what ?? ''),

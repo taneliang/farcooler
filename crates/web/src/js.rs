@@ -835,16 +835,6 @@ impl WebRunner {
         Ok(serde_json::json!({ "words": words, "alert": farcooler_client::workday::runtime_alert(&host) }).to_string())
     }
 
-    pub async fn review_files(&self, worktree: String) -> Result<String, JsValue> {
-        let id = Uuid::parse_str(&worktree).map_err(|e| failure("protocol", &e.to_string()))?;
-        Ok(self.0.review_files(id).await.map_err(web_failure)?.to_string())
-    }
-
-    pub async fn review_patch(&self, worktree: String, path: String) -> Result<String, JsValue> {
-        let id = Uuid::parse_str(&worktree).map_err(|e| failure("protocol", &e.to_string()))?;
-        self.0.review_patch(id, &path).await.map_err(web_failure)
-    }
-
     /// A workspace's plan, as JSON in the phones' shape (`plan_json`).
     /// `since` is the revision the page holds (`revision` of a plan it read
     /// or of a `plan_changed`), for what moved after it (ov-1764).

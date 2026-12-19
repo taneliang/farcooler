@@ -54,6 +54,11 @@ fn move_head(path: &Path) {
 }
 
 async fn fixture() -> (Harness, ReviewFixture) {
+    fixture_with(true).await
+}
+
+/// The review fixture, with the tracker workflow deciding its candidate or not.
+async fn fixture_with(workflow: bool) -> (Harness, ReviewFixture) {
     use farcooler_store::models::{Actor, TaskUpdate};
 
     let mut fixture = None;
@@ -159,6 +164,10 @@ async fn fixture() -> (Harness, ReviewFixture) {
                 Actor::User,
             )
             .unwrap();
+        if !workflow {
+            fixture = Some(ReviewFixture { checkout, ticket: task.id, key: task.key });
+            return;
+        }
         let store = farcooler_store::Store::open(db).unwrap();
         let definition = farcooler_workflow::Definition::tracker("owner");
         let receipt = store
@@ -402,6 +411,63 @@ async fn web_review_socket_checks_scope_exact_line_and_candidate_after_head_move
             .count(),
         1
     );
+    h.shutdown().await;
+}
+
+/// A ticket in review with no workflow deciding it (ov-2032): its Changes offer Approve and Request changes. Request
+/// changes needs words, leaves them on the ticket and sends it back to In progress; Approve moves it to Done. Neither
+/// is offered, or taken, once the ticket has left review.
+#[tokio::test]
+async fn web_review_socket_takes_the_owners_verdict_on_a_ticket_in_review() {
+    use farcooler_protocol::v1::{TaskNoteKind, TaskStatus as Wire};
+    use farcooler_store::{Actor, TaskStatus};
+
+    let (h, fixture) = fixture_with(false).await;
+    let (workspace, task, key) = (h.workspace, fixture.ticket, fixture.key.clone());
+    let in_review = || h.service.store.set_task_status(task, TaskStatus::InReview, Actor::User).unwrap();
+    let session = Session::connect_local(&h.socket).await.unwrap();
+    let read = async |req: Value| session.web_review(workspace, task, serde_json::from_value(req).unwrap()).await;
+    let status = async || session.task_record(task).await.unwrap().task.unwrap().status;
+
+    let before = read(json!({"view":"changes"})).await.unwrap();
+    assert!(before["verdict"].is_null(), "a ticket not in review has no verdict: {}", before["verdict"]);
+    in_review();
+    let view = read(json!({"view":"changes"})).await.unwrap();
+    assert!(view["approval"].is_null());
+    assert_eq!(view["verdict"], json!({
+        "approve": "Approve", "request": "Request changes", "field": "What should change",
+        "send": "Add to the ticket", "cancel": "Cancel",
+    }));
+    let local = read(json!({"view":"changes","position":{"comparison":"local"}})).await.unwrap();
+    assert!(local["verdict"].is_null(), "the uncommitted changes aren't the candidate");
+
+    let position = view["position"].clone();
+    let blank = read(json!({"view":"changes","position":position,"edit":{"action":"request","body":"  "}})).await;
+    assert!(matches!(blank, Err(SessionError::Refused { what, .. }) if what == "review_request"));
+    let asked = read(json!({"view":"changes","position":position,"edit":{"action":"request","body":"Keep the old file name."}}))
+        .await.unwrap();
+    assert_eq!(asked["said"], format!("Added to {key}. No agent is working on it."));
+    assert!(asked["verdict"].is_null());
+    assert_eq!(status().await, Wire::InProgress as i32);
+    let notes = session.task_record(task).await.unwrap().notes;
+    let decision = notes.iter().rfind(|n| n.kind == TaskNoteKind::Decision as i32).unwrap();
+    assert!(decision.body.starts_with(&format!("Changes requested on {key}: Keep the old file name. (at ")), "{}", decision.body);
+    let late = read(json!({"view":"changes","position":asked["position"],"edit":{"action":"approve"}})).await;
+    assert!(matches!(late, Err(SessionError::Refused { what, .. }) if what == "review_settled"));
+
+    in_review();
+    let view = read(json!({"view":"changes"})).await.unwrap();
+    let approved = read(json!({"view":"changes","position":view["position"],"edit":{"action":"approve"}})).await.unwrap();
+    assert_eq!(approved["said"], format!("Approved. {key} is done."));
+    assert_eq!(status().await, Wire::Done as i32);
+
+    // A candidate that moved under the owner is refused, as a comment is.
+    in_review();
+    let view = read(json!({"view":"changes"})).await.unwrap();
+    move_head(&fixture.checkout);
+    let stale = read(json!({"view":"changes","position":view["position"],"edit":{"action":"approve"}})).await;
+    assert!(matches!(stale, Err(SessionError::Refused { what, .. }) if what == "review_stale"));
+    assert_eq!(status().await, Wire::InReview as i32);
     h.shutdown().await;
 }
 

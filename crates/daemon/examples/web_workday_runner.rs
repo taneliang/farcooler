@@ -119,7 +119,7 @@ async fn prepare(link: &mut Link, service: &Service, root: &Path) -> Uuid {
     let result::Value::Terminal(lost) = call(
         link,
         "terminal.create",
-        Some(worktree.id),
+        Some(worktree.id.clone()),
         request::Payload::TerminalCreate(pb::TerminalCreate {
             title: "Lost workday agent".into(),
             command_preset: "codex".into(),
@@ -151,6 +151,26 @@ async fn prepare(link: &mut Link, service: &Service, root: &Path) -> Uuid {
     service
         .store
         .set_task_status(task.id, TaskStatus::NeedsDecision, Actor::User)
+        .unwrap();
+    // A ticket in review on the checkout's commit (ov-2032): Needs you's Ready for review, and its Changes.
+    let review = service
+        .store
+        .create_task_complete(
+            workspace,
+            &farcooler_store::models::TaskUpdate {
+                title: "Prepare the deployment".into(),
+                intent: "Write the verified deployment plan.".into(),
+                acceptance: vec![],
+                constraints: vec![],
+                labels: vec![],
+                worktree_id: Some(Uuid::from_slice(&worktree.id).unwrap()),
+            },
+            Actor::User,
+        )
+        .unwrap();
+    service
+        .store
+        .set_task_status(review.id, TaskStatus::InReview, Actor::User)
         .unwrap();
     workspace
 }

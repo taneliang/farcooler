@@ -150,50 +150,6 @@ pub fn runtime_health(host: &farcooler_protocol::v1::Host) -> String {
     }
 }
 
-/// The branch diff review surface uses the shared Changes RPCs, like native.
-pub fn review_files(changes: &serde_json::Value) -> serde_json::Value {
-    serde_json::json!({
-        "title": "Review Changes",
-        "pick": "Changed File",
-        "empty": "There are no committed changes on this branch.",
-        "files": changes["files"],
-    })
-}
-
-pub fn review_patch(diff: &serde_json::Value) -> String {
-    if diff["unsupported"].is_string() {
-        return "This file cannot be shown as a text diff.".into();
-    }
-    let mut patch = String::new();
-    if let Some(hunks) = diff["hunks"].as_array() {
-        for hunk in hunks {
-            patch.push_str(hunk["header"].as_str().unwrap_or_default());
-            if !patch.ends_with('\n') {
-                patch.push('\n');
-            }
-            if let Some(lines) = hunk["lines"].as_array() {
-                for line in lines {
-                    patch.push(match line["kind"].as_str() {
-                        Some("added") => '+',
-                        Some("removed") => '-',
-                        _ => ' ',
-                    });
-                    patch.push_str(line["text"].as_str().unwrap_or_default());
-                    patch.push('\n');
-                }
-            }
-        }
-    }
-    if diff["truncated"] == true {
-        patch.push_str("The runner shortened this diff.\n");
-    }
-    if patch.is_empty() {
-        "No text changes.".into()
-    } else {
-        patch
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

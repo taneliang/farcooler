@@ -188,15 +188,6 @@ button.danger { color: var(--danger-text); }
   .review-columns .review-files { max-height: var(--max-files-h); overflow: auto; }
 }
 
-#work-changes {
-  max-width: min(var(--column-changes), var(--max-changes-w));
-}
-#work-changes pre {
-  overflow: auto;
-  max-height: var(--max-changes-h);
-  white-space: pre;
-}
-
 /* Start Work offers one submit at a time: Create Worktree while its form is
    open, else Start Terminal. */
 #start-work:has(#work-create:not([hidden])) #work-start { background: var(--bg-selected); color: var(--text); }

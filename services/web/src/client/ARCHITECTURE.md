@@ -298,7 +298,7 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 |---|---|
 | `reconnect.ts`, `tunnel.ts`, `runner-dial.ts`, `connect.ts`, `session.ts` (the connection) | Stays outside the store. It produces the `Transport` that `mountGlacier` takes. Connection health becomes one `ui` field that the shell reads |
 | `terminal.ts`, `terminal-writer.ts` (xterm) | Stays imperative inside one component. xterm owns its own DOM. The Terminal tab mounts it in a `useEffect` (`glacier-ticket.tsx`, `ticket-terminal.ts`) |
-| `review-screen.ts`, `changes-view.ts` (Changes) | Is the ticket's Changes tab (`ticket-review.ts` mounts it) and keeps its layout. Its file list moves to `VirtualList` when it is next changed |
+| `review-screen.ts` (Changes) | Is the ticket's Changes tab (`ticket-review.ts` mounts it) and keeps its layout. Its file list moves to `VirtualList` when it is next changed |
 | `workflow.ts`, `workflow-view.ts`, `workflow-session.ts` (Workflow runs) | Moves into the ticket's ⋯ menu as a dialog that reads a `workflow:<ticket>` topic |
 | `account.ts`, `devices.ts`, `live-runners.ts`, `saved-copies.ts`, `vault.ts`, `enrolling.ts`, `register-screen.ts`, `add-runner.ts`, `invitations.ts` (dialogs and onboarding) | Rarely open and not on the budget's paths. They become Settings dialogs with component state when they are redesigned. They don't need the store |
 | `app.ts` | Shrinks as each screen above moves. What remains is boot: sign-in, choosing a runner, and `mountGlacier` |

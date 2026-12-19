@@ -474,7 +474,7 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
         "labels": {
             "gone": "That terminal is gone.",
             "open": "New Terminal", "link": "Workspace Link", "repository": "Repository", "worktree": "Worktree",
-            "close": "Done", "refresh": "Refresh", "review": (readable && chosen_tree.is_some()).then_some("Review Changes"), "emptyTree": "No worktrees available",
+            "close": "Done", "refresh": "Refresh", "emptyTree": "No worktrees available",
         },
         "create": (repository.is_some() && !missing_workspace).then(|| json!({
             "open": "New Worktree", "submit": "Create Worktree", "name": "Worktree Name", "branch": "Branch",
