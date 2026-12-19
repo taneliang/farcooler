@@ -79,7 +79,9 @@
 .g-landing-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); align-self: stretch; min-height: var(--row-h-list); margin: 0; padding: 0 0 0 var(--sp-4); border: 0; border-radius: inherit; background: none; color: var(--text); font: inherit; text-align: start; white-space: nowrap; cursor: default; }
 .g-landing-line:focus-visible, .g-commit:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
 .g-landing-line .g-key { color: var(--text-faint); }
-.g-landing-line .g-title { min-width: 0; }
+/* The title keeps half the line: a note takes its own width first, and in a wider font (DejaVu Sans, CI's) that took
+   a Failed title under 200 px (ov-2018). The note ellipsizes, and the opened row says it whole. */
+.g-landing-line .g-title { min-width: 50%; }
 .g-landing-meta, .g-landing-time { flex: none; color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .g-landing-note { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); font-size: var(--fs-sm); }
 .g-landing-said { margin: 0; padding: 0 var(--sp-4) var(--sp-2) var(--g-under); color: var(--text-muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }

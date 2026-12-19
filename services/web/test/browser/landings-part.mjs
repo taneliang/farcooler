@@ -275,6 +275,9 @@ for (const width of [1280, 768]) {
     const titleWidth = async key => (await line(page, key).locator('.g-title').boundingBox()).width
     assert.ok(await titleWidth('ov-1736') > 200, `ov-1736's title is ${await titleWidth('ov-1736')} px`)
     assert.equal(await line(page, 'ov-1741').locator('.g-title').evaluate(n => n.scrollWidth <= n.clientWidth), true)
+    // ov-2018: a note's width depends on the font, so a long one stands in for a wide font: the note gives way, not the title.
+    await line(page, 'ov-1736').locator('.g-landing-note').evaluate(n => { n.textContent = 'rust-tests timed out '.repeat(4) })
+    assert.ok(await titleWidth('ov-1736') > 200, `beside a long note, ov-1736's title is ${await titleWidth('ov-1736')} px`)
     await line(page, 'ov-1736').click()
     await settled(page)
     assert.equal(await shown(page, 'ov-1736'), true)
