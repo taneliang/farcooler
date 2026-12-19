@@ -1,0 +1,94 @@
+{
+  "where": "headless Chrome for the WebView, Node for Hermes, a real workday core behind farcooler web",
+  "connectMs": 385,
+  "coreLoadMs": 48.700000047683716,
+  "needsAtOpen": [
+    "Run the deployment checks?"
+  ],
+  "arrivedMs": 323,
+  "readsForTheQuestion": [
+    "board:…",
+    "board:…",
+    "needs"
+  ],
+  "offered": [
+    "Ship it",
+    "Not yet"
+  ],
+  "answerMs": 3017,
+  "threadOpenMs": 50,
+  "threadAtOpen": 1,
+  "paneAtOpen": {
+    "firstRun": false,
+    "stopping": false,
+    "doing": null,
+    "notSent": null,
+    "live": true
+  },
+  "threadLines": [
+    {
+      "line": "need:decision:01a28ee1-27ea-7693-ae03-3cceb0e1c867"
+    }
+  ],
+  "sayMs": 63,
+  "sayAnswer": "not_an_agent",
+  "paneSaid": "The orchestrator isn’t running in this pane.",
+  "readsForTheMessage": [],
+  "eventsForTheMessage": [],
+  "events": [],
+  "wireBytes": {
+    "in": 5611,
+    "out": 2150
+  },
+  "calls": [
+    {
+      "call": "glacierWords",
+      "n": 1,
+      "roundMs": {
+        "p50": 3.96,
+        "p95": 3.96
+      },
+      "inBytes": 0,
+      "outBytes": 6229
+    },
+    {
+      "call": "linkDial",
+      "n": 1,
+      "roundMs": {
+        "p50": 36.85,
+        "p95": 36.85
+      },
+      "inBytes": 0,
+      "outBytes": 85
+    },
+    {
+      "call": "linkRead",
+      "n": 11,
+      "roundMs": {
+        "p50": 5.06,
+        "p95": 16
+      },
+      "inBytes": 86,
+      "outBytes": 71
+    },
+    {
+      "call": "linkWrite",
+      "n": 1,
+      "roundMs": {
+        "p50": 5.72,
+        "p95": 5.72
+      },
+      "inBytes": 193,
+      "outBytes": 4
+    }
+  ],
+  "notes": [
+    {
+      "what": "runner: dial",
+      "ok": true,
+      "link": 1,
+      "workspaces": 1
+    }
+  ],
+  "failures": []
+}

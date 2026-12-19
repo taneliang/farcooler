@@ -2,7 +2,7 @@
 /// native implementation per platform. Windows would implement the same three
 /// functions (reports/ov-1945, "Windows").
 
-import { requireNativeModule } from 'expo-modules-core'
+import { requireOptionalNativeModule } from 'expo-modules-core'
 
 export interface SessionKey {
   /// The public key, SPKI DER as base64.
@@ -32,4 +32,8 @@ interface Native {
   passkeyGet(requestJson: string): Promise<string>
 }
 
-export const FcDevice = requireNativeModule<Native>('FcDevice')
+/// Where the platform has no module (the app's tree on react-native-web, which
+/// scripts/pane-shots.mjs draws), each call refuses; the app still starts.
+const missing = (): never => { throw new Error('FcDevice: this platform has no device module') }
+export const FcDevice: Native = requireOptionalNativeModule<Native>('FcDevice')
+  ?? { sessionKey: missing, sign: missing, signBytes: missing, forgetSessionKey: missing, passkeyCreate: async () => missing(), passkeyGet: async () => missing() }

@@ -30,7 +30,7 @@ import WASM from 'fc-web-bytes'
 import { runnerLink, type LinkedRunner, type Projections } from '@farcooler/web-client/glacier-link'
 import type { PushLink, Topic, Write } from '@farcooler/web-client/glacier/app'
 import type { RunnerConn } from '@farcooler/web-client/tunnel'
-import type { Answer, CoreCall } from '../core/bridge'
+import type { Answer, CoreCall, Fault } from '../core/bridge'
 
 const PROJECTIONS: Projections = {
   agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard,
@@ -216,6 +216,16 @@ const PURE: Partial<Record<CoreCall, (arg: string) => string>> = {
 }
 
 const why = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+/// A runner's refusal, beside its word: what the page words it by (crates/web js.rs `web_failure`).
+function faultOf(e: unknown): Fault | undefined {
+  if (!e || typeof e !== 'object') return undefined
+  const { code, what, detail } = e as Record<string, unknown>
+  const fault: Fault = {}
+  if (typeof code === 'string') fault.code = code
+  if (typeof what === 'string') fault.what = what
+  if (typeof detail === 'string') fault.detail = detail
+  return Object.keys(fault).length ? fault : undefined
+}
 
 export default function GlacierCore(props: Props) {
   const { answer, ready, failed } = props
@@ -245,7 +255,7 @@ export default function GlacierCore(props: Props) {
         try {
           void answer({ id, out: JSON.stringify(await run(arg)), computeMs: 0 })
         } catch (e) {
-          void answer({ id, error: why(e), computeMs: 0 })
+          void answer({ id, error: why(e), fault: faultOf(e), computeMs: 0 })
         }
       })
     },

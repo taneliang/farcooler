@@ -1,0 +1,153 @@
+// The orchestrator pane's rules (ov-1981): where it goes at each width
+// (src/pane.ts), what it says from the thread and the draft, an agent's reply
+// in blocks (src/prose.ts), and the pane's reads and writes over a real
+// runner's path: Glacier's own store, sync and push transport, through the
+// runner source (src/runner/source.ts), over a stand-in for the hidden
+// component. The pane against a real runner is scripts/runner-walk.mjs.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { DOCK_MIN, paneSays, paneWidth } from '../src/pane.ts'
+import { blocks, spans } from '../src/prose.ts'
+import { runnerSource } from '../src/runner/source.ts'
+import { nativeGlacier } from '../src/glacier.ts'
+import { orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
+import { NO_DRAFT } from '@farcooler/glacier-core/store/store'
+
+const settle = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise(done => setTimeout(done, 0)) }
+
+test('from 744 px the pane is docked beside the page, upright and landscape, and grows with the window', () => {
+  assert.equal(DOCK_MIN, 744)
+  // Phones, either way up: a screen of its own.
+  for (const width of [360, 382, 393, 430, 594, 669, 743]) assert.equal(paneWidth(width), null, `${width}`)
+  // The iPads of ov-1910 §2, upright then landscape, and the 13-inch's 1376.
+  const at = { 744: 340, 820: 340, 834: 340, 951: 340, 1024: 360, 1133: 400, 1180: 400, 1194: 400, 1210: 400, 1366: 400, 1376: 456 }
+  for (const [width, pane] of Object.entries(at)) assert.equal(paneWidth(Number(width)), pane, width)
+  // Upright and landscape of the smallest iPad (744 x 1133) both dock, and leave the page more than the pane.
+  for (const [width] of [[744, 1133], [1133, 744]]) {
+    const pane = paneWidth(width)
+    assert.ok(pane !== null && width - pane > pane, `${width}: page ${width - pane}, pane ${pane}`)
+  }
+})
+
+const WORDS = {
+  thread: 'Thread', composer: 'Message the orchestrator', send: 'Send', stop: 'Stop', older: '', reply: 'Reply', openOnNeeds: '', openLanding: '',
+  notSent: 'Not sent.', retry: 'Retry', attach: '', attached: '', remove: '', drop: '',
+  refused: { too_long: 'Too long to send.', 'too_long:command': 'A command can\'t be that long.' },
+  files: {}, noOrchestrator: 'No orchestrator yet.', firstRun: { intro: 'i', prompt: 'p', asks: ['a', 'b', 'c'] },
+}
+const VIEW = { lines: [], working: false, turn: null, doing: null, empty: true }
+
+test('the pane says first run, Stop, what it is doing and why a message did not go, as the web pane does', () => {
+  // First run only once the Agents list is read, and not while an ended orchestrator's thread stays.
+  assert.equal(paneSays(VIEW, NO_DRAFT, undefined, null, true, WORDS).firstRun, false)
+  assert.equal(paneSays(VIEW, NO_DRAFT, undefined, null, false, WORDS).firstRun, true)
+  assert.equal(paneSays(VIEW, NO_DRAFT, { id: 'w', v: 1, state: 'ended', line: '' }, 't', false, WORDS).firstRun, false)
+  // Working: Send is Stop while the box is empty; a message typed meanwhile still sends.
+  const working = { ...VIEW, lines: ['r1'], empty: false, working: true, turn: 'r1', doing: 'Reading the gate log' }
+  const says = paneSays(working, NO_DRAFT, undefined, 't', false, WORDS)
+  assert.deepEqual({ stopping: says.stopping, doing: says.doing, live: says.live, notSent: says.notSent }, { stopping: true, doing: 'Reading the gate log', live: true, notSent: null })
+  assert.equal(paneSays(working, { ...NO_DRAFT, text: 'and then?' }, undefined, 't', false, WORDS).stopping, false)
+  // Nothing running in the orchestrator's place: nothing to send to, nothing to stop.
+  const seat = { id: 'w', v: 1, state: 'none', line: 'No orchestrator runs here.' }
+  assert.deepEqual(paneSays(working, NO_DRAFT, seat, 't', false, WORDS), { firstRun: false, stopping: false, doing: null, notSent: null, live: false })
+  // A refusal in the core's words, a slash command's apart, any other word the plain one.
+  const refused = { ...NO_DRAFT, notSent: true, why: 'too_long' }
+  assert.equal(paneSays(working, { ...refused, text: 'long' }, undefined, 't', false, WORDS).notSent, 'Too long to send.')
+  assert.equal(paneSays(working, { ...refused, text: ' /compact' }, undefined, 't', false, WORDS).notSent, 'A command can\'t be that long.')
+  assert.equal(paneSays(working, { ...refused, why: 'gone' }, undefined, 't', false, WORDS).notSent, 'Not sent.')
+})
+
+test('a reply is drawn in blocks: paragraphs, heads, items, quotes and fenced code, with its inline marks', () => {
+  const text = '# Landed\n\nFour tickets landed: **ov-1745** and `ov-1731`.\nMain is green.\n\n- one\n2. two\n> quoted\n\n```\nfarcooler gate retry *x*\n```'
+  assert.deepEqual(blocks(text).map(b => b.kind), ['head', 'para', 'item', 'item', 'quote', 'code'])
+  assert.equal(blocks(text)[5].text, 'farcooler gate retry *x*')
+  assert.deepEqual(blocks(text)[1].spans, [
+    { text: 'Four tickets landed: ' }, { text: 'ov-1745', strong: true }, { text: ' and ' }, { text: 'ov-1731', code: true }, { text: '. Main is green.' },
+  ])
+  assert.deepEqual(spans('see [the log](https://example.com/l) or *this*'), [{ text: 'see ' }, { text: 'the log', href: 'https://example.com/l' }, { text: ' or ' }, { text: 'this', em: true }])
+  // Nothing the agent wrote is lost: a lone mark is text.
+  assert.deepEqual(spans('2 * 3 = 6'), [{ text: '2 * 3 = 6' }])
+})
+
+/// A stand-in for the hidden component (dom/GlacierCore.tsx): each `link*` call answered by `answers`.
+function fakeCore(answers) {
+  const calls = []
+  return {
+    calls,
+    async call(call, arg = '') {
+      calls.push([call, arg && JSON.parse(arg)])
+      const answer = answers[call]
+      if (!answer) throw new Error(`no ${call}`)
+      return JSON.stringify(await answer(arg && JSON.parse(arg)))
+    },
+  }
+}
+
+const ADDRESS = 'http://127.0.0.1:41234/#launch=0123456789abcdef0123'
+const orchestrator = { id: 'a-orch', v: 1, terminal: 'seat', label: 'Orchestrator', orchestrator: true, glyph: 'run', rank: 0, workspace: 'w1' }
+const row = (id, ord, kind, text, more = {}) => ({ id, v: 1, thread: 'seat', ord, kind, text, ...more })
+
+test('the pane reads a real runner\'s orchestrator: the Agents list names it, its thread is read and followed, and a message goes to it', async () => {
+  let followed = null
+  const host = { at: null, events: new Set(), wires: { closeAll() {} } }
+  const core = fakeCore({
+    linkDial: async () => ({ link: 1, workspaces: [{ id: 'w1' }] }),
+    linkRead: async ({ topic }) => {
+      if (topic.kind === 'agents') return { changes: { agent: { put: [orchestrator] } }, more: null }
+      if (topic.kind === 'thread') return { changes: { row: { put: [row('r1', 1, 'turn', 'What landed overnight?'), row('r2', 2, 'prose', 'Four tickets landed.')] } }, more: null, after: 'c1' }
+      return { changes: {} }
+    },
+    // The runner holds a follow while nothing changes.
+    linkFollow: ({ after }) => after === 'c1' ? new Promise(done => (followed = done)) : new Promise(() => {}),
+    linkWrite: async () => null,
+    linkClose: async () => null,
+  })
+  const source = runnerSource(ADDRESS, {
+    core, host, after: (run, ms) => { const t = setTimeout(run, ms); return () => clearTimeout(t) },
+    fetch: async () => ({ status: 200, json: async () => ({ session: 'tok' }) }),
+  })
+  const glacier = nativeGlacier(source.transport)
+  const state = () => glacier.store.read()
+
+  // What NativeOrchestrator opens: the Agents list, then its orchestrator's thread.
+  const stopAgents = glacier.sync.want({ kind: 'agents', workspace: 'w1' })
+  await settle()
+  assert.equal(source.status.state, 'live')
+  assert.equal(state().topics['agents:w1'].status, 'live')
+  const terminal = orchestratorTerminal(state(), 'w1')
+  assert.equal(terminal, 'seat')
+  const stopThread = glacier.sync.want({ kind: 'thread', terminal })
+  await settle()
+  const view = threadView(terminal, 'w1')
+  assert.deepEqual(view(state()).lines, ['r1', 'r2'])
+  assert.equal(view(state()).empty, false)
+  assert.equal(paneSays(view(state()), NO_DRAFT, undefined, terminal, false, WORDS).firstRun, false)
+
+  // A message goes to the orchestrator's terminal, as typed.
+  assert.equal(await glacier.actions.say(terminal, 'Retry ov-1736 after ov-1744', []), null)
+  const write = core.calls.find(([c]) => c === 'linkWrite')[1].write
+  assert.deepEqual({ action: write.action, terminal: write.terminal, text: write.text }, { action: 'say', terminal: 'seat', text: 'Retry ov-1736 after ov-1744' })
+
+  // The runner's follow answers with the turn and the orchestrator at work: the thread grows, and Send becomes Stop.
+  const before = view(state())
+  followed({ changes: { row: { put: [row('r3', 3, 'turn', 'Retry ov-1736 after ov-1744', { working: true }), row('r4', 4, 'tool', 'Reading the gate log', { state: 'run' })] } }, after: 'c2' })
+  await settle()
+  const after = view(state())
+  assert.equal(sameThread(before, after), false)
+  assert.deepEqual(after.lines, ['r1', 'r2', 'r3', 'r4'])
+  const says = paneSays(after, NO_DRAFT, undefined, terminal, false, WORDS)
+  assert.equal(says.stopping, true)
+  assert.equal(says.doing, 'Reading the gate log')
+  // Stop goes to the same terminal.
+  assert.equal(await glacier.actions.stop(terminal), null)
+  assert.deepEqual(core.calls.filter(([c]) => c === 'linkWrite').at(-1)[1].write, { action: 'stop', terminal: 'seat' })
+  // Only the two topics were read: the follow carried the rest.
+  assert.deepEqual(core.calls.filter(([c]) => c === 'linkRead').map(([, a]) => a.topic.kind), ['agents', 'thread'])
+
+  stopThread()
+  stopAgents()
+  source.dispose()
+  glacier.dispose()
+})

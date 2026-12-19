@@ -21,6 +21,13 @@
 //   3. answering it from the native side takes it off, and the runner's own
 //      Needs you lets it go, with the answer on the ticket
 //   4. the Board's first tab for the runner's workspace goes live too
+//   5. the orchestrator pane (ov-1981): the Agents list names the workspace's
+//      orchestrator (started with `farcooler workspace start-orchestrator`),
+//      its thread goes live with what the runner holds, and a message the
+//      pane sends reaches the runner's compose gate. The core's orchestrator
+//      is a stub (a sleep, not claude), so the gate refuses it as
+//      `not_an_agent`: the walk checks the word comes back across the bridge
+//      and the pane has the core's sentence for it
 //
 // What this leaves out is Android's own crossing (evaluateJavascript, then
 // onMessage into Hermes) and React Native's WebSocket: only a device has them.
@@ -38,6 +45,9 @@ import { makeWires } from '../src/runner/wire.ts'
 import { runnerSource, workspaceOf } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
 import { answersOf, needLines } from '@farcooler/glacier-core/select/needs'
+import { orchestratorTerminal, threadView } from '@farcooler/glacier-core/select/thread'
+import { NO_DRAFT } from '@farcooler/glacier-core/store/store'
+import { paneSays } from '../src/pane.ts'
 
 const flag = (name, fallback) => { const at = process.argv.indexOf(name); return at > 0 ? process.argv[at + 1] : fallback }
 const dir = process.argv[2]
@@ -180,6 +190,8 @@ try {
   const listed = JSON.parse(farcooler('--json', 'workspace', 'list'))
   const workspace = (Array.isArray(listed) ? listed : listed.workspaces)?.[0]
   if (!workspace) throw new Error(`no workspace: ${JSON.stringify(listed).slice(0, 300)}`)
+  // The pane's orchestrator: the runner's stub agent, as services/web's idle walk starts it.
+  farcooler('workspace', 'start-orchestrator', workspace.id)
   const bridgeProcess = spawn(cli, ['web', '--no-open', '--assets', assets()], { env, stdio: ['ignore', 'pipe', 'inherit'] })
   stopping.push(stopper(bridgeProcess, 'SIGTERM'))
   const address = await firstLine(bridgeProcess, 'farcooler web')
@@ -276,6 +288,51 @@ try {
     check('the runner\'s own Needs you no longer lists it', !listed.includes(asked), listed.slice(0, 200))
     const shown = farcooler('--json', 'task', 'show', key)
     check('the answer is on the ticket, as the person\'s', shown.includes('Ship it'))
+  }
+
+  // 5. The orchestrator pane: what NativeOrchestrator opens, reads and sends.
+  glacier.sync.want({ kind: 'agents', workspace: ws })
+  await until('the Agents list live', () => state().topics[`agents:${ws}`]?.status === 'live', 20_000)
+  const terminal = await until('the orchestrator', () => orchestratorTerminal(state(), ws), 20_000).catch(() => null)
+  check('the Agents list names the workspace\'s orchestrator', !!terminal, terminal ?? JSON.stringify([...state().server.agent.byId.values()].map(a => a.label)))
+  if (terminal) {
+    const opened = performance.now()
+    glacier.sync.want({ kind: 'thread', terminal })
+    const live = await until('the thread live', () => state().topics[`thread:${terminal}`]?.status === 'live', 20_000).catch(() => false)
+    report.threadOpenMs = Math.round(performance.now() - opened)
+    check('its thread is live', !!live, `${report.threadOpenMs} ms`)
+    const view = threadView(terminal, ws)
+    report.threadAtOpen = view(state()).lines.length
+    const seat = state().server.seat.byId.get(ws)
+    report.paneAtOpen = paneSays(view(state()), NO_DRAFT, seat, terminal, false, { refused: {}, notSent: '' })
+    check('the pane can send: the orchestrator runs', report.paneAtOpen.live, JSON.stringify(seat ?? null))
+    report.threadLines = view(state()).lines.map(line => {
+      const row = state().server.row.byId.get(line)
+      return row ? { kind: row.kind, text: row.text.slice(0, 120) } : { line }
+    })
+    check('the thread draws what the runner holds for it', report.threadAtOpen === report.threadLines.length, JSON.stringify(report.threadLines))
+    // A message from the pane, as NativeOrchestrator sends it. The workday core's orchestrator is its stub agent
+    // (a shell's sleep, not claude), so the runner's compose gate, which types only into a pane whose foreground
+    // process is the agent, refuses it: the refusal must come back with its word, for the pane to say in the core's.
+    const said = 'What landed overnight?'
+    read.length = 0
+    events.length = 0
+    const sentAt = performance.now()
+    const why = await glacier.actions.say(terminal, said, [])
+    report.sayMs = Math.round(performance.now() - sentAt)
+    report.sayAnswer = why
+    const words = JSON.parse(await bridge.words()).thread
+    const draft = { ...NO_DRAFT, text: said, notSent: why !== null, why: why ?? undefined }
+    report.paneSaid = paneSays(view(state()), draft, state().server.seat.byId.get(ws), terminal, false, words).notSent
+    if (why === null) {
+      const row = await until('the turn', () => [...state().server.row.byId.values()].find(r => r.thread === terminal && r.text.includes(said)), 15_000).catch(() => null)
+      check('a message from the pane was taken, and came back as the thread\'s own row', !!row && view(state()).lines.includes(row.id), `${report.sayMs} ms`)
+    } else {
+      check('a message from the pane reached the runner\'s gate, which answered with its word', why === 'not_an_agent', `${why}, ${report.sayMs} ms after the send`)
+      check('the pane says it in the core\'s own sentence, not the plain one', !!report.paneSaid && report.paneSaid !== words.notSent, report.paneSaid ?? '')
+    }
+    report.readsForTheMessage = [...read]
+    report.eventsForTheMessage = [...new Set(events)]
   }
 
   check('no page errors', view.errors.length === 0, view.errors.slice(0, 3).join('; '))

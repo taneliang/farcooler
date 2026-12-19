@@ -1,0 +1,59 @@
+{
+  "where": "the app's React Native tree through react-native-web in headless Chrome, a real workday core behind farcooler web",
+  "sent": {
+    "refused": "The orchestrator isn’t running in this pane.\nRetry",
+    "kept": "What landed overnight?"
+  },
+  "shots": [
+    {
+      "name": "744-upright.png",
+      "width": 744,
+      "height": 1133,
+      "pane": {
+        "left": 404,
+        "width": 340,
+        "window": 744,
+        "boxes": 1
+      }
+    },
+    {
+      "name": "1133-landscape.png",
+      "width": 1133,
+      "height": 744,
+      "pane": {
+        "left": 733,
+        "width": 400,
+        "window": 1133,
+        "boxes": 1
+      }
+    },
+    {
+      "name": "1376-landscape.png",
+      "width": 1376,
+      "height": 1032,
+      "pane": {
+        "left": 920,
+        "width": 456,
+        "window": 1376,
+        "boxes": 1
+      }
+    },
+    {
+      "name": "390-phone.png",
+      "width": 390,
+      "height": 844,
+      "pane": null
+    },
+    {
+      "name": "390-phone-orchestrator.png",
+      "width": 390,
+      "height": 844,
+      "pane": {
+        "width": 322,
+        "kept": "What landed overnight?"
+      }
+    }
+  ],
+  "errors": [],
+  "failures": []
+}

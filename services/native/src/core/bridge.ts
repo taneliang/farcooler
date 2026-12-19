@@ -27,7 +27,16 @@ export interface Answer {
   id: number
   out?: string
   error?: string
+  /// What a runner's refusal carries beside its word (fc-web's `web_failure`): its code and `what`, which the core's
+  /// sentences are looked up by, and the session's own detail. The rejected Error carries them as the web's does.
+  fault?: Fault
   computeMs: number
+}
+
+export interface Fault {
+  code?: string
+  what?: string
+  detail?: string
 }
 
 /// One call's cost: `roundMs` from the native call to its answer, `computeMs`
@@ -107,7 +116,7 @@ export function makeBridge(send: (id: number, call: CoreCall, arg: string) => vo
       if (!w) return
       waiting.delete(answer.id)
       clearTimeout(w.timer)
-      if (answer.error !== undefined || answer.out === undefined) return w.reject(new Error(answer.error ?? `${w.call} answered nothing`))
+      if (answer.error !== undefined || answer.out === undefined) return w.reject(Object.assign(new Error(answer.error ?? `${w.call} answered nothing`), answer.fault))
       const roundMs = now() - w.at
       const computeMs = Math.min(answer.computeMs, roundMs)
       costs.push({ call: w.call, roundMs, computeMs, bridgeMs: roundMs - computeMs, inBytes: w.arg.length, outBytes: answer.out.length })

@@ -56,6 +56,10 @@ test('a refusal, an unknown call, a lost component and silence each reject', asy
   const refused = bridge.words()
   bridge.answer({ id: sent[0].id, error: 'RuntimeError: unreachable', computeMs: 0 })
   await assert.rejects(refused, /unreachable/)
+  // A runner's refusal keeps what the core words it by, as fc-web's error has it (ov-1981).
+  const said = bridge.call('linkWrite', '{}')
+  bridge.answer({ id: sent[1].id, error: 'refused', fault: { code: 'failed_precondition', what: 'writer', detail: 'not the writer' }, computeMs: 0 })
+  await assert.rejects(said, e => e.message === 'refused' && e.code === 'failed_precondition' && e.what === 'writer' && e.detail === 'not the writer')
   await assert.rejects(bridge.call('glacierRows', ''), /not a core call/)
   await assert.rejects(bridge.words(), /didn't answer glacierWords in 20 ms/)
   const waiting = bridge.boardWords()

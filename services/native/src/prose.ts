@@ -1,0 +1,64 @@
+/// An agent's reply, in blocks a native Text can draw (ov-1981): the part of
+/// Markdown a reply uses most (paragraphs, headings, lists, fenced code,
+/// quotes) and, inside a block, `code`, **strong**, *emphasis* and [links].
+/// Anything else is drawn as written, so nothing the agent said is lost.
+/// The web thread's Prose renders the whole of CommonMark; this is enough to
+/// read a reply on a phone until the thread's renderer is shared (plan item
+/// 20, react-native-web).
+///
+/// No imports: the Node tests load this file as it is.
+
+export type Span = { text: string; code?: boolean; strong?: boolean; em?: boolean; href?: string }
+export type Block =
+  | { kind: 'para' | 'quote'; spans: Span[] }
+  | { kind: 'head'; level: number; spans: Span[] }
+  | { kind: 'item'; mark: string; spans: Span[] }
+  | { kind: 'code'; text: string }
+
+export function blocks(text: string): Block[] {
+  const out: Block[] = []
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  let para: string[] = []
+  const flush = (): void => {
+    if (para.length) out.push({ kind: 'para', spans: spans(para.join(' ')) })
+    para = []
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const fence = /^\s*(```|~~~)/.exec(line)
+    if (fence) {
+      flush()
+      const body: string[] = []
+      while (++i < lines.length && !lines[i].trimStart().startsWith(fence[1])) body.push(lines[i])
+      out.push({ kind: 'code', text: body.join('\n') })
+      continue
+    }
+    if (!line.trim()) { flush(); continue }
+    const head = /^(#{1,6})\s+(.*)$/.exec(line)
+    const item = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line)
+    const quote = /^\s*>\s?(.*)$/.exec(line)
+    if (head) { flush(); out.push({ kind: 'head', level: head[1].length, spans: spans(head[2]) }) }
+    else if (item) { flush(); out.push({ kind: 'item', mark: /\d/.test(item[1]) ? item[1] : '•', spans: spans(item[2]) }) }
+    else if (quote) { flush(); out.push({ kind: 'quote', spans: spans(quote[1]) }) }
+    else para.push(line.trim())
+  }
+  flush()
+  return out
+}
+
+/// A block's inline marks. Code is taken first, so nothing inside it is read as a mark.
+export function spans(text: string): Span[] {
+  const out: Span[] = []
+  const mark = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|\[([^\]]+)\]\(([^)\s]+)\)/g
+  let at = 0
+  for (let m = mark.exec(text); m; m = mark.exec(text)) {
+    if (m.index > at) out.push({ text: text.slice(at, m.index) })
+    if (m[1] !== undefined) out.push({ text: m[1], code: true })
+    else if (m[2] !== undefined || m[3] !== undefined) out.push({ text: m[2] ?? m[3], strong: true })
+    else if (m[4] !== undefined) out.push({ text: m[4], em: true })
+    else out.push({ text: m[5], href: m[6] })
+    at = m.index + m[0].length
+  }
+  if (at < text.length) out.push({ text: text.slice(at) })
+  return out
+}

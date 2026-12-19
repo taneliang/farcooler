@@ -42,6 +42,8 @@ test('a launch address is the bridge\'s origin and its token; anything else is n
   assert.equal(launchOf('http://127.0.0.1:41234/'), null)
   assert.equal(addressOf(`farcooler-spike://runner?at=${encodeURIComponent(ADDRESS)}`), ADDRESS)
   assert.equal(addressOf('farcooler-spike://needs'), null)
+  assert.equal(addressOf('farcooler-spike://needs?at=x'), null)
+  assert.equal(addressOf(`http://127.0.0.1:8081/needs?at=${encodeURIComponent(ADDRESS)}`), ADDRESS)
   assert.equal(addressOf(null), null)
 })
 
