@@ -1,0 +1,102 @@
+
+=== Sign in and connect on laptop
+  1. tap open the app (322 ms)
+  3. tap Make Passkey (passkey touch) (61 ms)
+  5. tap Register This Browser (passkey touch) (47 ms)
+  [observe] the runner list says: “Open Your Runners in This Browser Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here. Your Runners build-box Last heard from 3 days ago Open in This Browser ”
+  7. tap Add a New Runner (26 ms)
+  9. tap Copy Command (the command) (14 ms)
+  10. offDevice at studio’s terminal: paste and run the command, answer yes (8 ms)
+  11. wait the code to compare: 2.3 s
+  13. offDevice compare the code with the runner’s terminal (0 ms)
+  14. tap They Match (16 ms)
+  [observe] the terminal ended: “Done. Chrome on Linux can open studio now. studio is in your account now.”
+  [observe] after approval, a screen asks “studio is in your account and opens here” for one more tap
+  16. tap Connect to studio (passkey touch) (28 ms)
+  18. wait connected and at work: 0.0 s
+  = {"tap":7,"type":0,"key":0,"offDevice":2}, waited 3.0 s, 3 passkey touches
+
+=== Sign in and connect on tablet
+  1. tap open the app (274 ms)
+  3. tap Use Passkey (passkey touch) (227 ms)
+  [observe] after approval, a screen asks “Connect to studio” for one more tap
+  5. tap Connect (passkey touch) (216 ms)
+  7. wait connected and at work: 0.0 s
+  = {"tap":3,"type":0,"key":0,"offDevice":0}, waited 0.2 s, 2 passkey touches
+
+=== Add a browser on phone
+  1. tap open the app (215 ms)
+  [confusion] a browser that has never had a passkey opens on “Reconnect with your passkey”; the way on is the second button, Make a New Passkey
+  3. tap Make a New Passkey (202 ms)
+  5. tap Make Passkey (passkey touch) (219 ms)
+  7. tap Register This Browser (passkey touch) (218 ms)
+  [observe] the runner list says: “Open Your Runners in This Browser Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here. Your Runners build-box Last heard from 3 days ago Open in This Browser ”
+  9. tap “Open in This Browser” for studio (207 ms)
+  11. tap the door’s “Show QR Code” (227 ms)
+  13. tap Approve from the runner CLI (213 ms)
+  14. tap Copy Code (the offer) (224 ms)
+  15. offDevice send the code to the laptop (a message to self, AirDrop) (0 ms)
+
+=== Add a browser on laptop
+  1. tap the runner at the sidebar’s foot (32 ms)
+  2. tap Devices (51 ms)
+  3. wait the device list: 0.0 s
+  4. type paste the phone’s code (4 ms)
+  5. tap Check (31 ms)
+  6. wait what to compare: 0.0 s
+  7. tap Approve (passkey touch) (32 ms)
+  8. wait the code to compare: 0.1 s
+  9. offDevice read the code to the phone: They Match is tapped there (1 ms)
+  = {"tap":4,"type":1,"key":0,"offDevice":1}, waited 0.1 s, 1 passkey touches
+  [dead-end] the same screen came back: |enroll
+  17. offDevice compare the code with the approving screen (0 ms)
+  18. tap They Match (199 ms)
+  [observe] after approval, a screen asks “studio opens in this browser now” for one more tap
+  20. tap Connect to studio (passkey touch) (201 ms)
+  22. wait connected and at work: 0.0 s
+  = {"tap":10,"type":0,"key":0,"offDevice":2}, waited 0.2 s, 4 passkey touches
+  10. tap Close the devices sheet (39 ms)
+  = {"tap":5,"type":1,"key":0,"offDevice":1}, waited 0.1 s, 3 passkey touches
+
+=== Talk to the orchestrator on laptop
+  1. tap Board (in the sidebar) (28 ms)
+  2. tap “Start Orchestrator” (33 ms)
+  3. wait the orchestrator to start: 0.2 s
+  4. type “What needs me today?” (61 ms)
+  5. tap Send (37 ms)
+  6. wait the runner’s answer: 0.0 s
+  [observe] past the lease: the runner's own gate answered “The orchestrator isn’t running in this pane.”, as it does the device that started it (the fixture's orchestrator is a stub, which takes no message)
+  [observe] extra taps after Send: 0
+  = {"tap":3,"type":1,"key":0,"offDevice":0}, waited 0.2 s, 0 passkey touches
+
+=== Talk to the orchestrator on phone
+  1. tap Home (in the tab bar) (213 ms)
+  [observe] Home is the Glacier pane, with the orchestrator running
+  [observe] no Start: the orchestrator is already there, or this screen does not offer it
+  2. type “Anything blocked?” (45 ms)
+  3. tap Send (232 ms)
+  4. wait the runner’s answer: 0.0 s
+  [observe] past the lease: the runner's own gate answered “The orchestrator isn’t running in this pane.”, as it does the device that started it (the fixture's orchestrator is a stub, which takes no message)
+  [observe] extra taps after Send: 0
+  [observe] the laptop says “Viewer · Another client took over this terminal.”
+  [observe] the laptop kept its draft “a draft on the laptop”
+  = {"tap":2,"type":1,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== Talk to the orchestrator on tablet
+  1. tap Board (icon) (196 ms)
+  2. tap “Open the orchestrator” (237 ms)
+  [observe] no Start: the orchestrator is already there, or this screen does not offer it
+  3. type “Summarise the board” (51 ms)
+  4. tap Send (216 ms)
+  5. wait the runner’s answer: 0.0 s
+  [observe] past the lease: the runner's own gate answered “The orchestrator isn’t running in this pane.”, as it does the device that started it (the fixture's orchestrator is a stub, which takes no message)
+  [observe] extra taps after Send: 0
+  [observe] the phone says “Viewer · Another client took over this terminal.”
+  [observe] the phone kept its draft “a draft on the phone”
+  = {"tap":3,"type":1,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== Talk to the orchestrator: Home again on phone
+  1. tap Board (in the tab bar) (202 ms)
+  2. tap Home (in the tab bar) (222 ms)
+  [observe] Home is the Glacier pane; it says “Viewer · Another client took over this terminal.”
+  = {"tap":2,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches

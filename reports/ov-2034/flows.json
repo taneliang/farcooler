@@ -1,0 +1,848 @@
+[
+ {
+  "name": "Talk to the orchestrator",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (in the sidebar)",
+    "ms": 28,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-01-board-in-the-sidebar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "“Start Orchestrator”",
+    "ms": 33,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-02-start-orchestrator.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the orchestrator to start",
+    "ms": 182,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "type",
+    "label": "“What needs me today?”",
+    "ms": 61,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-04-what-needs-me-today.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 37,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-05-send.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "the runner’s answer",
+    "ms": 37,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "past the lease: the runner's own gate answered “The orchestrator isn’t running in this pane.”, as it does the device that started it (the fixture's orchestrator is a stub, which takes no message)",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "text": "extra taps after Send: 0",
+    "at": 6
+   }
+  ],
+  "count": {
+   "tap": 3,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 219,
+  "started": 1797702465901,
+  "touchesAtStart": 9,
+  "extraTaps": 0,
+  "answer": "The orchestrator isn’t running in this pane.",
+  "ms": 5039,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Talk to the orchestrator",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Home (in the tab bar)",
+    "ms": 213,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-phone-01-home-in-the-tab-bar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "type",
+    "label": "“Anything blocked?”",
+    "ms": 45,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-phone-02-anything-blocked.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 232,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-phone-03-send.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the runner’s answer",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "Home is the Glacier pane, with the orchestrator running",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "text": "no Start: the orchestrator is already there, or this screen does not offer it",
+    "at": 1
+   },
+   {
+    "kind": "observe",
+    "text": "past the lease: the runner's own gate answered “The orchestrator isn’t running in this pane.”, as it does the device that started it (the fixture's orchestrator is a stub, which takes no message)",
+    "at": 4
+   },
+   {
+    "kind": "observe",
+    "text": "extra taps after Send: 0",
+    "at": 4
+   },
+   {
+    "kind": "observe",
+    "text": "the laptop says “Viewer · Another client took over this terminal.”",
+    "at": 4
+   },
+   {
+    "kind": "observe",
+    "text": "the laptop kept its draft “a draft on the laptop”",
+    "at": 4
+   },
+   {
+    "kind": "shot",
+    "text": "talk-to-the-orchestrator-phone-04-the-laptop-as-viewer.png",
+    "at": 4
+   }
+  ],
+  "count": {
+   "tap": 2,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 1,
+  "started": 1797702470940,
+  "touchesAtStart": 9,
+  "extraTaps": 0,
+  "answer": "The orchestrator isn’t running in this pane.",
+  "viewer": {
+   "device": "laptop",
+   "says": "Viewer · Another client took over this terminal.",
+   "draftKept": true
+  },
+  "ms": 6478,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Talk to the orchestrator",
+  "device": "tablet",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (icon)",
+    "ms": 196,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-01-board-icon.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "“Open the orchestrator”",
+    "ms": 237,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-02-open-the-orchestrator.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "type",
+    "label": "“Summarise the board”",
+    "ms": 51,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-03-summarise-the-board.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 216,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-04-send.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "the runner’s answer",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "no Start: the orchestrator is already there, or this screen does not offer it",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "text": "past the lease: the runner's own gate answered “The orchestrator isn’t running in this pane.”, as it does the device that started it (the fixture's orchestrator is a stub, which takes no message)",
+    "at": 5
+   },
+   {
+    "kind": "observe",
+    "text": "extra taps after Send: 0",
+    "at": 5
+   },
+   {
+    "kind": "observe",
+    "text": "the phone says “Viewer · Another client took over this terminal.”",
+    "at": 5
+   },
+   {
+    "kind": "observe",
+    "text": "the phone kept its draft “a draft on the phone”",
+    "at": 5
+   },
+   {
+    "kind": "shot",
+    "text": "talk-to-the-orchestrator-tablet-05-the-phone-as-viewer.png",
+    "at": 5
+   }
+  ],
+  "count": {
+   "tap": 3,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 1,
+  "started": 1797702477418,
+  "touchesAtStart": 9,
+  "extraTaps": 0,
+  "answer": "The orchestrator isn’t running in this pane.",
+  "viewer": {
+   "device": "phone",
+   "says": "Viewer · Another client took over this terminal.",
+   "draftKept": true
+  },
+  "ms": 6767,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Talk to the orchestrator: Home again",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (in the tab bar)",
+    "ms": 202,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-home-again-phone-01-board-in-the-tab-bar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Board"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Active",
+      "Backlog",
+      "Done",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Home (in the tab bar)",
+    "ms": 222,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-home-again-phone-02-home-in-the-tab-bar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "Home is the Glacier pane; it says “Viewer · Another client took over this terminal.”",
+    "at": 2
+   }
+  ],
+  "count": {
+   "tap": 2,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 0,
+  "started": 1797702484187,
+  "touchesAtStart": 9,
+  "ms": 2000,
+  "passkeyTouches": 0
+ }
+]

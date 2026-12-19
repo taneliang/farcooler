@@ -1,0 +1,54 @@
+[
+ {
+  "flow": "Talk to the orchestrator",
+  "device": "laptop",
+  "taps": 3,
+  "typed": 1,
+  "keys": 0,
+  "offDevice": 0,
+  "waitS": 0.2,
+  "longestWaitS": 0.2,
+  "passkeyTouches": 0,
+  "deadEnds": 0,
+  "confusions": 0
+ },
+ {
+  "flow": "Talk to the orchestrator",
+  "device": "phone",
+  "taps": 2,
+  "typed": 1,
+  "keys": 0,
+  "offDevice": 0,
+  "waitS": 0.0,
+  "longestWaitS": 0.0,
+  "passkeyTouches": 0,
+  "deadEnds": 0,
+  "confusions": 0
+ },
+ {
+  "flow": "Talk to the orchestrator",
+  "device": "tablet",
+  "taps": 3,
+  "typed": 1,
+  "keys": 0,
+  "offDevice": 0,
+  "waitS": 0.0,
+  "longestWaitS": 0.0,
+  "passkeyTouches": 0,
+  "deadEnds": 0,
+  "confusions": 0
+ },
+ {
+  "flow": "Talk to the orchestrator: Home again",
+  "device": "phone",
+  "taps": 2,
+  "typed": 0,
+  "keys": 0,
+  "offDevice": 0,
+  "waitS": 0.0,
+  "longestWaitS": 0.0,
+  "passkeyTouches": 0,
+  "deadEnds": 0,
+  "confusions": 0
+ }
+]
