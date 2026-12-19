@@ -1,37 +1,72 @@
-/// The core for the native tree (ov-1963): the hidden DOM component that runs
-/// fc-web, and the bridge to it (bridge.ts) as context. `useCore()` is the
-/// bridge; a call made while the wasm loads waits for it.
+/// The core for the native tree (ov-1963, ov-1964): the hidden DOM component
+/// that runs fc-web, and the bridge to it (bridge.ts) as context. `useCore()`
+/// is the bridge; a call made while the wasm loads waits for it.
+///
+/// It holds the runner's channels too (runner/wire.ts): the component asks for
+/// one with `wireOpen`, and each message from the runner goes back to it
+/// through the handle's `wire`. Where they go is `useCore().runner.at`, set
+/// once the launch token is traded (App.tsx). The component's `event`s are
+/// handed to each of `runner.events`.
 
 import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import GlacierCore, { type CoreHandle } from '../dom/GlacierCore'
+import { makeWires, type Socket, type WireAt, type Wires } from '../runner/wire'
 import { makeBridge, type Answer, type Bridge } from './bridge'
 
-const CoreContext = createContext<Bridge | null>(null)
+/// The runner's side of the component.
+export interface RunnerHost {
+  at: WireAt | null
+  readonly wires: Wires
+  readonly events: Set<(link: number, json: string) => void>
+}
 
-export function useCore(): Bridge {
+type CoreValue = Bridge & { runner: RunnerHost }
+const CoreContext = createContext<CoreValue | null>(null)
+
+export function useCore(): CoreValue {
   const core = useContext(CoreContext)
   if (!core) throw new Error('useCore outside CoreProvider')
   return core
 }
 
+/// React Native's WebSocket takes headers as a third argument; the bridge wants its own origin.
+type NativeSocket = new (url: string, protocols: string[], options: { headers: Record<string, string> }) => Socket
+const socket = (url: string, protocols: string[], origin: string): Socket =>
+  new (WebSocket as unknown as NativeSocket)(url, protocols, { headers: { origin } })
+
 export function CoreProvider({ children }: { children: ReactNode }): ReactNode {
   const handle = useRef<CoreHandle>(null)
-  const bridge = useMemo(() => makeBridge((id, call, arg) => {
-    const ask = handle.current?.ask
-    if (typeof ask === 'function') ask(id, call, arg)
-    else bridge.fail('the core went away')
-  }), [])
+  const value = useMemo<CoreValue>(() => {
+    const bridge = makeBridge((id, call, arg) => {
+      const ask = handle.current?.ask
+      if (typeof ask === 'function') ask(id, call, arg)
+      else bridge.fail('the core went away')
+    })
+    const runner: RunnerHost = {
+      at: null,
+      events: new Set(),
+      wires: makeWires(() => runner.at, socket, (id, data) => handle.current?.wire?.(id, data)),
+    }
+    return Object.assign(bridge, { runner })
+  }, [])
   // Stable, so the DOM component's page loads once.
-  const answer = useCallback(async (a: Answer) => bridge.answer(a), [bridge])
-  const ready = useCallback(async (ms: number) => bridge.ready(ms), [bridge])
-  const failed = useCallback(async (why: string) => bridge.fail(why), [bridge])
+  const answer = useCallback(async (a: Answer) => value.answer(a), [value])
+  const ready = useCallback(async (ms: number) => value.ready(ms), [value])
+  const failed = useCallback(async (why: string) => value.fail(why), [value])
+  const wireOpen = useCallback((id: number) => value.runner.wires.open(id), [value])
+  const wireSend = useCallback(async (id: number, data: string) => value.runner.wires.send(id, data), [value])
+  const wireClose = useCallback(async (id: number) => value.runner.wires.close(id), [value])
+  const event = useCallback(async (link: number, json: string) => {
+    for (const listener of [...value.runner.events]) listener(link, json)
+  }, [value])
   return (
-    <CoreContext.Provider value={bridge}>
+    <CoreContext.Provider value={value}>
       {children}
       <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <GlacierCore ref={handle} answer={answer} ready={ready} failed={failed} dom={{ style: styles.page, matchContents: false }} />
+        <GlacierCore ref={handle} answer={answer} ready={ready} failed={failed} wireOpen={wireOpen} wireSend={wireSend} wireClose={wireClose} event={event}
+          dom={{ style: styles.page, matchContents: false }} />
       </View>
     </CoreContext.Provider>
   )

@@ -10,9 +10,16 @@
 ///
 /// No imports: the Node tests load this file as it is.
 
-/// The core's functions the native screens call, by their fc-web names.
-export const CORE_CALLS = ['glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords'] as const
+/// The core's functions the native screens call, by their fc-web names, and
+/// the runner connection's (ov-1964, runner/link.ts): `linkDial` opens a
+/// session in the hidden component, the others are its `PushLink`'s calls.
+export const CORE_CALLS = ['glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'linkDial', 'linkRead', 'linkFollow', 'linkOlder', 'linkWrite', 'linkClose'] as const
 export type CoreCall = (typeof CORE_CALLS)[number]
+
+/// How long a call may go unanswered (ms), where it isn't the default. A dial
+/// waits on sign-in; a follow is held by the runner while nothing changes
+/// (glacier-link.ts's FOLLOW_WAIT_MS, 20 s).
+const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000 }
 
 /// What the hidden component answers: the function's JSON text, or why it
 /// couldn't, and how long the wasm took in the WebView (ms).
@@ -76,10 +83,11 @@ export function makeBridge(send: (id: number, call: CoreCall, arg: string) => vo
     const w = waiting.get(id)
     if (!w) return
     w.at = now()
+    const wait = options.timeoutMs ?? TIMEOUTS[w.call] ?? timeoutMs
     w.timer = setTimeout(() => {
       waiting.delete(id)
-      w.reject(new Error(`the core didn't answer ${w.call} in ${timeoutMs} ms`))
-    }, timeoutMs)
+      w.reject(new Error(`the core didn't answer ${w.call} in ${wait} ms`))
+    }, wait)
     send(id, w.call, w.arg)
   }
 

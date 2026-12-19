@@ -1,0 +1,146 @@
+/// A real runner for the native screens (ov-1964, ov-1945's plan item 4):
+/// Glacier's `PushTransport` on the native side, over a `PushLink` whose calls
+/// cross the DOM bridge to the hidden component (dom/GlacierCore), where the
+/// web client's own link (`runnerLink`, services/web/src/client/glacier-link.ts)
+/// runs over fc-web's session. So a topic is read, an event heard and an
+/// answer written exactly as Glacier on the web does them; only the reads'
+/// and events' JSON crosses into Hermes. The bytes on the wire are wire.ts's.
+///
+/// The connection dials, connects the transport, and when the runner is lost
+/// dials again, a second, then four, up to thirty: the transport resets
+/// every open topic on the new link, so each is read again from a snapshot.
+///
+/// Only type imports: the Node tests load this file as it is.
+
+import type { Changes, Page, Topic } from '@farcooler/glacier-core/protocol/messages'
+import type { PushLink, TopicRead } from '@farcooler/glacier-core/protocol/push'
+import type { Write } from '@farcooler/glacier-core/protocol/transport'
+
+/// The bridge's calls the link makes.
+export interface LinkCalls {
+  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkClose', arg?: string): Promise<string>
+}
+
+/// What a dial answers: the session's id in the component, and the runner's workspaces.
+export interface Dialed {
+  link: number
+  workspaces: { id: string; name?: string }[]
+}
+
+/// One session's `PushLink`, its calls by the session's id. `hear` is given
+/// each event the component heard on this session.
+export function bridgedLink(core: LinkCalls, link: number): PushLink & { hear(json: string): void } {
+  let listener: ((json: string) => void) | null = null
+  const ask = <T>(call: Parameters<LinkCalls['call']>[0], body: object): Promise<T> =>
+    core.call(call, JSON.stringify({ link, ...body })).then(out => JSON.parse(out) as T)
+  return {
+    subscribe: heard => { listener = heard },
+    hear: json => listener?.(json),
+    read: topic => ask<TopicRead>('linkRead', { topic }),
+    follow: (topic, after) => ask<{ changes: Changes; after: string } | null>('linkFollow', { topic, after }),
+    older: (topic: Topic, before: string) => ask<Page>('linkOlder', { topic, before }),
+    async write(action: Write) {
+      // A message's files are bytes; JSON doesn't carry them, and no native screen sends one yet.
+      if (action.action === 'say' && action.files?.length) throw new Error('unsupported')
+      await ask<null>('linkWrite', { write: action })
+    },
+  }
+}
+
+/// How the connection stands, for the screens.
+export type Status =
+  | { state: 'dialing'; tries: number; why?: string }
+  | { state: 'live'; workspaces: Dialed['workspaces'] }
+  | { state: 'lost'; why: string; retryMs: number }
+  | { state: 'closed' }
+
+export interface Connection {
+  readonly status: Status
+  /// Told each time `status` moves.
+  onStatus(listener: () => void): () => void
+  dispose(): void
+}
+
+export interface ConnectionDeps {
+  core: LinkCalls
+  /// The transport's `connect`: the first link, and each that replaces a lost one.
+  connect(link: PushLink): void
+  after(run: () => void, ms: number): () => void
+  /// What happened to the connection, for the local test setup's log.
+  log?(what: string, detail: object): void
+}
+
+const RETRY_MS = 1000
+const RETRY_MAX_MS = 30_000
+
+/// Dial now, and again whenever the runner is lost. `hear` is the component's
+/// `event` prop: an event of a session, by its id.
+export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: number, json: string): void } {
+  let status: Status = { state: 'dialing', tries: 0 }
+  const listeners = new Set<() => void>()
+  const set = (next: Status): void => {
+    status = next
+    for (const listener of [...listeners]) listener()
+  }
+  let current: (PushLink & { hear(json: string): void }) | null = null
+  let currentId = -1
+  let failures = 0
+  let cancel: (() => void) | null = null
+  let over = false
+
+  const again = (why: string): void => {
+    if (over) return
+    const retryMs = Math.min(RETRY_MS * 2 ** failures++, RETRY_MAX_MS)
+    set({ state: 'lost', why, retryMs })
+    cancel = deps.after(() => void dial(), retryMs)
+  }
+
+  const dial = async (): Promise<void> => {
+    cancel = null
+    if (over) return
+    set({ state: 'dialing', tries: failures + 1 })
+    let dialed: Dialed
+    try {
+      dialed = JSON.parse(await deps.core.call('linkDial', '')) as Dialed
+    } catch (e) {
+      deps.log?.('runner: dial', { ok: false, text: String((e as Error).message ?? e) })
+      return again(String((e as Error).message ?? e))
+    }
+    if (over) return void deps.core.call('linkClose', JSON.stringify({ link: dialed.link })).catch(() => {})
+    failures = 0
+    currentId = dialed.link
+    current = bridgedLink(deps.core, dialed.link)
+    deps.log?.('runner: dial', { ok: true, link: dialed.link, workspaces: dialed.workspaces.length })
+    deps.connect(current)
+    set({ state: 'live', workspaces: dialed.workspaces })
+  }
+
+  void dial()
+  return {
+    get status() { return status },
+    onStatus(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    hear(link, json) {
+      if (link !== currentId || !current) return
+      current.hear(json)
+      // The transport has let this link go (push.ts's `lost`): the session is done, and another is dialed.
+      if (json.includes('"kind":"lost"')) {
+        const gone = currentId
+        current = null
+        currentId = -1
+        void deps.core.call('linkClose', JSON.stringify({ link: gone })).catch(() => {})
+        deps.log?.('runner: lost', { link: gone, event: json })
+        again('lost')
+      }
+    },
+    dispose() {
+      over = true
+      cancel?.()
+      if (currentId >= 0) void deps.core.call('linkClose', JSON.stringify({ link: currentId })).catch(() => {})
+      current = null
+      set({ state: 'closed' })
+    },
+  }
+}
