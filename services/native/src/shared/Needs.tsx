@@ -307,7 +307,8 @@ export function Needs(props: NeedsProps): ReactNode {
       {gone && <Text ref={goneNote} {...look([s.note, s.noteText], { c: 'g-needs-gone', role: 'status', tabIndex: -1 })}>{words.gone}</Text>}
       {props.notes?.map(note => (
         <View key={note.runner} {...look(s.note, { c: 'g-needs-runner', role: 'status', data: { runner: note.runner } })}>
-          <Text {...look(s.noteText)}>{note.text}</Text>
+          {/* The text a span of its own, as the web's note had it: a Text in a Text. */}
+          <Text {...look(s.noteText)}><Text>{note.text}</Text></Text>
           {note.action && note.run && <Action variant="ghost" label={note.action} s={s} onPress={note.run} />}
         </View>
       ))}
