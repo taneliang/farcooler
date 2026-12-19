@@ -100,6 +100,8 @@ async function withPage(options, run) {
 
 const row = (page, key) => page.locator(`.g-landing-row[data-landing="${key}"]`)
 const line = (page, key) => row(page, key).locator('.g-landing-line')
+// ov-2018: the Failed row's reason is read without opening it, as ov-1751 draws it.
+const whole = (page, key) => line(page, key).locator('.g-landing-note').evaluate(n => n.scrollWidth <= n.clientWidth)
 const heads = page => page.locator('.g-landings-head').evaluateAll(nodes => nodes.map(n => n.innerText.replace(/\s+/g, ' ').trim()))
 const repaired = page => page.evaluate(() => window.__frame.repaired)
 const menu = async (page, key) => {
@@ -252,6 +254,7 @@ await test('a phone: 48 px rows without the id, its buttons a finger wide, no si
   const width = async key => (await line(page, key).locator('.g-title').boundingBox()).width
   assert.equal(await width('ov-1731'), await width('ov-1737'))
   assert.ok(await width('ov-1741') > 150 && await width('ov-1736') > 60)
+  assert.equal(await whole(page, 'ov-1736'), true, 'the Failed reason is drawn whole')
   for (const n of await page.locator('.g-commit-title').all()) assert.ok((await n.boundingBox()).width > 200)
 }))
 
@@ -275,6 +278,7 @@ for (const width of [1280, 768]) {
     const titleWidth = async key => (await line(page, key).locator('.g-title').boundingBox()).width
     assert.ok(await titleWidth('ov-1736') > 200, `ov-1736's title is ${await titleWidth('ov-1736')} px`)
     assert.equal(await line(page, 'ov-1741').locator('.g-title').evaluate(n => n.scrollWidth <= n.clientWidth), true)
+    assert.equal(await whole(page, 'ov-1736'), true, 'the Failed reason is drawn whole')
     // ov-2018: a note's width depends on the font, so a long one stands in for a wide font: the note gives way, not the title.
     await line(page, 'ov-1736').locator('.g-landing-note').evaluate(n => { n.textContent = 'rust-tests timed out '.repeat(4) })
     assert.ok(await titleWidth('ov-1736') > 200, `beside a long note, ov-1736's title is ${await titleWidth('ov-1736')} px`)
