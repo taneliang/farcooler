@@ -596,7 +596,6 @@ dependencies = [
 name = "farcooler-core"
 version = "0.1.0"
 dependencies = [
- "farcooler-ffi-guard",
  "farcooler-protocol",
  "libc",
  "serde",
@@ -606,13 +605,6 @@ dependencies = [
  "toml_edit",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "farcooler-ffi-guard"
-version = "0.1.0"
-dependencies = [
- "tracing",
 ]
 
 [[package]]

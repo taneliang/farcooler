@@ -12,7 +12,7 @@ use farcooler_transport::codec::{FrameReader, FrameWriter};
 use serde_json::json;
 
 use super::*;
-use crate::ffi::phone_path_tests::a_runner;
+use crate::test_support::a_runner;
 
 /// A real ed25519 key, as a phone's offer carries one.
 const BOBS_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1iLbeqDzK4CDeUC3t+ffVPDI9Gk+sBwIZqJZW1NfS5 bob-phone";

@@ -3,7 +3,7 @@
 //!
 //! The page is one line, `{"page": {...}}`; each follow that changed
 //! something is one line, `{"changes": {...}}`, in the shapes the FFI gives
-//! the apps (`ffi/rows_args.rs`). A reset (the runner restarted, or the pane
+//! the apps. A reset (the runner restarted, or the pane
 //! moved to another conversation) prints a fresh page.
 
 use std::io::Write;

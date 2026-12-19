@@ -1,8 +1,7 @@
 //! `farcooler client` — which devices may log in to this runner.
 //!
 //! The Mac's half of device onboarding. A phone reaches `client.list`,
-//! `client.enroll` and `client.revoke` through the FFI in
-//! `crates/client/src/ffi.rs`; a Mac reaches them through here, and the split is
+//! `client.enroll` and `client.revoke` through `Session`; a Mac reaches them through here, and the split is
 //! not duplication for its own sake. The CLI runs real `ssh`, so it inherits the
 //! agent, the passphrase prompt, `ProxyJump` and everything else a person has
 //! already set up — and a phone has no `ssh` at all.

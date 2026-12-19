@@ -244,7 +244,7 @@ pub struct Session {
 /// The consequence is the one that makes the whole push path cheap: losing one
 /// of these is harmless as long as the client learns it missed SOMETHING, so
 /// the boundary is free to drop and coalesce rather than buffer. See
-/// `EventQueue` in `ffi.rs`, which is where that policy is written down.
+/// the event queue the app boundary kept, where that policy was written down.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FleetEvent {
     /// The daemon dropped events addressed to this connection, and cannot

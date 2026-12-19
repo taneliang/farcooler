@@ -1,6 +1,0 @@
-// Makes the terminal core importable as a Swift module. See the client core's
-// module map for why an XCFramework needs one.
-module FarCoolerVT {
-    header "farcooler_vt.h"
-    export *
-}

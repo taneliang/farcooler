@@ -197,9 +197,8 @@ mod tests {
         assert!(json(r#"{"schema":2,"needs_you":[]}"#).contains("invalid"));
     }
 
-    #[cfg(feature = "native")]
     #[test]
-    fn shared_adapter_fixture_through_native_bridge() {
+    fn shared_adapter_fixture_through_the_adapter() {
         let input = include_str!("../../../test/fixtures/needs-you-aggregate.json");
         let answer: Value = serde_json::from_str(&json(input)).unwrap();
         let shown: NeedsYouAggregateView = serde_json::from_value(answer["needs_you"].clone()).unwrap();
@@ -207,14 +206,6 @@ mod tests {
             [("z", "ask"), ("a", "pr"), ("a", "fyi"), ("a", "future")]);
         assert_eq!(shown.counted_total, 3);
         assert_eq!(shown.runner_counts.iter().map(|b| b.count).collect::<Vec<_>>(), [2, 0, 1]);
-        let request = std::ffi::CString::new(input).unwrap();
-        unsafe {
-            let bridge = crate::ffi::farcooler_client_plan_view;
-            let needed = bridge(request.as_ptr(), std::ptr::null_mut(), 0);
-            let mut bytes = vec![0; needed];
-            assert_eq!(bridge(request.as_ptr(), bytes.as_mut_ptr(), bytes.len()), needed);
-            assert_eq!(bytes, json(input).as_bytes());
-        }
     }
 
     #[test]

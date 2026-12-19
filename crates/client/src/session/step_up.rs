@@ -250,22 +250,3 @@ impl Session {
         }
     }
 }
-
-/// A signed action's answer as an app reads it, in the shape the plain call
-/// answers: the device list, an enrollment, the people, or a key's state.
-pub(crate) fn value_json(value: &result::Value) -> Result<serde_json::Value, SessionError> {
-    Ok(match value {
-        result::Value::CeremonyAuthority(a) => json!({ "runner_key": a.runner_key, "device": a.device, "signature": a.signature }),
-        result::Value::ClientList(l) => enrolled_json(&l.items),
-        result::Value::ClientEnroll(r) => enroll_json(r),
-        result::Value::MemberList(l) => crate::members_json::members_json(l),
-        result::Value::StepUpKeyState(s) => key_state_json(s),
-        result::Value::TaskNote(n) => crate::tasks_json::note_json(n),
-        other => return Err(wrong("step_up_answer", other)),
-    })
-}
-
-/// A key's state: `{clientId, state, code}`.
-pub(crate) fn key_state_json(s: &farcooler_protocol::v1::StepUpKeyState) -> serde_json::Value {
-    json!({ "clientId": s.client_id, "state": s.state, "code": s.code })
-}

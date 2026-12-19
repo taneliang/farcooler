@@ -73,8 +73,7 @@ async fn seed(session: &Session, h: &Harness, item: &str, revision: u64, sequenc
     assert!(receipt.pointer("/receipt/result/Ok").is_some(),"seed {item} revision={revision} sequence={sequence}: {receipt}");
 }
 async fn call(session: &Session, method: &str, args: serde_json::Value) -> serde_json::Value {
-    // The same dispatch arm C and JNI use; WASM delegates to workflow_call.
-    crate::ffi::workflow_test_dispatch(session,method,&args).await.unwrap()
+    session.workflow_call(method,args).await.unwrap()
 }
 
 /// A real queued group's group-only verbs must survive the authenticated Plan read,
@@ -138,7 +137,7 @@ async fn landing_group_reaches_the_plan_over_the_socket() {
         }
     }).await;
     let session = Session::connect_local(&h.socket).await.unwrap();
-    let plan = call(&session, "plan.get", json!({ "workspace": h.workspace })).await;
+    let plan = session.plan_with_workflow(h.workspace).await.unwrap();
     assert_eq!(plan["workflow"]["landingGroups"][0]["members"], json!(["ov-1105"]));
     let response: serde_json::Value = serde_json::from_str(&crate::plan_view::json(&json!({
         "schema": 1, "plan": plan, "context": { "style": "apple" }

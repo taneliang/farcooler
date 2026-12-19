@@ -62,7 +62,6 @@ def graph(metadata):
 EVERY = None
 READERS = {
     "crates/agent-hooks/tests/fixtures/": "agent-hooks core",
-    "crates/client/include/": "client",
     "crates/client/src/testdata/": "cli client daemon",
     "crates/core/captures/": "client core daemon",
     "crates/core/fixtures/": "core daemon store",
@@ -74,7 +73,6 @@ READERS = {
     "crates/daemon/tests/fixtures/": "daemon",
     "crates/store/fixtures/": "store",
     "crates/store/src/migrate/": "store",
-    "crates/vt/include/": "vt",
     "crates/workflow/tests/fixtures/": "workflow",
     ".claude/agent/reports/ov-1071/workflow-main.json": "client daemon store",
     "docs/light-review.md": "daemon",

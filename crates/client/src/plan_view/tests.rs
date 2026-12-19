@@ -239,22 +239,6 @@ fn a_bad_request_says_invalid() {
     }
 }
 
-#[cfg(feature = "native")]
-#[test]
-fn the_c_bridge_answers_the_same_bytes() {
-    let case = &cases()[0];
-    let input = request(case, "apple").to_string();
-    let output = json(&input);
-    unsafe {
-        let request = std::ffi::CString::new(input).unwrap();
-        let bridge = crate::ffi::farcooler_client_plan_view;
-        let needed = bridge(request.as_ptr(), std::ptr::null_mut(), 0);
-        let mut bytes = vec![0; needed];
-        assert_eq!(bridge(request.as_ptr(), bytes.as_mut_ptr(), bytes.len()), needed);
-        assert_eq!(bytes, output.as_bytes());
-    }
-}
-
 /// The view the apps decode, pinned: `board-with-phases` with an engine run
 /// on ov-310, in each case. The Swift and TypeScript renderers were built on
 /// this shape, so a field renamed here must change them too. Rewrite

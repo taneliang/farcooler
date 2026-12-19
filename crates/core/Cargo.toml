@@ -19,12 +19,10 @@ serde_json = { workspace = true, features = ["raw_value"] }
 toml.workspace = true
 toml_edit.workspace = true
 
-# The two the browser cannot build (ov-768): libc's calls have no
-# wasm32-unknown-unknown definitions, and the panic guard refuses a target that
-# aborts on panic, as that one does. Only `local_time`, `shell` and `scratch`
+# What the browser cannot build (ov-768): libc's calls have no
+# wasm32-unknown-unknown definitions. Only `local_time`, `shell` and `scratch`
 # call them, and each says what it does in a browser instead.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-farcooler-ffi-guard.workspace = true
 libc.workspace = true
 
 [dev-dependencies]

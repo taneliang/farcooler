@@ -1,5 +1,5 @@
 //! A terminal's agent rows as JSON, the shape every client reads (ov-366,
-//! ov-776): the phones and the Mac through `ffi/rows_args.rs`, and the browser
+//! ov-776): the phones and the Mac through the C ABI (since removed), and the browser
 //! through crates/web, which has no FFI. One place, so a page and a follow
 //! can't read differently in the browser than on a phone.
 //!

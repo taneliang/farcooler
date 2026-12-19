@@ -18,10 +18,6 @@ pub mod device_keys;
 pub mod changes_json;
 pub mod conversation_words;
 pub mod event_json;
-/// The C ABI the phones and the Mac link: `native` only, as a browser calls
-/// through crates/web's wasm-bindgen surface instead (ov-768).
-#[cfg(feature = "native")]
-pub mod ffi;
 pub mod files_json;
 pub mod glacier_board;
 pub mod glacier_landings;
@@ -61,3 +57,6 @@ pub mod recovery_view;
 pub mod account_view;
 
 pub mod workday;
+
+#[cfg(all(test, feature = "native"))]
+pub(crate) mod test_support;

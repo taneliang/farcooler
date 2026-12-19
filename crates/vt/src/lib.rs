@@ -1,22 +1,18 @@
 //! The shared terminal core.
 //!
-//! One VT emulator, in Rust, behind a Far Cooler-owned C ABI, consumed by the
-//! Mac, iOS and Android clients. Each platform writes only a renderer: it asks
-//! for the grid and draws cells. Parsing, the screen model, the cursor, scroll
-//! regions, the alternate screen and character attributes live here, once.
-//!
-//! The design's original choice for this slot was `libghostty-vt`. This fills
-//! the same slot with `alacritty_terminal`, which is published and semver
-//! stable, is the language the daemon already uses so there is one toolchain,
-//! and is proven in Alacritty. Should libghostty stabilise, only this crate
-//! changes: the C ABI and every renderer stay put. That is the point of owning
-//! the boundary.
+//! One VT emulator, in Rust, on `alacritty_terminal`: the parsing, the screen
+//! model, the cursor, scroll regions, the alternate screen and character
+//! attributes live here, once, for the runner's tests to render from.
 
-pub mod ffi;
 pub mod grid;
 pub mod input;
 pub mod url;
 pub mod word;
+
+/// Lock `mutex`, taking the data back from a poisoned one rather than panicking.
+fn locked<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::term::test::TermSize;
@@ -54,7 +50,7 @@ struct Collector {
 
 impl EventListener for Collector {
     fn send_event(&self, event: Event) {
-        let mut s = farcooler_ffi_guard::locked(&self.inner);
+        let mut s = locked(&self.inner);
         #[cfg(test)]
         if test_hook::fire() {
             panic!("forced by the test hook, holding the signal lock");
@@ -330,7 +326,7 @@ impl Terminal {
 
     /// Take whatever the program signalled since the last call.
     pub fn take_signals(&mut self) -> Signals {
-        let mut guard = farcooler_ffi_guard::locked(&self.collector.inner);
+        let mut guard = locked(&self.collector.inner);
         std::mem::take(&mut *guard)
     }
 

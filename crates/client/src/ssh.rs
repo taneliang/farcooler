@@ -579,12 +579,6 @@ impl AsyncRead for ChannelReader {
 #[path = "ssh_liveness_tests.rs"]
 mod liveness_tests;
 
-/// Load a key, for tests in sibling modules that need to prove one is usable.
-#[cfg(all(test, feature = "native"))]
-pub(crate) fn decode_key_for_test(text: &str) -> Result<ssh_key::PrivateKey, SshError> {
-    decode_key(text, None)
-}
-
 #[cfg(all(test, feature = "native"))]
 pub(crate) mod tests {
     use super::*;

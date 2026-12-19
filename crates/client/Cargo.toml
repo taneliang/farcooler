@@ -8,17 +8,11 @@ license.workspace = true
 
 [lib]
 name = "farcooler_client"
-# Both, so iOS links statically and macOS development can link dynamically.
-# staticlib for Apple platforms and the NDK; rlib so the workspace can
-# use it directly. No cdylib: iOS does not load dynamic libraries from an
-# app bundle, and its presence made every iOS build fail at a link step
-# that produces something nothing would ever load.
-crate-type = ["staticlib", "rlib"]
 
 # Two builds of one client (ov-768, plan-763 slice 5).
 #
-# `native`, the default, is every client that runs as a process: the phones'
-# FFI, the CLI and the Mac. russh on aws-lc, tokio's sockets and processes,
+# `native`, the default, is every client that runs as a process: the CLI and
+# the Mac. russh on aws-lc, tokio's sockets and processes,
 # and the fenced `~/.ssh/config` writer.
 #
 # `web` is the browser's (crates/web): russh on ring, an SSH connection the
@@ -34,7 +28,6 @@ crate-type = ["staticlib", "rlib"]
 default = ["native"]
 native = [
     "dep:farcooler-fence",
-    "dep:farcooler-ffi-guard",
     "dep:rand",
     "farcooler-transport/native",
     "russh/aws-lc-rs",
@@ -58,7 +51,6 @@ farcooler-protocol.workspace = true
 # workspace's default features whatever this line says, and the browser's
 # build must not have `native`.
 farcooler-transport = { path = "../transport", default-features = false }
-farcooler-ffi-guard = { workspace = true, optional = true }
 # The ceremony's codes and rules, re-exported as `ceremony` so every caller is
 # unchanged. Their own crate so the browser builds the same rules (ov-764).
 farcooler-ceremony.workspace = true
@@ -105,8 +97,6 @@ rand = { version = "0.10", optional = true }
 # second implementation would drift a missing fsync into a corrupted
 # `~/.ssh/config`, which breaks Zed, git and plain `ssh` at once.
 #
-# The `~/.ssh/config` entry point is still `cfg`-gated in `ffi.rs`, now for the
-# only honest reason left: a phone has no `~/.ssh` for an editor to read.
 farcooler-fence = { workspace = true, optional = true }
 
 # ring asks getrandom 0.2 for randomness, and a browser's is the page's.
@@ -121,7 +111,7 @@ core-foundation = "0.9"
 
 [dev-dependencies]
 tempfile = "3"
-# `phone_path_tests` ends stragglers with `kill`, on every platform that runs the tests (ov-1599).
+# `test_support` ends stragglers with `kill`, on every platform that runs the tests (ov-1599).
 libc.workspace = true
 # A software key signs as the Secure Enclave would, for the step-up tests (ov-856).
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }

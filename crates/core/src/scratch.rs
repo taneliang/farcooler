@@ -30,10 +30,16 @@ pub fn cargo_profile(exe: &Path) -> Option<&Path> {
     (build.file_name()? == "build").then(|| build.parent()).flatten()
 }
 
+/// Run `body`, where a panic must not unwind into C: it is dropped.
+#[cfg(not(target_arch = "wasm32"))]
+fn guarded(body: impl FnOnce()) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+}
+
 /// Registered with `atexit`, where a panic must not unwind into C.
 #[cfg(not(target_arch = "wasm32"))]
 extern "C" fn remove_root() {
-    farcooler_ffi_guard::guarded((), || {
+    guarded(|| {
         if let Some(root) = ROOT.get() {
             let _ = std::fs::remove_dir_all(root);
         }

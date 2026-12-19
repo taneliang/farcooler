@@ -22,13 +22,12 @@ crates/
 ├── transport    Unix socket and SSH stdio adapters, backpressure
 ├── daemon       farcoolerd: git worktree transactions, the board, domain services
 ├── cli          the farcooler command
-├── vt           the terminal emulator the runner's tests render from, behind a C ABI
+├── vt           the terminal emulator the runner's tests render from, 
 ├── client       "talk to a runner": SSH, the protocol, and the web client's view models
 ├── agent-core   the event vocabulary agents' hooks are read into
 ├── agent-hooks  parsing agents' lifecycle hooks
 ├── review       diff parsing, and anchoring review comments to a moving diff
 ├── fence        the fenced block Far Cooler owns in authorized_keys and ssh config
-└── ffi-guard    the panic guard every C ABI function goes through
 services/relay   sign-in, device approval, Web Push and WebRTC signaling, a Cloudflare Worker
 services/web     the web client, a Cloudflare Worker
 proto/           the wire protocol's source of truth

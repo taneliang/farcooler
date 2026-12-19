@@ -208,7 +208,7 @@ def self_test() -> int:
     for path, want in [
         ("crates/daemon/src/service.rs", True),
         ("services/web/src/client/app.ts", True),
-        ("crates/client/src/ffi.rs", True),
+        ("crates/client/src/lib.rs", True),
         ("services/relay/src/index.ts", True),
         ("crates/daemon/tests/rpc_over_socket.rs", False),
         ("services/relay/test/relay.test.ts", False),

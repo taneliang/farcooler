@@ -1203,7 +1203,6 @@ dependencies = [
  "farcooler-core",
  "farcooler-daemon",
  "farcooler-fence",
- "farcooler-ffi-guard",
  "farcooler-protocol",
  "farcooler-store",
  "farcooler-tmux",
@@ -1234,7 +1233,6 @@ dependencies = [
 name = "farcooler-core"
 version = "0.1.0"
 dependencies = [
- "farcooler-ffi-guard",
  "farcooler-protocol",
  "libc",
  "serde",
@@ -1262,7 +1260,6 @@ dependencies = [
  "farcooler-core",
  "farcooler-daemon-contracts",
  "farcooler-fence",
- "farcooler-ffi-guard",
  "farcooler-protocol",
  "farcooler-review",
  "farcooler-rtc",
@@ -1327,13 +1324,6 @@ dependencies = [
  "sha2 0.10.9",
  "ssh-key",
  "tempfile",
- "tracing",
-]
-
-[[package]]
-name = "farcooler-ffi-guard"
-version = "0.1.0"
-dependencies = [
  "tracing",
 ]
 
@@ -1461,7 +1451,6 @@ name = "farcooler-vt"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
- "farcooler-ffi-guard",
 ]
 
 [[package]]

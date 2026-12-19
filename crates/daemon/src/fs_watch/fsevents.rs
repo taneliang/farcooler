@@ -407,7 +407,7 @@ impl Drop for Stream {
         // the callback itself — `dispatch_sync_f` onto the current queue would
         // deadlock — and nothing in the callback drops a stream.
         extern "C" fn teardown(raw: *mut c_void) {
-            farcooler_ffi_guard::guarded((), || {
+            guarded(|| {
                 // SAFETY: `raw` is the `Stream` being dropped, alive for the
                 // whole synchronous call.
                 let this = unsafe { &mut *raw.cast::<Stream>() };
@@ -491,9 +491,14 @@ fn cf_array(paths: &[PathBuf]) -> Option<CFRef> {
     array
 }
 
+/// Run `body`, where a panic must not unwind into FSEvents, which is C: it is dropped.
+fn guarded(body: impl FnOnce()) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+}
+
 /// FSEvents letting go of a stream's `Context`.
 extern "C" fn release_context(info: *const c_void) {
-    farcooler_ffi_guard::guarded((), || {
+    guarded(|| {
         // SAFETY: `info` is the `Box<Context>` handed to `FSEventStreamCreate`,
         // released exactly once, by the stream that owns it.
         drop(unsafe { Box::from_raw(info.cast_mut().cast::<Context>()) });
@@ -509,7 +514,7 @@ extern "C" fn callback(
     ids: *const u64,
 ) {
     // A panic must not unwind into FSEvents, which is C.
-    farcooler_ffi_guard::guarded((), || {
+    guarded(|| {
         // SAFETY: `info` is the `Context` this stream was created with, freed
         // by `release_context` only after the stream is invalidated, which
         // happens on this same queue; without
