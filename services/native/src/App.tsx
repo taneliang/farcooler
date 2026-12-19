@@ -1,6 +1,7 @@
 /// The app (ov-1945, ov-1963): a native stack over Needs you and the Board,
-/// each in React Native and as Glacier's own screen in a DOM component, the
-/// device checks, and what a call to the core costs.
+/// the device checks, and what a call to the core costs. Needs you is the one
+/// screen the web draws too (shared/Needs.tsx, ov-2005); the Board is in React
+/// Native and as Glacier's own screen in a DOM component.
 ///
 /// The core comes first: a hidden DOM component runs fc-web (core/), and the
 /// screens draw what it makes of the stand-in runner's lists (fixture.ts) in
@@ -25,7 +26,6 @@ import { age } from './age'
 import type { Bridge } from './core/bridge'
 import { CoreProvider, useCore } from './core/CoreProvider'
 import GlacierBoard from './dom/GlacierBoard'
-import GlacierNeeds from './dom/GlacierNeeds'
 import { boardRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { fixtureRunner, type Projected } from './runner'
@@ -33,15 +33,13 @@ import { addressOf, runnerSource, workspaceOf, type RunnerSource } from './runne
 import { CoreCost } from './screens/CoreCost'
 import { Device, note } from './screens/Device'
 import { NativeBoard } from './screens/NativeBoard'
-import { NativeNeeds } from './screens/NativeNeeds'
-import { ReplySheet } from './screens/ReplySheet'
-import { useTheme } from './theme'
+import { needsKit } from './screens/needs-kit'
+import { Needs } from './shared/Needs'
+import { useTheme } from './shared/theme'
 
 type Screens = {
   Home: undefined
   Needs: undefined
-  Reply: { need: string }
-  WebNeeds: undefined
   Board: undefined
   WebBoard: undefined
   Ticket: { key: string }
@@ -53,12 +51,12 @@ const Stack = createNativeStackNavigator<Screens>()
 
 const linking: LinkingOptions<Screens> = {
   prefixes: ['farcooler-spike://'],
-  config: { screens: { Home: '', Needs: 'needs', WebNeeds: 'web-needs', Board: 'board', WebBoard: 'web-board', Device: 'device', Core: 'core', Runner: 'runner', Ticket: 'ticket/:key' } },
+  config: { screens: { Home: '', Needs: 'needs', Board: 'board', WebBoard: 'web-board', Device: 'device', Core: 'core', Runner: 'runner', Ticket: 'ticket/:key' } },
 }
 
 function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, 'Home'> & { screens: Loaded['words']['screens']; source: RunnerSource | null }): ReactNode {
   const t = useTheme()
-  const link = (to: Exclude<keyof Screens, 'Reply' | 'Ticket' | 'Home'>, title: string, about: string) => (
+  const link = (to: Exclude<keyof Screens, 'Ticket' | 'Home'>, title: string, about: string) => (
     <Pressable key={to} onPress={() => navigation.navigate(to as never)} accessibilityRole="button"
       style={({ pressed }) => [styles.link, { backgroundColor: pressed ? t.bgSelected : t.bgCard }]}>
       <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>{title}</Text>
@@ -67,8 +65,7 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
   )
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home} contentInsetAdjustmentBehavior="automatic">
-      {link('Needs', screens.needs, 'React Native primitives, Glacier\'s store and selectors')}
-      {link('WebNeeds', `${screens.needs} (Glacier)`, 'The web screen, unchanged, in a DOM component')}
+      {link('Needs', screens.needs, 'The one screen: React Native here, react-native-web on the web')}
       {link('Board', screens.board, 'React Native primitives, the first tab')}
       {link('WebBoard', `${screens.board} (Glacier)`, 'The web screen, unchanged, in a DOM component')}
       {link('Device', 'This device', 'Session key, passkey, push, updates')}
@@ -111,8 +108,7 @@ function Ticket({ route }: NativeStackScreenProps<Screens, 'Ticket'>): ReactNode
 interface Loaded {
   words: { screens: Record<'needs' | 'board', string>; needs: NeedsWords }
   boardWords: BoardWords
-  /// The same as JSON text, for the DOM components' props.
-  needsText: string
+  /// The same as JSON text, for the DOM component's props.
   boardWordsText: string
   projected: Projected
 }
@@ -123,7 +119,7 @@ async function load(core: Bridge): Promise<Loaded> {
     core.words(), core.needs(JSON.stringify(needsList(now))), core.board(JSON.stringify(boardRead(now))), core.boardWords(),
   ])
   const parsed = JSON.parse(words) as Loaded['words']
-  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, needsText: JSON.stringify(parsed.needs), boardWordsText: boardWords, projected: { needs, board } }
+  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, boardWordsText: boardWords, projected: { needs, board } }
 }
 
 export default function App(): ReactNode {
@@ -172,7 +168,7 @@ function Starting(): ReactNode {
 }
 
 function Main({ loaded, address }: { loaded: Loaded; address: string | null }): ReactNode {
-  const { words, boardWords, needsText, boardWordsText, projected } = loaded
+  const { words, boardWords, boardWordsText, projected } = loaded
   const needsWords = words.needs
   const core = useCore()
   // A real runner when the app was opened with one's address, else the stand-in.
@@ -183,6 +179,8 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   }) : null, [address, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
+  // Needs you's ages, looked at again each minute.
+  const clock = useMemo(() => ({ read: () => Date.now(), subscribe: (listener: () => void) => glacier.clock.onMinute(listener) }), [glacier])
   const status = useStatus(source)
   const workspace = workspaceOf(status ?? { state: 'closed' }) ?? WORKSPACE
   // What a real runner's Needs you holds, each time it moves, for the local test setup's log (the device walk waits on it).
@@ -207,16 +205,9 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
             {props => <Home {...props} screens={words.screens} source={source} />}
           </Stack.Screen>
           <Stack.Screen name="Needs" options={{ title: needsWords.title }}>
-            {({ navigation }) => <NativeNeeds words={needsWords}
+            {({ navigation }) => <Needs words={needsWords} kit={needsKit} clock={clock} canOpen={() => false}
               onTicket={need => navigation.navigate('Ticket', { key: need.ticket ?? need.key })}
-              onReply={need => navigation.navigate('Reply', { need })} />}
-          </Stack.Screen>
-          <Stack.Screen name="Reply" options={{ presentation: 'formSheet', title: needsWords.reply, sheetAllowedDetents: [0.5, 1], headerShown: false }}>
-            {({ navigation, route }) => <ReplySheet need={route.params.need} words={needsWords} onDone={() => navigation.goBack()} />}
-          </Stack.Screen>
-          <Stack.Screen name="WebNeeds" options={{ title: `${needsWords.title} (Glacier)` }}>
-            {({ navigation }) => <GlacierNeeds dom={{ style: { flex: 1 } }} needs={projected.needs} board={projected.board} words={needsText}
-              onTicket={async key => navigation.navigate('Ticket', { key })} />}
+              onChanges={need => navigation.navigate('Ticket', { key: need.ticket ?? need.key })} onTerminal={() => {}} />}
           </Stack.Screen>
           <Stack.Screen name="Board" options={{ title: words.screens.board }}>
             {({ navigation }) => <NativeBoard workspace={workspace} words={boardWords} age={age} onOpen={key => navigation.navigate('Ticket', { key })} />}

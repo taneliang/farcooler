@@ -169,6 +169,12 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-plan[data-phone] :is(.g-plan-head, .g-plan-open, .g-plan-acts, .g-plan-more) .ui-button { height: var(--touch-h); }
 .g-plan[data-phone] .g-plan-head:has(button) { height: var(--touch-h); }
 
+/* A screen shared with the native app (ov-2005) is drawn by react-native-web,
+   whose own rules (in the layer components/rnw/sheet.ts makes) give each element React Native's
+   box: a flex column, the system font in black. Here an element starts as the
+   browser's, and these stylesheets draw it as they draw the rest of Glacier. */
+:where(.g-rn[class^="css-"], .g-rn [class^="css-"]) { all: revert; }
+
 /* Needs you (ov-1751 §3, ov-1755): 36 px rows, one open item as the page's
    one filled card; 48 px rows without the id on a phone. */
 .g-needs-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-4); color: var(--danger-text); font-size: var(--fs-sm); }

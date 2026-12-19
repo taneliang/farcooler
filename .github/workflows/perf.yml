@@ -33,7 +33,7 @@ name: Perf
 on:
   push:
     branches: [main, 'perf/**']
-    paths: ['services/web/**', 'services/glacier-core/**', 'services/common/**', '.github/workflows/perf.yml',
+    paths: ['services/web/**', 'services/glacier-core/**', 'services/native/src/shared/**', 'services/common/**', '.github/workflows/perf.yml',
             'crates/web/**', 'crates/client/**', 'crates/protocol/**', 'proto/**']
   schedule:
     - cron: '17 9 * * *'

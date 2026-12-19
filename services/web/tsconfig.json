@@ -9,7 +9,8 @@
     "strict": true,
     "noEmit": true,
     "paths": {
-      "@farcooler/glacier-core/*": ["../glacier-core/src/*"]
+      "@farcooler/glacier-core/*": ["../glacier-core/src/*"],
+      "@farcooler/screens/*": ["../native/src/shared/*"]
     }
   },
   "include": ["src/**/*.ts"],

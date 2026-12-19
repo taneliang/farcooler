@@ -10,6 +10,8 @@
     "noEmit": true,
     "paths": {
       "@farcooler/glacier-core/*": ["../glacier-core/src/*"],
+      "@farcooler/screens/*": ["../native/src/shared/*"],
+      "react-native": ["./src/client/react-native.d.ts"],
       "react": ["./node_modules/@types/react/index.d.ts"]
     }
   },

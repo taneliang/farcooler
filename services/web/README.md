@@ -41,6 +41,10 @@ one stylesheet, both served from `/a/` under the strict CSP.
   `services/native` and imported as `@farcooler/glacier-core/...` (ov-1961).
   `scripts/glacier-lint.mjs` checks its import layers and that no module
   gains module-level state or a `setInterval`.
+  A screen ported to React Native is the web's too, through react-native-web
+  (ov-2005): Needs you is `services/native/src/shared/Needs.tsx`, handed the
+  web's list and glyph by `glacier/screens/needs-kit.tsx`. ARCHITECTURE.md,
+  "Screens shared with the native app", says how it is built and styled.
 
 Each `test/browser/*-part.mjs` named below is one part of a journey's walk
 (`walk-*.mjs`) or of `layout-check.mjs`. `docs/browser-walks.md` maps them, and

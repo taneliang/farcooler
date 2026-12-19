@@ -8,6 +8,9 @@
 //    may (LAYERS below): values from the layers listed, types also from those
 //    in `types`, and only the packages listed. The model is imported as
 //    '@farcooler/glacier-core/<layer>/<file>'.
+//    A screen drawn in React Native on every platform (ov-2005) lives in
+//    services/native/src/shared, and only the screens layer imports it, as
+//    '@farcooler/screens/<file>', to hand it the web's kit.
 // 2. Nothing outside glacier/ imports a Glacier module but glacier/app.tsx,
 //    and nothing in glacier/ imports the rest of the client, except that the
 //    shell, screens and app layers draw with the design system (src/client/ui,
@@ -44,6 +47,8 @@ const GLACIER = join(CLIENT, 'glacier')
 /// imported by (the web build, vitest, tsc and Metro each map it to CORE).
 const CORE = resolve(web, '../glacier-core/src')
 export const CORE_PACKAGE = '@farcooler/glacier-core'
+/// The screens shared with services/native (ov-2005), for the screens layer.
+export const SCREENS_PACKAGE = '@farcooler/screens'
 const CORE_LAYERS = Object.freeze(['protocol', 'store', 'sync', 'select'])
 const BASELINE = join(here, 'glacier-lint-baseline.json')
 /// The design system: Glacier's own components (ov-1741), importable by the
@@ -184,6 +189,7 @@ export function lintGlacier(file, text) {
     if (spec.startsWith(CORE_PACKAGE + '/')) {
       target = join(CORE, spec.slice(CORE_PACKAGE.length + 1))
     } else if (!spec.startsWith('.')) {
+      if (layer === 'screens' && spec.startsWith(SCREENS_PACKAGE + '/')) continue
       if (!rules.packages.includes(spec)) at(line, `the ${layer} layer may not import the package '${spec}'`)
       continue
     } else {

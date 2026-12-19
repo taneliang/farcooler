@@ -1,0 +1,13 @@
+{
+  "//": "The screens here are also the web client's, through react-native-web (ov-2005). esbuild reads the nearest tsconfig's paths for each file, so when services/web bundles them (its walks, harnesses and stories) react and react-native come from services/web's node_modules: one React, and react-native-web for react-native. Vite reads the same from services/web/scripts/glacier-core.mjs. Metro ignores tsconfig paths, and the app's tsc reads services/native/tsconfig.json, so neither sees this file.",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": {
+      "@farcooler/glacier-core/*": ["../../../glacier-core/src/*"],
+      "react": ["../../../web/node_modules/react"],
+      "react/*": ["../../../web/node_modules/react/*"],
+      "react-native": ["../../../web/node_modules/react-native-web"]
+    }
+  }
+}

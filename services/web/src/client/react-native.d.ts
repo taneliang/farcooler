@@ -1,0 +1,17 @@
+// 'react-native' as this app's type check sees it (ov-2005): the part of
+// react-native-web the shared screens (services/native/src/shared) use, which
+// ships no types. The screens are type-checked against React Native's own
+// types by services/native's `npm run typecheck`; here they only need to compile.
+
+import type { Component, ComponentType } from 'react'
+
+export class View extends Component<any> {}
+export class Text extends Component<any> {}
+export class TextInput extends Component<any> {
+  focus(): void
+}
+export const Pressable: ComponentType<any>
+export const Platform: { OS: 'web' | 'ios' | 'android' }
+export const Linking: { openURL(url: string): Promise<void> }
+export const StyleSheet: { create<T>(styles: T): T; hairlineWidth: number }
+export function useColorScheme(): 'light' | 'dark' | null | undefined

@@ -31,8 +31,9 @@ NOT_RUST = ("services/", "docs/", "reports/", ".claude/", "scripts/", ".github/"
 VERSION = "scripts/version.sh"
 RUST_ANYWAY = (".github/workflows/ci.yml", VERSION)
 # Web paths any browser check may depend on in a way its script does not spell.
-# Glacier's model (services/glacier-core, ov-1961) is imported by its package name, which no script spells as a path.
-WEB_SHARED = ("services/glacier-core/", "services/web/package.json", "services/web/package-lock.json", "services/web/scripts/",
+# Glacier's model (services/glacier-core, ov-1961) and the screens shared with services/native (services/native/src/shared,
+# ov-2005) are imported by their package names, which no script spells as a path.
+WEB_SHARED = ("services/glacier-core/", "services/native/src/shared/", "services/web/package.json", "services/web/package-lock.json", "services/web/scripts/",
               "services/web/tsconfig.json", "services/web/tsconfig.client.json", "services/web/public/",
               ".github/workflows/ci.yml", ".nvmrc")
 # A browser script and, for a journey's walk, the stage it runs (services/web/test/browser/journey.mjs).
@@ -373,7 +374,7 @@ CONNECT = ("test/e2e/connect-walk.mjs", None)
 CLIENT = ("services/web/src/", "services/web/build.sh", "services/web/wrangler.toml", "services/web/scripts/",
           "services/web/package.json", "services/web/package-lock.json", "services/web/tsconfig.json",
           "services/web/tsconfig.client.json", "services/web/public/", "services/common/", "services/glacier-core/",
-          ".nvmrc", VERSION, "Cargo.toml", "Cargo.lock", "rust-toolchain", ".cargo/", "proto/",
+          "services/native/src/shared/", ".nvmrc", VERSION, "Cargo.toml", "Cargo.lock", "rust-toolchain", ".cargo/", "proto/",
           "crates/web/test-module.sh")
 # The runner's side of what the runner stages and the connect walk do: the RPC and the door a browser uses
 # (sessions, session keys, enrollment, step-up, panes, pushes), joining and connecting, and the binaries' own

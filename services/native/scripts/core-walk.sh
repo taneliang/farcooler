@@ -59,9 +59,6 @@ shot android-core-native-needs
 open 'farcooler-spike://board'
 sleep 20
 shot android-core-native-board
-open 'farcooler-spike://web-needs'
-sleep 60
-shot android-core-dom-needs
 open 'farcooler-spike://web-board'
 sleep 60
 shot android-core-dom-board

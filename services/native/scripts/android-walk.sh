@@ -52,9 +52,6 @@ launched=$(count launched)
 open 'farcooler-spike://needs'
 sleep 60
 shot android-native-needs
-open 'farcooler-spike://web-needs'
-sleep 90
-shot android-dom-needs
 open 'farcooler-spike://web-board'
 sleep 90
 shot android-dom-board

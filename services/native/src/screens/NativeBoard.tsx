@@ -10,7 +10,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { boardTabs, boardView, countsView, groupOf, sameCounts, sameTabs, ticketOf, type BoardLine } from '@farcooler/glacier-core/select/board'
 import type { BoardWords } from '@farcooler/web-client/glacier/screens/Board'
-import { useTheme, type Theme } from '../theme'
+import { useTheme, type Theme } from '../shared/theme'
 
 export interface NativeBoardProps {
   workspace: string

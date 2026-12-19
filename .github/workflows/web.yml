@@ -47,7 +47,7 @@ on:
   push:
     branches: [main]
     # The client carries wasm built from the crates below.
-    paths: ['services/web/**', 'services/glacier-core/**', 'services/common/**', '.github/workflows/web.yml',
+    paths: ['services/web/**', 'services/glacier-core/**', 'services/native/src/shared/**', 'services/common/**', '.github/workflows/web.yml',
             'crates/web/**', 'crates/ceremony/**', 'crates/protocol/**',
             'scripts/web-deploy-gate.py',
             # ci.yml ignores the recorded baseline, so no CI run would ever

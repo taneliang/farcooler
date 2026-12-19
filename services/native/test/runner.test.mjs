@@ -197,7 +197,7 @@ test('the native Needs you reads a real runner\'s list, hears it move, and an an
   const titles = () => [...glacier.store.read().server.need.byId.values()].map(n => n.title)
   assert.equal(glacier.store.read().topics.needs.status, 'live')
   assert.deepEqual(titles(), ['Allow cargo test?'])
-  // What NativeNeeds draws: the one item, with no head over one group.
+  // What the Needs you screen draws: the one item, with no head over one group.
   assert.deepEqual(needLines(glacier.store.read()), ['n1'])
 
   // The runner says Needs you moved: it is read again, and only that.

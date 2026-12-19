@@ -15,7 +15,7 @@
 // `farcoolerd` sits beside `farcooler`. What it checks:
 //
 //   1. the launch token is traded, a session opens in the page, Needs you goes
-//      live with the runner's own items, as NativeNeeds would draw them
+//      live with the runner's own items, as the Needs you screen would draw them
 //   2. a question asked at the runner (`farcooler task ask`) arrives while the
 //      screen is open, told by `needs_you_changed`, with only Needs you read again
 //   3. answering it from the native side takes it off, and the runner's own
@@ -218,7 +218,7 @@ try {
   })
   const glacier = nativeGlacier(source.transport)
   stopping.push(async () => { source.dispose(); glacier.dispose() })
-  // What NativeNeeds opens: the `needs` topic (useTopic), and NativeBoard's first tab of the runner's workspace.
+  // What the Needs you screen opens: the `needs` topic (useTopic), and NativeBoard's first tab of the runner's workspace.
   glacier.sync.want({ kind: 'needs' })
   const state = () => glacier.store.read()
   const titles = () => [...state().server.need.byId.values()].map(need => need.title)
@@ -253,7 +253,7 @@ try {
   report.arrivedMs = arrived ? Math.round(performance.now() - askedAt) : null
   check('a question asked at the runner reached native Needs you', !!arrived, arrived ? `${report.arrivedMs} ms after \`task ask\`, as "${arrived.title}"` : JSON.stringify(titles()))
   check('it was told by needs_you_changed', events.includes('needs_you_changed'), JSON.stringify([...new Set(events)]))
-  check('NativeNeeds would draw it: it is one of the lines', !!arrived && needLines(state()).some(line => line.replace(/^\^/, '') === arrived.id))
+  check('the Needs you screen would draw it: it is one of the lines', !!arrived && needLines(state()).some(line => line.replace(/^\^/, '') === arrived.id))
   report.readsForTheQuestion = [...read]
   check('only the topics its events name were read again', read.every(topic => topic === 'needs' || topic === 'board:…'), JSON.stringify(read))
 

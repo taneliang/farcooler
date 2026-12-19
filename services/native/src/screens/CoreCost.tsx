@@ -11,7 +11,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { summarize, type Bridge, type Summary } from '../core/bridge'
 import { useCore } from '../core/CoreProvider'
 import { boardRead, needsList } from '../fixture'
-import { useTheme } from '../theme'
+import { useTheme } from '../shared/theme'
 import { note } from './Device'
 
 export const ROUNDS = 50

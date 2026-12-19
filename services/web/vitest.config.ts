@@ -16,6 +16,10 @@ export default defineWorkersConfig({
   // test/needs.test.ts the fixture every client decodes (repo test/fixtures).
   server: { fs: { allow: [fileURLToPath(new URL('../..', import.meta.url))] } },
   test: {
+    // react-native-web (Needs you, ov-2005) reaches CommonJS (inline-style-prefixer's
+    // helpers) that workerd's module loader can't run: bundled to ESM first, as
+    // @cloudflare/vitest-pool-workers advises for CommonJS dependencies.
+    deps: { optimizer: { ssr: { enabled: true, include: ['react-native-web'] } } },
     // The workflow card's two Node scripts take a compiled-modules directory
     // as an argument, so vitest running them bare would only fail. They run
     // through scripts/workflow-test.mjs (npm run test:workflow).

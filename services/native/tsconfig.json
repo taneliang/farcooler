@@ -8,6 +8,9 @@
       "@farcooler/glacier-core/*": [
         "../glacier-core/src/*"
       ],
+      "@farcooler/screens/*": [
+        "./src/shared/*"
+      ],
       "@farcooler/web-client/*": [
         "../web/src/client/*"
       ],

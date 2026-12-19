@@ -11,7 +11,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 
 import { FcDevice } from '../../modules/fc-device'
 import { BUILD_NOTE } from '../build-note'
-import { useTheme } from '../theme'
+import { useTheme } from '../shared/theme'
 
 /// The local test setup, as the Android emulator reaches the computer it runs on.
 export const LOCAL = Platform.OS === 'android' ? 'http://10.0.2.2:8787' : 'http://localhost:8787'

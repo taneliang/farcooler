@@ -1,4 +1,4 @@
-// Writes services/native/src/theme.ts: tokens.css's colors (light and dark) and
+// Writes services/native/src/shared/theme.ts: tokens.css's colors (light and dark) and
 // its spacing, radius and type sizes, for the native screens (ov-1962), so a
 // native screen and the web screen can't drift. token-lint.mjs and the native
 // workflow fail while the file is out of date.
@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const TOKENS = 'src/client/tokens.css'
-export const OUT = '../native/src/theme.ts'
+export const OUT = '../native/src/shared/theme.ts'
 // Run from any folder: both paths are services/web's and its neighbor's.
 const here = path => fileURLToPath(new URL(`../${path}`, import.meta.url))
 

@@ -1,0 +1,579 @@
+/// Needs you (ov-1751 §3, ov-1755), the one screen (ov-2005): everything
+/// waiting on the owner, oldest first, answered one after another without
+/// opening anything. React Native primitives, drawn natively on Android and
+/// iOS and through react-native-web on the web.
+///
+/// - 36 px rows (48 on a phone, without the id); one item is open inline with
+///   its answers, the window's one filled card and one accent button.
+/// - J / K move the open item, 1–9 press its answers in order, R writes a
+///   reply, Enter opens its ticket. An item with a pull request or thread on
+///   GitHub links it in a new tab, after its answers and numbered with them;
+///   with no answer of its own (a pull request to review) it is the primary,
+///   and Enter opens it where there is no ticket. A phone does the same with
+///   touch: a tap opens an item, its answers are buttons.
+/// - The open item is held by its id from the moment it shows, so nothing that
+///   arrives moves it: only the person does, or their answer. When it leaves
+///   the list without one (another device answered it), nothing is open, so no
+///   key answers an item nobody has read; J, K, Enter or a click opens one.
+/// - The list takes the keyboard when it first shows and when it comes back
+///   after being empty, but not from a field, a dialog or the palette.
+/// - The second press of a double-click does nothing when the first one
+///   changed which item is open: what is under the pointer now is another
+///   item's, which nobody has read.
+/// - It reads the `needs` topic, which the runner's `needs_you_changed` moves:
+///   only open items, and only the rows that changed reach the store.
+/// - An answer drops the item at once (an optimistic layer), opens the next,
+///   and clears the asking agent's glyph in the sidebar and the pane's rail;
+///   once the runner takes it, that is the truth, with no read of the list.
+/// - A refused answer comes back to the list, and the note says why and leads
+///   to it. A reply's words are kept until the runner has taken them.
+///
+/// What differs by platform is the kit the host hands in (`NeedsKit`): the
+/// list (the web's VirtualList, with its keyboard and `listbox`; a FlatList
+/// natively), the status glyph and the loading rows, and the look. On the web
+/// each element carries the classes glacier.css and components.css draw, so
+/// the page looks as the rest of Glacier does; natively it takes the theme
+/// written from the same tokens (theme.ts). It reads the store through
+/// selectors; it holds no timer and no connection.
+
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+
+import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
+import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
+import { refusalOf } from '@farcooler/glacier-core/select/thread'
+import type { Refusal } from '@farcooler/glacier-core/store/store'
+import { useTheme, type Theme } from './theme'
+
+/// A closed row's height (ov-1751); the open item and a row under a group's
+/// head are measured.
+export const NEED_ROW_HEIGHT = 36
+const LIST = 'needs'
+const WEB = Platform.OS === 'web'
+
+/// Presses this close together, in ms and px, are one double-click, for a
+/// browser or a finger that counts the second as a new click.
+const DOUBLE_MS = 500
+const DOUBLE_PX = 24
+
+export interface NeedsListProps {
+  /// The list's accessible name.
+  label: string
+  count: number
+  keyOf(index: number): string
+  row(index: number, active: boolean): ReactNode
+  /// The keyboard's row, by its key.
+  activeKey: string | null
+  onActive(key: string): void
+  /// Enter on the keyboard's row.
+  onOpen(index: number): void
+  /// Set by the list: how the screen hands it the keyboard.
+  handle: RefObject<NeedsListHandle | null>
+}
+
+/// The keyboard, where the platform has one.
+export interface NeedsListHandle {
+  /// Take the keyboard, unless someone is writing or in a dialog, a menu or the palette.
+  claim(): void
+  /// Take the keyboard.
+  give(): void
+  /// Nothing has the keyboard: what had it has just gone.
+  idle(): boolean
+}
+
+/// What each platform draws its own way.
+export interface NeedsKit {
+  List: ComponentType<NeedsListProps>
+  Glyph: ComponentType<{ status: Entity<'need'>['glyph'] }>
+  Loading: ComponentType<{ label: string }>
+}
+
+export interface NeedsProps {
+  words: NeedsWords
+  kit: NeedsKit
+  /// The host's clock, for the rows' ages.
+  clock: Clock
+  /// Enter, or the open item's ticket link: the ticket `need.task`, on the runner and workspace the item is from.
+  onTicket(need: Entity<'need'>): void
+  /// Where that link goes, for a new tab (the web's).
+  ticketHref?(need: Entity<'need'>): string
+  /// An Open answer: the agent's terminal.
+  onTerminal(terminal: string): void
+  /// A review's button: the changes of the ticket `need.task`.
+  onChanges(need: Entity<'need'>): void
+  /// Whether an Open answer has somewhere to go; without one it isn't offered.
+  canOpen: CanOpen
+  /// Why the runner didn't take an answer, as a sentence (the core's, by way of the app layer).
+  notTaken?(refusal: Refusal): string
+  /// What is wrong with a runner whose items can't be listed (it can't be
+  /// reached, or waits to be connected), each with its one action.
+  notes?: readonly NeedsNote[]
+}
+
+export interface NeedsNote {
+  runner: string
+  text: string
+  /// The button's words (Connect, Reconnect), when there is something to do.
+  action?: string
+  run?(): void
+}
+
+/// An element's look: on the web the classes the web's stylesheets draw and
+/// its `data-` attributes, with any web-only property; natively the theme's style.
+interface Web { c?: string; data?: Record<string, string | boolean | undefined>; [prop: string]: unknown }
+function look(style: object | undefined, web: Web = {}): object {
+  if (!WEB) return style === undefined ? {} : { style }
+  const { c, data, ...rest } = web
+  // react-native-web's way to a class it didn't make (`$$css`).
+  return { ...rest, ...(c ? { style: { $$css: true, c } } : {}), ...(data ? { dataSet: data } : {}) }
+}
+
+/// A tooltip, which react-native-web has no prop for: set on the element itself.
+const tip = (text: string | undefined) => (node: unknown): void => {
+  if (WEB && node) (node as HTMLElement).title = text ?? ''
+}
+
+/// Follow a pull request's link as a click on it would: a new tab, with no opener and no referrer.
+function follow(link: string): void {
+  if (WEB) window.open(link, '_blank', 'noopener,noreferrer')
+  else void Linking.openURL(link)
+}
+
+export function Needs(props: NeedsProps): ReactNode {
+  const { words, kit } = props
+  const { actions, store } = useGlacier()
+  const s = stylesFor(useTheme())
+  useTopic({ kind: 'needs' })
+  const lines = useSelector(needLines, sameItems)
+  const chosen = useSelector(state => state.ui.active[LIST] ?? null)
+  const opening = useSelector(state => state.topics.needs?.status !== 'live')
+  // What this visit last showed open, and its place in the list.
+  const held = useRef<{ id: string; at: number } | null>(null)
+  const listed = chosen !== null && lines.some(line => lineNeed(line) === chosen)
+  // It left without an answer from here: nothing opens in its place by itself.
+  const gone = !listed && held.current !== null && lines.length > 0
+  const open = listed ? chosen : gone || !lines.length ? null : lineNeed(lines[0])
+  // The row now where it was: where J, K and Enter go on from.
+  const near = gone ? lineNeed(lines[Math.min(held.current!.at, lines.length - 1)]) : null
+  // The item whose reply field takes the focus as it opens.
+  const [replying, setReplying] = useState<string | null>(null)
+  // The item whose answer was last refused here, and why, in the store's record of it.
+  const [refused, setRefused] = useState<string | null>(null)
+  const refusal = useSelector(useCallback(state => refused === null ? undefined : refusalOf(refused)(state), [refused]))
+  const why = refusal && (props.notTaken?.(refusal) || words.refused)
+  const back = useSelector(useCallback(state => refused === null ? undefined : needOf(refused)(state), [refused]))
+  const list = useRef<NeedsListHandle | null>(null)
+  // The open item's reply field, while one is written.
+  const field = useRef<ComponentRef<typeof TextInput> | null>(null)
+  const goneNote = useRef<ComponentRef<typeof Text> | null>(null)
+  const body = useRef<ComponentRef<typeof View> | null>(null)
+
+  // When the open item last changed, on the events' own clock.
+  const openedAt = useRef(0)
+  useLayoutEffect(() => { openedAt.current = performance.now() }, [open])
+
+  const shown = lines.length > 0
+  useLayoutEffect(() => { if (shown) list.current?.claim() }, [shown])
+
+  useLayoutEffect(() => {
+    if (open !== null) {
+      held.current = { id: open, at: lines.findIndex(line => lineNeed(line) === open) }
+      actions.activate(LIST, open)
+    } else if (!lines.length) held.current = null
+  }, [open, lines, actions])
+
+  // The focus was in the item that left: the list takes it. Not from a reply,
+  // whose next keys are still words: there the note does, and they press nothing.
+  useLayoutEffect(() => {
+    if (!gone || !list.current?.idle()) return
+    const wrote = store.read().ui.replies[held.current!.id] !== undefined
+    if (wrote) (goneNote.current as unknown as HTMLElement | null)?.focus()
+    else list.current.give()
+  }, [gone, store])
+
+  const show = useCallback((id: string): void => {
+    setReplying(null)
+    actions.activate(LIST, id)
+  }, [actions])
+
+  const reply = useCallback((id: string): void => {
+    if (field.current) return field.current.focus()
+    actions.reply(id, store.read().ui.replies[id] ?? '')
+    setReplying(id)
+  }, [actions, store])
+
+  const answer = useCallback((need: Entity<'need'>, press: NeedAnswer['press']): void => {
+    if (press.how === 'open') return props.onTerminal(press.terminal)
+    if (press.how === 'changes') return props.onChanges(need)
+    const next = nextOpen(needLines(store.read()), need.id)
+    if (next) actions.activate(LIST, next)
+    // Nothing is left to read: what comes next opens, as on a first visit.
+    else held.current = null
+    setReplying(null)
+    setRefused(null)
+    list.current?.give()
+    // Refused, it is back in the list. The item opened since stays open, since
+    // the next key is meant for that one: the note leads back.
+    void actions.answer(need.id, press).then(ok => { if (!ok) setRefused(need.id) })
+  }, [actions, store, props.onTerminal, props.onChanges])
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || !open) return
+    if ((event.target as HTMLElement).closest('textarea, input')) return
+    const need = store.read().server.need.byId.get(open)
+    if (!need) return
+    // A held key answers once: the next item opens at once, and nobody has read it yet.
+    if (event.repeat) return
+    if (/^[1-9]$/.test(event.key)) {
+      // While a reply is open its answers aren't on screen, and none is pressed.
+      if (store.read().ui.replies[need.id] !== undefined) return
+      const offered = answersOf(need, props.canOpen)
+      const n = Number(event.key)
+      const chosenAnswer = offered[n - 1]
+      if (!chosenAnswer) {
+        // The number after the answers is the link.
+        if (need.link && n === offered.length + 1) { event.preventDefault(); follow(need.link) }
+        return
+      }
+      event.preventDefault()
+      answer(need, chosenAnswer.press)
+    } else if ((event.key === 'r' || event.key === 'R') && need.reply && !event.shiftKey) {
+      event.preventDefault()
+      reply(need.id)
+    }
+  }
+
+  // The run of presses in one place that the last press belongs to, and
+  // whether that press is dropped. Captured on the list's box, before any
+  // button in it hears the press (react-native-web passes no capture handler).
+  useEffect(() => {
+    const node = body.current as unknown as HTMLElement | null
+    if (!WEB || !node) return
+    const run = { start: 0, at: 0, x: 0, y: 0, drop: false }
+    const down = (event: globalThis.MouseEvent): void => {
+      const again = event.detail > 1 || (event.timeStamp - run.at < DOUBLE_MS && Math.hypot(event.clientX - run.x, event.clientY - run.y) < DOUBLE_PX)
+      const start = again ? run.start : event.timeStamp
+      Object.assign(run, { start, at: event.timeStamp, x: event.clientX, y: event.clientY, drop: again && openedAt.current >= start })
+      // The focus stays on the list, not on a button of the item that just opened.
+      if (run.drop) event.preventDefault()
+    }
+    const click = (event: globalThis.MouseEvent): void => {
+      // A click with no press (a key, a screen reader) has no detail and is never dropped.
+      if (!event.detail || !run.drop) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    node.addEventListener('mousedown', down, true)
+    node.addEventListener('click', click, true)
+    return () => {
+      node.removeEventListener('mousedown', down, true)
+      node.removeEventListener('click', click, true)
+    }
+  }, [])
+
+  const keyOf = useCallback((i: number) => lineNeed(lines[i]), [lines])
+  const row = useCallback((i: number, active: boolean) => {
+    const line = lines[i]
+    const id = lineNeed(line)
+    return (
+      <NeedRow id={id} active={active} head={line.startsWith('^')} open={id === open} words={words} kit={kit} clock={props.clock} canOpen={props.canOpen}
+        replying={replying === id} field={field} onAnswer={answer} onReply={() => reply(id)}
+        onCancelReply={() => { setReplying(null); actions.reply(id, null); list.current?.give() }}
+        onTicket={props.onTicket} ticketHref={props.ticketHref} onChoose={() => show(id)} />
+    )
+  }, [lines, open, words, kit, props.clock, props.canOpen, replying, answer, reply, show, props.onTicket, props.ticketHref, actions])
+
+  return (
+    <View {...look(s.screen, { c: 'g-screen g-needs g-rn', role: 'region', 'aria-labelledby': 'g-needs-title' })}>
+      {WEB && (
+        <View {...look(undefined, { c: 'g-head' })}>
+          <Text {...look(undefined, { role: 'heading', 'aria-level': 1, nativeID: 'g-needs-title' })}>{words.title}</Text>
+        </View>
+      )}
+      {why && (
+        <View {...look(s.note, { c: 'g-needs-note', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>
+          <Text {...look(s.noteText)}>{why}</Text>
+          {back && back.id !== open && (
+            <Action variant="ghost" data={{ back: back.id }} label={back.title} s={s} onPress={() => {
+              show(back.id)
+              // Its words are waiting in the field: go on writing.
+              if (store.read().ui.replies[back.id] !== undefined) setReplying(back.id)
+              else list.current?.give()
+            }} />
+          )}
+        </View>
+      )}
+      {gone && <Text ref={goneNote} {...look([s.note, s.noteText], { c: 'g-needs-gone', role: 'status', tabIndex: -1 })}>{words.gone}</Text>}
+      {props.notes?.map(note => (
+        <View key={note.runner} {...look(s.note, { c: 'g-needs-runner', role: 'status', data: { runner: note.runner } })}>
+          <Text {...look(s.noteText)}>{note.text}</Text>
+          {note.action && note.run && <Action variant="ghost" label={note.action} s={s} onPress={note.run} />}
+        </View>
+      ))}
+      <View ref={body} {...look(s.body, { c: 'g-body', 'aria-busy': opening, onKeyDown })}>
+        <Keys text={words.keys} target={body} />
+        {opening && !lines.length ? <kit.Loading label={words.opening} />
+          : !lines.length ? (
+            <View {...look(s.center, { c: 'g-needs-empty' })}>
+              <View {...look(undefined, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+            </View>
+          ) : (
+            <kit.List
+              label={words.label}
+              handle={list}
+              count={lines.length}
+              keyOf={keyOf}
+              row={row}
+              activeKey={open ?? near}
+              onActive={key => show(near ?? key)}
+              onOpen={index => {
+                if (near !== null) return show(near)
+                const need = store.read().server.need.byId.get(lineNeed(lines[index]))
+                if (need?.task) props.onTicket(need)
+                // No ticket: its pull request is where it goes on.
+                else if (need?.link && lineNeed(lines[index]) === open) follow(need.link)
+              }}
+            />
+          )}
+      </View>
+    </View>
+  )
+}
+
+/// The list's keys as its box's tooltip.
+function Keys({ text, target }: { text: string; target: RefObject<ComponentRef<typeof View> | null> }): null {
+  useLayoutEffect(() => tip(text)(target.current), [text, target])
+  return null
+}
+
+interface RowProps {
+  id: string
+  /// The list's cursor is on it: its line wears the ring and the fill.
+  active: boolean
+  /// Its group's head goes above it.
+  head: boolean
+  open: boolean
+  replying: boolean
+  words: NeedsWords
+  kit: NeedsKit
+  clock: Clock
+  canOpen: CanOpen
+  field: RefObject<ComponentRef<typeof TextInput> | null>
+  onAnswer(need: Entity<'need'>, press: NeedAnswer['press']): void
+  onReply(): void
+  onCancelReply(): void
+  onTicket(need: Entity<'need'>): void
+  ticketHref?(need: Entity<'need'>): string
+  onChoose(): void
+}
+
+/// One item: renders when it changes, opens, or closes, and at no other time.
+const NeedRow = memo(function NeedRow(props: RowProps): ReactNode {
+  const need = useSelector(useCallback(needOf(props.id), [props.id]))
+  const s = stylesFor(useTheme())
+  if (!need) return null
+  const parts = (
+    <>
+      <props.kit.Glyph status={need.glyph} />
+      {WEB && <Text {...look(undefined, { c: 'g-key' })}>{need.key}</Text>}
+      <Text {...look(s.title, { c: 'g-title' })} numberOfLines={props.open || WEB ? undefined : 1}>{need.title}</Text>
+      {need.meta && <Text {...look(s.meta, { c: 'g-need-meta' })}>{need.meta}</Text>}
+      <Age ages={props.words.ages} since={need.since} clock={props.clock} s={s} />
+    </>
+  )
+  // On the web the list has the keyboard, so a line is no button of its own.
+  const line = WEB
+    ? <View {...look(undefined, { c: 'g-need-line', data: { active: props.active || undefined, pending: need.pending }, onClick: props.onChoose })}>{parts}</View>
+    : <Pressable onPress={props.onChoose} accessibilityRole="button" accessibilityState={{ expanded: props.open }}
+      style={({ pressed }: { pressed: boolean }) => [s.line, need.pending && s.pending, pressed && !props.open && s.pressed]}>{parts}</Pressable>
+  return (
+    <View {...look(undefined, { c: 'g-need', data: { open: props.open || undefined, need: need.id, ticket: need.ticket } })}>
+      {props.head && <GroupHead group={need.group} title={need.groupTitle} s={s} />}
+      {props.open ? (
+        <View {...look(s.card, { c: 'g-need-card' })}>
+          {line}
+          <OpenItem need={need} {...props} />
+        </View>
+      ) : line}
+    </View>
+  )
+})
+
+/// An item's age. It reads the clock itself, so a tick draws the ages whose
+/// words changed and no row.
+function Age({ ages, since, clock, s }: { ages: NeedsWords['ages']; since: number; clock: Clock; s: Styles }): ReactNode {
+  return <Text {...look(s.age, { c: 'g-age' })}>{useSyncExternalStore(clock.subscribe, () => ageIn(ages, since, clock.read()))}</Text>
+}
+
+function GroupHead(props: { group: string; title: string; s: Styles }): ReactNode {
+  const size = useSelector(useCallback(groupSize(props.group), [props.group]))
+  return (
+    <View {...look(props.s.head, { c: 'g-need-head', role: 'presentation' })}>
+      <Text {...look(props.s.headText)}>{props.title}</Text>
+      <Text {...look(props.s.headCount, { c: 'g-need-count' })}>{size}</Text>
+    </View>
+  )
+}
+
+/// A button: on the web the system's (`ui-button`, components.css), natively a pressable in the theme.
+function Action(props: { label: string; variant: 'primary' | 'secondary' | 'ghost'; destructive?: boolean; shortcut?: string; disabled?: boolean; data?: Web['data']; s: Styles; onPress(): void }): ReactNode {
+  const { s, variant } = props
+  if (WEB) {
+    return (
+      <View ref={tip(props.shortcut)} {...look(undefined, {
+        c: 'ui-button', role: 'button', onClick: props.onPress, 'aria-keyshortcuts': props.shortcut, 'aria-disabled': props.disabled || undefined,
+        data: { ui: 'button', variant, destructive: props.destructive || undefined, ...props.data },
+      })}>
+        <Text {...look(undefined, { c: 'ui-button-label' })}>{props.label}</Text>
+      </View>
+    )
+  }
+  return (
+    <Pressable onPress={props.onPress} disabled={props.disabled} accessibilityRole="button"
+      style={({ pressed }: { pressed: boolean }) => [s.button, s[variant], props.disabled && s.disabled, pressed && s.buttonPressed]}>
+      <Text style={[s.buttonText, variant === 'primary' && s.primaryText, props.destructive && s.destructiveText]}>{props.label}</Text>
+    </Pressable>
+  )
+}
+
+/// The open item: what it is and the ticket it is on, its whole text, and its
+/// answers, the recommended one filled. A key or click inside it stays inside
+/// it: Enter on a button presses the button, not the list's Enter.
+function OpenItem(props: RowProps & { need: Entity<'need'> }): ReactNode {
+  const { need, words } = props
+  const { actions } = useGlacier()
+  const theme = useTheme()
+  const s = stylesFor(theme)
+  // Kept in the store, so they outlast this row: undefined is no reply being written.
+  const text = useSelector(useCallback(state => state.ui.replies[need.id], [need.id]))
+  const writing = text !== undefined
+  const field = props.field
+  useLayoutEffect(() => {
+    const node = field.current
+    if (!props.replying || !writing || !node) return
+    node.focus()
+    if (WEB) {
+      const area = node as unknown as HTMLTextAreaElement
+      area.setSelectionRange(area.value.length, area.value.length)
+    }
+  }, [props.replying, writing, field])
+  // The key that opened the reply may still be down: what it repeats isn't the reply's.
+  const held = useRef(true)
+  const send = (): void => {
+    const body = text?.trim()
+    if (!body || !need.reply) return
+    props.onAnswer(need, { how: 'decide', task: need.reply.task, body })
+  }
+  const offered = answersOf(need, props.canOpen)
+  const paragraphs = need.body.split(/\n\s*\n/).filter(p => p.trim())
+  const href = need.task && need.ticket ? props.ticketHref?.(need) : undefined
+  return (
+    <View {...look(s.open, { c: 'g-need-body', onKeyDown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() } })}>
+      <Text {...look(s.about, { c: 'g-need-about', role: 'paragraph' })}>
+        {need.about}
+        {need.task && need.ticket && <>{' '}<Text ref={tip(words.openTicket)} {...look(s.ref, {
+          c: 'g-need-ref', href,
+          onClick: (event: MouseEvent) => {
+            // ⌘ or Ctrl opens it in a new tab, as any link.
+            if (event.metaKey || event.ctrlKey || event.shiftKey) return
+            event.preventDefault()
+            props.onTicket(need)
+          },
+        })} onPress={WEB ? undefined : () => props.onTicket(need)}>
+          {need.ticket}{need.ticketTitle ? ` · ${need.ticketTitle}` : ''}
+        </Text></>}
+      </Text>
+      {paragraphs.map((paragraph, i) => <Text key={i} {...look(s.text, { c: 'g-need-text', role: 'paragraph' })}>{paragraph}</Text>)}
+      {writing && need.reply ? (
+        <View {...look(s.reply, { c: 'g-need-reply' })}>
+          <TextInput ref={field} multiline numberOfLines={2} value={text} placeholder={words.replyLabel} accessibilityLabel={words.replyLabel}
+            onChangeText={(value: string) => actions.reply(need.id, value)}
+            {...look(s.field)}
+            {...(WEB ? {
+              // react-native-web keeps a field's keys in it, and hands them here as the browser's.
+              onKeyPress: (event: KeyboardEvent) => {
+                if (event.repeat && held.current) return event.preventDefault()
+                held.current = false
+                if (event.key === 'Escape') { event.preventDefault(); props.onCancelReply() }
+                else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send() }
+              },
+            } as object : { placeholderTextColor: theme.textFaint })} />
+          <View {...look(s.answers, { c: 'g-need-answers' })}>
+            <Action variant="primary" label={words.send} disabled={!text.trim()} s={s} onPress={send} />
+            <Action variant="ghost" label={words.cancel} s={s} onPress={props.onCancelReply} />
+          </View>
+        </View>
+      ) : (
+        <View {...look(s.answers, { c: 'g-need-answers' })}>
+          {offered.map((answer, i) => (
+            <Action key={answer.id} variant={answer.primary ? 'primary' : 'secondary'} destructive={answer.destructive} label={answer.title}
+              shortcut={i < 9 ? String(i + 1) : undefined} s={s} onPress={() => props.onAnswer(need, answer.press)} />
+          ))}
+          {need.link && <GitHub link={need.link} primary={!offered.some(a => a.primary)} shortcut={offered.length < 9 ? String(offered.length + 1) : undefined} words={words} s={s} />}
+          {need.reply && <Action variant="ghost" label={words.reply} shortcut="R" s={s} onPress={props.onReply} />}
+        </View>
+      )}
+    </View>
+  )
+}
+
+/// The item's pull request or thread: a link, in a new tab, with no opener and no referrer.
+function GitHub(props: { link: string; primary: boolean; shortcut?: string; words: NeedsWords; s: Styles }): ReactNode {
+  const { s } = props
+  if (!WEB) {
+    return (
+      <Pressable onPress={() => follow(props.link)} accessibilityRole="link" style={[s.button, props.primary ? s.primary : s.secondary]}>
+        <Text style={[s.buttonText, props.primary && s.primaryText]}>{props.words.onGitHub}</Text>
+      </Pressable>
+    )
+  }
+  return (
+    <Text ref={tip(props.shortcut)} {...look(undefined, {
+      c: 'ui-button', href: props.link, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' }, 'aria-keyshortcuts': props.shortcut,
+      data: { ui: 'button', variant: props.primary ? 'primary' : 'secondary', link: '' },
+    })}>
+      <Text {...look(undefined, { c: 'ui-button-label' })}>{props.words.onGitHub}</Text>
+    </Text>
+  )
+}
+
+type Styles = ReturnType<typeof make>
+const cache = new WeakMap<Theme, Styles>()
+const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
+
+/// The native look (the web's is glacier.css), from the same tokens.
+const make = (t: Theme) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: t.bgPanel },
+  body: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  muted: { color: t.textMuted, fontSize: 15 },
+  note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, backgroundColor: t.bgCard, paddingHorizontal: 16, paddingVertical: 8 },
+  noteText: { flexShrink: 1, color: t.text, fontSize: 14 },
+  head: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 6 },
+  headText: { color: t.textMuted, fontSize: 13, fontWeight: '600' },
+  headCount: { color: t.textFaint, fontSize: 13 },
+  line: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  pending: { opacity: 0.6 },
+  pressed: { backgroundColor: t.bgSelected },
+  title: { flex: 1, color: t.text, fontSize: 16 },
+  meta: { color: t.textMuted, fontSize: 13 },
+  age: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  card: { backgroundColor: t.bgCard, paddingBottom: 14 },
+  open: { gap: 10, paddingLeft: 38, paddingRight: 16 },
+  about: { color: t.textMuted, fontSize: 14 },
+  ref: { color: t.textMuted, textDecorationLine: 'underline' },
+  text: { color: t.text, fontSize: 15, lineHeight: 21 },
+  reply: { gap: 8 },
+  field: { minHeight: 96, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, fontSize: 16, textAlignVertical: 'top', color: t.text, borderColor: t.controlEdge, backgroundColor: t.bgPanel },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4 },
+  button: { height: 40, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  buttonPressed: { opacity: 0.7 },
+  disabled: { opacity: 0.4 },
+  primary: { backgroundColor: t.accent },
+  secondary: { backgroundColor: t.bgSelected },
+  ghost: { backgroundColor: t.bgPanel },
+  buttonText: { color: t.text, fontSize: 15, fontWeight: '500' },
+  primaryText: { color: t.onAccent },
+  destructiveText: { color: t.dangerText },
+})

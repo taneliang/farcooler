@@ -39,6 +39,7 @@
     "qrcode-generator": "2.0.4",
     "react": "19.2.7",
     "react-dom": "19.2.7",
+    "react-native-web": "0.21.4",
     "react-router": "7.18.8"
   }
 }
