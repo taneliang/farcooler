@@ -1,7 +1,7 @@
 {
   "where": "headless Chrome for the WebView, Node for Hermes, a real workday core behind farcooler web",
-  "connectMs": 385,
-  "coreLoadMs": 48.700000047683716,
+  "connectMs": 478,
+  "coreLoadMs": 72,
   "needsAtOpen": [
     "Run the deployment checks?"
   ],
@@ -15,7 +15,7 @@
     "Ship it",
     "Not yet"
   ],
-  "answerMs": 3017,
+  "answerMs": 3016,
   "threadOpenMs": 50,
   "threadAtOpen": 1,
   "paneAtOpen": {
@@ -27,7 +27,7 @@
   },
   "threadLines": [
     {
-      "line": "need:decision:01a28ee1-27ea-7693-ae03-3cceb0e1c867"
+      "line": "need:decision:01a28f02-e672-72f2-8544-1a7202a4bb4d"
     }
   ],
   "sayMs": 63,
@@ -37,7 +37,7 @@
   "eventsForTheMessage": [],
   "events": [],
   "wireBytes": {
-    "in": 5611,
+    "in": 5615,
     "out": 2150
   },
   "calls": [
@@ -45,8 +45,8 @@
       "call": "glacierWords",
       "n": 1,
       "roundMs": {
-        "p50": 3.96,
-        "p95": 3.96
+        "p50": 4.95,
+        "p95": 4.95
       },
       "inBytes": 0,
       "outBytes": 6229
@@ -55,8 +55,8 @@
       "call": "linkDial",
       "n": 1,
       "roundMs": {
-        "p50": 36.85,
-        "p95": 36.85
+        "p50": 28.44,
+        "p95": 28.44
       },
       "inBytes": 0,
       "outBytes": 85
@@ -65,8 +65,8 @@
       "call": "linkRead",
       "n": 11,
       "roundMs": {
-        "p50": 5.06,
-        "p95": 16
+        "p50": 7.71,
+        "p95": 24.9
       },
       "inBytes": 86,
       "outBytes": 71
@@ -75,8 +75,8 @@
       "call": "linkWrite",
       "n": 1,
       "roundMs": {
-        "p50": 5.72,
-        "p95": 5.72
+        "p50": 7.06,
+        "p95": 7.06
       },
       "inBytes": 193,
       "outBytes": 4

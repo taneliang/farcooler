@@ -16,16 +16,17 @@ In short:
   - The runner refused it, and the pane said why in the core's own sentence.
 - **Drawn:** the app's own components, through react-native-web, docked at
   744 upright, 1133 landscape and 1376. On a phone they are their own screen.
-- **Not reached, twice:** the acceptance's Android and iOS Simulator
-  screenshots. Carson can run neither, and nothing on it can reach a host
-  that can (see "What this doesn't show"). The device proof is now one
-  script, `services/native/scripts/pane-device-shots.sh`, for the Mac runner or a host with
-  KVM. **Acceptance item 1 stays open until it is run there, or until the
-  owner accepts the react-native-web renders and amends the acceptance.**
-- **Escalated (third pass, Dec 19):** nothing has changed, and every Mac and
-  the Pixel are offline on Tailscale. [ESCALATION.md](ESCALATION.md) lists
-  what the owner has to unblock: kvm for the engine's user, a valid
-  GH_TOKEN, a reachable Mac, or an amended acceptance.
+- **Acceptance, as amended by the manager (Dec 19, 07:48):** item 1 is met
+  by react-native-web renders of the pane against a real runner, and item 2
+  by renders in both orientations from 744 px. Both are below. Screenshots on
+  Android and the iOS Simulator move to a follow-up ticket.
+- **Proven on a device: nothing yet.** Carson can run neither platform (see
+  "What this doesn't show"). The device proof is one script,
+  `services/native/scripts/pane-device-shots.sh`, for the follow-up to run on
+  the Mac runner or a host with KVM.
+- **One test proof at the end:** both runs below were taken again on Dec 19
+  on this branch's final code (with the `runner: dock` and `runner: sent`
+  log lines and the `pane-box` / `pane-send` test ids), and both pass.
 
 ## What changed in the app
 
@@ -175,12 +176,14 @@ When it was sent back a second time (Dec 19, 07:27), nothing had changed:
 - `GH_TOKEN` is still invalid. Without it, `gh` has no login at all.
 - `~/.ssh/config` names one host (`blog`), and it isn't a Mac.
 
-So the screenshots still can't be taken from Carson, and this report can't
-close acceptance item 1. One of these has to happen first:
+So the screenshots can't be taken from Carson. The manager amended the
+acceptance (Dec 19, 07:48) so the renders above close items 1 and 2, and
+moved the device screenshots to a follow-up ticket. The emulator wasn't
+tried again: ov-1963's never reached the app here. For the follow-up, one of
+these is needed:
 
 - someone with the Mac runner or a KVM host runs
   `services/native/scripts/pane-device-shots.sh`, or
-- the owner amends the acceptance to accept the react-native-web renders, or
 - the engine's user is added to `kvm` here (`sudo usermod -aG kvm e-liang`,
   then a new login), with an Android SDK installed.
 
@@ -237,7 +240,8 @@ run against the real local test setup with posted notes: a dock line posted
 after 4 s was waited for, and one that never came timed out. The device half
 (adb, simctl, osascript) hasn't run anywhere.
 
-What the render above does not cover:
+What the render above does not cover, and the follow-up's device shots
+would:
 
 - React Native's own layout and text: here they are react-native-web's
   flexbox and Chrome's fonts.
