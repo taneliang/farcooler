@@ -373,12 +373,13 @@ impl Exec {
         if let Some(tree) = effect.tree.as_ref().filter(|t| t.adopted) {
             brief.push_str(&format!("\n\nThis worktree is on the branch {}, which already has work on it. Read it first with \
                 `git log --stat $FARCOOLER_BASE..HEAD`, carry on from it, and bring the branch onto $FARCOOLER_BASE (main as it was when \
-                the run started) before you finish.", tree.branch));
+                the run started) before you finish. {}", tree.branch, farcooler_workflow::REBASE_NOT_MERGE));
         } else if effect.reuse_checkout {
             // A new publication restarted the run: main as it is now is its base, and its branch was made before that (ov-1872).
-            brief.push_str("\n\nThis run started over on a newer main, and kept this worktree and its branch. Merge or rebase to \
+            brief.push_str("\n\nThis run started over on a newer main, and kept this worktree and its branch. Rebase to \
                 bring the branch onto $FARCOOLER_BASE (main as it was when the run started over) before you finish: the step \
-                fails if that commit isn't in the branch.");
+                fails if that commit isn't in the branch. ");
+            brief.push_str(farcooler_workflow::REBASE_NOT_MERGE);
         }
         if let Some(reason) = &effect.brief {
             let (said, cut) = cut_at(reason, MAX_BRIEF_REASON_BYTES);

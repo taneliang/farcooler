@@ -224,7 +224,7 @@ impl Exec {
         let fork = queue_git(&repository, &["merge-base", head, &member.candidate],
             "candidate and target have no readable common ancestor").await?;
         // A linear series already based on this head applies in order. A merge
-        // commit needs the actual pick sequence because the fold skips merges.
+        // commit needs the actual pick, because the fold lands such a branch linearized (ov-2010).
         if fork == head && queue_git(&repository, &["rev-list", "--merges", "--max-count=1",
             &format!("{head}..{}", member.candidate)], "candidate history could not be read").await?.is_empty()
         {

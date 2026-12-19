@@ -1307,6 +1307,8 @@ fn fold_rebuilds(runtime: &Runtime) -> Vec<String> {
     let mut items: Vec<_> = runtime.store.workflow_outbox("w").unwrap().into_iter()
         .filter(|s| s.effect.kind == EffectKind::Execute(StageKind::Build)
             && s.effect.brief.as_ref().is_some_and(|b| b.contains("resolve the cherry-pick conflicts")))
+        // A fold conflict's brief says rebase, not merge (ov-2010).
+        .inspect(|s| assert!(s.effect.brief.as_ref().unwrap().contains(farcooler_workflow::REBASE_NOT_MERGE)))
         .map(|s| s.effect.item).collect();
     items.sort();
     items

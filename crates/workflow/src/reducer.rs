@@ -1359,7 +1359,7 @@ fn take_route(item: &mut Item, id: &str, input: &Input, answer: (&str, Option<&E
     let to = match &target {
         Target::Fail | Target::Split { .. } => {
             if fold_conflict {
-                item.brief = Some(format!("Rebase your existing work onto landing base {} and resolve the cherry-pick conflicts. Run the affected tests and commit the result. Checks and review will run again for the new candidate.",
+                item.brief = Some(format!("Rebase your existing work onto landing base {} and resolve the cherry-pick conflicts. {REBASE_NOT_MERGE} Run the affected tests and commit the result. Checks and review will run again for the new candidate.",
                     item.candidate.as_deref().unwrap_or("the current target")));
             }
             fail(item, &format!("The step returned {label}."), evidence);

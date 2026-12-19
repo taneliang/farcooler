@@ -100,6 +100,56 @@ async fn a_commit_that_truly_conflicts_still_fails_the_fold_naming_the_file() {
     assert_eq!(g(&["status", "--porcelain"]), "", "the aborted pick leaves the tree settled");
 }
 
+/// ov-1760's shape (ov-2010): the branch's first commit and main both change one line, and the builder, sent back,
+/// merges main in (settling that line in the merge commit) again and again while main moves on elsewhere. Replaying
+/// the branch's own commits would hit the same line every time; the landing lands it linearized, as one commit on
+/// top of the target, with the builder's resolution and no false conflict. A linear branch keeps its commits.
+#[tokio::test]
+async fn a_branch_that_merged_its_base_in_lands_without_a_false_conflict() {
+    let (_dir, runtime, binding) = binding().await;
+    let repo = tempfile::tempdir().unwrap();
+    let g = stacked_repository(repo.path());
+    g(&["checkout", "-qb", "t"]);
+    edit(repo.path(), "two", "two-t"); g(&["commit", "-qam", "t1"]);
+    g(&["checkout", "-q", "main"]);
+    edit(repo.path(), "two", "two-main"); g(&["commit", "-qam", "main moved the same line"]);
+    let conflict = runtime.pick_member(Some(&binding), repo.path(), &member("t", &g(&["rev-parse", "t"]))).await.unwrap().unwrap();
+    assert_eq!(conflict.files, ["shared.txt"], "the first landing is a true conflict");
+    for (round, line) in ["four", "six", "seven"].into_iter().enumerate() {
+        g(&["checkout", "-q", "t"]);
+        let merged = std::process::Command::new("/usr/bin/git").current_dir(repo.path())
+            .args(["-c", "user.name=T", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "merge", "-q", "--no-edit", "main"])
+            .output().unwrap();
+        if round == 0 {
+            assert!(!merged.status.success(), "the first merge conflicts");
+            std::fs::write(repo.path().join("shared.txt"), "one\ntwo-both\nthree\nfour\nfive\nsix\nseven\n").unwrap();
+            g(&["commit", "-qam", "merge main"]);
+        } else { assert!(merged.status.success()); }
+        std::fs::write(repo.path().join(format!("own-{round}.txt")), "t\n").unwrap();
+        g(&["add", "."]); g(&["commit", "-qm", &format!("t{}", round + 2)]);
+        g(&["checkout", "-q", "main"]);
+        edit(repo.path(), line, &format!("{line}-main")); g(&["commit", "-qam", &format!("main moved {line}")]);
+    }
+    let t = g(&["rev-parse", "t"]);
+    let base = g(&["rev-parse", "main"]);
+    g(&["checkout", "-q", "--detach", &base]);
+    assert!(runtime.pick_member(Some(&binding), repo.path(), &member("t", &t)).await.unwrap().is_none(), "no false conflict");
+    assert_eq!(std::fs::read_to_string(repo.path().join("shared.txt")).unwrap(),
+        "one\ntwo-both\nthree\nfour-main\nfive\nsix-main\nseven-main\n");
+    assert!((0..3).all(|round| repo.path().join(format!("own-{round}.txt")).exists()));
+    assert_eq!(g(&["rev-list", "--count", &format!("{base}..HEAD")]), "1", "one linearized commit");
+    assert_eq!(g(&["rev-list", "--merges", &format!("{base}..HEAD")]), "", "and no merge commit lands");
+    assert!(g(&["log", "-1", "--format=%B"]).contains("t1\n"), "it names the branch's own commits");
+    // A linear branch keeps its own commits.
+    g(&["checkout", "-qb", "l", &base]);
+    edit(repo.path(), "one", "one-l1"); g(&["commit", "-qam", "l1"]);
+    edit(repo.path(), "three", "three-l2"); g(&["commit", "-qam", "l2"]);
+    let l = g(&["rev-parse", "l"]);
+    g(&["checkout", "-q", "--detach", &base]);
+    assert!(runtime.pick_member(Some(&binding), repo.path(), &member("l", &l)).await.unwrap().is_none());
+    assert_eq!(g(&["rev-list", "--count", &format!("{base}..HEAD")]), "2");
+}
+
 /// Two members each add a module to the same layer list of the daemon layer table, so their picks
 /// collide at the same line. The fold settles the table, and the shared gate sees both modules,
 /// without routing either member back through build.

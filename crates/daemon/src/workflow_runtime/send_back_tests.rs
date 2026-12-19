@@ -117,12 +117,16 @@ fn workflow_send_back_brief_cuts_a_long_reason_on_a_character_and_names_an_adopt
     assert!(crate::service::shell_quote(&brief.replace('修', "'")).len() < crate::service::MAX_INLINE_LAUNCH_BYTES);
     effect.tree = Some(RunTree { name: "n".into(), branch: "e-liang/earlier".into(), path: "/t".into(), base: "a".repeat(40), adopted: true });
     assert!(Exec::briefed("go", &effect, 0).contains("on the branch e-liang/earlier, which already has work on it"));
+    // Every brief that asks for the branch on a base says rebase, not merge (ov-2010).
+    assert!(Exec::briefed("go", &effect, 0).contains(farcooler_workflow::REBASE_NOT_MERGE));
     // A run a new publication restarted keeps its branch under a newer base, and is told to bring it there (ov-1872).
     let onto = "bring the branch onto $FARCOOLER_BASE";
     effect.reuse_checkout = true;
     assert_eq!(Exec::briefed("go", &effect, 0).matches(onto).count(), 1, "an adopted branch is told once");
     effect.tree = None;
-    assert!(Exec::briefed("go", &effect, 0).contains(onto));
+    let restarted = Exec::briefed("go", &effect, 0);
+    assert!(restarted.contains(&format!("Rebase to {onto}")) && restarted.contains(farcooler_workflow::REBASE_NOT_MERGE)
+        && !restarted.to_lowercase().contains("merge or rebase"), "{restarted}");
     effect.reuse_checkout = false;
     assert!(!Exec::briefed("go", &effect, 0).contains(onto));
     // One run on several tickets names them all (ov-970).

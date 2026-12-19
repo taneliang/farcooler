@@ -3,7 +3,7 @@ use super::*;
 
 /// Quote paths and bound the build brief independently of the full fold receipt.
 pub(super) fn conflict_brief(evidence: &Evidence, files: &[String]) -> Result<String, Refusal> {
-    let mut reason = format!("Rebase your existing work onto landing base {} and resolve the cherry-pick conflicts in: {}. Run the affected tests and commit the result. Checks and review will run again for the new candidate.",
+    let mut reason = format!("Rebase your existing work onto landing base {} and resolve the cherry-pick conflicts in: {}. {REBASE_NOT_MERGE} Run the affected tests and commit the result. Checks and review will run again for the new candidate.",
         evidence.candidate, serde_json::to_string(files).map_err(|_| Refusal::Invalid)?);
     if reason.len() > MAX_REWORK_REASON_BYTES {
         let mut end = MAX_REWORK_REASON_BYTES - 80;

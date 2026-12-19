@@ -797,12 +797,15 @@ impl Exec {
         // `git cherry` lists what the member holds that the tree (the base plus every member folded so
         // far) lacks, oldest first, marking with `-` a commit whose patch is already there under another
         // sha. A ticket stacked on another's commits, or on copies already on the base, skips those.
-        let listed = self.pick_read(binding, tree, &["cherry", "HEAD", &member.candidate]).await?;
+        let pick = |extra: &[&'static str]| -> Vec<&'static str> {
+            COMMIT_IDENTITY.iter().copied().chain(extra.iter().copied()).collect()
+        };
+        let listed = match self.linearized(binding, tree, member).await? {
+            Some(squash) => format!("+ {squash}"),
+            None => self.pick_read(binding, tree, &["cherry", "HEAD", &member.candidate]).await?,
+        };
         for (sign, commit) in listed.lines().filter_map(|line| line.split_once(' ')) {
             if sign != "+" || !sha(commit) { continue; }
-            let pick = |extra: &[&'static str]| -> Vec<&'static str> {
-                COMMIT_IDENTITY.iter().copied().chain(extra.iter().copied()).collect()
-            };
             let mut args = pick(&["cherry-pick", "-x"]); args.push(commit);
             if self.pick_git(binding, tree, &args).await?.0 { continue; }
             let unmerged = self.pick_read(binding, tree, &["diff", "--name-only", "--diff-filter=U"]).await?;
@@ -827,6 +830,25 @@ impl Exec {
                 files: unmerged.lines().map(str::to_owned).collect() }));
         }
         Ok(None)
+    }
+
+    /// A member whose branch merged a base in (ov-2010) is landed as one commit: its tree on top of where it last met the
+    /// tree. `git cherry` leaves merges out, so replaying its own commits one by one would hit again each conflict that
+    /// only a merge commit settled, however often the builder merged. A linear member gets `None` and keeps its commits.
+    async fn linearized(&self, binding: Option<&Binding>, tree: &Path, member: &farcooler_workflow::Member) -> Result<Option<String>> {
+        let range = format!("HEAD..{}", member.candidate);
+        if self.pick_read(binding, tree, &["rev-list", "--merges", "--max-count=1", &range]).await?.is_empty() {
+            return Ok(None);
+        }
+        let fork = self.pick_read(binding, tree, &["merge-base", "HEAD", &member.candidate]).await?;
+        let own = self.pick_read(binding, tree, &["log", "--no-merges", "--format=%s", &range]).await?;
+        let message = format!("{}: its branch, linearized because it held merge commits\n\n{own}", member.item);
+        let source = format!("{}^{{tree}}", member.candidate);
+        let mut args: Vec<&str> = COMMIT_IDENTITY.to_vec();
+        args.extend(["commit-tree", &source, "-p", &fork, "-m", &message]);
+        let squash = self.pick_read(binding, tree, &args).await?;
+        if !sha(&squash) { return Err(Error::Refused("invalid linearized SHA")); }
+        Ok(Some(squash))
     }
 
     /// Resolve only known, regular baseline files using bundled source. A conflict must be resolved in full.

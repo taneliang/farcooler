@@ -868,9 +868,13 @@ pub fn valid_rework_reason(reason: &str) -> bool {
         && !reason.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
 }
 
+/// How every brief that asks a builder to bring its branch onto a base says to do it (ov-2010): the landing replays
+/// the branch's own commits, so a conflict settled only in a merge commit of the base would come back each time.
+pub const REBASE_NOT_MERGE: &str = "Use `git rebase`, not `git merge`: keep the branch linear, its own commits on top of the base, with no merge commits.";
+
 /// The builder's instructions after a landing conflict.
 pub fn rebase_conflict_brief(base: &str, paths: &[String]) -> String {
-    let mut brief = format!("Rebase your existing work onto landing base {base}, resolve the conflicts, run the affected tests, and commit the result. Conflicting paths: {paths:?}");
+    let mut brief = format!("Rebase your existing work onto landing base {base}, resolve the conflicts, run the affected tests, and commit the result. {REBASE_NOT_MERGE} Conflicting paths: {paths:?}");
     if brief.len() > MAX_REWORK_REASON_BYTES {
         let mut end = MAX_REWORK_REASON_BYTES - '…'.len_utf8();
         while !brief.is_char_boundary(end) { end -= 1; }
@@ -888,3 +892,13 @@ pub fn back_edge_budgets(item: &Item) -> BTreeMap<String, BackEdgeBudget> {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackEdgeBudget { pub used: u8, pub limit: u8 }
+
+#[cfg(test)]
+mod rebase_brief_tests {
+    /// The brief a landing conflict sends back says rebase, not merge (ov-2010), and still names the paths.
+    #[test]
+    fn a_landing_conflict_brief_says_rebase_not_merge() {
+        let brief = super::rebase_conflict_brief(&"b".repeat(40), &["shared.txt".into()]);
+        assert!(brief.starts_with("Rebase ") && brief.contains(super::REBASE_NOT_MERGE) && brief.ends_with("[\"shared.txt\"]"), "{brief}");
+    }
+}
