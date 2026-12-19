@@ -1,0 +1,15 @@
+This is the security review. gate-0 has checked the change against the ticket, the tests and the lane rules; you look for a way to attack it. The ticket took this review because it changes auth, keys, the fence, the relay, the content policy, crypto, secrets or a dependency.
+
+1. Read the change: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE --stat`, then the diff of the paths that brought it here, and the code around each changed item, its callers and what it calls. The branch's report (`reports/<ticket>/` or `.claude/agent/reports/<ticket>/`), if there is one, says what the change meant to do.
+2. Name who can reach the changed code: a visitor with no session, a page on another origin, a signed-in member of the same account or of another one, a device enrolled with read scope, someone holding an old or revoked key, the relay's operator, a network path between them, an agent or the code it runs in a worktree, or what comes in from git, a ticket or an agent's output.
+3. Look for:
+- auth: a request served without the check it needs (session, Origin, scope, role, account), or a check that trusts a field the caller sets;
+- keys and crypto: key material logged, kept in plain text, sent off the device or used for two purposes; a signature or seal used before it is verified, or verified against the wrong key or the wrong bytes; a nonce or token reused; a primitive written by hand where a library's exists; secrets compared in time that depends on their contents;
+- the fence: a path, command, host or scope it no longer confines;
+- the relay: a message one account can read, forge or replay into another's; a rate or size limit removed;
+- the content policy: a script, connect, frame or form source widened, a security header dropped, or HTML built from input without escaping;
+- secrets: a token, key or credential in the repository, a log, an error, a URL, a report, or the environment a child process inherits;
+- a dependency: a crate or package that is new to Cargo.lock or a package-lock.json. Name who publishes it, whether it is maintained, what it runs at build or install time, and whether the workspace already has one that does the job. A manifest edit that adds no package, or a lockfile that only moves packages already there, is not new: say so and move on.
+4. Send it back only for a concrete exploit path: the attacker from step 2, what they send or do, where in the code it gets through (file:line), and what they get. Show it with a test or a command where you can, and say whether you ran it. Don't send it back for hardening you'd like, a weakness no one in step 2 can reach, or code the change doesn't touch.
+
+The verdict: with no exploit path, `--passed true`; say in your turn "No exploit path found" and what you checked. Otherwise `--passed false` with a summary of one line per exploit path: the attacker, file:line, what they do and what they get.

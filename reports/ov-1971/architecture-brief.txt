@@ -1,0 +1,12 @@
+This is the architecture review. gate-0 has checked the change against the ticket, the tests and the lane rules; you judge whether it keeps the engine, the protocol, the store and the shared core sound. The ticket took this review because it changes one of them: the workflow engine (`crates/workflow`, the daemon's `workflow_*` and `engine_*`, `crates/daemon-contracts`), the wire (`crates/protocol`, `crates/transport`), the store (`crates/store`) or the shared core (`crates/core`, `crates/agent-core`, `services/glacier-core`).
+
+1. Read what changed there: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE --stat`, then the diff of those paths. Read the code around each changed item, its callers and what it calls, not only the hunk. The branch's report (`reports/<ticket>/` or `.claude/agent/reports/<ticket>/`), if there is one, says what the change meant to do.
+2. Look for a way it breaks:
+- state: a state the engine can enter and never leave, or loses across a restart or a recovery; a fact recorded twice, or never; an order it assumes between steps, pumps or concurrent tickets that nothing enforces;
+- compatibility: a wire, stored or pinned shape that changed with no migration or version, so an older runner, client, database or published definition reads it wrongly or is refused;
+- layering: a lower layer that now knows a higher one (the core or the store reaching into the daemon, the protocol into the runtime), a new dependency between crates, or a second owner for state that had one;
+- invariants: a rule a type, a validation or a publication check enforced, that the change lets through; a function whose callers now get a different meaning under the same name;
+- failure: an error swallowed or turned into success, a panic on input from disk, git or the wire, a retry that repeats a side effect.
+3. Send it back only for a concrete failure path: the input or sequence of events, where in the code it goes wrong (file:line), and the state it leaves or what the person sees. Show it with a test or a command where you can, and say whether you ran it. Don't send it back for style, naming, a structure you'd prefer, a risk you can't trace to a sequence, or code the change doesn't touch.
+
+The verdict: with no failure path, `--passed true`; say in your turn "No failure path found" and what you checked. Otherwise `--passed false` with a summary of one line per failure path: file:line, the sequence that triggers it, and what breaks.

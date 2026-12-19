@@ -1,0 +1,105 @@
+{
+  "before": "route",
+  "stages": [
+    {
+      "id": "arch",
+      "kind": "Route",
+      "progression": "Automatic",
+      "max_attempts": 2,
+      "operation": {
+        "adapter_version": "coding-route/v1",
+        "arguments": [
+          "PIN",
+          "{\"default\":\"skip\",\"labels\":[\"skip\",\"architecture\"],\"rules\":[[\"reports/**\",\"skip\"],[\"**/*_tests.rs\",\"skip\"],[\"**/test*/**\",\"skip\"],[\"**/fixtures/**\",\"skip\"],[\"crates/core/captures/**\",\"skip\"],[\"crates/workflow/**\",\"architecture\"],[\"crates/daemon-contracts/**\",\"architecture\"],[\"crates/daemon/src/workflow_runtime/**\",\"architecture\"],[\"crates/daemon/src/workflow_*\",\"architecture\"],[\"crates/daemon/src/engine_*\",\"architecture\"],[\"crates/protocol/**\",\"architecture\"],[\"crates/transport/**\",\"architecture\"],[\"crates/store/**\",\"architecture\"],[\"crates/core/**\",\"architecture\"],[\"crates/agent-core/**\",\"architecture\"],[\"services/glacier-core/**\",\"architecture\"]]}"
+        ],
+        "environment": {}
+      },
+      "routes": {
+        "architecture": {
+          "Step": "architecture"
+        },
+        "skip": {
+          "Step": "sec"
+        }
+      }
+    },
+    {
+      "id": "architecture",
+      "kind": {
+        "Review": "Agent"
+      },
+      "progression": "Automatic",
+      "max_attempts": 2,
+      "operation": {
+        "adapter_version": "coding-review/v1",
+        "arguments": [
+          "PIN",
+          "agent",
+          "{\"prompt\":\"This is the architecture review. gate-0 has checked the change against the ticket, the tests and the lane rules; you judge whether it keeps the engine, the protocol, the store and the shared core sound. The ticket took this review because it changes one of them: the workflow engine (`crates/workflow`, the daemon's `workflow_*` and `engine_*`, `crates/daemon-contracts`), the wire (`crates/protocol`, `crates/transport`), the store (`crates/store`) or the shared core (`crates/core`, `crates/agent-core`, `services/glacier-core`).\\n\\n1. Read what changed there: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE --stat`, then the diff of those paths. Read the code around each changed item, its callers and what it calls, not only the hunk. The branch's report (`reports/<ticket>/` or `.claude/agent/reports/<ticket>/`), if there is one, says what the change meant to do.\\n2. Look for a way it breaks:\\n- state: a state the engine can enter and never leave, or loses across a restart or a recovery; a fact recorded twice, or never; an order it assumes between steps, pumps or concurrent tickets that nothing enforces;\\n- compatibility: a wire, stored or pinned shape that changed with no migration or version, so an older runner, client, database or published definition reads it wrongly or is refused;\\n- layering: a lower layer that now knows a higher one (the core or the store reaching into the daemon, the protocol into the runtime), a new dependency between crates, or a second owner for state that had one;\\n- invariants: a rule a type, a validation or a publication check enforced, that the change lets through; a function whose callers now get a different meaning under the same name;\\n- failure: an error swallowed or turned into success, a panic on input from disk, git or the wire, a retry that repeats a side effect.\\n3. Send it back only for a concrete failure path: the input or sequence of events, where in the code it goes wrong (file:line), and the state it leaves or what the person sees. Show it with a test or a command where you can, and say whether you ran it. Don't send it back for style, naming, a structure you'd prefer, a risk you can't trace to a sequence, or code the change doesn't touch.\\n\\nThe verdict: with no failure path, `--passed true`; say in your turn \\\"No failure path found\\\" and what you checked. Otherwise `--passed false` with a summary of one line per failure path: file:line, the sequence that triggers it, and what breaks.\"}"
+        ],
+        "environment": {}
+      },
+      "routes": {
+        "rejected": {
+          "Step": "build"
+        }
+      },
+      "limit": 3
+    },
+    {
+      "id": "sec",
+      "kind": "Route",
+      "progression": "Automatic",
+      "max_attempts": 2,
+      "operation": {
+        "adapter_version": "coding-route/v1",
+        "arguments": [
+          "PIN",
+          "{\"default\":\"skip\",\"labels\":[\"skip\",\"security\"],\"rules\":[[\"reports/**\",\"skip\"],[\"**/*_tests.rs\",\"skip\"],[\"**/*.test.ts\",\"skip\"],[\"**/test*/**\",\"skip\"],[\"**/Cargo.*\",\"security\"],[\"**/package*.json\",\"security\"],[\"crates/fence/**\",\"security\"],[\"crates/ceremony/**\",\"security\"],[\"services/relay/**\",\"security\"],[\"services/common/**\",\"security\"],[\"crates/web/src/**\",\"security\"],[\"crates/daemon/src/enrollment/**\",\"security\"],[\"**/*enroll*\",\"security\"],[\"crates/**/*key*.rs\",\"security\"],[\"**/*sign_in*\",\"security\"],[\"**/sign-*\",\"security\"],[\"**/*login*\",\"security\"],[\"**/*access*\",\"security\"],[\"**/*scope*\",\"security\"],[\"**/*grant*\",\"security\"],[\"**/*seal*\",\"security\"],[\"**/*ssh*\",\"security\"],[\"**/*passkey*\",\"security\"],[\"**/*vault*\",\"security\"],[\"**/*session-key*\",\"security\"],[\"**/*secret*\",\"security\"],[\"crates/core/src/redact.rs\",\"security\"],[\"services/web/src/*.ts\",\"security\"],[\"crates/cli/src/local_web.rs\",\"security\"],[\"**/wrangler.toml\",\"security\"],[\".github/**\",\"security\"]]}"
+        ],
+        "environment": {}
+      },
+      "routes": {
+        "security": {
+          "Step": "security"
+        },
+        "skip": {
+          "Step": "route"
+        }
+      }
+    },
+    {
+      "id": "security",
+      "kind": {
+        "Review": "Agent"
+      },
+      "progression": "Automatic",
+      "max_attempts": 2,
+      "operation": {
+        "adapter_version": "coding-review/v1",
+        "arguments": [
+          "PIN",
+          "agent",
+          "{\"prompt\":\"This is the security review. gate-0 has checked the change against the ticket, the tests and the lane rules; you look for a way to attack it. The ticket took this review because it changes auth, keys, the fence, the relay, the content policy, crypto, secrets or a dependency.\\n\\n1. Read the change: `git diff $FARCOOLER_BASE $FARCOOLER_CANDIDATE --stat`, then the diff of the paths that brought it here, and the code around each changed item, its callers and what it calls. The branch's report (`reports/<ticket>/` or `.claude/agent/reports/<ticket>/`), if there is one, says what the change meant to do.\\n2. Name who can reach the changed code: a visitor with no session, a page on another origin, a signed-in member of the same account or of another one, a device enrolled with read scope, someone holding an old or revoked key, the relay's operator, a network path between them, an agent or the code it runs in a worktree, or what comes in from git, a ticket or an agent's output.\\n3. Look for:\\n- auth: a request served without the check it needs (session, Origin, scope, role, account), or a check that trusts a field the caller sets;\\n- keys and crypto: key material logged, kept in plain text, sent off the device or used for two purposes; a signature or seal used before it is verified, or verified against the wrong key or the wrong bytes; a nonce or token reused; a primitive written by hand where a library's exists; secrets compared in time that depends on their contents;\\n- the fence: a path, command, host or scope it no longer confines;\\n- the relay: a message one account can read, forge or replay into another's; a rate or size limit removed;\\n- the content policy: a script, connect, frame or form source widened, a security header dropped, or HTML built from input without escaping;\\n- secrets: a token, key or credential in the repository, a log, an error, a URL, a report, or the environment a child process inherits;\\n- a dependency: a crate or package that is new to Cargo.lock or a package-lock.json. Name who publishes it, whether it is maintained, what it runs at build or install time, and whether the workspace already has one that does the job. A manifest edit that adds no package, or a lockfile that only moves packages already there, is not new: say so and move on.\\n4. Send it back only for a concrete exploit path: the attacker from step 2, what they send or do, where in the code it gets through (file:line), and what they get. Show it with a test or a command where you can, and say whether you ran it. Don't send it back for hardening you'd like, a weakness no one in step 2 can reach, or code the change doesn't touch.\\n\\nThe verdict: with no exploit path, `--passed true`; say in your turn \\\"No exploit path found\\\" and what you checked. Otherwise `--passed false` with a summary of one line per exploit path: the attacker, file:line, what they do and what they get.\"}"
+        ],
+        "environment": {}
+      },
+      "routes": {
+        "rejected": {
+          "Step": "build"
+        }
+      },
+      "limit": 3
+    }
+  ],
+  "models": {
+    "architecture": [
+      "claude:opus",
+      "claude:sonnet"
+    ],
+    "security": [
+      "claude:opus",
+      "claude:sonnet"
+    ]
+  }
+}

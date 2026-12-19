@@ -834,6 +834,8 @@ mod gate_tests;
 #[cfg(test)]
 mod design_review_tests;
 #[cfg(test)]
+mod arch_security_review_tests;
+#[cfg(test)]
 mod send_back_tests;
 #[cfg(test)]
 mod pass_carry_tests;
