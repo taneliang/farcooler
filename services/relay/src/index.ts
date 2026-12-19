@@ -35,7 +35,7 @@ import { pulseTurns } from './pulse-turns'
 import { pruneSessionsSeen } from './session-prune'
 import { recordDailyActiveRunners } from './usage-counts'
 import { type Machine } from './needs-total'
-import { configureWebPush, listNotices, sealedOf, wakeBrowsers, wakeFor } from './web-push'
+import { configureWebPush, forgetNeeds, listNotices, sealedOf, wakeBrowsers, wakeFor } from './web-push'
 import { type PasskeyConfig } from './sshsig'
 import { signOutEverywhere } from './signout'
 import {
@@ -586,6 +586,8 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
     )
       .bind(needsYou, Date.now(), reviews, prReviews, daemon.id)
       .run()
+    // Before any wake below, which brings this runner's fresh summary.
+    await forgetNeeds(env, daemon.account_id, daemon.id, told, needsYou)
     // Re-pairing replaces, never adds. Every other token of this install is
     // this runner under an older pairing, and this count is its whole truth
     // now. `readFleet` already keeps only the newest per install; this stops

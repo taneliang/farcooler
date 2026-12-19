@@ -241,6 +241,17 @@ export async function wakeBrowsers(env: Env, account: string, wake: Wake, send =
   return await deliverWebPush(env, account, send, topic)
 }
 
+/// A runner's needs-you count went down (`was` to `now`): something it sealed
+/// a summary of was handled, so that summary goes. Kept, the worker would put
+/// the handled item back on the lock screen beside the next runner's wake. Its
+/// next wake brings a fresh one; until then its other items go unnamed, which
+/// is better than naming one already done.
+export async function forgetNeeds(env: Env, account: string, source: string, was: number | null, now: number): Promise<void> {
+  if (now > 0 && (was === null || now >= was)) return
+  await env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ? AND source = ?')
+    .bind(account, 'needs_you', source).run()
+}
+
 /// How long the relay keeps an account notice for a browser to read: as long
 /// as a push service holds its wake-up.
 export const NOTICE_HOLD_MS = holdSeconds * 1000
