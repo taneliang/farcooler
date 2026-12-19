@@ -404,7 +404,7 @@ class ReaderMapTests(unittest.TestCase):
                 for reason in reasons:
                     self.assertIn(reason.split()[2], still_full, gate["gate"])
                     if shadow.CI_WORKFLOW in reason:
-                        self.assertRegex(reason, "rust|linux-runner")
+                        self.assertRegex(reason, "rust")
             elif not read:
                 self.assertEqual(names, [], gate)
             else:

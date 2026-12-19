@@ -380,11 +380,12 @@ jobs:
   # machine or here, not in a deployed Worker or browser bundle (ov-1927's
   # Dependencies table). `npm audit` reads the lockfile and installs nothing, so
   # no package script runs. The tool is pinned, like nextest below. It waits for
-# rust-tests, as relay and site do, so a landing's 20 jobs still hold it
-# (scripts/ci-macos-capacity.py).
+  # site, the last of the short jobs that follow Wire, and takes their place,
+  # so a landing's 20 jobs still hold it (scripts/ci-macos-capacity.py). After
+  # rust-tests, as it was, it ended at 9.4-13.8 min (ov-2017).
   dependency-audit:
     name: Dependency advisories
-    needs: [changes, rust-tests]
+    needs: [changes, site]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -452,7 +453,7 @@ jobs:
           # check's own target. rust-cache already folds in the rustc version and the
           # Cargo manifests, but it never re-saves after an exact-key hit, so a
           # job whose build set changes must change its key to rebuild the cache.
-          # And the canary runner the Linux runner job tests (ov-1966), in
+          # And the canary runner tested under real systemd below (ov-1966), in
           # target/canary.
           key: ${{ matrix.os }}-dev-test-clippy-features-default-apple-check-canary-runner
 
@@ -488,9 +489,10 @@ jobs:
         timeout-minutes: 10
         run: ./scripts/ci-install-tmux.sh
 
-      # No git-lfs, fish or sshd here (ov-1966): the tests that use them run in
-      # rust-tests below, whose runners install them. This job runs no test
-      # that starts a binary: lints, the Apple check, self-tests and doc tests.
+      # No git-lfs or fish here (ov-1966): the tests that use them run in
+      # rust-tests below, whose runners install them. Nothing here starts a
+      # built binary but the systemd test below, which uses the image's sshd
+      # and tmux: the rest are lints, the Apple check, self-tests and doc tests.
 
       # No `cargo fmt --check`, deliberately, and it is worth saying why rather
       # than leaving it looking forgotten. This workspace predates any
@@ -516,12 +518,22 @@ jobs:
           ./scripts/ci-beside.sh start apple-check <<'STEP'
           ./scripts/apple-check.sh
           STEP
-      # The canary runner that linux-runner below installs under real systemd
-      # (ov-1966): built here, beside Clippy, in a target of its own, and
-      # uploaded at the end of this job, so that job starts with it instead of
-      # building it for 105 s after this job. The same two commands it ran.
-      # The local gate skips it: linux-runner is CI-only (ov-1659).
-      - name: Build the canary runner for the Linux runner job (beside Clippy)
+      # The Linux standalone runner on a real Ubuntu 24.04 with real systemd
+      # (ov-1659): `a_remote_runner_is_reached_over_plain_ssh` stubs systemctl,
+      # so nothing else here shows a user unit starts, outlives a logout through
+      # lingering, updates from a signed feed or rolls back. Then the installed
+      # unit's daemon pushes over real ssh, signing in with a key only an agent
+      # holds, found where a user unit finds it: the systemd user manager's
+      # environment (ov-1716).
+      #
+      # The canary runner it installs is built here beside Clippy (ov-1966), in
+      # a target of its own, and the test starts when that build ends. It was a
+      # job after this one, and ended at 8.0-9.4 min; the 20 jobs a landing
+      # holds have no room for it beside this one (ov-2017). It is started
+      # before any lint, so it runs when one fails. It stops sshd and adds an
+      # account, which nothing else in this job uses. The local gate skips both
+      # steps: they are CI-only (ov-1659).
+      - name: Build the canary runner for the Linux runner (systemd) test (beside Clippy)
         if: runner.os == 'Linux'
         env:
           FARCOOLER_CHANNEL: canary
@@ -530,6 +542,14 @@ jobs:
           ./scripts/ci-beside.sh start canary-runner <<'STEP'
           cargo build -p farcooler-cli --bin farcooler
           cargo build -p farcooler-daemon --bin farcoolerd --bin farcooler-lfs-filter
+          STEP
+      # Through `cat`: the script hands its output to other accounts, which get
+      # a pipe, as in a `run:` step, and not ci-beside.sh's log file.
+      - name: Install, sign out, update, roll back and push over ssh, the Linux runner (systemd) test
+        if: runner.os == 'Linux'
+        run: |
+          ./scripts/ci-beside.sh start systemd --after canary-runner <<'STEP'
+          ./scripts/linux-runner-systemd-test.sh target/canary/debug 2>&1 | cat
           STEP
       # Wrapped so a test that leaves its tmux server running fails the job
       # (ov-207): one such server once ran for 15.5 hours at 92% CPU. And so a
@@ -577,20 +597,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/ci-beside.sh wait tmux-leaks stale-sockets test-leaks
       - name: The canary runner's build result
-        id: canary-runner
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: ./scripts/ci-beside.sh wait canary-runner
-      # Even when a lint above failed: linux-runner runs when this job fails.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && steps.canary-runner.outcome == 'success' }}
-        with:
-          name: linux-runner-canary
-          path: |
-            target/canary/debug/farcooler
-            target/canary/debug/farcoolerd
-            target/canary/debug/farcooler-lfs-filter
-          if-no-files-found: error
-          retention-days: 2
+      - name: The Linux runner (systemd) test's result
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 15
+        run: ./scripts/ci-beside.sh wait systemd
 
   # Compile the default workspace once, independently of lint/feature checks.
 
@@ -783,41 +795,6 @@ jobs:
       - name: The tests that failed on Ubuntu 26.04's defaults, under them
         if: ${{ !cancelled() && matrix.shard == 2 }}
         run: ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- ./scripts/ubuntu-defaults-test.sh --profile ci --binaries-metadata target/nextest/binaries-metadata.json --cargo-metadata target/nextest/cargo-metadata.json --target-dir-remap target --workspace-remap "$PWD"
-  # The Linux standalone runner on a real Ubuntu 24.04 with real systemd
-  # (ov-1659): `a_remote_runner_is_reached_over_plain_ssh` stubs systemctl, so
-  # nothing else here shows a user unit starts, outlives a logout through
-  # lingering, updates from a signed feed or rolls back. Then the installed
-  # unit's daemon pushes over real ssh, signing in with a key only an agent
-  # holds, found where a user unit finds it: the systemd user manager's
-  # environment (ov-1716).
-  #
-  # Beside rust-tests, not after it (ov-1725): it needs nothing from them, nor
-  # from the archive. It takes `rust`'s slot, so it never widens the landing's
-  # peak and the hosted-job total stays within scripts/ci-macos-capacity.py's 20.
-  # It used to wait for the archive as well; since ov-1966 `rust` ends before
-  # the archive does, and the archive gives it nothing. It runs even when `rust`
-  # fails, and reads the canary runner `rust` builds (ov-1966).
-  linux-runner:
-    name: Linux runner (systemd)
-    needs: [changes, rust]
-    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # The standalone runner is canary-only. `rust` builds it beside Clippy
-      # (ov-1966); an artifact keeps no file modes, so they are put back.
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: linux-runner-canary
-          path: target/canary/debug
-      - run: chmod +x target/canary/debug/farcooler target/canary/debug/farcoolerd target/canary/debug/farcooler-lfs-filter
-      - name: Install, sign out, update, roll back and push over ssh under real systemd
-        timeout-minutes: 15
-        run: scripts/linux-runner-systemd-test.sh target/canary/debug
-
   relay:
     name: Relay
     # Capacity only (ov-1256): Relay and Site take Wire's place when it ends,

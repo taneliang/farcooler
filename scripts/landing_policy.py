@@ -170,8 +170,8 @@ SCRIPT_USERS = {
     'scripts/lint-gate.sh': {'wire'},  # Workflow lint check runs this wrapper; its lint scripts are wire users.
     'scripts/local-web.sh': None,  # Full: one-command local core install (ov-1471); no gate job executes it, so retain conservative fallback.
     'scripts/linux-runner-package-test.py': None,  # Full: Linux runner feed verifier run by ci.yml and canary.yml; retain conservative fallback.
-    'scripts/linux-runner-push-test.sh': None,  # Full: run only by linux-runner-systemd-test.sh on ci.yml's linux-runner, which no gate job runs; retain conservative fallback.
-    'scripts/linux-runner-systemd-test.sh': None,  # Full: run only by ci.yml linux-runner (real systemd, sudo), which no gate job runs; retain conservative fallback.
+    'scripts/linux-runner-push-test.sh': None,  # Full: run only by linux-runner-systemd-test.sh in ci.yml's rust job, in a step no gate job runs; retain conservative fallback.
+    'scripts/linux-runner-systemd-test.sh': None,  # Full: run only by ci.yml's rust job (real systemd, sudo), in a step no gate job runs; retain conservative fallback.
     'scripts/mac-runner-first-move-rehearsal.py': None,  # Full: manual real-launchd rehearsal of the installer; no gate job executes it, so retain conservative fallback.
     'scripts/mac-runner-handoff-test.py': None,  # Full: manual real-launchd fixture; no gate job executes it, so retain conservative fallback.
     'scripts/mac-runner-panes.sh': {'wire'},  # Manual only, no CI caller; read-only tmux pane listing for the ov-1606 move record. Wire lints scripts.

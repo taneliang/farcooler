@@ -191,9 +191,9 @@ def check(texts):
                 problems.append(f"{name}/{job} would wait for its own workflow's lock")
             if name in LANDING:
                 waits_for = {
-                    "ci.yml": {"linux-runner": {"rust"},
-                               # Relay then Site take Wire's place when it ends (ov-1966).
-                               "relay": {"wire"}, "site": {"relay"},
+                    "ci.yml": {# Relay, Site, then the advisories take Wire's place when it ends
+                               # (ov-1966, ov-2017).
+                               "relay": {"wire"}, "site": {"relay"}, "dependency-audit": {"site"},
                                # The stable bundle runs before them, not beside them (ov-1966).
                                "web-browser-checks": {"web-stable"},
                                # The bundles end before the shards start, so the walks, which no longer
@@ -339,7 +339,7 @@ def main():
             ("the shards beside the stories", "ci.yml",
              "needs: [changes, rust-build, web-bundles, web-stories]", "needs: [changes, rust-build, web-bundles]"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
-            ("Linux runner overlaps clippy", "ci.yml", "needs: [changes, rust]", "needs: [changes]"),
+            ("the advisories beside Site", "ci.yml", "needs: [changes, site]", "needs: changes"),
             ("the stable bundle beside the browser checks", "ci.yml", "needs: [changes, web-bundles, web-stable]",
              "needs: [changes, web-bundles]"),
             ("total-job overflow", "ci.yml", "jobs:\n", "jobs:\n  overflow:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        shard: [1, 2, 3, 4]\n"),
