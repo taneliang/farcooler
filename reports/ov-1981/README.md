@@ -162,6 +162,36 @@ again from Carson:
   dispatch it: the token in `GH_TOKEN` is invalid. A push alone doesn't start
   the job (it runs on main and on pull requests).
 
+When it was sent back a second time (Dec 19, 07:27), nothing had changed:
+
+- `/dev/kvm` is still `root:kvm` 0660. The engine's user is in `sudo` but
+  not in `kvm`, and `sudo -n` needs a password.
+- There is no `adb` or Android SDK, and no phone on USB. The load was 15 on
+  12 cores.
+- `GH_TOKEN` is still invalid. Without it, `gh` has no login at all.
+- `~/.ssh/config` names one host (`blog`), and it isn't a Mac.
+
+So the screenshots still can't be taken from Carson, and this report can't
+close acceptance item 1. One of these has to happen first:
+
+- someone with the Mac runner or a KVM host runs
+  `scripts/pane-device-shots.sh`, or
+- the owner amends the acceptance to accept the react-native-web renders, or
+- the engine's user is added to `kvm` here (`sudo usermod -aG kvm e-liang`,
+  then a new login), with an Android SDK installed.
+
+**A sent message answered in the thread** wasn't added to the walk either.
+The workday core's agents are `agent_stub::PROGRAM` (a sleep). The compose
+gate proves the agent by its process: on Linux it reads
+`/proc/<pid>/exe`, so a script named `claude` still shows as its
+interpreter. It then reads claude's own screen before it types. To get
+past that, a stand-in has to be a compiled `claude` that draws claude's
+measured prompt and writes its transcript. That is a test fixture of its own,
+for the daemon's crate, not for this port. The real claude can't be used:
+the core refuses a real agent while stubs are on, and it would need a
+sign-in. The walk still shows the send reaching the gate, and the pane
+saying why the gate refused it.
+
 The durable fix is the same as ov-1963's:
 
 - **Android:** KVM for the engine's user, or a real phone.
