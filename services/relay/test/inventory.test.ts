@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from '../src/index'
 import { sha256 } from '../src/index'
 import { MAX_KEYS } from '../src/directory/inventory'
-import { RUNNER_NAMESPACE, runnerStatement } from '../src/directory/runners'
+import { removeRunnerAs, RUNNER_NAMESPACE, runnerStatement } from '../src/directory/runners'
 import fixture from '../../../test/fixtures/contracts/runner/heartbeat-inventory.json'
 import { makeKey, type TestKey } from './sshsig-signer'
 
@@ -223,7 +223,7 @@ describe('the heartbeat carries a hash, and the list only when it is wanted', ()
   it('goes with its runner', async () => {
     const runner = await runnerFor('alice', 'i1')
     await beat(runner.token, HASH_A, [{ fingerprint: await fp('x') }])
-    expect((await as('alice', 'runners/remove', { runner: runner.id })).status).toBe(200)
+    expect((await removeRunnerAs(env, 'alice', runner.id)).status).toBe(200)
     expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM runner_inventory`).first())).toEqual({ n: 0 })
   })
 })
