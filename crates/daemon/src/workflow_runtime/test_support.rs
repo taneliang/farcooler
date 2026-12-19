@@ -1,5 +1,8 @@
 //! The test stand-ins of `Exec`, gathered so a new seam edits this file, not the engine's hub (ov-1994).
-use super::*;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::build_cleanup;
 
 /// What a test replaces on an `Exec`; `Exec.seams` holds one, and `ExecSeams::new()` is the production-like default.
 #[derive(Clone)]
