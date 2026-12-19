@@ -993,6 +993,11 @@ pub fn back_edge_budgets(item: &Item) -> BTreeMap<String, BackEdgeBudget> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackEdgeBudget { pub used: u8, pub limit: u8 }
 
+/// Why a run stopped for a re-scope refuses Retry (ov-1978).
+pub const RESCOPE_NOT_RETRY: &str = "Reviews requested changes on this run three times, so a retry would only send it round again. \
+    Run `farcooler workflow rescope <workspace> <key>` to restart it with the open items as its acceptance (--split narrows it \
+    to them), or `farcooler workflow model` to move it to a stronger model.";
+
 #[cfg(test)]
 mod rebase_brief_tests {
     /// The brief a landing conflict sends back says rebase, not merge (ov-2010), and still names the paths.
@@ -1002,8 +1007,3 @@ mod rebase_brief_tests {
         assert!(brief.starts_with("Rebase ") && brief.contains(super::REBASE_NOT_MERGE) && brief.ends_with("[\"shared.txt\"]"), "{brief}");
     }
 }
-
-/// Why a run stopped for a re-scope refuses Retry (ov-1978).
-pub const RESCOPE_NOT_RETRY: &str = "Reviews requested changes on this run three times, so a retry would only send it round again. \
-    Run `farcooler workflow rescope <workspace> <key>` to restart it with the open items as its acceptance (--split narrows it \
-    to them), or `farcooler workflow model` to move it to a stronger model.";
