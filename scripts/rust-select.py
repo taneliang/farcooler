@@ -108,6 +108,7 @@ READERS = {
     "test/fixtures/landing-gate/": "daemon",
     "test/fixtures/needs-you-aggregate.json": "client",
     "test/fixtures/needs-you.json": "client",
+    "test/fixtures/notice-seal.json": "daemon",  # notice_seal_tests.rs writes and reads it (ov-1926).
     "test/fixtures/plan-landing-queue.json": "cli",
     "test/fixtures/plan-stages.json": "client",
     "test/fixtures/plan-theme-show.json": "cli",
