@@ -487,7 +487,7 @@ execution in the daemon runtime. Apps only show a subject's decisions and
 ## Orchestrator publication grant (ov-1179)
 
 A workspace's own orchestrator publishes its workflow (ov-1267: the owner's
-answer to Q1 of `docs/engine-pipeline.md` section 9). The owner can reserve
+answer to Q1 of the retired neutral-pipeline design, ov-1413). The owner can reserve
 publishing to a person for one workspace, and lift that reservation again:
 
 ```sh

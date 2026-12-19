@@ -138,7 +138,6 @@ fn the_route_rules_send_engine_protocol_store_and_core_to_architecture_and_auth_
         ("services/web/src/client/glacier/screens/Plan.tsx", "skip", "skip"),
         ("crates/client/src/glacier_plan.rs", "skip", "skip"),
         ("crates/cli/src/workflow.rs", "skip", "skip"),
-        ("docs/engine-pipeline.md", "skip", "skip"),
         ("crates/workflow/src/machine_tests.rs", "skip", "skip"),
         ("crates/daemon/src/runner_key_tests.rs", "skip", "skip"),
         ("crates/fence/tests/a_scope.rs", "skip", "skip"),

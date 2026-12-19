@@ -73,7 +73,6 @@ READERS = {
     "crates/daemon/tests/fixtures/": "daemon",
     "crates/store/fixtures/": "store",
     "crates/store/src/migrate/": "store",
-    "crates/workflow/tests/fixtures/": "workflow",
     ".claude/agent/reports/ov-1071/workflow-main.json": "client daemon store",
     "docs/light-review.md": "daemon",
     "proto/": EVERY,  # protocol/build.rs compiles it.

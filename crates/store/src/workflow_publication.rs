@@ -193,7 +193,7 @@ impl Store {
 
     /// Whether the workspace's own orchestrator publishes its workflow. On unless a person reserved publishing to
     /// a person (`publish: person`, a grant receipt with `enabled: false`): the owner's answer to Q1 of
-    /// docs/engine-pipeline.md section 9 (ov-1267). Read again at command consumption; a reservation also stops
+    /// ov-1267 (the retired neutral-pipeline design, section 9). Read again at command consumption; a reservation also stops
     /// receipt replay.
     pub fn orchestrator_publishes_workflow(&self, workspace: &str) -> Result<bool> {
         Ok(self.conn().query_row("SELECT json_extract(receipt,'$.change.enabled') FROM workflow_wire_receipts
