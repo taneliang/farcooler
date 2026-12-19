@@ -815,12 +815,6 @@ describe('a revoked runner', () => {
     expect(await line.closed).toBe(4001)
   })
 
-  it('closes when its runner is removed from the directory', async () => {
-    const { runner, line } = await scene('alice')
-    expect((await as('alice', 'runners/remove', { runner: runner.id })).body.ok).toBe(true)
-    expect(await line.closed).toBe(4001)
-  })
-
   it('is refused when two runner rows name its token, rather than given the first', async () => {
     const runner = await runnerFor('alice')
     const daemon = await daemonOf(runner.id)

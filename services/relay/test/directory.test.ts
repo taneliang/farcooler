@@ -926,18 +926,6 @@ describe('claiming a runner', () => {
   })
 })
 
-describe('removing a runner', () => {
-  it('is for team admins, and kills its token', async () => {
-    const team = await teamWith('alice', ['bob'])
-    const { runner, token } = (await register('bob', { team, install: 'box' })).body
-    expect((await as('bob', 'runners/remove', { runner })).status).toBe(403)
-    expect((await as('mallory', 'runners/remove', { runner })).status).toBe(404)
-    expect((await as('alice', 'runners/remove', { runner })).body).toEqual({ ok: true })
-    expect((await call('/v1/heartbeat', { install: 'box' }, token)).status).toBe(401)
-    expect((await as('alice', 'teams/runners', { team })).body.runners).toEqual([])
-  })
-})
-
 // MARK: - Devices
 
 interface Device {

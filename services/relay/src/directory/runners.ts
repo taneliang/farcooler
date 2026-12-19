@@ -474,17 +474,8 @@ export async function claim(env: Env, p: Proven): Promise<Response> {
 
 /// Take a runner out of the directory: a team admin of its team only. Its
 /// token stops working and its roles go. The runner itself is untouched and
-/// can be registered again, by whoever it signs for.
-export async function removeRunner(request: Request, env: Env): Promise<Response> {
-  const account = await requireUser(request, env)
-  if (account instanceof Response) return account
-  const body = await bodyOf(request)
-  if (typeof body?.runner !== 'string' || !body.runner) return json({ error: 'runner' }, 400)
-  return await removeRunnerAs(env, account, body.runner)
-}
-
-/// `removeRunner` once the request is read. Also the web app's Remove, after
-/// its passkey check (`account-web.ts`, ov-1549).
+/// can be registered again, by whoever it signs for. The web app's Remove
+/// calls it after its passkey check (`account-web.ts`, ov-1549).
 export async function removeRunnerAs(env: Env, account: string, id: string): Promise<Response> {
   const runner = await env.DB.prepare(`SELECT id, team_id, name FROM runners WHERE id = ?`)
     .bind(id)
