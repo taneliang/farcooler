@@ -37,7 +37,18 @@ want() {
 shot() { adb exec-out screencap -p > "$shots/$1.png"; echo "shot $1"; }
 open() { adb shell am start -W -a android.intent.action.VIEW -d "$1" $pkg >/dev/null; }
 
-[ "${SKIP_INSTALL:-}" ] || { adb push "$apk" /data/local/tmp/app.apk && adb shell pm install -r /data/local/tmp/app.apk; }
+# A starved guest's system_server can die and restart after boot_completed
+# (its watchdog), even mid-install: wait for the package service it brings
+# back, and try the install again, up to five times.
+installed() {
+  for _ in 1 2 3 4 5; do
+    until adb shell service check package | grep -q found; do sleep 10; done
+    adb shell pm install -r /data/local/tmp/app.apk | grep -q Success && return 0
+    sleep 30
+  done
+  return 1
+}
+[ "${SKIP_INSTALL:-}" ] || { adb push "$apk" /data/local/tmp/app.apk && installed; }
 adb shell settings put global hide_error_dialogs 1
 
 started=$(count 'core: start')
