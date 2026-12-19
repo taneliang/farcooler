@@ -11,8 +11,8 @@ pub fn engine_words() -> String {
     serde_json::to_string(&farcooler_client::engine_page::words()).expect("words serialize")
 }
 
-/// The plan's view model (ov-1016): the same pure function the phones and the
-/// Mac call, so the browser sorts and words the plan with no copy of its own.
+/// The words shared with the plan (ov-1016), from the same pure function the
+/// client core calls.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = planView))]
 pub fn plan_view(request: &str) -> String {
     farcooler_client::plan_view::json(request)

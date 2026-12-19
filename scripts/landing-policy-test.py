@@ -2161,7 +2161,6 @@ class LandingReachTests(unittest.TestCase):
         self.assertEqual(checks("services/web/test/browser/connect-part.mjs"), {"walk-join.mjs page"})
         self.assertEqual(checks("services/web/test/browser/join-part.mjs"), set(), "a stage CI runs after landing wakes no other")
         self.assertEqual(checks("services/web/test/browser/walk-join.mjs"), {"walk-join.mjs page"})
-        self.assertIn("walk-ticket.mjs page", checks("test/fixtures/plan-pipeline.json"))
         for path in ("services/web/scripts/styles.mjs", "scripts/landing_policy.py", "scripts/nobody-reviewed.py",
                      ".github/workflows/ci.yml", "unknown/file"):
             with self.subTest(path=path):

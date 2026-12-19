@@ -371,17 +371,6 @@ mod tests {
                     assert_eq!(view["landings"][0]["id"], landed);
                     assert_eq!(view["landings"][0]["members"][0]["id"], "item-000");
                     assert_eq!(view["landings"][1]["id"], failed);
-                    let plan = farcooler_client::plan_json::with_workflow_state(&Plan::default(), workspace, Some(async { Ok(raw.clone()) })).await.unwrap();
-                    // The shared Plan models the clients read, rendered in both label styles.
-                    for style in ["apple", "material"] {
-                        let input = serde_json::json!({"schema": 1, "plan": plan, "context": {"style": style}});
-                        let rendered: serde_json::Value = serde_json::from_str(
-                            &farcooler_client::plan_view::json(&input.to_string())).unwrap();
-                        assert!(rendered["error"].is_null(), "{rendered}");
-                        let landings = rendered["view"]["landingGroups"].as_array().unwrap();
-                        assert_eq!(landings.len(), 6);
-                        assert!(landings.iter().any(|row| row["id"] == failed), "{landings:?}");
-                    }
                 }
             }
 
@@ -398,12 +387,7 @@ mod tests {
                     ).await.unwrap();
                 }
             };
-            let input = serde_json::json!({"schema": 1, "plan": plan, "context": {"style": "material"}});
-            let rendered: serde_json::Value = serde_json::from_str(
-                &farcooler_client::plan_view::json(&input.to_string()),
-            ).unwrap();
-            assert!(rendered["error"].is_null(), "{rendered}");
-            let landings = rendered["view"]["landingGroups"].as_array().unwrap();
+            let landings = plan["workflow"]["landingGroups"].as_array().unwrap();
             assert!(landings.len() <= 12);
             let newest = format!("group-{}-failed", groups - 1);
             assert!(landings.iter().any(|row| row["id"] == newest));

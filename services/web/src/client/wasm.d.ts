@@ -126,10 +126,9 @@ declare module 'fc-web' {
     sessionSign?: (data: Uint8Array) => Promise<ArrayBuffer>,
   ): Promise<WebLink>
   export function build(): string
-  /// The plan's view model (crates/client's `plan_view`): a request as JSON
-  /// ({schema, plan, context}), the answer as JSON ({schema, view,
-  /// error}). Pure; no I/O.
   export function recoveryView(count: number, current: boolean): string
+  /// The shared words (crates/client's `plan_view`): a request as JSON, the
+  /// answer as JSON. Pure; no I/O.
   export function planView(request: string): string
   /// The workflow runs' presentation (crates/client's `workflow_presentation`), JSON in and out.
   export function workflowPresentation(request: string): string

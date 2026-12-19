@@ -1,4 +1,4 @@
-//! Every word the plan's sections and ticket cards say (ov-1016), in one place.
+//! The words the plan shares with other screens (ov-1016), in one place.
 //!
 //! Each fixed phrase is written once, in sentence case, and `Style` title-cases
 //! it for the Apple apps and the web, which show a state the way the board's
@@ -160,7 +160,7 @@ pub const DOT: &str = " \u{00B7} ";
 /// The phrases screens outside the plan say that the plan also says: the shell's
 /// close question, the Agents card's empty state, a card's answer row (ov-1041).
 /// Asked for with `{"schema":1,"words":{"style":"apple"}}` through the same
-/// bridge as the view, so no platform has a second copy.
+/// bridge, so no platform has a second copy.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Words {
     /// The Agents card's title when nothing is running: "No Agents Running".
@@ -187,7 +187,7 @@ impl Words {
         Self {
             gpt_6_2_sol: model("gpt-6.2-sol").to_string(),
             agents_none: style.label("no agents running"),
-            needs_you: super::column::PipeStage::Stuck.title().into(),
+            needs_you: "Needs You".into(),
             waiting_on_you: style.label("waiting on you"),
             blocked_doing: "waiting on you".to_string(),
             handle_waited_on: "A workflow or a run still names someone who had that handle. Choose another handle, or ask the Owner to cancel those runs and publish a workflow that doesn\u{2019}t name them.".to_string(),

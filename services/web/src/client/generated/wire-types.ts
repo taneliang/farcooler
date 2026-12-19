@@ -38,241 +38,6 @@ export interface ActionForm {
 	maxBytes: number;
 }
 
-/** The agent working a ticket. */
-export interface AgentRef {
-	id: string;
-	/** "Builder · Sonnet". */
-	who: string;
-	/** "380K"; nil when no turn stated any. */
-	tokens?: string | null;
-	/**
-	 * Who it is and what it has spent, as its own line under a card's
-	 * second line on Android ("Builder · sonnet · 380K").
-	 */
-	line: string;
-	/** The pane, to open it. */
-	terminal?: string | null;
-	/**
-	 * The model as recorded ("claude-opus-4-1"), which a screen reader says
-	 * when `who` shortens it; "" when none is known.
-	 */
-	model?: string | null;
-}
-
-export interface AgentRow {
-	id: string;
-	who: string;
-	working: boolean;
-	/** The plan, its tickets by key, else "Not on a ticket". */
-	worksFor: string;
-	/** "Working · 22 min", "Idle · active 1 h ago". */
-	state: string;
-	/** "“Design ov-503” · ov-503 · Working · 22 min". */
-	second: string;
-	doingNow: string;
-	tokens?: string | null;
-	/** "≈$1.10". */
-	cost?: string | null;
-	terminal?: string | null;
-	accessibility: string;
-}
-
-export interface Agents {
-	/**
-	 * "5 agents, including the orchestrator · 4 working · 3.9M tokens in the
-	 * last 24 hours · ≈$26", or "No agents running."
-	 */
-	header: string;
-	/** Working first, then by spend. */
-	rows: AgentRow[];
-}
-
-export enum FactKind {
-	NeedsYou = "needs_you",
-	Stuck = "stuck",
-	NextLanding = "next_landing",
-	Done = "done",
-	/** The processes holding the engine's agents (ov-1816). */
-	AgentHolds = "agent_holds",
-}
-
-/** One run of a fact's text: the number is strong. */
-export interface Run {
-	text: string;
-	strong: boolean;
-}
-
-export interface Fact {
-	kind: FactKind;
-	runs: Run[];
-	/** Drawn in amber: it needs the owner, or something is stuck. */
-	attention: boolean;
-	/** The runs as one string, for a label. */
-	text: string;
-}
-
-export interface Initiative {
-	/** The theme's id: an initiative is today's theme. */
-	id: string;
-	name: string;
-	/** The outcome the theme was written for; empty when it has none. */
-	goal: string;
-	done: number;
-	total: number;
-	/** "20 of 29". */
-	progress: string;
-	/** How full its meter is, 0 to 1. */
-	fraction: number;
-	/** "Next: …", or "Waiting on you: …" (`asks_owner`). */
-	next?: string | null;
-	/** `next` is the owner's to act on: drawn in amber. */
-	asksOwner: boolean;
-}
-
-/** A ticket's canonical stage; `Stuck` is the legacy wire name for Needs You. */
-export enum PipeStage {
-	Stuck = "stuck",
-	Building = "building",
-	Reviewing = "reviewing",
-	Landing = "landing",
-}
-
-/** What an agent does; the apps draw its glyph. */
-export enum Role {
-	Builder = "builder",
-	Reviewer = "reviewer",
-	Lander = "lander",
-	Agent = "agent",
-}
-
-export enum NoteKind {
-	/** The pull request's stage. */
-	Stage = "stage",
-	/** The engine run's step and gate. */
-	Run = "run",
-	/** Waits on the owner, or hasn't moved. */
-	Warning = "warning",
-	OverBudget = "over_budget",
-}
-
-/** A line under a ticket's second line. */
-export interface Note {
-	kind: NoteKind;
-	text: string;
-	/** Drawn in amber. */
-	attention: boolean;
-	/** Every word of it, for a hover or a long press. */
-	help?: string | null;
-}
-
-export interface ColumnTicket {
-	task: string;
-	key: string;
-	/** Its title, else the board's, else its key. */
-	title: string;
-	/** The initiative it is for: the ticket's own. */
-	initiative?: string | null;
-	initiativeId?: string | null;
-	stage: PipeStage;
-	/** When it entered its stage, in ms; 0 when nothing says. */
-	since: number;
-	/** Assignment and stage age are ticket context, never execution or liveness. */
-	detail?: string | null;
-	/** Where its engine run is, in the plan's words (ov-1040); none without a run. */
-	run?: Note | null;
-}
-
-export interface ColumnAgent {
-	id: string;
-	role: Role;
-	/** The orchestrator's title, kept separate from current activity. */
-	title: string;
-	/** "Builder 2": its role, numbered when there are several. */
-	name: string;
-	/** Runner-reported activity, with a qualified fallback when no words were sent. */
-	doing: string;
-	/** Reserved for agent attention with provenance; ticket age cannot set it. */
-	doingIsTrouble: boolean;
-	/** Time since the agent started, not time executing an assigned ticket. */
-	elapsed?: number | null;
-	/** "47 min". */
-	time?: string | null;
-	/** Its pane, to open its chat. */
-	terminal?: string | null;
-	/** The first ticket it works, for its page when there's no pane to open. */
-	ticket?: string | null;
-	tickets: ColumnTicket[];
-	assignmentWords: string;
-	working: boolean;
-	/** Legacy decoder slot, always zero: section membership never belongs to an agent. */
-	more: number;
-}
-
-export interface Group {
-	stage: PipeStage;
-	title: string;
-	/** Legacy decoder slot, empty; the column's roster owns agent rows. */
-	agents: ColumnAgent[];
-	/** Assigned tickets in their own stage, each once, outside the agent roster. */
-	assigned: ColumnTicket[];
-	/** Tickets in this stage with no known open assignment in either source list. */
-	unattended: ColumnTicket[];
-	/** The tickets in this stage, each once. */
-	count: number;
-	countWords: string;
-	/** The first few unattended tickets, independent of the agent roster. */
-	preview: ColumnTicket[];
-	/** The unattended tickets only the list shows. */
-	hidden: number;
-	/** "12 more waiting for review". */
-	unattendedWords?: string | null;
-}
-
-export enum CountKind {
-	Waiting = "waiting",
-	NotStarted = "not_started",
-	Done = "done",
-}
-
-export interface Count {
-	kind: CountKind;
-	count: number;
-	/** The board's list it opens, as the store spells a status. */
-	status: string;
-	/** "10 tickets waiting for a builder", "22 not started", "796 done". */
-	words: string;
-}
-
-/** A ticket waiting for a builder, as the footer's list draws it. */
-export interface WaitingTicket {
-	task: string;
-	key: string;
-	title: string;
-	since: number;
-}
-
-export interface Column {
-	facts: Fact[];
-	/** In motion or waiting on the owner, in the board's order. */
-	initiatives: Initiative[];
-	/** The rest that are open, said on one quiet line. */
-	quietInitiatives: Initiative[];
-	/** "Nothing moving: Mac look and feel, 33 of 34; Marketing, 6 of 8". */
-	quietLine?: string | null;
-	initiativeCount: number;
-	/** The stages with anything in them, in order. */
-	pipeline: Group[];
-	/** Each listed non-orchestrator agent once, including agents with no eligible tickets. */
-	roster: ColumnAgent[];
-	/** "10 agents". */
-	agentWords: string;
-	/** The roster heading, independent of ticket-stage counts. */
-	rosterTitle: string;
-	footer: Count[];
-	/** The tickets waiting for a builder, each once, in the plan's order. */
-	waiting: WaitingTicket[];
-}
-
 /** One line under "Details". `whole` is the whole value when `value` is a shortened id. */
 export interface DetailRow {
 	title: string;
@@ -280,37 +45,11 @@ export interface DetailRow {
 	whole?: string | null;
 }
 
-/** A pull request's stage on a ticket's page. */
-export interface DetailStage {
-	/** The stage in the Plan's words, leading with the problem when a person has to act. */
-	words: string;
-	/**
-	 * The stage alone in one phrase, state first ("Approved, Checks Failing"), for a line with no
-	 * room for two.
-	 */
-	full: string;
-	/**
-	 * What a card row under the detail draws: the problem alone when a person has to act, else the
-	 * stage in one phrase, state first.
-	 */
-	row: string;
-	/** "PR 31 · 2 threads open", when the ticket has a pull request. */
-	detail?: string | null;
-	/** Changes requested, checks failing or conflicts: drawn in color. */
-	attention: boolean;
-}
-
 export interface Evidence {
 	candidate: string;
 	manifest: string;
 	receipt: string;
 	policy_pin: string;
-}
-
-export interface Gate {
-	label: string;
-	text: string;
-	principal: string;
 }
 
 export enum GateKind {
@@ -331,162 +70,6 @@ export interface GroupFailure {
 	split?: boolean | null;
 }
 
-export interface LadderStep {
-	label: string;
-	explanation: string;
-}
-
-/** The ladder a landing climbs: three steps, and the one it stands on. */
-export interface Ladder {
-	steps: LadderStep[];
-	/** 0 to 2, or 3 once everything is done. */
-	at: number;
-	/** "Checking on CI · step 2 of 3". */
-	compact: string;
-}
-
-/** Where a landing stands, from the wire's word. */
-export enum LandingPhase {
-	WaitingForTickets = "waiting_for_tickets",
-	WaitingForPreviousLanding = "waiting_for_previous_landing",
-	WaitingForMain = "waiting_for_main",
-	Integrating = "integrating",
-	GatingLocally = "gating_locally",
-	WaitingForCi = "waiting_for_ci",
-	CiFailed = "ci_failed",
-	ReadyToLand = "ready_to_land",
-	Landed = "landed",
-	Stalled = "stalled",
-	Dropped = "dropped",
-	Unknown = "unknown",
-}
-
-/** What a ticket's mark shows: its stage, a fix round, or its place in Next Up. */
-export enum Mark {
-	Rank = "rank",
-	Waiting = "waiting",
-	Building = "building",
-	Fixing = "fixing",
-	Reviewing = "reviewing",
-	NeedsYou = "needs_you",
-	Landing = "landing",
-	Landed = "landed",
-	Dropped = "dropped",
-	Unknown = "unknown",
-}
-
-export enum Phase {
-	Blocked = "Blocked",
-	WaitingApproval = "WaitingApproval",
-	WaitingReview = "WaitingReview",
-	Running = "Running",
-	WaitingSlot = "WaitingSlot",
-	Starting = "Starting",
-	Uncertain = "Uncertain",
-	Cancelling = "Cancelling",
-	Done = "Done",
-	Failed = "Failed",
-	Cancelled = "Cancelled",
-	/** At a `Join` step, not yet queued into a group. Holds no resource. */
-	WaitingJoin = "WaitingJoin",
-	/** Queued into a group (`grouped_in`). Holds no resource. */
-	Joined = "Joined",
-	/** The live runner has yet to hear from the agent. This phase is only projected on reads. */
-	Stalled = "Stalled",
-	/** The live agent waits on a question in its terminal (ov-1580). Only projected on reads. */
-	WaitingQuestion = "WaitingQuestion",
-	/** A controller has suspended this run. Its prior phase is kept in `held_from`. */
-	Held = "Held",
-}
-
-/**
- * The engine's run of a ticket, from the plan's line for it (ov-1040):
- * the step it is on, the gate it waits at, and the phase.
- */
-export interface RunStep {
-	run: string;
-	phase: Phase;
-	phaseLabel: string;
-	/** The step it is on; nil past the last. */
-	step?: string | null;
-	gate?: Gate | null;
-	/** It waits on a person, failed, or its outcome is uncertain. */
-	attention: boolean;
-}
-
-/**
- * A ticket's row: in In Review, Building, Waiting or Waiting for the Next
- * Landing.
- */
-export interface TicketCard {
-	/** The card's task id. */
-	id: string;
-	key: string;
-	/** Its title, else its key. */
-	heading: string;
-	/** The theme it serves. */
-	theme?: string | null;
-	/** The stage, as the plan's wire spells it. */
-	stage: string;
-	/** "Fixing · round 1", "Waiting · 2nd", "In Review · in Landing 8". */
-	status: string;
-	/**
-	 * The line under the title: Next Up's reason, else the stage, key, agent,
-	 * tokens and how long it has been in this stage.
-	 */
-	second: string;
-	/** Its place in Next Up, from 1. */
-	rank?: number | null;
-	mark: Mark;
-	/** The mark is drawn in amber. */
-	markAttention: boolean;
-	notes: Note[];
-	waitsOnOwner: boolean;
-	/** The landing that landed which it still names. */
-	landedLanding?: string | null;
-	agent?: AgentRef | null;
-	run?: RunStep | null;
-	branch: string;
-	/**
-	 * On a landing, the word drawn beside the title: "Needs you" while it
-	 * waits on the owner (which `notes` then leads with), "Landed · ac840108"
-	 * once it has; nil when it is simply aboard.
-	 */
-	note?: string | null;
-	/** What a screen reader says for the row. */
-	accessibility: string;
-}
-
-export interface LandingCard {
-	id: string;
-	number: number;
-	/** "Landing 86". */
-	label: string;
-	/** The title without the label in front, or nil. */
-	subtitle?: string | null;
-	/** Its tickets' titles on one line. */
-	carries?: string | null;
-	/** The phase, spelled as the plan's wire spells it. */
-	phase: LandingPhase;
-	/** "Checking on CI". */
-	phaseWord: string;
-	/** "checking on CI", inside a sentence. */
-	phaseSentence: string;
-	explanation: string;
-	/** CI failed, or nothing has moved. */
-	attention: boolean;
-	/** When it entered this phase, in ms. */
-	since: number;
-	ladder: Ladder;
-	lander?: AgentRef | null;
-	/** "Lander · Opus · 1.4M". */
-	landerWords?: string | null;
-	pushedSha?: string | null;
-	/** What stands in for CI's line when a commit is pushed and the app has no CI read of it yet. */
-	ciUnread?: string | null;
-	tickets: TicketCard[];
-}
-
 export interface LandingGroup {
 	id: string;
 	label: string;
@@ -496,13 +79,6 @@ export interface LandingGroup {
 	failure?: GroupFailure | null;
 	split: boolean;
 	heavyLockWait?: string | null;
-}
-
-export interface LandingGroupView {
-	id: string;
-	title: string;
-	/** Complete lines, in reading order; renderers only wrap and lay them out. */
-	lines: string[];
 }
 
 export interface NeedsYouRowKey {
@@ -537,140 +113,28 @@ export interface NeedsYouAggregateView {
 	unclaimed_counts: NeedsYouBucket[];
 }
 
-export enum SectionKind {
-	NeedsYou = "needs_you",
-	Landing = "landing",
-	InReview = "in_review",
-	Building = "building",
-	Waiting = "waiting",
-	OnLandedLanding = "on_landed_landing",
-	Agents = "agents",
-	Themes = "themes",
-	/** The tickets that landed on the viewer's day; drawn last. */
-	LandedToday = "landed_today",
-}
-
-/** A section to draw, in the order drawn. */
-export interface Section {
-	kind: SectionKind;
-	title: string;
-	/** Its rows; 0 draws no count. */
-	count: number;
-	/** What it says with nothing in it; nil when it has rows or says nothing. */
-	empty?: string | null;
-	/** Drawn folded until opened. */
-	folded: boolean;
-	/** Said on hover over (or a long press of) the title, never its rows. */
-	help?: string | null;
-}
-
-export enum WaitingKind {
-	Next = "next",
-	NotRanked = "not_ranked",
-	OnYou = "on_you",
-}
-
-/** One of Waiting's groups; only groups with cards are sent. */
-export interface WaitingGroup {
-	kind: WaitingKind;
-	/** Drawn only when another group shares the section. */
-	title: string;
-	/** The title is drawn in amber. */
-	attention: boolean;
-	cards: TicketCard[];
-}
-
-export enum Glyph {
-	Done = "done",
-	InProgress = "in_progress",
-	NotStarted = "not_started",
-}
-
-export interface TileCard {
-	id: string;
-	key: string;
-	title: string;
-	glyph: Glyph;
-}
-
-export interface ThemeTile {
-	id: string;
-	name: string;
-	done: number;
-	total: number;
-	/** "6 of 10 done". */
-	progress: string;
-	/** How full the meter is, 0 to 1. */
-	fraction: number;
-	/**
-	 * Up to three: in progress first, then the most recent done, then the
-	 * next not started.
-	 */
-	cards: TileCard[];
-	/** What waits on the owner, the one amber line. */
-	ownerAsk?: string | null;
-	/** A ticket of it is landing, in review or building. */
-	moving: boolean;
-}
-
-export interface Themes {
-	/** Themes in motion first, then the rest by last move. */
-	tiles: ThemeTile[];
-	/** Done themes, folded into one tile. */
-	finished: ThemeTile[];
-	finishedTitle?: string | null;
-	/** "7 themes". */
-	finishedWords?: string | null;
-}
-
-/** What a ticket's page says that its card does not. */
-export interface TicketDetail {
-	/** The ticket's task id. */
-	id: string;
-	/** "Fixing · round 1", "Landed · ac840108": its stage with what it needs said beside it. */
-	status: string;
-	/** `status` when the stage is drawn on a line of its own: only what that stage leaves to the ticket. */
-	statusBesideStage: string;
-	stage?: DetailStage | null;
-	/** "No move in 2 h", for a stale ticket. */
-	stale?: string | null;
-}
-
-/** The ticket details of a plan, and the one line the Themes section says when it is folded. */
-export interface TicketDetails {
-	/** One per ticket the plan lists, a dropped line only where its task has no other. */
-	tickets: TicketDetail[];
-	/** "3 waiting on you · 4 moving · 1 quiet", for the Themes section when it is folded. */
-	trackSummary?: string | null;
-}
-
-export interface PlanView {
-	schema: number;
-	/** The runner's clock. */
-	now: number;
-	/** The sections to draw, in order. */
-	sections: Section[];
-	needsYou: number;
-	/** Live landings, furthest along first. */
-	landings: LandingCard[];
-	landingGroups?: LandingGroupView[] | null;
-	landingGroupHeading?: string | null;
-	inReview: TicketCard[];
-	building: TicketCard[];
-	/** Next Up ranked, Not Ranked, then Waiting on You; empty groups left out. */
-	waiting: WaitingGroup[];
-	onLandedLanding: TicketCard[];
-	/** Landed on the viewer's day, newest first. */
-	landedToday: TicketCard[];
-	agents: Agents;
-	themes: Themes;
-	/**
-	 * The plan column beside the conversation: facts, initiatives, the
-	 * pipeline of agents and the footer counts (ov-867).
-	 */
-	column: Column;
-	/** What ticket details and theme tracks say (ov-1038). */
-	details: TicketDetails;
+export enum Phase {
+	Blocked = "Blocked",
+	WaitingApproval = "WaitingApproval",
+	WaitingReview = "WaitingReview",
+	Running = "Running",
+	WaitingSlot = "WaitingSlot",
+	Starting = "Starting",
+	Uncertain = "Uncertain",
+	Cancelling = "Cancelling",
+	Done = "Done",
+	Failed = "Failed",
+	Cancelled = "Cancelled",
+	/** At a `Join` step, not yet queued into a group. Holds no resource. */
+	WaitingJoin = "WaitingJoin",
+	/** Queued into a group (`grouped_in`). Holds no resource. */
+	Joined = "Joined",
+	/** The live runner has yet to hear from the agent. This phase is only projected on reads. */
+	Stalled = "Stalled",
+	/** The live agent waits on a question in its terminal (ov-1580). Only projected on reads. */
+	WaitingQuestion = "WaitingQuestion",
+	/** A controller has suspended this run. Its prior phase is kept in `held_from`. */
+	Held = "Held",
 }
 
 export interface StageCard {

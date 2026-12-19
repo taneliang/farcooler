@@ -139,13 +139,6 @@ async fn landing_group_reaches_the_plan_over_the_socket() {
     let session = Session::connect_local(&h.socket).await.unwrap();
     let plan = session.plan_with_workflow(h.workspace).await.unwrap();
     assert_eq!(plan["workflow"]["landingGroups"][0]["members"], json!(["ov-1105"]));
-    let response: serde_json::Value = serde_json::from_str(&crate::plan_view::json(&json!({
-        "schema": 1, "plan": plan, "context": { "style": "apple" }
-    }).to_string())).unwrap();
-    assert!(response["error"].is_null(), "{response}");
-    let group = &response["view"]["landingGroups"][0];
-    assert_eq!(group["lines"][0], "Wait for base · Awaiting approval");
-    assert_eq!(group["lines"][2], "ov-1105");
     h.shutdown().await;
 }
 

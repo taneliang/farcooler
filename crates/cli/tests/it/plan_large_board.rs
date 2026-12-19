@@ -150,13 +150,6 @@ async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
     let json = session.plan_with_workflow(repo.workspace).await.unwrap();
     assert_eq!(json["themes"][0]["counts"]["cancelled"], 250);
     assert!(json["workflow"].is_object());
-    for style in ["apple", "material"] {
-        let request = serde_json::json!({"schema": 1, "plan": json, "context": {"style": style}});
-        let rendered = farcooler_client::plan_view::json(&request.to_string());
-        let rendered: serde_json::Value = serde_json::from_str(&rendered).unwrap();
-        assert!(rendered["error"].is_null(), "{rendered}");
-        assert_eq!(rendered["view"]["themes"]["tiles"].as_array().unwrap().len(), 25);
-    }
     let waiting = store.get_task(tasks[0]).unwrap().key;
     let closed = store.get_task(tasks[300]).unwrap().key;
     let commands = [

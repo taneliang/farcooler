@@ -129,7 +129,7 @@ fn workflow() -> Value {
 }
 
 #[tokio::test]
-async fn real_plan_json_reaches_the_shared_renderer_and_matches_the_mac_fixture() {
+async fn real_plan_json_matches_the_session_read_and_the_mac_fixture() {
     let home = farcooler_core::scratch::short("plan1105-");
     let socket = home.path().join("farcoolerd.sock");
     let listener = UnixListenerServer::bind(&socket).unwrap();
@@ -173,17 +173,6 @@ async fn real_plan_json_reaches_the_shared_renderer_and_matches_the_mac_fixture(
         "the CLI and all Session-based apps must read the same enriched Plan"
     );
     server.abort();
-    let answer: Value = serde_json::from_str(&farcooler_client::plan_view::json(
-        &json!({
-            "schema":1, "plan":plan, "context":{"style":"apple"}
-        })
-        .to_string(),
-    ))
-    .unwrap();
-    assert!(answer["error"].is_null(), "{answer}");
-    assert_eq!(answer["view"]["landingGroups"].as_array().unwrap().len(), 4);
-    let queue: Value = serde_json::from_str(include_str!("../../../../test/fixtures/landing-queue.json")).unwrap();
-    assert_eq!(answer["view"]["landingGroups"], queue["expected"]);
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/plan-landing-queue.json");
     if std::env::var_os("UPDATE_PLAN_LANDING_FIXTURE").is_some() {
         std::fs::write(&fixture, serde_json::to_string_pretty(&plan).unwrap() + "\n").unwrap();
