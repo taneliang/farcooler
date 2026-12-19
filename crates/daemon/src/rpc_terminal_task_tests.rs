@@ -97,3 +97,26 @@ async fn a_terminal_split_into_the_layout_for_a_task_exports_the_key() {
         "the split pane names its task, and runs the stub: {panes:?}"
     );
 }
+
+/// A CLI from before ov-2003 sends `agent` from `agent dispatch`. It's refused before anything is
+/// made, in a word that CLI prints a `workflow start` line for, rather than opened without its role.
+#[tokio::test]
+async fn a_terminal_asked_for_as_an_agent_is_refused_and_nothing_is_made() {
+    let (_dir, svc, factory, ws) = a_handler().await;
+    let main = svc.store.ensure_main_workspace(ws.repository_id).unwrap();
+    let task = svc.store.create_task(main.id, "the work", models::Actor::User).unwrap();
+    // A layout it could have split into.
+    terminal(&factory, create(ws.id, "shell", None, false)).await;
+    let before = (panes(&svc).await, svc.store.list_terminals_for_worktree(ws.id).unwrap().len());
+
+    let mut req = create(ws.id, "claude", Some(&task.key), true);
+    let Some(request::Payload::TerminalCreate(p)) = &mut req.payload else { unreachable!() };
+    p.agent = Some(Default::default());
+
+    let Some(response::Outcome::Error(e)) = factory.handle(req).await.outcome else { panic!("opened") };
+    assert_eq!(e.what, "engine_dispatch");
+    let said = farcooler_core::error::sentence(&e.what).expect("a sentence");
+    assert!(said.contains("`farcooler workflow start`") && !said.contains('\n'), "{said}");
+    assert_eq!((panes(&svc).await, svc.store.list_terminals_for_worktree(ws.id).unwrap().len()), before);
+    assert!(svc.store.agents(main.id, true).unwrap().is_empty(), "no agent record");
+}

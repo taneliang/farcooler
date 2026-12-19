@@ -2392,8 +2392,8 @@ message TerminalCreate {
   optional string task_key = 5;
   // The plan lane this pane was opened to work (ov-457), until ov-872.
   reserved 6;
-  // Ignored since ov-2003: tickets start only through the engine. Kept so the
-  // tag is never reused; an older client may still send it.
+  // Refused since ov-2003 (`INVALID_ARGUMENT`, `engine_dispatch`): tickets start
+  // only through the engine. Kept because an older client may still send it.
   optional AgentDispatch agent = 7;
 }
 
@@ -5533,7 +5533,7 @@ message AgentStop {
   string actor = 3;
 }
 
-// Ignored since ov-2003 (see `TerminalCreate.agent`).
+// Refused since ov-2003 (see `TerminalCreate.agent`).
 message AgentDispatch {
   AgentRole role = 1;
   // Keys of the tickets after the first, in the order it works them.

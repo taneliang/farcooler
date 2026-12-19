@@ -60,6 +60,11 @@ impl Rpc {
                 let Some(request::Payload::TerminalCreate(p)) = req.payload else {
                     return Err(DomainError::InvalidArgument { what: "payload" });
                 };
+                // A CLI from before ov-2003 sends `agent` from `agent dispatch`, and would report its
+                // role and tickets as started. Refused in a word that CLI has a `workflow start` line for.
+                if p.agent.is_some() {
+                    return Err(DomainError::InvalidArgument { what: "engine_dispatch" });
+                }
                 // A web pane is opened with a page, by `layout.split` only.
                 crate::web_pane::refuse_without_page(&p.command_preset)?;
                 // Before anything is made, so a key that isn't on this
