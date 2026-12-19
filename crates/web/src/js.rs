@@ -582,6 +582,7 @@ impl WebRunner {
     /// the person verified (ov-1948): by `login`, the assertion that signed
     /// this connection in, when it verified the person (ov-1968), and else
     /// through `assert`, a second prompt. The runner takes a key no other way.
+    /// `notify_key` is this browser's notice key (ov-1926), or empty.
     #[wasm_bindgen(js_name = enrollSessionKey)]
     #[allow(clippy::too_many_arguments)]
     pub async fn enroll_session_key(
@@ -593,12 +594,13 @@ impl WebRunner {
         host_key: String,
         assert: Function,
         login: JsValue,
+        notify_key: String,
     ) -> Result<String, JsValue> {
         let runner = self.0.clone();
         let mut signer = JsAuthenticator(assert);
         let login = if login.is_object() { assertion_of(&login).ok() } else { None };
         let key = runner
-            .enroll_session_key(&line, &label, &replaces, &key_a, &host_key, login, |challenge| signer.assert(challenge))
+            .enroll_session_key(&line, &label, &replaces, &notify_key, &key_a, &host_key, login, |challenge| signer.assert(challenge))
             .await
             .map_err(web_failure)?;
         Ok(serde_json::json!({ "fingerprint": key.fingerprint, "expiresAt": key.expires_at }).to_string())

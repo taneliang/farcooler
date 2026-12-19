@@ -47,6 +47,7 @@ import { eventFeed } from './runner-events'
 import { BoardLink, type BoardCore, type BoardRunner } from './glacier-board-link'
 import { LandingsLink, type LandingsRunner } from './glacier-landings-link'
 import { PlanLink } from './glacier-plan-link'
+import { withdrawHandled } from './notice-withdraw'
 
 /// The parts of a `WebRunner` the link uses. The thread's and the writes'
 /// are absent from a runner that only lists (the tests of the frame).
@@ -117,8 +118,9 @@ export const FOLLOW_WAIT_MS = 20_000
 /// topic is the union of their lists, read again on any of their
 /// `needs_you_changed`, and nothing else of theirs reaches the frame. A
 /// runner that can't be reached right now adds nothing. `name` is the runner
-/// in front's, for Needs you as `Beside.name` is.
-export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = [], name = ''): PushLink & { reread(): void } {
+/// in front's, for Needs you as `Beside.name` is, and `id` its id, by which
+/// a read of the list takes handled notifications down (notice-withdraw.ts).
+export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = [], name = '', id = ''): PushLink & { reread(): void } {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   /// The runner an item or a ticket names: "" is the one in front.
   const at = (id: string): LinkedRunner | undefined => (id === '' ? runner : beside.find(other => other.id === id)?.runner)
@@ -253,6 +255,8 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
         const lists = await Promise.all([runner.needsYou(), ...beside.map(({ runner: other }) => other.needsYou().catch(() => null))])
         const who = [{ id: '', name }, ...beside.map(other => ({ id: other.id, name: other.name }))]
         const runners = lists.flatMap((list, i) => list ? [{ ...who[i], items: (JSON.parse(list) as { items?: unknown[] }).items ?? [] }] : [])
+        const ids = (items: unknown[]) => items.flatMap(item => typeof (item as { id?: unknown })?.id === 'string' ? [(item as { id: string }).id] : [])
+        void withdrawHandled(runners.flatMap(r => (r.id || id) ? [{ runner: r.id || id, ids: ids(r.items) }] : []))
         return JSON.parse(project.needs(JSON.stringify({ runners }))) as TopicRead
       }
       if (topic.kind === 'agents') {

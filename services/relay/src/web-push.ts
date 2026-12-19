@@ -3,7 +3,9 @@
 /// `/v1/account/notices` for the relay's own notices to the account (a runner
 /// connected, ov-1612) and shows each it hasn't shown, in the relay's words;
 /// with none, it shows the generic Needs You line. What each wake was for is a
-/// notice too, in this file's fixed words (`WAKES`, ov-1904).
+/// notice too, in this file's fixed words (`WAKES`, ov-1904), and since
+/// ov-1926 it may carry what the wake is about, sealed by the runner to the
+/// owner's browsers (`sealedOf`): kept and handed back, never readable here.
 import { requireAccount } from './session'
 import { json, type Env } from './index'
 import { readLimited } from './heartbeat-body'
@@ -195,21 +197,46 @@ export function wakeFor(
   return needs ? 'needs_you' : null
 }
 
+/// The most browsers a wake is sealed to (crates/daemon `notice_seal::MOST`).
+const SEALED_MOST = 8
+/// A session key's fingerprint, as `ssh-keygen -l` writes a P-256 key's.
+const SEALED_KEY = /^SHA256:[A-Za-z0-9+/]{43}$/
+/// base64url of an ephemeral point, a nonce, at least a tag, and at most a
+/// 2 KiB summary.
+const SEALED_TEXT = /^[A-Za-z0-9_-]{124,2900}$/
+
+/// A runner's `sealed` (ov-1926) as the relay keeps it: a JSON list of at most
+/// eight `{k, c}`, a browser's session key fingerprint and ciphertext only
+/// that browser's notice key opens. Anything else in it is dropped; nothing
+/// left is `null`, a wake shown in the relay's words.
+export function sealedOf(raw: unknown): string | null {
+  if (!Array.isArray(raw)) return null
+  const kept = raw
+    .filter((s): s is { k: string; c: string } => typeof s?.k === 'string' && SEALED_KEY.test(s.k) && typeof s.c === 'string' && SEALED_TEXT.test(s.c))
+    .slice(0, SEALED_MOST)
+    .map(({ k, c }) => ({ k, c }))
+  return kept.length ? JSON.stringify(kept) : null
+}
+
 /// Wake the account's browsers for `wake`. What it was for is kept as a notice
 /// first, because the wake itself carries nothing and the worker must not call
 /// a finished turn something that needs you. Only the newest of each is kept,
 /// so a phone that was off all day hears of one, not a pile, and these never
 /// crowd a connect notice out of `listNotices`. `null` from a relay with no
 /// key, which can wake nobody: not the same as nobody having asked.
-export async function wakeBrowsers(env: Env, account: string, wake: Wake, send = fetch): Promise<Woken | null> {
+///
+/// `sealed` is what `sealedOf` kept of the runner's, and `source` the runner
+/// row it came from: the newest of each kind is kept per runner, so one
+/// runner's wake doesn't take another's summary away.
+export async function wakeBrowsers(env: Env, account: string, wake: Wake, send = fetch, sealed: string | null = null, source: string | null = null): Promise<Woken | null> {
   if (!env.WEB_PUSH_PUBLIC_KEY || !env.WEB_PUSH_PRIVATE_JWK) return null
   const { topic, title, body } = WAKES[wake]
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ?').bind(account, wake),
+    env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ? AND (source IS ? OR source IS NULL)').bind(account, wake, source),
     env.DB.prepare(`
-      INSERT INTO account_notices (id, account_id, kind, title, body, created_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM web_push WHERE account_id = ?2)
-    `).bind(crypto.randomUUID(), account, wake, title, body, Date.now()),
+      INSERT INTO account_notices (id, account_id, kind, title, body, created_at, sealed, source)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM web_push WHERE account_id = ?2)
+    `).bind(crypto.randomUUID(), account, wake, title, body, Date.now(), sealed, source),
   ])
   return await deliverWebPush(env, account, send, topic)
 }
@@ -239,12 +266,13 @@ export async function tellBrowsers(
 
 /// `/v1/account/notices`: the session's account's notices from the last day,
 /// newest first, for the service worker to show on a wake. Its own account's
-/// only, and no words a runner or a page wrote.
+/// only, and no words a runner or a page wrote in the clear: a runner's are
+/// `sealed`, for the browser to open.
 export async function listNotices(request: Request, env: Env): Promise<Response> {
   const account = await requireAccount(request, env)
   if (account instanceof Response) return account
   const { results } = await env.DB.prepare(
-    'SELECT id, kind, title, body, created_at AS createdAt FROM account_notices WHERE account_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 5',
-  ).bind(account, Date.now() - NOTICE_HOLD_MS).all()
-  return json({ notices: results })
+    'SELECT id, kind, title, body, sealed, created_at AS createdAt FROM account_notices WHERE account_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 5',
+  ).bind(account, Date.now() - NOTICE_HOLD_MS).all<{ sealed: string | null } & Record<string, unknown>>()
+  return json({ notices: results.map(({ sealed, ...notice }) => (sealed ? { ...notice, sealed: JSON.parse(sealed) } : notice)) })
 }

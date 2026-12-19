@@ -405,6 +405,11 @@ struct Notification<'a> {
     /// one older than the field ignores it.
     #[serde(skip_serializing_if = "Option::is_none")]
     web: Option<&'a str>,
+    /// What that wake is about, sealed to each of the owner's browsers that
+    /// keeps a notice key (ov-1926, `notice_seal`): the relay stores it as it
+    /// is and can't read it. Absent when there is none to seal to.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    sealed: &'a [notice_seal::Sealed],
     /// Each board with a plan, as the watch, the widgets and the Live
     /// Activity say it (ov-310, `plan_glance`): lane names, state words and
     /// counts, never card text. On a count notice only; `[]` is "no plan".
@@ -525,6 +530,9 @@ pub struct Outgoing<'a> {
     pub alert: bool,
     /// What browsers are woken for. See `Notification::web`.
     pub web: Option<&'a str>,
+    /// What that wake is about, sealed. See `Notification::sealed`. Stamped by
+    /// the watcher's `deliver_push`, as `install` is.
+    pub sealed: &'a [notice_seal::Sealed],
     /// The plan's glance, on a count notice only. See `Notification::plan`.
     pub plan: Option<&'a [crate::plan_glance::BoardGlance]>,
 }
@@ -559,6 +567,7 @@ impl Default for Outgoing<'_> {
             // Every notice alerts as it always did unless it says otherwise.
             alert: true,
             web: None,
+            sealed: &[],
             plan: None,
         }
     }
@@ -606,6 +615,7 @@ fn wire_body<'a>(o: &Outgoing<'a>) -> Option<Notification<'a>> {
         pr_reviews: o.pr_reviews.filter(|_| o.needs_you.is_some()),
         install: o.install,
         web: o.web,
+        sealed: o.sealed,
         version: farcooler_protocol::BUILD,
         ..Notification::default()
     };
@@ -987,6 +997,7 @@ mod inventory;
 pub use inventory::InventoryAck;
 
 pub mod key_notice;
+pub mod notice_seal;
 
 mod member;
 pub use member::{MemberKind, Opens, member_event_id, needs_you_event_id, notify_member};

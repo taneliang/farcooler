@@ -804,6 +804,10 @@ pub mod capability {
     /// line's `expiry-time` is in UTC, which OpenSSH reads from 9.1 on. A
     /// browser whose runner lacks it goes on touching its passkey each time.
     pub const SESSION_KEYS: &str = "session_keys";
+    /// `ClientEnrollSession.notify_key` (ov-1926): with its session key a
+    /// browser enrolls an ECDH key of its own, and this runner seals what each
+    /// Web Push is about to it, so the relay carries only ciphertext.
+    pub const NOTICE_KEYS: &str = "notice_keys";
     /// `MemberSet.devices_read` (ov-786): a `member.set` refused as
     /// `devices_changed` when the member's devices aren't what its caller
     /// read, so two concurrent adds can't revoke each other's device. A field
@@ -877,7 +881,7 @@ pub mod capability {
             SUBAGENT_ROWS, REPRESENTATIVES,
             REPO_SURVEY, MEMBER_ACCOUNTS, REP_SEARCH, REKEY,
             PR_ACTIONS, PR_NUDGE, REP_CONNECTORS, CLAUDE_SIGN_IN, MEMBER_OWN_LOGINS,
-            WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS,
+            WORKSPACE_CHARTER, BOARD_THEME_MOVE, MEMBER_ROLES, PASSKEY_KEYS, SESSION_KEYS, NOTICE_KEYS,
             MEMBER_DEVICES_READ, CRASH_REPORTS, WORKSPACE_MAINTAINERS, PERSON_ACCESS,
             CEREMONY_AUTHORITY, STEP_UP, PHONE_APPROVAL, AGENT_STOP, WORKSPACE_CHECK_IN, CHECK_IN_OCCURRENCE_CAS, TASK_CREATE_THEME, BOARD_THEME_LIST,
             LANDING_UPDATE_LOCK,

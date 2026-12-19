@@ -6,7 +6,7 @@
 //! `session_keys` (older, or its sshd is older than OpenSSH 9.1) is refused
 //! here before anything is sent, and its browser touches the passkey each time.
 
-use farcooler_protocol::capability::SESSION_KEYS;
+use farcooler_protocol::capability::{NOTICE_KEYS, SESSION_KEYS};
 use farcooler_protocol::v1::{self as pb, request, result};
 use serde_json::{Value, json};
 
@@ -28,11 +28,22 @@ impl Session {
         self.capabilities().iter().any(|c| c == SESSION_KEYS)
     }
 
+    /// `notify_key` if this runner takes notice keys (ov-1926), else empty:
+    /// one that doesn't would refuse the signed request's unknown field.
+    pub fn notice_key<'a>(&self, notify_key: &'a str) -> &'a str {
+        if self.capabilities().iter().any(|c| c == NOTICE_KEYS) { notify_key } else { "" }
+    }
+
     /// The arguments `client.enroll_session` is signed over (`step_up_begin`,
     /// ov-1948): the runner enrolls a session key only with the passkey's
-    /// signature over exactly this request, the person verified.
-    pub fn enroll_session_args(public_key: &str, label: &str, replaces: &str) -> Value {
-        json!({ "publicKey": public_key, "label": label, "replaces": replaces })
+    /// signature over exactly this request, the person verified. `notify_key`
+    /// is left out when empty ([`Session::notice_key`]).
+    pub fn enroll_session_args(public_key: &str, label: &str, replaces: &str, notify_key: &str) -> Value {
+        let mut args = json!({ "publicKey": public_key, "label": label, "replaces": replaces });
+        if !notify_key.is_empty() {
+            args["notifyKey"] = json!(notify_key);
+        }
+        args
     }
 
     /// Whether `value`, a signed call's answer, is an enrolled session key.
@@ -55,11 +66,12 @@ impl Session {
         public_key: &str,
         label: &str,
         replaces: &str,
+        notify_key: &str,
         login: (Vec<u8>, Vec<u8>, Vec<u8>),
     ) -> Result<pb::BrowserSessionKey, SessionError> {
         const METHOD: &str = "client.enroll_session";
         self.may_enroll_session_key()?;
-        let mut request = super::step_up::build(METHOD, &Self::enroll_session_args(public_key, label, replaces))?;
+        let mut request = super::step_up::build(METHOD, &Self::enroll_session_args(public_key, label, replaces, self.notice_key(notify_key)))?;
         let (authenticator_data, client_data_json, signature) = login;
         request.step_up = Some(pb::StepUp {
             alg: ALG_PASSKEY_LOGIN.to_string(),

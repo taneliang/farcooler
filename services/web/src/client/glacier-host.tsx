@@ -37,7 +37,8 @@ import { URL_MOVED } from './url-moves'
 
 export interface Frame {
   /// Read the Agents list and Needs you from `runner`, called `name`; it replaces the one before.
-  connect(runner: LinkedRunner, name: string): void
+  /// `id` is its grant's, for notice-withdraw.ts.
+  connect(runner: LinkedRunner, name: string, id?: string): void
   /// What Needs you says about the runners it can't list (unreachable, or
   /// waiting to be connected), from the old fleet that dials them.
   notes(notes: readonly NeedsNote[]): void
@@ -514,16 +515,16 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   })
   // "Landed today" turns over at local midnight, with nothing read (ov-1784).
   const stopDay = mounted.clock.onNewDay(() => transport.reproject())
-  let front: { runner: LinkedRunner; name: string } | null = null
+  let front: { runner: LinkedRunner; name: string; id?: string } | null = null
   const behind = new Map<string, { runner: LinkedRunner; name: string }>()
   const link = (): void => {
     if (!front) return
-    linked = runnerLink(front.runner, deps.projections, [...behind].map(([id, other]) => ({ id, ...other })), front.name)
+    linked = runnerLink(front.runner, deps.projections, [...behind].map(([id, other]) => ({ id, ...other })), front.name, front.id)
     transport.connect(linked)
   }
   return {
-    connect(runner, name) {
-      front = { runner, name }
+    connect(runner, name, id) {
+      front = { runner, name, id }
       link()
     },
     join(id, runner, name) {
@@ -548,14 +549,14 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
 /// The page's one frame, for app.ts: mounted at boot, and given each runner
 /// as it connects (the first, and each that replaces a lost one). What it
 /// holds is in the closure, not at module level.
-function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(runner: LinkedRunner, name: string): void; join(id: string, runner: LinkedRunner, name: string): void; notes(notes: readonly NeedsNote[]): void; tick(): void } {
+function oneFrame(): { mount(host: HTMLElement, deps: FrameDeps): void; connect(runner: LinkedRunner, name: string, id?: string): void; join(id: string, runner: LinkedRunner, name: string): void; notes(notes: readonly NeedsNote[]): void; tick(): void } {
   let mounted: Frame | null = null
   return {
     mount(host, deps) {
       mounted ??= mountFrame(host, deps)
     },
-    connect(runner, name) {
-      mounted?.connect(runner, name)
+    connect(runner, name, id) {
+      mounted?.connect(runner, name, id)
     },
     join(id, runner, name) {
       mounted?.join(id, runner, name)

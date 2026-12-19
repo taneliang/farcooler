@@ -3572,6 +3572,11 @@ message ClientEnrollSession {
   // The fingerprint of the session key this one takes the place of, if this
   // browser had one here. Removed in the same write, when it is this device's.
   string replaces = 3;
+  // This browser's notice key (ov-1926), only to a runner that offers
+  // `notice_keys`: an uncompressed P-256 point, base64url, for ECDH. The
+  // runner seals what a Web Push is about to it while this session key lives;
+  // the browser's half never leaves its IndexedDB. Empty for none.
+  string notify_key = 4;
 }
 
 message ClientEnrollSessionResult {

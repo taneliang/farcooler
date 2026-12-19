@@ -676,7 +676,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
           })))
       // The frame reads the Agents list and the Needs you count from the
       // runner in front, and from its replacement after a reconnect.
-      frame.connect(runner, target.label)
+      frame.connect(runner, target.label, target.id)
       return runner
     },
     resume: async next => {

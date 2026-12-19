@@ -41,7 +41,10 @@ sha2 = "0.10"
 # Step-up (ov-856): the runner checks a device's ECDSA P-256 signature, and a
 # passkey's, with the RustCrypto crates the web client already signs with,
 # and reads a WebAuthn challenge as base64url. Both are in the lock already.
-p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "ecdh"] }
+# What a Web Push is about, sealed to a browser's notice key (ov-1926,
+# `push::notice_seal`). In the lock already, through ssh-cipher.
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 base64ct = { version = "1.8", features = ["alloc"] }
 # The signed bytes of a request (ov-856, S1), and a reply's real encoded size in tests.
 prost.workspace = true

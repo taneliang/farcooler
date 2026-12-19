@@ -24,6 +24,10 @@
 //! - **It ends with its passkey.** It shares the device's client id, so
 //!   `client.revoke` takes it in the same write, and a demotion lowers it.
 //!
+//! - **Its notice key goes with it** (ov-1926): `notify_key`, kept by this
+//!   key's fingerprint (`push::notice_seal`) and sealed to only while this
+//!   line lives.
+//!
 //! **What this doesn't stop.** Script running in the page can still put a key
 //! of its own choosing behind a prompt the person answers, as a page can ask
 //! the passkey for anything. Each new key is pushed to the owner's phones
@@ -140,7 +144,11 @@ async fn enroll_held(
     // Rendered once before the file is opened, so a key that could never have
     // a line is refused without touching it.
     fence::render_session_key(&request.public_key, &request.label, &device, Scope::Read, expires_at).map_err(refused)?;
+    if !request.notify_key.is_empty() && crate::push::notice_seal::point_of(&request.notify_key).is_none() {
+        return Err(DomainError::InvalidArgument { what: "notify_key" });
+    }
     let authority = Authority::read(&svc.store, Some(&device))?;
+    let notify_key = request.notify_key.clone();
     let (store, session, request) = (svc.store.clone(), session.clone(), request.clone());
     let path = svc.authorized_keys().to_path_buf();
     let client = device.clone();
@@ -194,6 +202,13 @@ async fn enroll_held(
     .await?;
     for old in &replaced {
         svc.sessions().close_session_key(&client, word(old));
+    }
+    if !notify_key.is_empty() {
+        // The key is enrolled either way: without its notice key this browser
+        // hears the generic line, as before.
+        if let Err(e) = crate::push::notice_seal::remember(svc, &key.fingerprint, &notify_key) {
+            tracing::warn!(client = %client, error = %e, "couldn't keep a browser's notice key");
+        }
     }
     tracing::info!(client = %client, key = %key.fingerprint, expires_at = key.expires_at, "enrolled a browser's session key");
     Ok(ClientEnrollSessionResult { key: Some(key) })

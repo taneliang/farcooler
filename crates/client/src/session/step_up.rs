@@ -71,6 +71,7 @@ pub(super) fn build(method: &str, args: &serde_json::Value) -> Result<farcooler_
             public_key: need("publicKey")?,
             label: text("label"),
             replaces: text("replaces"),
+            notify_key: text("notifyKey"),
         }),
         "member.set_access" => request::Payload::MemberSetAccess(farcooler_protocol::v1::MemberSetAccess {
             handle: need("handle")?,

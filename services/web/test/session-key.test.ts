@@ -19,7 +19,7 @@ function setup({ takes = true } = {}) {
   const at = { now: 1_000_000 }
   const log = vi.fn()
   const on = new Map<string, Uint8Array>()
-  const asks: { line: string; replaces: string }[] = []
+  const asks: { line: string; replaces: string; notifyKey?: string }[] = []
   let made = 0
   const points = new Map<string, Uint8Array>()
   /// The person-verified prompts asked, each the challenge it signed.
@@ -52,7 +52,7 @@ function setup({ takes = true } = {}) {
     if (byPasskey) await assert(login)
     return {
       byPasskey, takesSessionKeys: takes,
-      enrollSessionKey: async (asked: string, label: string, replaces: string, keyA: string, hostKey: string, signWith: (c: Uint8Array) => Promise<Signed>, login: Signed | null) => {
+      enrollSessionKey: async (asked: string, label: string, replaces: string, keyA: string, hostKey: string, signWith: (c: Uint8Array) => Promise<Signed>, login: Signed | null, notifyKey?: string) => {
         if (!byPasskey) throw new Error('refused')
         // The login, when it verified the person (ov-1968); else the runner's
         // own challenge, signed by the passkey with the person verified
@@ -64,7 +64,7 @@ function setup({ takes = true } = {}) {
         }
         await enrollment.before()
         expect(label).toBe('Chrome on Mac')
-        asks.push({ line: asked, replaces })
+        asks.push({ line: asked, replaces, notifyKey })
         if (replaces) on.delete(replaces)
         on.set(asked, points.get(asked)!)
         return JSON.stringify({ fingerprint: asked, expiresAt: at.now + 7 * DAY })
@@ -134,6 +134,22 @@ describe('a session key', () => {
     expect(s.asks[1].replaces).toBe('key-1')
     await signIn(s)
     expect(s.touches()).toBe(2)
+  })
+
+  // ov-1926: what a Web Push is about is sealed to it, and only this browser's worker can open that.
+  it('comes with a notice key of its own, which no script can read out', async () => {
+    const s = setup()
+    await signIn(s)
+    const kept = s.kept.get('r1')! as { notify?: CryptoKey; notifyPoint?: string }
+    expect(kept.notify).toMatchObject({ extractable: false, type: 'private', algorithm: { name: 'ECDH', namedCurve: 'P-256' } })
+    expect(kept.notify!.usages).toEqual(['deriveBits'])
+    expect(s.asks[0].notifyKey).toMatch(/^[A-Za-z0-9_-]{87}$/)
+    expect(kept.notifyPoint).toBe(s.asks[0].notifyKey)
+    await expect(crypto.subtle.exportKey('jwk', kept.notify!)).rejects.toThrow()
+    // A renewal makes a new one with the new session key.
+    s.on.clear()
+    await signIn(s)
+    expect(s.asks[1].notifyKey).not.toBe(s.asks[0].notifyKey)
   })
 
   it('that the runner refuses costs one touch, which replaces it', async () => {

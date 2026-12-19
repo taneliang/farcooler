@@ -18,6 +18,7 @@ import worker, {
 import { anonymousId, record } from '../src/analytics'
 import { androidChannel, sendLiveActivity, topicMismatch } from '../src/push'
 import { verifySession } from '../src/workos'
+import noticeSeal from '../../../test/fixtures/notice-seal.json'
 
 /// The newest trace anchor the relay accepts right now: this five-minute
 /// bucket, plus the slack. The widest value a maximal payload can carry.
@@ -7731,6 +7732,87 @@ describe('what a runner wakes browsers for (ov-1904)', () => {
     expect((await notify({ ...done, status: 'blocked' })).web).toEqual({ taken: 0, refused: 1 })
     expect((await kinds()).sort()).toEqual(['needs_you', 'orchestrator_finished'])
     logged.mockRestore()
+  })
+})
+
+describe('what a wake is about, sealed by the runner (ov-1926)', () => {
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/browser:APA91-sealed'
+  const fp = 'SHA256:' + 'A'.repeat(43)
+  const bytes = (text: string) => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
+  const b64 = (raw: Uint8Array) => btoa(String.fromCharCode(...raw)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+
+  /// What the browser's worker does with its notice key (services/web web-push-worker.ts).
+  async function open(d: string, point: string, sealed: string): Promise<string> {
+    const p = bytes(point)
+    const mine = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', d, x: b64(p.slice(1, 33)), y: b64(p.slice(33)) }, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits'])
+    const all = bytes(sealed)
+    const from = await crypto.subtle.importKey('raw', all.slice(0, 65), { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+    const x = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: from } as never, mine, 256))
+    const parts = [new TextEncoder().encode('farcooler-notice-v1'), x, all.slice(0, 65), p]
+    const material = new Uint8Array(parts.reduce((n, part) => n + part.length, 0))
+    parts.reduce((at, part) => (material.set(part, at), at + part.length), 0)
+    const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', material), 'AES-GCM', false, ['decrypt'])
+    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(65, 77) }, key, all.slice(77)))
+  }
+
+  async function subscribed() {
+    await pair('user_1', 'mine')
+    const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+    const bindings = {
+      ...env,
+      WEB_PUSH_PUBLIC_KEY: base64Url(new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey))),
+      WEB_PUSH_PRIVATE_JWK: JSON.stringify(await crypto.subtle.exportKey('jwk', key.privateKey)),
+    }
+    await env.DB.prepare('INSERT INTO web_push (endpoint, account_id) VALUES (?, ?)').bind(endpoint, 'user_1').run()
+    const send = async (path: string, body: unknown, bearer: string) => (await worker.fetch(new Request(`https://relay.test${path}`, {
+      method: 'POST', headers: { authorization: `Bearer ${bearer}` }, body: JSON.stringify(body),
+    }), bindings as never)).json<any>()
+    const session = await sessionFor('user_1')
+    return {
+      notify: (body: unknown) => send('/v1/notify', body, 'mine'),
+      notices: async () => (await send('/v1/account/notices', {}, session)).notices,
+    }
+  }
+
+  it("keeps only the ciphertext and the account, which the browser's key opens and no other", async () => {
+    const { notify, notices } = await subscribed()
+    const calls = watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
+    const sealed = [{ k: fp, c: noticeSeal.sealed }, { k: 'SHA256:short', c: noticeSeal.sealed }, { k: fp, c: 'not base64url!' }, { k: fp }]
+    expect((await notify({ kind: 'count', needsYou: 3, web: 'needs', sealed })).web).toEqual({ taken: 1, refused: 0 })
+    // The wake itself still carries nothing.
+    expect(calls.filter(call => call.url === endpoint)[0].body).toBeNull()
+
+    const row = await env.DB.prepare(`SELECT * FROM account_notices WHERE kind = 'needs_you'`).first<Record<string, string>>()
+    expect(JSON.parse(row!.sealed)).toEqual([{ k: fp, c: noticeSeal.sealed }])
+    expect(row!.account_id).toBe('user_1')
+    // Nothing the runner said is readable where the relay keeps it.
+    const kept = JSON.stringify(row)
+    for (const words of ['ov-1899', 'session keys', 'decision', 'review', 'orchestrator', 'Approve', '6f1c0d1e']) expect(kept).not.toContain(words)
+    expect([row!.title, row!.body]).toEqual(['Far Cooler', 'Something needs your attention.'])
+
+    // The browser's key opens it, and a key of any other browser doesn't.
+    expect(await open(noticeSeal.d, noticeSeal.point, JSON.parse(row!.sealed)[0].c)).toBe(noticeSeal.plain)
+    const other = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']) as CryptoKeyPair
+    const theirs = await crypto.subtle.exportKey('jwk', other.privateKey) as JsonWebKey
+    await expect(open(theirs.d!, noticeSeal.point, noticeSeal.sealed)).rejects.toThrow()
+
+    // And it goes to the browser as it was kept; a notice with none sealed says so by having none.
+    expect(await notices()).toEqual([{ id: expect.any(String), kind: 'needs_you', title: 'Far Cooler', body: 'Something needs your attention.', sealed: [{ k: fp, c: noticeSeal.sealed }], createdAt: expect.any(Number) }])
+    await notify({ kind: 'count', needsYou: 3, web: 'needs', sealed: 'anything' })
+    expect((await notices())[0]).not.toHaveProperty('sealed')
+  })
+
+  it("keeps each runner's newest summary, so one runner's wake doesn't take another's away", async () => {
+    const { notify, notices } = await subscribed()
+    watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
+    await pair('user_1', 'other')
+    await notify({ kind: 'count', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: noticeSeal.sealed }] })
+    await notify({ kind: 'count', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: noticeSeal.sealed }] })
+    expect(await notices()).toHaveLength(1)
+    await worker.fetch(new Request('https://relay.test/v1/notify', {
+      method: 'POST', headers: { authorization: 'Bearer other' }, body: JSON.stringify({ kind: 'count', needsYou: 2, web: 'needs' }),
+    }), { ...env, WEB_PUSH_PUBLIC_KEY: 'k', WEB_PUSH_PRIVATE_JWK: '{}' } as never)
+    expect((await notices()).map((n: { sealed?: unknown }) => Boolean(n.sealed)).sort()).toEqual([false, true])
   })
 })
 

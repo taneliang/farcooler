@@ -75,6 +75,7 @@ fn enroll(public_key: &str, replaces: &str) -> Request {
             public_key: public_key.into(),
             label: "Chrome".into(),
             replaces: replaces.into(),
+            ..Default::default()
         })),
         ..Default::default()
     }
@@ -475,7 +476,7 @@ async fn a_device_revoked_while_its_key_was_being_enrolled_gets_none() {
     let r = browser().await;
     let session = r.svc.sessions().open(Some(WEB.into()));
     let peer = Peer { client_id: Some(WEB.into()), scope: Scope::Control };
-    let request = ClientEnrollSession { public_key: browser_key(40), label: "Chrome".into(), replaces: String::new() };
+    let request = ClientEnrollSession { public_key: browser_key(40), label: "Chrome".into(), replaces: String::new(), notify_key: String::new() };
     let (parked, waiting) = std::sync::mpsc::channel::<()>();
     let (go, resume) = std::sync::mpsc::channel::<()>();
     let svc = r.svc.clone();
@@ -704,4 +705,40 @@ async fn the_android_apps_login_enrolls_its_keystore_key() {
     let raw = fixture_bytes(&app["reconnect_signature"]);
     let signature = p256::ecdsa::Signature::from_slice(&raw).unwrap();
     verifier.verify(&fixture_bytes(&case["inputs"]["reconnect"]), &signature).expect("the app's reconnect signature");
+}
+
+/// ov-1926: the notice key enrolled beside a session key is what this runner
+/// seals a wake's summary to, opened by that browser alone, and only while
+/// the session key lives.
+#[tokio::test]
+async fn a_notice_key_is_sealed_to_while_its_session_key_lives() {
+    use crate::push::notice_seal::{self, Line, Summary, tests::{browser as notice_key, open}};
+    let _offer = offering().await;
+    let r = browser().await;
+    let conn = r.conn(WEB);
+    let (mine, point) = notice_key(3);
+    let mut req = enroll(&browser_key(40), "");
+    let Some(request::Payload::ClientEnrollSession(p)) = req.payload.as_mut() else { unreachable!() };
+    p.notify_key = point.clone();
+    let result::Value::ClientEnrollSession(done) = call(&conn, signed(&r, &conn, req).await).await.expect("enrolled") else { panic!() };
+    let key = done.key.expect("the key");
+
+    let line = Line { id: "decision:t".into(), line: "ov-1899 needs your decision".into(), about: "7-day session keys".into(), ticket: Some("t".into()), terminal: None };
+    let summary = Summary::new("needs", 1, vec![line]);
+    let sealed = notice_seal::sealed_for(&r.svc, &summary);
+    assert_eq!(sealed.iter().map(|s| s.k.as_str()).collect::<Vec<_>>(), vec![key.fingerprint.as_str()]);
+    let opened = String::from_utf8(open(&mine, &sealed[0].c).expect("its own browser opens it")).unwrap();
+    assert!(opened.contains("ov-1899 needs your decision") && opened.contains("7-day session keys"), "{opened}");
+    assert!(open(&notice_key(4).0, &sealed[0].c).is_none());
+    assert!(!sealed[0].c.contains("ov-1899"));
+
+    // A notice key that isn't a P-256 point is refused with its session key.
+    let mut bad = enroll(&browser_key(41), "");
+    let Some(request::Payload::ClientEnrollSession(p)) = bad.payload.as_mut() else { unreachable!() };
+    p.notify_key = "AAAA".into();
+    assert!(call(&conn, signed(&r, &conn, bad).await).await.is_err());
+
+    // Revoked: nothing is sealed to it any more.
+    call(&conn, revoke(WEB, &key.fingerprint)).await.expect("revoked");
+    assert!(notice_seal::sealed_for(&r.svc, &summary).is_empty());
 }

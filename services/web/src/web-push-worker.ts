@@ -4,8 +4,7 @@
 /// ov-1612 review): a runner connected to the account, say. Each it hasn't
 /// shown before goes up in the relay's words, which a tap takes to the app to
 /// remove it. With none new, or when the relay can't be asked (signed out,
-/// offline), it shows the generic Needs You line, which names nothing: the
-/// browser reads runner content after sign-in.
+/// offline), it shows the generic Needs You line, which names nothing.
 ///
 /// Since ov-1904 a wake for Needs You or for an orchestrator's finished turn is
 /// a notice as well, so each has its own tag: a newer one replaces the one
@@ -13,12 +12,29 @@
 /// first; the second then shows the newest again, quietly, since a browser
 /// must show something on every push.
 ///
+/// **What it is about** (ov-1926). A runner's notice may carry `sealed`: what
+/// the wake is about, sealed by the runner (crates/daemon `push::notice_seal`)
+/// to the notice key this browser enrolled with its session key
+/// (client/session-key.ts). That key is non-extractable and kept in IndexedDB
+/// beside the session key, so this worker can open the summary and the relay
+/// that carried it can't. Opened, a notification names the thing and the ask
+/// ("ov-1899 needs your decision", "7-day session keys") and a tap opens its
+/// ticket or pane. Several things are one notification ("3 things need you")
+/// whose tap opens Needs You, every runner's together, and it carries their
+/// ids so the page can take it down once they are handled
+/// (client/notice-withdraw.ts). Without the key, or with one that doesn't
+/// open it, the relay's words stand, as before.
+///
 /// A notice is shown once per browser: its id is kept in the worker's own
 /// Cache Storage, which no page script reads.
 export const NOTICES_SHOWN = 'fc-notices-shown'
 
 export const pushWorker = `
 const shownCache = ${JSON.stringify(NOTICES_SHOWN)};
+const NEEDS = '/?view=needs';
+const RUNNER = /^[A-Za-z0-9-]{1,64}$/;
+const UUID = /^[0-9a-fA-F-]{36}$/;
+const OPEN = /^\\/\\?runner=[A-Za-z0-9-]{1,64}&(ticket|terminal)=[0-9a-fA-F-]{36}$/;
 async function accountNotices() {
   try {
     const response = await fetch('/api/relay/account/notices', {
@@ -35,17 +51,116 @@ async function accountNotices() {
     return [];
   }
 }
-function show(notice, fresh) {
+function asked(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+// This browser's notice keys, by their session key's fingerprint: the page's
+// own records (client/device.ts), read and never written. A browser with no
+// such database is left with none, not given an empty one.
+async function noticeKeys() {
+  const found = new Map();
+  try {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('farcooler');
+      open.onupgradeneeded = () => open.transaction.abort();
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      if (!db.objectStoreNames.contains('device')) return found;
+      const store = db.transaction('device', 'readonly').objectStore('device');
+      const [keys, values] = await Promise.all([asked(store.getAllKeys()), asked(store.getAll())]);
+      keys.forEach((key, i) => {
+        const kept = values[i];
+        if (typeof key === 'string' && key.startsWith('session:') && kept && kept.notify && typeof kept.notifyPoint === 'string' && typeof kept.fingerprint === 'string') {
+          found.set(kept.fingerprint, { runner: key.slice(8), key: kept.notify, point: kept.notifyPoint });
+        }
+      });
+    } finally {
+      db.close();
+    }
+  } catch (error) {}
+  return found;
+}
+function bytes(text) {
+  const raw = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+function text(value, most) {
+  return typeof value === 'string' ? value.slice(0, most) : '';
+}
+// A summary as this worker will show it, or null.
+function summaryOf(raw) {
+  if (!raw || raw.v !== 1 || (raw.kind !== 'needs' && raw.kind !== 'finished') || !Number.isInteger(raw.count) || !Array.isArray(raw.lines)) return null;
+  const lines = raw.lines.filter(l => l && typeof l.id === 'string' && typeof l.line === 'string' && l.line).slice(0, 5).map(l => ({
+    id: text(l.id, 200), line: text(l.line, 120), about: text(l.about, 160),
+    ticket: UUID.test(l.ticket || '') ? l.ticket : undefined, terminal: UUID.test(l.terminal || '') ? l.terminal : undefined,
+  }));
+  return lines.length ? { kind: raw.kind, count: Math.max(raw.count, lines.length), lines } : null;
+}
+// What \`notice\` is about, if it was sealed to a key this browser holds.
+async function opened(notice, keys) {
+  if (!Array.isArray(notice.sealed)) return null;
+  for (const sealed of notice.sealed) {
+    const held = sealed && typeof sealed.c === 'string' && keys.get(sealed.k);
+    if (!held) continue;
+    try {
+      const all = bytes(sealed.c);
+      const ephemeral = all.slice(0, 65);
+      const from = await crypto.subtle.importKey('raw', ephemeral, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+      const x = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: from }, held.key, 256));
+      const parts = [new TextEncoder().encode('farcooler-notice-v1'), x, ephemeral, bytes(held.point)];
+      const material = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+      parts.reduce((at, p) => (material.set(p, at), at + p.length), 0);
+      const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', material), 'AES-GCM', false, ['decrypt']);
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(65, 77) }, key, all.slice(77));
+      const summary = summaryOf(JSON.parse(new TextDecoder().decode(plain)));
+      if (summary) return { ...summary, runner: RUNNER.test(held.runner) ? held.runner : null };
+    } catch (error) {}
+  }
+  return null;
+}
+function openFor(runner, line) {
+  if (!runner) return NEEDS;
+  if (line.ticket) return '/?runner=' + runner + '&ticket=' + line.ticket;
+  if (line.terminal) return '/?runner=' + runner + '&terminal=' + line.terminal;
+  return NEEDS;
+}
+// One notification for everything that needs you, from every runner's newest
+// summary; null when none could be opened.
+function needsGroup(summaries) {
+  const lines = summaries.flatMap(s => s.lines.map(line => ({ ...line, runner: s.runner })));
+  if (!lines.length) return null;
+  const count = summaries.reduce((n, s) => n + s.count, 0);
+  const items = lines.map(l => ({ runner: l.runner, id: l.id }));
+  if (count === 1) {
+    return { title: lines[0].line, body: lines[0].about || 'Open Far Cooler to answer it.', open: openFor(lines[0].runner, lines[0]), items };
+  }
+  const listed = lines.map(l => l.about ? l.line + ': ' + l.about : l.line);
+  if (count > lines.length) listed.push('and ' + (count - lines.length) + ' more');
+  return { title: count + ' things need you', body: listed.join('\\n'), open: NEEDS, items };
+}
+function show(notice, fresh, group) {
   const own = notice.kind === 'needs_you' ? 'needs-you' : notice.kind === 'orchestrator_finished' ? 'orchestrator-finished' : null;
-  return self.registration.showNotification(notice.title, {
-    body: notice.body,
+  const about = notice.opened && notice.opened.lines[0];
+  const said = own === 'needs-you' && group ? group
+    : own === 'orchestrator-finished' && about ? { title: about.line, body: about.about || notice.body, open: openFor(notice.opened.runner, about), items: [] }
+    : { title: notice.title, body: notice.body, open: own === 'needs-you' ? NEEDS : '/' };
+  return self.registration.showNotification(said.title, {
+    body: said.body,
     tag: own || 'notice-' + notice.id,
     ...(own ? { renotify: fresh } : { requireInteraction: true }),
-    data: { open: own === 'needs-you' ? '/?view=needs' : '/' },
+    data: said.items ? { open: said.open, items: said.items } : { open: said.open },
   });
 }
 async function wake() {
   const notices = await accountNotices();
+  const keys = notices.some(n => Array.isArray(n.sealed)) ? await noticeKeys() : new Map();
+  for (const notice of notices) notice.opened = keys.size ? await opened(notice, keys) : null;
+  const group = needsGroup(notices.filter(n => n.kind === 'needs_you' && n.opened && n.opened.kind === 'needs').map(n => n.opened));
   const shown = await caches.open(shownCache).catch(() => null);
   const fresh = [];
   for (const notice of notices) {
@@ -54,19 +169,28 @@ async function wake() {
     fresh.push([notice, key]);
   }
   if (!fresh.length && notices.length && notices[0].kind === 'orchestrator_finished') {
-    await show(notices[0], false);
+    await show(notices[0], false, group);
     return;
   }
   if (!fresh.length) {
+    const needs = notices.find(n => n.kind === 'needs_you');
+    if (group && needs) {
+      await show(needs, false, group);
+      return;
+    }
     await self.registration.showNotification('Far Cooler', {
       body: 'Something needs your attention.',
       tag: 'needs-you',
-      data: { open: '/?view=needs' },
+      data: { open: NEEDS },
     });
     return;
   }
+  // Every runner's needs-you notice is one notification, shown once.
+  let grouped = false;
   for (const [notice, key] of fresh) {
-    await show(notice, true);
+    const needs = notice.kind === 'needs_you';
+    if (!(needs && grouped)) await show(notice, true, group);
+    grouped = grouped || needs;
     if (shown) await shown.put(key, new Response(''));
   }
 }
@@ -76,6 +200,6 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const open = event.notification.data && event.notification.data.open;
-  event.waitUntil(self.clients.openWindow(open === '/' ? '/' : '/?view=needs'));
+  event.waitUntil(self.clients.openWindow(open === '/' || OPEN.test(open || '') ? open : NEEDS));
 });
 `

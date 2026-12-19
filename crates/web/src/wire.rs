@@ -187,13 +187,15 @@ impl Runner {
     /// passkey did (ov-1968). When it verified the person, it is the
     /// signature, and the touch that signed in is the only one. When it
     /// didn't, or the runner refuses it (one from before ov-1968), `assert`
-    /// asks the person again, over this request.
+    /// asks the person again, over this request. `notify_key` goes with it
+    /// to a runner that takes one (ov-1926).
     #[allow(clippy::too_many_arguments)]
     pub async fn enroll_session_key<F, Fut>(
         &self,
         line: &str,
         label: &str,
         replaces: &str,
+        notify_key: &str,
         key_line: &str,
         host_key: &str,
         login: Option<Assertion>,
@@ -207,11 +209,11 @@ impl Runner {
         if let Some(login) = login.filter(verified) {
             let signed = (login.authenticator_data, login.client_data_json, login.signature);
             // Refused, the ov-1948 prompt below still enrolls it.
-            if let Ok(key) = self.session.enroll_session_key_by_login(line, label, replaces, signed).await {
+            if let Ok(key) = self.session.enroll_session_key_by_login(line, label, replaces, notify_key, signed).await {
                 return Ok(key);
             }
         }
-        let args = Session::enroll_session_args(line, label, replaces);
+        let args = Session::enroll_session_args(line, label, replaces, self.session.notice_key(notify_key));
         let answer = self.passkey_approved("client.enroll_session", &args, key_line, host_key, assert).await?;
         Ok(Session::enrolled_session_key(answer)?)
     }

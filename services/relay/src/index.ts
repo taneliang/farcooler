@@ -35,7 +35,7 @@ import { pulseTurns } from './pulse-turns'
 import { pruneSessionsSeen } from './session-prune'
 import { recordDailyActiveRunners } from './usage-counts'
 import { type Machine } from './needs-total'
-import { configureWebPush, listNotices, wakeBrowsers, wakeFor } from './web-push'
+import { configureWebPush, listNotices, sealedOf, wakeBrowsers, wakeFor } from './web-push'
 import { type PasskeyConfig } from './sshsig'
 import { signOutEverywhere } from './signout'
 import {
@@ -396,6 +396,9 @@ export interface Notification {
   alert?: unknown
   /// What to wake browsers for, when no other field says: see `wakeFor`.
   web?: unknown
+  /// What that wake is about, sealed to the owner's browsers (ov-1926):
+  /// kept as `sealedOf` reads it, never readable here.
+  sealed?: unknown
   /// On a count notice (ov-310): each board with a plan. See `plan-glance.ts`.
   plan?: unknown
 }
@@ -623,7 +626,8 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   const quiet = body.alert === false || (taskLike && event === undefined)
   // Sent beside the rest, and waited for at the end: the runner logs the result.
   const wake = wakeFor(body, kind, event, quiet)
-  let woken = wake && wakeBrowsers(env, daemon.account_id, wake).catch(() => null)
+  const sealed = sealedOf(body.sealed)
+  let woken = wake && wakeBrowsers(env, daemon.account_id, wake, fetch, sealed, daemon.id).catch(() => null)
   if (woken) ctx?.waitUntil(woken)
   if (alerts && body.status !== 'working' && !quiet) {
     for (const device of devices.results ?? []) {
@@ -708,7 +712,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // daemon stamps a count on every notice, told again or not.
       const changed = await rememberAsk(env, daemon, install, body)
       if (changed !== null && body.ask && body.alert !== false) {
-        woken = wakeBrowsers(env, daemon.account_id, 'needs_you').catch(() => null)
+        woken = wakeBrowsers(env, daemon.account_id, 'needs_you', fetch, sealed, daemon.id).catch(() => null)
         ctx?.waitUntil(woken)
       }
       const counted = (needsYou !== null && needsYou !== told) || reviewsMoved

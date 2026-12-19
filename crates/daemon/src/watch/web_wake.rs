@@ -19,6 +19,10 @@
 //! `AGAIN_AFTER_MS`, until that has passed. A task whose notice window is open
 //! is left for its own notice, and looked at again after.
 //!
+//! **What it is about goes sealed** (ov-1926, `push::notice_seal`): the
+//! needs-you list's first few items, or the orchestrator that finished, in
+//! words only the owner's browsers can read.
+//!
 //! **A push that doesn't reach the relay is tried again** (`RETRIES`), and one
 //! given up is noted: the next beat that lands sends the count again, and with
 //! it whatever item was never told.
@@ -31,6 +35,7 @@ use uuid::Uuid;
 
 use super::{Watcher, now_millis};
 use crate::needs_you::concern;
+use crate::push::notice_seal::{self, Line, Summary};
 use crate::push::{Outgoing, Pairing, Sent};
 
 /// How soon an item that left the list and came back may wake anyone again:
@@ -111,6 +116,40 @@ struct Item {
     since_ms: Option<i64>,
     task: Option<Uuid>,
     terminal: Option<Uuid>,
+    /// What a browser is told of it; `None` for a theme's ask.
+    line: Option<Line>,
+}
+
+/// What `item` is, in a notification's words: whose it is and what it asks,
+/// then its ticket's title or its question. `None` for a quiet notice.
+fn line_of(item: &farcooler_protocol::v1::NeedsYouItem, task: Option<Uuid>, terminal: Option<Uuid>) -> Option<Line> {
+    use farcooler_protocol::v1::NeedsYouKind as K;
+    let key = item.task.as_ref().map(|t| t.key.as_str()).filter(|k| !k.is_empty());
+    let pane = item.terminal.as_ref().map(|t| t.label.as_str()).filter(|l| !l.is_empty());
+    let who = key.or(pane).unwrap_or("An agent");
+    let title = item.task.as_ref().map(|t| t.title.clone()).unwrap_or_default();
+    let either = |a: &String, b: &String| if a.trim().is_empty() { b.clone() } else { a.clone() };
+    let (line, about) = match item.kind() {
+        K::Ask => (format!("{who} asks your permission"), either(&item.question, &title)),
+        K::Blocked => (format!("{who} is waiting for you"), either(&item.question, &title)),
+        K::Decision => (format!("{who} needs your decision"), either(&title, &item.question)),
+        K::Review => (format!("{who} is ready for your review"), either(&title, &item.question)),
+        K::PrReview => ("A pull request needs your review".to_string(), either(&item.question, &title)),
+        K::PrThread => (format!("{who}: a review thread needs you"), either(&item.question, &title)),
+        K::ClaudeLogin => ("A Claude login needs signing in".to_string(), item.question.clone()),
+        K::Fyi | K::Unspecified => return None,
+    };
+    let ticket = task.map(|t| t.to_string());
+    let terminal = terminal.filter(|_| ticket.is_none()).map(|t| t.to_string());
+    Some(Line { id: item.id.clone(), line, about, ticket, terminal })
+}
+
+/// What an orchestrator's finished turn is, in a notification's words.
+fn finished(o: &Outgoing<'_>) -> Summary {
+    let who = if o.label.trim().is_empty() { "The orchestrator" } else { o.label };
+    let terminal = o.terminal.map(str::to_string);
+    let id = format!("finished:{}", o.terminal.unwrap_or_default());
+    Summary::new("finished", 1, vec![Line { id, line: format!("{who} is waiting for you"), about: o.subtitle.to_string(), ticket: None, terminal }])
 }
 
 /// What a read of the list holds that the browsers haven't been told.
@@ -146,15 +185,19 @@ impl Watcher {
         let id = |bytes: &[u8]| Uuid::from_slice(bytes).ok();
         let mut items: Vec<Item> = listed
             .iter()
-            .map(|i| Item {
-                key: i.id.clone(),
-                since_ms: i.since.as_ref().map(|t| t.seconds * 1000 + i64::from(t.nanos) / 1_000_000),
-                task: i.task.as_ref().and_then(|t| id(&t.id)),
-                terminal: i.terminal.as_ref().and_then(|t| id(&t.id)),
+            .map(|i| {
+                let (task, terminal) = (i.task.as_ref().and_then(|t| id(&t.id)), i.terminal.as_ref().and_then(|t| id(&t.id)));
+                Item {
+                    key: i.id.clone(),
+                    since_ms: i.since.as_ref().map(|t| t.seconds * 1000 + i64::from(t.nanos) / 1_000_000),
+                    task,
+                    terminal,
+                    line: line_of(i, task, terminal),
+                }
             })
             .collect();
         for (board, asks) in &themes {
-            items.extend((0..*asks).map(|n| Item { key: format!("theme:{board}:{n}"), since_ms: None, task: None, terminal: None }));
+            items.extend((0..*asks).map(|n| Item { key: format!("theme:{board}:{n}"), since_ms: None, task: None, terminal: None, line: None }));
         }
         Some(Read {
             count: crate::plan_glance::needs_you(listed.len(), themes.values().sum()),
@@ -198,6 +241,14 @@ impl Watcher {
             }
         }
         news
+    }
+
+    /// What the owner's browsers are told `read` holds: its count, and its
+    /// first items that are the owner's or nobody's.
+    fn needs_summary(&self, read: &Read) -> Summary {
+        let members = self.service.store.any_members().unwrap_or(false);
+        let lines = read.items.iter().filter(|i| !(members && self.is_a_members(i))).filter_map(|i| i.line.clone()).take(notice_seal::LINES).collect();
+        Summary::new("needs", read.count, lines)
     }
 
     /// Whether `item` is a member's, whose own push tells them (`member_push`).
@@ -247,7 +298,14 @@ impl Watcher {
     pub(super) async fn deliver_push(&self, pairing: Option<Pairing>, outgoing: Outgoing<'_>) -> bool {
         let outgoing = Outgoing { install: Some(self.service.install_id()), ..outgoing };
         let read = if tells_of_items(&outgoing) { self.needs_you_read().await } else { None };
-        let telling = read.map(|read| self.web_telling(&read)).unwrap_or_default();
+        let telling = read.as_ref().map(|read| self.web_telling(read)).unwrap_or_default();
+        let summary = match (&read, outgoing.web) {
+            (_, Some("finished")) => Some(finished(&outgoing)),
+            (Some(read), _) => Some(self.needs_summary(read)),
+            _ => None,
+        };
+        let sealed = summary.map(|s| notice_seal::sealed_for(&self.service, &s)).unwrap_or_default();
+        let outgoing = Outgoing { sealed: &sealed, ..outgoing };
         let landed = match pairing {
             Some(pairing) => self.send_until_landed(pairing, &outgoing).await,
             None => true,

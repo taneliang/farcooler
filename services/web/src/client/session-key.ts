@@ -22,6 +22,13 @@
 ///   one isn't offered, and one the runner refuses falls back to the passkey on
 ///   the same connection; either way the touch enrolls the next.
 ///
+/// - **A notice key goes with it** (ov-1926). Beside the session key this
+///   browser makes a P-256 ECDH key, non-extractable too, and the runner
+///   seals what each Web Push is about to it (crates/daemon
+///   `push::notice_seal`). It is kept in the same record, so the service
+///   worker (web-push-worker.ts) can open those and nothing else can, and it
+///   ends with the session key.
+///
 /// A runner that doesn't offer `session_keys`, or a browser that can't keep
 /// one, costs a touch each time, as before.
 
@@ -38,6 +45,10 @@ export interface SessionKey {
   /// Milliseconds since the epoch, by the runner.
   expiresAt: number
   key: CryptoKey
+  /// The notice key's private half (ECDH), when this browser could make one,
+  /// and its public point as enrolled (base64url), which the seal covers.
+  notify?: CryptoKey
+  notifyPoint?: string
 }
 
 export interface KeyStore {
@@ -56,7 +67,7 @@ export interface Holder {
 /// What this needs of a connected runner (crates/web `WebRunner`).
 export interface Enrolls {
   readonly takesSessionKeys: boolean
-  enrollSessionKey(line: string, label: string, replaces: string, keyA: string, hostKey: string, verify: Assert, login: Signed | null): Promise<string>
+  enrollSessionKey(line: string, label: string, replaces: string, keyA: string, hostKey: string, verify: Assert, login: Signed | null, notifyKey: string): Promise<string>
 }
 
 /// The passkey's signature over `challenge`; with `verify`, asked to verify
@@ -85,6 +96,20 @@ export interface Deps {
 }
 
 const P256 = Object.freeze({ name: 'ECDSA', namedCurve: 'P-256' })
+const ECDH = Object.freeze({ name: 'ECDH', namedCurve: 'P-256' })
+
+const base64url = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+
+/// A notice key, or none where this browser can't make one: its runner then
+/// seals nothing to it and the worker shows the generic line.
+async function noticeKey(): Promise<{ key: CryptoKey; point: string } | null> {
+  try {
+    const pair = (await crypto.subtle.generateKey(ECDH, false, ['deriveBits'])) as CryptoKeyPair
+    return { key: pair.privateKey, point: base64url(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey) as ArrayBuffer)) }
+  } catch {
+    return null
+  }
+}
 
 /// After this many connections in a row that its login started and the runner
 /// then ended, a key is left out of the next: whatever is wrong with its line,
@@ -156,10 +181,11 @@ export class SessionKeys {
       if (kept && kept.fingerprint !== had?.fingerprint) return
       const pair = (await crypto.subtle.generateKey(P256, false, ['sign'])) as CryptoKeyPair
       const line = this.deps.line(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey) as ArrayBuffer))
-      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(line, this.deps.label(), kept?.fingerprint ?? '', holder.keyLine, target.host_key, this.deps.verify, login)) as { fingerprint: string; expiresAt: number }
+      const notice = await noticeKey()
+      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(line, this.deps.label(), kept?.fingerprint ?? '', holder.keyLine, target.host_key, this.deps.verify, login, notice?.point ?? '')) as { fingerprint: string; expiresAt: number }
       // Signing out deletes this browser's keys; one made meanwhile mustn't stay.
       if (holder.signingOut) return
-      await this.deps.store.put(id, { account: holder.device.account, passkey: holder.keyLine, line, fingerprint, expiresAt, key: pair.privateKey })
+      await this.deps.store.put(id, { account: holder.device.account, passkey: holder.keyLine, line, fingerprint, expiresAt, key: pair.privateKey, ...notice ? { notify: notice.key, notifyPoint: notice.point } : {} })
     } catch (e) {
       const word = (e as Error).message
       this.deps.log(`session-key-not-enrolled:${word}`)
