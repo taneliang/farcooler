@@ -406,12 +406,27 @@ impl Exec {
     pub(in crate::workflow_runtime) async fn start_head_within(&self, log: &Path, wait: Duration) -> Result<Option<String>> {
         let Some((identity, url)) = self.start_landing().await? else { return Ok(None) };
         let (_hold, cancel) = tokio::sync::watch::channel(false);
-        let (_, _, exit) = self.remote_git(url, &["ls-remote".into(), "--refs".into(), url.into(), identity.target.clone()],
+        let (_, _, ran) = self.remote_git_ran(url, &["ls-remote".into(), "--refs".into(), url.into(), identity.target.clone()],
             log, wait, cancel).await.map_err(|error| {
                 // The ticket says only that the remote couldn't be read; why is for the runner's log (ov-1854).
                 tracing::warn!(%error, "the landing remote couldn't be asked for its head");
                 unread_target()
             })?;
+        // A read git finished with 0 is the remote's answer even when what it left behind wasn't proved gone within
+        // the supervisor's second: an ls-remote writes nothing, so there is nothing of it to settle. Throwing the head
+        // away failed ov-2007's security review on its retry, the head in its log (ov-2023).
+        let exit = match ran {
+            Ok(exit) => exit,
+            Err(failure) => {
+                if failure.code == Some(0) && !failure.timed_out {
+                    tracing::warn!(error = %failure.error, "the landing remote gave its head; the read's processes weren't proved gone");
+                } else {
+                    tracing::warn!(error = %failure.error, timed_out = failure.timed_out, code = ?failure.code,
+                        "the landing remote's read didn't end cleanly");
+                }
+                failure.code.filter(|_| !failure.timed_out)
+            }
+        };
         let head = (exit == Some(0)).then(|| String::from_utf8_lossy(&self.bytes(log).unwrap_or_default()).lines().find_map(|l| l.split_once('\t')
             .filter(|(sha, name)| *name == identity.target && super::coding::sha(sha)).map(|(sha, _)| sha.to_string()))).flatten();
         head.map(Some).ok_or_else(|| {

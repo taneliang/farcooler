@@ -913,3 +913,21 @@ async fn an_absent_candidate_does_not_settle_an_unacknowledged_network_send() {
     assert_eq!(outbox(&r.runtime, StageKind::Push), 1);
     assert!(!calls(&r).contains("git-receive-pack"), "recovery only reads the target");
 }
+
+/// ov-2023: ov-2007's security review, on its retry, read the remote's head (the line was in its log) and git
+/// exited 0, yet the step failed with 'Could not determine the review base from the landing target': the read's
+/// process group wasn't proved quiet within its second, so the head was thrown away. Here the stand-in ssh leaves
+/// a child unreaped in git's group by a parent that has moved out of it, as a helper outliving the read does.
+#[tokio::test]
+async fn a_review_base_read_the_remote_answered_is_kept_when_a_helper_outlives_git() {
+    let r = remote("pass").await;
+    let ssh = r._dir.path().join("ssh");
+    let helper = "/usr/bin/python3 -c 'import os,time\nif os.fork()==0: os._exit(0)\nos.setpgid(0,0); time.sleep(3)' \
+        </dev/null >/dev/null 2>&1 &\nexec /usr/bin/env";
+    let script = std::fs::read_to_string(&ssh).unwrap().replace("exec /usr/bin/env", helper);
+    std::fs::write(&ssh, script).unwrap();
+    let expected = head(&r.bare).await;
+    // The read a Review step's base pin makes, keyed by its effect as there.
+    let read = r.runtime.landing_head_in_repository("wf1:security-review").await;
+    assert_eq!(read.unwrap(), expected, "the review's base is read from the head the remote gave");
+}
