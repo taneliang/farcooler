@@ -1343,6 +1343,8 @@ def web_families(steps):
     for step in steps:
         ci = getattr(step, "ci", None)
         shared = ci == "web-tests" and step.run.strip() == "npm ci"
+        if ci == "web-stories":  # its own job in CI (ov-2015); here it is one of web-glacier's
+            ci = "web-tests"
         if ci == "web-stable":  # its own job in CI (ov-1966); it writes the dist/ the canary build then replaces
             ci = "web-bundles"
         if ci == "web-tests" and "engine-fixture.json" in step.run:

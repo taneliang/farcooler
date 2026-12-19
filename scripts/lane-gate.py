@@ -119,14 +119,14 @@ APP_JOBS = {"rust"}
 CI_JOB_ALIASES = {
     "wire": "wire", "rust": "rust",
     "rust-build": "rust", "rust-tests": "rust",
-    "relay": "relay", "site": "site", "web-tests": "web", "web-bundles": "web", "web-stable": "web",
+    "relay": "relay", "site": "site", "web-tests": "web", "web-stories": "web", "web-bundles": "web", "web-stable": "web",
     "web-browser-checks": "web", "web-walks": "web", "web-workday": "web",
 }
 # The local web job, in order: CI's bundles job writes the dist/ and wasm the
 # check jobs download, so it runs before them. CI's stable bundle (ov-1966)
 # writes the same dist/, so it runs before the canary build, as when one job
 # built both.
-WEB_CI_JOBS = ["web-tests", "web-stable", "web-bundles", "web-browser-checks", "web-walks", "web-workday"]
+WEB_CI_JOBS = ["web-tests", "web-stories", "web-stable", "web-bundles", "web-browser-checks", "web-walks", "web-workday"]
 CI_JOBS_NOT_RUN = {
     "changes": "decides which jobs CI runs; this script does that from the diff",
     "web": "joins the Web jobs, which are run locally under one name",
@@ -421,6 +421,9 @@ def steps_for(job, workflows, ctx):
             run = beside_in_place(run)
             if run is None:
                 continue
+            if ci_id == "web-stories":
+                # CI checks the stories in two halves (ov-2015); here one run checks them all.
+                run = run.replace(" --shard ${{ matrix.shard }}/2", "")
             skip = None
             hay = name + "\n" + run
             if SETUP.search(hay):

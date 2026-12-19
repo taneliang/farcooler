@@ -118,7 +118,8 @@ node test/browser/stories-check.mjs --serve 6006             # browse them at ht
 ```
 
 **Accepting a change.** A picture that differs fails, and is written with a copy marking what moved under `--out`
-(by default `$TMPDIR/stories-check`; CI keeps it as the `stories-pictures` artifact). Look at it; if the change is
+(by default `$TMPDIR/stories-check`; CI, which checks the stories in two halves, keeps them as the `stories-pictures-1` and
+`-2` artifacts). Look at it; if the change is
 meant, run with `--update` (and `--only` for just those) and commit the pictures. `--update` also deletes pictures
 whose story is gone. The command is the same on carson and in CI, and so are the pictures: they are drawn by
 playwright-core's own Chromium (the build `package-lock.json` pins) at device scale 1, with the DejaVu files in

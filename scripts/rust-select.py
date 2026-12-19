@@ -181,7 +181,8 @@ def no_reader(path):
 
 # Jobs of ci.yml that never run the Rust suite: an edit confined to them selects nothing (ov-1293).
 # Anything else in the file (a Rust job, a shared job, the triggers, env, an unknown job) is everything.
-NON_RUST_JOBS = {"wire", "relay", "site", "web", "web-tests", "web-bundles", "web-stable",
+NON_RUST_JOBS = {"wire", "relay", "site", "web", "web-tests", "web-stories", "web-bundles",
+                 "web-stable",
                  "web-browser-checks", "web-walks", "web-workday"}
 CI_WORKFLOW = ".github/workflows/ci.yml"
 

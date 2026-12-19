@@ -198,7 +198,8 @@ def check(texts):
                                "web-browser-checks": {"web-stable"},
                                # The bundles end before the shards start, so the walks, which no longer
                                # wait for them, never make the run wider (ov-1966).
-                               "rust-tests": {"web-bundles"}},
+                               # The two halves of the stories end before them too (ov-2015).
+                               "rust-tests": {"web-bundles", "web-stories"}},
                     MACOS: {},
                 }[name]
                 # ov-1861: every stage of Mac jobs is another wait for a
@@ -334,7 +335,9 @@ def main():
             ("Relay beside Wire", "ci.yml", "needs: [changes, wire]", "needs: changes"),
             ("Site beside Relay", "ci.yml", "needs: [changes, relay]", "needs: changes"),
             ("the shards beside the bundles the walks no longer wait for", "ci.yml",
-             "needs: [changes, rust-build, web-bundles]", "needs: [changes, rust-build]"),
+             "needs: [changes, rust-build, web-bundles, web-stories]", "needs: [changes, rust-build, web-stories]"),
+            ("the shards beside the stories", "ci.yml",
+             "needs: [changes, rust-build, web-bundles, web-stories]", "needs: [changes, rust-build, web-bundles]"),
             ("Promote outside the budget", "promote.yml", "group: background-macos", "group: promote"),
             ("Linux runner overlaps clippy", "ci.yml", "needs: [changes, rust]", "needs: [changes]"),
             ("the stable bundle beside the browser checks", "ci.yml", "needs: [changes, web-bundles, web-stable]",

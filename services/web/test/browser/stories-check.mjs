@@ -16,6 +16,7 @@
 //   node test/browser/stories-check.mjs --only runner-sheet   one file's (or `runner-sheet/SwitchOpen`, one story)
 //   node test/browser/stories-check.mjs --update              accept the pictures as they are now
 //   node test/browser/stories-check.mjs --serve 6006          browse the stories at http://localhost:6006
+//   node test/browser/stories-check.mjs --shard 1/2           half the views and walks; CI runs both halves
 //
 // A picture that differs is written with its difference under --out (default $TMPDIR/stories-check). To accept the
 // change, run with --update (and --only, to take just that one) and commit the pictures it wrote; it also deletes
@@ -86,6 +87,9 @@ const only = flag('--only')
 const serve = flag('--serve')
 const out = flag('--out') ?? join(tmpdir(), 'stories-check')
 const workers = Number(flag('--workers') ?? 4)
+// Which part of the views and walks this run takes (ov-2015). The parts together are all of them, each once.
+const [, shard, shards] = (args.includes('--shard') ? /^([1-9]\d*)\/([1-9]\d*)$/.exec(flag('--shard') ?? '') ?? [] : [null, '1', '1']).map(Number)
+assert.ok(shard <= shards, '--shard wants I/N with 1 <= I <= N')
 
 // ------------------------------------------------------------------ what runs
 
@@ -247,6 +251,13 @@ async function check() {
   }
 
   for (const job of jobs) if (!job.walk && !job.engine) drawn.add(join(SHOTS, stem(job.file), `${job.name}.${job.theme}.${job.width}.png`))
+  // Dealt out kind by kind: every second job would give one half nearly all the WebKit views and keyboard walks.
+  const dealt = {}
+  const mine = jobs.filter(j => {
+    const kind = j.walk ? 'walk' : (j.engine ?? 'picture')
+    dealt[kind] = (dealt[kind] ?? 0) + 1
+    return (dealt[kind] - 1) % shards === shard - 1
+  })
   const run = async (job, attempt = 1) => {
     const id = `${stem(job.file)}/${job.name} ${job.theme} ${job.width}${job.walk ? ' keyboard' : ''}${job.engine ? ` ${job.engine}` : ''}`
     const context = await (job.engine ? safari : browser).newContext({ viewport: { width: job.width, height: SIZES[job.width] }, deviceScaleFactor: 1, colorScheme: job.theme, reducedMotion: 'reduce' })
@@ -359,11 +370,11 @@ async function check() {
 
   let next = 0
   await Promise.all(Array.from({ length: workers }, async () => {
-    while (next < jobs.length) await run(jobs[next++])
+    while (next < mine.length) await run(mine[next++])
   }))
 
-  // Pictures whose story is gone, when every story ran.
-  if (pictures && !only && files.length === FILES.length && existsSync(SHOTS)) {
+  // Pictures whose story is gone, when every story ran. `drawn` is every part's, so the first part alone looks.
+  if (pictures && !only && files.length === FILES.length && shard === 1 && existsSync(SHOTS)) {
     for (const path of walk(SHOTS)) {
       if (drawn.has(path)) continue
       if (update) rmSync(path)
@@ -373,15 +384,15 @@ async function check() {
   await browser.close()
   await safari.close()
   rmSync(fonts, { recursive: true, force: true })
-  const views = jobs.filter(j => !j.walk).length
+  const views = mine.filter(j => !j.walk).length
   for (const line of met) console.log(`stories-check: known: ${line}`)
   for (const id of retried) console.log(`stories-check: timed out once and was tried again: ${id}`)
   if (failures.length) {
     console.error(failures.map(f => `FAIL ${f}`).join('\n'))
-    console.error(`stories-check: ${failures.length} of ${jobs.length} failed${existsSync(out) ? `; pictures in ${out}` : ''}`)
+    console.error(`stories-check: ${failures.length} of ${mine.length} failed${existsSync(out) ? `; pictures in ${out}` : ''}`)
     process.exit(1)
   }
-  console.log(`stories-check: ${views} views of ${new Set(jobs.map(j => `${j.file}/${j.name}`)).size} stories in ${files.length} files (${jobs.filter(j => j.engine).length} of them in WebKit), and ${jobs.length - views} keyboard walks, passed${update ? ' (pictures updated)' : ''}`)
+  console.log(`stories-check: ${views} views of ${new Set(mine.map(j => `${j.file}/${j.name}`)).size} stories in ${files.length} files (${mine.filter(j => j.engine).length} of them in WebKit), and ${mine.length - views} keyboard walks, passed${shards > 1 ? ` (part ${shard} of ${shards}: ${mine.length} of ${jobs.length})` : ''}${update ? ' (pictures updated)' : ''}`)
 }
 
 /// Enter on the opener opens a `role`; focus is in it (Tab keeps it there in a dialog); Escape closes it and gives

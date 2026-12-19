@@ -265,7 +265,7 @@ def workflow_errors(ci, macos, nightly):
     linux = section(ci, 'rust-tests')
     if ('cargo nextest run --profile ci --no-fail-fast --binaries-metadata' not in linux
             or ' -E ' in linux or '--partition hash:${{ matrix.shard }}/4' not in linux
-            or 'shard: [1, 2, 3, 4]' not in linux or 'needs: [changes, rust-build, web-bundles]' not in linux
+            or 'shard: [1, 2, 3, 4]' not in linux or 'needs: [changes, rust-build, web-bundles, web-stories]' not in linux
             or "needs.rust-build.result == 'success'" not in linux
             # Proven once, where the archive is made (ov-1725).
             or 'scripts/rust-shards.py --archive target/rust-tests.tar.zst' not in section(ci, 'rust-build')):

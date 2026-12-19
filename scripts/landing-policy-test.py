@@ -1032,8 +1032,11 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertFalse([s for s in families["web-walks"] if "walk-reconnect.mjs daemon" in s.run])
             self.assertEqual(len([s for s in families["web-walks"] if ".mjs daemon" in s.run]), 4)
             self.assertEqual([re.search(r"browser/([\w-]+)", s.run)[1] for s in families["web-glacier"]],
-                             ["stories-check", "budget-check", "layout-check", "walk-needs-you"])
+                             ["budget-check", "layout-check", "walk-needs-you", "stories-check"])
             self.assertTrue(any("perf-compare.mjs --self-test" in s.run for s in families["web-tests"]))
+            # CI checks the stories in two halves (ov-2015); here one run checks them all, unsharded.
+            story, = [s for s in families["web-glacier"] if "stories-check" in s.run]
+            self.assertNotIn("--shard", story.run)
             module, = [s for s in plan if "test-module.sh" in s.run]
             self.assertIn(module, families["web-bundles"], "what the checks load is built before they start")
             # CI's stable bundle job (ov-1966) is the bundles family's first steps: it writes the dist/ the canary build replaces.
@@ -1044,7 +1047,7 @@ chmod +x "$root/bin/wasm-bindgen"
                             min(bundles.index(s) for s in bundles if s.ci == "web-bundles"))
             self.assertTrue(any("--only bundle" in s.run for s in stable))
         self.assertEqual(sorted([*lane.WEB_CI_JOBS, "web-engine", "web-sleep", "web-glacier", "web-pages"]),
-                         sorted([*policy.WEB_FAMILIES, "web-stable"]))
+                         sorted([*policy.WEB_FAMILIES, "web-stable", "web-stories"]))
 
     def fake_web(self):
         def step(ci, name, run="true\n", cwd="services/web"):
@@ -1730,10 +1733,10 @@ class LandingNarrowingTests(unittest.TestCase):
         policy.select_web_tests(steps, ROOT, [("M", "services/web/src/client/plan-list.ts")], lane.load_module)
         carried = [s for s in steps if policy.WEB_TESTS_ENV in s.env]
         self.assertEqual([s.cwd for s in carried], ["services/web", "services/web"])
-        # The stories' check, first since CI starts it beside the rest (ov-1966), takes the same selection, and
+        # The stories' check, after web-tests since it is CI's own job (ov-2015), takes the same selection, and
         # narrows to the story files that read it (ov-1919).
-        self.assertTrue(carried[0].run.strip().startswith(policy.STORIES_CHECK))
-        self.assertIn("--suite web -- npm test", carried[1].run)
+        self.assertIn("--suite web -- npm test", carried[0].run)
+        self.assertTrue(carried[1].run.strip().startswith(policy.STORIES_CHECK))
 
     def test_apple_check_runs_for_apple_facing_files_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
