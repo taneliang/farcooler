@@ -35,7 +35,7 @@ import { brotliDecompressSync } from 'node:zlib'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
 
-import { terminalRows } from './frame-steps.mjs'
+import { openScreen, terminalRows } from './frame-steps.mjs'
 import { startJoinStub } from './join-stub.mjs'
 import { finish, flag, shots as shotsDir } from './journey.mjs'
 import { alone, connectIfAsked, throughTheDoors } from './walk-parts.mjs'
@@ -500,15 +500,15 @@ export async function makePasskey(page, toDevice = true) {
 }
 
 /// The terminal in front, once its runner has accepted the attach.
-export const LIVE = '#terminal .terminal-host:not([hidden])[data-attached="true"]'
+export const LIVE = '.g-term-host .terminal-host[data-attached="true"]'
 
 /// Connect from the button, open the first terminal from the Agents list (the landing is the Board, ov-1778), and
-/// wait for it to take focus, which it does as its attach starts; `live` waits for the runner to accept it too.
+/// put focus in it (it is there before the runner accepts the attach); `live` waits for that too.
 export async function connect(page, live = true) {
   await connectIfAsked(page, 120_000)
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: 120_000 })
-  await terminalRows(page).first().click()
-  await page.waitForFunction(() => document.activeElement?.closest('#terminal .xterm'), null, { timeout: 30_000 })
+  await openScreen(page, terminalRows(page).first())
+  await page.locator('.g-term-host .xterm-helper-textarea').focus({ timeout: 30_000 })
   if (live) await page.waitForSelector(LIVE, { timeout: 60_000 })
 }
 

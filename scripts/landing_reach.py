@@ -20,8 +20,6 @@ WEB = "services/web/"
 RUST_SKIP = "no Rust source, manifest or toolchain file changed (scripts/landing_reach.py); CI runs it"
 WEB_RUST_SKIP = "no Rust the web client is built from changed (scripts/landing_reach.py); CI runs it"
 CHECK_SKIP = "the change reaches nothing this browser check loads (scripts/landing_reach.py); CI runs it"
-ENGINE_SKIP = ("the change reaches neither the Engine view's client nor the daemon's engine view "
-               "(scripts/landing_reach.py); CI runs it")
 SERVICE_SKIP = "nothing services/{} builds or tests from changed (scripts/landing_reach.py); CI runs it"
 MODULE_SKIP = "no browser check that loads the web module runs (scripts/landing_reach.py); CI builds it"
 
@@ -38,9 +36,6 @@ WEB_SHARED = ("services/glacier-core/", "services/native/src/shared/", "services
               ".github/workflows/ci.yml", ".nvmrc")
 # A browser script and, for a journey's walk, the stage it runs (services/web/test/browser/journey.mjs).
 BROWSER_CHECK = re.compile(r"node (test/browser/[\w-]+\.mjs)(?: ([a-z]+)\b)?")
-ENGINE_CHECK = ("test/browser/walk-ticket.mjs", "engine")
-# The Rust that makes the page the Engine view's check draws: the client core's view, and the daemon test that writes it.
-ENGINE_SOURCE = re.compile(r"crates/(?:client|daemon)/src/(?:\w+/)*engine_(?:view|page)")
 # What each service's tests and bundle read outside its own folder; landing-policy-test.py lists their `../` paths.
 SERVICES = {"relay": ("services/relay/", "services/common/", "test/fixtures/",
                       "services/web/src/web-push-worker.ts"),  # test/e2e/push-walk.mjs runs it
@@ -172,10 +167,6 @@ def select_web(steps, repo, changes, web_rust, script_users):
             _skip(step, WEB_RUST_SKIP)
         elif "--self-test" in run or not checks:
             continue
-        elif ENGINE_CHECK in checks:
-            # A daemon test writes its page: the dearest build in the job. So shared setup alone does not wake it.
-            if changes and not changed & check_loads(repo, ENGINE_CHECK) and not any(ENGINE_SOURCE.match(p) for p in changed):
-                _skip(step, ENGINE_SKIP)
         elif not whole and not (web_rust and ("WEB_WASM_DIR" in step.env or "cargo build " in run)) \
                 and not any(changed & check_loads(repo, check) for check in checks):
             _skip(step, CHECK_SKIP)
@@ -206,7 +197,7 @@ def select_services(plans, changes, script_users):
 # ---------------------------------------------------------------- builds kept by what they were built from
 
 KEEP = 6  # of each kind; a web module is 9 MB, an example about 60 MB
-KINDS = ("web-module", "plan-view", "work-view", "engine-page")
+KINDS = ("web-module", "plan-view", "work-view")
 PLAN_VIEW_ENV = "FARCOOLER_KEPT_PLAN_VIEW"  # read by services/web/scripts/run-tests.mjs
 INCLUDE = re.compile(r'(?:include(?:_str|_bytes)?!\s*\(\s*|#\[path\s*=\s*)"([^"]+)"')
 
@@ -265,7 +256,7 @@ def _kept_crates(repo):
     folders = {Path(p["manifest_path"]).parent.name: p["name"] for p in metadata["packages"]}
     linked = set(re.findall(r'path = "\.\./([\w-]+)"', (repo / "crates/web/Cargo.toml").read_text()))
     module = {"web"}.union(*(closure(metadata, folders[f], dev=False) for f in linked if f in folders))
-    return {"web-module": module, **example, "engine-page": closure(metadata, "farcooler-daemon", dev=True)}
+    return {"web-module": module, **example}
 
 
 def _take(kept, into):
@@ -290,26 +281,6 @@ def _is_npm_test(step):
     return step.run.rstrip().endswith("npm test") and (step.cwd or "").rstrip("/") == "services/web"
 
 
-def page_ahead(repo, root):
-    """The command by which a daemon's landing check leaves the Engine view's page for the web checks after it.
-
-    None when the page is kept already. Its own tests have just built the test that writes the page, so this takes
-    seconds; the next web check would compile the daemon for it, over a minute. It never fails the gate: that
-    test is the engine view's, which this check leaves to CI unless the change reaches it."""
-    repo = Path(repo)
-    try:
-        kept = Path(root) / "kept/engine-page" / source_digest(repo, _kept_crates(repo)["engine-page"])
-        kept.parent.mkdir(parents=True, exist_ok=True)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        return None
-    if kept.is_dir():
-        return None
-    return ('fixture="$RUNNER_TEMP/engine-fixture.json"\n'
-            'if FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked -p farcooler-daemon -p farcooler-cli '
-            '--lib ov1486_a_board && test -s "$fixture"; then\n' + _leave(kept, '"$fixture"') +
-            "else echo 'landing_reach: no page was kept'; fi\n")
-
-
 def reuse(steps, repo, root):
     """Have the web steps take their Rust builds from `root`/kept, or leave them there. Returns the kinds taken.
 
@@ -317,7 +288,7 @@ def reuse(steps, repo, root):
     """
     repo, taken, kept = Path(repo), [], {}
     steps = [s for s in steps if not s.skip and (
-        "test-module.sh" in s.run or "work_view_bin" in s.run or "engine-fixture.json" in s.run or _is_npm_test(s))]
+        "test-module.sh" in s.run or "work_view_bin" in s.run or _is_npm_test(s))]
     if not steps:
         return taken
     try:
@@ -357,10 +328,6 @@ def reuse(steps, repo, root):
             place = '"${CARGO_TARGET_DIR:-../../target}"/debug/examples'
             step.run = "set -e\n" + step.run.replace(line, _take(kept["work-view"], place) if have("work-view") else
                                                      line + _leave(kept["work-view"], place + "/work_view_bin"))
-        elif line := _cargo_line(step.run, "ov1486_a_board"):
-            page = f'cp {shlex.quote(str(kept["engine-page"]))}/engine-fixture.json "$fixture"\n'
-            step.run = "set -e\n" + step.run.replace(line, page if have("engine-page") else line + 'test -s "$fixture"\n'
-                                                     + _leave(kept["engine-page"], '"$fixture"'))
     return taken
 
 

@@ -397,30 +397,12 @@ for (const [width, touch] of [[1280, false], [768, true], [390, true]]) {
 }
 
 for (const [width, touch] of [[1280, false], [768, true], [390, true]]) {
-  await test(`${width}: opening a terminal or clicking a row leaves no ring round a region; a lone pane has none, a split has the hairline`, () => withPage({ width, height: width === 390 ? 844 : 800, touch }, async page => {
+  await test(`${width}: clicking a row leaves no ring round a region or the list; the current row has its own ring`, () => withPage({ width, height: width === 390 ? 844 : 800, touch }, async page => {
     const rings = () => page.evaluate(() => {
       const ring = el => !!el && getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0
       const list = document.querySelector('.g-page .v-list')
-      return { list: ring(list), regions: [...document.querySelectorAll('[data-region], .workspace-leaf')].some(ring) }
+      return { list: ring(list), regions: [...document.querySelectorAll('[data-region]')].some(ring) }
     })
-    // index.html's real layout: #workspace-main under #work > .workspace-panes, and #workspace-side parked in .side-pane, outside both.
-    // The attributes are the ones WorkspacePanes.render sets (data-focused, data-split), focus comes from pane.focus() on the leaf.
-    const lay = split => page.evaluate(split => {
-      document.getElementById('probe-layout')?.remove()
-      document.body.insertAdjacentHTML('beforeend', `<div id="probe-layout"><section class="work" id="work"><div class="workspace-panes"><section class="workspace-leaf" id="workspace-main" tabindex="0" data-focused="true" data-split="${split}"></section></div></section><div class="side-pane"><section class="workspace-leaf pane" id="workspace-side" tabindex="0" data-focused="false" data-split="${split}" ${split ? '' : 'hidden'}></section></div></div>`)
-      document.getElementById('workspace-main').focus()
-    }, split)
-    await lay(false)
-    await key(page, 'Tab')
-    await page.evaluate(() => document.getElementById('workspace-main').focus())
-    assert.equal((await rings()).regions, false, 'a lone terminal pane has no ring round it')
-    await lay(true)
-    const outline = id => page.evaluate(id => getComputedStyle(document.getElementById(id)).outlineStyle, id)
-    assert.notEqual(await outline('workspace-main'), 'none', 'two panes show the hairline on the focused main leaf')
-    await page.evaluate(() => { document.getElementById('workspace-main').dataset.focused = 'false'; document.getElementById('workspace-side').dataset.focused = 'true' })
-    assert.notEqual(await outline('workspace-side'), 'none', 'two panes show the hairline on the focused side leaf, parked in .side-pane')
-    assert.equal(await outline('workspace-main'), 'none', 'the unfocused leaf has none')
-    await page.evaluate(() => document.getElementById('probe-layout').remove())
     await key(page, 'g')
     await key(page, 'b')
     await page.locator('.g-page .v-row').first().click()

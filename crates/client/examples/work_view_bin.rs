@@ -21,7 +21,7 @@ fn main() {
             let (task, scope, links): (_, String, _) = serde_json::from_str(&body).unwrap();
             print!("{}", farcooler_client::web_board::ticket(&task, &scope, true, links));
         }
-        Some("/layout") => print!("{}", farcooler_client::workspace_layout::json(&body)),
+        Some("/layout") => print!("{}", farcooler_client::shortcuts::json(&body)),
         _ => panic!("unknown projection"),
     }
 }

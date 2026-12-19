@@ -5,7 +5,7 @@
 //
 //   node test/browser/walk-reconnect.mjs daemon --part sleep --fake-daemon BINARY [--dist dist]
 //        [--engines chromium,webkit,firefox] [--cases a,b,c] [--no-clock]
-//        [--json FILE] [--split] [--turnsrv BINARY] [--passkey-needs-click]
+//        [--json FILE] [--turnsrv BINARY] [--passkey-needs-click]
 //
 // Every engine signs with the same software passkey (a P-256 key made here and
 // handed to the page as `navigator.credentials`), because only Chromium has a
@@ -69,7 +69,7 @@ import { pathToFileURL } from 'node:url'
 import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
-import { runCommand, terminalRows } from './frame-steps.mjs'
+import { openScreen, terminalRows } from './frame-steps.mjs'
 import { fileFlag, finish, flag, has } from './journey.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
 import { connectIfAsked, enroll, launch, passkeyParts, removeScratch, router, SCREEN_WITHIN_MS, scratchSshd, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
@@ -80,7 +80,6 @@ const engineNames = (flag('--engines') ?? 'chromium,webkit,firefox').split(',')
 const only = flag('--cases')?.split(',')
 const jsonOut = flag('--json')
 const turnsrv = flag('--turnsrv') && resolve(flag('--turnsrv'))
-const split = has('--split')
 const needsClick = has('--passkey-needs-click')
 
 const built = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8')).channel
@@ -113,9 +112,7 @@ const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync
 const passkey = await passkeyParts()
 
 const sleepMs = n => new Promise(r => setTimeout(r, n))
-const LIVE = '#terminal .terminal-host:not([hidden])[data-attached="true"]'
-
-const SIDE_LIVE = '#side-stage .terminal-host:not([hidden])[data-attached="true"]'
+const LIVE = '.g-term-host .terminal-host[data-attached="true"]'
 
 /// One browser and context, with a switch for the dead path.
 async function open(engine) {
@@ -139,8 +136,8 @@ async function open(engine) {
   await context.addInitScript(() => {
     globalThis.__bareNotices = []
     new MutationObserver(() => {
-      const note = document.getElementById('link-note')
-      if (note && !note.hidden && document.getElementById('link-action').hidden) globalThis.__bareNotices.push(note.textContent.trim())
+      const toast = document.querySelector('.ui-toast[data-notice="link"]')
+      if (toast && !toast.querySelector('.ui-button')) globalThis.__bareNotices.push(toast.textContent.trim())
     }).observe(document, { subtree: true, attributes: true, childList: true })
   })
   if (!has('--no-clock')) await page.clock.install()
@@ -163,39 +160,31 @@ async function connected(s, first) {
   await page.goto(origin)
   if (first) await enroll(page, { sshd, rtc, me })
   // A case after the first may join the login the last one left (ov-1898).
-  const asked = await connectIfAsked(page)
+  await connectIfAsked(page)
   // The landing is the Board (ov-1778): a terminal is opened from the Agents list.
   await page.waitForSelector('.g-sidebar .g-agent', { timeout: SCREEN_WITHIN_MS })
-  await terminalRows(page).first().click()
+  await openScreen(page, terminalRows(page).first())
   await page.waitForSelector(LIVE, { timeout: 60_000 })
-  if (!split) return
-  if (first) {
-    await runCommand(page, 'Commands')
-    await page.locator('#workspace-commands').getByRole('button', { name: /^Split Pane/ }).click()
-    await terminalRows(page).nth(1).click()
-  }
-  await page.waitForSelector(SIDE_LIVE, { timeout: 15_000 })
-  if ((await state(page)).touches !== (asked ? 1 : 0)) {
-    throw new Error('connecting both terminal panes must take one passkey touch, and none on a login the browser has')
-  }
 }
 
-/// What the page is showing about the link, and whether the pane is live.
+/// What the page is showing about the link (its toast), and whether the terminal is live.
+const LINK = '.ui-toast[data-notice="link"]'
 const state = page =>
-  page.evaluate(() => {
-    const note = document.getElementById('link-note')
-    // Coming back by itself shows a spinner; only what needs a click shows the notice (ov-1909).
+  page.evaluate(([LINK, LIVE]) => {
+    const toast = document.querySelector(LINK)
+    const note = document.querySelector('.g-ticket-page .g-term-note')
+    // Coming back by itself shows a spinner; only what needs a click shows the toast (ov-1909).
     const spinner = document.querySelector('.ui-linking')
     return {
-      link: !note.hidden ? `${document.getElementById('link-title').textContent} | ${document.getElementById('link-detail').textContent}` : spinner ? `spinner | ${spinner.title}` : 'up',
+      link: toast ? toast.querySelector('.ui-toast-title').textContent : spinner ? `spinner | ${spinner.title}` : 'up',
       bare: globalThis.__bareNotices ?? [],
-      action: document.getElementById('link-action').hidden ? '' : document.getElementById('link-action').textContent,
-      live: !!document.querySelector('#terminal .terminal-host:not([hidden])[data-attached="true"]'),
-      paneNote: document.getElementById('pane-note').hidden ? '' : document.getElementById('pane-note').textContent,
+      action: toast?.querySelector('.ui-button')?.textContent ?? '',
+      live: !!document.querySelector(LIVE),
+      paneNote: note?.textContent ?? '',
       touches: globalThis.__touches,
       refused: globalThis.__refused,
     }
-  })
+  }, [LINK, LIVE])
 
 /// Whether a keystroke reaches the runner now: the one proof the pane works.
 async function typesThrough(page, tag, pane = LIVE) {
@@ -351,7 +340,7 @@ async function runCase(engine, s, c, n) {
   } else if (after.action) {
     const touchesBefore = after.touches
     const clicked = Date.now()
-    await page.click('#link-action')
+    await page.locator(`${LINK} .ui-button`).first().click()
     let end
     for (let i = 0; i < 200; i++) {
       await sleepMs(300)
@@ -365,16 +354,6 @@ async function runCase(engine, s, c, n) {
   } else {
     out.result = 'lost the pane'
     out.detail = `no Reconnect button: ${after.link}`
-  }
-  if (split && out.result !== 'lost the pane') {
-    await page.waitForSelector(SIDE_LIVE, { timeout: 15_000 })
-    if (!await typesThrough(page, `ok${n}side`, SIDE_LIVE)) {
-      return { ...out, result: 'lost the pane', detail: 'input from the split pane did not reach the runner' }
-    }
-    if ((await state(page)).touches - touches > 1) {
-      return { ...out, result: 'lost the pane', detail: 'restoring the split took more than one passkey touch' }
-    }
-    out.detail += '; input reached the runner from both panes'
   }
   return out
 }

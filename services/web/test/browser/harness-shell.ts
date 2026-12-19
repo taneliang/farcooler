@@ -17,7 +17,7 @@ export const FRAME_WORDS = JSON.stringify({
   closePane: 'Close', hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace',
   back: 'Back', tabBar: 'Sections', more: 'More',
   palette: { go: 'Go to', tickets: 'Tickets', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator', tools: 'Workspace' },
-  help: { title: 'Keyboard map', close: 'Done' },
+  help: { title: 'Keyboard map', close: 'Done', rebind: 'Change Shortcuts…' },
   keys: { palette: 'Search', composer: 'Composer', pane: 'Pane', sidebar: 'Sidebar', workspace: 'Workspace', back: 'Back', settings: 'Settings', help: 'Help', region: 'Region', go: 'Go' },
   runner: 'Runner',
   lost: '{n} lost terminals',
@@ -48,9 +48,10 @@ const TICKET_WORDS: TicketDeps['words'] = {
 /// read them from a runner that has that many. `agents`: the Agents list's rows,
 /// as the core's `glacierAgents` answers. `asks`: each item is a question this
 /// browser can answer, asked in the chosen workspace, so the pane draws it.
+/// `ticket`: the ticket page's words, which a terminal's own page draws with too.
 /// `news`: Glacier's own Board, Landings (none yet) and ticket page are drawn too, for what a notification
 /// opens (ov-1926); `window.reads` lists what was read of them, and `window.tell` is an event of the runner's.
-export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents: Record<string, unknown>[] = [], asks = false, news = false) {
+export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents: Record<string, unknown>[] = [], asks = false, ticket?: () => string, news = false) {
   const none = () => '{"changes":{}}'
   // What the runner took an answer for, so its next list leaves it out.
   const answered = new Set<string>()
@@ -79,6 +80,7 @@ export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents:
       board: { words: () => JSON.stringify({ label: 'Board', tabs: 'Tabs', loading: 'Loading', empty: {} }), age: () => '' },
       landings: { words: () => JSON.stringify(LANDINGS_WORDS) }, ticket: { words: () => JSON.stringify(TICKET_WORDS) },
     } : {}),
+    ...(ticket ? { ticket: { words: ticket }, board: { words: () => '{}', age: () => '' } } : {}),
   })
   if (needs || agents.length) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}', boardSummary: async () => '{"summaries":[]}', answer: async () => {}, answerDecision: async task => { answered.add(task) }, ...(news ? opened : {}) }, 'Runner 1', 'studio')
   shell.set({ screen: 'work', ...state })

@@ -14,9 +14,15 @@ import { mod, runCommand, showNeeds, terminalRows } from './frame-steps.mjs'
 export const wait = { timeout: 30_000 }
 export const assert = (ok, message) => { if (!ok) throw new Error(message) }
 export const CONNECTED = /^Connected directly$/
-export const LIVE = '#terminal .terminal-host:not([hidden])[data-attached="true"]'
+export const LIVE = '.g-term-host .terminal-host[data-attached="true"]'
 export const writerStatus = tab => tab.locator('.terminal-writer:not([hidden])')
-const writerChat = page => page.locator('.chat-host:not([hidden])[data-attached="true"]')
+/// What is typed goes to the runner: the terminal says so over its screen, and draws no writer bar then.
+export const typingHere = root => root.locator('.g-term[data-typing]').waitFor(wait)
+/// An agent's page has two tabs: its Activity, with a message to it, and its Terminal (ov-1760).
+export const showTab = (page, name) => page.locator('.g-ticket-page').getByRole('tab', { name, exact: true }).click()
+const draftBox = page => page.locator('.g-ticket-activity textarea')
+const titled = (page, title) => page.locator('#g-terminal-name').filter({ hasText: title }).waitFor(wait)
+const stated = (page, state) => page.locator('.g-ticket-page .g-ticket-state').filter({ hasText: state }).waitFor(wait)
 export const newTerminal = page => page.getByRole('dialog', { name: 'New Terminal' })
 
 /// New Terminal, on the workday repository's Review checkout.
@@ -36,7 +42,7 @@ export async function startAgent(page) {
   await work.getByLabel('Terminal Type').selectOption('codex')
   await work.getByRole('button', { name: 'Start Terminal' }).click()
   await work.waitFor({ state: 'hidden', ...wait })
-  await page.locator('#terminal-name').filter({ hasText: /^Codex$/ }).waitFor(wait)
+  await titled(page, /^Codex$/)
   const started = new URL(page.url()).searchParams.get('terminal')
   assert(started, 'the new agent was selected')
   console.log('selected a checkout and started Codex')
@@ -58,7 +64,7 @@ export async function tmuxOutage(page, dir) {
   console.log('runner health showed tmux degradation and recovery on the same connection')
 }
 
-/// Recover the fixture's lost agent. Answers its address, with its conversation in front and this tab its writer.
+/// Recover the fixture's lost agent. Answers its address, with its terminal in front and this tab its writer.
 export async function recoverLost(page, started, shoot) {
   // Back from tmux's outage the Agents list reads the runner again: Codex is listed (ov-1778).
   await terminalRows(page).filter({ hasText: 'Codex' }).waitFor(wait)
@@ -69,17 +75,19 @@ export async function recoverLost(page, started, shoot) {
   await lost.waitFor(wait)
   await shoot(page, 'workday-lost-terminal')
   await lost.click()
-  await page.locator('#terminal-state').filter({ hasText: /^Lost$/ }).waitFor(wait)
+  await stated(page, /^Lost$/)
   await page.locator('[data-stop="lost"]').click()
   await sidebar.getByRole('button', { name: 'Recover Lost workday agent', exact: true }).click()
   // Recover closes the sheet: the recovered terminal opens on the page, not under it (ov-1778).
   await sidebar.waitFor({ state: 'hidden', ...wait })
-  await page.locator('#terminal-state').filter({ hasText: /^Running$/ }).waitFor(wait)
-  await page.locator('#terminal-name').filter({ hasText: /^Lost workday agent$/ }).waitFor(wait)
+  await stated(page, /^Running$/)
+  await titled(page, /^Lost workday agent$/)
   const terminalUrl = page.url()
   assert(new URL(terminalUrl).searchParams.get('terminal') !== started, 'recovery selected the recovered agent')
-  await page.click('#view-conversation')
-  await writerChat(page).locator('.chat-input:not([readonly])').waitFor(wait)
+  await draftBox(page).waitFor(wait)
+  await showTab(page, 'Terminal')
+  await page.waitForSelector(LIVE, wait)
+  await typingHere(page)
   console.log('recovered a lost terminal')
   return terminalUrl
 }
@@ -90,14 +98,7 @@ export async function secondTab(context, terminalUrl, open) {
   const viewer = await context.newPage()
   try {
     await open(viewer, terminalUrl)
-    await viewer.click('#view-conversation')
-    const chat = viewer.locator('.chat-host:not([hidden])[data-attached="true"]')
-    await writerStatus(viewer).getByText(notice, { exact: true }).waitFor(wait)
-    assert(await chat.locator('.chat-input').getAttribute('readonly') !== null, 'the competing composer was read-only')
-    for (const control of ['.chat-send', '.chat-stop', '.chat-attach']) {
-      assert(await chat.locator(control).isDisabled(), `the competing conversation disabled ${control}`)
-    }
-    await viewer.click('#view-terminal')
+    await showTab(viewer, 'Terminal')
     await viewer.waitForSelector(LIVE, wait)
     await writerStatus(viewer).getByText(notice, { exact: true }).waitFor(wait)
     await writerStatus(viewer).getByText('Viewer', { exact: true }).waitFor(wait)
@@ -107,7 +108,7 @@ export async function secondTab(context, terminalUrl, open) {
   console.log('a second tab was read-only')
 }
 
-/// The Mac's persistent input pipe takes the terminal over, and the browser keeps its draft.
+/// The Mac's persistent input pipe takes the terminal over, and the browser keeps its draft message.
 export async function nativeTakeover(page, terminalUrl, cli, runtime) {
   // Exercise the explicit takeover used by the Mac's persistent input pipe.
   const terminal = new URL(terminalUrl).searchParams.get('terminal')
@@ -118,7 +119,10 @@ export async function nativeTakeover(page, terminalUrl, cli, runtime) {
   const nativeExited = once(native, 'exit')
   try {
     const marker = 'native-writer-check'
-    await writerChat(page).locator('.chat-input').fill('keep this draft')
+    await showTab(page, 'Activity')
+    await draftBox(page).fill('keep this draft')
+    await showTab(page, 'Terminal')
+    await page.waitForSelector(LIVE, wait)
     native.stdin.write('take-over\n' + Buffer.from(marker).toString('hex') + '\n')
     const deadline = Date.now() + wait.timeout
     let screen = ''
@@ -130,17 +134,16 @@ export async function nativeTakeover(page, terminalUrl, cli, runtime) {
 
     const displaced = 'Another client took over this terminal.'
     await writerStatus(page).getByText(displaced, { exact: true }).waitFor(wait)
-    await writerChat(page).locator('.chat-input[readonly]').waitFor(wait)
-    assert(await writerChat(page).locator('.chat-input').inputValue() === 'keep this draft', 'the takeover kept the browser draft')
-    await page.click('#view-terminal')
+    await showTab(page, 'Activity')
+    assert(await draftBox(page).inputValue() === 'keep this draft', 'the takeover kept the browser draft')
+    await showTab(page, 'Terminal')
     await page.waitForSelector(LIVE, wait)
-    await writerStatus(page).getByText(displaced, { exact: true }).waitFor(wait)
   } finally {
     native.stdin.end()
     const [code] = await nativeExited
     assert(code === 0, 'the native input channel closed cleanly')
   }
-  console.log('the native input pipe took over and the browser kept its draft read-only')
+  console.log('the native input pipe took over and the browser kept its draft')
 }
 
 /// Answer the agent's question on Needs you.

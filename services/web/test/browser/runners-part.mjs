@@ -190,14 +190,11 @@ async function workspaceWalk(page) {
   await pickSpace(page, 'Sandbox · Studio')
   // No orchestrator and no terminals is Sandbox's first run (ov-1751 §4): the pane takes over its landing, the
   // Board. The old Terminals page and its empty-workspace notice (#pane-note) are gone from under the frame
-  // (ov-1778): Sandbox's Agents list is empty and the old terminal pane stays hidden. Commands is the palette's.
+  // (ov-1778): Sandbox's Agents list is empty. New Terminal is the palette's.
   await page.waitForFunction(() => document.querySelector('.g-shell')?.getAttribute('data-pane') === 'takeover', null, { timeout: 30_000 })
-  if ((await titles()).length || !(await page.locator('#pane').isHidden())) {
-    failures.push(`the empty workspace lists ${JSON.stringify(await titles())} or shows the old Terminals page`)
-  }
+  if ((await titles()).length) failures.push(`the empty workspace lists ${JSON.stringify(await titles())}`)
   await showNeeds(page)
-  await runCommand(page, 'Commands')
-  await page.locator('#workspace-commands').getByRole('button', { name: 'New Terminal', exact: true }).click()
+  await runCommand(page, 'New Terminal')
   await page.locator('#start-work[open]').getByRole('button', { name: 'New Worktree' }).waitFor()
   await page.click('#work-done')
 
@@ -220,8 +217,6 @@ async function workspaceWalk(page) {
   const plan = await page.textContent('.g-plan')
   if (plan.includes('Visual language')) failures.push(`Billing's plan reads ${JSON.stringify(plan.slice(0, 200))}`)
   await planWalk(page)
-  // The plan's Needs You quote opened a split; with that section gone (ov-1755) there is one only if something else opened it.
-  if (await page.locator('#close-split').isVisible()) await page.click('#close-split')
   await showNeeds(page)
   await page.waitForFunction(() => document.querySelectorAll('.g-needs .g-need').length === 3, null, { timeout: 30_000 })
   if (!same(await rows(), everything)) failures.push(`Needs You lists ${JSON.stringify(await rows())} on Billing`)

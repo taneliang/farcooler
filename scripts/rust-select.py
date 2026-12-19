@@ -101,7 +101,6 @@ READERS = {
     "test/fixtures/ci/": "daemon",
     "test/fixtures/contracts/notify/": "daemon",
     "test/fixtures/contracts/runner/": "daemon",
-    "test/fixtures/conversation-words.json": "client",
     "test/fixtures/crash-report/": "client daemon",
     "test/fixtures/fleet-composition.json": "core",
     "test/fixtures/landing/": "daemon workflow",

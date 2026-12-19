@@ -1,10 +1,9 @@
 import { saveFailure } from './copy'
+import { shell } from './shell/store'
 import { saveDevice } from './device'
 import { relayCopy } from './relay-client'
 import type { Session } from './session'
 import { needsSaving, syncCopy, type Saved } from './vault'
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 
 /// Bring the relay's sealed copy up to date with this device, when this tab
 /// has its key and the device changed since the last copy. A browser without
@@ -34,12 +33,11 @@ async function keepCopyNow(session: Session, recheck: boolean): Promise<void> {
   copyNote(saved)
 }
 
-/// A copy the relay turned down is said once, in the banner under the header,
+/// A copy the relay turned down is said once, in a toast,
 /// since this browser's runners then go when its storage does. A relay that
 /// didn't answer isn't: the next touch tries again.
 function copyNote(saved: Saved): void {
   if (saved === 'unreachable') return
-  const note = $('copy-note')
-  note.hidden = saved === 'saved'
-  if (saved !== 'saved') $('copy-note-text').textContent = saveFailure(saved)
+  if (saved === 'saved') shell.notices.clear('copy')
+  else shell.notices.say('copy', { title: saveFailure(saved), sticky: true })
 }

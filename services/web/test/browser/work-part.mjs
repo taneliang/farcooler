@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { finish, openChromium, shots } from './journey.mjs'
 import { harnessHtml, styles } from '../../scripts/styles.mjs'
-import { pickSpace, spaceIs, spaceOptions } from './frame-steps.mjs'
+import { pickSpace } from './frame-steps.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
 const out = shots()
@@ -23,6 +23,7 @@ const browser = await openChromium()
 const failures = []
 
 async function test(name, run, { query = '', width = 1280, sharedWriter = false } = {}) {
+  if (process.env.WALK_ONLY && !name.includes(process.env.WALK_ONLY)) return
   const context = await browser.newContext({ viewport: { width, height: 850 }, isMobile: width < 500 })
   const writers = new Map()
   const displaced = new Map()
@@ -58,6 +59,7 @@ async function test(name, run, { query = '', width = 1280, sharedWriter = false 
   })
   const page = await context.newPage()
   page.setDefaultTimeout(5000)
+  if (process.env.WALK_LOG) page.on('console', m => console.log('console', m.text())).on('pageerror', e => console.log('pageerror', e.stack))
   try {
     await page.goto(origin + '/' + query)
     await run(page, context)
@@ -65,6 +67,7 @@ async function test(name, run, { query = '', width = 1280, sharedWriter = false 
   } catch (e) {
     failures.push(name)
     console.error('FAIL', name, e.message)
+    if (process.env.WALK_LOG) console.log('STATE', await page.evaluate(() => JSON.stringify({ url: location.href,  t: window.shell?.read().terminal, p: window.shell?.read().page, s: window.shell?.read().screen, calls: window.calls, note: document.getElementById('work-status')?.textContent })))
   } finally {
     await context.close()
   }
@@ -92,38 +95,37 @@ const rpc = async (page, action) => page.evaluate(a => window.calls.filter(c => 
 // The workspace picker is the frame's palette (⌘O): see frame-steps.mjs.
 
 try {
-  for (const width of [320, 1280]) await test(`workspace terminal sidebar at ${width}px`, async page => {
-    const list = page.locator('#terminal-list')
-    const visibleIds = () => list.locator('a:visible').evaluateAll(links => links.map(link => link.dataset.terminal))
-    await list.locator('a[data-terminal=seat]').waitFor()
-    const shell = list.locator('a[data-terminal=shell]')
-    await shell.click()
-    await page.waitForURL('**terminal=shell')
-    await page.getByText('Writer', { exact: true }).waitFor()
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
-    assert.deepEqual(await visibleIds(), ['seat', 'shell', 'lost-seat'])
-    assert.equal(await list.locator('a[data-terminal=seat]').innerText(), 'Orchestrator')
-    assert.deepEqual(await spaceOptions(page), ['Main · overnight', 'Main · Verdela'])
-    const lost = list.getByRole('link', { name: 'orchestrator', exact: true })
-    assert.equal(await lost.getAttribute('aria-description'), 'Lost')
-    const recover = list.getByRole('button', { name: 'Recover orchestrator', exact: true })
-    assert.equal(await recover.isVisible(), true)
-    if (out) await page.screenshot({ path: join(out, `sidebar-${width}.png`) })
-    const unavailable = list.getByText('Unavailable Terminals', { exact: true })
-    await unavailable.click()
-    assert.deepEqual(await visibleIds(), ['seat', 'shell', 'lost-seat', 'exited-seat', 'ended'])
-    await unavailable.click()
-    await recover.click()
-    await page.waitForURL('**terminal=recovered')
+  /// Open a terminal's page, as a row of Agents or a link does.
+  const open = async (page, id) => {
+    await page.waitForFunction(() => window.openTerminal)
+    await page.evaluate(id => window.openTerminal(id), id)
+    await page.locator(`.g-ticket-page[data-terminal="${id}"]`).waitFor()
+  }
+  const state = (page, word) => page.locator('.g-ticket-state').filter({ hasText: new RegExp(`^${word}$`) }).waitFor()
+  const typing = page => page.locator('.g-term[data-typing]').waitFor()
+  const watching = page => page.locator('.terminal-writer-status').filter({ hasText: 'Viewer' }).waitFor()
+  /// An agent's page opens on its Activity: its screen is the other tab.
+  const screenTab = page => page.getByRole('tab', { name: 'Terminal', exact: true }).click()
+  const attaches = (page, n) => page.waitForFunction(n => window.calls.filter(c => c.action === 'attach').length === n, n)
+
+  for (const width of [320, 1280]) await test(`lost terminals: their sheet, and Recover, at ${width}px`, async page => {
+    await page.locator('.g-ticket-page, .g-sidebar, .g-tabbar').first().waitFor()
+    await page.waitForFunction(() => window.shell?.read().lost === 1)
+    // As a person opens it: the sidebar's line. A phone has no sidebar, so there it is search's command, from a tab
+    // (a terminal page's own head is its top bar).
+    if (width > 320) await page.locator('[data-stop="lost"]').click()
+    else {
+      await page.locator('.g-tabbar').getByText('Board', { exact: true }).click()
+      await page.locator('.g-phonetop').getByRole('button', { name: 'Search' }).click()
+      await page.getByRole('option', { name: 'Lost Terminals (1)' }).click()
+    }
+    const sheet = page.locator('#lost-sheet')
+    assert.equal(await sheet.getByRole('link', { name: 'orchestrator', exact: true }).getAttribute('aria-description'), 'Lost')
+    if (out) await page.screenshot({ path: join(out, `lost-${width}.png`) })
+    await sheet.getByRole('button', { name: 'Recover orchestrator', exact: true }).click()
+    await page.waitForURL(/terminal=recovered/)
     assert.equal((await rpc(page, 'restart')).terminal, 'lost-seat')
-    await page.locator('#terminal-state').filter({ hasText: /^Running$/ }).waitFor()
-    await page.goBack()
-    await page.waitForURL('**terminal=shell')
-    await page.locator('a[data-terminal=shell][aria-current=true]').waitFor()
-    await pickSpace(page, 'Main · Verdela')
-    await list.locator('a[data-terminal=other-seat]').waitFor()
-    assert.deepEqual(await visibleIds(), ['other-seat'])
-    assert.equal(await list.locator('a[data-terminal=other-seat]').innerText(), 'Orchestrator')
+    await sheet.waitFor({ state: 'hidden' })
   }, { width, query: '?sidebar' })
 
   await test('pick workspace and repository, then create and start a shell', async page => {
@@ -172,14 +174,14 @@ try {
     await startUnderAPoll(page)
     await page.evaluate(() => window.answerRead())
     await page.waitForURL('**terminal=codex')
+    await screenTab(page)
     await page.waitForFunction(() => window.calls.some(c => c.action === 'attach' && c.terminal === 'codex'))
   })
   await test('a terminal picked after a start, before the poll answers, is the one that stays', async page => {
     await startUnderAPoll(page)
-    assert.equal(await page.evaluate(() => window.chooseTerminal('shell')), true)
+    await page.evaluate(() => window.openTerminal('shell'))
     await page.evaluate(() => window.answerRead())
-    // The poll's answer is drawn: it lists the started terminal.
-    await page.locator('#terminal-list a[data-terminal=codex]').waitFor({ state: 'attached' })
+    await page.locator('.g-ticket-page[data-terminal="shell"]').waitFor()
     assert.equal(new URL(page.url()).searchParams.get('terminal'), 'shell')
     assert.equal(await page.evaluate(() => window.calls.some(c => c.action === 'attach' && c.terminal === 'codex')), false)
   })
@@ -207,36 +209,46 @@ try {
   }, { query: '?agents' })
 
   await test('restart a terminal whose process exited, in place', async page => {
-    const list = page.locator('#terminal-list')
-    await list.getByText('Unavailable Terminals', { exact: true }).click()
-    await list.locator('a[data-terminal=exited-seat]').click()
+    await open(page, 'exited-seat')
     await page.getByRole('button', { name: 'Restart Orchestrator', exact: true }).waitFor()
-    await list.locator('a[data-terminal=ended]').click()
-    await page.locator('#pane-note').filter({ hasText: 'This terminal’s process ended. Restart it to continue.' }).waitFor()
+    await open(page, 'ended')
+    await page.locator('.g-term-note').filter({ hasText: 'This terminal’s process ended. Restart it to continue.' }).waitFor()
     assert.deepEqual(await filledButtons(page), ['#terminal-recover Restart Terminal'])
     await page.getByRole('button', { name: 'Restart Terminal', exact: true }).click()
     await page.waitForURL('**terminal=recovered')
     assert.equal((await rpc(page, 'restart')).terminal, 'ended')
-    await page.locator('#terminal-state').filter({ hasText: /^Running$/ }).waitFor()
   }, { query: '?sidebar' })
 
   await test('restart the running orchestrator after confirming', async page => {
-    await page.locator('#terminal-list a[data-terminal=seat]').click()
-    await page.waitForURL('**terminal=seat')
-    await page.getByText('Writer', { exact: true }).filter({ visible: true }).waitFor()
-    const restart = page.getByRole('button', { name: 'Restart Orchestrator', exact: true })
-    let asked = ''
-    page.once('dialog', dialog => { asked = dialog.message(); void dialog.dismiss() })
-    await restart.click()
-    assert.match(asked, /stops/)
+    await open(page, 'seat')
+    await typing(page)
+    // Restarting a running orchestrator interrupts it, so it is in ⋯ and not a card (ov-1751 §5).
+    assert.equal(await page.locator('#terminal-recover').count(), 0)
+    const restart = async () => {
+      await page.locator('.g-ticket-head').getByRole('button', { name: 'More', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Restart Orchestrator', exact: true }).click()
+    }
+    const dialog = page.getByRole('dialog')
+    await restart()
+    assert.match(await dialog.innerText(), /stops/)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
     assert.equal(await rpc(page, 'restart_orchestrator'), undefined)
-    page.once('dialog', dialog => dialog.accept())
-    await restart.click()
+    await restart()
+    await dialog.getByRole('button', { name: 'Restart Orchestrator', exact: true }).click()
     await page.waitForFunction(() => window.calls.some(c => c.action === 'restart_orchestrator'))
     assert.equal((await rpc(page, 'restart_orchestrator')).terminal, 'seat')
-    await page.waitForFunction(() => window.calls.filter(c => c.action === 'attach' && c.terminal === 'seat').length === 2)
   }, { query: '?sidebar' })
 
+  /// A running orchestrator's Restart, in the ⋯ menu (opened if it is not).
+  const restartItem = async page => {
+    const item = page.getByRole('menuitem', { name: 'Restart Orchestrator', exact: true })
+    if (!(await item.isVisible())) await page.locator('.g-ticket-head').getByRole('button', { name: 'More', exact: true }).click()
+    return item
+  }
+  const itemDisabled = (page, disabled) => page.waitForFunction(want => {
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(e => e.textContent.includes('Restart Orchestrator'))
+    return !!item && (item.getAttribute('aria-disabled') === 'true' || item.hasAttribute('data-disabled')) === want
+  }, disabled)
   const disabledBecause = async (page, button, reason) => {
     await button.waitFor()
     assert.equal(await button.isDisabled(), true)
@@ -245,11 +257,11 @@ try {
   for (const width of [320, 1280]) {
     await test(`a read-only browser sees the controls disabled with the reason at ${width}px`, async page => {
       const reason = 'This browser has read-only access to the runner. A device with control access can open the terminal and make changes.'
-      await page.locator('#terminal-list a[data-terminal=seat]').click()
-      await disabledBecause(page, page.getByRole('button', { name: 'Restart Orchestrator', exact: true }), reason)
+      await open(page, 'seat')
+      await disabledBecause(page, await restartItem(page), reason)
       assert.deepEqual(await filledButtons(page), [])
-      assert.equal(await page.getByRole('button', { name: 'Recover orchestrator', exact: true }).isDisabled(), true)
       if (out) await page.screenshot({ path: join(out, `restart-read-only-${width}.png`) })
+      await page.keyboard.press('Escape')
       const dialog = await work(page)
       for (const name of ['Start Terminal', 'New Worktree']) {
         assert.equal(await dialog.getByRole('button', { name, exact: true }).isDisabled(), true, name)
@@ -262,24 +274,18 @@ try {
     }, { width, query: '?sidebar&read' })
 
     await test(`a member who doesn’t lead can’t restart the orchestrator at ${width}px`, async page => {
-      await page.locator('#terminal-list a[data-terminal=seat]').click()
-      await disabledBecause(page, page.getByRole('button', { name: 'Restart Orchestrator', exact: true }),
-        'Only this workspace’s lead or the runner’s owner can restart its orchestrator.')
+      await open(page, 'seat')
+      await disabledBecause(page, await restartItem(page), 'Only this workspace’s lead or the runner’s owner can restart its orchestrator.')
       if (out) await page.screenshot({ path: join(out, `restart-not-lead-${width}.png`) })
-      // The command palette doesn't offer what the button won't do.
-      await palette(page, 'Commands')
-      assert.equal(await page.locator('#workspace-commands').getByRole('button', { name: /Restart Orchestrator/ }).count(), 0)
     }, { width, query: '?sidebar&member' })
 
     await test(`new terminal and restart controls at ${width}px`, async page => {
-      await page.locator('#terminal-list a[data-terminal=seat]').click()
-      await page.getByText('Writer', { exact: true }).filter({ visible: true }).waitFor()
-      await page.getByRole('button', { name: 'Restart Orchestrator', exact: true }).waitFor()
+      await open(page, 'seat')
+      await typing(page)
+      await (await restartItem(page)).waitFor()
+      await page.keyboard.press('Escape')
+      // Restarting a running orchestrator interrupts it, so nothing is filled.
       assert.deepEqual(await filledButtons(page), [])
-      // Nothing is wrong, so the strip matches the terminal's header: not the
-      // warning's color, and not the dark terminal behind it.
-      const surface = id => page.locator(id).evaluate(el => getComputedStyle(el).backgroundColor)
-      assert.equal(await surface('#terminal-recovery'), await surface('#terminal-manage'))
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
       if (out) await page.screenshot({ path: join(out, `restart-orchestrator-${width}.png`) })
       const dialog = await work(page)
@@ -289,20 +295,23 @@ try {
     }, { width, query: '?sidebar' })
 
     await test(`a viewer who isn’t the writer can’t restart the orchestrator at ${width}px`, async (first, context) => {
-      await first.locator('#terminal-list a[data-terminal=seat]').click()
-      await first.getByText('Writer', { exact: true }).filter({ visible: true }).waitFor()
+      await open(first, 'seat')
+      await typing(first)
       const second = await context.newPage()
       second.setDefaultTimeout(5000)
       try {
         await second.goto(origin + '/?sidebar&terminal=seat')
-        await second.getByText('Viewer', { exact: true }).waitFor()
-        const restart = second.getByRole('button', { name: 'Restart Orchestrator', exact: true })
-        await disabledBecause(second, restart, 'Another client is writing to this terminal. Only the writer can restart it.')
+        await watching(second)
+        await disabledBecause(second, await restartItem(second), 'Another client is writing to this terminal. Only the writer can restart it.')
         if (out) await second.screenshot({ path: join(out, `restart-viewer-${width}.png`) })
+        await second.keyboard.press('Escape')
         await second.getByRole('button', { name: 'Take Over' }).click()
-        await second.getByText('Writer', { exact: true }).filter({ visible: true }).waitFor()
-        await second.waitForFunction(() => !document.getElementById('terminal-recover').disabled)
-        await first.waitForFunction(() => document.getElementById('terminal-recover').disabled)
+        await typing(second)
+        await restartItem(second)
+        await itemDisabled(second, false)
+        await second.keyboard.press('Escape')
+        await restartItem(first)
+        await itemDisabled(first, true)
       } finally {
         await second.close()
       }
@@ -310,55 +319,162 @@ try {
   }
 
   await test('rename and close a terminal', async page => {
-    page.once('dialog', dialog => dialog.accept('Reviewed deployment logs'))
-    await page.getByRole('button', { name: 'Rename' }).click()
-    await page.getByRole('link', { name: 'Reviewed deployment logs' }).waitFor()
+    await open(page, 'shell')
+    const menu = async name => {
+      await page.locator('.g-ticket-head').getByRole('button', { name: 'More', exact: true }).click()
+      await page.getByRole('menuitem', { name }).click()
+      return page.getByRole('dialog')
+    }
+    const rename = await menu('Rename terminal…')
+    await rename.getByRole('textbox').fill('Reviewed deployment logs')
+    await rename.getByRole('button', { name: 'Rename', exact: true }).click()
+    await page.getByRole('heading', { name: 'Reviewed deployment logs' }).waitFor()
     assert.equal((await rpc(page, 'rename')).terminal, 'shell')
-    page.once('dialog', dialog => dialog.dismiss())
-    await page.getByRole('button', { name: 'Close Terminal', exact: true }).click()
+    const cancel = await menu('Close terminal…')
+    await cancel.getByRole('button', { name: 'Cancel' }).click()
     assert.equal(await rpc(page, 'close'), undefined)
-    page.once('dialog', dialog => dialog.accept())
-    await page.getByRole('button', { name: 'Close Terminal', exact: true }).click()
-    await page.getByRole('link', { name: 'Reviewed deployment logs' }).waitFor({ state: 'detached' })
+    const close = await menu('Close terminal…')
+    await close.getByRole('button', { name: 'Close Terminal', exact: true }).click()
+    await page.locator('.g-ticket-page[data-terminal="shell"]').waitFor({ state: 'detached' })
     assert.equal((await rpc(page, 'close')).terminal, 'shell')
   })
 
+  // A command that was never sent must not look done: the dialog stays and says why.
+  for (const [how, sentence, make] of [
+    ['with the link lost', /^Not sent\. There’s no connection to the runner\./, page => page.evaluate(() => window.loseLink(true))],
+    ['while another command runs', /^Not sent\. Another command is still running\./, page => page.evaluate(() => {
+      window.holdIntents()
+      void window.shell.handlers.renameTerminal('lost-agent', 'Held')
+    })],
+  ]) await test(`rename and close ${how} say they were not sent`, async page => {
+    await open(page, 'shell')
+    await make(page)
+    const sent = await page.evaluate(() => window.calls.filter(c => c.action === 'rename' || c.action === 'close').length)
+    for (const [item, button] of [['Rename terminal…', 'Rename'], ['Close terminal…', 'Close Terminal']]) {
+      await page.locator('.g-ticket-head').getByRole('button', { name: 'More', exact: true }).click()
+      await page.getByRole('menuitem', { name: item }).click()
+      const dialog = page.getByRole('dialog')
+      if (button === 'Rename') await dialog.getByRole('textbox').fill('Never sent')
+      await dialog.getByRole('button', { name: button, exact: true }).click()
+      await dialog.getByText(sentence).waitFor()
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await dialog.waitFor({ state: 'detached' })
+    }
+    assert.equal(await page.evaluate(() => window.calls.filter(c => c.action === 'rename' || c.action === 'close').length), sent)
+  })
+
+  // Every work page is a Glacier screen, which hides the old page's status line: a Recover that fails says so where
+  // it was pressed, and a failed read is a toast.
+  const refused = /This browser has read-only access/
+  await test('a refused Recover says why on the terminal page', async page => {
+    await open(page, 'lost-agent')
+    await page.getByRole('button', { name: 'Recover Terminal' }).click()
+    await page.locator('.g-ticket-page [role=alert]').filter({ hasText: refused }).waitFor()
+    assert.equal((await rpc(page, 'restart')).terminal, 'lost-agent')
+  }, { query: '?refuse&terminal=lost-agent' })
+
+  await test('a Recover with the link lost says it was not sent', async page => {
+    await open(page, 'lost-agent')
+    await page.evaluate(() => window.loseLink(true))
+    await page.getByRole('button', { name: 'Recover Terminal' }).click()
+    await page.locator('.g-ticket-page [role=alert]').filter({ hasText: /^Not sent\. There’s no connection to the runner\./ }).waitFor()
+    assert.equal(await rpc(page, 'restart'), undefined)
+  })
+
+  await test('a refused orchestrator Restart keeps its dialog, which says why', async page => {
+    await open(page, 'seat')
+    await (await restartItem(page)).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Restart Orchestrator', exact: true }).click()
+    await dialog.getByRole('alert').filter({ hasText: refused }).waitFor()
+    assert.equal((await rpc(page, 'restart_orchestrator')).terminal, 'seat')
+  }, { query: '?sidebar&refuse' })
+
+  await test('a refused Recover from the lost terminals sheet says why in the sheet', async page => {
+    await page.waitForFunction(() => window.shell?.read().lost === 1)
+    await page.locator('[data-stop="lost"]').click()
+    const sheet = page.locator('#lost-sheet')
+    await sheet.getByRole('button', { name: 'Recover orchestrator', exact: true }).click()
+    await sheet.getByRole('alert').filter({ hasText: refused }).waitFor()
+    // Opened again, it doesn't repeat the last try's sentence.
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.locator('[data-stop="lost"]').click()
+    await sheet.getByRole('button', { name: 'Recover orchestrator', exact: true }).waitFor()
+    assert.equal(await sheet.getByRole('alert').count(), 0)
+  }, { query: '?sidebar&refuse' })
+
+  await test('a failed inventory read is a toast until a read succeeds', async page => {
+    await open(page, 'shell')
+    await page.evaluate(() => { window.failReads(true); window.poll() })
+    const toast = page.locator('.ui-toast[data-notice="work"]')
+    await toast.filter({ hasText: refused }).waitFor()
+    await page.evaluate(() => { window.failReads(false); window.poll() })
+    await toast.waitFor({ state: 'detached' })
+  })
+
+  await test('the tabs can be pressed while a toast shows on a phone', async page => {
+    await page.locator('.g-tabbar').waitFor()
+    await page.evaluate(() => window.shell.notices.say('update', { title: 'A new version is ready.', sticky: true, action: { label: 'Restart to Update', run: () => {} } }))
+    const toast = page.locator('.ui-toast[data-notice="update"]')
+    await toast.waitFor()
+    const tabs = page.locator('.g-tabbar .g-tab')
+    assert.equal(await tabs.count(), 5)
+    for (let n = 0; n < 5; n++) await tabs.nth(n).click({ trial: true })
+    const [shown, bar] = await Promise.all([toast.boundingBox(), page.locator('.g-tabbar').boundingBox()])
+    assert.ok(shown.y + shown.height <= bar.y, `the toast ends at ${shown.y + shown.height}, the tab bar starts at ${bar.y}`)
+    // The page's long terminal name leaves its ⋯ on the screen.
+    const more = await page.locator('.g-ticket-head').getByRole('button', { name: 'More', exact: true }).boundingBox()
+    assert.ok(more.x + more.width <= 390, `⋯ ends at ${more.x + more.width}`)
+    for (const scheme of out ? ['light', 'dark'] : []) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.screenshot({ path: join(out, `toast-${scheme}-390.png`) })
+    }
+  }, { width: 390, query: '?terminal=shell' })
+
+  // Report pictures only: the same toast on the desktop screen.
+  if (out) await test('a toast pictured at 1280px', async page => {
+    await page.evaluate(() => window.shell.notices.say('update', { title: 'A new version is ready.', sticky: true, action: { label: 'Restart to Update', run: () => {} } }))
+    await page.locator('.ui-toast[data-notice="update"]').waitFor()
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.screenshot({ path: join(out, `toast-${scheme}-1280.png`) })
+    }
+  }, { width: 1280, query: '?terminal=shell' })
+
   await test('recover a lost agent using the returned terminal identity', async page => {
-    await page.getByRole('link', { name: /Bring back the observability/ }).click()
+    await open(page, 'lost-agent')
     await page.getByRole('button', { name: 'Recover Terminal' }).click()
     await page.waitForURL('**terminal=recovered')
     assert.equal((await rpc(page, 'restart')).terminal, 'lost-agent')
+    await screenTab(page)
     await page.locator('[data-attached=true]:visible').waitFor()
     assert.equal((await rpc(page, 'attach')).terminal, 'recovered')
   })
 
-  await test('a superseded terminal selection reports failure', async page => {
-    await page.locator('[data-attached=true]:visible').waitFor()
-    const selected = await page.evaluate(() => Promise.all([
-      window.chooseTerminal('lost-agent'),
-      window.chooseTerminal('shell'),
-    ]))
-    assert.deepEqual(selected, [false, true])
-  })
-
   await test('reconnect a stream without restarting the running process', async page => {
-    await page.getByText('Writer', { exact: true }).waitFor()
+    await open(page, 'shell')
+    await typing(page)
     await page.locator('[data-attached=true]:visible').waitFor()
+    // A stream that stops is asked for again by itself; one that keeps stopping is offered back to the person.
+    for (let n = 1; n <= 3; n++) {
+      await page.evaluate(() => window.dropStream())
+      await attaches(page, n + 1)
+    }
     await page.evaluate(() => window.dropStream())
     await page.getByRole('button', { name: 'Reconnect Terminal' }).click()
     await page.getByRole('button', { name: 'Reconnect Terminal' }).waitFor({ state: 'hidden' })
     assert.equal(await rpc(page, 'restart'), undefined)
-    await page.waitForFunction(() => window.calls.filter(c => c.action === 'attach').length === 2)
-  })
+    await attaches(page, 5)
+  }, { query: '?terminal=shell' })
 
   await test('restore a writer after its runner connection is freed', async page => {
-    await page.getByText('Writer', { exact: true }).waitFor()
+    await typing(page)
     await page.locator('[data-attached=true]:visible').waitFor()
     await page.evaluate(() => window.reconnectWriter())
-    await page.getByText('Writer', { exact: true }).waitFor()
+    await typing(page)
     await page.locator('.xterm-helper-textarea:visible').press('r')
     await page.waitForFunction(() => window.calls.some(c => c.action === 'write' && c.text === 'r'))
-  })
+  }, { query: '?terminal=shell' })
 
   await test('hold keystrokes while the initial writer claim is pending', async (_first, context) => {
     const page = await context.newPage()
@@ -370,12 +486,12 @@ try {
         if (['claim', 'watch'].includes(JSON.parse(route.request().postData()).action)) await waiting
         await route.fallback()
       })
-      await page.goto(origin + '/')
+      await page.goto(origin + '/?terminal=shell')
       await page.locator('[data-attached=true]:visible').waitFor()
       await page.locator('.xterm-helper-textarea:visible').press('e')
       assert.equal(await rpc(page, 'write'), undefined)
       grant()
-      await page.getByText('Writer', { exact: true }).waitFor()
+      await typing(page)
       await page.waitForFunction(() => window.calls.some(c => c.action === 'write' && c.text === 'e'))
     } finally {
       grant()
@@ -384,7 +500,7 @@ try {
   })
 
   await test('visibly refuse keystrokes if a pending claim is denied', async (first, context) => {
-    await first.getByText('Writer', { exact: true }).waitFor()
+    await typing(first)
     const page = await context.newPage()
     let grant
     const waiting = new Promise(resolve => { grant = resolve })
@@ -393,11 +509,11 @@ try {
         if (['claim', 'watch'].includes(JSON.parse(route.request().postData()).action)) await waiting
         await route.fallback()
       })
-      await page.goto(origin + '/')
+      await page.goto(origin + '/?terminal=shell')
       await page.locator('[data-attached=true]:visible').waitFor()
       await page.locator('.xterm-helper-textarea:visible').press('Enter')
       grant()
-      await page.getByText('Viewer', { exact: true }).waitFor()
+      await watching(page)
       await page.getByText('Keys typed while waiting for terminal input were not sent.', { exact: true }).waitFor({ timeout: 1500 })
       assert.equal(await rpc(page, 'write'), undefined)
     } finally {
@@ -407,16 +523,16 @@ try {
   }, { sharedWriter: true })
 
   await test('an idle pane makes no lease status requests in one minute', async page => {
-    await page.getByText('Writer', { exact: true }).waitFor()
+    await typing(page)
     await page.clock.install()
     await page.clock.runFor(60_000)
     assert.equal(await rpc(page, 'status'), undefined)
-  })
+  }, { query: '?terminal=shell' })
 
   // One read can time out while the runner is stalled. With no poll behind it,
   // the pane has to ask again by itself.
   await test('a pane recovers from one failed lease read', async page => {
-    await page.getByText('Writer', { exact: true }).waitFor()
+    await typing(page)
     await page.locator('[data-attached=true]:visible').waitFor()
     let failed = false
     await page.route('**/writer', async route => {
@@ -427,44 +543,71 @@ try {
       await route.fallback()
     })
     await page.evaluate(() => window.writerChanged('lost-agent') ?? window.writerChanged('shell'))
-    await page.getByText('Writer', { exact: true }).waitFor({ state: 'detached' })
-    await page.getByText('Writer', { exact: true }).waitFor({ timeout: 8000 })
+    await page.locator('.g-term[data-typing]').waitFor({ state: 'detached' })
+    await page.locator('.g-term[data-typing]').waitFor({ timeout: 8000 })
     assert.equal(failed, true)
-  })
+  }, { query: '?terminal=shell' })
 
   await test('read-only grant explains why terminal commands are unavailable', async page => {
     await page.getByText('Read-only', { exact: true }).waitFor()
-    await page.locator('#pane-note').filter({ hasText: /This browser has read-only access/ }).waitFor()
-    assert.equal(await page.getByRole('button', { name: 'Rename' }).count(), 0)
+    await page.locator('.g-term-note').filter({ hasText: /This browser has read-only access/ }).waitFor()
+    assert.equal(await page.locator('.g-ticket-head').getByRole('button', { name: 'More', exact: true }).count(), 0)
     assert.equal(await page.locator('#lost-terminals a').count(), 1)
     assert.equal(await page.locator('#lost-terminals button:disabled').count(), 1)
     assert.equal(await rpc(page, 'attach'), undefined)
-  }, { query: '?read' })
+  }, { query: '?read&terminal=shell' })
 
   await test('an actual scope refusal is explained in plain words', async page => {
-    page.once('dialog', dialog => dialog.accept('Refused rename'))
-    await page.getByRole('button', { name: 'Rename' }).click()
-    await page.locator('#pane-note').filter({ hasText: /This browser has read-only access/ }).waitFor()
-  }, { query: '?refuse' })
+    await page.locator('.g-ticket-head').getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Rename terminal…' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('textbox').fill('Refused rename')
+    await dialog.getByRole('button', { name: 'Rename', exact: true }).click()
+    await dialog.getByText(/This browser has read-only access/).waitFor()
+  }, { query: '?refuse&terminal=shell' })
 
-  await test('terminal and workspace links survive reload, new tab and Back', async (page, context) => {
-    const terminal = page.getByRole('link', { name: /Bring back the observability/ })
-    await terminal.waitFor()
-    const href = await terminal.getAttribute('href')
+  await test('terminal links survive reload, a new tab and Back', async (page, context) => {
+    await page.locator('#lost-terminals a').waitFor({ state: 'attached' })
+    const href = await page.locator('#lost-terminals a').getAttribute('href')
     const tab = await context.newPage()
     tab.setDefaultTimeout(5000)
     await tab.goto(new URL(href, origin).href)
     await tab.getByRole('button', { name: 'Recover Terminal' }).waitFor()
     await tab.reload()
     await tab.getByRole('button', { name: 'Recover Terminal' }).waitFor()
-    await pickSpace(page, 'Cross-platform application delivery and release coordination · Cross-platform Far Cooler Client Applications')
-    await page.waitForURL('**workspace=next')
-    const workspace = await page.getByRole('link', { name: 'Workspace Link' }).getAttribute('href')
-    await tab.goto(new URL(workspace, origin).href)
-    await spaceIs(tab, 'next')
-    await page.goBack()
-    await spaceIs(page, 'delivery')
   })
+
+  // The report's pictures of a shell's page and the orchestrator's, from the real client: light and dark, 1280 and a phone.
+  if (out) for (const width of [390, 1280]) for (const [name, terminal] of [['shell', 'shell'], ['orchestrator', 'seat']]) {
+    await test(`${name}'s page pictured at ${width}px`, async page => {
+      await open(page, terminal)
+      await typing(page)
+      await page.locator('[data-attached=true]:visible').waitFor()
+      for (const scheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.screenshot({ path: join(out, `${name}-${scheme}-${width}.png`) })
+      }
+    }, { width, query: '?sidebar' })
+  }
+
+  // An agent with no ticket: its page's Activity and its Terminal tab, set beside ov-1751's ticket.html (ov-1760's README).
+  if (out) for (const width of [390, 1280]) {
+    await test(`an agent's Activity and Terminal pictured at ${width}px`, async page => {
+      await open(page, 'billing-agent')
+      for (const [tab, name] of [['Activity', 'activity'], ['Terminal', 'terminal']]) {
+        if (name === 'terminal') {
+          await screenTab(page)
+          await typing(page)
+          await page.locator('[data-attached=true]:visible').waitFor()
+        } else await page.getByRole('tab', { name: tab, exact: true }).waitFor()
+        for (const scheme of ['light', 'dark']) {
+          await page.emulateMedia({ colorScheme: scheme })
+          await page.waitForTimeout(400) // the tabs' colour transition
+          await page.screenshot({ path: join(out, `agent-${name}-${scheme}-${width}.png`) })
+        }
+      }
+    }, { width, query: '?sidebar&agent' })
+  }
 
   await test('a worktree link opens the exact checkout without selecting a different terminal', async page => {
     const dialog = page.getByRole('dialog', { name: 'New Terminal' })
@@ -477,7 +620,8 @@ try {
   }, { query: '?runner=paired-runner&workspace=delivery&worktree=release' })
 
   for (const width of [320, 1280]) await test(`long labels at ${width}px`, async page => {
-    await page.getByText('Writer', { exact: true }).waitFor()
+    await open(page, 'shell')
+    await typing(page)
     await page.locator('[data-attached=true]:visible').waitFor()
     if (out) await page.screenshot({ path: join(out, `terminal-${width}.png`) })
     const dialog = await work(page)
@@ -492,10 +636,11 @@ try {
     await test(`exclusive writer and explicit takeover at ${width}px`, async (first, context) => {
       const second = await context.newPage()
       try {
-        await first.getByText('Writer', { exact: true }).waitFor()
-        await second.goto(origin + '/')
+        await open(first, 'shell')
+        await typing(first)
+        await second.goto(origin + '/?terminal=shell')
         await second.getByText('Another client is writing to this terminal.', { exact: true }).waitFor({ timeout: 2500 })
-        assert.equal(await first.getByText('Writer', { exact: true }).count(), 1)
+        await typing(first)
         for (const page of [first, second]) await page.locator('[data-attached=true]:visible').waitFor()
         const input = page => page.locator('.xterm-helper-textarea:visible')
         await input(first).press('a')
@@ -503,9 +648,9 @@ try {
         await input(second).press('b')
         assert.equal(await rpc(second, 'write'), undefined)
         await second.getByRole('button', { name: 'Take Over' }).click()
-        await second.getByText('Writer', { exact: true }).waitFor()
+        await typing(second)
         await first.getByText('Another client took over this terminal.', { exact: true }).waitFor()
-        assert.equal(await first.getByText('Writer', { exact: true }).count(), 0)
+        assert.equal(await first.locator('.g-term[data-typing]').count(), 0)
         await input(second).press('c')
         await second.waitForFunction(() => window.calls.some(c => c.action === 'write' && c.text === 'c'))
         await input(first).press('d')

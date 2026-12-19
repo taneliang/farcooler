@@ -1,5 +1,5 @@
 /// The command palette (ov-1741). It takes the core's command list as it is
-/// (workspace-layout.ts's actions: id, label, key, enabled) and teaches the
+/// (id, label, key, enabled) and teaches the
 /// keys. What opens it, and the keys that do, belong to the shell.
 
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'

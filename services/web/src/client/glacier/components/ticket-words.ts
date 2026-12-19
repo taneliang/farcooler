@@ -20,6 +20,8 @@ export interface TicketWords {
   /// What a call answered, when its line is open.
   output: string
   terminal: { none: string; bar: string; typing: string }
+  /// A terminal's own page (an agent with no ticket): its tabs and its composer.
+  terminalPage: { activity: string; terminal: string; message: string; tabs: string; log: string; typingShell: string; bar: string }
   copied: string
   menu: { worktree: string; files: string; runs: string; rename: string; close: string; copy: string }
   rename: { title: string; field: string; save: string }

@@ -1,4 +1,4 @@
-import { readLocal, writeLocal } from './workspace-layout'
+import { readLocal, writeLocal } from './shortcuts'
 import { WorkflowBoard, type WorkflowPort, type WorkflowRun, type WorkflowView } from './workflow'
 
 /// The page's title, and the name of the tool that opens it.

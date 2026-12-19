@@ -12,7 +12,6 @@ export const STYLESHEETS = [
   'src/client/tokens.css',
   'src/client/components.css',
   'src/client/app.css',
-  'src/client/chat.css',
   'src/client/shell.css',
   'src/client/glacier/glacier.css',
   'src/client/glacier/shell.css',

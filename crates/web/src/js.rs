@@ -67,12 +67,6 @@ pub fn ticket_words() -> String {
     farcooler_client::ticket_keys::words().to_string()
 }
 
-#[wasm_bindgen(js_name = composerInput)]
-pub fn composer_input(input: &str, sending: bool, connected: bool, has_draft: bool) -> Result<String, JsValue> {
-    let view = terminal_input::composer(writer_input(input)?, sending, connected, has_draft);
-    serde_json::to_string(&view).map_err(|e| failure("json", &e.to_string()))
-}
-
 #[wasm_bindgen(js_name = terminalInputChange)]
 pub fn terminal_input_change(previous: &str, next: &str, buffered: bool) -> Result<String, JsValue> {
     let action = terminal_input::writer_changed(writer_input(previous)?, writer_input(next)?, buffered);
@@ -834,9 +828,11 @@ impl WebRunner {
         self.0.answer_decision(id, &body).await.map_err(web_failure)
     }
 
+    /// JSON `{ words, alert }`.
     pub async fn runtime_health(&self) -> Result<String, JsValue> {
         let host = self.0.session.host().await.map_err(|e| web_failure(e.into()))?;
-        Ok(farcooler_client::workday::runtime_health(&host))
+        let words = farcooler_client::workday::runtime_health(&host);
+        Ok(serde_json::json!({ "words": words, "alert": farcooler_client::workday::runtime_alert(&host) }).to_string())
     }
 
     pub async fn review_files(&self, worktree: String) -> Result<String, JsValue> {

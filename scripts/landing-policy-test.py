@@ -822,7 +822,7 @@ chmod +x "$root/bin/wasm-bindgen"
         profile = {"CARGO_PROFILE_DEV_STRIP": "symbols"}
         policy.web_shares_archive_build(steps, profile)
         shared = [s for s in steps if s.env.get("CARGO_PROFILE_DEV_STRIP") == "symbols"]
-        self.assertEqual(len(shared), 3, [s.label() for s in shared])
+        self.assertEqual(len(shared), 2, [s.label() for s in shared])
         needs, = [s for s in shared if policy.WEB_PLAN_VIEW_SELECT in s.env]
         self.assertEqual((needs.run.split()[-2:], needs.cwd), (["npm", "test"], "services/web"))
         hook = json.loads((ROOT / "services/web/package.json").read_text())["scripts"]["pretest:needs"]
@@ -896,10 +896,7 @@ chmod +x "$root/bin/wasm-bindgen"
                 self.assertFalse(policy.run(["rust", "web"], {"rust": rust, "web": web}, [], ROOT, Path(t), ctx,
                                             Path(t), args, job))
             self.assertNotIn(policy.WALKS_JOB, seen)
-            engine, example = policy.WEB_ARCHIVE_BUILDS
-            # ov-1878: the engine build names the area build's two crates, not every crate's unit tests.
-            self.assertFalse(any(engine[1] in s.run for s in seen["web"]))
-            for narrow, wide in ((engine[0], policy.WEB_AREA_ENGINE), example):
+            for narrow, wide in policy.WEB_ARCHIVE_BUILDS:
                 self.assertEqual(any(wide in s.run for s in seen["web"]), widened, wide)
                 self.assertEqual(any(narrow in s.run for s in seen["web"]), not widened, narrow)
             self.assertEqual(any(policy.WEB_PLAN_VIEW_SELECT in s.env for s in seen["web"]), widened)
@@ -1026,8 +1023,6 @@ chmod +x "$root/bin/wasm-bindgen"
                 self.assertEqual(steps, [s for s in plan if s in steps])
             self.assertEqual(tuple(families), policy.WEB_FAMILIES)
             self.assertEqual([s.run.strip() for s in setup], ["npm ci"])
-            engine, = families["web-engine"]
-            self.assertIn("walk-ticket.mjs engine", engine.run)
             self.assertTrue(all("walk-reconnect.mjs daemon" in s.run for s in families["web-sleep"]))
             self.assertFalse([s for s in families["web-walks"] if "walk-reconnect.mjs daemon" in s.run])
             self.assertEqual(len([s for s in families["web-walks"] if ".mjs daemon" in s.run]), 4)
@@ -1046,7 +1041,7 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertLess(max(bundles.index(s) for s in stable),
                             min(bundles.index(s) for s in bundles if s.ci == "web-bundles"))
             self.assertTrue(any("--only bundle" in s.run for s in stable))
-        self.assertEqual(sorted([*lane.WEB_CI_JOBS, "web-engine", "web-sleep", "web-glacier", "web-pages"]),
+        self.assertEqual(sorted([*lane.WEB_CI_JOBS, "web-sleep", "web-glacier", "web-pages"]),
                          sorted([*policy.WEB_FAMILIES, "web-stable", "web-stories"]))
 
     def fake_web(self):
@@ -1055,7 +1050,6 @@ chmod +x "$root/bin/wasm-bindgen"
             made.ci = ci
             return made
         return [step("web-tests", "install", "npm ci\n"), step("web-tests", "tests"),
-                step("web-tests", "engine", "node test/browser/walk-ticket.mjs engine --fixture engine-fixture.json\n"),
                 step("web-walks", "daemon", "cargo build --example fake_daemon\n"),
                 step("web-walks", "sleep", "node test/browser/walk-reconnect.mjs daemon\n"),
                 step("web-walks", "echo", "node test/browser/walk-chat.mjs daemon --tunnel-delay 100\n"),
@@ -1111,7 +1105,7 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertFalse(policy.run(["relay", "web"], {"relay": [], "web": self.fake_web()}, rows, ROOT,
                                         Path(t), {}, Path(t), argparse.Namespace(workers=1), job))
         at = lambda kind, name: events.index(next(e for e in events if e[0] == kind and e[2] == name))
-        for name in ("tests", "engine", "bundle", "checks", "walks", "daemon", "sleep", "connect"):
+        for name in ("tests", "bundle", "checks", "walks", "daemon", "sleep", "connect"):
             self.assertLess(at("end", "install"), at("start", name), "npm ci comes first")
         self.assertEqual([e[2] for e in events if e[:2] == ("start", "web-sleep")], ["daemon", "sleep"])
         for name in ("checks", "walks", "sleep", "connect"):
@@ -1232,7 +1226,7 @@ chmod +x "$root/bin/wasm-bindgen"
             self.assertFalse(policy.run(["web"], {"web": plan}, [], ROOT, Path(t), {}, Path(t),
                                         argparse.Namespace(workers=1, web_load_limit=24.0), job))
         starts.sort()
-        self.assertEqual(len(starts), 4)
+        self.assertEqual(len(starts), 3)
         self.assertTrue(all(b - a >= 0.19 for a, b in zip(starts, starts[1:])), starts)
 
     def test_web_bundles_is_let_in_first_and_the_rest_in_a_set_order(self):
@@ -1336,7 +1330,7 @@ chmod +x "$root/bin/wasm-bindgen"
         self.assertEqual(sorted(set(kinds) - {"fake-daemon"}), ["wasm-check", "wasm-module", "web-native",
                                                               "web-walks"])
         native = [s.run for s in plan if not s.skip and policy.cached_target(s) == "web-native"]
-        self.assertEqual(len(native), 3, "npm test, the Engine view and the work view share one target")
+        self.assertEqual(len(native), 2, "npm test and the work view share one target")
         self.assertTrue(any(policy.is_web_npm_test(run) for run in native))
         daemon = [s for s in plan if not s.skip and "fake_daemon" in s.run]
         self.assertEqual([policy.cached_target(s) for s in daemon], ["fake-daemon"] * len(daemon))
@@ -2170,10 +2164,8 @@ class LandingReachTests(unittest.TestCase):
         for path in ("services/web/scripts/styles.mjs", "scripts/landing_policy.py", "scripts/nobody-reviewed.py",
                      ".github/workflows/ci.yml", "unknown/file"):
             with self.subTest(path=path):
-                self.assertLessEqual(everything - {"walk-ticket.mjs engine"}, checks(path))
-        self.assertEqual(checks("services/web/src/client/gone.ts", status="D"), everything - {"walk-ticket.mjs engine"})
-        self.assertIn("walk-ticket.mjs engine", checks("services/web/test/browser/engine-harness.ts"))
-        self.assertIn("walk-ticket.mjs engine", checks("crates/client/src/engine_view.rs"))
+                self.assertLessEqual(everything, checks(path))
+        self.assertEqual(checks("services/web/src/client/gone.ts", status="D"), everything)
         rust = checks("crates/client/src/lib.rs")
         self.assertIn("walk-ticket.mjs page", rust, "it loads the wasm module")
         self.assertNotIn("layout-check.mjs page", rust)
@@ -2274,16 +2266,13 @@ class LandingReachTests(unittest.TestCase):
                 folder.mkdir(parents=True)
             built = tmp / "built"
             for path, text in ((bin_ / "cargo", f'#!/bin/sh\necho "$@" >> {built}\nmkdir -p "$CARGO_TARGET_DIR/debug/examples"\n'
-                                'echo view > "$CARGO_TARGET_DIR/debug/examples/work_view_bin"\n'
-                                '[ -z "$FARCOOLER_ENGINE_FIXTURE" ] || echo page > "$FARCOOLER_ENGINE_FIXTURE"\n'),
+                                'echo view > "$CARGO_TARGET_DIR/debug/examples/work_view_bin"\n'),
                                (tmp / "repo/crates/web/test-module.sh", f'#!/bin/sh\necho module >> {built}\nmkdir -p "$1"\necho m > "$1/a.wasm"\n')):
                 path.write_text(text)
                 path.chmod(0o755)
             def steps():
                 made = [lane.Step("web", "module", '../../crates/web/test-module.sh "$MODULE_DIR"\n', "services/web", {"MODULE_DIR": str(out)}),
                         lane.Step("web", "work", 'cargo build --example work_view_bin\ntest -s "$CARGO_TARGET_DIR/debug/examples/work_view_bin"\n', "services/web"),
-                        lane.Step("web", "engine", f'fixture="{tmp}/engine-fixture.json"\nrm -f "$fixture"\n'
-                                  'FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --lib ov1486_a_board\ngrep -q page "$fixture"\n', "services/web"),
                         lane.Step("web", "tests", "npm test\n", "services/web")]
                 return made
             def go():
@@ -2292,7 +2281,7 @@ class LandingReachTests(unittest.TestCase):
                 built.write_text("")
                 plan = steps()
                 taken = reach.reuse(plan, tmp / "repo", tmp / "cache")
-                for step in plan[:3]:
+                for step in plan[:2]:
                     done = subprocess.run(["bash", "-c", step.run], cwd=web, capture_output=True, text=True, env={
                         **os.environ, **step.env, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "CARGO_TARGET_DIR": str(target)})
                     self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -2301,16 +2290,15 @@ class LandingReachTests(unittest.TestCase):
             kinds = {kind: {"web"} for kind in reach.KINDS}
             with patch.object(reach, "_kept_crates", return_value=kinds), patch.object(reach, "source_digest", return_value="d1"):
                 taken, builds, plan = go()
-                self.assertEqual((taken, builds), ([], 3))
+                self.assertEqual((taken, builds), ([], 2))
                 self.assertEqual(plan[0].env["CARGO_PROFILE_RELEASE_LTO"], "off")
-                self.assertEqual(plan[3].env[reach.PLAN_VIEW_ENV], str(tmp / "cache/kept/plan-view/d1"))
+                self.assertEqual(plan[2].env[reach.PLAN_VIEW_ENV], str(tmp / "cache/kept/plan-view/d1"))
                 taken, builds, plan = go()
-                self.assertEqual((taken, builds), (["web-module", "work-view", "engine-page"], 0))
-                self.assertIsNone(reach.page_ahead(tmp / "repo", tmp / "cache"), "a kept page is not written again")
+                self.assertEqual((taken, builds), (["web-module", "work-view"], 0))
             with patch.object(reach, "_kept_crates", return_value=kinds), patch.object(reach, "source_digest", return_value="d2"):
-                self.assertEqual(go()[:2], ([], 3), "other source is built")
+                self.assertEqual(go()[:2], ([], 2), "other source is built")
             with patch.object(reach, "_kept_crates", side_effect=ValueError("no workspace")), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(go()[:2], ([], 3))
+                self.assertEqual(go()[:2], ([], 2))
 
     def test_quick_checks_run_together_fetches_in_turn_and_a_failure_is_red(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):

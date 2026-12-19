@@ -1,9 +1,5 @@
-/* The React shell (shell/shell.tsx) on the tokens (tokens.css): sidebar,
-   page header, page, and the orchestrator pane beside the page.
-
-   Wide (1080 and up): sidebar | page | orchestrator pane.
-   Middle (681 to 1079): sidebar | page, with the pane under the page.
-   Phone (680 and under): one column; the sidebar is a compact header. */
+/* The React shell (shell/shell.tsx) on the tokens (tokens.css): the page it
+   draws into Glacier's frame, and the sheets that open over it. */
 
 html, body { height: 100%; }
 /* iOS Safari enlarges a short block's text on its own ("autosizing"): an agent's one line between tool calls drew
@@ -11,42 +7,19 @@ html, body { height: 100%; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
 #shell { flex: 1; min-height: 0; display: flex; }
-.sr-only { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.app { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr) auto; }
-.app > .sidebar { grid-column: 1; grid-row: 1; }
-.app > .page { grid-column: 2; grid-row: 1 / span 2; }
-.app > .side-pane { grid-column: 3; grid-row: 1 / span 2; }
-.app > .rail-footer { grid-column: 1; grid-row: 2; }
 .page { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .page-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-.app[data-screen="work"] .page-body { overflow: hidden; }
-.banners:empty { display: none; }
-.page-link > .link-note { margin: var(--sp-2); }
-.banners .update { border-bottom: var(--hairline) solid var(--border); background: var(--warn-soft); color: var(--warn-text); }
+.page[data-screen="work"] .page-body { overflow: hidden; }
 
 .meta { margin: 0 0 var(--sp-2); font: var(--w-strong) var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); }
 
-/* The sidebar. */
-.sidebar { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-app); border-right: var(--hairline) solid var(--border); }
-.brand { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); font: var(--w-strong) var(--fs-body) / var(--lh-body) var(--font-ui); letter-spacing: var(--head-tracking); }
-.brand-mark { flex: none; width: var(--mark); height: var(--mark); border-radius: var(--r-md); background: var(--bg-panel); box-shadow: 0 0 0 var(--hairline) var(--border); }
-.rail-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 var(--sp-4) var(--sp-4); overflow-y: auto; }
-.rail-group { flex: none; min-width: 0; }
+/* The runner, in its sheet. */
 .runner-name { margin: 0; font: var(--w-strong) var(--fs-body) / var(--lh-body) var(--font-ui); overflow-wrap: anywhere; }
 .runner-health { margin: var(--sp-1) 0 0; display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); overflow-wrap: anywhere; }
 .runner-health span:empty { display: none; }
 .runner-tools .ui-button { margin-top: var(--sp-1); }
-.picker-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-more { display: none; }
-.views { flex: none; display: grid; gap: var(--sp-0); }
-.view-link[aria-disabled="true"] { display: none; }
-.tools { flex: none; display: grid; gap: var(--sp-0); padding-top: var(--sp-3); border-top: var(--hairline) solid var(--border); }
-.rail-terminals { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); border-top: var(--hairline) solid var(--border); }
-.workspace-link { color: var(--text-muted); font: var(--fs-sm) / var(--lh-body) var(--font-ui); }
-.rail-terminals .terminal-choice { min-height: var(--row-h); padding: var(--sp-1) var(--sp-3); font: var(--fs-body) / var(--lh-body) var(--font-ui); color: var(--text); }
-.rail-terminals .terminal-choice[aria-current="true"] { background: var(--bg-selected); color: var(--text); font-weight: var(--w-strong); }
-.rail-footer { min-width: 0; padding: var(--sp-3) var(--sp-4); border-top: var(--hairline) solid var(--border); border-right: var(--hairline) solid var(--border); background: var(--bg-app); }
+
 .account { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .account .who { flex: 1 0 100%; min-width: 0; font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account .who:empty { display: none; }
@@ -54,89 +27,15 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 .account .note-line { flex: 1 0 100%; font: var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); }
 .account form { margin: 0; }
 
-/* The page header: where you are, what this is, and its one filled action. */
-.page-head { flex: none; display: grid; gap: var(--sp-1); padding: var(--sp-6) var(--sp-8) var(--sp-4); border-bottom: var(--hairline) solid var(--border); }
-.crumb { margin: 0; min-width: 0; font: var(--w-regular) var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); overflow-wrap: anywhere; }
-.crumb:empty { display: none; }
-.title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
-.title-row h1 { margin: 0; min-width: 0; font: var(--w-strong) var(--fs-xl) / var(--lh-body) var(--font-ui); letter-spacing: var(--head-tracking); overflow-wrap: anywhere; }
-.page-head[data-page="terminals"] { padding-block: var(--sp-3); }
-.page-head[data-page="terminals"] h1 { font: var(--w-strong) var(--fs-lg) / var(--lh-body) var(--font-ui); letter-spacing: var(--head-tracking); }
-
-/* The orchestrator pane beside the page, while the layout has one. */
-.side-pane { min-width: 0; min-height: 0; display: flex; width: var(--side-pane-w); border-left: var(--hairline) solid var(--border); background: var(--bg-panel); }
-.side-pane:not(:has(> #workspace-side:not([hidden]))) { display: none; }
-.side-pane > #workspace-side { flex: 1; border: 0; }
-
-/* A lost terminal says so and offers recovery in one place. */
-.recovery { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--warn-soft); color: var(--warn-text); }
-.recovery:not(:has(> :not([hidden]))) { display: none; }
-.recovery-text { flex: 1 1 var(--measure-recovery); margin: 0; font: var(--w-regular) var(--fs-body) / var(--lh-body) var(--font-ui); overflow-wrap: anywhere; }
-.recovery .terminal-reason { color: inherit; }
-/* A running orchestrator's restart: nothing is wrong, so nothing says so. */
-.recovery.calm { background: var(--bg-card); color: var(--text); padding: var(--sp-2) var(--sp-3); border-bottom: var(--hairline) solid var(--border); }
-.recovery.calm .terminal-reason { color: var(--text-muted); }
-.link-note { background: var(--warn-soft); color: var(--warn-text); }
-.link-note .link-detail { color: var(--warn-text); }
-
 @media (max-width: 1079px) {
-  .app { grid-template-columns: var(--sidebar-w-narrow) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; }
-  .app > .sidebar { grid-row: 1 / span 2; }
-  .app > .page { grid-row: 1; }
-  .app > .side-pane { grid-column: 2; grid-row: 2; width: auto; height: var(--stacked-pane-h); border-left: 0; border-top: var(--hairline) solid var(--border); }
-  .app > .rail-footer { grid-column: 1 / span 2; grid-row: 3; border-right: 0; }
   .account .who, .account .note-line { flex: 0 1 auto; }
-  .page-head { padding-inline: var(--sp-6); }
 }
 
-@media (max-width: 680px) {
-  /* The page scrolls as a whole; each view keeps its own scroller, at most
-     a screen tall, so the page and the pane below it each fit. */
-  .app { display: flex; flex-direction: column; overflow: auto; }
-  .sidebar { flex: none; border-right: 0; border-bottom: var(--hairline) solid var(--border); }
-  .page { flex: none; height: var(--phone-view-h); }
-  .app:not([data-screen="work"]) .page { height: auto; min-height: var(--phone-screen-h); }
-  .side-pane { flex: none; height: var(--phone-view-h); }
-  .brand { padding: var(--sp-3) var(--sp-4); }
-  /* The runner and the tools fold behind the button in the brand row, which
-     names the runner; the terminal strip shows only on Terminals. So the
-     header is the brand, the workspace and the views, as in ov-1483. */
-  .rail-more { display: inline-flex; margin-left: auto; min-width: 0; max-width: 60%; font-weight: var(--w-regular); }
-  .rail-more .ui-button-label { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-  .rail-more[aria-expanded="true"] .ui-icon { transform: rotate(180deg); }
-  .rail-body:not([data-more]) > #rail-runner, .rail-body:not([data-more]) > .tools { display: none; }
-  .app:not([data-page="terminals"]) .rail-terminals { display: none; }
-  .rail-body { flex: none; overflow: visible; gap: var(--sp-3); padding-bottom: var(--sp-3); }
-  .rail-group .meta { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); }
-  .views { grid-template-columns: 1fr 1fr; }
-  .view-link { justify-content: center; text-align: center; }
-  .view-link .ui-sidebar-label { flex: 0 1 auto; }
-  .view-link, .control { min-height: var(--touch-h); }
-  .tools { display: flex; flex-wrap: wrap; }
-  .tools .tool { width: auto; }
-  .rail-terminals .terminal-list { flex-direction: row; overflow-x: auto; }
-  .rail-terminals .terminal-choice { flex: 0 0 auto; max-width: var(--column-choice); }
-  .rail-footer { border-right: 0; }
-  .page-head { padding: var(--sp-4); }
-  .title-row h1 { font-size: var(--fs-xl); line-height: var(--lh-body); }
-  .title-row .control { flex: 1 1 auto; }
-}
-
-/* The shell's page header names the view, so a view's own title for itself
-   (the board's) stays out of sight and out of the outline. */
-
-/* The terminal surface stays dark in both themes; a pane showing an agent's
-   conversation instead takes the page's surface, so no dark frame shows
-   around it in light. */
-.pane:has(.chat-host:not([hidden])) { background: var(--bg-panel); }
-
-/* The old pages in Glacier's frame (glacier-host.tsx, ov-1742): the page and
-   the old orchestrator pane fill the slots the frame gives them. */
+/* The old pages in Glacier's frame (glacier-host.tsx, ov-1742): the page fills
+   the slot the frame gives it. */
 #shell > .g-shell { flex: 1; min-width: 0; min-height: 0; }
 .g-page > .page { flex: 1; }
 .g-page > .page > .g-screen { flex: 1; min-height: 0; }
-.page[data-screen="work"] .page-body { overflow: hidden; }
-.g-pane-body > .side-pane { flex: 1; width: auto; border-left: 0; }
 
 /* The sheets that hold what the old footer did (ov-1778): the runner's, Settings and the lost terminals. */
 .sheet .devices-bar h2 { margin: 0; }

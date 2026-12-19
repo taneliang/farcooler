@@ -50,15 +50,6 @@ export function scopeBoard(view: BoardView, spaces: Space[], chosen: string | nu
   }
 }
 
-/// How many items wait in each workspace of the runner in front.
-export function waitingIn(view: BoardView, spaces: Space[], front: string): Map<string, number> {
-  const counts = new Map<string, number>()
-  for (const space of spaces) counts.set(space.id, 0)
-  const mine = view.items.filter(i => i.runner === undefined || i.runner === front)
-  for (const space of spaces) counts.set(space.id, countOf(mine.filter(i => ownerOf(i.workspaceId, spaces) === space.id)))
-  return counts
-}
-
 /// A workspace's line in the picker: its name, and how many wait in it.
 export function optionLabel(space: Space, waiting: number): string {
   return waiting > 0 ? `${space.label} (${waiting})` : space.label

@@ -45,5 +45,3 @@ export function paneMode(ui: Pick<UiState, 'paneHome' | 'sheet' | 'paneHold'>, v
   if ((ui.paneHome ?? 'docked') === 'docked' && (viewport === 'compact' || ui.paneHold)) return 'collapsed'
   return ui.paneHome ?? 'docked'
 }
-
-export const paneModeOf = (viewport: Viewport, firstRun: boolean) => (state: State): PaneMode => paneMode(state.ui, viewport, firstRun)

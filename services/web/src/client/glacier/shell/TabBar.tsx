@@ -18,7 +18,7 @@ const ICONS = Object.freeze({ needs: 'inbox', board: 'kanban', home: 'message-sq
 
 export function TabBar(props: {
   words: ShellWords
-  screen: Screen
+  screen: Screen | null
   href(screen: Screen): string
   onGo(screen: Screen): void
   /// The connection is coming back and the page has no top bar to say it in: a ticket's (ov-1909).

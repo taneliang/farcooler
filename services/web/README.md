@@ -57,8 +57,7 @@ orchestrator. The runner at the sidebar's foot opens its sheet (health, switch
 runner, Add a New Runner, Devices), Settings opens the account's (Account, Saved
 Copies, Web Push, Sign Out), one line under Agents opens the lost terminals,
 and the palette runs Workflow Runs, Commands, New Terminal and the rest.
-`test/browser/shell-part.mjs` holds it at 390, 1100, 1280 and 1600 px, and
-`test/browser/owner-capture.mjs` draws it on a state like the owner's.
+`test/browser/shell-part.mjs` holds it at 390, 1100, 1280 and 1600 px.
 
 `test/browser/frame-part.mjs` holds Glacier's frame (ov-1742: the sidebar,
 the pane's four modes, the keyboard map, the palette and the Electron hooks)
@@ -89,10 +88,6 @@ comparison.
 
 `test/browser/shell-part.mjs` covers keyboard focus order, the pickers and
 dialogs, filled buttons and contrast at 320, 768 and 1280 px in both themes.
-
-`test/browser/split-part.mjs` covers the message box as panes come back and
-change width: a split closed and reopened, another terminal and back, and a
-reply that lands while its pane is away.
 
 `test/browser/ticket-key-part.mjs` covers a ticket's card over a terminal
 (ov-1613): the pointer resting on a key, and Tickets on Screen (Alt+Shift+J),
@@ -137,23 +132,6 @@ changed path (all of them for a stylesheet, `index.html` or the stories' own set
 itself was measured and not taken: its preview page has inline scripts, so no story could run under the shell's
 CSP, and its test runner wants a vitest this package can't take (the commit that added the check has the numbers).
 Nothing under `src/` may import a story; the check fails if one does.
-
-## The Engine view
-
-`engine-view.ts` draws the page the shared core makes
-(`crates/client/src/engine_page.rs`): stations, landing groups, drafts waiting
-for approval, and the actions on each row. It reads the runner's one-reply
-`workflow.get`, and takes titles from the plan and the board. A press sends back
-the row and kind, or the draft and the question read; the core makes the command
-from a fresh read, and the runner decides who may send it.
-
-`npm run test:engine` has a real runner read a 340-item board, then runs
-`test/browser/engine-part.mjs` over the page the core made from that read. Give
-the walk `--shots DIR` to write captures there. CI's "Web
-bundles and browser checks" job and the landing check for web changes run both
-halves (ov-1532). The check's presses answer from a stand-in session; the
-runner's side of each press is tested in
-`crates/daemon/src/workflow_runtime/wire/engine_view_tests.rs`.
 
 ## Links
 
@@ -202,9 +180,9 @@ only to the same enrolled device. Sign Out in one tab ends it for all.
 
 This needs a worker that outlives its last page (`extendedLifetime`), which
 Chromium has. Safari and Firefox don't, so there each load signs in for itself.
-So does each tab against a runner older than this. Three tabs share a login at
+So does each tab against a runner older than this. Five tabs share a login at
 most: sshd allows ten channels on one (`MaxSessions`), and each tab is sure of
-three, for its session and a split's two terminals. The worker counts the free
+two, for its session and the terminal on screen. The worker counts the free
 ones before a tab joins, since a runner may allow fewer. A tab that finds no room
 signs in for itself, and is never put back on a login that refused it.
 

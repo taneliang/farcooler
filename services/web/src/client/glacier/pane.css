@@ -152,4 +152,4 @@
 .g-seat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); }
 .g-seat-actions select { font: var(--fs-sm)/var(--lh-prose) var(--font-ui); color: var(--text); background: var(--bg-panel); border: var(--hairline) solid var(--border-strong); border-radius: var(--r-md); min-height: var(--control-h); }
 .g-seat .g-seat-why { margin-top: var(--sp-1); color: var(--text-faint); font-size: var(--fs-sm); }
-.g-seat .g-seat-why[role="alert"] { color: var(--danger-text); }
+.g-seat-why[role="alert"] { margin: var(--sp-1) 0 0; color: var(--danger-text); font-size: var(--fs-sm); }

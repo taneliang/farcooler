@@ -1,34 +1,22 @@
-/// The pages Glacier's frame does not draw yet (ov-1742; ov-1760 removes
-/// them). The frame (`glacier/shell/Shell.tsx`, mounted by `glacier-host.tsx`)
-/// owns the sidebar, the navigation and the keyboard; this hosts what is
-/// still the old screens in its page slot: the banners, the page head with
-/// the view's title and at most one filled action, the status and
-/// enrollment screens, Needs You, the Board, the Plan and a terminal opened
-/// from the Agents list, and in its pane slot the old orchestrator pane.
-///
-/// Nothing of the old app's own frame is drawn (ov-1778): no Terminals list
-/// or workspace link, no footer, no nav row. What they held has a place in
-/// Glacier's: the runner's sheet (`RunnerSheet`, opened from the sidebar's
-/// runner), Settings (the account's controls, `#settings`), the lost
-/// terminals' sheet, and the palette (Workflow Runs, Commands, New Terminal).
-///
-/// Each of those keeps its DOM and mounts through `LegacyView`: a set of
-/// parked nodes, moved into place on mount and back on dispose, so code that
+/// The pages Glacier's frame does not draw (ov-1742, ov-1760): the status and
+/// enrollment screens and the Workflow Runs sheet, hosted in its page slot, and
+/// the runner's sheet. Each keeps its DOM and mounts through `LegacyView`: a set
+/// of parked nodes, moved into place on mount and back on dispose, so code that
 /// finds them by id finds the same nodes wherever the frame has put them.
-/// `ShellStore` is still what app.ts writes; this renders it and calls its
-/// handlers.
+/// `ShellStore` is what app.ts writes; this renders it and calls its handlers.
+/// `notices` is said as toasts, one at a time.
 ///
 /// Base UI's styles are ours (components.css), never injected:
 /// `CSPProvider disableStyleElements` (set by the frame) keeps the strict
-/// `style-src 'self'` intact. React Router supplies the navigation context
-/// the page head needs; the URL is the frame's and WorkspaceHistory's.
+/// `style-src 'self'` intact.
 
-import { useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
-import { Route, Router, Routes, type Navigator } from 'react-router'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
+import { createNotifier, Toasts } from '../ui'
 import { Button } from '../ui/button'
 import { Select } from '../ui/field'
-import { shell as defaultStore, type ShellPage, type ShellState, type ShellStore, type ShellTool } from './store'
+import type { Notices } from '../notices'
+import { shell as defaultStore, type ShellState, type ShellStore, type ShellTool } from './store'
 
 /// A view the shell does not render itself. `mount` puts it in `host`,
 /// `update` hears each new shell state while it is mounted, and `dispose`
@@ -56,35 +44,8 @@ export function parked(...ids: string[]): LegacyView {
   }
 }
 
-/// The node with this id, lent to the shell from wherever it stands and put
-/// back in the same place on dispose.
-export function lent(id: string): LegacyView {
-  let node: HTMLElement | null = null
-  let parent: Node | null = null
-  let next: Node | null = null
-  return {
-    mount(host) {
-      node = document.getElementById(id)
-      if (!node) return
-      parent = node.parentNode
-      next = node.nextSibling
-      host.append(node)
-    },
-    update() {},
-    dispose() {
-      if (node && parent) parent.insertBefore(node, next && next.parentNode === parent ? next : null)
-      node = parent = next = null
-    },
-  }
-}
-
 const VIEWS = {
-  banners: parked('update', 'notify-invite', 'copy-note'),
-  // The connection's notice and its Reconnect live in #work, which a Glacier
-  // screen hides: while one shows, the notice stands above it.
-  link: lent('link-note'),
   screens: parked('status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work'),
-  side: parked('workspace-side'),
   unenrolled: parked('side-unenrolled'),
 }
 
@@ -98,63 +59,64 @@ function Legacy({ view, state, className, hidden }: { view: LegacyView; state: S
   return <div className={className} ref={host} hidden={hidden} />
 }
 
-/// A page's heading. Needs You's nav label carries its count; the heading
-/// doesn't.
-function titleOf(page: ShellPage, state: ShellState): string {
-  if (page === 'needs') return 'Needs You'
-  if (page === 'landings') return 'Landings'
-  if (page === 'engine') return state.tools.engine.label
-  if (page === 'workflow') return state.tools.workflow.label
-  if (page === 'ticket') return titleOf(state.nav.board.disabled ? 'needs' : 'board', state)
-  return state.nav[page].label
+/// The page's notices as toasts (ov-1751 §5), one at a time. Each notice is one toast, added when it is said and
+/// taken away when cleared; dismissing one clears it and tells whoever said it. While a notice that `stays` is up,
+/// later ones aren't added, so none covers it; Escape or a swipe only brings it back.
+export function NoticeToasts({ notices }: { notices: Notices }): ReactNode {
+  const [notifier] = useState(createNotifier)
+  useEffect(() => {
+    const shown = new Map<string, { toast: string; notice: unknown }>()
+    const draw = (): void => {
+      const now = notices.read()
+      for (const [id, held] of shown) {
+        if (now.get(id) === held.notice) continue
+        shown.delete(id)
+        notifier.manager.close(held.toast)
+      }
+      const staying = [...now].find(([, notice]) => notice.stays)?.[0]
+      for (const [id, notice] of now) {
+        if (shown.has(id) || (staying !== undefined && id !== staying)) continue
+        const toast = notifier.notify({
+          ...notice,
+          name: id,
+          // Ours to close: a dismissal is the person's only while this notice still stands.
+          dismissed: () => {
+            if (shown.get(id)?.toast !== toast) return
+            shown.delete(id)
+            if (notice.stays) return draw()
+            notices.clear(id)
+            notice.dismissed?.()
+          },
+        })
+        shown.set(id, { toast, notice })
+      }
+    }
+    draw()
+    const stop = notices.subscribe(draw)
+    return () => {
+      stop()
+      for (const [id, held] of shown) {
+        shown.delete(id)
+        notifier.manager.close(held.toast)
+      }
+    }
+  }, [notices, notifier])
+  return <Toasts notifier={notifier} />
 }
 
-function PageHead({ state, store }: { state: ShellState; store: ShellStore }) {
-  const offered = state.startWork && (state.page === 'terminals' || state.page === 'board')
-  const recovering = state.linkLost || (state.page === 'terminals' && state.terminalLost)
-  const action = offered
-    ? <Button id="show-start-work" className="control" variant={recovering || state.paneAsks ? 'secondary' : 'primary'}
-      aria-haspopup="dialog" onClick={() => store.handlers.startWork()}>{state.startWork}</Button>
-    : null
-  const head = (page: ShellPage): ReactNode => <header className="page-head" data-page={page}>
-    <p className="crumb">{[state.runner.label, state.repository].filter(Boolean).join(' · ')}</p>
-    <div className="title-row">
-      <h1 id="page-title">{titleOf(page, state)}</h1>
-      {action}
-    </div>
-  </header>
-  return <Routes location={{ pathname: `/${state.page}` }}>
-    {(['terminals', 'needs', 'board', 'plan', 'landings', 'engine', 'workflow', 'ticket'] as const).map(page =>
-      <Route key={page} path={`/${page}`} element={head(page)} />)}
-  </Routes>
-}
-
-/// A router that goes nowhere: the head's `Routes` only picks which head to
-/// draw for the page, and every link in it is a handler's.
-function stay(): Navigator {
-  const href = (to: Parameters<Navigator['createHref']>[0]) =>
-    typeof to === 'string' ? to : `${to.pathname ?? ''}${to.search ?? ''}${to.hash ?? ''}`
-  return { createHref: href, go() {}, push() {}, replace() {} }
-}
-const NOWHERE = stay()
-
-/// What fills the frame's page slot: the banners, the head (at work, but not
-/// over a terminal: its own bar names it), and the old screens. Before work
-/// (Connect, enrolling, the runner screens) the frame is bare, with no sidebar and so no
-/// Settings in it: a Settings button at the foot keeps the account's controls
-/// and Sign Out in reach there, as the old footer did (ov-1778).
+/// What fills the frame's page slot: the old screens. Before work (Connect, enrolling, the runner screens) the frame is bare,
+/// with no sidebar and so no Settings in it: a Settings button at the foot keeps the account's controls and Sign Out
+/// in reach there, as the old footer did (ov-1778).
 ///
-/// `screen` is a Glacier screen that stands in for the old page showing (the
-/// Board, ov-1756, Landings, ov-1759, and the Plan, ov-1758): it takes the head's and the body's place, and the old
-/// nodes stay mounted, hidden, for the code that finds them by id.
+/// `screen` is a Glacier screen that stands in for the old page showing (the Board, ov-1756, Landings, ov-1759, the
+/// Plan, ov-1758, a ticket, ov-1757, a terminal, ov-1760): it takes the body's place, and the old nodes stay mounted,
+/// hidden, for the code that finds them by id.
 export function LegacyPage({ store = defaultStore, onSettings, screen }: { store?: ShellStore; onSettings?: () => void; screen?: (state: ShellState) => ReactNode }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)
   const work = state.screen === 'work'
   const glacier = work ? screen?.(state) : null
   return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
-    <Legacy view={VIEWS.banners} state={state} className="banners" />
-    {work && !glacier && state.page !== 'terminals' && <Router location={{ pathname: '/' }} navigator={NOWHERE}><PageHead state={state} store={store} /></Router>}
-    {glacier && <Legacy view={VIEWS.link} state={state} className="page-link" />}
+    <NoticeToasts notices={store.notices} />
     {glacier}
     <Legacy view={VIEWS.screens} state={state} className="page-body" hidden={!!glacier} />
     {!work && !state.local && onSettings && <footer className="bare-foot">
@@ -194,17 +156,11 @@ export function legacyTools(state: ShellState): { id: string; label: string; dis
   if (state.screen !== 'work') return []
   const tools: { id: string; label: string; disabled?: boolean; keys?: string }[] = []
   if (state.startWork) tools.push({ id: 'start', label: state.startWork })
-  for (const tool of ['orchestrator', 'workflow', 'engine', 'commands'] as const satisfies readonly ShellTool[]) {
+  for (const tool of ['workflow', 'shortcuts'] as const satisfies readonly ShellTool[]) {
     tools.push({ id: tool, label: state.tools[tool].label, disabled: state.tools[tool].disabled })
   }
   tools.push({ id: 'runner', label: state.runner.label ? `Runner: ${state.runner.label}` : 'Runner' })
   if (!state.local) tools.push({ id: 'add-runner', label: 'Add a New Runner' }, { id: 'devices', label: 'Devices' })
   if (state.lost) tools.push({ id: 'lost', label: `Lost Terminals (${state.lost})` })
   return tools
-}
-
-/// The old orchestrator pane, in the frame's pane slot.
-export function LegacyPane({ store = defaultStore }: { store?: ShellStore }): ReactNode {
-  const state = useSyncExternalStore(store.subscribe, store.read)
-  return <Legacy view={VIEWS.side} state={state} className="side-pane" />
 }

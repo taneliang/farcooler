@@ -146,6 +146,7 @@ pub fn words() -> Value {
             "none": "No agent is working on this ticket, so it has no terminal.",
             "bar": "tmux · {key} · {columns} × {rows}", "typing": "Typing goes to the agent",
         },
+        "terminalPage": { "activity": "Activity", "terminal": "Terminal", "message": "Message this agent", "tabs": "Views", "log": "What this agent did", "typingShell": "Typing goes to the shell", "bar": "tmux · {columns} × {rows}" },
         "copied": "Link copied",
         "menu": {
             "worktree": "Open worktree", "files": "Browse files", "runs": "Workflow runs",

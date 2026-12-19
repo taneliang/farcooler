@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('fc-web', () => ({ connect: vi.fn(), connectLocal: vi.fn(async (conn: unknown) => ({ conn })) }))
 
-import { CHANNELS, Hub, type LinkKey, panesFor, TAB_CHANNELS } from '../src/client/shared/hub'
+import { CHANNELS, Hub, type LinkKey, TAB_CHANNELS } from '../src/client/shared/hub'
 import { LATE } from '../src/client/passkey-prompt'
 import { SharedTab, signInOver } from '../src/client/shared/page'
 import type { SessionSigner } from '../src/client/session-key'
@@ -87,9 +87,9 @@ function world({ keeps = true, sessions = CHANNELS } = {}) {
     return { authenticatorData: b, clientDataJSON: b, signature: b }
   }
   /// Sign in as a page does: join, or dial and log in.
-  async function signIn(t: SharedTab, { key = KEY, automatic = false, sign = assert, sessionKey = undefined as undefined | SessionSigner, onPanes = undefined as undefined | ((n: number) => void) } = {}) {
+  async function signIn(t: SharedTab, { key = KEY, automatic = false, sign = assert, sessionKey = undefined as undefined | SessionSigner } = {}) {
     const conn = (await t.join(key)) ?? (await t.offer(await dial(TARGET, 'fc-keep.1'), TARGET))
-    const runner = await signInOver(conn, key, { assert: sign, sessionKey, onLost() {}, automatic, onPanes })
+    const runner = await signInOver(conn, key, { assert: sign, sessionKey, onLost() {}, automatic })
     return Object.assign(conn, { open: () => (conn as unknown as { channel(): Promise<TunnelConn> }).channel(), session: { conn: (runner as unknown as { conn: TunnelConn }).conn, shared: conn } })
   }
   return { net, channels, hub, tab, signIn, assert, dial, dials, tunnels, counts: () => ({ logins, touches }) }
@@ -295,7 +295,7 @@ describe('one login for every tab', () => {
 
   it('gives a tab a login of its own when the one there has no channel left, and never the full one again', async () => {
     // Every size sshd may be set to: a session each, and a terminal beside it.
-    for (const sessions of [2, 3, 4, 5]) {
+    for (const sessions of [2, 3]) {
       const w = world({ sessions })
       const a = await w.signIn(await w.tab())
       await a.open()
@@ -322,17 +322,17 @@ describe('one login for every tab', () => {
     expect(w.counts()).toEqual({ logins: 2, touches: 2 })
   })
 
-  it('has a channel for every tab’s session and split, at any limit it shares', async () => {
-    for (const sessions of [6, 7, 8, 9, 10]) {
+  it('has a channel for every tab’s session and terminal, at any limit it shares', async () => {
+    for (const sessions of [4, 5, 6, 7, 8, 9, 10]) {
       const w = world({ sessions })
       const conns = []
       for (let i = 0; i < 5; i++) conns.push(await w.signIn(await w.tab()))
-      for (const conn of conns) for (let pane = 1; pane < TAB_CHANNELS; pane++) await conn.open()
+      for (const conn of conns) for (let extra = 1; extra < TAB_CHANNELS; extra++) await conn.open()
       expect(w.counts().logins, `${sessions}`).toBe(Math.ceil(5 / Math.floor(sessions / TAB_CHANNELS)))
     }
   })
 
-  it('tells a tab alone on a full login at once, so its panes make room', async () => {
+  it('tells a tab alone on a full login at once', async () => {
     const w = world({ sessions: 2 })
     const a = await w.signIn(await w.tab())
     await a.open()
@@ -343,33 +343,20 @@ describe('one login for every tab', () => {
 
   it('waits for the channels a tab is still giving back', async () => {
     const w = world()
-    const a = await w.signIn(await w.tab(), { onPanes: n => { if (n < 7) setTimeout(() => held.splice(n).forEach(c => c.close()), 300) } })
+    const a = await w.signIn(await w.tab())
     const held: TunnelConn[] = []
-    for (let pane = 0; pane < 7; pane++) held.push(await a.open())
+    // All ten, with its session's.
+    for (let i = 1; i < CHANNELS; i++) held.push(await a.open())
+    setTimeout(() => held.forEach(c => c.close()), 300)
     const b = await w.signIn(await w.tab())
-    for (let pane = 1; pane < TAB_CHANNELS; pane++) await b.open()
+    for (let extra = 1; extra < TAB_CHANNELS; extra++) await b.open()
     expect(w.counts().touches).toBe(1)
   })
 
-  it('shares out sshd’s ten channels, and takes no tab past its cap', async () => {
+  it('takes no tab past what sshd’s ten channels hold', async () => {
     const w = world()
-    const panes: number[] = []
-    const theirs: number[] = []
-    const first = await w.tab()
-    await w.signIn(first, { onPanes: n => panes.push(n) })
-    const others = []
-    for (let i = 1; i < 3; i++) {
-      others.push(await w.tab())
-      await w.signIn(others.at(-1)!, { onPanes: n => theirs.push(n) })
-    }
-    await soon()
-    expect(panes.filter((n, i) => n !== panes[i - 1])).toEqual([7, 3, 2])
-    // A tab that joins is told its share, not left to assume all of it.
-    expect(theirs[0]).toBe(3)
+    for (let i = 0; i < CHANNELS / TAB_CHANNELS; i++) await w.signIn(await w.tab())
+    expect(w.counts()).toEqual({ logins: 1, touches: 1 })
     expect(await (await w.tab()).join(KEY)).toBeNull()
-    for (let tabs = 1; tabs <= 3; tabs++) expect(tabs * (1 + panesFor(tabs)), `${tabs} tabs`).toBeLessThanOrEqual(CHANNELS)
-    for (const t of others) t.bye()
-    await soon()
-    expect(panes.at(-1)).toBe(7)
   })
 })

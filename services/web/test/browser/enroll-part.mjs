@@ -80,8 +80,9 @@ async function evictionWalk() {
   reports.vaultFull = true
   await page.reload()
   await connect(page)
-  await page.waitForSelector('#copy-note:not([hidden])', { timeout: 10_000 }).catch(() => failures.push('a refused copy wasn’t shown'))
-  const said = await page.textContent('#copy-note-text')
+  const note = page.locator('.ui-toast[data-notice="copy"]')
+  await note.waitFor({ state: 'attached', timeout: 10_000 }).catch(() => failures.push('a refused copy wasn’t shown'))
+  const said = await note.textContent()
   if (!/Sign out of a browser you no longer use/.test(said ?? '')) failures.push(`a full account’s refusal said “${said}”`)
   await shoot(page, 'copy-refused')
   reports.vaultFull = false

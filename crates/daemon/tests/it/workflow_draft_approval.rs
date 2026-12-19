@@ -816,63 +816,75 @@ async fn ov1468_refuses_a_foreign_operation_pin_even_when_the_adapter_changed() 
     host.close().await;
 }
 
-/// ov-1486: the web's Engine view over a real session and a real runner. A signed-in person reads the draft
-/// whole, declines one, approves another, and cancels the run the published workflow starts.
+/// Needs You's item for `card`, as the web reads it, if it is there.
+async fn needs(session: &farcooler_client::session::Session, card: Uuid) -> Option<serde_json::Value> {
+    session.needs_you().await.unwrap()["items"].as_array().unwrap().iter()
+        .find(|item| item["task"]["id"] == card.to_string().as_str()).cloned()
+}
+/// A press of one of that item's answers: the card's `task.note`, as the person at this client.
+async fn answer(session: &farcooler_client::session::Session, card: Uuid, body: &str) {
+    session.task_note(farcooler_client::session::task_note_append(card, pb::TaskNoteKind::Answer, body)).await.unwrap();
+}
+
+/// ov-1486: the web over a real session and a real runner. A signed-in person reads a draft whole in Needs You,
+/// declines one and approves another, then closes a failed landing from its ⋯ menu.
 #[tokio::test]
-async fn ov1486_a_person_decides_a_draft_and_cancels_a_run_from_the_engine_view() {
-    use farcooler_client::engine_page::{Kind, Selection};
-    if as_a_person("ov1486_a_person_decides_a_draft_and_cancels_a_run_from_the_engine_view").await { return; }
+async fn ov1486_a_person_decides_a_draft_in_needs_you_and_closes_a_landing() {
+    if as_a_person("ov1486_a_person_decides_a_draft_in_needs_you_and_closes_a_landing").await { return; }
     let (dir, config) = configured().await;
     let host = Host::open(dir.path()).await;
     let (ws, mut link) = (host.workspace, host.connect().await);
     let session = farcooler_client::session::Session::connect_local(&host.socket).await.unwrap();
 
     let first = propose(&mut link, ws, bundle(&config, "ticket-push", "make lint"), "Lint first.").await;
-    let page = session.engine_page(ws).await.unwrap();
-    assert_eq!(page.drafts_problem, None);
-    let draft = page.drafts.first().expect("the draft waits on the view").clone();
-    assert_eq!(draft.question, asked(&host, card_of(&first)).0.body, "the whole question, not a cut of it");
-    // A press on a question the card no longer asks sends nothing.
-    let stale = session.engine_decide(ws, &draft.id, &Uuid::now_v7().to_string(), true).await.unwrap();
-    assert!(!stale.ok, "{stale:?}");
-    assert_eq!(pin(&host), None);
-    let declined = session.engine_decide(ws, &draft.id, &draft.note, false).await.unwrap();
-    assert!(declined.ok, "{declined:?}");
+    let card = card_of(&first);
+    let item = needs(&session, card).await.expect("the draft waits in Needs You");
+    let (ask, words) = asked(&host, card);
+    let (headline, rest) = ask.body.split_once("\n\n").expect("a headline, then the detail");
+    assert_eq!(item["question"], format!("{headline} · owner decides: {words} or decline\n\n{rest}"), "the whole question, not a cut of it");
+    assert_eq!(item["actions"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect::<Vec<_>>(), [words.as_str(), "decline"]);
+    answer(&session, card, "decline").await;
+    settles(&host, card, TaskStatus::Cancelled).await;
     assert_eq!(pin(&host), None, "declining publishes nothing");
-    assert!(session.engine_page(ws).await.unwrap().drafts.is_empty());
-    let again = session.engine_decide(ws, &draft.id, &draft.note, true).await.unwrap();
-    assert!(!again.ok, "a declined draft can't be approved: {again:?}");
+    assert_eq!(needs(&session, card).await, None);
+    answer(&session, card, &words).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(pin(&host), None, "a declined draft can't be approved");
 
-    propose(&mut link, ws, bundle(&config, "ticket-push", "make check"), "Gate every push on make check.").await;
-    let draft = session.engine_page(ws).await.unwrap().drafts.first().expect("the second draft").clone();
-    let approved = session.engine_decide(ws, &draft.id, &draft.note, true).await.unwrap();
-    assert!(approved.ok, "{approved:?}");
-    let published = pin(&host).expect("approving published it");
+    let second = propose(&mut link, ws, bundle(&config, "ticket-push", "make check"), "Gate every push on make check.").await;
+    let card = card_of(&second);
+    let item = needs(&session, card).await.expect("the second draft");
+    answer(&session, card, item["actions"][0]["id"].as_str().unwrap()).await;
+    settles(&host, card, TaskStatus::Done).await;
+    assert!(pin(&host).is_some(), "approving published it");
 
-    let long = "Engine: land a batched push even when the target branch moves while the gate is still running";
-    let ticket = host.service.store.create_task(ws, long, farcooler_store::models::Actor::User).unwrap().key;
-    let state = call(&mut link, ws, Action::Get).await;
-    let enqueued = call(&mut link, ws, Action::Enqueue { item: ticket.clone(), pin: published,
-        mutation: Mutation { id: "engine-view-run".into(), revision: state["state"]["revision"].as_u64().unwrap_or(0), epoch: 1,
-            sequence: state["state"]["source_sequences"]["wire:owner"].as_u64().unwrap_or(0) + 1 } }).await;
-    assert!(enqueued.pointer("/receipt/result/Ok").is_some(), "{enqueued}");
-    // The engine is running the new run, so its row can move between the look and the press; look again if so.
-    let cancelled = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        loop {
-            let page = session.engine_page(ws).await.unwrap();
-            assert!(serde_json::to_string(&page.view).unwrap().contains(long), "the row has its ticket's title");
-            let offer = page.actions.get(&ticket).and_then(|offers| offers.iter().find(|o| o.kind == Kind::Cancel));
-            let Some(offer) = offer else { panic!("no cancel offered: {:?}", page.actions) };
-            let outcome = session.engine_act(ws, Selection { item: ticket.clone(), kind: Kind::Cancel,
-                guard: offer.guard.clone(), reason: None }).await.unwrap();
-            if outcome.ok { return outcome; }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-    }).await.expect("the cancel was taken");
-    assert!(cancelled.ok);
-    let after = call(&mut link, ws, Action::Get).await;
-    let item = &after["state"]["items"][&ticket];
-    assert!(item.is_null() || matches!(item["phase"].as_str(), Some("Cancelling" | "Cancelled" | "Uncertain")), "{item}");
+    // A failed landing, put in the engine's state as one that ended: nothing runs it.
+    use farcooler_workflow::{Command, Definition, Grant, GroupOf, Input, Phase, State};
+    let definition = Definition::coding();
+    let mut state = host.service.store.workflow_state(&ws.to_string()).unwrap()
+        .unwrap_or_else(|| State::empty(ws.to_string(), 1));
+    let empty = State::empty(ws.to_string(), state.epoch);
+    let input = Input { schema: empty.schema, id: "event".into(), workspace: empty.workspace.clone(), expected_revision: empty.revision,
+        epoch: empty.epoch, source: "test".into(), source_sequence: 1, now_ms: 100, grant: Grant::Controller,
+        landing_holds: Default::default(), busy_resources: Default::default(),
+        command: Command::Enqueue { item: "group-7-a".into(), definition: definition.clone(), policy_pin: "policy".into(),
+            resource: "group-7-a".into(), dependencies: Default::default(), initial_candidate: None } };
+    let mut group = farcooler_workflow::step(&empty, &input).unwrap().state.items.remove("group-7-a").unwrap();
+    group.group_of = Some(GroupOf { name: "landing".into(), pin: definition.pin() });
+    group.phase = Phase::Failed;
+    state.items.insert("group-7-a".into(), group);
+    host.service.store.workflow_state_for_tests(&state).unwrap();
+
+    let landing = farcooler_workflow::group_landing_id(&ws.to_string(), "group-7-a");
+    let menu = session.workflow_call("landing.repairs", serde_json::json!({ "workspace": ws, "landing": landing, "failed": true }))
+        .await.unwrap();
+    let close = menu.as_array().unwrap().iter().find(|r| r["kind"] == "cancel").unwrap_or_else(|| panic!("{menu}"));
+    let outcome = session.workflow_call("landing.repair", serde_json::json!({ "workspace": ws, "landing": landing,
+        "press": { "item": close["item"], "kind": close["kind"], "guard": close["guard"] } })).await.unwrap();
+    assert_eq!(outcome["ok"], true, "{outcome}");
+    let after = host.service.store.workflow_state(&ws.to_string()).unwrap().unwrap();
+    let group = after.items.get("group-7-a");
+    assert!(group.is_none_or(|i| matches!(i.phase, Phase::Cancelling | Phase::Cancelled | Phase::Uncertain) && i.stopping.is_some()), "{group:?}");
     drop((link, session));
     host.close().await;
 }

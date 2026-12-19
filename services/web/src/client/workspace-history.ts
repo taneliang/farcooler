@@ -1,7 +1,7 @@
 import { links } from './readable-links'
 import { moveUrl } from './url-moves'
 import { destination, linkedRunner } from './work-screen'
-import type { Page, Slot, Tab } from './workspace-layout'
+import type { Page, Tab } from './shortcuts'
 
 export interface Route {
   space: string | null
@@ -14,7 +14,6 @@ export interface Route {
   boardTab?: string
   /// The agent its open ticket shows, by its terminal, when one was asked for: the `agent` the frame reads.
   boardAgent?: string
-  slot?: Slot
   ticket?: { runner: string; id: string; key: string; title: string; record?: boolean }
 }
 

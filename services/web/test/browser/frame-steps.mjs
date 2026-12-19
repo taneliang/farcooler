@@ -132,6 +132,16 @@ export const agentTitles = page => page.$$eval('.g-sidebar .g-agent', rows => ro
 /// Open the terminal with these words from the Agents list.
 export const openTerminal = (page, name) => terminalRows(page).filter({ hasText: name }).first().click()
 
+/// Open `row`'s terminal and have its screen in front: an agent's page opens on its Activity (ov-1760), and a
+/// shell's is its screen alone.
+export async function openScreen(page, row) {
+  await row.click()
+  const tab = page.locator('.g-ticket-page').getByRole('tab', { name: 'Terminal', exact: true })
+  const host = page.locator('.g-ticket-page .g-term-host')
+  await tab.or(host).first().waitFor({ timeout: 30_000 })
+  if (await tab.count()) await tab.click()
+}
+
 /// The words of the terminal the page shows, as the Agents list lights it.
 export const shownTerminal = page => page.evaluate(() => {
   const row = document.querySelector('.g-sidebar .g-agent[aria-current="page"]')

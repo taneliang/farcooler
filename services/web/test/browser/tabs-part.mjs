@@ -8,13 +8,12 @@
 // data channel in the stand-in's place, to check both ends speak one wire.
 //
 // Every assertion any tab's virtual authenticator makes is a touch. sshd's own
-// log counts the logins. Five tabs with a split each, and two on a runner that
+// log counts the logins. Seven tabs with a terminal each, and two on a runner that
 // allows two channels, must all work: a tab the login has no room for signs in
 // for itself. Then Sign Out in one tab must end the login for both.
 import { appWalk, authenticator, CONNECTED, edit, enrolled, failures, LIVE, me, openStudio, origin, runner, second as behind, session, shoot, SIBLING, startSecond, studio, touches, watch } from './app-host.mjs'
-import { openTerminal, pickSpace, runCommand, showNeeds, terminalRows, waitForOptions } from './frame-steps.mjs'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { openScreen, showNeeds, terminalRows } from './frame-steps.mjs'
+import { readFileSync } from 'node:fs'
 import { connectIfAsked } from './walk-parts.mjs'
 
 const logins = () => [runner, behind].flatMap(r => (r ? readFileSync(r.log, 'utf8').split('\n') : [])).filter(line => /Accepted publickey/.test(line)).length
@@ -29,7 +28,7 @@ async function arrive(page) {
 
 /// Type into the first terminal, and see the runner take it.
 async function types(page, text) {
-  if (!(await page.locator(LIVE).count())) await terminalRows(page).first().click()
+  if (!(await page.locator(LIVE).count())) await openScreen(page, terminalRows(page).first())
   await page.waitForSelector(LIVE, { timeout: 30_000 })
   await page.locator(`${LIVE} .xterm-helper-textarea`).focus()
   await page.keyboard.type(text)
@@ -194,49 +193,34 @@ await appWalk(async () => {
   await second.close()
 
   // No room left on a login (sshd's MaxSessions): the tab that finds none signs
-  // in for itself, and every terminal on screen works in every tab. Three tabs
-  // of a session and a split's two terminals fit in ten channels.
-  const splitWorks = async (tab, what) => {
-    for (const stage of ['#terminal', '#side-stage']) {
-      await tab.waitForSelector(`${stage} [data-attached="true"]:not([hidden])`, { timeout: 20_000 }).catch(() => failures.push(`${what}: ${stage} never showed its terminal`))
-    }
-    const notes = await tab.evaluate(() => ['pane-note', 'side-note'].map(id => document.getElementById(id)).filter(e => e && !e.hidden).map(e => e.textContent))
+  // in for itself, and the terminal on screen works in every tab. Five tabs of
+  // a session and a terminal fit in ten channels.
+  const terminalWorks = async (tab, what) => {
+    await tab.waitForSelector(LIVE, { timeout: 30_000 }).catch(() => failures.push(`${what} never showed its terminal`))
+    const notes = await tab.locator('.g-term-note').allTextContents()
     if (notes.length) failures.push(`${what} said ${JSON.stringify(notes)}`)
   }
-  // The fake daemon's Billing workspace has a shell and an agent.
-  writeFileSync(join(runner.dir, 'billing'), '')
-  await page.reload()
-  await arrive(page)
-  await waitForOptions(page, options => options.includes('Billing · Studio'))
-  await pickSpace(page, 'Billing · Studio')
-  await openTerminal(page, 'billing shell')
-  await page.waitForSelector(LIVE, { timeout: 60_000 })
-  await runCommand(page, 'Commands')
-  await page.locator('#workspace-commands').getByRole('button', { name: /^Split Pane/ }).click()
-  await page.waitForFunction(() => document.getElementById('workspace-side')?.dataset.focused === 'true')
-  await openTerminal(page, 'billing agent')
-  await page.locator('#workspace-side').getByRole('button', { name: 'Raw Terminal' }).click()
-  await splitWorks(page, 'the first tab')
-  const at = page.url()
+  if (!(await page.locator(LIVE).count())) await openScreen(page, terminalRows(page).first())
+  await terminalWorks(page, 'the first tab')
   const tabs = [page]
   const before = { touches, logins: logins() }
-  for (let n = 2; n <= 5; n++) {
-    await costs(`tab ${n} with a split`, async () => {
+  for (let n = 2; n <= 7; n++) {
+    await costs(`tab ${n} with a terminal`, async () => {
       const tab = await context.newPage()
       tabs.push(tab)
       watch(tab)
       await authenticator(context, tab)
-      await tab.goto(at)
+      await tab.goto(origin)
       const asked = await arrive(tab)
-      await splitWorks(tab, `tab ${n}`)
+      if (!(await tab.locator(LIVE).count())) await openScreen(tab, terminalRows(tab).first())
+      await terminalWorks(tab, `tab ${n}`)
       return asked
-    }, { free: n !== 4 })
+    }, { free: n !== 6 })
   }
-  if (touches - before.touches !== 1 || logins() - before.logins !== 1) failures.push(`five tabs with a split cost ${touches - before.touches} touches and ${logins() - before.logins} logins after the first, not 1`)
-  for (const [i, tab] of tabs.entries()) await splitWorks(tab, `tab ${i + 1} with five open`)
-  await shoot(tabs.at(-1), 'fifth-tab-split')
+  if (touches - before.touches !== 1 || logins() - before.logins !== 1) failures.push(`seven tabs with a terminal cost ${touches - before.touches} touches and ${logins() - before.logins} logins after the first, not 1`)
+  for (const [i, tab] of tabs.entries()) await terminalWorks(tab, `tab ${i + 1} with seven open`)
+  await shoot(tabs.at(-1), 'seventh-tab')
   for (const tab of tabs.slice(1)) await tab.close()
-  await page.click('#close-split')
 
   await runner.limit(2)
   await dropped()

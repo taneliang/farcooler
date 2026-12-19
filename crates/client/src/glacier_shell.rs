@@ -286,7 +286,7 @@ pub fn words() -> Value {
         },
         "runner": "Runner",
         "lost": "{n} lost terminals",
-        "help": { "title": "Keyboard map", "close": "Done" },
+        "help": { "title": "Keyboard map", "close": "Done", "rebind": "Change Shortcuts…" },
         "keys": {
             "palette": "Search and run a command", "composer": "The orchestrator's composer, and back",
             "pane": "Fold or dock the orchestrator", "sidebar": "Show or hide the sidebar",
@@ -528,9 +528,9 @@ fn grouped(n: u64) -> String {
     out
 }
 
-/// The approve answer of a workflow draft's question, if `item` is one: the
-/// Engine's test (`engine_page::asked`), on what Needs You carries. Its options
-/// are exactly `approve <code>` and `decline`, and the question shows the code.
+/// The approve answer of a workflow draft's question, if `item` is one, from
+/// what Needs You carries. Its options are exactly `approve <code>` and
+/// `decline`, and the question shows the code.
 fn draft_approval(item: &Value) -> Option<&str> {
     if item["kind"] != "decision" { return None }
     let ids: Vec<&str> = item["actions"].as_array()?.iter().filter_map(|a| a["id"].as_str()).collect();

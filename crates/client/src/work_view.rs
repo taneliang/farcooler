@@ -291,6 +291,9 @@ pub fn failure(word: &str, code: &str, what: &str) -> &'static str {
             farcooler_core::error::sentence(reason).unwrap_or_default(),
         (_, _, "terminal_state_unknown" | "terminal_state_changed") => "The terminal’s state changed. Refresh it before trying again.",
         ("writer_keys_refused", _, _) => "Keys typed while waiting for terminal input were not sent.",
+        // Never sent: the page had no link, or another command still out.
+        ("not_connected", _, _) => "Not sent. There’s no connection to the runner. Try again once it reconnects.",
+        ("command_running", _, _) => "Not sent. Another command is still running. Try again when it finishes.",
         ("closed", _, _) => "The runner connection was lost. Reconnect and check whether the action finished before trying again.",
         ("runner_too_old", _, _) => "Update Far Cooler on the runner to use this action.",
         _ => "The runner couldn’t finish this action. Refresh the list and check its current state before trying again.",
@@ -413,7 +416,7 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
                 "The runner couldn’t start this terminal. Restart it to try again."
             } else if !running { "This terminal is currently unavailable." } else { "" },
             "access": if readable { "" } else { "Read-only" },
-            "rename": control.then_some(json!({"label": "Rename", "prompt": "Terminal name"})),
+            "rename": control.then_some(json!({"label": "Rename Terminal"})),
             "close": close.then(|| json!({
                 "label": "Close Terminal",
                 "prompt": if matches!(t.state.as_str(), "running" | "starting") {

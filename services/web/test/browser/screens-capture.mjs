@@ -118,24 +118,10 @@ function arrange(name) {
       $('work-changes').querySelector('pre').textContent = ' services/web/src/client/tokens.css | 120 +++++-----\n services/web/src/client/app.css    |  88 ++++---'
       open('work-changes')
       break
-    case 'banners':
-      for (const id of ['update', 'notify-invite', 'copy-note']) $(id).hidden = false
-      say('copy-note-text', 'Copied the command.')
-      $('link-note').hidden = false
-      say('link-title', 'Lost the connection to studio')
-      say('link-detail', 'Far Cooler is trying again.')
-      $('link-action').hidden = false
-      break
-    case 'start-work':
-      document.getElementById('show-start-work').click()
-      break
-    case 'commands':
-      document.getElementById('show-commands').click()
-      break
   }
 }
 
-const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'devices', 'sign-out', 'saved-copies', 'changes', 'banners', 'start-work', 'commands']
+const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'devices', 'sign-out', 'saved-copies', 'changes']
 const failures = []
 for (const scheme of ['light', 'dark']) {
   for (const width of [1280, 320]) {

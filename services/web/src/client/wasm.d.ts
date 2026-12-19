@@ -13,7 +13,6 @@ declare module 'fc-web' {
   export function ticketWords(): string
   type WriterInput = 'claiming' | 'writable' | 'viewing'
   /// The composer projection, as JSON with can_send and problem fields.
-  export function composerInput(input: WriterInput, sending: boolean, connected: boolean, hasDraft: boolean): string
   /// What a pane does with its held keys, as JSON with changed, flush,
   /// discard and problem fields.
   export function terminalInputChange(previous: WriterInput, next: WriterInput, buffered: boolean): string
@@ -127,15 +126,10 @@ declare module 'fc-web' {
   ): Promise<WebLink>
   export function build(): string
   export function recoveryView(count: number, current: boolean): string
-  /// The shared words (crates/client's `plan_view`): a request as JSON, the
-  /// answer as JSON. Pure; no I/O.
-  export function planView(request: string): string
   /// The workflow runs' presentation (crates/client's `workflow_presentation`), JSON in and out.
   export function workflowPresentation(request: string): string
   export function workspacePageAvailable(page: string, workspace: boolean, ticket: boolean): boolean
-  export function workspaceLayout(request: string): string
-  /** The Engine view's words (`engine_page::words`), as a JSON object. */
-  export function engineWords(): string
+  export function webShortcuts(request: string): string
   /// Glacier's frame (ov-1742), from crates/client's glacier_shell: its words as
   /// JSON, the Agents list's rows from `{workspace, terminals, needs}`, and the
   /// Needs you rows from `needs_you.list`; the last two answer `{changes}` JSON.
@@ -207,6 +201,7 @@ declare module 'fc-web' {
     /// The ticket a link names by key: `{id, key, workspace}` as JSON, or null.
     ticketByKey(key: string): Promise<string>
     board_intent(workspace: string, intent: string): Promise<void>
+    /** JSON `{ words, alert }`. */
     runtime_health(): Promise<string>
     review_files(worktree: string): Promise<string>
     review_patch(worktree: string, path: string): Promise<string>

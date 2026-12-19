@@ -17,7 +17,7 @@ import { appWalk, authenticator, enrolling, failures, makePasskey, me, origin, r
 import { atWork, runCommand } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 import { connectIfAsked } from './walk-parts.mjs'
-import { answerNeed, assert, chooseCheckout, CONNECTED, findTicket, followLanding, LIVE, nativeTakeover, newTerminal, recoverLost, reviewChanges, secondTab, startAgent, tmuxOutage, wait, writerStatus } from './workday-steps.mjs'
+import { answerNeed, assert, chooseCheckout, CONNECTED, findTicket, followLanding, LIVE, nativeTakeover, newTerminal, recoverLost, reviewChanges, secondTab, startAgent, tmuxOutage, typingHere, wait } from './workday-steps.mjs'
 
 await appWalk(async () => {
   const { context, page, passkeys } = session
@@ -110,7 +110,7 @@ await appWalk(async () => {
   assert(!seen.includes('Disconnected'), `the page asked for Reconnect after a dropped session: ${seen.join(' → ')}`)
   await page.waitForSelector(LIVE, wait)
   assert(page.url() === terminalUrl, 'reconnect retained the selected terminal')
-  await writerStatus(page).getByText('Writer', { exact: true }).waitFor(wait)
+  await typingHere(page)
   console.log('the selected pane came back by itself after its session dropped')
 
   await answerNeed(page)

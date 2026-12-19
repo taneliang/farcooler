@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
-import { Dialog } from '../../ui'
+import { Button, Dialog } from '../../ui'
 import { Linking } from '../../ui/states'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { parseRoute, type Route, type Screen } from '../route/route'
@@ -54,6 +54,8 @@ export interface ShellProps {
   /// frame's (Terminals, Engine, Workflow, a card from Needs you or the Plan)
   /// is the page, not the orchestrator's Home.
   legacy?: boolean
+  /// The page on show has a head of its own, which on a phone is the top bar.
+  ownHead?: boolean
   /// The screen the old page on show stands for while the URL names no view (ov-1778): the sidebar lights it,
   /// not the Board the route falls back to. Null, or left out, lights none (a terminal opened from Agents).
   current?: Screen | null
@@ -65,8 +67,6 @@ export interface ShellProps {
   onLost?(): void
   /// The runner in the sidebar foot: its health, switching runner, adding one, Devices (ov-1751 §5).
   onRunner?(): void
-  /// The orchestrator was asked for (its row in Agents): the pane should hold it.
-  onOrchestrator?(): void
   mac: boolean
   /// The Electron wrapper's bridge, when the page runs inside it.
   desktop: DesktopBridge | null
@@ -80,7 +80,8 @@ export interface ShellProps {
   pane(mode: PaneMode, at: PaneAt): ReactNode
   onWorkspace(id: string): void
   onSettings(): void
-  /// A plain shell was opened from the Agents list.
+  /// A terminal's own page: a plain shell or an agent with no ticket opened from the Agents list, or the
+  /// orchestrator's raw terminal.
   onShell?(terminal: string): void
 }
 
@@ -169,8 +170,10 @@ export function Shell(props: ShellProps): ReactNode {
   const openAgent = useCallback((agent: Entity<'agent'>): void => {
     // A plain shell's row isn't drawn as asking, so it opens its terminal whatever it has on Needs you.
     const ask = agent.orchestrator || agent.shell ? null : askOf(store.read(), agent.terminal)
-    if (agent.orchestrator) {
-      props.onOrchestrator?.()
+    if (agent.orchestrator && !agent.stopped) {
+      // Its thread is the pane, which is there already; its row is the way to its raw terminal (ov-1751 §5).
+      props.onShell?.(agent.terminal)
+    } else if (agent.orchestrator) {
       if (phone) go('home')
       else if (mode === 'collapsed') actions.setSheet(true)
       askComposer(n => n + 1)
@@ -181,7 +184,7 @@ export function Shell(props: ShellProps): ReactNode {
     } else if (agent.ticket) {
       nav.go({ ...parseRoute(new URL(nav.read()), 'board'), screen: 'board', ticket: agent.ticket, tab: null, agent: agent.terminal })
     } else props.onShell?.(agent.terminal)
-  }, [phone, mode, go, nav, actions, store, props.onShell, props.onOrchestrator])
+  }, [phone, mode, go, nav, actions, store, props.onShell])
 
   const paneAt = useMemo((): PaneAt => ({
     route: { ...route, screen },
@@ -341,7 +344,9 @@ export function Shell(props: ShellProps): ReactNode {
   }
 
   const desktop = props.desktop ? props.desktop.platform : undefined
-  const ownHead = screen === 'board' && !!route.ticket && !legacy
+  /// Rebinding the app's own commands, offered beside the key map (ov-1751 §5).
+  const shortcuts = props.tools?.find(tool => tool.id === 'shortcuts' && !tool.disabled)
+  const ownHead = (screen === 'board' && !!route.ticket && !legacy) || (!!props.ownHead && legacy)
   const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
     <Sidebar
       words={words} mode={over ? 'full' : side} route={route} href={hrefOf} screen={lit} terminal={terminal} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
@@ -356,7 +361,7 @@ export function Shell(props: ShellProps): ReactNode {
     <div ref={root} className="g-shell" data-viewport={viewport} data-sidebar={side} data-pane={paneHidden ? 'none' : mode}
       data-desktop={desktop} data-screen={screen} data-workspace={props.workspace || undefined}>
       <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
-      {/* An open ticket's own head is the top bar on a phone: Back, its key and its menu (ov-1751). */}
+      {/* An open ticket's own head, or a terminal page's, is the top bar on a phone: Back, its name and menu (ov-1751). */}
       {phone && !props.bare && !ownHead && (
         <header className="g-phonetop">
           <button type="button" className="g-switch" data-ui="switch" onClick={() => openPalette('workspaces')}>
@@ -389,11 +394,12 @@ export function Shell(props: ShellProps): ReactNode {
         )}
       </div>
       {phone && !props.bare && <TabBar busy={ownHead ? props.runner.busy : undefined} words={words} workspace={props.workspace} runner={props.runner}
-        onOpenAgent={openAgent} onRunner={props.onRunner ?? props.onSettings} onSettings={props.onSettings} screen={legacy && props.current ? props.current : screen} href={hrefOf} onGo={go} />}
+        onOpenAgent={openAgent} onRunner={props.onRunner ?? props.onSettings} onSettings={props.onSettings} screen={legacy ? props.current ?? null : screen} href={hrefOf} onGo={go} />}
       <Palette open={palette !== null} tickets={palette === 'all' && !props.bare} workspace={props.workspace} heading={words.palette.tickets}
         onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
       <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
         <KeyMap words={words} mac={mac} />
+        {shortcuts && <Button variant="ghost" className="g-keymap-rebind" onClick={() => { setHelp(false); props.onTool?.(shortcuts.id) }}>{words.help.rebind}</Button>}
       </Dialog>
     </div>
   )

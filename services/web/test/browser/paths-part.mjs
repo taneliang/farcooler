@@ -63,7 +63,7 @@ import { brotliDecompressSync } from 'node:zlib'
 
 import { build } from 'esbuild'
 
-import { openTerminal, pickSpace, runCommand, terminalRows } from './frame-steps.mjs'
+import { openScreen, openTerminal, pickSpace, runCommand, terminalRows } from './frame-steps.mjs'
 import { fileFlag, finish, flag, shots as shotsDir } from './journey.mjs'
 import { startRtc, startTurn } from './rtc-stub.mjs'
 import { connectIfAsked, enroll, launch, passkeyParts, removeScratch, router, scratchSshd, SCREEN_WITHIN_MS, softPasskey, statusSays, webkitDroppedSend } from './walk-parts.mjs'
@@ -128,8 +128,9 @@ await rtc.runner('studio', sshd.port)
 const serve = router(request => rtc.fetch(request, handle), brotliDecompressSync)
 
 const sleepMs = n => new Promise(r => setTimeout(r, n))
-const LIVE = '#terminal .terminal-host:not(.chat-host):not([hidden])[data-attached="true"]'
-const CHAT = '.chat-host:not([hidden])'
+const LIVE = '.g-term-host .terminal-host[data-attached="true"]'
+const ACTIVITY = '.g-ticket-activity'
+const LINK = '.ui-toast[data-notice="link"]'
 /// The Agents list's rows that open a terminal (frame-steps' terminalRows).
 const MAIN_ROWS = '.g-sidebar .g-agent:not([data-kind="orchestrator"])'
 /// What any one Playwright action or wait may take unless it says otherwise: a
@@ -192,7 +193,7 @@ async function connect(s) {
   }
   // Chromium's later loads take the login up over a new tunnel (ov-1898).
   await connectIfAsked(page)
-  const onScreen = () => page.evaluate(() => [...document.querySelectorAll('#status:not([hidden]), #link-note:not([hidden]), #pane-note:not([hidden])')].map(x => x.textContent?.trim()).join(' | ')).catch(() => '')
+  const onScreen = () => page.evaluate(() => [...document.querySelectorAll('#status:not([hidden]), .ui-toast[data-notice="link"], .g-term-note')].map(x => x.textContent?.trim()).join(' | ')).catch(() => '')
   // The landing is the Board (ov-1778), which attaches no pane: a terminal is
   // opened from the Agents list once the runner's agents arrive. Before
   // ov-1791 this waited for a pane the Board never opens, 60 s a connect.
@@ -200,7 +201,7 @@ async function connect(s) {
     throw new Error(`no terminal row in the Agents list (${MAIN_ROWS}) after Connect; on screen: ${await onScreen()}; ${e.message.split('\n')[0]}`)
   })
   await pickSpace(page, /Main · /)
-  await terminalRows(page).first().click()
+  await openScreen(page, terminalRows(page).first())
   await page.waitForSelector(LIVE, { timeout: 60_000 }).catch(async e => {
     throw new Error(`no live pane (${LIVE}) after opening a terminal from the Agents list; on screen: ${await onScreen()}; ${e.message.split('\n')[0]}`)
   })
@@ -212,23 +213,23 @@ async function health(page) {
 }
 const pathSays = (page, want) => waitFor(`the runner line to say "${want}"`, async () => (await health(page)) === want)
 
-/// A terminal takes a keystroke the runner gets, and the agent's chat shows
+/// A terminal takes a keystroke the runner gets, and an agent's Activity shows
 /// its reply and delivers a message.
 async function terminalAndChat(page, tag) {
   await pickSpace(page, /Main · /)
-  await terminalRows(page).first().click()
+  await openScreen(page, terminalRows(page).first())
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   await page.locator(`${LIVE} .xterm`).click()
   await page.keyboard.type(`term-${tag}`)
   await waitFor('the runner to get the keystrokes', () => sshd.typed().includes(`term-${tag}`)).catch(async error => {
-    const where = await page.evaluate(() => `${location.search}${location.hash} on ${document.querySelector('#page-title')?.textContent}; focus ${document.activeElement?.tagName}.${document.activeElement?.className}; typed so far`)
+    const where = await page.evaluate(() => `${location.search}${location.hash} on ${document.querySelector('#g-terminal-name')?.textContent}; focus ${document.activeElement?.tagName}.${document.activeElement?.className}; typed so far`)
     throw new Error(`${error.message} (${where} ${JSON.stringify(sshd.typed().slice(-40))})`)
   })
   await pickSpace(page, /Billing · /)
   await openTerminal(page, 'billing agent')
-  await page.waitForSelector(`${CHAT} .bubble`, { timeout: 30_000 })
-  await page.fill(`${CHAT} .chat-input`, `chat-${tag}`)
-  await page.press(`${CHAT} .chat-input`, 'Enter')
+  await page.waitForSelector(`${ACTIVITY} .v-list [data-index]`, { timeout: 30_000 })
+  await page.fill(`${ACTIVITY} textarea`, `chat-${tag}`)
+  await page.press(`${ACTIVITY} textarea`, 'Enter')
   const composed = join(sshd.dir, 'composed')
   await waitFor('the agent to get the message', () => existsSync(composed) && readFileSync(composed, 'utf8').includes(`chat-${tag}`))
 }
@@ -337,13 +338,13 @@ async function engineRun(engine) {
       await page.keyboard.type(marker)
       let noticed = null
       // The spinner while the page reconnects by itself, or the notice (ov-1909).
-      const linking = async () => (await page.locator('#link-note:not([hidden]), .ui-linking').count()) > 0
+      const linking = async () => (await page.locator(`${LINK}, .ui-linking`).count()) > 0
       let offered = false
       let retyped = false
       const fresh = () => rtc.seen.offers - rtc.seen.restarts > seen.offers - seen.restarts
       await waitFor('the keystroke to reach the runner after the network change', async () => {
         if (noticed === null && (await linking())) noticed = Date.now() - at
-        offered ||= await page.isVisible('#link-action')
+        offered ||= await page.isVisible(`${LINK} .ui-button`)
         if (sshd.typed().includes(marker)) return true
         // A fresh session puts the pane back, but what was typed into the
         // dead one went with it: type it again once the pane is back.

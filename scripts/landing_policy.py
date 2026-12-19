@@ -663,12 +663,11 @@ WEB_UNREACHED = "nothing the web job builds or reads changed (scripts/landing_po
 
 
 def web_unreached(repo, changes, load_module):
-    """Whether the change leaves every web step but the Engine view's alone (ov-1867).
+    """Whether the change reaches nothing any web step builds or reads (ov-1867).
 
     The web job builds crates/web and farcooler-client's examples. The daemon is only a dev-dependency of
-    those, yet a daemon change ran the whole job: 650-680 s, 269 s of it compiling the daemon's unit tests
-    again for the one that writes the Engine view's page. That view is the daemon's only reach into this job.
-    CI checks it on the landing's candidate before main moves.
+    those, yet a daemon change ran the whole job, 650-680 s of it. CI runs the job on the landing's
+    candidate before main moves.
     """
     selection, _why = web_test_selection(repo, changes, load_module)
     if selection != {"related": [], "needs": False}:
@@ -1318,10 +1317,9 @@ def beside_target(repo, name):
 # CI's web jobs (lane-gate WEB_CI_JOBS), which the local landing also runs side
 # by side (ov-1726). Serial, they took 17 minutes on carson. Two of the jobs are
 # split again, because each alone ran about as long as the 7 minutes the whole
-# web part is held to: web-engine is the Engine view check out of web-tests, and
-# web-sleep is walk-reconnect's sleep out of web-walks. Two more for the browser checks, which mostly wait (ov-1878):
+# web part is held to: web-sleep is walk-reconnect's sleep out of web-walks. Two more for the browser checks, which mostly wait (ov-1878):
 # web-glacier is web-tests' three, and web-pages the second half of web-browser-checks.
-WEB_FAMILIES = ("web-tests", "web-engine", "web-glacier", "web-bundles", "web-browser-checks", "web-pages",
+WEB_FAMILIES = ("web-tests", "web-glacier", "web-bundles", "web-browser-checks", "web-pages",
                 "web-walks", "web-sleep", "web-workday")
 WEB_PAGES = ("walk-join.mjs page", "walk-ticket.mjs page")
 # These read the dist/ or the wasm module web-bundles writes, as CI's `needs` says.
@@ -1355,9 +1353,7 @@ def web_families(steps):
             ci = "web-tests"
         if ci == "web-stable":  # its own job in CI (ov-1966); it writes the dist/ the canary build then replaces
             ci = "web-bundles"
-        if ci == "web-tests" and "engine-fixture.json" in step.run:
-            ci = "web-engine"
-        elif ci == "web-tests" and "node test/browser/" in step.run and "--self-test" not in step.run:
+        if ci == "web-tests" and "node test/browser/" in step.run and "--self-test" not in step.run:
             ci = "web-glacier"
         if ci == "web-browser-checks" and any(name in step.run for name in WEB_PAGES):
             ci = "web-pages"
@@ -1418,9 +1414,8 @@ def cached_target(step):
     own tests; the canary farcooler and farcoolerd the workday walks run, which
     were most of that family's six minutes; and web-native, the three host builds
     of the client and daemon, which would otherwise queue behind the Rust job for
-    target/'s Cargo lock. Those three (`npm test` builds plan_view_bin, then the
-    Engine view and work view checks) compile the same crates, so one target
-    compiles them once."""
+    target/'s Cargo lock. Those (`npm test` builds plan_view_bin, then the
+    work view check) compile the same crates, so one target compiles them once."""
     if getattr(step, "shares_target", False):
         return None  # built in the archive's target on purpose (ov-1744)
     run = step.run.lstrip()
@@ -1429,7 +1424,7 @@ def cached_target(step):
     if ("--example fake_daemon" in run or "examples/fake_daemon" in run
             or (run.startswith("cargo test ") and "crates/web/Cargo.toml" in run)):
         return "fake-daemon"
-    if ("engine-fixture.json" in run or "--example work_view_bin" in run
+    if ("--example work_view_bin" in run
             or (getattr(step, "ci", None) == "web-tests" and is_web_npm_test(run))):
         return "web-native"
     if run.startswith("cargo check ") and "--target wasm32-unknown-unknown" in run:
@@ -1502,7 +1497,7 @@ ADMIT_GAP_SECONDS = 5
 # Who goes first when several wait: web-bundles, which four families read, then
 # the longest. In the order their threads woke, web-bundles started 60 s in and
 # the web part took 448 s warm.
-ADMIT_ORDER = ("web-bundles", "web-tests", "web-workday", "web-walks", "web-engine", "web-sleep",
+ADMIT_ORDER = ("web-bundles", "web-tests", "web-workday", "web-walks", "web-sleep",
                "web-browser-checks", "web-pages", "web-glacier")
 
 
@@ -1680,10 +1675,8 @@ def run_web(plans, repo, tmp, ctx, logdir, args, run_one_job, relay_done):
 # built the daemon's dependency tree a second time (ov-1744). Only --lib and one
 # --example are built: neither writes the binaries the running tests spawn.
 WEB_ARCHIVE_BUILDS = (
-    ("-p farcooler-daemon --lib ov1486_a_board", "--workspace --lib ov1486_a_board"),
     ("-p farcooler-client --example work_view_bin", "--workspace --example work_view_bin"),
 )
-WEB_AREA_ENGINE = "-p farcooler-daemon -p farcooler-cli --lib ov1486_a_board"
 # The third is a hook inside `npm test` (services/web/package.json, pretest:needs),
 # which takes its package selection from this variable.
 WEB_PLAN_VIEW_SELECT = "FARCOOLER_PLAN_VIEW_SELECT"
@@ -1707,10 +1700,6 @@ def web_shares_archive_build(steps, profile):
     in 165 s narrow (reports/ov-1744). Narrow, work_view_bin resolved other features and rebuilt 56."""
     for step in steps:
         run = step.run
-        if not profile:
-            # An area build has made the daemon's unit tests or nothing has: --workspace --lib would build every
-            # crate's. With the CLI named too, its units are the area build's own (ov-1878).
-            run = run.replace(WEB_ARCHIVE_BUILDS[0][0], WEB_AREA_ENGINE)
         for narrow, wide in WEB_ARCHIVE_BUILDS:
             run = run.replace(narrow, wide)
         if run != step.run:
@@ -1765,26 +1754,6 @@ def walks_build_after_the_archive(plans, archive, profile):
     archive.done = threading.Event()
     plans[WALKS_JOB] = [build]
     return build
-
-
-PAGE_JOB = "rust-engine-page"
-
-
-def engine_page_step(plans, repo, cache):
-    """A step that leaves the Engine view's page for later web checks once the daemon's tests end, or None (ov-1878)."""
-    # The last of them: the first only builds the tests (build_apart), and this would compile beside their run.
-    area = next((s for s in reversed(plans["rust"])
-                 if builds_the_area(s) and " -p farcooler-daemon " in s.run and " --lib " in s.run), None)
-    if not cache or area is None or any(not s.skip and "engine-fixture.json" in s.run for s in plans.get("web", ())):
-        return None
-    import landing_reach
-    run = landing_reach.page_ahead(repo, cache)
-    if run is None:
-        return None
-    page = copy.copy(area)
-    page.job, page.name, page.run, page.env = PAGE_JOB, "Engine view page for later web checks (local)", run, dict(area.env)
-    page.after, page.done, page.passed, area.done = area, None, None, threading.Event()
-    return page
 
 
 def step_ended(step, passed):
@@ -1924,10 +1893,6 @@ def run(chosen, plans, rows, repo, tmp, ctx, logdir, args, run_one_job):
         web_shares_archive_build(plans["web"], shared)
         if archive is not None and walks_build_after_the_archive(plans, archive, shared):
             beside.append(WALKS_JOB)
-    page = engine_page_step(plans, repo, getattr(args, "build_cache", None)) if "rust" in chosen else None
-    if page:
-        plans[PAGE_JOB] = [page]
-        beside.append(PAGE_JOB)
     # Web has families and threads of its own (run_web), so it holds no worker.
     split_web = "web" in chosen and any(getattr(s, "ci", None) in WEB_FAMILIES for s in plans["web"])
     pooled = [job for job in chosen if not (split_web and job == "web")]

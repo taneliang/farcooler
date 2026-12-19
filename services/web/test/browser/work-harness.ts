@@ -1,9 +1,9 @@
-import init, { workFailure, workView, type WebRunner } from 'fc-web'
-import { PaneSet } from '../../src/client/panes'
-import { PaneView } from '../../src/client/terminal'
-import { TerminalWriter } from '../../src/client/terminal-writer'
+import init, { glacierTicketWords, workFailure, workView, type WebRunner } from 'fc-web'
+import { mountTicketTerminal, type TicketTerminal } from '../../src/client/ticket-terminal'
+import { optionLabel } from '../../src/client/scope'
 import { mountWork } from '../../src/client/work-screen'
 import { harnessShell, runnerNamed } from './harness-shell'
+import { shell as frameStore } from '../../src/client/shell/store'
 
 const runner = 'paired-runner'
 const repository = 'platform'
@@ -41,6 +41,8 @@ const seed = sidebar ? { worktrees: [tree], terminals: [
   { ...shell, id: 'ended', title: 'Release log tail', state: 'exited' },
   { ...orchestrator, id: 'seat', state: 'running' },
   { ...orchestrator, id: 'other-seat', workspace: 'next', state: 'running' },
+  // An agent with no ticket, for the report's pictures of its page (`?sidebar&agent`).
+  ...(params.has('agent') ? [{ ...terminal, id: 'billing-agent', title: 'billing agent', state: 'running' }] : []),
 ]} : { worktrees: [tree], terminals: [
   shell,
   terminal,
@@ -51,11 +53,17 @@ const calls: unknown[] = []
 const client = crypto.randomUUID()
 Object.assign(window, { calls })
 
+let writerListener: ((terminal: string | null) => void) | undefined
 let dropStream: (() => void) | undefined
 /// Inventory reads waiting to answer, oldest first, while a test holds them.
 let heldReads: (() => void)[] | undefined
+/// The link a test has taken away, and the commands it holds unanswered.
+let linkLost = false
+let readsFail = false
+let heldIntents: (() => void)[] | undefined
 const fake = {
   terminal_writer_supported: () => scope === 'control',
+  on_terminal_writer_change: (listener?: (terminal: string | null) => void) => { writerListener = listener },
   terminal_writer: async (terminal: string, action: string) => {
     calls.push({ action, terminal })
     const response = await fetch('/writer', { method: 'POST', body: JSON.stringify({ client, terminal, action }) })
@@ -74,7 +82,7 @@ const fake = {
       calls.push({ action: 'write', terminal, text: new TextDecoder().decode(bytes) })
     }, resize: async () => {}, close() {}, free() {} }
   },
-  work_inventory: async () => (heldReads && await new Promise<void>(answer => heldReads!.push(answer)), JSON.stringify({
+  work_inventory: async () => readsFail ? Promise.reject(Object.assign(new Error('refused'), { code: 'scope-denied' })) : (heldReads && await new Promise<void>(answer => heldReads!.push(answer)), JSON.stringify({
     ...data, scope, workspaces, repositories: roots,
     ...(params.has('agents') ? { agents: ['claude', 'codex'] } : {}),
     // A member who doesn't lead, as the runner marks the seat for them.
@@ -83,6 +91,7 @@ const fake = {
   work_intent: async (json: string): Promise<string | undefined> => {
     const arg = JSON.parse(json)
     calls.push(arg)
+    if (heldIntents) await new Promise<void>(answer => heldIntents!.push(answer))
     if (params.has('refuse')) throw Object.assign(new Error('refused'), { code: 'scope-denied' })
     let result: string | undefined
     switch (arg.action) {
@@ -114,10 +123,10 @@ const fake = {
 }
 
 await init({ module_or_path: '/farcooler_web.wasm' })
-const stage = document.getElementById('terminal')!
 function writerConnection() {
   let freed = false
   return {
+    ...fake,
     terminal_writer_supported() {
       if (freed) throw new Error('null pointer passed to rust')
       return fake.terminal_writer_supported()
@@ -129,92 +138,94 @@ function writerConnection() {
     free() { freed = true },
   }
 }
-let writerRunner = writerConnection()
-const writers = new Map<string, { root: HTMLDivElement; view: TerminalWriter }>()
-const panes = new PaneSet<WebRunner>(id => {
-  const root = document.createElement('div')
-  root.className = 'workspace-screen'
-  const content = document.createElement('div')
-  content.className = 'workspace-screen-content'
-  const host = document.createElement('div')
-  host.className = 'terminal-host'
-  content.append(host)
-  root.append(content)
-  stage.append(root)
-  const pane = new PaneView(host, word => {
-    // Apart from the work view's note below, as in the app: a redraw of the
-    // work view mustn't erase what a pane said.
-    const note = document.getElementById('work-status')!
-    note.textContent = workFailure(word, '', '')
-    note.hidden = false
-  })
-  writers.set(id, {
-    root,
-    view: new TerminalWriter(root, id, input => pane.setInput(input), explain,
-      connection => connection === writerRunner, reason => queueMicrotask(() => screen.viewing(id, reason))),
-  })
-  return pane
-})
-harnessShell({ runner: runnerNamed('Production macOS runner for Continuous Delivery and release verification', runner) })
-// work-screen still draws the terminal links, the lost terminals' rows and the workspace link that the frame's
-// Agents list, its lost-terminals sheet and its switcher stand for (ov-1778). The app shows none of them; this
-// harness puts them on the page, as they were, to drive work-screen's own controls.
-document.getElementById('live-terminals')!.after(document.getElementById('lost-terminals')!)
-// A strip at the screen's foot, above the shell and out of the terminal's bar at a phone's width.
-const fixture = document.createElement('nav')
-fixture.setAttribute('aria-label', 'Harness terminals')
-fixture.style.cssText = 'position:fixed;inset:auto 0 0 0;z-index:100;max-height:30vh;overflow:auto;background:Canvas'
-fixture.append(document.getElementById('workspace-link')!, document.getElementById('terminal-list')!)
-document.body.append(fixture)
+let connection = writerConnection()
+const front = () => linkLost ? null : connection as unknown as WebRunner
+const views = new Map<string, TicketTerminal>()
+// The frame, its terminal page and the lost terminals' sheet, over the real work screen, wired as app.ts wires them.
+harnessShell({ runner: runnerNamed('Production macOS runner for Continuous Delivery and release verification', runner), page: 'terminal' },
+  0, [], false, glacierTicketWords)
 document.getElementById('status')!.hidden = true
 document.getElementById('work')!.hidden = false
+const address = (terminal: string | null, push: boolean, workspace?: string | null): void => {
+  const url = new URL(location.href)
+  if (workspace) url.searchParams.set('workspace', workspace)
+  if (terminal) url.searchParams.set('terminal', terminal)
+  else url.searchParams.delete('terminal')
+  history[push ? 'pushState' : 'replaceState'](null, '', url)
+}
+const open = (terminal: string): void => {
+  address(terminal, true)
+  void screen.show(frameStore.read().space, terminal)
+}
 const screen = mountWork({
   runner,
-  current: () => fake,
+  current: front,
   project: workView,
-  select: (_view, terminal, open, replace) => {
-    if (replace) {
-      panes.forget(replace)
-      writers.get(replace)?.view.show(null)
-      writers.get(replace)?.root.remove()
-      writers.delete(replace)
-    }
-    if (!terminal?.attach) panes.clear()
-    else if (open) void panes.open(terminal.id, fake as unknown as WebRunner, () => screen.streamEnded(terminal.id))
-    for (const [id, { root, view }] of writers) {
-      root.hidden = id !== terminal?.id || !terminal.attach
-      view.show(root.hidden ? null : writerRunner)
-    }
+  select: (view, terminal, opens, replace, historyMode) => {
+    const at = new URL(location.href).searchParams.get('terminal')
+    frameStore.set({ spaces: view.workspaces.map(space => ({ id: space.id, label: optionLabel(space, 0) })), space: view.workspace })
+    if (historyMode && opens && terminal) address(terminal.id, historyMode === 'pushState', view.workspace)
+    else if (replace && at === replace) address(null, false)
+    else if (historyMode) address(at, historyMode === 'pushState', view.workspace)
   },
+  openTerminal: open,
   started: () => {},
   note: (words: string) => {
-    const note = document.getElementById('pane-note')!
+    const note = document.getElementById('work-status')!
     note.hidden = !words
     note.textContent = words
   },
   prefer: () => null,
   failure: explain,
 })
+frameStore.handle({
+  startWork: () => frameStore.handlers.startWork(),
+  openTerminal: open,
+  pickSpace: id => { frameStore.set({ space: id }); address(null, true, id); void screen.show(id) },
+  renameTerminal: (id, name) => screen.rename(id, name),
+  closeTerminal: id => screen.close(id),
+  recoverTerminal: id => {
+    const done = screen.recover(id)
+    for (const view of views.values()) view.resume()
+    return done
+  },
+  mountTerminal: (host, at) => {
+    const view = mountTicketTerminal(host, at.terminal, {
+      current: front,
+      failure: ({ message, code }) => workFailure(message, code ?? '', ''),
+      ended: () => screen.streamEnded(at.terminal),
+      viewing: reason => queueMicrotask(() => screen.viewing(at.terminal, reason)),
+    }, at)
+    views.set(at.terminal, view)
+    return () => {
+      views.delete(at.terminal)
+      view.dispose()
+    }
+  },
+})
 window.addEventListener('pagehide', () => {
-  for (const [id] of writers) {
+  for (const [id] of views) {
     // The test endpoint lacks an SSH connection to close for a navigated tab.
     navigator.sendBeacon('/writer', JSON.stringify({ client, terminal: id, action: 'release' }))
   }
 })
 function reconnectWriter(): void {
-  writerRunner.free()
-  writerRunner = writerConnection()
-  for (const { root, view } of writers.values()) {
-    if (!root.hidden) view.show(writerRunner)
-  }
+  connection.free()
+  connection = writerConnection()
+  for (const view of views.values()) view.resume()
 }
-Object.assign(window, { dropStream: () => dropStream?.(), chooseTerminal: screen.chooseTerminal, reconnectWriter,
-  writerChanged: (terminal: string) => writers.get(terminal)?.view.refresh(),
+Object.assign(window, { writerChanged: (terminal: string) => writerListener?.(terminal), shell: frameStore, dropStream: () => dropStream?.(), reconnectWriter, openTerminal: open,
   // The app's poll, and the reads a test holds: how many wait, and the oldest one's answer.
   poll: () => void screen.refresh(), holdReads: () => { heldReads = [] }, heldReads: () => heldReads?.length,
   answerRead: () => heldReads?.shift()?.(),
+  loseLink: (lost: boolean) => { linkLost = lost }, failReads: (fail: boolean) => { readsFail = fail }, holdIntents: () => { heldIntents = [] },
+  answerIntent: () => { heldIntents?.shift()?.(); heldIntents = undefined },
 })
-void screen.refresh(true, 'replaceState')
+const linked = new URLSearchParams(location.search)
+const terminalLinked = linked.get('terminal')
+const worktreeLinked = linked.get('worktree') ?? undefined
+if (terminalLinked || worktreeLinked) void screen.refresh().then(() => screen.show(linked.get('workspace'), terminalLinked ?? undefined, worktreeLinked))
+else void screen.refresh(true, 'replaceState')
 function explain(error: Error & { code?: string }): string {
   return workFailure(error.message, error.code ?? '', '')
 }

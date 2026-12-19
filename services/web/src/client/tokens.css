@@ -73,11 +73,9 @@
 
   /* Motion. Nothing moves on its own but a spinner and live work. */
   --dur-1: 90ms;
-  --dur-2: 150ms;
   --dur-3: 220ms;
   --dur-spin: 800ms;
   --copied-for: 2400ms;
-  --dur-pulse: 1.2s;
   --dur-pulse-slow: 2.6s;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
 
@@ -93,23 +91,18 @@
 
   /* Marks. */
   --icon: 16px;
-  --icon-lg: 18px;
   --glyph: 16px;
   --dot: 8px;
-  --box: 14px;
   --spinner: 12px;
   --send: 32px;
   /* Centers one line of the composer beside its buttons. */
   --composer-pad-y: max(var(--sp-1), calc((var(--send) - var(--lh-prose) * 1em) / 2));
   --thumb: 56px;
   --thumb-remove: 20px;
-  --mark: 28px;
-  --clear-mark: 48px;
   --skeleton-h: 8px;
 
   /* Layout widths. */
   --sidebar-w: 232px;
-  --sidebar-w-narrow: 200px;
   --sidebar-rail-w: 72px;
   --pane-rail-w: 48px;
   --orch-w: 456px;
@@ -120,7 +113,6 @@
   --thread-gap: 20px;
   --composer-inset: 12px;
   --win-radius: 16px;
-  --side-pane-w: clamp(360px, 38vw, 560px);
   --id-w: 56px;
   --age-w: 40px;
   --menu-w: 240px;
@@ -136,24 +128,18 @@
   --measure-narrow: 36ch;
   --measure-field: 15ch;
   --measure-row: 32ch;
-  --measure-title: 10ch;
-  --measure-recovery: 24ch;
   --measure-key: 7ch;
   --column-chat: 760px;
-  --column-bubble: 560px;
   --column-page: 720px;
   --column-page-card: 440px;
   --column-text: 520px;
-  --column-wide: 880px;
   --column-review: 1450px;
   --column-files: 180px;
   --column-gutter: 56px;
   --column-file: 480px;
   --column-image: 360px;
-  --column-image-sm: 160px;
   --column-label: 12rem;
   --column-name: 11rem;
-  --column-chat-child: 860px;
   --column-changes: 60rem;
   --column-enroll-steps: 240px;
   --panel-card: 22rem;
@@ -163,31 +149,21 @@
   --empty-top: 18vh;
   --page-top: 6vh;
   --column-choice: min(78vw, 340px);
-  --column-cell: 8rem;
   --column-sign: 1ch;
   --max-changes-w: 94vw;
   --max-image-vh: 70vh;
-  --max-strip-h: 38dvh;
-  --stacked-pane-h: 45dvh;
-  --phone-view-h: 88dvh;
-  --phone-screen-h: 80dvh;
-  --latest-bottom: 118px;
-  --latest-bottom-narrow: 100px;
 
   /* Heights that cap a box that scrolls. */
   --max-code-h: 320px;
   --max-composer-h: 200px;
-  --max-chat-child-h: 820px;
   --max-image-h: 520px;
   --max-bubble-image-h: 200px;
   --min-image-h: 180px;
-  --min-image-h-sm: 120px;
   --max-detail-h: 9em;
   --max-command-h: 6.5em;
   --max-changes-h: 65vh;
   --max-files-h: 220px;
   --max-sheet-h: 85dvh;
-  --min-text-h: 80px;
   --min-text-h-sm: 70px;
 }
 
@@ -223,15 +199,12 @@
   --ok-text: #18703F;
   --ok-soft: rgb(35 137 90 / .12);
   --warn: #C47D12;
-  --warn-text: #7F4A00;
-  --warn-soft: rgb(196 125 18 / .14);
   --danger: #C93A2F;
   --danger-text: #B02F25;
   --danger-soft: rgb(201 58 47 / .1);
   --on-status: #FFFFFF;
   --focus: #0E7480;
   --scrim: rgb(15 20 30 / .24);
-  --scrim-strong: rgb(0 0 0 / .8);
   --terminal: #151b1c;
   --terminal-text: #e1e9e3;
   --terminal-positive: #98dfb0;
@@ -269,8 +242,6 @@
     --ok-text: #62D497;
     --ok-soft: rgb(61 190 124 / .14);
     --warn: #E0A23F;
-    --warn-text: #EDB55A;
-    --warn-soft: rgb(224 162 63 / .14);
     --danger: #EE7A6D;
     --danger-text: #F49286;
     --danger-soft: rgb(238 122 109 / .14);
@@ -309,8 +280,6 @@
   --ok-text: #62D497;
   --ok-soft: rgb(61 190 124 / .14);
   --warn: #E0A23F;
-  --warn-text: #EDB55A;
-  --warn-soft: rgb(224 162 63 / .14);
   --danger: #EE7A6D;
   --danger-text: #F49286;
   --danger-soft: rgb(238 122 109 / .14);

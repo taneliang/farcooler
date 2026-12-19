@@ -77,7 +77,7 @@ people with `farcooler member add`; see `farcooler member --help`.
 
 | | |
 | --- | --- |
-| **Web client** | The full workspace, in any modern browser: the orchestrator's conversation, the board, every worktree's terminals, each branch's changes a commit at a time, the Engine view, and Needs You. Open it at [app.farcooler.com](https://app.farcooler.com) (canary builds use app.canary.farcooler.com). |
+| **Web client** | The full workspace, in any modern browser: the orchestrator's conversation, the board, every worktree's terminals, each branch's changes a commit at a time, Plan, Landings, and Needs You. Open it at [app.farcooler.com](https://app.farcooler.com) (canary builds use app.canary.farcooler.com). |
 | **Runners** | `farcoolerd` on a Mac or a Linux box. It owns the terminals, worktrees and the board, and keeps working when no browser is open. |
 | **Command line** | `farcooler` does setup and administration, and most of what the web client does, on this machine or on any runner with `--runner you@box`. |
 

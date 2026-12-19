@@ -66,9 +66,7 @@ Without --landing (ov-1856), a change under services/web, crates/web or crates/c
 journeys' walks on a fake daemon and on real runners (docs/browser-walks.md), but for
 the one in three browsers (walk-reconnect.mjs engines). They need wasm-opt (brew install binaryen), Go, tmux, Playwright's
 Chromium and a committed tree, and their canary daemon builds in target/web-walks.
---landing runs the web job as CI's five jobs side by side, with the Engine view check and the sleep walk in two more (ov-1726; scripts/landing_policy.py run_web). It keeps the third-party output of its wasm, fake daemon, workday-walk and host client/daemon builds in ~/.cache/farcooler-gate (FARCOOLER_GATE_CACHE=off, or another folder).
-Every web run also checks the Engine view (ov-1532): a daemon test writes the
-page, and walk-ticket.mjs engine drives it in Chromium.
+--landing runs the web job as CI's five jobs side by side, with the sleep walk in one more (ov-1726; scripts/landing_policy.py run_web). It keeps the third-party output of its wasm, fake daemon, workday-walk and host client/daemon builds in ~/.cache/farcooler-gate (FARCOOLER_GATE_CACHE=off, or another folder).
 
 Only one heavy job runs on this Mac at a time (ov-831). Ten lanes each running a
 full gate pushed the load past 190 and made timing tests fail for no reason, so a
@@ -2216,13 +2214,6 @@ def _self_test():
     expect("the pre-review checks run that scan and its self-test",
            [any(s.run.strip() == command and not s.skip for s in review["wire"])
             for command in ("./scripts/web-gate-inputs.py", "./scripts/web-gate-inputs.py --self-test")], [True, True])
-    # The Engine view's check runs for every web change (ov-1532): its page first, then the browser, both CI's.
-    for path in ("services/web/src/client/engine-view.ts", "services/relay/src/a.ts"):
-        engine = running(web_plan(path), "test/browser/walk-ticket.mjs engine")
-        expect(f"{path} runs the Engine view's check over a freshly made page",
-               [all(text in s.run for text in ('rm -f "$fixture"', "--lib ov1486_a_board",
-                                               'walk-ticket.mjs engine --fixture "$fixture"')) for s in engine], [True])
-
     # --landing gives each job its own RUNNER_TEMP, below the one the plan filled
     # ${{ runner.temp }} from. What the planned wasm step writes must be what
     # CI's dist step, which reads $RUNNER_TEMP, finds (ov-1508).

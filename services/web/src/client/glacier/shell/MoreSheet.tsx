@@ -19,7 +19,7 @@ export function MoreSheet(props: {
   onClose(): void
   workspace: string
   runner: { label: string; detail: string }
-  screen: Screen
+  screen: Screen | null
   href(screen: Screen): string
   onGo(screen: Screen): void
   onOpenAgent(agent: Entity<'agent'>): void

@@ -62,8 +62,8 @@ export interface WriterFeed {
 }
 
 /// Who may type in which terminal changed. `WebRunner.on_terminal_writer_change`
-/// holds one listener too, and the orchestrator's pane, the Terminals page and
-/// a ticket's Terminal tab all show a writer (ov-1757, ov-2034).
+/// holds one listener too, and the orchestrator's pane, a terminal's own page
+/// and a ticket's Terminal tab all show a writer (ov-1757, ov-2034).
 export function writerFeed(runner: WriterSource): WriterFeed {
   const host = runner as WriterSource & { [WRITERS]?: WriterFeed }
   const kept = host[WRITERS]

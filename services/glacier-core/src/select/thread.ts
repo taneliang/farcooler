@@ -144,6 +144,20 @@ export function threadView(thread: string | null, workspace?: string): (state: S
   }
 }
 
+/// The rows of the agent at `terminal` alone, for its own page's Activity: no landings, live lines or questions,
+/// which are the orchestrator's thread's.
+export function rowsView(terminal: string): (state: State) => ThreadView {
+  const all = threadView(terminal)
+  let last: { of: ThreadView; view: ThreadView } | null = null
+  return state => {
+    const of = all(state)
+    if (last?.of === of) return last.view
+    const lines = of.lines.filter(line => !/^(landing|agent|need):/.test(line))
+    last = { of, view: { ...of, lines, empty: !lines.length } }
+    return last.view
+  }
+}
+
 /// The terminal of `workspace`'s orchestrator, from the Agents list: where the
 /// pane's thread reads and its messages go. Null while there is none (first
 /// run), or while the list has not been read.

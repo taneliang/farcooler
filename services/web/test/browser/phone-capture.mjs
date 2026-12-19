@@ -89,11 +89,11 @@ for (const size of sizes) {
   const touches = () => page.evaluate(() => globalThis.__touches)
   const asks = () => page.evaluate(() => globalThis.__asks ?? [])
   const shot = async name => {
-    const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.g-shell, .page, .page-body, .banners')].map(e => e.scrollWidth - e.clientWidth)])
+    const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.g-shell, .page, .page-body')].map(e => e.scrollWidth - e.clientWidth)])
     check(over.every(n => n <= 0), `${name} at ${size.name} is wider than the page: ${over}`)
     await page.screenshot({ path: join(out, `${name}-${size.name}.png`) })
   }
-  const invite = page.locator('#notify-invite')
+  const invite = page.locator('.ui-toast[data-notice="notify"]')
 
   await page.goto(origin)
   await statusSays(page, 'Make a passkey')
@@ -101,9 +101,10 @@ for (const size of sizes) {
     await invite.waitFor({ state: 'visible', timeout: 10_000 })
     check((await asks()).length === 0, `${size.name}: permission was asked before any tap`)
     await shot('notify-step')
-    const box = await page.locator('#notify-on').boundingBox()
+    const on = invite.locator('.ui-button', { hasText: 'Turn On Notifications' })
+    const box = await on.boundingBox()
     check(box && box.height >= 44 && box.y + box.height <= size.viewport.height, `${size.name}: Turn On Notifications isn’t a full tap target on the first screen: ${JSON.stringify(box)}`)
-    await page.click('#notify-on')
+    await on.click()
     await invite.waitFor({ state: 'hidden', timeout: 5_000 })
     check(JSON.stringify(await asks()) === '[true]', `${size.name}: the ask wasn’t made once, from the tap: ${JSON.stringify(await asks())}`)
   } else {

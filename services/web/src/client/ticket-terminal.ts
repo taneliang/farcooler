@@ -1,7 +1,6 @@
-/// The terminal on a ticket's Terminal tab (ov-1757): one xterm, made when the
-/// tab opens and disposed when it closes, with the runner's writer lease. It
-/// is the same `PaneView` and `TerminalWriter` the Terminals page uses; what
-/// differs is how long it lives.
+/// The terminal on a ticket's Terminal tab (ov-1757) or a terminal's own page
+/// (ov-1760): one xterm, made when it opens and disposed when it closes, with
+/// the runner's writer lease (`PaneView` and `TerminalWriter`).
 
 import type { WebRunner } from 'fc-web'
 
@@ -25,6 +24,11 @@ export interface TicketTerminalDeps {
   current(): WebRunner | null
   failure(error: Pick<WorkError, 'message' | 'code' | 'what'>): string
   tickets?: TicketPort
+  /// Where the screen's scroll is kept between visits.
+  store?: { load(): string; save(value: string): void }
+  /// The stream ended and won't be asked for again, or this browser only watches (`reason`).
+  ended?(): void
+  viewing?(reason: string | null): void
 }
 
 /// A stream that stops while its agent still runs is attached again this many times, this far apart.
@@ -35,6 +39,8 @@ export interface TicketTerminal {
   /// A new connection: attach again, keeping what is on screen until the runner's replay arrives.
   resume(): void
   disconnect(): void
+  /// Tickets on Screen: list the tickets named on the screen.
+  listTickets(): void
   dispose(): void
 }
 
@@ -53,11 +59,11 @@ export function mountTicketTerminal(host: HTMLElement, terminal: string, deps: T
   let failures = 0
   let since = 0
   let stopFeed: (() => void) | null = null
-  const pane = new PaneView(inner, (message, code, what) => told.note(deps.failure({ message, code, what })), true, undefined, deps.tickets, told.size)
+  const pane = new PaneView(inner, (message, code, what) => told.note(deps.failure({ message, code, what })), true, deps.store, deps.tickets, told.size)
   const writer = new TerminalWriter(screen, terminal, input => {
     pane.setInput(input)
     told.typing(input === 'writable')
-  }, error => deps.failure(error as WorkError), runner => deps.current() === runner)
+  }, error => deps.failure(error as WorkError), runner => deps.current() === runner, reason => deps.viewing?.(reason))
 
   async function attach(resuming: boolean): Promise<void> {
     const runner = deps.current()
@@ -87,9 +93,11 @@ export function mountTicketTerminal(host: HTMLElement, terminal: string, deps: T
     // One that held a while starts the count again; one that ends as soon as it is attached uses it up.
     if (Date.now() - since > TRIES * AGAIN_MS) failures = 0
     if (failures < TRIES) later()
+    else deps.ended?.()
   }
   void attach(false)
   return {
+    listTickets: () => pane.listTickets(),
     resume() {
       failures = 0
       clearTimeout(again)

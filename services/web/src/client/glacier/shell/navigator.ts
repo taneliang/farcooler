@@ -83,9 +83,14 @@ export class Navigator {
     return false
   }
 
-  /// Go to `screen`, dropping the open ticket.
+  /// Go to `screen`, dropping the open ticket and the terminal an old page was showing: a tab opens its screen,
+  /// not the page it was tapped over (ov-1760).
   screen(route: Route, screen: Screen): void {
-    this.go({ ...route, screen, ticket: null, tab: null, agent: null })
+    const url = routeUrl(new URL(this.win.location.href), { ...route, screen, ticket: null, tab: null, agent: null })
+    url.searchParams.delete('terminal')
+    if (url.href === this.win.location.href) return
+    this.win.history.pushState({ depth: this.depth + 1 }, '', url.href)
+    this.tell()
   }
 
   /// The URL changed under us (the old pages move it with `replaceState` and

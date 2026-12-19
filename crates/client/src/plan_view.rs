@@ -26,22 +26,6 @@ struct WordsRequest {
     words: WordsStyle,
 }
 
-/// `{"schema":1,"engine_words":{"style":"apple"}}`: Engine labels and messages before a runner read.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EngineWordsRequest {
-    schema: u32,
-    engine_words: WordsStyle,
-}
-
-/// `{"schema":1,"conversation":{"agent":"Claude"}}`: an agent conversation's words (`conversation_words`).
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ConversationRequest {
-    schema: u32,
-    conversation: crate::conversation_words::Request,
-}
-
 /// `{"schema":1,"span":65000}`: a span of milliseconds in a timer's format, "1:05" (ov-1062).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,11 +63,6 @@ pub fn json(request: &str) -> String {
             return crate::needs_you_view::json(request);
         }
     }
-    if let Ok(asked) = serde_json::from_str::<ConversationRequest>(request) {
-        let words = (asked.schema == SCHEMA).then(|| crate::conversation_words::words(asked.conversation.style, &asked.conversation.agent));
-        let error = words.is_none().then_some("invalid");
-        return serde_json::json!({ "schema": SCHEMA, "conversation": words, "error": error }).to_string();
-    }
     if let Ok(asked) = serde_json::from_str::<SpanAsked>(request) {
         let span = (asked.schema == SCHEMA).then(|| farcooler_core::session_log::projector::words::short(asked.span));
         let error = span.is_none().then_some("invalid");
@@ -99,10 +78,8 @@ pub fn json(request: &str) -> String {
         let error = words.is_none().then_some("invalid");
         return serde_json::to_string(&Response { schema: SCHEMA, words, error }).expect("plan view types serialize");
     }
-    if let Ok(asked) = serde_json::from_str::<EngineWordsRequest>(request) {
-        let words = (asked.schema == SCHEMA).then(|| crate::engine_view::interface_words(asked.engine_words.style));
-        let error = words.is_none().then_some("invalid");
-        return serde_json::json!({ "schema": SCHEMA, "words": words, "error": error }).to_string();
-    }
     serde_json::to_string(&Response { schema: SCHEMA, words: None, error: Some("invalid") }).expect("plan view types serialize")
 }
+
+#[cfg(test)]
+mod tests;

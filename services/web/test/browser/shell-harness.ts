@@ -20,31 +20,31 @@ harnessShell({
     { id: 'sandbox', label: 'Sandbox · Studio' },
   ],
   space: 'delivery',
-  repository: 'Platform Infrastructure and Deployment Automation',
-  page: (params.get('page') ?? 'board') as 'board' | 'terminals',
+  page: (params.get('page') ?? 'board') as 'board' | 'terminal',
   startWork: 'Start Work',
   runners: [{ id: 'studio', label: 'studio' }, { id: 'mini', label: 'mini' }],
   lost: Number(params.get('lost') ?? 0),
 }, Number(params.get('asks') ?? 0), [
   { id: 'seat', terminal: 'seat', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true },
   { id: 't1', terminal: 't1', label: 'Shell · main', glyph: 'run', rank: 1000, shell: true },
-], params.has('asks'), params.has('news'))
+], params.has('asks'), undefined, params.has('news'))
 if (params.get('orchestrator') === 'none') shell.set({ orchestrator: false })
 if (params.get('terminals') === 'none') shell.set({ hasTerminals: false })
+// The app names this one from the core's commands.
+shell.command('tools', 'shortcuts', { label: 'Keyboard Shortcuts', disabled: false })
 shell.command('nav', 'board', { label: 'Board', disabled: false })
 shell.handle({
   showTab: tab => { asked.push(['tab', tab]); shell.set({ page: tab }) },
   follow: (name, ticket) => { asked.push(['follow', name, ticket]); show(name) },
   pickSpace: id => { asked.push(['space', id]); shell.set({ space: id }) },
-  // As app.ts does (WorkspaceHistory.navigate): a new entry naming the terminal, then the Terminals page. On the
-  // Terminals page already, the store is left as it was; only the URL says a terminal is open.
+  // As app.ts does (WorkspaceHistory.navigate): a new entry naming the terminal, then its page.
   openTerminal: id => {
     asked.push(['terminal', id])
     const url = new URL(location.href)
     url.searchParams.set('terminal', id)
     url.searchParams.delete('view')
     moveUrl({ depth: ((history.state as { depth?: number } | null)?.depth ?? 0) + 1 }, url, true)
-    shell.set({ page: 'terminals' })
+    shell.set({ page: 'terminal' })
   },
   tool: tool => asked.push(['tool', tool]),
   startWork: () => asked.push(['start work']),
@@ -54,10 +54,7 @@ shell.handle({
 })
 
 function show(name: string): void {
-  const tab = name === 'needs' || name === 'plan' ? name : name === 'board' ? name : null
-  get('needs').hidden = tab !== 'needs'
-  get('pane').hidden = name !== 'terminals'
-  if (tab) shell.set({ page: tab })
+  if (name === 'needs' || name === 'plan' || name === 'board') shell.set({ page: name })
   // Glacier's own page. As in app.ts, a phone's Home (`home`) leaves the page as it was, hidden.
   if (name === 'landings') shell.set({ page: name })
 }
@@ -67,6 +64,9 @@ if (screen === 'work') {
   get('status').hidden = true
   get('work').hidden = false
   show(params.get('page') ?? 'board')
-  if (params.get('page') === 'engine') shell.set({ page: 'engine' })
 } else get('status').hidden = false
+// As app.ts's WorkspaceHistory does on Back: the page is the URL's again.
+window.addEventListener('popstate', () => {
+  if (!new URL(location.href).searchParams.has('terminal') && shell.read().page === 'terminal') shell.set({ page: 'board' })
+})
 Object.assign(window, { asked, ready: true, shell, openTerminal: (id: string) => shell.handlers.openTerminal(id) })

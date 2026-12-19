@@ -135,6 +135,12 @@ fn span(seconds: u64) -> String {
     }
 }
 
+/// The runner's account of itself, and whether it is worth interrupting for: a
+/// healthy runner only says so where its health is read.
+pub fn runtime_alert(host: &farcooler_protocol::v1::Host) -> bool {
+    host.self_health != farcooler_protocol::v1::SelfHealth::Healthy as i32
+}
+
 pub fn runtime_health(host: &farcooler_protocol::v1::Host) -> String {
     use farcooler_protocol::v1::SelfHealth;
     match SelfHealth::try_from(host.self_health) {

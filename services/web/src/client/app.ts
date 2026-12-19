@@ -24,9 +24,8 @@
 /// 'script'`) refuse an HTML string sink outright.
 
 import { openWorkflow, installWorkflowPort } from './workflow-view'
-import { openEngine } from './engine-view'
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, planView, recoveryView, registrationData, registrationProof, rpId, sessionKeyLine, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspaceLayout, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, engineWords, ticketHits, ticketWords, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, recoveryView, registrationData, registrationProof, rpId, sessionKeyLine, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, ticketHits, ticketWords, webShortcuts, type WebRunner } from 'fc-web'
 
 import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, keyStore, loadDevice, makePasskey, type Passkey, readFloor, saveDevice, type Signed, verifyWith } from './device'
@@ -41,11 +40,10 @@ import { saveSpace, savedSpace } from './space-picker'
 import { forgetPlace, goneRunner, keepPlaceWith, placeToReopen, restoredPage } from './last-place'
 import { listCopies, passkeyDevices } from './account-copies'
 import { moveUrl } from './url-moves'
-import { frame } from './glacier-host'
+import { frame, openSheet } from './glacier-host'
 import { keepCopy } from './keep-copy'
 import { shell } from './shell/store'
 import { useNeedsYouPresenter } from './needs-present'
-import { useConversationWords } from './chat-copy'
 import { onPasskeyDetails, withPasskeyDetail } from './passkey-errors'
 import { askToUsePasskey, LATE } from './passkey-prompt'
 import { adopt, admittedOthers, setAlsoAllowed, SwitchedPasskey } from './other-passkeys'
@@ -58,9 +56,7 @@ import { enrollingScreens } from './enrolling'
 import { say } from './say'
 import { AccountSheet, type AccountView } from './account'
 import { DevicesSheet, type LiveRunner, type SessionKeyRow } from './devices'
-import { type Budget, MAX_LIVE_PANES } from './panes'
-import { readLocal, WorkspaceLayout, writeLocal, type Tab } from './workspace-layout'
-import { WorkspacePanes } from './workspace-panes'
+import { readLocal, Shortcuts, writeLocal, type Tab } from './shortcuts'
 import { TicketBook, type Hit } from './ticket-book'
 import type { TicketPort } from './ticket-cards'
 import { mountTicketReview } from './ticket-review'
@@ -74,7 +70,7 @@ import { Reconnector, recheckOnReturn } from './reconnect'
 import { pageLeave, type PageLeave } from './page-leave'
 import { FrontLink } from './front-link'
 import { installSignOut } from './sign-out'
-import { mountWebPush, stopWebPush } from './web-push'
+import { inviteNotice, mountWebPush, stopWebPush } from './web-push'
 import { relayCopy, relayRaw as requestRelay } from './relay-client'
 import { type RecoveryPresenter, type RecoveryView, SavedCopies } from './saved-copies'
 import { StartWatch } from './start'
@@ -90,7 +86,7 @@ import { vouch as vouchFor } from './vouch'
 import { b64url, deriveKeys, fromB64url, prfUse, restore, type Vault } from './vault'
 
 /// Where focus goes back to when a card closes: the tab's own control, which is
-/// the frame's link to that screen, or the Terminals button the old pages keep.
+/// the frame's link to that screen.
 const frameLink = (tab: string): HTMLElement | null =>
   document.getElementById(`show-${tab}`) ?? document.querySelector<HTMLElement>(`.g-sb-group a[href*="view=${tab}"], .g-tabbar a[href*="view=${tab}"]`)
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -107,11 +103,17 @@ async function relay(route: string, body: unknown = {}): Promise<any> {
 }
 
 /// Never reloads on its own: a reload mid-keystroke would lose what was typed.
+let saidNewer = false
 async function checkVersion(): Promise<void> {
   const response = await fetch('/version.json', { cache: 'no-store' }).catch(() => null)
   const deployed = response?.ok ? await response.json().catch(() => null) : null
   if (typeof deployed?.build !== 'string' || deployed.build === __BUILD__) return
-  $('update').removeAttribute('hidden')
+  if (saidNewer) return
+  saidNewer = true
+  shell.notices.say('update', {
+    title: 'A newer version of Far Cooler is ready.', sticky: true, // platform copy: this page's own build
+    action: { label: 'Restart to Update', run: () => location.reload() }, // platform copy: this page's own build
+  })
 }
 
 const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work'] as const
@@ -119,6 +121,8 @@ const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'j
 function show(screen: typeof SCREENS[number]): void {
   for (const id of SCREENS) $(id).toggleAttribute('hidden', id !== screen)
   if (screen !== 'status') choice.close()
+  // The connection's toast is about the work screen's runner, and leaves with it.
+  if (screen !== 'work') shell.notices.clear('link')
   shell.set({ screen })
 }
 
@@ -365,12 +369,8 @@ function vouch(session: Session, draft: Device): () => Promise<void> {
 
 // MARK: Working
 
-/// The terminals on the page, so a second visit to `work` replaces them.
-let panes: WorkspacePanes | null = null
-let layout: WorkspaceLayout | null = null
+let shortcuts: Shortcuts | null = null
 let navigation: WorkspaceHistory | null = null
-/// What each runner's sshd has shown it will hold, kept for the session.
-const paneBudgets = new Map<string, Budget>()
 
 // MARK: Needs You
 
@@ -388,19 +388,16 @@ let others: Reconnector<WebRunner, RunnerConn>[] = []
 /// What a runner's note button does, by runner id.
 const retries = new Map<string, () => void>()
 
-/// The terminal buttons by id, which is what an Open on an item can go to.
+/// The work view: the start dialog, lost terminals and the open terminal's commands.
 let workScreen: ReturnType<typeof mountWork> | null = null
 
-/// The workspace workflow sheet, preserving the panes behind it.
+/// The workspace workflow sheet.
 let workflowSheet: ReturnType<typeof openWorkflow> | null = null
-/// The workspace's Engine view, the same way.
-let engineSheet: ReturnType<typeof openEngine> | null = null
 /// The Plan's drag dialog, once it has been opened.
 let planList: PlanList | null = null
 
-/// What the plan does to the panes of the runner in front: open a terminal,
-/// and leave words in the orchestrator's message box.
-let paneControls: { open(terminal: string): boolean } | null = null
+/// What an Open on a Needs you item from the old fleet does.
+let openOnPage: ((terminal: string) => void) | null = null
 
 function showTab(tab: Tab): void {
   navigation?.navigate({ space: chosenSpace, page: tab, tab })
@@ -462,15 +459,15 @@ function stopNeeds(): void {
   workScreen = null
   navigation?.stop()
   navigation = null
-  layout?.stop()
-  layout = null
-  engineSheet?.close()
-  engineSheet = null
+  shortcuts?.stop()
+  shortcuts = null
+  shell.notices.clear('health')
+  shell.notices.clear('link')
   workflowSheet?.close()
   workflowSheet = null
   installWorkflowPort(() => null)
   planList?.close()
-  paneControls = null
+  openOnPage = null
   clearInterval(boardTimer)
   fleet?.stop()
   fleet = null
@@ -635,7 +632,7 @@ function quietSignIn(session: Session): (challenge: Uint8Array, verify?: boolean
 let link: Reconnector<WebRunner, RunnerConn> | null = null
 
 /// What the page says about that connection (front-link.ts).
-const front = new FrontLink({ screenUp: () => !!panes, showWork: () => show('work'), reconnect: () => void link?.reconnect() })
+const front = new FrontLink({ screenUp: () => !!workScreen, showWork: () => show('work'), reconnect: () => void link?.reconnect() })
 
 async function connectTo(session: Session, target: Granted, shared?: RunnerConn, quiet = false): Promise<void> {
   // The page has one link to the runner in front: one still open is let go,
@@ -649,14 +646,8 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   const ticketTerminals = new Set<TicketTerminal>()
   const ticketReviews = new Set<{ again(): void }>()
   const writerKey = newWriterKey()
-  const budget = paneBudgets.get(target.id) ?? { max: MAX_LIVE_PANES }
-  budget.beside = 0
-  paneBudgets.set(target.id, budget)
-  let mountedPanes: WorkspacePanes | null = null
   const leave = () => {
     reconnector.stop()
-    panes?.dispose()
-    panes = null
     stopNeeds()
   }
   const steps = (fix: Fix) => connectFix(session, target, fix, leave)
@@ -669,10 +660,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
         : session.keys.signIn(session, target, automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected()), (assert, sessionKey) =>
           signInOver(conn, session.sharing!.key(target), {
             assert, sessionKey, onLost, writerKey, automatic,
-            onPanes: max => {
-              budget.share = max
-              mountedPanes?.fit()
-            },
           })))
       // The frame reads the Agents list and the Needs you count from the
       // runner in front, and from its replacement after a reconnect.
@@ -680,20 +667,17 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       return runner
     },
     resume: async next => {
-      await panes?.resume(next)
       for (const view of ticketTerminals) view.resume()
       for (const view of ticketReviews) view.again()
       await screen?.refresh()
     },
     show: view => {
-      // A restart keeps the panes attached: the SSH session is the same one.
+      // A restart keeps the terminal attached: the SSH session is the same one.
       if (view.kind === 'retrying' || (view.kind === 'reconnecting' && view.tunnel === 'dialing')) {
-        panes?.disconnect()
         for (const each of ticketTerminals) each.disconnect()
       }
       const asks = front.show(view, target.label, steps)
       const live = view.kind === 'up' || view.kind === 'resuming'
-      engineSheet?.connection(live)
       workflowSheet?.connection(live)
       // Its list is read as soon as the connection is up, and set aside once
       // the page can't bring it back by itself.
@@ -706,28 +690,25 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     log: logLine,
   })
   let checkingHealth: WebRunner | null = null
+  let saidHealth = ''
   async function refreshRuntimeHealth(): Promise<void> {
     void front.showPath(reconnector, target.label)
     const runner = reconnector.current
     if (!runner || checkingHealth === runner) return
     checkingHealth = runner
     try {
-      const health = await runner.runtime_health().catch(() => '')
-      if (reconnector.current === runner) shell.set({ runner: { ...shell.read().runner, runtime: health } })
+      const said = await runner.runtime_health().catch(() => '')
+      if (reconnector.current !== runner) return
+      const { words: health, alert }: { words: string; alert: boolean } = said ? JSON.parse(said) : { words: '', alert: false }
+      shell.set({ runner: { ...shell.read().runner, runtime: health } })
+      // Said once: a toast somebody dismissed doesn't come back until the runner says something else.
+      if (health === saidHealth) return
+      saidHealth = health
+      if (!alert) return shell.notices.clear('health')
+      shell.notices.say('health', { title: health, sticky: true, action: { label: 'Show Runner', run: () => openSheet('runner-sheet') } }) // platform copy: opens this page's own sheet
     } finally {
       if (checkingHealth === runner) checkingHealth = null
     }
-  }
-  /// A pane's stream ended: said so unless the whole connection did, which
-  /// the notice above the terminal already says.
-  const ended = (from: WebRunner, id: string) => {
-    // Asked a moment later: the loss reaches the page as the pane's end and as
-    // `onLost`, in either order. The reconnector remembers the loss.
-    setTimeout(() => {
-      if (!reconnector.hasLost(from) && reconnector.current === from) {
-        screen?.streamEnded(id)
-      }
-    }, 100)
   }
   const workflowPort = new WorkflowSessionPort(() => {
     const current = reconnector.current
@@ -780,7 +761,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     scan,
   })
   $('settings-devices').hidden = !!session.local
-  const list = $('terminal-list')
   show('work')
   keepPlace(session.device.account, target.id)
 
@@ -808,11 +788,10 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   chosenSpace = fallbackSpace
   const workspaceOwner = [session.device.account, target.id]
   const scope = `fc-workspace:${JSON.stringify(workspaceOwner)}`
-  const returning = history.state?.workspaceScope === scope
   const mine = new Fleet(
     drawNeeds,
     (runner, terminal) => {
-      if (runner === target.id) paneControls?.open(terminal)
+      if (runner === target.id) openOnPage?.(terminal)
     },
     (runner, terminal) => runner === target.id && !!screen?.hasTerminal(terminal),
   )
@@ -827,7 +806,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     const current = reconnector.current
     return current && !reconnector.hasLost(current) ? current : null
   }
-  panes?.dispose()
   const ticketsOnBoards = new TicketBook(liveRunner, (index, lines) => ticketHits(index, JSON.stringify(lines), chosenSpace))
   const ticketRoute = (hit: Hit) => ({ space: hit.workspace, page: 'board', tab: 'board', boardTask: hit.task }) as const
   // A moment later: the pane says so while the work view may be drawing it.
@@ -837,9 +815,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     href: hit => workspaceHref(target.id, ticketRoute(hit)).href,
     open: hit => navigation?.navigate(ticketRoute(hit)),
   }
-  const mounted = new WorkspacePanes(scope, target.label, budget, () => reconnector.current, ended,
-    (id, reason) => queueMicrotask(() => screen?.viewing(id, reason)), ticketPort)
-  panes = mountedPanes = mounted
   shell.handle({
     reorder: () => {
       const workspace = chosenSpace
@@ -855,18 +830,19 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       planList.openOrder(label, target.label, () => runner().boardOrder(workspace), (task, anchor, after) => runner().reorderTask(task, anchor, after))
     },
     mountTerminal: (host, at) => {
-      // Its channel comes out of the panes' (ov-1898), before it asks for one.
-      budget.beside = ticketTerminals.size + 1
-      mounted.fit()
+      const scroll = `${scope}:terminal:${JSON.stringify(at.terminal)}:raw-scroll`
       const view = mountTicketTerminal(host, at.terminal, {
         current: liveRunner,
         failure: ({ message, code, what }) => workFailure(message, code ?? '', what ?? ''),
         tickets: ticketPort,
+        store: at.remember ? { load: () => readLocal(scroll), save: value => writeLocal(scroll, value) } : undefined,
+        // A stream that ended with the connection standing: the work view says what became of the terminal.
+        ended: () => screen?.streamEnded(at.terminal),
+        viewing: reason => queueMicrotask(() => screen?.viewing(at.terminal, reason)),
       }, at)
       ticketTerminals.add(view)
       return () => {
         ticketTerminals.delete(view)
-        budget.beside = ticketTerminals.size
         view.dispose()
       }
     },
@@ -876,7 +852,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
         failure: e => reviewFailure(e.message, e.code ?? '', e.what ?? ''),
         approvalResult: reviewApprovalResult,
         workflow: workflowPort,
-        openWorkflow: () => controller.run('workflow'),
+        openWorkflow: () => commands.run('workflow'),
         storageKey: scope + ':review:',
       })
       ticketReviews.add(view)
@@ -885,109 +861,63 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
         view.dispose()
       }
     },
-    openWorktree: worktree => navigation?.navigate({ space: chosenSpace, page: 'terminals', tab: 'terminals', worktree }),
-    leave: () => controller.run('close_page'),
+    openWorktree: worktree => void screen?.startIn(worktree),
+    leave: () => commands.run('close_page'),
+    listTickets: () => { for (const view of ticketTerminals) view.listTickets() },
+    renameTerminal: async (id, name) => await screen?.rename(id, name) ?? null,
+    closeTerminal: async id => await screen?.close(id) ?? null,
+    // Reattaching keeps the terminal on the page and asks for its stream again.
+    recoverTerminal: async id => {
+      const done = screen?.recover(id)
+      for (const view of ticketTerminals) view.resume()
+      return await done ?? null
+    },
   })
 
   let currentWork = initial
-  let inventoryWorkspace: string | null | undefined
-  let firstRender = true
-  let focusedSlot: 'main' | 'side' = 'main'
-  let pendingTerminal: { id: string; slot?: 'main' | 'side' } | undefined
-  const orchestrator = () => currentWork.workspace === chosenSpace ? currentWork.orchestrator ?? null : null
-  let pendingScroll: { page: keyof typeof scrollIds; position: number } | null = null
   let previous: Route | null = null
   let opener: { element: Element | null; task: string | null } | null = null
-  const scrollIds = { needs: 'needs' } as const
-  const scrollKey = (page: keyof typeof scrollIds) => `${scope}:scroll:${JSON.stringify([chosenSpace, page])}`
-  const restoreScroll = (page: keyof typeof scrollIds) => {
-    if (pendingScroll?.page !== page || navigation?.route.page !== page) return
-    const element = $(scrollIds[page])
-    if (element.scrollHeight <= element.clientHeight) return
-    element.scrollTop = pendingScroll.position
-    pendingScroll = null
-  }
-  for (const [page, id] of Object.entries(scrollIds)) {
-    const element = $(id)
-    element.onscroll = () => {
-      if (pendingScroll?.page === page || navigation?.route.page !== page || element.scrollHeight <= element.clientHeight) return
-      writeLocal(scrollKey(page as keyof typeof scrollIds), String(element.scrollTop))
+  let asked = 0
+  const commands = new Shortcuts(scope, $<HTMLDialogElement>('shortcuts'), webShortcuts, () => {
+    const route = navigation?.route
+    const open = route?.page === 'terminal' ? currentWork.terminals.find(t => t.id === route.terminal) : undefined
+    return {
+      page: route?.page ?? 'board', workspace: currentWork.workspace !== null,
+      start_work: currentWork.create || currentWork.start ? currentWork.labels.open ?? null : null,
+      screen: ticketTerminals.size > 0, terminal: open ? { rename: open.rename, close: open.close, recover: open.recover } : null,
     }
-  }
-
-  const controller = new WorkspaceLayout(scope, target.label, workspaceLayout, (view, intent) => {
-    mounted.render(view, intent === 'open' || view.effect.kind === 'refresh_pane')
-    shell.set({ split: Boolean(view.side) })
+  }, view => {
     const keys = (command: { key?: string | null }) => command.key ? view.shortcut_prefix + command.key.toUpperCase() : undefined
     const board = view.actions.find(a => a.id === 'board')!
     shell.command('nav', 'board', { label: board.label, disabled: !board.enabled, keys: keys(board) })
-    for (const tool of ['orchestrator', 'engine', 'workflow', 'commands'] as const) {
+    for (const tool of ['workflow', 'shortcuts'] as const) {
       const command = view.actions.find(a => a.id === tool)!
       shell.command('tools', tool, { label: command.label, disabled: !command.enabled, keys: keys(command) })
     }
-    for (const [id, action] of [
-      ['view-conversation', 'conversation'], ['side-conversation', 'conversation'],
-      ['view-terminal', 'raw_terminal'], ['side-terminal', 'raw_terminal'], ['close-split', 'close_split'],
-    ] as const) {
-      const command = view.actions.find(a => a.id === action)!
-      const button = $<HTMLButtonElement>(id)
-      button.textContent = command.label
-      if (command.key) button.setAttribute('aria-keyshortcuts', view.shortcut_prefix + command.key.toUpperCase())
-      else button.removeAttribute('aria-keyshortcuts')
-    }
-    list.hidden = navigation?.route.page !== 'terminals' && !view.side
-    focusedSlot = view.focus
-    const selected = view[view.focus]?.terminal
-    if (selected && !pendingTerminal) screen?.focusTerminal(selected)
-    if (!selected) $('terminal-manage').hidden = true
   }, effect => {
-    if (effect.kind === 'focus') mounted.focus(effect.slot, false)
-    else if (effect.kind === 'navigate') {
-      if (effect.page === 'engine' || effect.page === 'workflow') {
-        if (navigation && navigation.route.page !== effect.page) {
-          navigation.navigate({ space: chosenSpace, page: effect.page, tab: navigation.route.tab }, true)
-        }
-      } else showTab(effect.page)
-    } else if (effect.kind === 'tickets') mounted.listTickets(effect.slot)
+    if (effect.kind === 'navigate') {
+      if (effect.page !== 'workflow') showTab(effect.page)
+      else if (navigation && navigation.route.page !== 'workflow') {
+        navigation.navigate({ space: chosenSpace, page: 'workflow', tab: navigation.route.tab }, true)
+      }
+    } else if (effect.kind === 'tickets') shell.handlers.listTickets()
     else if (effect.kind === 'close_page') navigation?.leave()
     else if (effect.kind === 'work' && effect.command === 'start_work') shell.handlers.startWork()
-    else if (effect.kind === 'work') $(({
-      rename_terminal: 'terminal-rename', close_terminal: 'terminal-close', recover_terminal: 'terminal-recover',
-    } as const)[effect.command as 'rename_terminal' | 'close_terminal' | 'recover_terminal']).click()
+    else if (effect.kind === 'work') {
+      shell.set({ asked: { what: effect.command === 'rename_terminal' ? 'rename' : effect.command === 'close_terminal' ? 'close' : 'recover', n: ++asked } })
+    }
   })
-  layout = controller
-  shell.handle({ tool: tool => controller.run(tool) })
-  $('close-split').onclick = () => controller.run('close_split')
-  for (const [id, action, slot] of [
-    ['view-conversation', 'conversation', 'main'], ['view-terminal', 'raw_terminal', 'main'],
-    ['side-conversation', 'conversation', 'side'], ['side-terminal', 'raw_terminal', 'side'],
-  ] as const) {
-    $(id).onclick = () => { controller.run(action, slot); mounted.focus(slot, true) }
-  }
+  shortcuts = commands
+  shell.handle({ tool: tool => commands.run(tool) })
 
-  const openTerminal = (id: string, fromPage: boolean) => {
-    if (!screen?.hasTerminal(id) || !navigation) return false
-    const route = navigation.route
-    // The focused pane takes it only while the page shows terminals: from the Board or another screen, the one picked
-    // becomes the page (ov-1778), not a pane beside a Board left on show.
-    const slot = fromPage || route.page !== 'terminals' ? 'main' : focusedSlot
-    const next = slot === 'main'
-      ? { space: chosenSpace, page: 'terminals', tab: 'terminals', terminal: id, slot } as const
-      : { ...route, terminal: id, slot }
-    if (route.page === next.page && route.terminal === id && route.slot === slot) {
-      pendingTerminal = { id, slot }
-      void screen.show(chosenSpace, id)
-    } else navigation.navigate(next)
-    return true
+  const openTerminal = (id: string, space = chosenSpace) => {
+    const tab = navigation?.route.tab ?? 'board'
+    navigation?.navigate({ space, page: 'terminal', tab, terminal: id })
   }
-  paneControls = { open: id => openTerminal(id, true) }
-  // The frame's Agents list opens a terminal where the old Terminals list did (ov-1778): in the focused pane, so a
-  // split's second pane takes the one picked.
-  // One in another workspace (Needs you lists them all) takes the page to that workspace.
+  openOnPage = id => { if (screen?.hasTerminal(id)) openTerminal(id) }
   shell.handle({
-    openTerminal: id => {
-      if (!openTerminal(id, false)) navigation?.navigate({ space: shell.read().places[id] ?? chosenSpace, page: 'terminals', tab: 'terminals', terminal: id })
-    },
+    // One in another workspace (Needs you lists them all) takes the page to that workspace.
+    openTerminal: id => openTerminal(id, screen?.hasTerminal(id) ? chosenSpace : shell.read().places[id] ?? chosenSpace),
     // The Board reads a ticket by its id, and only from the board it is on. A ticket on a runner behind the one in
     // front, or one that names no workspace here, opens as its card, read from the runner it is on.
     openTicket: ({ runner, workspace, task, key, title, tab }) => {
@@ -1006,10 +936,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     if (currentWork.workspace === chosenSpace) shell.set({ orchestrator: currentWork.orchestrator != null, hasTerminals: currentWork.terminals.length > 0 })
   }
 
-  const presentLayout = (page: Route['page']) => {
-    controller.contextFor(chosenSpace, page, currentWork, orchestrator())
-  }
-
   screen = mountWork({
     runner: target.id,
     current: liveRunner,
@@ -1023,10 +949,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       })
     },
     prefer: () => savedSpace(target.id),
-    navigation: {
-      workspace: space => navigation?.navigate({ space, page: 'terminals', tab: 'terminals' }),
-      terminal: id => { openTerminal(id, false) },
-    },
+    openTerminal: id => openTerminal(id),
     failure: e => workFailure(e.message, e.code ?? '', e.what ?? ''),
     started: () => {},
     note: words => {
@@ -1039,44 +962,34 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       if (!route) return
       spaces = view.workspaces
       currentWork = view
-      if (replace) mounted.forget(replace)
       if (historyMode && (view.workspace !== route.space || open && terminal || replace && route.terminal === replace)) {
-        navigation?.navigate({
-          space: view.workspace, page: 'terminals', tab: 'terminals', terminal: open ? terminal?.id : undefined,
-          slot: open && historyMode === 'replaceState' ? focusedSlot : 'main',
-        }, false, historyMode === 'replaceState')
+        const id = open ? terminal?.id : undefined
+        navigation?.navigate({ space: view.workspace, page: id ? 'terminal' : route.tab, tab: route.tab, terminal: id }, false, historyMode === 'replaceState')
         return
       }
-      inventoryWorkspace = route.space
       presentRepository()
-      presentLayout(route.page)
-      const pending = pendingTerminal
-      pendingTerminal = undefined
-      if (pending) {
-        controller.open(pending.id, pending.slot)
-        if (route.page === 'terminals') mounted.focus(focusedSlot, true)
-      } else if (open && terminal) controller.open(terminal.id, focusedSlot)
-      if (firstRender) {
-        firstRender = false
-        if (route.page === 'terminals') mounted.restoreFocus(true)
-      }
+      commands.refresh()
       drawSpaces(new Map())
     },
   })
   workScreen = screen
 
-  // ov-1778: there is no Terminals page under Glacier's frame. Its route with no terminal named (the old landing,
-  // every old `#page=terminals` link, a workspace switch) is the Board, or Needs You with no workspace to board;
-  // a terminal named, or a worktree to start in, still shows on it.
+  // A terminal has a page of its own, or shows on its ticket's (ov-1757), which may have other agents. There is no
+  // list of terminals to land on (ov-1760): an old link to one is the Board, or Needs You with no workspace to board.
+  const PAGES = ['needs', 'board', 'plan', 'landings', 'ticket', 'terminal', 'workflow']
+  const TABS = ['needs', 'board', 'plan']
   const landing = (workspace: boolean): Route['tab'] => workspacePageAvailable('board', workspace, false) ? 'board' : 'needs'
   const resolve = (route: Route): Route => {
     const workspace = spaces.some(space => space.id === route.space)
     const ticket = !!(route.ticket && fleet?.cardsOf(route.ticket.runner)?.deps)
-    // An agent's terminal shows on its ticket's page (ov-1757), which may have other agents; a split's second pane still holds any.
-    const task = route.page === 'terminals' && route.terminal && route.slot !== 'side' ? currentWork.tickets?.[route.terminal] : undefined
-    if (task && workspace) return { space: route.space, page: 'board', tab: 'board', boardTask: task, boardTab: 'terminal', boardAgent: route.terminal }
-    if (route.tab === 'terminals') route = { ...route, tab: landing(workspace) }
-    if (route.page === 'terminals' && !route.terminal && !route.worktree) return { space: route.space, tab: route.tab, page: route.tab }
+    if (!TABS.includes(route.tab)) route = { ...route, tab: landing(workspace) }
+    // A history entry from before the Terminals page went.
+    if (!PAGES.includes(route.page)) route = { ...route, page: route.terminal ? 'terminal' : route.tab }
+    if (route.page === 'terminal') {
+      if (!route.terminal) return { space: route.space, tab: route.tab, page: route.tab, worktree: route.worktree }
+      const task = currentWork.tickets?.[route.terminal]
+      if (task && workspace) return { space: route.space, page: 'board', tab: 'board', boardTask: task, boardTab: 'terminal', boardAgent: route.terminal }
+    }
     if (workspacePageAvailable(route.page, workspace, ticket)) return route
     const tab = workspacePageAvailable(route.tab, workspace, false) ? route.tab : landing(workspace)
     return { space: route.space, tab, page: tab }
@@ -1091,47 +1004,32 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     previous = route
     // Every route change, not only the ones that reach `show` below (ov-1808).
     screen?.moved()
-    engineSheet?.close()
-    engineSheet = null
     workflowSheet?.close()
     workflowSheet = null
     planList?.close()
     chosenSpace = route.space
-    const scrollPage = route.page in scrollIds ? route.page as keyof typeof scrollIds : null
-    const position = scrollPage ? Number(readLocal(scrollKey(scrollPage))) : 0
-    pendingScroll = scrollPage && position ? { page: scrollPage, position } : null
     if (changedSpace) {
       if (chosenSpace && spaces.some(space => space.id === chosenSpace)) saveSpace(target.id, chosenSpace)
     }
-    const changedTerminal = route.terminal !== cameFrom?.terminal || route.slot !== cameFrom?.slot
+    const changedTerminal = route.terminal !== cameFrom?.terminal
     const changedWorktree = route.worktree !== cameFrom?.worktree
-    const opensPane = route.page === 'terminals' || route.slot === 'side'
-    pendingTerminal = opensPane && route.terminal && (changedSpace || changedTerminal) && !(cameFrom === null && returning)
-      ? { id: route.terminal, slot: route.slot ?? 'main' } : undefined
-    $('needs').hidden = route.page !== 'needs'
-    $('pane').hidden = route.page !== 'terminals'
-    if (scrollPage) $(scrollIds[scrollPage]).scrollTop = 0
     shell.set({
       page: route.page,
+      // The last terminal's record is not this one's.
+      terminal: shell.read().terminal?.id === route.terminal ? shell.read().terminal : null, asked: null,
       card: route.page === 'ticket' && route.ticket
         ? { runner: route.ticket.runner === target.id ? '' : route.ticket.runner, id: route.ticket.id, from: route.tab } : null,
-      hrefs: Object.fromEntries((['terminals', 'needs', 'board', 'plan'] as const).map(tab =>
+      hrefs: Object.fromEntries((['needs', 'board', 'plan'] as const).map(tab =>
         [tab, workspaceHref(target.id, { space: chosenSpace, page: tab, tab }).href])),
     })
     presentRepository()
-    if (changedSpace || pendingTerminal || changedWorktree) void screen?.show(route.space, pendingTerminal?.id, route.worktree)
-    else if (inventoryWorkspace === route.space) presentLayout(route.page)
+    if (changedSpace || changedTerminal || changedWorktree) void screen?.show(route.space, route.terminal, route.worktree)
+    else commands.refresh()
     drawSpaces(new Map())
-    if (route.page === 'engine' && chosenSpace) {
-      engineSheet = openEngine($<HTMLDialogElement>('engine'), () => reconnector.current, chosenSpace,
-        JSON.parse(engineWords()) as Record<string, string>,
-        () => controller.run('close_page'), () => controller.run('workflow'))
-    }
     if (route.page === 'workflow' && chosenSpace) {
       workflowSheet = openWorkflow($<HTMLDialogElement>('workflow-runs'), target.id, chosenSpace,
-        `${scope}:workflow:${JSON.stringify(chosenSpace)}`, () => controller.run('close_page'))
+        `${scope}:workflow:${JSON.stringify(chosenSpace)}`, () => commands.run('close_page'))
     }
-    if (scrollPage) restoreScroll(scrollPage)
     if (cameFrom?.page === 'ticket' && route.page !== 'ticket') {
       const task = opener?.task ? `[data-task="${CSS.escape(opener.task)}"]` : null
       const sameCard = task ? [...document.querySelectorAll<HTMLButtonElement>('button')].find(el => el.closest(task) && el.getClientRects().length) : null
@@ -1142,11 +1040,11 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       opener = null
     }
   }
-  navigation = new WorkspaceHistory(scope, target.id, { space: fallbackSpace, page: 'terminals', tab: 'terminals', terminal: linkedTerminal }, resolve, renderRoute)
+  navigation = new WorkspaceHistory(scope, target.id, { space: fallbackSpace, page: 'terminal', tab: 'board', terminal: linkedTerminal }, resolve, renderRoute)
   renderRoute(navigation.route)
   shell.handle({
     pickSpace: space => {
-      const tab = navigation?.route.tab ?? 'terminals'
+      const tab = navigation?.route.tab ?? 'board'
       navigation?.navigate({ space, page: tab, tab })
     },
   })
@@ -1164,7 +1062,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
 let turn: Promise<void> = Promise.resolve()
 
 /// Connect to a runner behind the one in front, for its Needs You alone: its
-/// panes and plan stay with the runner in front. If it can't be reached the
+/// terminals and plan stay with the runner in front. If it can't be reached the
 /// list says so and offers Connect (or Reconnect, once it has been up), whose
 /// click is also what Safari wants before it prompts for a passkey.
 function joinRunner(session: Session, target: Granted, into: Fleet, automatically: boolean): void {
@@ -1269,8 +1167,6 @@ async function addAgain(session: Session): Promise<void> {
   link = null
   turn = Promise.resolve()
   stopNeeds()
-  panes?.dispose()
-  panes = null
   dropSecret()
   delete session.device.runners
   delete session.device.offer
@@ -1318,7 +1214,7 @@ const loadWeb = () => webLoading ??= init({ module_or_path: __WASM__.web })
 /// What the shell's controls do before a runner is connected and after one
 /// goes: show a view, nothing else.
 function installShellHandlers(): void {
-  shell.handle({ showTab, follow: followFrame, openTerminal: terminal => navigation?.navigate({ space: chosenSpace, page: 'terminals', tab: 'terminals', terminal }) })
+  shell.handle({ showTab, follow: followFrame, openTerminal: terminal => navigation?.navigate({ space: chosenSpace, page: 'terminal', tab: 'board', terminal }) })
 }
 
 async function boot(): Promise<void> {
@@ -1331,12 +1227,11 @@ async function boot(): Promise<void> {
     plan: { words: glacierPlanWords },
   })
   installShellHandlers()
-  $('reload').addEventListener('click', () => location.reload())
   window.addEventListener('focus', () => void checkVersion())
   document.addEventListener('keydown', event => {
     if ($('work').hidden || event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal') ||
-        event.target instanceof Element && event.target.closest('.xterm, .chat-input, .select-popup, .picker')) return
-    layout?.run('close_page')
+        event.target instanceof Element && event.target.closest('.xterm, .select-popup, .picker')) return
+    shortcuts?.run('close_page')
   })
   recheckOnReturn(window, document, recheckLink)
   // Leaving the page tells each runner, so its link ends now in the page's
@@ -1373,7 +1268,6 @@ async function boot(): Promise<void> {
   })
   $('show-account').addEventListener('click', () => void loadWeb().then(() => account.open()))
   signOutForgets(() => signedIn)
-  $('copy-note-close').addEventListener('click', () => ($('copy-note').hidden = true))
 
   // Nothing below has a deadline of its own, so the screen says which step
   // the start is on, counts the seconds, and offers a way forward when it is
@@ -1399,7 +1293,6 @@ async function start(watch: StartWatch): Promise<void> {
   const loading = loadWeb()
   loading.catch(() => {})
   useNeedsYouPresenter(needsYouView)
-  useConversationWords(planView)
   const local = localLabel(document)
   if (local !== null) return await startLocal(watch, local, loading)
 
@@ -1453,12 +1346,7 @@ async function start(watch: StartWatch): Promise<void> {
     passkeyDevices: passkeyDevices(me?.devices),
   }
   signedIn = session
-  mountWebPush($<HTMLButtonElement>('web-push'), $('web-push-note'), {
-    box: $('notify-invite'),
-    words: $('notify-words'),
-    accept: $<HTMLButtonElement>('notify-on'),
-    dismiss: $<HTMLButtonElement>('notify-later'),
-  })
+  mountWebPush($<HTMLButtonElement>('web-push'), $('web-push-note'), inviteNotice(shell.notices))
   // Nothing kept here, as after the browser cleared this site's storage: the
   // account's sealed copies, if it has any, bring it back with one touch.
   // And its pin statements: the way back for a passkey without PRF (ov-1597).

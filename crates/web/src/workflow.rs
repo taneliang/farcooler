@@ -5,19 +5,6 @@ pub fn presentation(request: &str) -> String {
     farcooler_client::workflow_presentation::json(request)
 }
 
-/// The Engine view's own words (ov-1486), for before its first read and while offline.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = engineWords))]
-pub fn engine_words() -> String {
-    serde_json::to_string(&farcooler_client::engine_page::words()).expect("words serialize")
-}
-
-/// The words shared with the plan (ov-1016), from the same pure function the
-/// client core calls.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = planView))]
-pub fn plan_view(request: &str) -> String {
-    farcooler_client::plan_view::json(request)
-}
-
 /// Account-owned recovery copy presentation from the shared client.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = recoveryView))]
 pub fn recovery_view(count: usize, current: bool) -> String {
@@ -48,14 +35,14 @@ mod needs_you_tests {
     }
 }
 
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = workspaceLayout))]
-pub fn workspace_layout(request: &str) -> String {
-    farcooler_client::workspace_layout::json(request)
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = webShortcuts))]
+pub fn web_shortcuts(request: &str) -> String {
+    farcooler_client::shortcuts::json(request)
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(js_name = workspacePageAvailable))]
 pub fn workspace_page_available(page: &str, workspace: bool, ticket: bool) -> bool {
-    farcooler_client::workspace_layout::page_available(page, workspace, ticket)
+    farcooler_client::shortcuts::page_available(page, workspace, ticket)
 }
 
 /// Glacier's frame (ov-1742): every word it draws, as JSON.

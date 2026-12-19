@@ -134,16 +134,6 @@ jobs:
           if [ "$SLOW_BOARD" != 1 ]; then slow=(--slow-board "$SLOW_BOARD"); fi
           if [ "$SLOW_THREAD" != 0 ]; then slow+=(--slow-thread "$SLOW_THREAD"); fi
           node test/browser/budget-check.mjs "${slow[@]}"
-      - name: Every row of the large board in the Engine view
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          set -euo pipefail
-          fixture="$RUNNER_TEMP/engine-fixture.json"
-          rm -f "$fixture"
-          FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
-          node test/browser/walk-ticket.mjs engine --fixture "$fixture"
       - name: Keystroke echo under load, on the canary bundle
         if: ${{ !cancelled() }}
         run: |
@@ -156,7 +146,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           node test/browser/perf-compare.mjs --self-test
-          node test/browser/perf-compare.mjs "$FARCOOLER_PERF_OUT" --group budget --group engine --group echo
+          node test/browser/perf-compare.mjs "$FARCOOLER_PERF_OUT" --group budget --group echo
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ !cancelled() }}
         with:

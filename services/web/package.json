@@ -10,8 +10,6 @@
     "pretest:needs": "cargo build --manifest-path ../../Cargo.toml ${FARCOOLER_PLAN_VIEW_SELECT:--p farcooler-client} --example plan_view_bin",
     "test:needs": "vitest run --config vitest.needs.config.ts",
     "test:workflow": "node scripts/workflow-test.mjs",
-    "pretest:engine": "cd ../.. && FARCOOLER_ENGINE_FIXTURE=\"$PWD/services/web/engine-fixture.json\" cargo test -p farcooler-daemon --lib ov1486_a_board -j 6",
-    "test:engine": "node test/browser/walk-ticket.mjs engine --fixture engine-fixture.json",
     "size-gate": "node scripts/size-gate.mjs dist"
   },
   "devDependencies": {
@@ -39,7 +37,6 @@
     "qrcode-generator": "2.0.4",
     "react": "19.2.7",
     "react-dom": "19.2.7",
-    "react-native-web": "0.21.4",
-    "react-router": "7.18.8"
+    "react-native-web": "0.21.4"
   }
 }

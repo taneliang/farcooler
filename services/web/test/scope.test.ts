@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import fixture from '../../../test/fixtures/needs-you.json'
 import { Fleet, type RunnerDeps } from '../src/client/fleet'
 import { type BoardView, countOf, parseList } from '../src/client/needs'
-import { optionLabel, ownerOf, scopeBoard, waitingIn } from '../src/client/scope'
+import { optionLabel, ownerOf, scopeBoard } from '../src/client/scope'
 
 const BILLING = '01000000-0000-7000-8000-000000000001'
 const MAIN = '01000000-0000-7000-8000-000000000014'
@@ -75,12 +75,8 @@ describe('Needs You for one workspace', () => {
     expect(scopeBoard(view, [], null, 'r1')).toBe(view)
   })
 
-  it('counts what waits in each workspace of the runner in front, and not the others’ runners', async () => {
-    const view = await merged()
-    const counts = waitingIn(view, spaces, 'r1')
-    expect(counts.get(BILLING)).toBe(countOf(parseList(list('studio')).filter(i => i.workspaceId === BILLING)))
-    expect(counts.get(MAIN)).toBe(1)
-    expect(optionLabel(spaces[1], counts.get(BILLING)!)).toBe(`Billing · Studio (${counts.get(BILLING)})`)
+  it('says in the picker how many wait in a workspace', () => {
+    expect(optionLabel(spaces[1], 2)).toBe('Billing · Studio (2)')
     expect(optionLabel(spaces[0], 0)).toBe('Main · Studio')
   })
 })

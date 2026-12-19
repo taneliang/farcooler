@@ -167,7 +167,7 @@ def self_test():
     finally:
         lane.WEB_LINUX_ONLY = kept
     # Reading nothing would pass every plan: the real readers must be seen.
-    for walk, stage, need in (("walk-chat", "page", "wasm"), ("walk-device", "dist", "dist"), ("walk-ticket", "runner", "dist")):
+    for walk, stage, need in (("walk-ticket", "page", "wasm"), ("walk-device", "dist", "dist"), ("walk-ticket", "runner", "dist")):
         seen = check_needs(ROOT / f"services/web/test/browser/{walk}.mjs", stage)
         if need not in seen:
             failures.append(f"{walk} {stage} was not seen to need {need}: {seen}")

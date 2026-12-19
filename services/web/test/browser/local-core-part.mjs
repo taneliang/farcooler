@@ -31,7 +31,7 @@ import { WebSocket } from 'ws'
 
 import { lateReadWalk } from './late-read-walk.mjs'
 import { browser, cli, dist, localWalk, newContext, onlyLoopback, opened, shoot, startBridge, startWorkdayCore, step, stopping, until, watch } from './local-host.mjs'
-import { answerNeed, assert, chooseCheckout, followLanding, LIVE, nativeTakeover, orderPlan, recoverLost, reviewChanges, secondTab, startAgent, tmuxOutage, wait, writerStatus } from './workday-steps.mjs'
+import { answerNeed, assert, chooseCheckout, followLanding, LIVE, nativeTakeover, orderPlan, recoverLost, reviewChanges, secondTab, showTab, startAgent, tmuxOutage, typingHere, wait } from './workday-steps.mjs'
 
 /// What another OS user can do while no bridge holds `port`: serve a page on
 /// the bridge's own origin that hands over whatever the page kept, and answer
@@ -170,16 +170,19 @@ async function workday() {
     assert(held.status === 403, 'the stolen token is not a session in the next run')
 
     // The old tab can't reach the new run: it says how to open it again.
-    await page.getByRole('button', { name: 'Reconnect', exact: true }).click()
+    // Its toast is left out of the accessibility tree while another is announced, so it is found by what it is about.
+    await page.locator('.ui-toast[data-notice="link"] .ui-button', { hasText: 'Reconnect' }).click()
     await page.getByText(/isn’t serving .* on this page anymore/).first().waitFor(wait)
     await squatter.close()
 
     const launch = new URL(bridge.url)
     await page.goto(`${launch.origin}/${new URL(terminalUrl).search}${launch.hash}`)
     await opened(page)
+    // An agent's page opens on its Activity.
+    await showTab(page, 'Terminal')
     await page.waitForSelector(LIVE, wait)
     assert(new URL(page.url()).search === new URL(terminalUrl).search, 'the launch link kept the selected terminal')
-    await writerStatus(page).getByText('Writer', { exact: true }).waitFor(wait)
+    await typingHere(page)
   })
 
   await answerNeed(page)

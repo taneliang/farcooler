@@ -4,7 +4,6 @@
  ],
  "wire-word": [
   "services/web/src/client/app.ts::failed",
-  "services/web/src/client/app.ts::open",
   "services/web/src/client/copy.ts::failed",
   "services/web/src/client/needs.ts::ask",
   "services/web/src/client/needs.ts::decision",
@@ -14,10 +13,7 @@
  "needs-aggregate": [],
  "ratchet": {
   "services/web/src/client/app.ts": 36,
-  "services/web/src/client/attachments.ts": 1,
-  "services/web/src/client/chat-copy.ts": 10,
-  "services/web/src/client/chat-draw.ts": 18,
-  "services/web/src/client/chat.ts": 11,
+  "services/web/src/client/chat-copy.ts": 2,
   "services/web/src/client/copy.ts": 60,
   "services/web/src/client/device.ts": 4,
   "services/web/src/client/fleet.ts": 1,
@@ -30,7 +26,7 @@
   "services/web/src/client/workflow.ts": 5
  },
  "exempt": {
-  "services/web/src/client/app.ts": 9,
+  "services/web/src/client/app.ts": 12,
   "services/web/src/client/copy.ts": 14,
   "services/web/src/client/device-name.ts": 1,
   "services/web/src/client/device.ts": 2,
@@ -40,6 +36,6 @@
   "services/web/src/client/reconnect.ts": 1,
   "services/web/src/client/register-screen.ts": 4,
   "services/web/src/client/shared/ports.ts": 1,
-  "services/web/src/client/web-push.ts": 2
+  "services/web/src/client/web-push.ts": 5
  }
 }

@@ -6,6 +6,6 @@
 import { journey } from './journey.mjs'
 
 await journey({
-  page: ['./chat-part.mjs', './split-part.mjs', './pane-part.mjs', './chat-files-part.mjs'],
+  page: ['./pane-part.mjs'],
   daemon: ['./terminals-part.mjs'],
-}, part => import(part), { workers: { page: 3 } })
+}, part => import(part))

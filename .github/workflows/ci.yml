@@ -911,24 +911,6 @@ jobs:
             sudo apt-get -o Acquire::Retries=3 install -y openssh-server
           fi
           /usr/sbin/sshd -V 2>&1 | head -1
-      # The Engine view over a page a real runner's read made (ov-1486, ov-1532).
-      # Its presses answer from a stand-in session, not a runner. It reads no
-      # bundle, so it runs here, beside the bundles job, instead of after it
-      # (ov-1654); its daemon dependencies come from this job's rust-cache.
-      # Beside the steps after it (ov-1966), and after `npm test`, whose own
-      # build (plan_view_bin) is in the same target.
-      # The old page is removed first, so a renamed test that writes none turns this red.
-      - name: Check the Engine view in Chrome
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          ../../scripts/ci-beside.sh start engine-view <<'STEP'
-          set -euo pipefail
-          fixture="$RUNNER_TEMP/engine-fixture.json"
-          rm -f "$fixture"
-          FARCOOLER_ENGINE_FIXTURE="$fixture" cargo test --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --lib ov1486_a_board
-          node test/browser/walk-ticket.mjs engine --fixture "$fixture"
-          STEP
       - run: cargo test --locked --manifest-path ../../crates/web/Cargo.toml
       - run: npx tsc --noEmit -p tsconfig.client.json
       # The client's import layers, and no new module-level state or
@@ -955,10 +937,6 @@ jobs:
         run: node test/browser/layout-check.mjs page
       - name: Walk answering a Needs you on its page
         run: node test/browser/walk-needs-you.mjs page
-      # What ran beside the steps above: each one's output and result.
-      - name: The Engine view's result
-        if: ${{ !cancelled() }}
-        run: ../../scripts/ci-beside.sh wait engine-view
 
   # Every story (ov-1919): each component, sheet and dialog alone at 390,
   # 768, 1024 and 1280 px, light and dark, under the shell's CSP, against
@@ -1369,7 +1347,7 @@ jobs:
         if: matrix.shard == 'device-sleep'
         run: |
           ../../scripts/ci-beside.sh start sleep --after join <<'STEP'
-          node test/browser/walk-reconnect.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --split --workers 2
+          node test/browser/walk-reconnect.mjs daemon --fake-daemon "${CARGO_TARGET_DIR:-../../crates/web/target}/debug/examples/fake_daemon" --engines chromium --workers 2
           STEP
       # Which way a session reaches its runner, in all three engines (ov-1536):
       # direct, through TURN over UDP, TCP and TLS, and after the relay changes.

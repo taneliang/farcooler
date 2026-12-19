@@ -334,7 +334,7 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
 }
 
 /// What the reducer lets a person cancel (or close, when it has failed): a follower goes where its lead
-/// goes, and a group whose push may be in flight can't be called back. The Engine view asks the same.
+/// goes, and a group whose push may be in flight can't be called back. The Landings page asks the same.
 pub(crate) fn cancellable(item: &farcooler_workflow::Item) -> bool {
     let pushing = !item.members.is_empty() && (item.pushed.is_some()
         || matches!(item.definition.stages.get(item.stage).map(|s| &s.kind), Some(StageKind::Push)));

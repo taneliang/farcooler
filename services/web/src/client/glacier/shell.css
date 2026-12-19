@@ -89,6 +89,8 @@
 .g-keymap > div { display: contents; }
 .g-keymap dt { color: var(--text); font-family: var(--font-mono); font-size: var(--fs-mono); }
 .g-keymap dd { margin: 0; color: var(--text-muted); }
+/* A ghost button's label starts inside its padding: pull it back, so the words sit on the key column. */
+.g-keymap-rebind { justify-self: start; margin-inline-start: calc(-1 * var(--sp-2)); }
 
 /* A phone: the top bar, the panel, a tab bar. The orchestrator is Home. */
 .g-shell[data-viewport="phone"] { display: flex; flex-direction: column; }
@@ -100,6 +102,8 @@
 .g-shell[data-viewport="phone"] .g-pane[data-mode="takeover"] .g-pane-body > * { width: 100%; }
 .g-tabbar { position: relative; flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--sp-1) var(--sp-2) env(safe-area-inset-bottom); border-top: var(--hairline) solid var(--border); background: var(--bg-app); }
 .g-tabbar > .ui-linking { position: absolute; top: var(--sp-1); right: 0; width: var(--sp-6); height: var(--sp-6); }
+/* A toast sits above the tab bar, so the tabs can be pressed while one shows. The toasts are drawn outside the frame. */
+body:has(.g-tabbar) .ui-toasts { bottom: calc(env(safe-area-inset-bottom) + var(--touch-h) + var(--sp-1) + var(--sp-4)); }
 .g-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-0); min-height: var(--touch-h); border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-sm); text-decoration: none; }
 .g-tab > .ui-icon { color: var(--text-faint); }
 .g-tab[aria-current="page"] { color: var(--text); }

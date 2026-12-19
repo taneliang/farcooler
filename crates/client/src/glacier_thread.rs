@@ -148,17 +148,15 @@ fn refusals(said: &Words) -> Value {
         "unreadable": "That file couldn’t be read, so it wasn’t attached.",
         "runner_too_old": "This runner needs a newer Far Cooler to take that. Update it, then try again.",
     });
-    for (word, issue) in &said.send {
-        if let (false, Some(text)) = (word.is_empty(), &issue.text) {
-            out[*word] = json!(capitalize(text));
-        }
+    for (word, text) in &said.refused {
+        out[*word] = json!(capitalize(text));
     }
     out
 }
 
 /// The pane's words. `{n}`, `{who}`, `{name}`, `{size}` and `{key}` mark where values go.
 pub fn words() -> Value {
-    let said = conversation_words::words(Style::Material, "the orchestrator");
+    let said = conversation_words::words("the orchestrator");
     let phrase = |name: &str| Style::Material.from_title(said.phrases.get(name).map_or("", String::as_str));
     json!({
         "attach": "Attach files",
@@ -339,7 +337,7 @@ fn sent(files: &Value, row: &str) -> Option<Vec<RowFile>> {
 /// The images a person's message carried, or None for none.
 fn pictures(images: &Value, row: &str) -> Option<Vec<RowFile>> {
     let images = images.as_array().filter(|images| !images.is_empty())?;
-    let said = conversation_words::words(Style::Material, "").phrases;
+    let said = conversation_words::words("").phrases;
     let name = said.get("image_attached").map_or("", String::as_str);
     Some(images
         .iter()

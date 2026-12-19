@@ -50,7 +50,7 @@ export function TicketPage(props: TicketPageProps): ReactNode {
   const onPrimary = useCallback((held: boolean) => store.set({ pagePrimary: held }), [store])
   const onAsks = useCallback((shown: boolean) => store.set({ pageAsks: shown ? ticket : null }), [store, ticket])
   const terminal = useCallback((agent: Entity<'agent'>, page: Entity<'page'>) => (
-    <TicketTerminal key={agent.terminal} terminal={agent.terminal} ticket={page.key} words={deps.words} store={store} holdPane={holdPane} />
+    <TerminalHost key={agent.terminal} terminal={agent.terminal} ticket={page.key} words={deps.words} store={store} holdPane={holdPane} />
   ), [deps, store, holdPane])
   const changes = useCallback((page: Entity<'page'>, files: boolean) => {
     // The review reads a ticket from the board it is on.
@@ -72,8 +72,9 @@ export function TicketPage(props: TicketPageProps): ReactNode {
   )
 }
 
-function TicketTerminal({ terminal, ticket, words, store, holdPane }: {
-  terminal: string; ticket: string; words: TicketWords; store: ShellStore; holdPane(hold: boolean): void
+/// A terminal's screen, on a ticket's Terminal tab or a terminal's own page (`remember` there: its scroll is kept).
+export function TerminalHost({ terminal, ticket, words, store, holdPane, remember }: {
+  terminal: string; ticket: string; words: TicketWords; store: ShellStore; holdPane(hold: boolean): void; remember?: boolean
 }): ReactNode {
   const host = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ columns: number; rows: number } | null>(null)
@@ -86,9 +87,9 @@ function TicketTerminal({ terminal, ticket, words, store, holdPane }: {
   useEffect(() => {
     if (!host.current) return
     return store.handlers.mountTerminal(host.current, {
-      terminal, typing: setTyping, note: setNote, size: (columns, rows) => setSize({ columns, rows }),
+      terminal, remember, typing: setTyping, note: setNote, size: (columns, rows) => setSize({ columns, rows }),
     })
-  }, [store, terminal])
+  }, [store, terminal, remember])
   return (
     <div className="g-term" data-typing={typing || undefined}>
       <div className="g-term-bar">

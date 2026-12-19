@@ -194,7 +194,7 @@ export function lintTokens(tokens) {
   if (!same(system.vars, dark.vars)) faults.push(`${TOKENS}: the two dark blocks differ`)
   const colored = value => HEX.test(value) || COLOR_FN.test(value)
   // The terminal, the QR code and video are the same in both themes.
-  const fixed = /^--(terminal|qr-|media-)|^--scrim-strong$/
+  const fixed = /^--(terminal|qr-|media-)/
   for (const [name, value] of light.vars) {
     if (colored(value) && !fixed.test(name) && !dark.vars.has(name)) faults.push(`${TOKENS}: ${name} has no dark value`)
   }

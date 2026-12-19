@@ -80,8 +80,7 @@ gate run in an engine landing tree uses it. The gate's own tests can't, and a pe
 its `target/` whole.
 
 **Steps the daemon can't reach.** The web job is skipped when nothing it builds or reads changed. The
-daemon's one reach into it is the Engine view's fixture, which CI still checks. The gate's own
-self-tests are skipped when their scripts didn't change.
+gate's own self-tests are skipped when their scripts didn't change.
 
 **The gate's own self-tests run side by side (ov-1876).** When a change does touch the gate's inputs, up
 to four of its self-tests run at once, beside the builds (`scripts/gate_self_tests.py`). They used to run
@@ -113,7 +112,6 @@ every browser check for any web change. `scripts/landing_reach.py` holds the rul
 | --- | --- |
 | Clippy, `cargo check`, doctests | a Rust input changed: anything outside `services/`, `docs/`, `reports/`, `scripts/`, `.github/`, `.config/` and `.claude/`, or a file there that a crate includes or a test reads |
 | A browser check | a file it loads changed, or the Rust behind the wasm module or view example it uses. Shared web setup, a removed web source file or a script nobody has listed runs them all |
-| The Engine view check | its own files, or the client's or daemon's `engine_view`/`engine_page` source, changed |
 | The wasm module | a browser check that loads it runs |
 | relay, site | the service, `services/common/`, a fixture, or a script or workflow that may run them changed |
 
@@ -127,11 +125,11 @@ the workspace, since the daemon is most of the time.
 **One build for the daemon's tests.** `cargo build --workspace --bins` and then nextest compiled many crates
 twice, because the tests turn on more Cargo features. One nextest command now builds both.
 
-**Web builds are kept by their source** in `~/.cache/farcooler-gate/kept`: the wasm module, the two view
-examples and the Engine view's page. Each is filed under a digest of everything its build can read, so other
+**Web builds are kept by their source** in `~/.cache/farcooler-gate/kept`: the wasm module and the two view
+examples. Each is filed under a digest of everything its build can read, so other
 source never matches. The last six of each stay. When the module has to be built, it is built with light
-optimization: no check here judges its size or speed, and CI builds the shipped one. A daemon check leaves
-the Engine view's page for the next web check. Delete the folder at any time.
+optimization: no check here judges its size or speed, and CI builds the shipped one. Delete the folder at
+any time.
 
 **Quick checks** run six at a time, and `git fetch` steps one after another.
 

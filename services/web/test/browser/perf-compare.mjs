@@ -19,7 +19,7 @@
 // reference's own baseline. GitHub's runners differ in speed by more than a
 // 15% band, so one fixed number can't tell slower code from a slower runner.
 // The tolerance and slack apply to the scaled baseline as to any other.
-// Every check is scaled (ov-1842), the engine's and echo's included, unless
+// Every check is scaled (ov-1842), echo's included, unless
 // its `_unscaled` says why not: a wall clock to a painted frame waits on the
 // display's frame, which a slower runner doesn't lengthen, and a baseline of
 // 0 scales to 0. The self-test fails on a check in perf-baseline.json that is

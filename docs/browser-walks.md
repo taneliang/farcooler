@@ -11,7 +11,7 @@ A walk has **stages**, by what they need. A stage's **parts** run side by side i
 
 ```sh
 node test/browser/walk-chat.mjs page                  # every part of the stage
-node test/browser/walk-chat.mjs page --part split     # one part
+node test/browser/walk-ticket.mjs page --part work    # one part
 node test/browser/walk-chat.mjs page --shots DIR      # screenshots under DIR/<part>
 node test/browser/walk-chat.mjs page --workers 1      # one part at a time
 ```
@@ -19,7 +19,6 @@ node test/browser/walk-chat.mjs page --workers 1      # one part at a time
 | Stage | Needs | Where it runs |
 | --- | --- | --- |
 | `page` | Harness pages. Some need `WEB_WASM_DIR`, and walk-ticket needs `WORK_VIEW_BIN` | The landing check and CI |
-| `engine` | `--fixture`, a page the daemon test `ov1486_a_board` writes | The landing check and CI |
 | `dist` | The built client in `dist/` | CI |
 | `daemon` | `dist/`, sshd, and `--fake-daemon` | CI, a plain `scripts/lane-gate.py`, and the landing check when the change reaches it |
 | `engines` | As `daemon`, with `--turnsrv`, and Chromium, WebKit and Firefox | CI |
@@ -42,18 +41,17 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | | | daemon: `runner-choice`, `readable-link` | runner-choice-check, readable-link-check |
 | | | runner: `join` | csp-check `--join`, steps 1 and 2 |
 | Start a ticket and land it | `walk-ticket.mjs` | page: `work`, `ticket-key`, `board-glacier`, `ticket-glacier`, `landings`, `plan` | work-check, ticket-check, board-glacier-check; `ticket-glacier` is the ticket's page (ov-1757), in the place of board-check, `landings` is the Landings page (ov-1759), and `plan` is the Plan (ov-1758), in the place of plan-render-check |
-| | | engine: `engine` | engine-check |
 | | | runner: `workday` | csp-check `--workday-runner` |
 | | | runner: `local-core` | local-workday, all but its daemon restart |
 | Answer a needs-you, from a phone and from the keyboard | `walk-needs-you.mjs` | page: `needs` | needs-check |
 | | | daemon: `runners` | csp-check: every runner, workspaces, the Plan, ticket detail and the PDF decision, whose row reads its wait line (ov-1977). Also the rows that open what they name (ov-1894), and stopped agents and the orchestrator's Restart and Start (ov-1896) |
-| Chat in a terminal pane | `walk-chat.mjs` | page: `chat`, `split`, `pane`, `chat-files` | chat-check, split-check, pane-check, chat-files-check |
-| | | daemon: `terminals` | csp-check: twelve panes, echo under load, split and drafts, images, switching, the orchestrator pane's draft, reply and files (ov-1895), the low session limit |
+| Chat with an agent | `walk-chat.mjs` | page: `pane` | pane-check |
+| | | daemon: `terminals` | csp-check: twelve terminals, echo under load, shortcuts and drafts, images, an agent page's two tabs, the orchestrator pane's draft, reply and files (ov-1895), the low session limit |
 | Enrol and revoke a device | `walk-device.mjs` | dist: `passkey-keep`, `pins` | passkey-keep-check, pins-check |
 | | | daemon: `enroll` | csp-check: the passkey, enrollment, reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
 | | | runner: `revoke` | csp-check `--join`, steps 3 to 5. Also session keys (ov-1899): no touch for a reload or a new connection, one for an expired or revoked key |
 | Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |
-| | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; five tabs with a split, and two on a runner that allows two channels, all work; Sign Out ends it for all. Reopening (ov-1930): a reload and a cold reopen at `/` land on the last runner, page and ticket with no touch, choosing another runner moves where the next reopen lands, and after Sign Out a reopen shows the chooser |
+| | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; seven tabs with a terminal, and two on a runner that allows two channels, all work; Sign Out ends it for all. Reopening (ov-1930): a reload and a cold reopen at `/` land on the last runner, page and ticket with no touch, choosing another runner moves where the next reopen lands, and after Sign Out a reopen shows the chooser |
 | | | engines: `paths` | rtc-walk |
 | | | engines: `slow-passkey` | New (ov-1900): a passkey that answers after sshd's `LoginGraceTime` ran out is asked again on a new login, and the page connects. One that fails every prompt asking for PRF shows its error under Details, and Use Passkey asks without it (ov-1903) |
 | | | runner: `idle`, `restart` | idle-check; local-workday's daemon restart |
@@ -87,4 +85,4 @@ vitest here runs in a Workers pool with no layout, so nothing that measures a bo
 | --- | --- |
 | `budget-check.mjs`, `perf-compare.mjs`, `board-profile.mjs` | Performance. The first two run in CI and perf.yml |
 | `review-check.mjs` | Started by a Rust test, `crates/client/src/session/workflow/tests/socket/web_review.rs` |
-| `account-capture`, `owner-capture`, `phone-capture`, `screens-capture`, `workflow-cancelled-capture` | Screenshots for a person, run by hand |
+| `account-capture`, `phone-capture`, `screens-capture`, `workflow-cancelled-capture` | Screenshots for a person, run by hand |

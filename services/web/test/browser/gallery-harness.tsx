@@ -52,7 +52,6 @@ const COMMANDS: PaletteCommand[] = [
   { id: 'answer', label: 'Answer the design agent on ov-1740', key: null, enabled: true, group: 'Needs you', status: 'ask' },
   { id: 'orchestrator', label: 'Ask the orchestrator…', key: 'Ctrl+J', enabled: true, group: 'Commands', icon: 'message-square' },
   { id: 'board', label: 'Go to Board', key: 'Alt+Shift+B', enabled: true, group: 'Commands', icon: 'kanban' },
-  { id: 'close', label: 'Close Split', key: null, enabled: false, group: 'Commands', icon: 'square' },
 ]
 const GLYPHS: [Status, number | undefined, string][] = [
   ['todo', undefined, 'Up next'], ['run', 0.25, 'Building, 2 of 8'], ['run', 0.62, 'Building, 5 of 8'],

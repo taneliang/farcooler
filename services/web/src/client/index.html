@@ -21,19 +21,6 @@
      nodes below into itself by id: they are the views not rewritten yet. -->
 <div id="shell"></div>
 <div id="legacy" hidden>
-<div class="update" id="update" hidden>
-  <span>A newer version of Far Cooler is ready.</span>
-  <button id="reload" type="button">Reload</button>
-</div>
-<div class="update notify" id="notify-invite" role="status" hidden>
-  <span id="notify-words">Get a notification when an agent needs you.</span>
-  <button class="prominent" id="notify-on" type="button">Turn On Notifications</button>
-  <button class="quiet" id="notify-later" type="button">Not Now</button>
-</div>
-<div class="update" id="copy-note" role="status" hidden>
-  <span id="copy-note-text"></span>
-  <button id="copy-note-close" type="button">OK</button>
-</div>
   <section class="empty" id="status">
     <h1 id="status-title">Starting Far Cooler…</h1>
     <p id="status-detail"></p>
@@ -219,75 +206,13 @@
   </section>
 
   <section class="work" id="work" hidden>
-    <div class="workspace-main-area">
-      <div class="note link-note" id="link-note" role="status" hidden>
-        <p class="link-title" id="link-title"></p>
-        <p class="link-detail" id="link-detail"></p>
-        <details class="passkey-details" open hidden><summary>Details</summary><p></p></details>
-        <button class="primary" id="link-action" type="button" hidden>Reconnect</button>
-        <button class="quiet" id="link-fix" type="button" hidden>Let This Browser In</button>
-      </div>
-      <p class="note" id="work-status" role="status" hidden></p>
-      <div class="workspace-panes">
-        <section class="workspace-leaf" id="workspace-main" tabindex="0" aria-label="Main pane">
-          <div class="needs" id="needs" aria-live="polite" hidden></div>
-          <div class="pane" id="pane">
-            <header class="terminal-manage" id="terminal-manage" hidden>
-              <div class="terminal-identity">
-                <strong id="terminal-name"></strong>
-                <span id="terminal-state"></span>
-                <span class="terminal-access" id="terminal-access"></span>
-              </div>
-              <div class="terminal-actions">
-                <button class="quiet" type="button" id="terminal-rename" hidden></button>
-                <button class="quiet" type="button" id="terminal-close" hidden></button>
-              </div>
-            </header>
-            <!-- A lost terminal's message and its recovery, side by side. -->
-            <div class="recovery" id="terminal-recovery">
-              <p class="recovery-text" id="pane-note" hidden></p>
-              <button class="primary" type="button" id="terminal-recover" aria-describedby="terminal-reason" hidden></button>
-              <p class="terminal-reason" id="terminal-reason" hidden></p>
-            </div>
-            <div class="pane-bar" id="pane-bar" hidden>
-              <span class="pane-title" id="pane-title"></span>
-              <div class="view-switch" role="group" aria-label="View">
-                <button type="button" id="view-conversation"></button>
-                <button type="button" id="view-terminal"></button>
-              </div>
-            </div>
-            <div class="terminal" id="terminal"></div>
-          </div>
-          <dialog class="plan-sheet" id="engine" aria-label="Engine"></dialog>
-          <dialog class="plan-sheet" id="workflow-runs" aria-label="Workflow Runs"></dialog>
-        </section>
-      </div>
-    </div>
+    <p class="note" id="work-status" role="status" hidden></p>
+    <dialog class="plan-sheet" id="workflow-runs" aria-label="Workflow Runs"></dialog>
   </section>
-<a class="workspace-link" id="workspace-link" hidden></a>
 <div class="side-unenrolled" id="side-unenrolled" hidden>
   <p class="meta">Not in This Browser</p>
   <ul class="unenrolled-list" id="side-unenrolled-list"></ul>
 </div>
-<div class="terminal-sidebar" id="terminal-list">
-  <div class="terminal-list" id="live-terminals"></div>
-  <details class="unavailable-terminals" id="unavailable-terminals" hidden>
-    <summary>Unavailable Terminals</summary>
-    <div class="terminal-list" id="unavailable-terminal-list"></div>
-  </details>
-</div>
-<section class="workspace-leaf pane" id="workspace-side" tabindex="0" hidden>
-  <div class="pane-bar">
-    <span class="pane-title" id="side-title"></span>
-    <div class="view-switch" id="side-switch" role="group" aria-label="View" hidden>
-      <button type="button" id="side-conversation"></button>
-      <button type="button" id="side-terminal"></button>
-    </div>
-    <button class="quiet" type="button" id="close-split"></button>
-  </div>
-  <p class="note" id="side-note" hidden></p>
-  <div class="terminal" id="side-stage"></div>
-</section>
 </div>
 <dialog class="start-work" id="start-work" aria-labelledby="work-title">
   <header>
@@ -314,7 +239,7 @@
     <button class="primary" type="button" id="work-start"></button>
   </div>
 </dialog>
-<dialog class="workspace-commands" id="workspace-commands"></dialog>
+<dialog class="shortcuts" id="shortcuts"></dialog>
 <dialog class="saved-copies devices" id="devices" aria-labelledby="devices-title">
   <header class="devices-bar">
     <h2 id="devices-title">Devices</h2>
@@ -376,6 +301,7 @@
     <button class="quiet" type="button" data-close>Close</button>
   </header>
   <p>Their processes were lost. Recover one to start it again where it was.</p>
+  <p class="note" id="lost-note" role="alert" hidden></p>
   <div class="terminal-list lost-terminals" id="lost-terminals" hidden></div>
 </dialog>
 <dialog class="saved-copies account-sheet" id="account" aria-labelledby="account-title"></dialog>

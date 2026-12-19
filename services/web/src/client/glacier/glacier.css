@@ -26,8 +26,6 @@
 .g-screen { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-panel); color: var(--text); font: var(--fs-body)/var(--lh-body) var(--font-ui); }
 .g-head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: var(--hairline) solid var(--border); }
 .g-head h1 { font-size: var(--fs-lg); margin: 0; flex: 1; }
-.g-tabs { display: flex; gap: var(--sp-2); }
-.g-tabs button[aria-pressed="true"] { background: var(--bg-selected); color: var(--text); }
 .g-body { flex: 1; min-height: 0; }
 
 .g-line { display: flex; align-items: center; gap: var(--sp-3); height: 100%; padding: 0 var(--sp-4); white-space: nowrap; overflow: hidden; }
@@ -222,10 +220,16 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 /* A ticket's page (ov-1757; ov-1751 ticket.html): the head, the title, the state line, the tabs, then the tab. */
 .g-ticket-head { flex: none; gap: var(--sp-2); padding-inline: var(--page-pad) var(--sp-4); border-bottom: 0; }
 .g-ticket-head h1 { flex: none; font: var(--w-strong) var(--fs-lg)/var(--lh-body) var(--font-ui); color: var(--text); }
-.g-crumb { color: var(--text-muted); font-size: var(--fs-lg); text-decoration: none; border-radius: var(--r-sm); }
+/* A terminal's name can be long, unlike a ticket's key: it shortens, so ⋯ stays on the page. */
+.g-ticket-page[data-terminal] .g-ticket-head h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-crumb { flex: none; white-space: nowrap; color: var(--text-muted); font-size: var(--fs-lg); text-decoration: none; border-radius: var(--r-sm); }
+/* The terminal page's crumb is a button: bare, so it sits on the page's left edge like the ticket page's link. */
+button.g-crumb { padding: 0; border: 0; background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
+button.g-crumb:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: var(--focus-offset); }
 .g-crumb:hover { color: var(--text); }
-.g-crumb-sep { color: var(--text-faint); }
-.g-ticket-actions { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); min-width: 0; }
+.g-crumb-sep { flex: none; color: var(--text-faint); }
+.g-ticket-actions { flex: 1 0 auto; margin-inline-start: var(--sp-2); display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
+.g-ticket-actions > *, .g-ticket-head > .ui-icon-button { flex: none; }
 /* Said once, then gone: it fades by itself, so nothing has to take it away. */
 .g-copied { color: var(--text-faint); font-size: var(--fs-sm); animation: g-copied var(--copied-for) forwards; }
 @keyframes g-copied { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
@@ -241,6 +245,7 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-ticket-split[data-wide] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .g-ticket-split[data-wide] > .g-ticket-activity { box-shadow: inset var(--hairline) 0 0 var(--border); }
 .g-ticket-activity { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.g-ticket-body > .g-ticket-activity { flex: 1; }
 .g-activity-list { position: relative; flex: 1; min-height: 0; }
 .g-activity-list > .ui-empty { position: absolute; inset: 0 var(--list-inset) auto; z-index: 1; }
 
@@ -285,7 +290,8 @@ button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool {
 .g-term { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .g-term-bar { flex: none; display: flex; align-items: center; gap: var(--sp-3); min-height: var(--row-h-list); padding: 0 var(--page-pad); color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .g-term-bar > span:first-child { flex: 1; min-width: 0; }
-.g-term-note { margin: 0; padding: 0 var(--page-pad) var(--sp-2); color: var(--danger-text); font-size: var(--fs-sm); }
+.g-term-note { margin: 0; padding: 0 var(--page-pad) var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); }
+.g-term-note[role=alert] { color: var(--danger-text); }
 .g-term-host { flex: 1; min-height: 0; min-width: 0; box-sizing: border-box; margin: 0 var(--sp-2) var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: calc(var(--win-radius) - var(--sp-0)); background: var(--terminal); overflow: hidden; }
 .g-changes { flex: 1; min-height: 0; padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; overflow-wrap: anywhere; }
 

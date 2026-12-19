@@ -7,13 +7,15 @@
 /// a new immutable snapshot and tells each subscriber once.
 
 import { countLabel } from '../needs'
+import { Notices } from '../notices'
+import type { TerminalShown } from '../glacier/app'
 import type { Refusal } from '../passkey-errors'
 import { RUNS_TITLE } from '../workflow-view'
 
 export type ShellScreen = 'status' | 'runners' | 'door' | 'connect' | 'enroll' | 'compare' | 'join' | 'work'
-export type ShellTab = 'terminals' | 'needs' | 'board' | 'plan'
-export type ShellPage = ShellTab | 'landings' | 'engine' | 'workflow' | 'ticket'
-export type ShellTool = 'orchestrator' | 'engine' | 'workflow' | 'commands'
+export type ShellTab = 'needs' | 'board' | 'plan'
+export type ShellPage = ShellTab | 'landings' | 'workflow' | 'ticket' | 'terminal'
+export type ShellTool = 'workflow' | 'shortcuts'
 
 export interface Command {
   label: string
@@ -45,8 +47,13 @@ export interface TicketAt {
 /// was opened over.
 export interface ShellCard { runner: string; id: string; from: ShellTab }
 
-/// What a ticket's Terminal tab gives the terminal it has app.ts mount.
+/// What the open terminal's page shows of it (glacier/screens/TerminalPage).
+export type { TerminalShown } from '../glacier/app'
+
+/// What a Terminal tab gives the terminal it has app.ts mount.
 export interface TerminalAt {
+  /// Where its scroll is kept between visits, for a terminal's own page.
+  remember?: boolean
   terminal: string
   size(columns: number, rows: number): void
   typing(on: boolean): void
@@ -80,25 +87,21 @@ export interface ShellState {
   orchestrator: boolean
   /// The workspace has terminals: with them it is past its first run, orchestrator or not.
   hasTerminals: boolean
-  /// The layout has a second leaf (Split Pane): it sits in the pane's slot, which must show.
-  split: boolean
   /// A change is being sent to the runner: the picker waits.
   busy: boolean
   page: ShellPage
   card: ShellCard | null
   nav: Record<ShellTab, Command>
   tools: Record<ShellTool, Command>
-  /// The view's one filled action: New Terminal. Null where it isn't offered.
+  /// The start dialog's command, New Terminal. Null where it isn't offered.
   startWork: string | null
-  /// A recovery action is on screen, so it, not Start Work, is the filled
-  /// one: Recover beside the terminal it brings back (Terminals only), or
-  /// Reconnect beside a lost connection (every view).
+  /// The open terminal, and whether its Recover is the window's one primary.
+  terminal: TerminalShown | null
   terminalLost: boolean
-  linkLost: boolean
+  /// A command asked for from the keyboard on the open terminal; a new `n` asks again.
+  asked: { what: 'rename' | 'close' | 'recover'; n: number } | null
   /// The connection is coming back by itself: what the small spinner says (ov-1909). Empty while it isn't.
   linking: string
-  /// The pane draws a question whose first answer is the window's primary, so Start Work isn't filled (ov-1751).
-  paneAsks: boolean
   /// The ticket whose questions the page is drawing, so the pane says each on one line; and whether one of them is the
   /// window's primary (ov-1757).
   pageAsks: string | null
@@ -124,11 +127,17 @@ export interface ShellHandlers {
   pickSpace(id: string): void
   /// A ticket opened from Needs you: on its workspace's Board, or its card when it isn't on a board this page shows.
   openTicket(at: TicketAt): void
-  /// A plain shell opened from the frame's Agents list: the Terminals page, at it.
+  /// A terminal opened from the frame's Agents list, or an Open: its own page, or its ticket's Terminal tab.
   openTerminal(id: string): void
+  /// The open terminal's commands, each answering why it wasn't done.
+  renameTerminal(id: string, name: string): Promise<string | null>
+  closeTerminal(id: string): Promise<string | null>
+  recoverTerminal(id: string): Promise<string | null>
+  /// Tickets on Screen, for the terminal on show.
+  listTickets(): void
   /// The Plan's Reorder: the drag dialog, on the workspace in front (ov-1758).
   reorder(): void
-  /// Start a terminal in a worktree: the Terminals page, at it.
+  /// Start a terminal in a worktree: the start dialog on it.
   openWorktree(id: string): void
   /// Close the page that was opened over another (a card).
   leave(): void
@@ -154,17 +163,16 @@ export const INITIAL: ShellState = {
   repository: '',
   orchestrator: true,
   hasTerminals: true,
-  split: false,
   busy: false,
-  page: 'terminals',
+  page: 'board',
   card: null,
-  nav: { terminals: idle('Terminals'), needs: idle(countLabel(0)), board: { label: 'Board', disabled: true }, plan: idle('Plan') },
-  tools: { orchestrator: idle('Orchestrator'), engine: idle('Engine'), workflow: idle(RUNS_TITLE), commands: idle('Commands') },
+  nav: { needs: idle(countLabel(0)), board: { label: 'Board', disabled: true }, plan: idle('Plan') },
+  tools: { workflow: idle(RUNS_TITLE), shortcuts: idle('') },
   startWork: null,
+  terminal: null,
   terminalLost: false,
-  linkLost: false,
+  asked: null,
   linking: '',
-  paneAsks: false,
   pageAsks: null,
   pagePrimary: false,
   lost: 0,
@@ -180,6 +188,10 @@ const NOTHING: ShellHandlers = {
   pickSpace() {},
   openTicket() {},
   openTerminal() {},
+  renameTerminal: async () => null,
+  closeTerminal: async () => null,
+  recoverTerminal: () => Promise.resolve(null),
+  listTickets() {},
   reorder() {},
   openWorktree() {},
   leave() {},
@@ -193,6 +205,9 @@ const NOTHING: ShellHandlers = {
 }
 
 export class ShellStore {
+  /// What the page says as toasts.
+  readonly notices = new Notices()
+
   private state: ShellState = INITIAL
   private readonly listeners = new Set<() => void>()
   handlers: ShellHandlers = NOTHING
@@ -233,8 +248,8 @@ export class ShellStore {
   /// nothing but the screen and the runner's connection kept.
   reset(): void {
     this.handlers = NOTHING
-    const { screen, runner, linkLost, linking, local, passkeyRefusals, passkeyStep } = this.state
-    this.set({ ...INITIAL, screen, runner, linkLost, linking, local, passkeyRefusals, passkeyStep })
+    const { screen, runner, linking, local, passkeyRefusals, passkeyStep } = this.state
+    this.set({ ...INITIAL, screen, runner, linking, local, passkeyRefusals, passkeyStep })
   }
 }
 

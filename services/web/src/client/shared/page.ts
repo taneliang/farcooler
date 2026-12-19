@@ -32,8 +32,6 @@ export interface SignIn {
   writerKey?: string
   /// No click is behind it.
   automatic: boolean
-  /// Told how many panes this tab may attach, now and as tabs come and go.
-  onPanes?: (max: number) => void
 }
 
 export interface TabDeps {
@@ -59,8 +57,8 @@ export class SharedTab {
   over = false
 
   constructor(private readonly deps: TabDeps) {
-    const each = (f: (conn: SharedConn, arg: any) => void) => ({ link, arg }: { link: string; arg: any }) => {
-      for (const conn of this.conns.get(link) ?? []) f(conn, arg)
+    const each = (f: (conn: SharedConn) => void) => ({ link }: { link: string }) => {
+      for (const conn of this.conns.get(link) ?? []) f(conn)
     }
     this.calls = new Calls(deps.port, {
       sign: async ({ link, challenge }) => {
@@ -86,7 +84,6 @@ export class SharedTab {
       path: id => this.held(id).path(),
       up: id => this.held(id).connected(),
       trouble: each(conn => conn.lostPath()),
-      panes: each((conn, max) => conn.mayAttach(max)),
     })
   }
 
@@ -182,7 +179,6 @@ export class SharedConn implements RunnerConn {
   assert: SignIn['assert'] | null = null
   /// Signs with this browser's session key, for as long.
   sessionKey: SignIn['sessionKey'] | null = null
-  private onPanes: (max: number) => void = () => {}
   private over = false
   private whole = true
   private heardAt = Date.now()
@@ -195,19 +191,17 @@ export class SharedConn implements RunnerConn {
 
   /// Sign in, unless a tab has already, then run this tab's own session on
   /// the login.
-  async signIn(key: LinkKey, { assert, sessionKey, onLost, writerKey, automatic, onPanes }: SignIn): Promise<WebRunner> {
+  async signIn(key: LinkKey, { assert, sessionKey, onLost, writerKey, automatic }: SignIn): Promise<WebRunner> {
     this.assert = assert
     this.sessionKey = sessionKey
-    this.onPanes = onPanes ?? this.onPanes
     try {
-      const { link, panes } = await this.calls.call<{ link: string; panes: number }>('login', { link: this.link, key, automatic, sessionLine: sessionKey?.line })
+      const link = await this.calls.call<string>('login', { link: this.link, key, automatic, sessionLine: sessionKey?.line })
       if (link !== this.link) {
         const mine = this.link
         this.link = link
         this.tab.attach(link, this)
         this.tab.detach(mine, this)
       }
-      this.onPanes(panes)
     } finally {
       this.assert = this.sessionKey = null
     }
@@ -244,10 +238,6 @@ export class SharedConn implements RunnerConn {
   lostPath(): void {
     this.whole = false
     this.trouble('disconnected')
-  }
-
-  mayAttach(max: number): void {
-    this.onPanes(max)
   }
 
   read(): Promise<null> {

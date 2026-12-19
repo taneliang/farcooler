@@ -17,7 +17,6 @@
 
 import type { Signed } from '../device'
 import type { SessionSigner } from '../session-key'
-import { MAX_LIVE_PANES } from '../panes'
 import { unlessLate } from '../passkey-prompt'
 import type { Target, TunnelConn } from '../tunnel'
 import { BYE_MS, type Carrier, KeptStream } from './keep-stream'
@@ -59,23 +58,17 @@ export interface HubDeps {
 /// The channels a login is counted on for, at most: sshd's default
 /// `MaxSessions`. A runner may allow fewer, and only shows it by refusing.
 export const CHANNELS = 10
-/// The channels every tab is sure of: its session's, and one for each terminal
-/// on screen, of which a split has two. A tab that can't have these gets a
-/// login of its own, where it would have had them before tabs shared.
-export const TAB_CHANNELS = 3
+/// The channels every tab is sure of: its session's, and one for the terminal
+/// on screen. A tab that can't have these gets a login of its own, where it
+/// would have had them before tabs shared.
+export const TAB_CHANNELS = 2
 /// How long a channel inside that share is asked for again, and how far apart:
-/// another tab's hidden terminals are still letting go of theirs.
+/// another tab is still letting go of its own.
 const ROOM_WAIT_MS = 2_000
 const ROOM_GAP_MS = 200
 /// How long after a count that came out low another is made: longer than a tab
 /// that just left keeps its channels (`GOODBYE_MS`).
 const RECOUNT_MS = 500
-
-/// How many panes each of `tabs` tabs may have attached on a login of
-/// `channels`. One is left over, for a channel still closing.
-export function panesFor(tabs: number, channels = CHANNELS): number {
-  return tabs < 2 ? MAX_LIVE_PANES : Math.max(TAB_CHANNELS, Math.floor((channels - 1) / tabs)) - 1
-}
 
 /// How long a login nobody uses is held, for a page that is reloading.
 export const LINGER_MS = 60_000
@@ -232,9 +225,7 @@ export class Hub {
       return false
     }
     // It may have gone while this waited.
-    if (!link.tabs.has(tab) || link.stream.over) return false
-    this.share(link)
-    return true
+    return link.tabs.has(tab) && !link.stream.over
   }
 
   /// Whether every tab on `link` can have its share of the channels. The
@@ -286,13 +277,8 @@ export class Hub {
   }
 
   /// Sign in over `link`, or join a login another tab made meanwhile. Answers
-  /// the link this tab is on, and how many panes it may attach there.
-  private async login(tab: Tab, own: Link, how: HowToSignIn): Promise<{ link: string; panes: number }> {
-    const link = await this.loggedIn(tab, own, how)
-    return { link, panes: this.panes(this.links.get(link)) }
-  }
-
-  private async loggedIn(tab: Tab, link: Link, { key, automatic, sessionLine }: HowToSignIn): Promise<string> {
+  /// the link this tab is on.
+  private async login(tab: Tab, link: Link, { key, automatic, sessionLine }: HowToSignIn): Promise<string> {
     const name = JSON.stringify(key)
     // Every tab loses a dropped connection at once. One signs in, the one in
     // view first; the others wait and share it. A click never waits: the
@@ -348,7 +334,7 @@ export class Hub {
         if (wordOf(e) !== 'exec_failed') throw e
         const has = mine?.size ?? 0
         // On a login of its own the limit is the runner's, and waiting moves
-        // nothing: the panes are told at once, and make room (panes.ts).
+        // nothing: the terminal is told at once.
         const others = link.tabs.size > 1 || closing(link)
         if (others && has < TAB_CHANNELS && Date.now() < until) {
           await wait(ROOM_GAP_MS)
@@ -447,15 +433,6 @@ export class Hub {
     if (!tab.channels.has(link)) tab.channels.set(link, new Set())
   }
 
-  private panes(link: Link | undefined): number {
-    return panesFor(link?.tabs.size ?? 1, link?.channels || CHANNELS)
-  }
-
-  /// Tell `link`'s tabs how many panes each may attach.
-  private share(link: Link): void {
-    this.tell(link, 'panes', this.panes(link))
-  }
-
   /// `tab` lets `link` go.
   private drop(tab: Tab, link: Link): void {
     if (!link.tabs.delete(tab)) return
@@ -465,7 +442,7 @@ export class Hub {
     // The page ends each itself, after its last word; this is for one that
     // couldn't.
     setTimeout(() => { for (const channel of [...channels]) channel.finish() }, GOODBYE_MS)
-    if (link.tabs.size) return this.share(link)
+    if (link.tabs.size) return
     // Nobody may join a doubted one, so nothing waits for anybody.
     if (!link.login || link.doubted) return link.stream.close()
     link.leftSilent = link.stream.quietMs() > QUIET_MS
@@ -522,7 +499,7 @@ export class Hub {
     login?.free()
   }
 
-  private tell(link: Link, what: string, arg?: unknown): void {
-    for (const tab of link.tabs) tab.calls.tell(what, { link: link.id, arg })
+  private tell(link: Link, what: string): void {
+    for (const tab of link.tabs) tab.calls.tell(what, { link: link.id })
   }
 }

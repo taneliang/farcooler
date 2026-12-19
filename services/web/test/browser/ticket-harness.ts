@@ -1,13 +1,11 @@
-/// ticket-key-part.mjs's page (ov-1613): the page's panes, layout shortcuts,
-/// terminal and ticket cards, wired as app.ts wires them, over the real wasm
-/// core. Only the runner is scripted; `?viewer` is one this browser watches.
+/// ticket-key-part.mjs's page (ov-1613): a terminal, the keyboard shortcuts
+/// and ticket cards, wired as app.ts wires them, over the real wasm core. Only the runner is scripted; `?viewer` is one this browser watches.
 
 import { Terminal } from '@xterm/xterm'
-import init, { ticketHits, ticketWords, workspaceLayout } from 'fc-web'
+import init, { ticketHits, ticketWords, webShortcuts } from 'fc-web'
 import { TicketBook } from '../../src/client/ticket-book'
-import { WorkspaceLayout } from '../../src/client/workspace-layout'
-import { WorkspacePanes } from '../../src/client/workspace-panes'
-import { harnessShell, runnerNamed } from './harness-shell'
+import { Shortcuts } from '../../src/client/shortcuts'
+import { mountTicketTerminal } from '../../src/client/ticket-terminal'
 
 const viewer = new URLSearchParams(location.search).has('viewer')
 const LONG = 'Web: hovering a ticket key in a terminal shows its card, however long the title the person gave it, ' +
@@ -57,30 +55,31 @@ Terminal.prototype.open = function (this: Terminal, host: HTMLElement) {
 }
 
 await init({ module_or_path: '/farcooler_web.wasm' })
-harnessShell({ runner: { ...runnerNamed('studio'), health: 'Connected', runtime: '' }, page: 'terminals' })
+const host = document.createElement('div')
+host.id = 'terminal'
+host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--terminal)'
+document.body.append(host)
+document.getElementById('work')!.hidden = false
 const book = new TicketBook(() => runner, (held, lines) => ticketHits(held, JSON.stringify(lines), 'delivery'))
-const panes = new WorkspacePanes(`ticket-part-${viewer}`, 'studio', { max: 7 }, () => runner as any, () => {}, () => {}, {
-  words: JSON.parse(ticketWords()),
-  hits: lines => book.hits(lines),
-  href: hit => `/?workspace=${hit.workspace}&view=board&ticket=${hit.task}`,
-  open: hit => void state.opened.push(hit.task),
-})
-const layout = new WorkspaceLayout(`ticket-part-${viewer}`, 'studio', workspaceLayout, (view, intent) => {
-  panes.render(view, intent === 'open')
-}, effect => {
-  if (effect.kind === 'tickets') panes.listTickets(effect.slot)
-  else if (effect.kind === 'focus') panes.focus(effect.slot, false)
-})
-const terminal = { id: 'build', title: 'Build', sidebarTitle: 'Build', sidebarBadge: null, live: true, lost: false, agent: false, running: true, state: 'running', access: '', attach: true, attachNote: '', rename: null, close: null, recover: null }
-layout.contextFor('delivery', 'terminals', {
-  workspace: 'delivery', workspaces: [{ id: 'delivery', name: 'Delivery' }], missingTerminal: false, create: null, start: null, labels: { open: 'New Terminal' }, terminals: [terminal],
-} as any, null)
+const view = mountTicketTerminal(host, 'build', {
+  current: () => runner as any,
+  failure: ({ message }) => message,
+  tickets: {
+    words: JSON.parse(ticketWords()),
+    hits: lines => book.hits(lines),
+    href: hit => `/?workspace=${hit.workspace}&view=board&ticket=${hit.task}`,
+    open: hit => void state.opened.push(hit.task),
+  },
+}, { size: () => {}, typing: () => {}, note: () => {} })
+const shortcuts = new Shortcuts(`ticket-part-${viewer}`, document.getElementById('shortcuts') as HTMLDialogElement, webShortcuts,
+  () => ({ page: 'terminal', workspace: true, start_work: null, screen: true, terminal: null }), () => {},
+  effect => { if (effect.kind === 'tickets') view.listTickets() })
 
 Object.assign(window, {
   __ticket: {
     state,
     size: () => ({ columns: term!.cols, rows: term!.rows }),
     print: (text: string) => output(new TextEncoder().encode(text)),
-    run: (command: any) => layout.run(command),
+    run: (command: any) => shortcuts.run(command),
   },
 })

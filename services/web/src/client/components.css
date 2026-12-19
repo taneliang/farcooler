@@ -181,12 +181,13 @@ button:where(:not([data-ui]))[aria-busy="true"]::before { content: ""; display: 
 .ui-tooltip { display: flex; align-items: center; gap: var(--sp-2); max-width: var(--tip-w); min-height: var(--control-h); padding: 0 var(--sp-2); border-radius: var(--r-md); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-sm) / var(--lh-body) var(--font-ui); }
 
 /* Toast: bottom right, one at a time. */
-.ui-toasts { position: fixed; z-index: 40; right: var(--sp-4); bottom: var(--sp-4); display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); max-width: min(var(--toast-w), calc(100vw - var(--sp-8))); }
+.ui-toasts { position: fixed; z-index: 40; right: var(--sp-4); bottom: calc(var(--sp-4) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); max-width: min(var(--toast-w), calc(100vw - var(--sp-8))); }
 .ui-toast { border-radius: var(--r-xl); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-2); font: var(--fs-body) / var(--lh-body) var(--font-ui); }
 .ui-toast[data-limited] { display: none; }
 /* Long words keep a line's room and send the actions below them (ov-1919). */
 .ui-toast-content { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); }
 .ui-toast-title { flex: 1 1 var(--column-name); min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--w-regular); overflow-wrap: anywhere; }
+.ui-toast-actions { display: flex; flex: none; align-items: center; gap: var(--sp-1); margin-left: auto; }
 .ui-toast :is(.ui-button, .ui-icon-button) { border-radius: var(--r-lg); }
 
 /* Empty and loading. */

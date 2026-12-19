@@ -14,12 +14,11 @@ import type { WriterInput } from './terminal-writer'
 
 import { Claim, SizeLease } from './lease'
 import { TicketCards, type TicketPort } from './ticket-cards'
-import type { Pane } from './panes'
 import { paneOutput, Replacement } from './reconnect'
 
 const SCROLLBACK = 5000
 
-export class PaneView implements Pane<WebRunner> {
+export class PaneView {
   private readonly term: Terminal
   private readonly fit = new FitAddon()
   private pane: WebPane | null = null
@@ -30,9 +29,9 @@ export class PaneView implements Pane<WebRunner> {
   private typedEarlyBytes = 0
   private generation = 0
   private input: WriterInput = 'writable'
-  /// Attached, or attaching: holding a channel, or about to (`Pane.active`).
+  /// Attached, or attaching: holding a channel, or about to.
   private holding = false
-  /// Has shown a terminal, so the screen is worth keeping (`Pane.used`).
+  /// Has shown a terminal, so the screen is worth keeping.
   private shownBefore = false
   /// A resumed pane keeps showing what it had until the runner's replay
   /// arrives, and is cleared only then (`resume`).
@@ -98,22 +97,8 @@ export class PaneView implements Pane<WebRunner> {
     }
   }
 
-  get active(): boolean {
-    return this.holding
-  }
-
   get used(): boolean {
     return this.shownBefore
-  }
-
-  /// Put this pane in front, or out of sight. A pane out of sight keeps its
-  /// terminal, its scrollback and its channel; xterm measures nothing while
-  /// its host is not displayed, so the size is taken again when it returns.
-  show(on: boolean): void {
-    this.host.hidden = !on
-    if (!on) return
-    this.refit()
-    if (this.autoFocus) this.focus()
   }
 
   setInput(input: WriterInput): void {

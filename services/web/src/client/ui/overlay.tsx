@@ -139,19 +139,36 @@ export function Tooltip({ name, keys, children, open }: {
   </BaseTooltip.Provider>
 }
 
-export type Notice = { title: string; kind?: 'info' | 'error' | 'loading'; action?: { label: string; run: () => void } }
+export type Notice = {
+  title: string
+  kind?: 'info' | 'error' | 'loading'
+  action?: { label: string; run: () => void }
+  /// A second choice, offered beside the first.
+  second?: { label: string; run: () => void }
+  /// Stays until dismissed, as an error does.
+  sticky?: boolean
+  /// The person can't dismiss it, and newer toasts wait behind it: it holds the only way to mend what it says,
+  /// and goes when whoever said it takes it away.
+  stays?: boolean
+  /// What it is about, on its toast (`data-notice`).
+  name?: string
+  /// Said when the person dismisses it, not when the app takes it away.
+  dismissed?(): void
+}
 
 /// A toast is only for what isn't already on screen. One at a time; an error
 /// stays until dismissed and carries its fix. The app's root makes the one
 /// notifier and hands it to `Toasts`; this module holds no state (ov-1754).
 export function createNotifier() {
   const manager = BaseToast.createToastManager()
-  const notify = ({ title, kind = 'info', action }: Notice): string => manager.add({
+  const notify = ({ title, kind = 'info', action, second, sticky, stays, dismissed, name }: Notice): string => manager.add({
     title,
     type: kind,
-    timeout: kind === 'info' ? undefined : 0,
+    timeout: kind === 'info' && !sticky ? undefined : 0,
     priority: kind === 'error' ? 'high' : 'low',
     actionProps: action ? { children: action.label, onClick: action.run } : undefined,
+    data: { second, name, stays },
+    onClose: dismissed,
   })
   return { manager, notify }
 }
@@ -160,13 +177,16 @@ export type Notifier = ReturnType<typeof createNotifier>
 
 function ToastList() {
   const { toasts: shown } = BaseToast.useToastManager()
-  return shown.map(toast => <BaseToast.Root key={toast.id} toast={toast} className="ui-toast">
+  return shown.map(toast => <BaseToast.Root key={toast.id} toast={toast} className="ui-toast" data-notice={toast.data?.name}>
     <BaseToast.Content className="ui-toast-content">
       {toast.type === 'loading' && <Spinner />}
       {toast.type === 'error' && <StatusGlyph status="fail" />}
       <BaseToast.Title className="ui-toast-title" />
-      {toast.actionProps && <BaseToast.Action render={<Button variant="ghost" />} />}
-      <BaseToast.Close render={<IconButton icon="x" label="Dismiss" />} />
+      <div className="ui-toast-actions">
+        {toast.actionProps && <BaseToast.Action render={<Button variant="ghost" />} />}
+        {toast.data?.second && <Button variant="ghost" onClick={toast.data.second.run}>{toast.data.second.label}</Button>}
+        {!toast.data?.stays && <BaseToast.Close render={<IconButton icon="x" label="Dismiss" />} />}
+      </div>
     </BaseToast.Content>
   </BaseToast.Root>)
 }

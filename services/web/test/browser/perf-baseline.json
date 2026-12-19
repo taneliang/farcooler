@@ -177,22 +177,6 @@
       "scaled": true
     }
   },
-  "engine": {
-    "every row of the large board shows at 320 px": {
-      "baseline": 87,
-      "unit": "ms",
-      "tolerance": 2,
-      "_why": "wall clock over a whole page or a loaded pane: twice its baseline",
-      "scaled": true
-    },
-    "every row of the large board shows at 1280 px": {
-      "baseline": 96,
-      "unit": "ms",
-      "tolerance": 2,
-      "_why": "wall clock over a whole page or a loaded pane: twice its baseline",
-      "scaled": true
-    }
-  },
   "echo": {
     "keystroke echo under load, p95": {
       "baseline": 52.8,

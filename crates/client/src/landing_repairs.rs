@@ -1,6 +1,6 @@
 //! The rare repairs in a Landings row's ⋯ menu, and Retry on a failed one (ov-1759).
 //!
-//! The repairs are the Engine view's (`engine_page`): cancel or close the landing, settle a push whose outcome was
+//! The repairs are the engine's own actions (`engine_page`): cancel or close the landing, settle a push whose outcome was
 //! lost, and resolve a step one of its tickets left behind. They are read when the menu opens, from the runner's
 //! bounded `workflow.get`, and never on a timer. A failed landing the engine no longer holds an action for is closed as
 //! a record (`landing.close`, ov-1891), which takes the person's reason.

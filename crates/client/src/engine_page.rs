@@ -1,23 +1,17 @@
-//! The Engine view with a person's actions (ov-1486): what the web draws, and the only commands it can send.
-//!
-//! Built on the runner's one-reply `workflow.get` (ov-1434), which fits one control frame whatever the board
-//! holds. When a board is too large even for that, the runner drops tracker cards first and says how many.
+//! A person's actions on the engine's runs (ov-1486): what each row's state leaves open, and the only commands a
+//! client can send for it. The Landings page is what offers them (`landing_repairs`).
 //!
 //! **Nothing here decides who may act.** The runner does, for every command (`engine_caller` and
-//! `Admission::permits`), and it decides who wrote an answer on a draft's card (`task_ops`). What this offers
-//! only keeps a button off a row where the runner would refuse it for the run's own state.
+//! `Admission::permits`). What this offers only keeps a button off a row where the runner would refuse it for the
+//! run's own state.
 //!
-//! A renderer forwards a [`Selection`] and shows an [`Outcome`]. The command is made here, from a read made
-//! at the time of the press, and only if the row is still the one the person saw (`guard`).
-use std::collections::BTreeMap;
-
-use farcooler_protocol::v1::{self as pb, Plan, TaskNoteKind};
+//! A renderer forwards a press and shows an [`Outcome`]. The command is made here, from a read made at the time of
+//! the press, and only if the row is still the one the person saw (`guard`).
 use farcooler_protocol::workflow_commands::{Action, Mutation};
 use farcooler_workflow::{Item, Phase, StageKind, State, digest};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::engine_view::{self, EngineView};
 use crate::session::SessionError;
 use crate::session::workflow::WorkflowContext;
 use crate::workflow_presentation::{Capabilities, Style, cancellable};
@@ -39,8 +33,7 @@ pub enum Kind {
     SettleNotLanded,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub struct Offer {
     pub kind: Kind,
     pub label: String,
@@ -53,41 +46,12 @@ pub struct Offer {
     pub guard: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug)]
 pub struct Selection {
     pub item: String,
     pub kind: Kind,
     pub guard: String,
-    #[serde(default)]
     pub reason: Option<String>,
-}
-
-/// A workflow change waiting for a person (ov-971).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Draft {
-    pub id: String,
-    /// The runner's whole question, whose first line is its headline. An approval carries a code that is only
-    /// in it, so a renderer shows all of it, never a cut or a summary.
-    pub question: String,
-    /// The note that asked, which a decision names. Empty when the card has no question to answer.
-    pub note: String,
-    /// Why there is nothing to press, when there isn't.
-    pub problem: Option<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Page {
-    pub view: EngineView,
-    /// By item: a ticket's row, or a landing group's.
-    pub actions: BTreeMap<String, Vec<Offer>>,
-    pub drafts: Vec<Draft>,
-    pub drafts_problem: Option<String>,
-    /// What this read couldn't hold.
-    pub notice: Option<String>,
-    pub words: BTreeMap<&'static str, String>,
 }
 
 /// What came of a press, in sentences.
@@ -105,7 +69,6 @@ impl Outcome {
 }
 
 pub(crate) const CHANGED: &str = "This changed since you looked, so nothing was done. Check it and try again.";
-pub(crate) const DRAFT_GONE: &str = "This draft is no longer waiting for an answer, so nothing was sent.";
 
 fn invalid(message: &str) -> SessionError { SessionError::Protocol(message.into()) }
 
@@ -185,60 +148,6 @@ pub(crate) fn mutation(state: &State, auth: &Capabilities) -> Result<Mutation, S
     Ok(Mutation { id: Uuid::now_v7().to_string(), revision: state.revision, epoch: state.epoch, sequence })
 }
 
-/// The view's own words. A renderer has them before the first read and while it is offline.
-pub fn words() -> BTreeMap<&'static str, String> {
-    let mut words = engine_view::interface_words(crate::plan_view::Style::Apple);
-    words.extend([
-        ("drafts", STYLE.label("drafts waiting for approval")),
-        ("close", STYLE.label("close")),
-        ("offline", "Reconnect to see the Engine view.".into()),
-        ("earlierLandings", STYLE.label("earlier landings")),
-        ("noDrafts", "No workflow changes are waiting for approval.".into()),
-        ("approve", STYLE.label("approve")),
-        ("decline", STYLE.label("decline")),
-        ("confirmApprove", "Publishes exactly the change shown above.".into()),
-        ("confirmDecline", "Leaves the workflow as it is.".into()),
-        ("keep", STYLE.label("don’t do it")),
-        ("refresh", STYLE.label("refresh")),
-        ("runs", STYLE.label("workflow runs")),
-        ("unconfirmed", "The action wasn’t confirmed. Check the refreshed view before trying again.".into()),
-        ("working", "Sending…".into()),
-    ]);
-    words
-}
-
-/// Whether some row of the view has no title in `plan`. The plan carries cards only for the tickets its
-/// themes, queue and agents name, so a ticket outside all three needs the board's own list.
-pub fn lacks_titles(raw: &serde_json::Value, plan: &Plan) -> bool {
-    let named: std::collections::BTreeSet<&str> = plan.cards.iter().map(|c| c.key.as_str()).collect();
-    raw["state"]["items"].as_object().is_some_and(|items| items.iter()
-        .any(|(id, item)| item["group_of"].is_null() && !named.contains(id.as_str())))
-}
-
-/// `plan` with a card for each of `tasks` it doesn't already have, for the view's titles.
-pub fn with_titles(mut plan: Plan, tasks: &[pb::Task]) -> Plan {
-    let named: std::collections::BTreeSet<String> = plan.cards.iter().map(|c| c.key.clone()).collect();
-    plan.cards.extend(tasks.iter().filter(|t| !named.contains(&t.key)).map(|t| pb::PlanCard {
-        task_id: t.id.clone(), key: t.key.clone(), title: t.title.clone(), status: t.status }));
-    plan
-}
-
-pub fn page(workspace: Uuid, raw: &serde_json::Value, plan: Option<&Plan>, drafts: Vec<Draft>, drafts_problem: Option<String>)
-    -> Result<Page, SessionError>
-{
-    let view = engine_view::from_workflow_reply(workspace, raw, plan, STYLE)?;
-    let (state, auth) = decode(workspace, raw)?;
-    let actions = state.items.iter().filter_map(|(id, item)| {
-        let offers = offers(&state, id, item, &auth);
-        (!offers.is_empty()).then(|| (id.clone(), offers))
-    }).collect();
-    let omitted = raw["items_omitted"].as_u64().unwrap_or_default();
-    let notice = (omitted > 0).then(|| format!(
-        "This board is too large for one read, so {omitted} {} shown here. Cards with no run are left out first. Every ticket is on the Board.",
-        if omitted == 1 { "ticket isn’t" } else { "tickets aren’t" }));
-    Ok(Page { view, actions, drafts, drafts_problem, notice, words: words() })
-}
-
 /// The command a press means, from a read made now. `None` when the row is no longer what the person saw.
 pub fn command(workspace: Uuid, raw: &serde_json::Value, selection: &Selection) -> Result<Option<Action>, SessionError> {
     let (state, auth) = decode(workspace, raw)?;
@@ -283,47 +192,6 @@ pub fn receipt_outcome(kind: Kind, reply: &serde_json::Value) -> Outcome {
         Some("Unauthorized") => Outcome::no("The runner didn’t allow this action. Nothing was done.", None),
         Some("Phase") => Outcome::no("The runner can’t do this at the run’s current step. Nothing was done.", None),
         other => Outcome::no("The runner didn’t do it.", Some(other.map_or_else(|| result["Err"].to_string(), str::to_owned))),
-    }
-}
-
-/// A pending draft with the question its card asks, or why it has none to answer. The same test the runner
-/// applies to an answer (`workflow_drafts::after_note`): the daemon's latest question, for this draft.
-pub fn draft(id: &str, detail: &pb::TaskDetail) -> Draft {
-    match asked(id, detail) {
-        Some((note, question, _)) => Draft { id: id.into(), question, note, problem: None },
-        None => Draft { id: id.into(), question: String::new(), note: String::new(),
-            problem: Some("This draft’s card has no question to answer. Open it on the Board.".into()) },
-    }
-}
-
-/// The card's question for draft `id`: its note, the whole text, and the exact answer that approves it.
-fn asked(id: &str, detail: &pb::TaskDetail) -> Option<(String, String, String)> {
-    let note = detail.notes.iter().rfind(|n| n.kind == TaskNoteKind::Question as i32)?;
-    if note.actor != "manager" { return None; }
-    let extra: serde_json::Value = serde_json::from_str(&note.extra_json).ok()?;
-    if extra.pointer("/workflow_draft/id")?.as_str()? != id { return None; }
-    let options: Vec<&str> = extra["options"].as_array()?.iter().filter_map(|o| o.as_str()).collect();
-    let [approve, "decline"] = options.as_slice() else { return None };
-    // The words that approve it must be in what the person is shown.
-    if !approve.starts_with("approve ") || !note.body.contains(&format!("`{approve}`")) { return None; }
-    Some((Uuid::from_slice(&note.id).ok()?.to_string(), note.body.clone(), (*approve).to_owned()))
-}
-
-/// The answer to send for a decision on the question the person saw, or `None` when the card has moved on.
-pub fn decision(id: &str, note: &str, approve: bool, detail: &pb::TaskDetail) -> Option<String> {
-    let (current, _, approving) = asked(id, detail)?;
-    (current == note).then(|| if approve { approving } else { "decline".into() })
-}
-
-/// What an answer did, from the draft's state afterwards and the card's latest finding.
-pub fn decision_outcome(approve: bool, state: &str, detail: &pb::TaskDetail) -> Outcome {
-    let said = detail.notes.iter().rfind(|n| n.kind == TaskNoteKind::Finding as i32).map(|n| n.body.clone());
-    match (state, approve) {
-        ("approved", true) => Outcome::done("Approved and published."),
-        ("declined", false) => Outcome::done("Declined. The workflow is unchanged."),
-        ("publishing", true) => Outcome::done("Approved. The runner is publishing it."),
-        ("pending", _) => Outcome::no("Your answer didn’t decide this draft.", said),
-        _ => Outcome::no("Nothing was published.", said),
     }
 }
 

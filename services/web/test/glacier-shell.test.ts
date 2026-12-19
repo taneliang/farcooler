@@ -179,7 +179,7 @@ const words: ShellWords = {
   orchestrator: 'Orchestrator', foldPane: 'Fold the pane', openPane: 'Open the pane', dockPane: 'Dock the pane', closePane: 'Close the pane',
   hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace', back: 'Back', tabBar: 'Sections', more: 'More',
   palette: { go: 'Go to', tickets: 'Tickets', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator', tools: 'Workspace' },
-  help: { title: 'Keyboard map', close: 'Done' },
+  help: { title: 'Keyboard map', close: 'Done', rebind: 'Change Shortcuts…' },
   keys: { palette: 'Palette', composer: 'Composer', pane: 'Pane', sidebar: 'Sidebar', workspace: 'Workspace', back: 'Back', settings: 'Settings', help: 'Help', region: 'Region', go: 'Go' },
   runner: 'Runner',
   lost: n => `${n} lost terminals`,
@@ -266,6 +266,12 @@ describe('navigation without a reload', () => {
     // The same place again is not a new entry.
     nav.go(route({ ticket: 'ov-1743' }))
     expect(win.log).toEqual(['push', 'push'])
+  })
+
+  it('a tab opens its screen: the terminal an old page showed is dropped', () => {
+    const nav = new Navigator(fakeWindow('https://app.test/?workspace=w&terminal=shell'))
+    nav.screen(route({ screen: 'home' }), 'board')
+    expect(nav.read()).toBe('https://app.test/?workspace=w&view=board')
   })
 
   it('⌘[ goes back inside the app, and out of a ticket opened straight onto', () => {

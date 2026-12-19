@@ -61,8 +61,8 @@ export class FrontLink {
   }
 
   /// What the page says about the connection: nothing while it is up, a small
-  /// spinner while it comes back by itself, and a notice above the terminal,
-  /// with Reconnect, only once a click is wanted (ov-1909). True then.
+  /// spinner while it comes back by itself, and a toast with Reconnect only once
+  /// a click is wanted (ov-1909). True then.
   /// `steps` gives a can't-connect step's button: a failure no try can mend
   /// offers its fix beside Reconnect (ov-1719).
   show(view: LinkView, label: string, steps?: (fix: Fix) => { label: string; run: () => void }): boolean {
@@ -71,34 +71,28 @@ export class FrontLink {
     // A new connection says its own path once it is asked.
     if (view.kind !== 'up') this.path = null
     const health = this.health(view, label)
-    const asks = !!health.action
+    const action = health.action
+    const asks = !!action
     shell.set({
       runner: { ...shell.read().runner, health: health.state, ...(view.kind !== 'up' ? { runtime: '' } : {}) },
-      linkLost: asks,
       // The core's words for it, said by the spinner.
       linking: asks ? '' : (health.title ?? ''),
     })
-    const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
-    el('link-note').hidden = !asks
-    const fixButton = document.getElementById('link-fix') as HTMLButtonElement | null
-    const fix = 'word' in view && steps ? connectSteps(view.word)[0] : 'retry'
-    if (fixButton) {
-      fixButton.hidden = !asks || fix === 'retry'
-      if (fix !== 'retry' && steps) {
-        const step = steps(fix)
-        fixButton.textContent = step.label
-        fixButton.onclick = () => step.run()
-      }
+    if (!action) {
+      shell.notices.clear('link')
+      return false
     }
-    if (!asks) return false
-    el('link-title').textContent = health.title
+    const fix = 'word' in view && steps ? connectSteps(view.word)[0] : 'retry'
     // A failed connect carries its failure word; the copy for it is still this
     // page's own (copy.ts), as it was in app.ts before the move.
-    el('link-detail').textContent = 'word' in view ? connectFailure(view.word, label) : health.detail
-    const action = el<HTMLButtonElement>('link-action')
-    action.hidden = false
-    action.textContent = health.action
-    action.onclick = () => this.page.reconnect()
+    const detail = 'word' in view ? connectFailure(view.word, label) : health.detail
+    shell.notices.say('link', {
+      stays: true,
+      title: detail ? `${health.title}. ${detail}` : (health.title ?? ''),
+      kind: 'error',
+      action: { label: action, run: () => this.page.reconnect() },
+      second: fix !== 'retry' && steps ? steps(fix) : undefined,
+    })
     return true
   }
 }

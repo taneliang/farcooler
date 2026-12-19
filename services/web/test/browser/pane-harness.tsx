@@ -30,7 +30,7 @@ import { useCallback, useMemo, type ReactNode } from 'react'
 
 import { Board, MemoryRunner, mountGlacierShell, Orchestrator, type Entity, type PaneAt, type Refusal, type ShellWords } from '../../src/client/glacier/app'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
-import { sendFailure } from '../../src/client/chat-copy'
+import { stopFailure } from '../../src/client/chat-copy'
 import { Button } from '../../src/client/ui'
 import { THREAD_WORDS } from './thread-words'
 
@@ -44,7 +44,7 @@ const words: ShellWords = {
   closePane: 'Close', hideSidebar: 'Hide the sidebar', showSidebar: 'Show the sidebar', switchWorkspace: 'Switch workspace',
   back: 'Back', tabBar: 'Sections', more: 'More',
   palette: { go: 'Go to', tickets: 'Tickets', agents: 'Agents', workspaces: 'Workspaces', window: 'Window', openWorkspace: 'Open', focusComposer: 'Message the orchestrator' },
-  help: { title: 'Keyboard map', close: 'Done' },
+  help: { title: 'Keyboard map', close: 'Done', rebind: 'Change Shortcuts…' },
   keys: {
     palette: 'Search and run a command', composer: 'The orchestrator\'s composer, and back', pane: 'Fold or dock the orchestrator',
     sidebar: 'Show or hide the sidebar', workspace: 'Switch workspace', back: 'Back', settings: 'Settings', help: 'This map',
@@ -256,8 +256,8 @@ const notTaken = (r: Refusal) => r.what === 'not_delivered' ? 'Couldn’t reach 
 
 const age = (ms: number) => `${Math.max(1, Math.round((now - ms) / min))}m`
 
-/// The old chat's sentence (chat-copy.ts sendFailure), as the app layer asks it for.
-const notStopped = (word: string) => sendFailure(word, 'studio', 'stop')
+/// A failed Stop's sentence (chat-copy.ts), as the app layer asks it for.
+const notStopped = (word: string) => stopFailure(word, 'studio')
 
 /// Needs you as the page beside the pane: each question with its buttons, through the same action.
 function NeedsPage(): ReactNode {

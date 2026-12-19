@@ -1,17 +1,16 @@
 // Terminals, conversations and panes over one real sshd, in front of the fake
 // daemon:
 //
-// - twelve panes opened one after another hold no more than sshd's channels,
-//   one let go of attaches again, Japanese IME text commits once, and a
-//   keystroke's echo stays quick while another pane is loaded (ov-774). With
+// - twelve terminals opened one after another hold no more than sshd's
+//   channels, one left attaches again, Japanese IME text commits once, and a
+//   keystroke's echo stays quick while others are loaded (ov-774). With
 //   --echo-only the part ends there, with the echo recorded (ov-1842): the Perf
 //   workflow measures that and nothing after it, so a later step can't turn
 //   Perf red;
-// - a split, its focus, palette and shortcuts, and a draft that outlives
-//   tickets, sheets, a phone's width, history and a reload (ov-1445);
-// - images attached, pasted and dropped reach the agent as one compose, and one
-//   past the limit is refused; an agent's pane switches between its
-//   conversation and its terminal (ov-871);
+// - the shortcuts and their rebinding, and a draft that outlives tickets,
+//   sheets, a phone's width, history and a reload (ov-1445);
+// - images attached, pasted and dropped reach the agent as one compose; an
+//   agent's page switches between its Activity and its terminal (ov-871);
 // - in the orchestrator's pane, a half-written message survives a reload, a
 //   reply in Markdown draws the picture the agent sent, a call opens, a sent
 //   file downloads, and an image and a file go with the message (ov-1895).
@@ -22,12 +21,13 @@
 //
 //   node test/browser/walk-chat.mjs daemon --fake-daemon BINARY [--tunnel-delay MS] [--echo-only] [--max-sessions N] [--measure FILE]
 
+import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { LIVE, appWalk, delay, enrolled, failures, maxSessions, oneFilled, openStudio, runner, session, shoot, studio, throttle, touches, waitForFile } from './app-host.mjs'
-import { openTerminal, pickSpace, pickedSpace, runCommand, showBoard, showPlan, spaceOptions, terminalRows, waitForOptions } from './frame-steps.mjs'
+import { openScreen, openTerminal, pickSpace, pickedSpace, runCommand, showBoard, showPlan, spaceOptions, terminalRows, waitForOptions } from './frame-steps.mjs'
 import { flag, has } from './journey.mjs'
 import { scrolling, typing } from './measure.mjs'
 import { record } from './perf.mjs'
@@ -61,70 +61,58 @@ function channels(from = 0) {
 const sorted = xs => [...xs].sort((a, b) => a - b)
 const percentile = (xs, p) => sorted(xs)[Math.min(xs.length - 1, Math.ceil(xs.length * p) - 1)]
 
-/// A runner whose sshd allows fewer sessions than the page assumes (ov-846):
-/// eight panes opened in a row cost one refusal, the first, and no more. The
-/// page says nothing about it.
+/// A runner whose sshd allows fewer sessions than usual (ov-846): eight terminals opened in a row, one at a time
+/// on the page, are never refused.
 async function lowLimit(page) {
   const buttons = terminalRows(page)
   const mark = channels().end
   for (let i = 0; i < 8; i++) {
-    await buttons.nth(i).click()
-    await page.waitForFunction(rowLit, i)
+    await openScreen(page, buttons.nth(i))
     await page.waitForSelector(LIVE, { timeout: 60_000 })
   }
   await page.waitForTimeout(500)
   const opened = channels(mark)
-  if (opened.refused.length < 1) failures.push(`MaxSessions ${maxSessions} refused nothing for eight panes, so the check proved nothing`)
-  if (opened.refused.length > 1) failures.push(`${opened.refused.length} refusals for eight panes, and only the first is expected: ${opened.refused[1]}`)
-  // A refused session is opened and freed within a few log lines, so the
-  // peak may count it once more.
-  if (opened.peak > maxSessions + opened.refused.length) failures.push(`eight panes held ${opened.peak} channels at once, and sshd allows ${maxSessions}`)
-  const note = await page.evaluate(() => document.querySelector('#pane-note')?.textContent ?? '')
-  if (note.trim()) failures.push(`the page said "${note}" about a refusal it recovered from`)
-  console.log(`eight panes on MaxSessions ${maxSessions}: ${opened.refused.length} refusal, at most ${opened.peak} channels, the page silent`)
+  if (opened.refused.length) failures.push(`MaxSessions ${maxSessions} refused a channel: ${opened.refused[0]}`)
+  console.log(`eight terminals on MaxSessions ${maxSessions}: no refusal, at most ${opened.peak} channels`)
 }
 
 /// How many `seq 1 2000000` are started at once in the loaded pane.
 const LOADS = 4
 
-/// Whether the `i`th terminal row of the Agents list is lit (the page shows it).
-const rowLit = i => [...document.querySelectorAll('.g-sidebar .g-agent:not([data-kind="orchestrator"])')][i]?.getAttribute('aria-current') === 'page'
 
-/// Many panes on one connection (ov-774): twelve opened one after another
-/// never hold more than ten of sshd's channels, a pane let go of attaches
-/// again when it is returned to, Japanese IME text commits once and whole,
-/// and a keystroke's echo in one pane stays quick while `seq 1 2000000` fills
-/// another.
+/// Many terminals on one connection (ov-774, ov-1760): twelve opened one after another, one on the page at a
+/// time, never hold more than a few of sshd's channels, one left attaches again when it is returned to, Japanese
+/// IME text commits once and whole, and a keystroke's echo stays quick while `seq 1 2000000` runs in others.
 async function panes(page) {
   const buttons = terminalRows(page)
   const total = await buttons.count()
   if (total !== 12) failures.push(`the runner lists ${total} terminals, not 12`)
   await page.evaluate(() => {
-    const fc = (globalThis.__fc = { downs: [], echoes: [], load: [] })
+    const fc = (globalThis.__fc = { downs: [], echoes: [] })
     document.addEventListener('keydown', e => fc.downs.push(e.timeStamp), true)
-    // Told by the pane after each chunk is parsed: in front, or hidden.
-    globalThis.__fcMeasure = inFront => (inFront ? fc.echoes : fc.load).push(performance.now())
+    // Told by the terminal after each chunk is parsed.
+    globalThis.__fcMeasure = () => fc.echoes.push(performance.now())
   })
+  const open = async i => {
+    await openScreen(page, buttons.nth(i))
+    await page.waitForSelector(LIVE, { timeout: 60_000 })
+    await page.locator('.g-term-host .xterm-helper-textarea').focus()
+  }
   const mark = channels().end
 
-  for (let i = 0; i < 12; i++) {
-    await buttons.nth(i).click()
-    await page.waitForFunction(rowLit, i)
-    await page.waitForSelector(LIVE, { timeout: 60_000 })
-  }
+  for (let i = 0; i < 12; i++) await open(i)
   await page.waitForTimeout(500)
   const opened = channels(mark)
   // A floor, so that a log wording the patterns don't match (peak 0) cannot pass.
-  if (opened.peak < 7) failures.push(`sshd's log showed ${opened.peak} channels at most for twelve panes, and at least 7 are expected (a control channel and 6 panes), so the log wording may have changed`)
-  if (opened.peak > 10) failures.push(`twelve panes held ${opened.peak} channels at once, and sshd allows 10`)
+  if (opened.peak < 1) failures.push(`sshd's log showed no channel for twelve terminals, so the log wording may have changed`)
+  if (opened.peak > 6) failures.push(`twelve terminals opened in turn held ${opened.peak} channels at once: a left terminal keeps its channel`)
   if (opened.refused.length) failures.push(`sshd refused a channel: ${opened.refused[0]}`)
-  const hosts = await page.evaluate(() => document.querySelectorAll('#terminal .terminal-host').length)
-  if (hosts !== 12) failures.push(`${hosts} terminals are on the page, not 12`)
-  console.log(`twelve panes opened one after another held at most ${opened.peak} of sshd's 10 channels, with ${opened.refused.length} refusals`)
+  const hosts = await page.evaluate(() => document.querySelectorAll('.g-term-host .terminal-host').length)
+  if (hosts !== 1) failures.push(`${hosts} terminals are on the page, not 1`)
+  console.log(`twelve terminals opened one after another held at most ${opened.peak} of sshd's 10 channels, with ${opened.refused.length} refusals`)
 
-  // The first was let go of for room; going back attaches it again.
-  await buttons.nth(0).click()
-  await page.waitForSelector(LIVE, { timeout: 60_000 })
+  // The first was left; going back attaches it again.
+  await open(0)
   await page.waitForTimeout(500)
   const echoes = await page.evaluate(() => __fc.echoes.length)
   await page.keyboard.type('x')
@@ -134,8 +122,8 @@ async function panes(page) {
       () => true,
       () => false,
     )
-  if (!back) failures.push('a pane that was let go of did not echo after it was returned to')
-  else console.log('the first pane, let go of for room, attached again and echoed')
+  if (!back) failures.push('a terminal that was left did not echo after it was returned to')
+  else console.log('the first terminal, left and returned to, attached again and echoed')
 
   // IME: composition sends nothing, and the commit sends the text once.
   const cdp = await session.context.newCDPSession(page)
@@ -152,9 +140,8 @@ async function panes(page) {
   if (committed !== '日本語') failures.push(`IME committed ${JSON.stringify(committed)}, not "日本語"`)
   else console.log('Japanese IME composition sent nothing, and its commit sent 日本語 once (Chromium; Safari is checked by hand)')
 
-  // A load in one pane, typing in another.
-  await buttons.nth(1).click()
-  await page.waitForSelector(LIVE, { timeout: 60_000 })
+  // A load on the runner in one terminal, typing in another. The page streams only the one on screen.
+  await open(1)
   await page.waitForTimeout(500)
   // The command takes about three seconds to print, and a keystroke's echo
   // takes a round trip, so one run would leave too few samples. Four at once
@@ -163,19 +150,8 @@ async function panes(page) {
     await page.keyboard.type('seq 1 2000000')
     await page.keyboard.press('Enter')
   }
-  await buttons.nth(2).click()
-  await page.waitForSelector(LIVE, { timeout: 60_000 })
+  await open(2)
   await page.waitForTimeout(500)
-  const started = await page
-    .waitForFunction(() => __fc.load.length > 20, null, { timeout: 60_000 })
-    .then(
-      () => true,
-      () => false,
-    )
-  if (!started) {
-    failures.push('the load in the hidden pane never started')
-    return
-  }
   const samples = []
   let loaded = 0
   for (let i = 0; i < 100; i++) {
@@ -191,54 +167,38 @@ async function panes(page) {
     }
     const got = await page.evaluate(n => {
       const down = __fc.downs[__fc.downs.length - 1]
-      const load = __fc.load[__fc.load.length - 1] ?? 0
-      return { ms: __fc.echoes[n] - down, underLoad: performance.now() - load < 250, chunks: __fc.load.length }
+      return { ms: __fc.echoes[n] - down }
     }, n)
     // The delay asked for (--tunnel-delay, both ways) is the network's.
-    samples.push({ ms: got.ms - 2 * delay, underLoad: got.underLoad })
+    samples.push(got.ms - 2 * delay)
     await page.waitForTimeout(40 + Math.floor(Math.random() * 40))
   }
-  const under = samples.filter(s => s.underLoad).map(s => s.ms)
-  const load = await page.evaluate(() => ({ chunks: __fc.load.length, first: __fc.load[0], last: __fc.load.at(-1), now: performance.now() }))
-  const chunks = load.chunks
-  console.log(`the load parsed ${chunks} chunks from ${load.first.toFixed(0)} to ${load.last.toFixed(0)} ms, ${(load.now - load.last).toFixed(0)} ms before the last sample`)
-  if (under.length < 20) failures.push(`only ${under.length} of ${samples.length} keystrokes were typed while the load was running`)
+  if (samples.length < 100) failures.push(`only ${samples.length} keystrokes were echoed`)
   else {
-    const p95 = percentile(under, 0.95)
+    const p95 = percentile(samples, 0.95)
     console.log(
-      `echo while ${LOADS} x seq 1 2000000 ran in another pane, keydown to xterm's parse callback, not paint, with the configured 2 x tunnel delay (${2 * delay} ms) taken off, not a measured one, cpu throttle ${throttle}x: ` +
-        `n=${under.length} p50=${percentile(under, 0.5).toFixed(1)} ms p95=${p95.toFixed(1)} ms max=${Math.max(...under).toFixed(1)} ms, ${chunks} chunks of load parsed`,
+      `echo after ${LOADS} x seq 1 2000000 was started in another terminal, keydown to xterm's parse callback, not paint, with the configured 2 x tunnel delay (${2 * delay} ms) taken off, not a measured one, cpu throttle ${throttle}x: ` +
+        `n=${samples.length} p50=${percentile(samples, 0.5).toFixed(1)} ms p95=${p95.toFixed(1)} ms max=${Math.max(...samples).toFixed(1)} ms`,
     )
     // Recorded, not judged here (ov-1773): it measures the machine's load as
     // much as the pane's, and the landing gate's Mac runs at loads of 30 to
     // 66. The Perf workflow judges it against its baseline in perf-baseline.json.
-    record('echo', 'keystroke echo under load, p95', Math.round(p95 * 10) / 10, 'ms', `n=${under.length}`)
+    record('echo', 'keystroke echo under load, p95', Math.round(p95 * 10) / 10, 'ms', `n=${samples.length}`)
   }
 }
 
-/// ov-1445: real WASM projection, two pane streams and one authenticated session.
+/// ov-1445, ov-1760: real WASM and one authenticated session: a shell's page, the shortcuts and their rebinding,
+/// and the orchestrator's draft through tickets, sheets, a phone's width, history and a reload.
 async function workstationWalk(page) {
   const assert = (ok, message) => { if (!ok) throw new Error(message) }
-  const palette = page.locator('#workspace-commands')
-  const main = page.locator('#workspace-main')
-  const side = page.locator('#workspace-side')
-  const draft = side.getByRole('textbox', { name: 'Message', exact: true })
-  const focus = async slot => page.waitForFunction(slot => document.getElementById(`workspace-${slot}`)?.dataset.focused === 'true', slot)
-  const commands = () => runCommand(page, 'Commands')
-  const action = label => palette.getByRole('button', { name: new RegExp(`^${label}`) })
+  const pane = page.locator('[data-region="pane"]')
+  const draft = pane.locator('[data-composer]')
 
   await openTerminal(page, 'billing shell')
-  await commands()
-  await action('Split Pane').click()
-  await focus('side')
-  await openTerminal(page, 'billing agent')
-  await side.getByRole('button', { name: 'Raw Terminal' }).click()
-  await side.locator('.xterm').waitFor()
-  await page.waitForSelector('#side-stage [data-attached="true"]:not([hidden])')
-  assert(await main.locator('.xterm').isVisible(), 'the main terminal disappeared after splitting')
+  await page.waitForSelector(LIVE, { timeout: 60_000 })
   if (measureFile) {
     // Echoed lines give the terminal scrollback to scroll through.
-    const keys = main.locator('.xterm-helper-textarea')
+    const keys = page.locator('.g-term-host .xterm-helper-textarea')
     await keys.focus()
     for (let i = 0; i < 80; i++) {
       await page.keyboard.type(`line ${i}`)
@@ -246,46 +206,37 @@ async function workstationWalk(page) {
     }
     await page.waitForTimeout(500)
     measured.terminalTyping = await typing(page, keys, 'the quick brown fox jumps over the lazy dog 0123456789')
-    measured.terminalScroll = await scrolling(page, main.locator('.xterm'))
+    measured.terminalScroll = await scrolling(page, page.locator('.g-term-host .xterm'))
   }
 
-  await main.locator('.xterm').click()
-  await focus('main')
-  await page.keyboard.press('Alt+Shift+F')
-  assert(await main.getAttribute('data-focused') === 'true', 'the shortcut stole focus from xterm')
-  await main.focus()
-  await page.keyboard.press('Alt+Shift+F')
-  await focus('side')
-
-  await commands()
-  await action('Keyboard Shortcuts').click()
-  const shortcut = palette.getByRole('textbox', { name: 'Focus Other Pane', exact: true })
+  await runCommand(page, 'Keyboard Shortcuts')
+  const dialog = page.locator('#shortcuts')
+  const shortcut = dialog.getByRole('textbox', { name: 'Board', exact: true })
   // J is Tickets on Screen's, so it is refused until that command gives it up.
   await shortcut.fill('J')
   await shortcut.press('Tab')
-  await palette.getByText('That shortcut is already assigned.').waitFor()
+  await dialog.getByText('That shortcut is already assigned.').waitFor()
   await shortcut.fill('Q')
   await shortcut.press('Tab')
-  await palette.getByRole('button', { name: 'Close', exact: true }).click()
-  await side.focus()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  // A terminal keeps the key; the page takes it.
+  await page.locator('.g-term-host .xterm-helper-textarea').focus()
   await page.keyboard.press('Alt+Shift+Q')
-  await focus('main')
+  await page.locator('.g-ticket-page[data-terminal]').waitFor()
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+  await page.keyboard.press('Alt+Shift+Q')
+  await page.locator('.g-board').waitFor()
 
   const planned = page.locator('.g-plan-row[data-row="bil-7"]')
   await showPlan(page)
   await planned.waitFor()
-  // The orchestrator into its pane, as the old footer's Orchestrator did: the palette's now (ov-1778). Billing's agent
-  // holds the seat; opening its row would put it in the page as a terminal, a history entry of its own.
-  await runCommand(page, 'Orchestrator')
-  await side.getByRole('button', { name: 'Chat', exact: true }).click()
+  await draft.fill('Keep the invoice export draft here.')
   if (measureFile) {
     measured.chatTyping = await typing(page, draft, 'the quick brown fox jumps over the lazy dog 0123456789')
-    await draft.fill('')
+    await draft.fill('Keep the invoice export draft here.')
     writeFileSync(measureFile, JSON.stringify(measured, null, 2) + '\n')
     console.log(`measured typing and scrolling into ${measureFile}`)
   }
-  await draft.fill('Keep the invoice export draft here.')
-  await side.locator('.bubble').first().waitFor()
   await shoot(page, 'workstation-plan')
   await showBoard(page)
   // The Board's list is Glacier's (ov-1756): a ticket is a row of its listbox; an opened ticket is its page (ov-1757).
@@ -308,18 +259,14 @@ async function workstationWalk(page) {
   await draft.waitFor()
   assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'Home lost the orchestrator draft')
   await showPlan(page)
-  // While a card or a sheet is up on a phone the orchestrator's pane is not drawn; its draft is still the one it was.
-  const kept = side.locator('.chat-input')
 
   // The ticket is the keyboard's row, so Back returns to it in view (ov-1758).
   await page.locator('.g-plan .v-list').focus()
   for (let i = 0; i < 5 && !await page.locator('.g-plan-row[data-row="bil-7"][data-active]').count(); i++) await page.keyboard.press('j')
   await page.keyboard.press('Enter')
   await page.locator('.g-ticket-page .g-activity').waitFor()
-  assert(await kept.inputValue() === 'Keep the invoice export draft here.', 'ticket lost the orchestrator draft')
   await runCommand(page, 'Workflow Runs')
   await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
-  assert(await kept.inputValue() === 'Keep the invoice export draft here.', 'workflow lost the orchestrator draft')
   await oneFilled(page, 'workflow runs')
   await page.goBack()
   await page.locator('.g-ticket-page').waitFor()
@@ -337,19 +284,14 @@ async function workstationWalk(page) {
 
   // The reload is checked beside the pane again: a phone shows one of the two at a time.
   await page.setViewportSize({ width: 1280, height: 800 })
-  await main.focus()
   const before = touches
   await page.reload()
   await connectIfAsked(page)
   await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
   await draft.waitFor()
   assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'reload lost the orchestrator draft')
-  assert(await main.getAttribute('data-focused') === 'true', 'reload lost the focused pane')
-  assert(touches === before, 'restoring two panes after a reload needed a passkey touch')
-  await main.focus()
-  await page.keyboard.press('Alt+Shift+Q')
-  await focus('side')
-  await page.click('#close-split')
+  assert(touches === before, 'restoring the page after a reload needed a passkey touch')
+  await page.keyboard.press('Escape')
   await openTerminal(page, 'billing shell')
   const billing = await pickedSpace(page)
   await pickSpace(page, (await spaceOptions(page))[0])
@@ -358,64 +300,55 @@ async function workstationWalk(page) {
   await page.goForward()
   await page.waitForFunction(id => document.querySelector('.g-shell')?.dataset.workspace !== id, billing)
   await page.goBack()
-  await page.setViewportSize({ width: 1280, height: 800 })
-  console.log('split, pane focus, palette and remapping, history and draft restoration passed')
+  console.log('shortcuts and their rebinding, history and draft restoration passed')
 }
 
-/// An agent's conversation and its images (ov-871).
-async function imageWalk(page) {
+/// An agent's page (ov-871, ov-1760): its Activity takes images with a message, and its Terminal tab keystrokes.
+async function agentWalk(page) {
   await openTerminal(page, 'billing agent')
-  await page.waitForSelector('.chat-host:not([hidden]) .bubble', { timeout: 30_000 })
+  const activity = page.locator('.g-ticket-page .g-ticket-activity')
+  const box = activity.locator('textarea')
+  await box.waitFor({ timeout: 30_000 })
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
   const chooser = page.waitForEvent('filechooser')
-  await page.click('.chat-host:not([hidden]) .chat-attach')
+  await activity.locator('.g-attach').click()
   await (await chooser).setFiles([{ name: 'pixel.png', mimeType: 'image/png', buffer: png }])
+  await activity.locator('.g-waiting').first().waitFor()
   await page.evaluate(async b64 => {
     const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
     const pasted = new DataTransfer()
     pasted.items.add(new File([bytes], 'pasted.png', { type: 'image/png' }))
-    document.querySelector('.chat-host:not([hidden]) .chat-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: pasted, bubbles: true, cancelable: true }))
+    const activity = document.querySelector('.g-ticket-page .g-ticket-activity')
+    activity.querySelector('textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: pasted, bubbles: true, cancelable: true }))
     const dropped = new DataTransfer()
     dropped.items.add(new File([bytes], 'dropped.png', { type: 'image/png' }))
-    document.querySelector('.chat-host:not([hidden])').dispatchEvent(new DragEvent('drop', { dataTransfer: dropped, bubbles: true, cancelable: true }))
+    activity.dispatchEvent(new DragEvent('drop', { dataTransfer: dropped, bubbles: true, cancelable: true }))
   }, png.toString('base64'))
-  await page.waitForFunction(() => document.querySelectorAll('.chat-host:not([hidden]) .chat-thumb').length === 3)
+  await activity.locator('.g-waiting').nth(2).waitFor()
   await shoot(page, 'workspace-images')
-  await page.fill('.chat-host:not([hidden]) .chat-input', 'What is in these?')
-  await page.press('.chat-host:not([hidden]) .chat-input', 'Enter')
+  await box.fill('What is in these?')
+  await box.press('Enter')
   await waitForFile(join(runner.dir, 'composed'), 'What is in these?')
   await waitForFile(join(runner.dir, 'images'), `image/png ${png.length}`)
-  // The runner has the message once its file says so; the page clears the thumbnails when the answer arrives.
-  await page.waitForFunction(() => !document.querySelector('.chat-host:not([hidden]) .chat-thumb'), null, { timeout: 30_000 })
+  // The runner has the message once its file says so; the page clears what waited when the answer arrives.
+  await activity.locator('.g-waiting').first().waitFor({ state: 'detached', timeout: 30_000 })
   const images = readFileSync(join(runner.dir, 'images'), 'utf8').trim().split('\n')
   if (images.length !== 3 || images.some(i => i !== `image/png ${png.length}`)) failures.push(`the runner got images ${JSON.stringify(images)}`)
   else console.log('an attached, a pasted and a dropped image reached the agent with the words as one compose')
-  // Past the runner's limit (no compose_upload here: 900 KiB together): refused, nothing sent.
-  const big = page.waitForEvent('filechooser')
-  await page.click('.chat-host:not([hidden]) .chat-attach')
-  await (await big).setFiles([{ name: 'big.png', mimeType: 'image/png', buffer: Buffer.alloc(1024 * 1024, 1) }])
-  await page.waitForFunction(() => document.querySelector('.chat-host:not([hidden]) .chat-problem')?.textContent?.includes('too large'), null, { timeout: 10_000 })
-  if (await page.locator('.chat-host:not([hidden]) .chat-thumb').count()) failures.push('an image past the limit waited to be sent')
-  else console.log('an image past the runner’s limit was refused with a sentence')
-}
 
-/// An agent's view switch (ov-871), after `imageWalk`, on the same agent.
-async function switchWalk(page) {
-  if ((await page.getAttribute('#view-conversation', 'aria-pressed')) !== 'true' || (await page.isHidden('#pane-bar'))) failures.push('an agent did not open as its conversation with the view switch')
-  await page.click('#view-terminal')
+  await page.locator('.g-ticket-page').getByRole('tab', { name: 'Terminal', exact: true }).click()
   await page.waitForSelector(LIVE, { timeout: 60_000 })
-  if (await page.locator('.chat-host:not([hidden])').count()) failures.push('the conversation stayed in front of the terminal')
-  if ((await page.getAttribute('#view-terminal', 'aria-pressed')) !== 'true') failures.push('the switch does not say Terminal')
   const before = runner.typed()
+  await page.locator('.g-term-host .xterm-helper-textarea').focus()
   await page.keyboard.type('whoami')
   const deadline = Date.now() + 30_000
   while (!runner.typed().endsWith('whoami') && Date.now() < deadline) await new Promise(r => setTimeout(r, 100))
   if (!runner.typed().endsWith('whoami')) failures.push(`the agent's terminal got ${JSON.stringify(runner.typed().slice(before.length))}`)
   await shoot(page, 'workspace-agent-terminal')
-  await page.click('#view-conversation')
-  await page.waitForSelector('.chat-host:not([hidden]) .bubble', { timeout: 30_000 })
-  if (await page.locator('#terminal .terminal-host:not(.chat-host):not([hidden])[data-attached="true"]').count()) failures.push('the terminal kept its channel after switching back to the conversation')
-  console.log('an agent switched from its conversation to its terminal, took keystrokes there, and came back')
+  await page.locator('.g-ticket-page').getByRole('tab', { name: 'Activity', exact: true }).click()
+  await activity.waitFor()
+  if (await page.locator(LIVE).count()) failures.push('the terminal kept its channel after switching back to Activity')
+  console.log('an agent switched from its Activity to its terminal, took keystrokes there, and came back')
   await shoot(page, 'workspace-agent')
 }
 
@@ -468,10 +401,29 @@ async function orchestratorWalk(page) {
   console.log('the orchestrator pane kept a draft through a reload, drew a reply and what the agent sent, and sent an image and a file')
 }
 
+/// ov-1760: the connection's toast holds Reconnect, so it has no Dismiss, and it leaves with the work screen. The last
+/// step: the runner's sshd is stopped for good.
+async function lostLinkWalk(page) {
+  // The listener first, so no try gets back in; then the sessions it left running.
+  const sessions = spawnSync('/usr/bin/pgrep', ['-P', String(runner.pid)]).stdout.toString().split('\n').filter(Boolean)
+  process.kill(runner.pid)
+  for (const pid of sessions) spawnSync('/bin/kill', [pid])
+  const link = page.locator('.ui-toast[data-notice="link"]')
+  // Reconnect is asked for only after 9 s of silence and AUTO_FOR_MS (60 s) of tries by itself (reconnect.ts).
+  await link.waitFor({ timeout: 150_000 })
+  if (await link.locator('[aria-label="Dismiss"]').count()) failures.push('the link toast can be dismissed, which loses its Reconnect')
+  await runCommand(page, 'Add a New Runner')
+  await page.locator('#work').waitFor({ state: 'hidden', timeout: 30_000 })
+  await link.waitFor({ state: 'detached', timeout: 10_000 }).then(
+    () => console.log('a lost link raised a toast, which left with the work screen for Add Runner'),
+    () => failures.push('the link toast outlived the work screen'),
+  )
+}
+
 await appWalk(async () => {
   const page = await enrolled()
   await openStudio(page)
-  await terminalRows(page).first().click()
+  await openScreen(page, terminalRows(page).first())
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   if (maxSessions < 10) return lowLimit(page)
   await panes(page)
@@ -485,7 +437,7 @@ await appWalk(async () => {
   await openTerminal(page, 'billing shell')
   await page.waitForSelector(LIVE, { timeout: 60_000 })
   await workstationWalk(page)
-  await imageWalk(page)
-  await switchWalk(page)
+  await agentWalk(page)
   await orchestratorWalk(page)
+  await lostLinkWalk(page)
 })

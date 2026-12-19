@@ -1,4 +1,5 @@
 // The browser owns permissions and the PushManager subscription.
+import type { Notices } from './notices'
 import { relayCopy } from './relay-client'
 import { scriptUrl } from './script-url'
 
@@ -16,14 +17,27 @@ export async function stopWebPush(): Promise<void> {
   await configure('remove', { endpoint: kept.endpoint })
 }
 
+/// The offer as the page's notice (ov-1751 §5): one toast, "Turn On Notifications" and "Not Now".
+export const inviteNotice = (notices: Notices): Invite => ({
+  show(words, on, away) {
+    notices.say('notify', {
+      title: words,
+      sticky: true,
+      action: on ? { label: 'Turn On Notifications', run: on } : undefined, // platform copy: this browser's notification permission (ov-1614)
+      second: { label: on ? 'Not Now' : 'OK', run: away }, // platform copy: this browser's notification permission (ov-1614)
+      dismissed: away,
+    })
+  },
+  close: () => notices.clear('notify'),
+})
+
 /// The one step a Home Screen app offers on its first open (ov-1614): iOS
 /// shows its Allow prompt only after a tap, and the Web Push button sits in
 /// the account footer, where nobody looks.
 export interface Invite {
-  box: HTMLElement
-  words: HTMLElement
-  accept: HTMLButtonElement
-  dismiss: HTMLButtonElement
+  /// Show `words` with a button that turns notifications on (`on`), when it may, and one that puts the offer away.
+  show(words: string, on: (() => void) | null, away: () => void): void
+  close(): void
 }
 
 /// Whether the step was answered, kept in this app's own storage. Unreadable
@@ -39,6 +53,7 @@ function remember(): void {
 /// `navigator.standalone` is iOS's alone: true in a Home Screen web app.
 const onHomeScreen = () => (navigator as Navigator & { standalone?: boolean }).standalone === true
 
+const OFFER = 'Get a notification when an agent needs you.' // platform copy: this browser's notification permission (ov-1614)
 const DENIED = 'Notifications are off for Far Cooler. To get them, allow notifications for Far Cooler in Settings.' // platform copy: iOS's own notification permission (ov-1614)
 const FAILED = 'Far Cooler couldn’t turn on notifications. Try again.' // platform copy: this browser's push subscription (ov-1614)
 
@@ -80,7 +95,7 @@ export function mountWebPush(button: HTMLButtonElement, note: HTMLElement, invit
         await fresh.unsubscribe()
         throw error
       }
-      if (invite) invite.box.hidden = true
+      invite?.close()
       return permission
     }
     button.onclick = async () => {
@@ -106,29 +121,28 @@ export function mountWebPush(button: HTMLButtonElement, note: HTMLElement, invit
 }
 
 function offer(invite: Invite, turnOn: () => Promise<NotificationPermission>, draw: () => void): void {
-  const { box, words, accept, dismiss } = invite
-  dismiss.onclick = () => {
+  const away = (): void => {
     remember()
-    box.hidden = true
+    invite.close()
   }
-  accept.onclick = async () => {
-    accept.disabled = true
+  let asking = false
+  const accept = async (): Promise<void> => {
+    if (asking) return
+    asking = true
     try {
       const permission = await turnOn()
       if (permission === 'granted') remember()
       // iOS asks once: after a no, only Settings can change it.
       if (permission === 'denied') {
         remember()
-        words.textContent = DENIED
-        accept.hidden = true
-        dismiss.textContent = 'OK'
+        invite.show(DENIED, null, away)
       }
     } catch {
-      words.textContent = FAILED
+      invite.show(FAILED, () => void accept(), away)
     } finally {
       draw()
-      accept.disabled = false
+      asking = false
     }
   }
-  box.hidden = false
+  invite.show(OFFER, () => void accept(), away)
 }

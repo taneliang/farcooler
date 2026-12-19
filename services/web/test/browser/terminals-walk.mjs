@@ -24,31 +24,29 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
       await new Promise(resolve => setTimeout(resolve, 200))
     }
   }
-  const state = word => page.locator('#terminal-state').filter({ hasText: new RegExp(`^${word}$`) }).waitFor(wait)
+  const state = word => page.locator('.g-ticket-page .g-ticket-state').filter({ hasText: new RegExp(`^${word}$`) }).waitFor(wait)
   /// The terminal the address names, by its short ID (ov-1885), as the runner lists it.
   const selected = () => {
     const word = new URL(page.url()).searchParams.get('terminal')
     return word && (listed().flatMap(tree => tree.terminals).find(t => t.id.endsWith(word))?.id ?? word)
   }
-  const attached = '.terminal-host:not(.chat-host):not([hidden])[data-attached="true"]:visible'
-  // The page, and the frame's pane, which holds the orchestrator (ov-1778): each has its own raw terminal and Writer.
+  const attached = '.g-term-host .terminal-host[data-attached="true"]:visible'
   const onPage = page.getByRole('main', { name: 'Page', exact: true })
-  const inPane = page.getByRole('complementary', { name: 'Orchestrator', exact: true })
   /// What the runner reports of a terminal, for a failure to name.
   const reported = id => pane(id)?.state ?? 'not listed'
-  /// Keystrokes and Return in a raw terminal (the page's, or `root`'s).
-  async function typeIn(keys, root = onPage) {
-    const live = root.locator(attached)
+  /// Keystrokes and Return in the page's terminal.
+  async function typeIn(keys) {
+    const live = onPage.locator(attached)
     await live.waitFor(wait)
-    await root.locator('.terminal-writer:not([hidden]):visible').getByText('Writer', { exact: true }).waitFor(wait)
+    await onPage.locator('.g-term[data-typing]').waitFor(wait)
     await live.click()
     await page.keyboard.type(keys)
     await page.keyboard.press('Enter')
   }
   /// The same, read off the runner's screen. For a process that stays: one that exits can lose its last lines from
   /// the screen (`typeAndExit`).
-  async function typeAndSee(id, keys, expected, root = onPage) {
-    await typeIn(keys, root)
+  async function typeAndSee(id, keys, expected) {
+    await typeIn(keys)
     let screen = ''
     await eventually(`the runner's screen shows ${expected}`, () => (screen = cli('terminal', 'screen', id)).includes(expected),
       () => `${JSON.stringify(screen.trim().slice(-400))}, with the terminal ${reported(id)}`)
@@ -122,7 +120,7 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
   await scenario('started Claude Code with a chosen model', async () => {
     const agent = await openNew('claude', 'sonnet')
     assert(pane(agent).program === 'claude:sonnet', `launched ${pane(agent).program}`)
-    await page.locator('#terminal-name').filter({ hasText: /^Claude Code$/ }).waitFor(wait)
+    await page.locator('#g-terminal-name').filter({ hasText: /^Claude Code$/ }).waitFor(wait)
   })
 
   await scenario('restarted the running orchestrator', async () => {
@@ -133,25 +131,28 @@ export async function terminalsWalk({ page, runtime, label, agents, chooseChecko
       seat = listed().flatMap(tree => tree.terminals).find(t => t.role === 'orchestrator')
       return seat
     })
-    // The orchestrator's row in Agents brings it into the pane, which has its own Raw Terminal; the page's bar names
-    // it and holds Restart Orchestrator (ov-1778).
+    // The orchestrator's row in Agents opens its terminal on the page (ov-1760), whose ⋯ holds Restart Orchestrator.
     await page.locator(`.g-sidebar .g-agent[data-terminal="${seat.id}"]`).click()
-    await page.locator('#terminal-name').filter({ hasText: /^orchestrator$/i }).waitFor(wait)
+    await page.locator('#g-terminal-name').filter({ hasText: /^orchestrator$/i }).waitFor(wait)
     await state('Running')
-    await inPane.getByRole('button', { name: 'Raw Terminal', exact: true }).click()
-    await typeAndSee(seat.id, 'before-the-restart', 'before-the-restart', inPane)
+    await typeAndSee(seat.id, 'before-the-restart', 'before-the-restart')
     const { epoch } = pane(seat.id)
     await shoot(page, 'workday-restart-orchestrator')
-    // The pane on screen is the process being replaced. Typing counts only
-    // once a new one is attached in its place.
-    const replaced = await inPane.locator(attached).elementHandle()
-    page.once('dialog', dialog => dialog.accept())
-    // The bar speaks for the pane's orchestrator while the pane has focus, and pressing its button keeps it so (ov-1778).
-    await page.getByRole('button', { name: 'Restart Orchestrator', exact: true }).click()
+    // Restarting a running orchestrator interrupts it, so it is in ⋯ (ov-1751 §5).
+    await page.locator('.g-ticket-head').getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Restart Orchestrator', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Restart Orchestrator', exact: true }).click()
     await eventually('a new epoch', () => pane(seat.id).epoch > epoch)
-    await page.waitForFunction(old => !old.isConnected, replaced, wait)
     await state('Running')
-    await typeAndSee(seat.id, 'after-the-restart', 'after-the-restart', inPane)
+    // Keys typed while the terminal is still the replaced process's go nowhere, so they are typed until seen.
+    const deadline = Date.now() + wait.timeout
+    let screen = ''
+    while (!screen.includes('after-the-restart') && Date.now() < deadline) {
+      await typeIn('after-the-restart')
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      screen = cli('terminal', 'screen', seat.id)
+    }
+    assert(screen.includes('after-the-restart'), `the restarted orchestrator took no keys: ${JSON.stringify(screen.trim().slice(-400))}`)
   })
 }
 

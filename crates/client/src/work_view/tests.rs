@@ -283,6 +283,10 @@ fn only_a_listed_agents_terminal_opens_on_its_ticket() {
 /// An old orchestrator restarted after another took its place.
 #[test]
 fn a_taken_seat_is_said_in_words_about_the_orchestrator() {
+    // Never sent: each says so, and why.
+    assert!(failure("not_connected", "", "").starts_with("Not sent."));
+    assert!(failure("command_running", "", "").starts_with("Not sent."));
+    assert_ne!(failure("not_connected", "", ""), failure("command_running", "", ""));
     assert_eq!(failure("refused", "invalid-argument", "orchestrator_taken"),
         "This workspace already has a running orchestrator.");
 }

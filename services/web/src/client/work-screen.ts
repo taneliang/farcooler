@@ -1,8 +1,7 @@
 /// Browser navigation and rendering for the shared Rust work view.
 import { type Space } from './scope'
 import { links } from './readable-links'
-import { shell } from './shell/store'
-import { optionLabel } from './scope'
+import { shell, type TerminalShown } from './shell/store'
 
 interface Choice { id: string; label: string }
 interface Prompt { label: string; prompt: string }
@@ -20,7 +19,7 @@ export interface WorkTerminal {
   access: string
   attach: boolean
   attachNote: string
-  rename: Prompt | null
+  rename: { label: string } | null
   close: Prompt | null
   recover: {
     action: 'restart' | 'restart_orchestrator' | 'reattach'
@@ -96,7 +95,8 @@ interface Options {
   note: (words: string) => void
   prefer: () => string | null
   inventory?: string
-  navigation?: { workspace(id: string | null): void; terminal(id: string): void }
+  /// A lost terminal's row was pressed: show its page.
+  openTerminal: (id: string) => void
   failure: (error: WorkError) => string | Promise<string>
 }
 
@@ -152,32 +152,24 @@ function action(button: HTMLButtonElement, label?: string, run?: () => void): vo
 }
 
 export function mountWork(options: Options) {
-  const list = get('terminal-list')
-  const liveList = get('live-terminals')
   const lostList = get('lost-terminals')
-  const unavailable = get<HTMLDetailsElement>('unavailable-terminals')
-  const unavailableList = get('unavailable-terminal-list')
   const dialog = get<HTMLDialogElement>('start-work')
   const form = get<HTMLFormElement>('work-create')
   const repo = get<HTMLSelectElement>('work-repository')
   const tree = get<HTMLSelectElement>('work-worktree')
   const preset = get<HTMLSelectElement>('work-preset')
   const model = get<HTMLSelectElement>('work-model')
-  const workspaceLink = get<HTMLAnchorElement>('workspace-link')
   const workNote = get('work-note')
   const start = get<HTMLButtonElement>('work-start')
   const newTree = get<HTMLButtonElement>('work-new')
   const create = get<HTMLButtonElement>('work-create-submit')
   const refreshButton = get<HTMLButtonElement>('work-refresh')
-  const rename = get<HTMLButtonElement>('terminal-rename')
-  const close = get<HTMLButtonElement>('terminal-close')
-  const recover = get<HTMLButtonElement>('terminal-recover')
-  const manage = get('terminal-manage')
-  const mutationControls = [repo, tree, preset, model, create, start, newTree, refreshButton, rename, close, recover]
+  const mutationControls = [repo, tree, preset, model, create, start, newTree, refreshButton]
   let inventory = options.inventory
   let selection: Selection = { preferredWorkspace: options.prefer(), ...fromUrl() }
   let view: WorkView | undefined
-  let openTerminal: string | null = null
+  /// What the open terminal's page shows.
+  let shown: WorkTerminal | undefined
   let drawId = 0
   let readId = 0
   let navigationId = 0
@@ -185,8 +177,6 @@ export function mountWork(options: Options) {
   let moves = 0
   let busy = false
   let disposed = false
-  let drawnWorkspace: string | null | undefined
-  let drawnTerminal: string | null = null
   let replaced: string | undefined
   /** What a command's read is to do with its answer while reads are out: a newer read (the page's poll) takes the
    * older one's place, and opens the terminal it was going to open (ov-1808). The newest read settles it, answered
@@ -202,6 +192,27 @@ export function mountWork(options: Options) {
     workNote.hidden = !noteShows(words)
     options.note(words)
   }
+  // `#work-status` is behind the Glacier screen whenever one is drawn, so a failure is also said where it was asked:
+  // the start dialog (`notify`), the lost terminals' sheet, or the terminal page (which gets the sentence back).
+  // A failed read has no such place, and is a toast until a read succeeds.
+  const lostNote = get('lost-note')
+  const lostSays = (words: string) => {
+    lostNote.textContent = words
+    lostNote.hidden = !words
+  }
+  // The sheet stays open until the Recover is done, so a refusal has somewhere to show. Closed by the person in the
+  // meantime, it says nothing, and the refusal is a toast.
+  const recoverLost = async (id: string) => {
+    lostSays('')
+    const why = await send({ action: 'restart', terminal: id })
+    const sheet = lostNote.closest('dialog')
+    if (!why) sheet?.close()
+    else if (sheet?.open) lostSays(why)
+    else shell.notices.say('lost', { title: why, sticky: true })
+  }
+  const readFailed = (words: string) => words
+    ? shell.notices.say('work', { title: words, sticky: true })
+    : shell.notices.clear('work')
 
   // A control the view turned off says so in `data-off`, and stays off
   // when a command in flight finishes.
@@ -232,25 +243,6 @@ export function mountWork(options: Options) {
     choices(model, models)
   }
 
-  function navigate(next: Selection): void {
-    if (busy) return
-    owed = undefined
-    selection = next
-    void project(true, 'pushState')
-  }
-
-  async function chooseTerminal(id: string): Promise<boolean> {
-    if (busy || !view?.terminals.some(t => t.id === id)) return false
-    owed = undefined
-    selection = { workspace: view.workspace, terminal: id }
-    try {
-      return (await project(true, 'pushState'))?.id === id
-    } catch (e) {
-      if (!disposed) notify(await options.failure(e as WorkError))
-      return false
-    }
-  }
-
   async function project(open: boolean, historyMode?: 'pushState' | 'replaceState', replace?: string): Promise<WorkTerminal | undefined> {
     if (!inventory) return
     const revision = ++drawId
@@ -258,31 +250,26 @@ export function mountWork(options: Options) {
     if (disposed || revision !== drawId) return
     view = next
     const terminal = next.terminals.find(t => t.id === next.terminal)
-    const switchPane = open || openTerminal !== next.terminal
-    openTerminal = next.terminal
     draw(next, terminal)
-    if (open && !options.navigation && selection.worktree && next.worktree === selection.worktree && !dialog.open) dialog.showModal()
-    if (historyMode && !options.navigation) {
-      const workspace = next.workspace ?? selection.workspace ?? null
-      selection.workspace = workspace
-      const url = destination(options.runner, workspace, selection.terminal ?? undefined, selection.worktree ?? undefined)
-      if (url.href !== location.href) history[historyMode](null, '', url)
-    }
-    options.select(next, terminal, options.navigation ? open : switchPane, replace, historyMode)
+    options.select(next, terminal, open, replace, historyMode)
     return terminal
   }
 
-  function draw(view: WorkView, terminal: WorkTerminal | undefined): void {
-    if (!options.navigation) {
-      shell.set({ spaces: view.workspaces.map(space => ({ id: space.id, label: optionLabel(space, 0) })), space: view.workspace })
+  /// What the open terminal's page shows of it: the core's words for its name, state and commands.
+  function shownOf(view: WorkView, terminal: WorkTerminal): TerminalShown {
+    const offer = terminal.recover
+    // Restarting a running orchestrator interrupts it, and a button that's off does nothing: neither is the page's
+    // filled action.
+    const interrupts = offer?.action === 'restart_orchestrator' && terminal.live
+    return {
+      id: terminal.id, title: terminal.title, state: terminal.state, access: terminal.access, agent: terminal.agent,
+      orchestrator: view.orchestrator === terminal.id, attach: terminal.attach, notice: terminal.attachNote || view.notice,
+      rename: terminal.rename, close: terminal.close,
+      recover: offer ? { label: offer.label, confirm: offer.confirm, disabled: offer.disabled, loud: !interrupts && !offer.disabled, menu: interrupts } : null,
     }
-    workspaceLink.hidden = !view.workspace
-    workspaceLink.textContent = view.labels.link
-    workspaceLink.href = links.readable(destination(options.runner, view.workspace)).href
-    workspaceLink.onclick = e => follow(e, () => {
-      if (options.navigation) options.navigation.workspace(view.workspace)
-      else navigate({ workspace: view.workspace })
-    })
+  }
+
+  function draw(view: WorkView, terminal: WorkTerminal | undefined): void {
     choices(repo, view.repositories, view.repository)
     choices(tree, view.worktrees.length ? view.worktrees : [{ id: '', label: view.labels.emptyTree }], view.worktree ?? '')
     get('work-title').textContent = view.labels.open
@@ -326,11 +313,10 @@ export function mountWork(options: Options) {
         void send({ action: 'start', worktree: view.worktree, preset: preset.value, model: model.value })
       })
     }
-    const focused = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null
-    const liveLinks: HTMLAnchorElement[] = []
+    const focused = lostList.contains(document.activeElement) ? document.activeElement as HTMLElement : null
     const lostRows: HTMLDivElement[] = []
-    const unavailableLinks: HTMLAnchorElement[] = []
     for (const t of view.terminals) {
+      if (!t.lost) continue
       const link = document.createElement('a')
       link.className = 'terminal-choice'
       link.title = `${t.title} · ${t.state}`
@@ -347,93 +333,41 @@ export function mountWork(options: Options) {
       }
       link.href = links.readable(destination(options.runner, view.workspace, t.id)).href
       link.dataset.terminal = t.id
-      if (t.agent) link.dataset.agent = 'true'
-      if (t.id === view.terminal) link.setAttribute('aria-current', 'true')
+      link.setAttribute('aria-label', t.title)
+      link.setAttribute('aria-description', t.state)
       link.onclick = e => follow(e, () => {
-        if (busy) return
-        if (options.navigation) options.navigation.terminal(t.id)
-        else void chooseTerminal(t.id)
+        if (!busy) options.openTerminal(t.id)
       })
-      if (t.live) {
-        liveLinks.push(link)
-      } else if (t.lost) {
-        link.setAttribute('aria-label', t.title)
-        link.setAttribute('aria-description', t.state)
-        const row = document.createElement('div')
-        row.className = 'lost-terminal'
-        row.append(link)
-        if (t.recover?.action === 'restart') {
-          const button = document.createElement('button')
-          button.type = 'button'
-          button.className = 'quiet'
-          button.textContent = t.recover.sidebarLabel ?? ''
-          button.setAttribute('aria-label', t.recover.sidebarName ?? '')
-          button.dataset.terminal = t.id
-          turn(button, t.recover.disabled)
-          if (t.recover.disabled) {
-            button.title = t.recover.disabled
-            button.setAttribute('aria-description', t.recover.disabled)
-          }
-          button.onclick = () => void send({ action: 'restart', terminal: t.id })
-          row.append(button)
+      const row = document.createElement('div')
+      row.className = 'lost-terminal'
+      row.append(link)
+      if (t.recover?.action === 'restart') {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'quiet'
+        button.textContent = t.recover.sidebarLabel ?? ''
+        button.setAttribute('aria-label', t.recover.sidebarName ?? '')
+        button.dataset.terminal = t.id
+        turn(button, t.recover.disabled)
+        if (t.recover.disabled) {
+          button.title = t.recover.disabled
+          button.setAttribute('aria-description', t.recover.disabled)
         }
-        lostRows.push(row)
-      } else {
-        unavailableLinks.push(link)
+        button.onclick = () => void recoverLost(t.id)
+        row.append(button)
       }
+      lostRows.push(row)
     }
-    liveList.replaceChildren(...liveLinks)
-    liveList.hidden = liveLinks.length === 0
     lostList.replaceChildren(...lostRows)
     lostList.hidden = lostRows.length === 0
-    shell.set({ lost: lostRows.length })
-    unavailableList.replaceChildren(...unavailableLinks)
-    unavailable.hidden = unavailableLinks.length === 0
-    if (drawnWorkspace !== view.workspace || unavailable.hidden) unavailable.open = false
-    if (terminal && !terminal.live && !terminal.lost && (drawnWorkspace !== view.workspace || drawnTerminal !== terminal.id)) {
-      unavailable.open = true
-    }
-    drawnWorkspace = view.workspace
-    drawnTerminal = view.terminal
     if (focused?.dataset.terminal) {
-      [...list.querySelectorAll<HTMLElement>('[data-terminal]')].find(control =>
+      [...lostList.querySelectorAll<HTMLElement>('[data-terminal]')].find(control =>
         control.tagName === focused.tagName && control.dataset.terminal === focused.dataset.terminal)?.focus()
     }
-    manage.hidden = !terminal
-    get('terminal-name').textContent = terminal?.title ?? ''
-    const access = get('terminal-access')
-    access.textContent = terminal?.access ?? ''
-    access.hidden = !terminal?.access
-    get('terminal-state').textContent = terminal?.state ?? ''
-    action(rename, terminal?.rename?.label, () => {
-      if (!terminal?.rename) return
-      const name = window.prompt(terminal.rename.prompt, terminal.title)
-      if (name !== null) void send({ action: 'rename', terminal: terminal.id, name })
-    })
-    action(close, terminal?.close?.label, () => {
-      if (terminal?.close && window.confirm(terminal.close.prompt)) void send({ action: 'close', terminal: terminal.id })
-    })
-    action(recover, terminal?.recover?.label, () => {
-      const offer = terminal?.recover
-      if (!offer) return
-      if (offer.action === 'reattach') void refresh(true)
-      else if (!offer.confirm || window.confirm(offer.confirm)) void send({ action: offer.action, terminal: terminal.id })
-    })
-    turn(recover, terminal?.recover?.disabled)
-    // Restarting a running orchestrator interrupts it, and a button that's off
-    // does nothing: neither is the view's filled action, nor a warning.
-    const interrupts = terminal?.recover?.action === 'restart_orchestrator' && terminal.live
-    const loud = !!terminal?.recover && !interrupts && !terminal.recover.disabled
-    recover.classList.toggle('primary', loud)
-    recover.classList.toggle('quiet', !loud)
-    get('terminal-recovery').classList.toggle('calm', interrupts)
-    shell.set({ terminalLost: loud })
-    why('terminal-reason', terminal?.recover?.disabled)
-    // The pane under the bar may be saying it already; the button still reads it.
-    if (terminal && terminal.recover?.disabled === terminal.attachNote) get('terminal-reason').hidden = true
-    // The pane renders Rust's empty and attachment notices in the workspace.
-    const paneNotice = options.navigation && !view.missingTerminal && view.workspace && terminal?.recover?.action !== 'reattach'
-    notify(paneNotice ? '' : view.notice || terminal?.attachNote || '')
+    shown = terminal
+    const open = terminal ? shownOf(view, terminal) : null
+    shell.set({ lost: lostRows.length, terminal: open, terminalLost: !!open?.recover?.loud })
+    notify(terminal ? '' : view.notice)
   }
 
   async function refresh(open = false, historyMode?: 'pushState' | 'replaceState'): Promise<void> {
@@ -452,6 +386,7 @@ export function mountWork(options: Options) {
       links.inventory(data)
       const due = owed
       owed = undefined
+      readFailed('')
       if (due?.open) {
         if (selection.terminal) ended.delete(selection.terminal)
         selection.streamEnded = false
@@ -462,13 +397,23 @@ export function mountWork(options: Options) {
     } catch (e) {
       if (disposed || revision !== readId) return
       owed = undefined
-      notify(await options.failure(e as WorkError))
+      const why = await options.failure(e as WorkError)
+      if (disposed || revision !== readId) return
+      notify(why)
+      readFailed(why)
     }
   }
 
-  async function send(intent: Intent): Promise<void> {
+  /// Run `intent`, and say why it wasn't done, or null. Null means done: a command that was never sent has its
+  /// sentence too, so a dialog asking for it stays open.
+  async function send(intent: Intent): Promise<string | null> {
     const runner = options.current()
-    if (!runner || busy || disposed) return
+    const unsent = !runner || disposed ? 'not_connected' : busy ? 'command_running' : null
+    if (unsent || !runner) {
+      const why = await options.failure(new Error(unsent ?? 'not_connected'))
+      if (!disposed) notify(why)
+      return why
+    }
     const navigation = navigationId
     const route = moves
     const destination = { workspace: view?.workspace, worktree: view?.worktree }
@@ -478,11 +423,11 @@ export function mountWork(options: Options) {
     notify('')
     try {
       const id = await runner.work_intent(JSON.stringify(intent))
-      if (disposed) return
+      if (disposed) return null
       if (intent.action === 'close' || restarts) replaced = intent.terminal
       if (navigation !== navigationId) {
         await refresh()
-        return
+        return null
       }
       switch (intent.action) {
         case 'create':
@@ -503,20 +448,26 @@ export function mountWork(options: Options) {
       }
       if (route !== moves) {
         await refresh()
-        return
+        return null
       }
       const opensTerminal = intent.action === 'start' || restarts
       await refresh(opensTerminal, pushHistory ? 'pushState' : 'replaceState')
+      return null
     } catch (e) {
-      if (!disposed) notify(await options.failure(e as WorkError))
+      const why = await options.failure(e as WorkError)
+      if (!disposed) notify(why)
+      return why
     } finally {
       if (!disposed) lock(false)
     }
   }
 
   preset.onchange = () => drawModels()
-  if (!options.navigation) shell.handle({ pickSpace: workspace => navigate({ workspace }) })
-  repo.onchange = () => navigate({ repository: repo.value })
+  repo.onchange = () => {
+    // The app follows to the repository's workspace.
+    selection = { workspace: null, repository: repo.value }
+    void project(false, 'pushState')
+  }
   tree.onchange = () => {
     selection = { ...selection, worktree: tree.value }
     void project(false)
@@ -529,18 +480,21 @@ export function mountWork(options: Options) {
       name: get<HTMLInputElement>('work-name').value, branch: get<HTMLInputElement>('work-branch').value,
     })
   }
-  function pop(): void {
-    if (linkedRunner() && linkedRunner() !== options.runner) return location.reload()
-    if (dialog.open) dialog.close()
-    owed = undefined
-    selection = { ...fromUrl(), preferredWorkspace: options.prefer() }
-    void project(true)
-  }
-  if (!options.navigation) window.addEventListener('popstate', pop)
-
   return {
     refresh,
-    chooseTerminal,
+    /** The open terminal page's commands, each answering why it wasn't done. */
+    rename: (id: string, name: string) => send({ action: 'rename', terminal: id, name }),
+    close: (id: string) => send({ action: 'close', terminal: id }),
+    /** Restart or reattach, as the page's one button offers. A confirmation is the page's to ask. */
+    async recover(id: string): Promise<string | null> {
+      const offer = shown?.id === id ? shown.recover : null
+      if (!offer || offer.disabled) return null
+      if (offer.action !== 'reattach') return send({ action: offer.action, terminal: id })
+      // Reattaching is a read, and a read that fails says so itself (`readFailed`).
+      if (!options.current()) return options.failure(new Error('not_connected'))
+      await refresh(true)
+      return null
+    },
     /** The app went to another route, whether or not it has this screen `show` anything (ov-1808): a command
      * started before that moves nothing. */
     moved() {
@@ -566,10 +520,11 @@ export function mountWork(options: Options) {
         dialog.showModal()
       }
     },
-    focusTerminal(id: string | null) {
-      if (!view || (selection.terminal ?? view.terminal) === id) return
-      selection = { ...selection, workspace: view.workspace, terminal: id, streamEnded: id !== null && ended.has(id) }
-      void project(false)
+    /** The start dialog on `worktree`, over whatever page is showing. */
+    async startIn(worktree: string) {
+      selection = { ...selection, worktree }
+      await project(false)
+      if (!disposed && view?.worktree === worktree && !dialog.open) dialog.showModal()
     },
     hasTerminal: (id: string) => !!view?.terminals.some(t => t.id === id),
     streamEnded(id: string) {
@@ -580,20 +535,14 @@ export function mountWork(options: Options) {
     },
     dispose() {
       disposed = true
-      window.removeEventListener('popstate', pop)
       if (dialog.open) dialog.close()
-      liveList.replaceChildren()
       lostList.replaceChildren()
       lostList.hidden = true
-      unavailableList.replaceChildren()
-      unavailable.hidden = true
-      unavailable.open = false
-      workspaceLink.hidden = true
-      manage.hidden = true
-      recover.hidden = true
-      why('terminal-reason')
+      lostSays('')
+      readFailed('')
+      shell.notices.clear('lost')
       lock(false)
-      shell.set({ startWork: null, terminalLost: false, busy: false, lost: 0 })
+      shell.set({ startWork: null, terminal: null, terminalLost: false, busy: false, lost: 0 })
       shell.handle({ startWork: () => {} })
     },
   }
