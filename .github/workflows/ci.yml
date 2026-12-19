@@ -269,6 +269,8 @@ jobs:
       # (ov-1966): waits for a run's artifacts, and fails when the job that
       # makes them ends without them.
       - run: ./scripts/ci-await-artifacts.sh --self-test
+      # The weekly code-size measure (ov-2006): tracked, with no limit.
+      - run: ./scripts/net-lines.py --self-test
       # The labels Rust writes for the web pass the title-case rule (ov-204,
       # ov-1017): its own patterns first, against cases it must catch and
       # cases it must pass, then the tree.

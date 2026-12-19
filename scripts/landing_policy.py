@@ -200,6 +200,7 @@ SCRIPT_USERS = {
     'scripts/plan-layer-lint.py': {'wire'},  # ci.yml wire runs self-test and scan; leaf checker, no platform imports or subprocess callers.
     'scripts/process_guard.py': None,  # Full: lane-gate imports process control for every step.
     'scripts/process_guard_test.py': {'wire'},  # wire lane-gate --self-test runs this regression suite in its scratch repository.
+    'scripts/net-lines.py': {'wire'},  # ci.yml wire runs its self-test; the report itself reads git history, never a build.
     'scripts/proto-lint.py': {'wire'},  # wire runs lint; canary-shipped and canary-baseline-test also load it within wire.
     'scripts/quarantine-test.py': {'rust'},  # ci.yml rust runs regression suite; it imports quarantine and tests a scratch Cargo workspace.
     'scripts/quarantine.py': None,  # Full: transitive gate users not established; retain conservative fallback.
@@ -334,7 +335,7 @@ NO_SELF_TEST_READS = (
     "scripts/daemon-layer-check", "scripts/daemon-layers-counts.txt", "scripts/daemon-layers.json",
     "scripts/dependency-seed.py", "scripts/device-keys-readiness.py", "scripts/file-size-budget.py",
     "scripts/file-size-budget.txt", "scripts/fixtures/", "scripts/gate-vitest-record.mjs", "scripts/landing-timing.py",
-    "scripts/macos-rust-soak-test.py", "scripts/macos-rust-soak.py", "scripts/migration-lint.py",
+    "scripts/macos-rust-soak-test.py", "scripts/macos-rust-soak.py", "scripts/migration-lint.py", "scripts/net-lines.py",
     "scripts/openai-prices.py", "scripts/plan-layer-lint.py", "scripts/site-proof-fixtures/",
     "scripts/site-proof.py", "scripts/web-link-soak-test.py", "scripts/web-link-soak.py",
     "scripts/test-proof.py", "scripts/test-proof-setup.sh", ".github/workflows/test-proof.yml",
