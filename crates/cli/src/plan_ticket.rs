@@ -1,7 +1,7 @@
 //! `farcooler plan ticket`: one ticket on the line (ov-872).
 //!
 //! ```text
-//! farcooler plan ticket set KEY [--stage S] [--reason R] [--branch B] [--pr N] [--sha SHA]
+//! farcooler plan ticket set KEY [--reason R] [--branch B] [--pr N] [--sha SHA]
 //!     [--stack-on KEY | --no-stack] [--budget N | --no-budget]
 //! farcooler plan ticket show KEY
 //! farcooler plan ticket pr-body KEY [--base REF] [--apply PR [--force]]
@@ -18,9 +18,8 @@
 //!
 //! A child of `plan.rs`, whose tests (`plan_tests.rs`) hold it.
 
-use clap::{Subcommand, ValueEnum};
+use clap::Subcommand;
 use farcooler_protocol::v1::{self as pb, request, result};
-use farcooler_store::ticket_lines::Stage;
 
 use super::overview_text::{agent_name, key_of, ticket_label, ticket_status};
 use super::{
@@ -29,46 +28,18 @@ use super::{
 };
 use crate::tasks::{Board, DispatchLink};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(super) enum StageArg {
-    Waiting,
-    Building,
-    Reviewing,
-    #[value(name = "needs_you", alias = "needs-you")]
-    NeedsYou,
-    Landing,
-    Landed,
-    Dropped,
-}
-
-impl StageArg {
-    fn wire(self) -> pb::TicketStage {
-        match self {
-            StageArg::Waiting => pb::TicketStage::Waiting,
-            StageArg::Building => pb::TicketStage::Building,
-            StageArg::Reviewing => pb::TicketStage::Reviewing,
-            StageArg::NeedsYou => pb::TicketStage::NeedsYou,
-            StageArg::Landing => pb::TicketStage::Landing,
-            StageArg::Landed => pb::TicketStage::Landed,
-            StageArg::Dropped => pb::TicketStage::Dropped,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Subcommand)]
 pub(super) enum TicketCmd {
     /// Put a ticket on the line, or change it there.
     ///
-    /// A card not on the line goes on it, waiting. A move follows the line:
-    /// waiting, building, reviewing, landing, landed, with building again for
-    /// a fix. Any open ticket can be dropped, or wait on you (needs_you). A
-    /// ticket that reaches landing joins the board's next landing by itself.
+    /// A card not on the line goes on it, waiting. Its stage follows its
+    /// workflow run.
     Set {
         /// The card's key.
         key: String,
-        /// Waiting, building, reviewing, needs_you, landing, landed or dropped.
-        #[arg(long, value_enum)]
-        stage: Option<StageArg>,
+        /// Gone: tickets start only through the engine.
+        #[arg(long, hide = true)]
+        stage: Option<String>,
         /// One line: why it's in the plan, or why it's where it is now.
         #[arg(long)]
         reason: Option<String>,
@@ -127,6 +98,9 @@ pub(super) async fn ticket<L: DispatchLink>(
     json: bool,
     now: i64,
 ) -> Result<String, Failed> {
+    if matches!(cmd, TicketCmd::Set { stage: Some(_), .. }) {
+        return Err("`plan ticket set --stage` is gone: start a ticket with `farcooler workflow start`".into());
+    }
     let keys = match &cmd {
         TicketCmd::Show { key } | TicketCmd::Set { key, .. } => vec![key.clone()],
         TicketCmd::PrBody(args) => vec![args.key.clone()],
@@ -145,7 +119,7 @@ pub(super) async fn ticket<L: DispatchLink>(
             })
         }
         TicketCmd::PrBody(args) => pr_body::pr_body(link, board, &plan, args, json).await,
-        TicketCmd::Set { key, stage, reason, branch, pr, sha, stack_on, no_stack, budget, no_budget } => {
+        TicketCmd::Set { key, stage: _, reason, branch, pr, sha, stack_on, no_stack, budget, no_budget } => {
             let budget = cost::asked(budget, no_budget);
             if budget.is_some() {
                 cost::needs_cost(link)?;
@@ -153,8 +127,7 @@ pub(super) async fn ticket<L: DispatchLink>(
             let items = board_in(link, board, None, None).await?.items;
             let task = card(link, board, &items, &key).await?;
             let on = plan.lines.iter().find(|l| l.task_id == task.id);
-            let nothing = stage.is_none()
-                && reason.is_none()
+            let nothing = reason.is_none()
                 && branch.is_none()
                 && pr.is_none()
                 && sha.is_none()
@@ -163,13 +136,10 @@ pub(super) async fn ticket<L: DispatchLink>(
                 && budget.is_none();
             if on.is_some() && nothing {
                 return Err(format!(
-                    "{} is already on the line. Say what to change: --stage, --reason, --branch, --pr, --sha, --stack-on, --no-stack or --budget.",
+                    "{} is already on the line. Say what to change: --reason, --branch, --pr, --sha, --stack-on, --no-stack or --budget.",
                     task.key
                 )
                 .into());
-            }
-            if let (Some(line), Some(to)) = (on, stage) {
-                refuse_a_move(&task.key, line, to)?;
             }
             let stack_parent = match (stack_on, no_stack) {
                 (Some(parent), _) => Some(card(link, board, &items, &parent).await?.id),
@@ -178,7 +148,7 @@ pub(super) async fn ticket<L: DispatchLink>(
             };
             let p = request::Payload::LineSet(pb::TicketLineSet {
                 task_id: task.id.clone(),
-                stage: stage.map(|s| s.wire() as i32),
+                stage: None,
                 reason,
                 branch,
                 worktree_id: None,
@@ -206,34 +176,6 @@ pub(super) async fn ticket<L: DispatchLink>(
             Ok(said)
         }
     }
-}
-
-/// A move the line refuses, said before sending with where the ticket is and
-/// where it can go. The arrows are the store's (`Stage::can_move_to`), so
-/// this can't disagree with the runner.
-fn refuse_a_move(key: &str, line: &pb::TicketLine, to: StageArg) -> Result<(), Failed> {
-    let word = |s: i32| Stage::parse(farcooler_client::plan_json::stage_word(s));
-    let (Some(from), Some(target)) = (word(line.stage), word(to.wire() as i32)) else { return Ok(()) };
-    if from.can_move_to(target) {
-        return Ok(());
-    }
-    if from.is_closed() {
-        return Err(format!("{key} is {}, so it takes no more moves.", stage_phrase(line.stage)).into());
-    }
-    let go: Vec<String> = Stage::WORDS
-        .iter()
-        .filter_map(|w| Stage::parse(w))
-        .filter(|s| *s != from && from.can_move_to(*s))
-        .map(|s| s.as_str().to_string())
-        .collect();
-    Err(match go.as_slice() {
-        [] => format!("{key} is {}, so it takes no more moves.", stage_phrase(line.stage)),
-        [only] => format!("{key} is {}. It can only move to {only}.", stage_phrase(line.stage)),
-        [init @ .., last] => {
-            format!("{key} is {}. It can move to {} or {last}.", stage_phrase(line.stage), init.join(", "))
-        }
-    }
-    .into())
 }
 
 /// How a piece of work ended, as a person reads it; "working" while it's open.

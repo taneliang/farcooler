@@ -3,7 +3,7 @@
 //! A tracked ticket belongs to the engine, which refuses a pane linked to it by hand. So a builder
 //! dispatched on tracked tickets is a `workflow start` on each, under the workspace's published
 //! workflow, and the run provisions its own worktree and starts its own agent. Nothing is opened
-//! here. Tickets the engine doesn't track dispatch a pane as before.
+//! here. A ticket the engine doesn't track is refused and pointed at `workflow start`.
 
 use farcooler_protocol::capability;
 use farcooler_protocol::v1::{self as pb, result};
@@ -128,15 +128,6 @@ fn now_millis() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64).max(1)
 }
 
-/// What dispatch did with the tickets.
-pub(super) enum Engine {
-    /// The engine started them; this is what to print.
-    Started(String),
-    /// It holds none, so a pane opens as always. `unanswered` when the engine couldn't be asked, so a
-    /// pane that fails may be failing on a ticket the engine holds.
-    Pane { unanswered: bool },
-}
-
 /// How the engine's refusal reads to the person who asked. `key` is the ticket, for a command to run.
 fn refusal_words(refusal: &str, keys: &[&str]) -> String {
     // A Start on several tickets is refused for whichever of them caused it, and the engine doesn't say which.
@@ -206,29 +197,29 @@ fn picks(seen: &Snapshot, harness: Option<&str>) -> Result<BTreeMap<String, Stri
     }
 }
 
-/// Starts a builder's tickets through the engine when it holds them. A pane when it holds none. A mix,
-/// a ticket the engine can't start, a reviewer, a workspace with nothing published, or a flag the engine
-/// would drop is refused whole before anything starts, as is a `--harness` the workflow can't take. The engine
-/// starts its own agent in its own worktree under the published workflow, with the model `--harness` picks.
+/// Starts a builder's tickets through the engine. A ticket it doesn't track, a mix, a ticket it can't
+/// start, a reviewer, a workspace with nothing published, or a flag the engine would drop is refused
+/// whole before anything starts, as is a `--harness` the workflow can't take. The engine starts its own
+/// agent in its own worktree under the published workflow, with the model `--harness` picks.
 pub(super) async fn through_engine<L: DispatchLink>(
     link: &mut L,
     tickets: &[pb::Task],
     asked: Asked<'_>,
     json: bool,
-) -> Result<Engine, Failed> {
+) -> Result<String, Failed> {
     let Asked { builder, role, dropped, harness, worktree } = asked;
-    let pane = |unanswered| Ok(Engine::Pane { unanswered });
-    if !link.capabilities().iter().any(|c| c == capability::WORKFLOW_COMMANDS) { return pane(false); }
-    let Some(first) = tickets.first() else { return pane(false) };
-    let Some(workspace) = Uuid::from_slice(&first.workspace_id).ok() else { return pane(false) };
+    let gone = || Err("`agent dispatch` no longer opens panes: start the ticket with `farcooler workflow start`".into());
+    if !link.capabilities().iter().any(|c| c == capability::WORKFLOW_COMMANDS) { return gone(); }
+    let Some(first) = tickets.first() else { return Err("Name a ticket with --ticket.".into()) };
+    let Some(workspace) = Uuid::from_slice(&first.workspace_id).ok() else { return gone() };
     let seen = match snapshot(link, workspace).await {
         Seen::Held(seen) => seen,
-        Seen::Nothing => return pane(false),
-        Seen::Unanswered => return pane(true),
+        Seen::Nothing => return gone(),
+        Seen::Unanswered => return Err("Couldn't ask the engine about this board: only the workspace owner's orchestrator can use `farcooler workflow start`".into()),
     };
     let mut held = Vec::with_capacity(tickets.len());
     for ticket in tickets { held.push(seen.hold_for(link, workspace, &ticket.key).await?); }
-    if held.iter().all(|h| *h == Hold::None) { return pane(false); }
+    if held.iter().all(|h| *h == Hold::None) { return gone(); }
     if let Some((t, Hold::Follows(lead))) = tickets.iter().zip(&held).find(|(_, h)| matches!(h, Hold::Follows(_))) {
         return Err(format!("{t} follows {lead}'s run, so it can't be dispatched. Its card goes where that run goes. If it needs more \
             work, send {lead} back with `farcooler workflow send-back {workspace} {lead} --run <run> --pin <pin> --reason <why>`. To work on \
@@ -291,37 +282,14 @@ pub(super) async fn through_engine<L: DispatchLink>(
     let started: Vec<String> = tickets.iter().map(|t| t.key.clone()).collect();
     let list = if started.len() > 1 { format!("{} together, as one run", listed(&started)) } else { listed(&started) };
     if let (Some(tree), false) = (worktree, json) {
-        return Ok(Engine::Started(format!(
+        return Ok(format!(
             "The engine is starting {list} in the worktree {}, on the branch {}. The run makes the worktree, which the app lists, from main as it is now, and starts its own agent under the board's published workflow, so no pane was opened here.\nWatch it with `farcooler workflow get {workspace}`.",
-            tree.name, tree.branch)));
+            tree.name, tree.branch));
     }
     if json {
-        return Ok(Engine::Started(json!({ "through": "engine", "role": "builder", "tickets": started }).to_string()));
+        return Ok(json!({ "through": "engine", "role": "builder", "tickets": started }).to_string());
     }
-    Ok(Engine::Started(format!(
+    Ok(format!(
         "The engine is starting {list}. The run makes its own worktree and starts its own agent under the board's published workflow, so no pane was opened here.\nWatch it with `farcooler workflow get {workspace}`."
-    )))
-}
-
-/// `task dispatch` opens a pane, which a tracked ticket refuses after any worktree is made. So it asks
-/// first, and sends the person to `agent dispatch`, which starts the ticket through the engine (ov-962).
-/// When the engine can't be asked (a member's orchestrator), a new worktree is not made on a guess: it
-/// would be left behind if the card turns out to be tracked. An existing worktree makes nothing, so it goes on.
-pub(crate) async fn refuse_tracked<L: DispatchLink>(link: &mut L, ticket: &pb::Task, makes_worktree: bool) -> Result<(), Failed> {
-    if !link.capabilities().iter().any(|c| c == capability::WORKFLOW_COMMANDS) { return Ok(()); }
-    let Some(workspace) = Uuid::from_slice(&ticket.workspace_id).ok() else { return Ok(()) };
-    let hold = match snapshot(link, workspace).await {
-        Seen::Held(seen) => seen.hold_for(link, workspace, &ticket.key).await.ok(),
-        Seen::Nothing => Some(Hold::None),
-        Seen::Unanswered => None,
-    };
-    match hold {
-        Some(hold) if hold != Hold::None => Err(format!(
-            "{} is tracked by the engine, which refuses a pane. Start it with `farcooler agent dispatch --role builder --ticket {}`.",
-            ticket.key, ticket.key).into()),
-        None if makes_worktree => Err(format!(
-            "Couldn't ask the engine whether {} is tracked, so no worktree was made. Dispatch into one that exists with --worktree, or ask the workspace owner's orchestrator.",
-            ticket.key).into()),
-        _ => Ok(()),
-    }
+    ))
 }

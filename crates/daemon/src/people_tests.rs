@@ -246,7 +246,7 @@ async fn a_reps_pane_speaks_only_as_itself() {
 }
 
 /// A rep only relays, and changes the plan for its member (R-66, ov-527,
-/// ov-736). From its pane, every write `task dispatch` makes, `worktree
+/// ov-736). From its pane, every write a dispatch would make, `worktree
 /// create` and the rest of the task layer's writes are refused
 /// `rep_messenger`, in plain words; the board's reads, a message to the
 /// orchestrator and a comment pass. From any other process

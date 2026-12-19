@@ -305,7 +305,7 @@ pub(crate) async fn dispatch(svc: &Arc<Service>, watcher: &Arc<Watcher>, scope: 
                 title: p.title,
             };
             let agent = svc.store.record_agent(workspace, &new)?;
-            let work = farcooler_store::agent_panes::dispatch_role(role);
+            let work = farcooler_store::agents::dispatch_role(role);
             for task in ids(&p.task_ids)? {
                 svc.store.ensure_on_line(task, actor)?;
                 svc.store.start_work(agent.id, task, work, LinkedBy::Orchestrator, actor)?;

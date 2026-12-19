@@ -35,7 +35,6 @@ impl DispatchLink for Runner {
     fn capabilities(&self) -> Vec<String> {
         self.capabilities.clone()
     }
-    async fn pause(&mut self, _wait: std::time::Duration) {}
     async fn call(&mut self, req: pb::Request) -> Result<pb::Result, ClientError> {
         self.sent.push(req.method.clone());
         Ok(pb::Result {

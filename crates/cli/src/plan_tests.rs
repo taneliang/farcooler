@@ -464,7 +464,6 @@ impl DispatchLink for Runner {
             }),
         })
     }
-    async fn pause(&mut self, _wait: std::time::Duration) {}
 }
 
 fn the_board() -> Board {
@@ -507,7 +506,7 @@ async fn every_write_names_the_capability_and_the_actor() {
         ("theme create Reliability --outcome Done. --card ov-2", capability::BOARD_PLAN),
         ("theme set Visual --next Ship", capability::BOARD_PLAN),
         ("theme cards Visual --add ov-2", capability::BOARD_PLAN),
-        ("ticket set ov-2 --stage building", capability::BOARD_LINE),
+        ("ticket set ov-2 --reason x", capability::BOARD_LINE),
     ];
     for (args, needs) in cases {
         let mut link = runner();
@@ -734,42 +733,17 @@ async fn ticket_set_puts_a_card_on_the_line_and_changes_it() {
     assert_eq!((p.stack_parent.clone(), p.budget_tokens), (Some(tid(0x1001)), Some(1_000_000)));
 
     let mut link = runner();
-    assert_eq!(say(&mut link, "ticket set ov-2 --stage building --no-stack").await.unwrap(), "ov-2 is building.");
+    assert_eq!(say(&mut link, "ticket set ov-2 --no-stack").await.unwrap(), "ov-2 is waiting.");
     let Some(request::Payload::LineSet(p)) = &last(&link).payload else { panic!() };
-    assert_eq!((p.stage, p.stack_parent.clone()), (Some(pb::TicketStage::Building as i32), Some(bytes::Bytes::new())));
-    assert_eq!(say(&mut link, "ticket set ov-1 --stage landed --sha abc1234").await.unwrap(), "ov-1 is landed.");
+    assert_eq!((p.stage, p.stack_parent.clone()), (None, Some(bytes::Bytes::new())));
+    assert_eq!(say(&mut link, "ticket set ov-1 --sha abc1234").await.unwrap(), "ov-1 is landing. It's on Landing 9.");
     let Some(request::Payload::LineSet(p)) = &last(&link).payload else { panic!() };
     assert_eq!(p.landed_sha.as_deref(), Some("abc1234"));
-    assert_eq!(say(&mut link, "ticket set ov-2 --stage needs_you").await.unwrap(), "ov-2 is waiting on you.");
 
     let err = say(&mut link, "ticket set ov-2").await.unwrap_err();
     assert!(err.to_string().starts_with("ov-2 is already on the line. Say what to change"), "{err}");
-    let err = say(&mut link, "ticket set ov-40 --stage building").await.unwrap_err();
+    let err = say(&mut link, "ticket set ov-40 --reason x").await.unwrap_err();
     assert_eq!(err.to_string(), "ov-40 is on another board.");
-}
-
-/// A ticket that reaches landing says which landing it joined.
-#[tokio::test]
-async fn a_ticket_that_reaches_landing_names_its_landing() {
-    let mut plan = the_plan();
-    plan.lines[0].stage = pb::TicketStage::Reviewing as i32;
-    plan.lines[0].plan_rank = None;
-    let mut link = Runner { plan: Some(plan), ..runner() };
-    assert_eq!(say(&mut link, "ticket set ov-2 --stage landing").await.unwrap(), "ov-2 is landing. It's on Landing 10.");
-}
-
-/// A refused move says where the ticket is and where it can go, before
-/// anything is sent, in the line's own arrows.
-#[tokio::test]
-async fn a_refused_move_says_where_the_ticket_can_go() {
-    let mut link = runner();
-    let err = say(&mut link, "ticket set ov-1 --stage waiting").await.unwrap_err();
-    assert_eq!(err.to_string(), "ov-1 is landing. It can move to building, needs_you, landed or dropped.");
-    let err = say(&mut link, "ticket set ov-2 --stage landing").await.unwrap_err();
-    assert_eq!(err.to_string(), "ov-2 is waiting. It can move to building, needs_you or dropped.");
-    let err = say(&mut link, "ticket set ov-3 --stage building").await.unwrap_err();
-    assert_eq!(err.to_string(), "ov-3 is landed, so it takes no more moves.");
-    assert!(link.sent.iter().all(|r| r.method != "line.set"), "refused before the wire");
 }
 
 /// `ticket show` reads the ticket's own timeline and says who worked it.
@@ -842,7 +816,7 @@ async fn a_card_must_be_on_this_board() {
 async fn a_refusal_is_said_in_words_a_person_reads() {
     let mut link = runner();
     link.refuse = Some("parent_not_landed");
-    let err = say(&mut link, "ticket set ov-1 --stage landed").await.unwrap_err();
+    let err = say(&mut link, "ticket set ov-1 --sha abc1234").await.unwrap_err();
     assert_eq!(err.to_string(), "Its parent ticket hasn't landed yet, so it lands after that one does.");
     let refusal = err.downcast_ref::<Refused>().expect("keeps its code");
     assert_eq!(refusal.what(), Some("parent_not_landed"));
@@ -927,21 +901,18 @@ fn an_empty_board_says_how_to_start() {
 #[test]
 fn the_argv_parses() {
     let cli = crate::Cli::try_parse_from([
-        "farcooler", "plan", "ticket", "set", "ov-1", "--stage", "needs_you", "--workspace", "main", "--actor", "manager", "--json",
+        "farcooler", "plan", "ticket", "set", "ov-1", "--reason", "Next", "--workspace", "main", "--actor", "manager", "--json",
     ])
     .expect("parses");
     assert!(cli.json);
     let crate::Command::Plan(args) = cli.command else { panic!() };
     assert_eq!(args.common.workspace.as_deref(), Some("main"));
     assert_eq!(args.common.actor.as_deref(), Some("manager"));
-    assert!(matches!(args.cmd, Some(PlanCmd::Ticket(ticket::TicketCmd::Set { stage: Some(ticket::StageArg::NeedsYou), .. }))));
+    assert!(matches!(args.cmd, Some(PlanCmd::Ticket(ticket::TicketCmd::Set { stage: None, .. }))));
     assert!(crate::Cli::try_parse_from(["farcooler", "plan"]).is_ok(), "bare `plan` is the overview");
     for retired in [&["plan", "lane", "list"][..], &["plan", "train", "list"], &["plan", "agents"], &["lane", "list"]] {
         let argv = std::iter::once("farcooler").chain(retired.iter().copied());
         assert!(crate::Cli::try_parse_from(argv).is_err(), "{retired:?} is gone");
-    }
-    for stage in ["waiting", "building", "reviewing", "needs_you", "needs-you", "landing", "landed", "dropped"] {
-        assert!(crate::Cli::try_parse_from(["farcooler", "plan", "ticket", "set", "ov-1", "--stage", stage]).is_ok(), "{stage}");
     }
     assert!(crate::Cli::try_parse_from(["farcooler", "plan", "ticket", "set", "ov-1", "--stack-on", "ov-2", "--no-stack"]).is_err());
 }
@@ -1443,4 +1414,13 @@ async fn create_lookup_refuses_an_unknown_theme_on_a_repository_without_main() {
     assert_eq!(error.to_string(), "No theme here is called \"missing\". Themes: (none)");
     assert_eq!(link.sent.len(), 1);
     assert_eq!(link.sent[0].method, "workspace.list");
+}
+
+/// `--stage` is gone: one line says where to go, before anything is asked of the runner.
+#[tokio::test]
+async fn setting_a_stage_by_hand_points_at_workflow_start() {
+    let mut link = runner();
+    let err = say(&mut link, "ticket set ov-2 --stage building").await.unwrap_err().to_string();
+    assert_eq!(err, "`plan ticket set --stage` is gone: start a ticket with `farcooler workflow start`");
+    assert!(link.sent.is_empty(), "{:?}", link.sent.iter().map(|r| &r.method).collect::<Vec<_>>());
 }

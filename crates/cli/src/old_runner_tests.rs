@@ -5,7 +5,6 @@
 //! runner still serves names the request it must send instead, so a check
 //! widened to it goes red too. Every failing row is reported, not the first.
 
-use std::time::Duration;
 
 use clap::Parser;
 use farcooler_protocol::capability as cap;
@@ -30,7 +29,6 @@ impl DispatchLink for Old {
         self.sent.push(req.method);
         Err(ClientError::EmptyResult)
     }
-    async fn pause(&mut self, _wait: Duration) {}
 }
 
 enum Then {
@@ -83,7 +81,6 @@ fn rows() -> Vec<Row> {
         "plan",
         "plan set ov-2",
         "plan ticket show ov-1",
-        "plan ticket set ov-2 --stage building",
         "agent list",
         "agent end a002 --verdict finished",
         "agent record --role builder --subagent x",

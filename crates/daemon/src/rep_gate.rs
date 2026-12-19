@@ -324,9 +324,9 @@ const PLAN_VERBS: &[PlanVerb] = &[
     PlanVerb {
         path: &["plan", "ticket", "set"],
         words: 1..=1,
-        valued: &["--stage", "--reason"],
+        valued: &["--reason"],
         switches: &[],
-        choices: &[("--stage", &["waiting", "dropped"])],
+        choices: &[],
     },
     PlanVerb { path: &["plan", "ruling", "add"], words: 1..=1, valued: &["--why", "--reversal", "--card", "--theme"], switches: &[], choices: &[] },
     PlanVerb { path: &["plan", "ruling", "reverse"], words: 1..=1, valued: &["--note"], switches: &[], choices: &[] },

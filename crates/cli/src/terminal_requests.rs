@@ -42,21 +42,6 @@ pub(crate) fn terminal_create_request(
     req
 }
 
-/// `req`, a `terminal.create`, opened as the agent `agent` when there is one
-/// (ov-457, ov-872), naming `capability::BOARD_LINE`: an older runner refuses
-/// it rather than open a pane that knows only its first ticket.
-pub(crate) fn with_agent(
-    mut req: farcooler_protocol::v1::Request,
-    agent: Option<farcooler_protocol::v1::AgentDispatch>,
-) -> farcooler_protocol::v1::Request {
-    let Some(agent) = agent else { return req };
-    if let Some(request::Payload::TerminalCreate(create)) = &mut req.payload {
-        create.agent = Some(agent);
-        req.required_capabilities.push(farcooler_protocol::capability::BOARD_LINE.to_string());
-    }
-    req
-}
-
 /// `terminal.rename`, naming the capability it needs: a runner without it
 /// refuses the request (`CAPABILITY_UNSUPPORTED`) instead of dropping the call.
 /// An empty name clears the name.

@@ -14,7 +14,7 @@ use farcooler_core::{
     names, validate,
 };
 pub use farcooler_core::shell::shell_quote;
-use farcooler_protocol::v1::{AgentDispatch, TerminalIntent, TerminalState, WorktreeState};
+use farcooler_protocol::v1::{TerminalIntent, TerminalState, WorktreeState};
 use farcooler_store::{Store, models};
 use farcooler_tmux::{LiveInventory, TmuxServer};
 use uuid::Uuid;
@@ -910,7 +910,7 @@ fn preset_runs_an_agent(preset: &str) -> bool {
 /// identifier, and `command` was already built to be handed to a shell.
 ///
 /// **`FARCOOLER_TASK` beside it, when the terminal was opened for a task**
-/// (`terminals.task_id`, written by `task dispatch` through `terminal.create`).
+/// (`terminals.task_id`, written through `terminal.create`).
 /// Every launch path passes the key it reads off the record, so a restart or a
 /// pane coming back from chat names the same task the first launch did. With
 /// no task on the record there is no honest answer, so nothing is exported:
@@ -989,7 +989,7 @@ fn with_pane_env(
 /// else: the charter is the orchestrator's instructions, and a worker told
 /// where they are would be reading someone else's brief. `env` is an
 /// orchestrator's recipe (`orchestrator::extra_env`), or a dispatched agent's
-/// `FARCOOLER_ROLE` (`agent_panes::env`), and empty for everyone else.
+/// `FARCOOLER_ROLE` (`reps::role_env`), and empty for everyone else.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PaneWorkspace {
     pub id: Uuid,
@@ -3497,7 +3497,7 @@ impl Service {
     /// On this launch only. `prompt` goes into this call's `LaunchExtras` and
     /// no other path sets one, so a restart never starts the task again.
     ///
-    /// `task` is the board task this pane is opened to work (`task dispatch`).
+    /// `task` is the board task this pane is opened to work (`terminal new --task`).
     /// It is recorded on the terminal, exported as `FARCOOLER_TASK` on this
     /// launch and every later one, and an agent pane's first message becomes
     /// `opening_prompt`, with any `prompt` given after it. See `opening_for`.
@@ -3509,7 +3509,7 @@ impl Service {
         prompt: Option<&str>,
         task: Option<Uuid>,
     ) -> Result<models::Terminal> {
-        self.open_terminal(worktree_id, title, command_preset, prompt, task, None, None).await
+        self.open_terminal(worktree_id, title, command_preset, prompt, task, None).await
     }
 
     /// Start `workspace`'s orchestrator running `harness` (`claude`, `codex`
@@ -3580,7 +3580,7 @@ impl Service {
             self.stop_terminal(live.id).await?;
             self.remove_terminal(live.id).await?;
         }
-        self.open_terminal(main.id, "orchestrator", harness, Some(&prompt), None, Some(crate::reps::Seat::Orchestrator(workspace)), None).await
+        self.open_terminal(main.id, "orchestrator", harness, Some(&prompt), None, Some(crate::reps::Seat::Orchestrator(workspace))).await
     }
 
     /// The key of the task `key` names on `workspace`'s own board, as the
@@ -3610,7 +3610,6 @@ impl Service {
         prompt: Option<&str>,
         task: Option<Uuid>,
         seat: Option<crate::reps::Seat>,
-        agent: Option<&AgentDispatch>,
     ) -> Result<models::Terminal> {
         validate::display_name(title)?;
         validate::command_preset(command_preset)?;
@@ -3625,9 +3624,7 @@ impl Service {
         let launch = self.launch_dir(&login, command_preset, Path::new(&ws.worktree_path)).await?;
         #[cfg(test)]
         self.orchestrator_locks.paused(seat.as_ref()).await;
-        let dispatch = crate::agent_panes::resolve(&self.store, task, agent)?;
         let (task_key, prompt) = self.opening_for(&ws, command_preset, task, prompt)?;
-        let prompt = crate::agent_panes::with_brief(dispatch.as_ref(), prompt);
         self.claim_for_task(&ws, task)?;
 
         // 1. Commit the durable record with intent RUNNING, unconfirmed.
@@ -3640,7 +3637,7 @@ impl Service {
             40,
             task,
         )?;
-        let orchestrator_of = crate::agent_panes::orchestrator_of(seat.as_ref());
+        let orchestrator_of = crate::reps::orchestrator_of(seat.as_ref());
         let term = match seat {
             None => term,
             Some(seat) => match self.take_seat(&term, seat).await {
@@ -3659,10 +3656,7 @@ impl Service {
             return Err(e);
         }
 
-        if let Err(e) = crate::agent_panes::started(&self.store, dispatch.as_ref(), orchestrator_of, &term, command_preset, &ws) {
-            let _ = self.store.get_terminal(term.id).map(|now| self.delete_terminal_record(term.id, now.resource_version));
-            return Err(e);
-        }
+        crate::reps::record_orchestrator(&self.store, orchestrator_of, &term, command_preset);
         // A claude terminal gets its session id now, so a restart resumes the
         // exact conversation and its transcript can be found.
         //
@@ -3812,8 +3806,7 @@ impl Service {
     /// for the task's workspace, explicitly: dispatching a task there says
     /// whose work it is (spec, "Claiming worktrees", signal 1). Before the
     /// terminal's record is made, so the pane is that workspace's too. A
-    /// worktree that has an owner keeps it, as every claim does; `task
-    /// dispatch` warns when that owner isn't the task's workspace. `task` has
+    /// worktree that has an owner keeps it, as every claim does. `task` has
     /// passed `opening_for`, so it's on this worktree's repository's board.
     fn claim_for_task(&self, ws: &models::Worktree, task: Option<Uuid>) -> Result<()> {
         let Some(task) = task else { return Ok(()) };
@@ -3822,7 +3815,7 @@ impl Service {
         }
         let workspace = self.store.get_task(task)?.workspace_id;
         if self.store.claim_worktree(ws.id, workspace, models::ClaimSource::Explicit)?.is_some() {
-            tracing::info!(worktree = %ws.id, %workspace, %task, "a worktree is claimed by the task dispatched into it");
+            tracing::info!(worktree = %ws.id, %workspace, %task, "a worktree is claimed by the task a pane was opened on in it");
         }
         Ok(())
     }
@@ -3853,7 +3846,7 @@ impl Service {
             .orchestrator_launch(term)
             .map(|(harness, launch)| crate::orchestrator::extra_env(harness, &launch))
             .unwrap_or_default();
-        env.extend(crate::agent_panes::env(&self.store, term));
+        env.extend(crate::reps::role_env(&self.store, term));
         env.extend(crate::reps::env(&self.store, term));
         Some(PaneWorkspace { id, charter, env })
     }
@@ -6841,7 +6834,7 @@ mod orchestrator_launch_tests {
         assert!(svc.inventory.refresh().await.panes.is_empty(), "a pane was started");
 
         // And past `start_orchestrator`'s own look: the launch itself refuses.
-        let late = svc.open_terminal(ws.id, "orchestrator", "claude", None, None, Some(crate::reps::Seat::Orchestrator(main.id)), None).await;
+        let late = svc.open_terminal(ws.id, "orchestrator", "claude", None, None, Some(crate::reps::Seat::Orchestrator(main.id))).await;
         assert!(matches!(late, Err(DomainError::InvalidArgument { what: "orchestrator_home" })), "{late:?}");
         assert!(svc.store.list_terminals_for_worktree(ws.id).unwrap().is_empty(), "a record was left");
         assert!(svc.inventory.refresh().await.panes.is_empty(), "a pane was started");
@@ -6899,7 +6892,7 @@ mod orchestrator_launch_tests {
         let (_dir, svc, ws) = a_worktree().await;
         let main = main_of(&svc, &ws);
         let first = svc.start_orchestrator(main.id, "claude", false, None).await.expect("first");
-        let late = svc.open_terminal(ws.id, "orchestrator", "claude", None, None, Some(crate::reps::Seat::Orchestrator(main.id)), None).await;
+        let late = svc.open_terminal(ws.id, "orchestrator", "claude", None, None, Some(crate::reps::Seat::Orchestrator(main.id))).await;
         assert!(matches!(late, Err(DomainError::InvalidArgument { what: "orchestrator_taken" })), "{late:?}");
         let left: Vec<Uuid> = svc.store.list_terminals_for_worktree(ws.id).unwrap().iter().map(|t| t.id).collect();
         assert_eq!(left, [first.id], "the loser's record is gone");

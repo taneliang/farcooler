@@ -1,7 +1,7 @@
 //! Which task an agent is working on: the one join between a terminal and the
 //! board.
 //!
-//! **The link is `Terminal.task_id`**, set when `task dispatch` or Start Task
+//! **The link is `Terminal.task_id`**, set when `terminal new --task` or Start Task
 //! opens the pane and never moved. An orchestrator is never a task's agent,
 //! whatever its row says: it works for its whole workspace.
 //!

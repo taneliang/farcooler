@@ -2,8 +2,8 @@
 //!
 //! ```text
 //! farcooler agent list
-//! farcooler agent dispatch --role builder --ticket KEY [--ticket KEY]... (--worktree W | --new N --branch B)
-//!     [--harness claude] [--title T] [--again]
+//! farcooler agent dispatch --role builder --ticket KEY [--ticket KEY]... [--new N --branch B]
+//!     [--harness claude]
 //! farcooler agent record --role reviewer --subagent ID [--parent TERMINAL] [--harness claude] [--model M]
 //!     [--title T] [--ticket KEY]...
 //! farcooler agent work AGENT --ticket KEY --role build|fix|review|land [--verdict V]
@@ -13,7 +13,7 @@
 //!
 //! An agent is recorded when it starts: the orchestrator, a builder, a
 //! reviewer or a lander, a pane or a subagent, working any number of tickets.
-//! `dispatch` opens a pane as one (`plan_agent_dispatch.rs`); `record` records
+//! `dispatch` starts a builder through the engine (`plan_agent_dispatch.rs`); `record` records
 //! a subagent an orchestrator started itself, its parent pane read from
 //! `FARCOOLER_ACTOR` and its session from `CLAUDE_CODE_SESSION_ID` the way
 //! `task worker` reads them. Each ticket an agent is given goes on the line if
@@ -56,7 +56,6 @@ pub(super) const NEEDS_STOP: &str = "This runner needs an update to stop an agen
 mod dispatch;
 #[path = "plan_agent_start.rs"]
 mod start;
-pub(crate) use start::refuse_tracked;
 
 /// `farcooler agent`.
 #[derive(Debug, Clone, Args)]
@@ -71,7 +70,7 @@ pub(crate) struct AgentArgs {
 pub(crate) enum AgentCmd {
     /// The agents at work: their roles, tickets, what they're doing now and what they spent.
     List,
-    /// Open a pane as an agent on one or more tickets: the pane works the first, briefed on them all.
+    /// Start a builder on one or more tickets through the workflow engine, as `workflow start` does.
     Dispatch(dispatch::AgentDispatchArgs),
     /// Record a subagent you started, and the tickets it works.
     ///
@@ -309,7 +308,7 @@ pub(super) async fn run_in<L: DispatchLink>(
             let plan = get_plan(link, &ws, false).await?;
             Ok(if json { agents_json(&plan).to_string() } else { agents_text(&plan) })
         }
-        AgentCmd::Dispatch(args) => dispatch::dispatch(link, board, args, actor, json).await,
+        AgentCmd::Dispatch(args) => dispatch::dispatch(link, board, args, json).await,
         AgentCmd::Record { role, subagent, parent, harness, model, title, tickets } => {
             let items = if tickets.is_empty() { Vec::new() } else { board_in(link, board, None, None).await?.items };
             let task_ids = ids_of(link, board, &items, &tickets).await?;

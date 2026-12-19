@@ -48,11 +48,11 @@ git -> board: 4
 git -> composition: 2
 git -> service: 10
 git -> unresolved: 15
-service -> board: 20
+service -> board: 19
 service -> composition: 5
-service -> delivery: 2
+service -> delivery: 1
 service -> engine: 3
-service -> unresolved: 46
+service -> unresolved: 45
 service -> watch: 5
 watch -> access: 3
 watch -> composition: 2

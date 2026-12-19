@@ -52,7 +52,6 @@ pub mod hostwalk;
 pub mod join_relay;
 pub mod hook_ingress;
 pub mod hook_install;
-pub mod agent_panes;
 mod by_hand;
 pub mod layout;
 pub mod lead_change;

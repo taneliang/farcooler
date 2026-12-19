@@ -64,7 +64,6 @@ impl DispatchLink for Link {
         self.sent.push(req);
         Ok(pb::Result { value: Some(self.answer.clone()) })
     }
-    async fn pause(&mut self, _wait: std::time::Duration) {}
 }
 
 fn link(capability: &str, answer: result::Value) -> Link {

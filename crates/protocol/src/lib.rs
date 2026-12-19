@@ -432,9 +432,8 @@ pub mod capability {
     /// exports `FARCOOLER_TASK` and starts its agent on the task.
     ///
     /// A field, so its own capability, for `LAUNCH_PROMPT`'s reason: an older
-    /// daemon drops it without a word, and `farcooler task dispatch` would
-    /// then move a task into progress beside a pane that was never told
-    /// about it. A client that sends one names this in the request.
+    /// daemon drops it without a word, and opens a pane that was never told
+    /// about the task. A client that sends one names this in the request.
     pub const TERMINAL_TASK: &str = "terminal_task";
     /// `WorktreeCreate.fork_only`: a create that makes a new branch or
     /// refuses, never checking out one a remote already has.

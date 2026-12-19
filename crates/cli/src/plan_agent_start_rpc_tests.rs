@@ -14,7 +14,6 @@ impl DispatchLink for RpcLink {
             other => panic!("RPC refused fixture request: {other:?}"),
         }
     }
-    async fn pause(&mut self, _: std::time::Duration) { }
 }
 
 #[tokio::test]

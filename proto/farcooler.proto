@@ -1871,9 +1871,7 @@ message Terminal {
   reserved "agent_failure";
   // The board task this terminal was opened for (`terminal.create`'s
   // `task_key`, resolved), by id. Absent for a terminal opened for no task,
-  // and from a daemon older than the `terminal_task` capability. What
-  // `farcooler task dispatch` reads to refuse a second agent on a task whose
-  // first is still running.
+  // and from a daemon older than the `terminal_task` capability.
   optional bytes task_id = 37;
   // Whose work this terminal is doing, which is not always the owner of the
   // worktree it runs in (`worktree_id`): a Codex orchestrator for one
@@ -2386,23 +2384,16 @@ message TerminalCreate {
   // `task_key` when it isn't there. The terminal records the task, an agent
   // pane exports it as FARCOOLER_TASK on this launch and every relaunch, and
   // its first message becomes a fixed opening prompt that points it at the
-  // task (with `prompt`, if set, after it). What `farcooler task dispatch`
-  // sends. Unset or empty is an ordinary launch.
+  // task (with `prompt`, if set, after it). Unset or empty is an ordinary launch.
   //
   // Gated by the `terminal_task` capability, named in
   // `Request.required_capabilities` by a client that fills it in: an older
-  // daemon drops the field and would open a pane that knows no task, while
-  // the client moved the task into progress.
+  // daemon drops the field and would open a pane that knows no task.
   optional string task_key = 5;
   // The plan lane this pane was opened to work (ov-457), until ov-872.
   reserved 6;
-  // The agent this pane is opened as (ov-872): its role, and the tickets after
-  // `task_key` it works, in order. What `farcooler agent dispatch` sends. The
-  // runner records the pane as that agent and its tickets go on the line.
-  // Refused as `task_key` when a ticket isn't on the task's board.
-  //
-  // Gated by the `board_line` capability, named in
-  // `Request.required_capabilities` by a client that fills it in.
+  // Ignored since ov-2003: tickets start only through the engine. Kept so the
+  // tag is never reused; an older client may still send it.
   optional AgentDispatch agent = 7;
 }
 
@@ -5542,11 +5533,7 @@ message AgentStop {
   string actor = 3;
 }
 
-// A pane opened as an agent (ov-872): what `farcooler agent dispatch` sends
-// on `terminal.create` beside the first ticket's `task_key`. The runner
-// records the pane as an agent in `role` working `task_key` and then each of
-// `more_tickets`, puts them on the line, and a builder starts building the
-// first on the pane's branch.
+// Ignored since ov-2003 (see `TerminalCreate.agent`).
 message AgentDispatch {
   AgentRole role = 1;
   // Keys of the tickets after the first, in the order it works them.

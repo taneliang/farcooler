@@ -95,7 +95,7 @@ other, in their words, with one of these:
 {{cli}} plan theme create "<name>" --outcome "<one sentence>" [--card <key>]
 {{cli}} plan theme set "<name>" [--story "…"] [--next "…"] [--ask "…" | --no-ask] [--outcome "…"] [--state active|paused|done|dropped] [--rename "…"]
 {{cli}} plan theme cards "<name>" [--add <key>] [--remove <key>]
-{{cli}} plan ticket set <key> [--stage waiting|dropped] [--reason "…"]
+{{cli}} plan ticket set <key> [--reason "…"]
 {{cli}} plan ruling add "<decision>" --why "…" --reversal "…" [--theme "<name>"] [--card <key>]
 {{cli}} plan ruling reverse <id> [--note "…"]
 ```

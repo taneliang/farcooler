@@ -59,8 +59,7 @@ farcooler-workflow.workspace = true
 # `ensure_local`'s downgrade check. The store has no method that writes a
 # version it doesn't know, and must not.
 rusqlite.workspace = true
-# Test-only: `start_paused`, so `task dispatch`'s recheck budget is tested
-# against slow looks without the test sitting through them.
+# Test-only: `start_paused`, so a test of a timeout doesn't sit through it.
 tokio = { workspace = true, features = ["test-util"] }
 # Test-only: building a `Timestamp` to check `turnStartedAt`'s conversion
 # without duplicating prost's own struct shape by hand.

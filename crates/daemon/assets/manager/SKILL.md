@@ -94,9 +94,8 @@ which ticket; without the key the agent shows on none.
 **The workflow engine runs the work.** A workspace whose `workflow get` shows a
 `configuration` belongs to the engine: each run makes its own worktree and
 branch, starts its own agent, holds the ticket at each review gate, and lands
-it. Only the `workflow` commands below start, move or land its tickets: never
-`agent dispatch`, `task dispatch`, `plan ticket set --stage`, a pane or a branch
-of yours. No `configuration` yet: draft one (section 4) and tell the owner it
+it. Only the `workflow` commands below start, move or land its tickets.
+No `configuration` yet: draft one (section 4) and tell the owner it
 waits on their approval; until it's published, work waits on the board. Plain
 terminals the owner opens for their own scripts are theirs and keep working as
 they always have: never route them through the engine or stop them.

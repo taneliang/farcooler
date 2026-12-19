@@ -14,7 +14,9 @@
 //! is the plugin's.
 
 use farcooler_core::{DomainError, Result};
-use farcooler_store::models::{self, Actor, TaskUpdate};
+use farcooler_store::agents::AgentRole;
+use farcooler_store::models::{self, Actor, TaskUpdate, Terminal};
+use farcooler_store::Store;
 use uuid::Uuid;
 
 use crate::service::Service;
@@ -445,7 +447,7 @@ impl Service {
         let prompt = first_prompt(&member.name, handle, &board.name, own.as_deref(), shared, lead.as_deref());
         let title = format!("{}'s rep", member.name);
         let seat = Some(Seat::Rep(workspace, handle.to_string()));
-        let terminal = self.open_terminal(main.id, &title, harness, Some(&prompt), None, seat, None).await?;
+        let terminal = self.open_terminal(main.id, &title, harness, Some(&prompt), None, seat).await?;
         Ok(Started { terminal, desk })
     }
 
@@ -521,6 +523,45 @@ impl Service {
         }
         Ok(())
     }
+}
+
+/// The workspace a new pane takes the orchestrator's seat of, if it does.
+pub(crate) fn orchestrator_of(seat: Option<&crate::reps::Seat>) -> Option<Uuid> {
+    match seat {
+        Some(crate::reps::Seat::Orchestrator(workspace)) => Some(*workspace),
+        _ => None,
+    }
+}
+
+/// Record a workspace's orchestrator pane (`workspace`, when the pane took
+/// that seat) as its orchestrator agent, so the plan lists it from the start.
+/// Logged, not returned: the pane is made, and only the plan's row of it would
+/// be missing.
+pub(crate) fn record_orchestrator(store: &Store, workspace: Option<Uuid>, term: &Terminal, preset: &str) {
+    let Some(workspace) = workspace else { return };
+    let (harness, model) = match preset.split_once(':') {
+        Some((h, m)) => (h.to_string(), Some(m.to_string())),
+        None => (preset.to_string(), None),
+    };
+    let new = farcooler_store::agents::NewAgent {
+        role: AgentRole::Orchestrator,
+        place: farcooler_store::agents::AgentPlace::Pane { terminal: term.id },
+        harness,
+        session_id: None,
+        session_cwd: None,
+        model,
+        title: None,
+    };
+    if let Err(e) = store.record_agent(workspace, &new) {
+        tracing::warn!(terminal = %term.id, error = %e, "the orchestrator's pane was not recorded as an agent");
+    }
+}
+
+/// `FARCOOLER_ROLE` and the agent's role word, for a pane recorded as an
+/// agent. Nothing for any other pane.
+pub(crate) fn role_env(store: &Store, term: &Terminal) -> Option<(String, String)> {
+    let agent = store.pane_agent(term.id).ok().flatten()?;
+    Some((farcooler_core::pane_env::ROLE.to_string(), agent.role.as_str().to_string()))
 }
 
 #[cfg(test)]

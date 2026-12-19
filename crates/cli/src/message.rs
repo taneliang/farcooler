@@ -140,7 +140,7 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
     Some(match what {
         "hub" => "an agent messages its orchestrator, not another agent: send it to `orchestrator`",
         "self" => "that's you. message the agent on a ticket by its key",
-        "nobody" => "no agent is working that ticket. dispatch one with `farcooler agent dispatch`",
+        "nobody" => "no agent is working that ticket. start one with `farcooler workflow start`",
         "to" => "there's no ticket with that key on this board",
         "in_pane" => "couldn't tell whether a person or an agent ran this in its pane, so nothing was sent. run it from outside Far Cooler's panes, or from far cooler in your browser",
         "no_task" => "this pane works no card, so there's nowhere to file the message. name one with --task",
@@ -251,7 +251,6 @@ mod tests {
             self.0.push(req);
             Ok(pb::Result { value: Some(value) })
         }
-        async fn pause(&mut self, _wait: std::time::Duration) {}
     }
 
     const WS: uuid::Uuid = uuid::Uuid::from_u128(0x0202);

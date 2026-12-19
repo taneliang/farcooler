@@ -62,14 +62,29 @@ impl Board {
         self.svc.store.pending_message_wakes().unwrap()
     }
 
-    /// A claude pane opened as a builder on the task, as an agent dispatch
-    /// opens one.
+    /// A claude pane on the task, recorded as its builder and titled `title`.
+    pub(super) async fn pane_as_builder(&self, title: &str) -> Terminal {
+        use farcooler_store::agents::{AgentPlace, AgentRole, NewAgent};
+        use farcooler_store::ticket_work::{LinkedBy, WorkRole};
+        let pane = self.svc.create_terminal_with_prompt(self.lane.id, "Builder", "claude", None, Some(self.task.id)).await.unwrap();
+        let new = NewAgent {
+            role: AgentRole::Builder,
+            place: AgentPlace::Pane { terminal: pane.id },
+            harness: "claude".into(),
+            session_id: None,
+            session_cwd: None,
+            model: None,
+            title: Some(title.to_string()).filter(|t| !t.is_empty()),
+        };
+        let agent = self.svc.store.record_agent(self.task.workspace_id, &new).unwrap();
+        self.svc.store.ensure_on_line(self.task.id, Actor::Runner).unwrap();
+        self.svc.store.start_work(agent.id, self.task.id, WorkRole::Build, LinkedBy::Orchestrator, Actor::Runner).unwrap();
+        pane
+    }
+
+    /// A claude pane that is the task's builder.
     pub(super) async fn builder_pane(&self) -> Terminal {
-        let dispatch = pb::AgentDispatch { role: pb::AgentRole::Builder as i32, ..Default::default() };
-        self.svc
-            .create_terminal_as_agent(self.lane.id, "Builder", "claude", None, Some(self.task.id), Some(&dispatch))
-            .await
-            .unwrap()
+        self.pane_as_builder("").await
     }
 }
 

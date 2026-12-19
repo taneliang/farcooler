@@ -134,7 +134,6 @@ impl tasks::DispatchLink for Answering {
             Err(_) => Err(farcooler_transport::ClientError::EmptyResult),
         }
     }
-    async fn pause(&mut self, _: std::time::Duration) {}
 }
 
 fn answering(answer: Result<farcooler_protocol::v1::Result, farcooler_transport::ClientError>) -> Answering {
@@ -331,7 +330,7 @@ fn a_terminal_created_with_a_prompt_names_the_capability_it_needs() {
 }
 
 /// A task key is a field an older daemon would drop, opening a pane that
-/// knows no task while `task dispatch` moves the task into progress.
+/// knows no task.
 #[test]
 fn a_terminal_created_for_a_task_names_the_capability_it_needs() {
     let ws = uuid::Uuid::now_v7();
@@ -529,7 +528,6 @@ async fn an_adopted_worktree_is_claimed_as_a_created_one_is() {
         fn capabilities(&self) -> Vec<String> {
             farcooler_protocol::capability::ALL.iter().map(|c| c.to_string()).collect()
         }
-        async fn pause(&mut self, _: std::time::Duration) {}
         async fn call(&mut self, req: pb::Request) -> Result<pb::Result, farcooler_transport::ClientError> {
             let value = match req.method.as_str() {
                 "workspace.list" => result::Value::WorkspaceList(pb::WorkspaceList {
@@ -591,7 +589,7 @@ async fn an_adopted_worktree_is_claimed_as_a_created_one_is() {
 
 /// Every command that manages a worktree is under `worktree`, with the
 /// flags it had under `workspace`. The Mac app, the manager skill and
-/// `task dispatch`'s own advice all spell these out, so a verb left behind
+/// the charter all spell these out, so a verb left behind
 /// fails in front of somebody as a clap error.
 #[test]
 fn worktree_commands_parse_where_workspace_commands_used_to() {

@@ -5,8 +5,8 @@
 # hand. Format: <ceiling> <path>
 11505 crates/daemon/src/service.rs
 8719 crates/daemon/src/watch.rs
-4770 crates/cli/src/tasks.rs
 3657 crates/cli/src/main.rs
+3160 crates/cli/src/tasks.rs
 3070 crates/store/src/tasks.rs
 1962 crates/client/src/session.rs
 1885 crates/core/src/feed.rs

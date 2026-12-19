@@ -109,7 +109,7 @@ fn the_orchestrator_drives_the_engine() {
         let third = section(&skill(h), "3. Start, answer, or report");
         for rule in [
             "**The workflow engine runs the work.**",
-            "Only the `workflow` commands below start, move or land its tickets: never `agent dispatch`, `task dispatch`, `plan ticket set --stage`, a pane or a branch of yours",
+            "Only the `workflow` commands below start, move or land its tickets",
             "No `configuration` yet: draft one (section 4) and tell the owner it waits on their approval",
             "Read `workflow get <ws> --json` before every write",
             "`--sequence` (one more than the largest value in `state.source_sequences`, or 1)",

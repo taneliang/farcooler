@@ -263,7 +263,6 @@ impl DispatchLink for Runner {
     fn capabilities(&self) -> Vec<String> {
         vec![capability::TASKS.into(), capability::BOARD_PLAN.into()]
     }
-    async fn pause(&mut self, _wait: std::time::Duration) {}
     async fn call(&mut self, req: pb::Request) -> Result<pb::Result, ClientError> {
         self.sent.push(req.method.clone());
         assert_eq!(req.method, "task.get", "pr-body only reads the card");

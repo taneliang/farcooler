@@ -160,7 +160,6 @@ impl DispatchLink for Runner {
             other => panic!("refused: {other:?}"),
         }
     }
-    async fn pause(&mut self, _: std::time::Duration) {}
 }
 
 #[tokio::test]

@@ -160,7 +160,6 @@ mod tests {
             self.0.push(req);
             Ok(pb::Result { value: Some(value) })
         }
-        async fn pause(&mut self, _wait: std::time::Duration) {}
     }
 
     /// Every call `task show` and `task list` make is one a rep's pane may

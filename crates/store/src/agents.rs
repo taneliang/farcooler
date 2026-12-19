@@ -22,7 +22,7 @@ use crate::error::map_err;
 use crate::models::{Actor, get_optional_uuid, get_uuid, uuid_blob};
 use crate::store::Store;
 use crate::tasks::now_millis;
-use crate::ticket_work::Verdict;
+use crate::ticket_work::{Verdict, WorkRole};
 
 /// How long a harness word, a model or a session id may be.
 const WORD_MAX: usize = 60;
@@ -219,6 +219,14 @@ fn existing(conn: &Connection, workspace: Uuid, harness: &str, place: &AgentPlac
     Ok(found.and_then(|b| Uuid::from_slice(&b).ok()))
 }
 
+/// The work an agent in `role` does on the tickets it is dispatched to.
+pub fn dispatch_role(role: AgentRole) -> WorkRole {
+    match role {
+        AgentRole::Reviewer => WorkRole::Review,
+        AgentRole::Lander => WorkRole::Land,
+        AgentRole::Orchestrator | AgentRole::Builder => WorkRole::Build,
+    }
+}
 impl Store {
     /// Record an agent on `workspace`'s board when it starts.
     ///
@@ -330,6 +338,30 @@ impl Store {
         )
         .optional()
         .map_err(map_err)
+    }
+
+    /// The pane working `task` now: the newest open pane agent with open work
+    /// on it.
+    pub fn pane_of_ticket(&self, task: Uuid) -> Result<Option<Uuid>> {
+        self.conn()
+            .query_row(
+                "SELECT a.terminal_id FROM ticket_work w JOIN agents a ON a.id = w.agent_id
+                  WHERE w.task_id = ?1 AND w.ended_at IS NULL AND a.kind = 'pane' AND a.ended_at IS NULL
+                  ORDER BY w.started_at DESC LIMIT 1",
+                params![uuid_blob(task)],
+                |r| get_uuid(r, 0),
+            )
+            .optional()
+            .map_err(map_err)
+    }
+
+    /// End the agent in pane `terminal`, and its work: its terminal is gone.
+    /// Nothing to do for a pane no agent is recorded in.
+    pub fn end_pane_agent(&self, terminal: Uuid) -> Result<()> {
+        match self.pane_agent(terminal)? {
+            Some(agent) => self.end_agent(agent.id, Verdict::Stopped).map(|_| ()),
+            None => Ok(()),
+        }
     }
 
     /// The open agent in pane `terminal`, if one is recorded.

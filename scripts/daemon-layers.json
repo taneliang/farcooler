@@ -211,7 +211,6 @@
    "worker_seen"
   ],
   "service": [
-   "agent_panes",
    "chat_migration",
    "daemon_log",
    "fanout",

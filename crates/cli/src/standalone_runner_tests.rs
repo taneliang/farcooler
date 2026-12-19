@@ -505,7 +505,6 @@ impl crate::tasks::DispatchLink for Rehearsal {
             other => panic!("unexpected {other}"),
         }
     }
-    async fn pause(&mut self, _wait: Duration) {}
 }
 
 fn refused() -> Result<farcooler_protocol::v1::Result, ClientError> {

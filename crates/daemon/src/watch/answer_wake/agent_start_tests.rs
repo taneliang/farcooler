@@ -13,8 +13,7 @@ const GATE_DOWN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/captures/c
 const CHROME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../core/fixtures/chrome_prompt_reconstructed.txt");
 
 impl Board {
-    /// A claude pane opened as a builder on the task, titled `title`, as an
-    /// agent dispatch opens one, which then shows claude's trust prompt
+    /// A claude pane opened as a builder on the task, titled `title`, which then shows claude's trust prompt
     /// before any sample has seen it: what a new worktree's first launch
     /// draws.
     async fn builder_on_trust_prompt(&self, title: &str) -> (Terminal, StandIn) {
@@ -25,12 +24,7 @@ impl Board {
     /// The same, on whatever first-run prompt `mode` and `env` draw, once
     /// `up` reads it off the pane.
     async fn builder_on_prompt(&self, title: &str, mode: &str, env: &str, up: fn(&str) -> bool) -> (Terminal, StandIn) {
-        let dispatch = pb::AgentDispatch { role: pb::AgentRole::Builder as i32, more_tickets: Vec::new(), title: title.into() };
-        let pane = self
-            .svc
-            .create_terminal_as_agent(self.lane.id, "Builder", "claude", None, Some(self.task.id), Some(&dispatch))
-            .await
-            .unwrap();
+        let pane = self.pane_as_builder(title).await;
         let dir = self.dir.path().join(format!("si-{}", pane.id.simple()));
         std::fs::create_dir_all(dir.join("config")).unwrap();
         let program = dir.join("claude");

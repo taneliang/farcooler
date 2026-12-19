@@ -1,6 +1,8 @@
-//! `agent dispatch` (ov-457, ov-872), against a fake runner.
+//! `agent dispatch` (ov-962), against a fake runner.
 
 use clap::Parser;
+use farcooler_protocol::capability;
+use farcooler_protocol::v1::result;
 use farcooler_transport::ClientError;
 use serde_json::json;
 use uuid::Uuid;
@@ -11,8 +13,6 @@ use crate::id_bytes;
 
 const REPO: Uuid = Uuid::from_u128(0x0101);
 const WORKSPACE: Uuid = Uuid::from_u128(0x0202);
-const WORKTREE: Uuid = Uuid::from_u128(0x0303);
-const PANE: Uuid = Uuid::from_u128(0x0404);
 
 fn task(n: u128, key: &str, status: pb::TaskStatus) -> pb::Task {
     pb::Task {
@@ -27,13 +27,10 @@ fn task(n: u128, key: &str, status: pb::TaskStatus) -> pb::Task {
 }
 
 /// A runner with three cards, the first done; it answers a dispatch's reads
-/// and writes and records what it was sent.
+/// and records what it was sent.
 struct Runner {
     capabilities: Vec<String>,
     sent: Vec<pb::Request>,
-    /// What the opened pane's agent reads as, and asks.
-    activity: pb::AgentActivity,
-    question: Option<String>,
     /// What the engine holds, as `workflow get` answers it: `None` is a runner with no engine.
     engine: Option<serde_json::Value>,
     /// The engine's answer to a start: `None` accepts it.
@@ -44,13 +41,11 @@ struct Runner {
     start_error: Option<pb::ErrorCode>,
     /// The `what` a refused Start names.
     start_word: &'static str,
-    /// `terminal.create` fails, as it does on a card the engine holds.
-    refuse_pane: bool,
 }
 
 fn runner() -> Runner {
-    let caps = ["workstreams", "tasks", capability::BOARD_PLAN, capability::BOARD_LINE, capability::TERMINAL_TASK];
-    Runner { capabilities: caps.map(String::from).to_vec(), sent: Vec::new(), activity: pb::AgentActivity::Working, question: None, engine: None, refuse_start: None, engine_unanswered: false, start_error: None, start_word: "", refuse_pane: false }
+    let caps = ["workstreams", "tasks", capability::BOARD_PLAN, capability::BOARD_LINE];
+    Runner { capabilities: caps.map(String::from).to_vec(), sent: Vec::new(), engine: None, refuse_start: None, engine_unanswered: false, start_error: None, start_word: "" }
 }
 
 fn items() -> Vec<pb::Task> {
@@ -64,15 +59,7 @@ impl DispatchLink for Runner {
     async fn call(&mut self, req: pb::Request) -> Result<pb::Result, ClientError> {
         let (method, payload) = (req.method.clone(), req.payload.clone());
         self.sent.push(req);
-        let (activity, question) = (self.activity as i32, self.question.clone());
-        let pane = || pb::Terminal {
-            id: id_bytes(PANE),
-            state: pb::TerminalState::Running as i32,
-            activity,
-            blocked_question: question.clone(),
-            ..Default::default()
-        };
-        if (method == "workflow.get" && self.engine_unanswered) || (method == "terminal.create" && self.refuse_pane) {
+        if method == "workflow.get" && self.engine_unanswered {
             return Err(ClientError::Closed);
         }
         if let Some(code) = self.start_error.filter(|_| method == "workflow.start") {
@@ -92,16 +79,6 @@ impl DispatchLink for Runner {
                 .to_string(),
             }),
             ("task.list", _) => result::Value::TaskList(pb::TaskList { next_page_after: None, items: items(), reads: None, ..Default::default() }),
-            ("worktree.list", _) => result::Value::WorktreeList(pb::WorktreeList {
-                items: vec![pb::Worktree { id: id_bytes(WORKTREE), repository_id: id_bytes(REPO), task_name: "lane".into(), ..Default::default() }],
-            }),
-            ("terminal.list", _) => {
-                let opened = self.sent.iter().any(|r| r.method == "terminal.create");
-                result::Value::TerminalList(pb::TerminalList { items: if opened { vec![pane()] } else { vec![] }, ..Default::default() })
-            }
-            ("terminal.create", _) => result::Value::Terminal(pane()),
-            ("task.get", _) => result::Value::TaskDetail(pb::TaskDetail { task: Some(items()[1].clone()), ..Default::default() }),
-            ("task.update" | "task.set_status", _) => result::Value::Task(items()[1].clone()),
             ("task.get_by_key", _) => result::Value::TaskList(pb::TaskList { next_page_after: None, items: vec![], reads: None, ..Default::default() }),
             ("repository.list", _) => result::Value::RepositoryList(pb::RepositoryList {
                 items: vec![pb::Repository { id: id_bytes(REPO), display_name: "overnight".into(), ..Default::default() }],
@@ -110,17 +87,11 @@ impl DispatchLink for Runner {
         };
         Ok(pb::Result { value: Some(value) })
     }
-    async fn pause(&mut self, _wait: std::time::Duration) {}
 }
 
 impl Runner {
     fn methods(&self) -> Vec<&str> {
         self.sent.iter().map(|r| r.method.as_str()).collect()
-    }
-    fn create(&self) -> (&pb::Request, &pb::TerminalCreate) {
-        let req = self.sent.iter().find(|r| r.method == "terminal.create").expect("a pane was opened");
-        let Some(farcooler_protocol::v1::request::Payload::TerminalCreate(create)) = &req.payload else { panic!("no payload") };
-        (req, create)
     }
 }
 
@@ -146,102 +117,6 @@ fn parsed(args: &str) -> AgentCmd {
 
 async fn say(link: &mut Runner, args: &str) -> Result<String, Failed> {
     run_in(link, &the_board(), parsed(args), "manager", false, &Session::default()).await
-}
-
-/// A builder opens its pane on its first ticket, names its role, title and
-/// the tickets after the first on the pane with the capability that carries
-/// them, puts the card into progress, and says so.
-#[tokio::test]
-async fn a_builder_opens_on_its_first_ticket() {
-    let mut link = runner();
-    let said = say(&mut link, "--role builder --ticket ov-2 --ticket ov-3 --ticket ov-2 --worktree lane --harness codex --title Phones")
-        .await
-        .unwrap();
-    let (req, create) = link.create();
-    assert_eq!(create.task_key.as_deref(), Some("ov-2"));
-    let agent = create.agent.clone().expect("opened as an agent");
-    assert_eq!(agent.role, pb::AgentRole::Builder as i32);
-    assert_eq!((agent.more_tickets, agent.title.as_str()), (vec!["ov-3".to_string()], "Phones"), "each ticket once");
-    assert_eq!(create.command_preset, "codex");
-    assert!(req.required_capabilities.contains(&capability::BOARD_LINE.to_string()), "{:?}", req.required_capabilities);
-    assert!(said.starts_with("Builder is starting on ov-2, then ov-3.\nov-2 is in progress in lane"), "{said}");
-    assert!(link.methods().contains(&"task.update") && link.methods().contains(&"task.set_status"), "{:?}", link.methods());
-}
-
-/// A reviewer works a ticket a builder built, so the card stays where it is:
-/// no move onto the worktree, none into progress, and no warning that it
-/// would.
-#[tokio::test]
-async fn a_reviewer_leaves_the_card_where_it_is() {
-    let mut link = runner();
-    let said = say(&mut link, "--role reviewer --ticket ov-2 --worktree lane").await.unwrap();
-    let (_, create) = link.create();
-    assert_eq!(create.agent.as_ref().map(|a| a.role), Some(pb::AgentRole::Reviewer as i32));
-    assert!(!link.methods().contains(&"task.update") && !link.methods().contains(&"task.set_status"), "{:?}", link.methods());
-    assert!(said.starts_with("Reviewer is starting on ov-2.\nterminal 00000404 is working ov-2 in lane"), "{said}");
-}
-
-/// A ticket on another board, or none at all, is refused before anything is
-/// opened, and a ticket is required.
-#[tokio::test]
-async fn a_ticket_must_be_on_this_board() {
-    let mut link = runner();
-    let refused = say(&mut link, "--role builder --ticket ov-9 --worktree lane").await.unwrap_err().to_string();
-    assert_eq!(refused, "No card here is called \"ov-9\".");
-    assert!(!link.methods().contains(&"terminal.create") && !link.methods().contains(&"worktree.list"), "{:?}", link.methods());
-    assert!(crate::Cli::try_parse_from(["farcooler", "agent", "dispatch", "--role", "builder", "--worktree", "lane"]).is_err());
-    assert!(crate::Cli::try_parse_from(["farcooler", "agent", "dispatch", "--ticket", "ov-1", "--worktree", "lane"]).is_err(), "a role is named");
-}
-
-/// Dispatch looks for the agent's first turn and says it began (ov-493).
-#[tokio::test]
-async fn an_agent_says_it_began() {
-    let mut link = runner();
-    let said = say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.unwrap();
-    assert!(said.ends_with("\n  its agent began its first turn"), "{said}");
-}
-
-/// An agent on claude's folder-trust prompt hasn't started, and dispatch
-/// says it's the owner's to answer, in words and in `--json`.
-#[tokio::test]
-async fn an_agent_on_the_trust_prompt_says_so() {
-    let mut link = runner();
-    link.activity = pb::AgentActivity::Blocked;
-    link.question = Some("Trust this folder?".into());
-    let said = say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.unwrap();
-    assert!(said.contains("its agent hasn't started: Claude Code is asking whether to trust its folder"), "{said}");
-    assert!(said.contains("tell them it's waiting in Needs You"), "{said}");
-    let mut link = runner();
-    link.activity = pb::AgentActivity::Blocked;
-    link.question = Some("Trust this folder?".into());
-    let json = say_json(&mut link, "--role builder --ticket ov-2 --ticket ov-3 --worktree lane").await;
-    assert_eq!((json["first_turn"].as_str(), json["stopped_on"].as_str()), (Some("stopped"), Some("Trust this folder?")), "{json}");
-    assert_eq!((json["role"].as_str(), json["tickets"].clone()), (Some("builder"), serde_json::json!(["ov-2", "ov-3"])));
-}
-
-/// An agent that hasn't begun by the last look says so, and where to see
-/// it; dispatch looks a bounded number of times.
-#[tokio::test]
-async fn an_agent_that_hasnt_begun_says_where_to_look() {
-    let mut link = runner();
-    link.activity = pb::AgentActivity::Idle;
-    let said = say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.unwrap();
-    assert!(said.contains("its agent hasn't begun its first turn yet: see `farcooler terminal screen 00000404`"), "{said}");
-    let looks = link.sent.iter().skip_while(|r| r.method != "terminal.create").filter(|r| r.method == "terminal.list").count();
-    assert!(looks <= FIRST_TURN_LOOKS + 4, "{looks} looks");
-    let json = say_json(&mut runner_idle(), "--role builder --ticket ov-2 --worktree lane").await;
-    assert_eq!(json["first_turn"], "not_yet", "{json}");
-}
-
-fn runner_idle() -> Runner {
-    let mut link = runner();
-    link.activity = pb::AgentActivity::Idle;
-    link
-}
-
-async fn say_json(link: &mut Runner, args: &str) -> serde_json::Value {
-    let said = run_in(link, &the_board(), parsed(args), "manager", true, &Session::default()).await.unwrap();
-    serde_json::from_str(&said).unwrap()
 }
 
 /// What `workflow get` says of a board whose cards are `held` (key, source, phase).
@@ -312,16 +187,6 @@ async fn a_builder_on_tracked_tickets_goes_through_one_start() {
     assert!(said.contains("Reopen it with `farcooler workflow reopen "), "{said}");
 }
 
-/// A board with no engine, or no published workflow and no tracked ticket, dispatches a pane exactly as before.
-#[tokio::test]
-async fn untracked_tickets_still_open_a_pane() {
-    // A board that tracks tickets but has published nothing: one with a workflow opens no pane by hand (ov-1011).
-    let mut link = with_engine(&[("ov-9", "ticket/v1", "WaitingApproval")]);
-    link.engine.as_mut().unwrap()["configuration"] = serde_json::Value::Null;
-    say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.unwrap();
-    assert!(starts(&link).is_empty() && link.methods().contains(&"terminal.create"), "{:?}", link.methods());
-}
-
 /// Nothing starts when any ticket can't: a mix, a ticket with a run, a closed one, a reviewer, no
 /// published workflow, and the engine's own refusal (which names what already started).
 #[tokio::test]
@@ -373,9 +238,6 @@ async fn a_flag_the_engine_would_drop_is_named() {
     let mut link = with_engine(&held);
     let said = say(&mut link, "--role builder --ticket ov-2 --new lane --branch b --base main").await.unwrap_err().to_string();
     assert!(said.contains("so --base would be ignored. Leave it out"), "{said}");
-    // Untracked tickets keep every flag, and a pane still needs its worktree.
-    let mut link = with_engine(&[("ov-9", "ticket/v1", "WaitingApproval")]);
-    assert!(say(&mut link, "--role builder --ticket ov-2").await.unwrap_err().to_string().contains("Name a worktree"));
 }
 
 /// A ticket that has closed is in the engine's archive, not its items, from the step after it closes.
@@ -396,42 +258,6 @@ async fn a_start_the_board_moved_under_is_sent_again_once() {
     let said = say(&mut link, "--role builder --ticket ov-2").await.unwrap_err().to_string();
     assert_eq!(starts(&link).len(), 2, "one retry");
     assert!(said.starts_with("The engine didn't start ov-2: the board moved while it was starting."), "{said}");
-}
-
-/// A seat the engine turns away from `workflow get` can't tell whether a ticket is tracked. It still gets a
-/// pane, and when the pane fails it is told the ticket may be tracked.
-#[tokio::test]
-async fn an_unanswered_engine_is_said_when_the_pane_fails() {
-    let mut link = with_engine(&[]);
-    link.engine_unanswered = true;
-    link.refuse_pane = true;
-    let said = say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.unwrap_err().to_string();
-    assert!(said.contains("only the workspace owner's orchestrator can start it"), "{said}");
-    let mut link = with_engine(&[]);
-    link.refuse_pane = true;
-    let said = say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.unwrap_err().to_string();
-    assert!(!said.contains("workspace owner"), "an answered engine adds nothing: {said}");
-}
-
-/// `task dispatch` asks the engine before it makes a worktree, and sends a tracked ticket to `agent dispatch`.
-#[tokio::test]
-async fn task_dispatch_turns_a_tracked_ticket_away_before_any_worktree() {
-    let mut link = with_engine(&[("ov-2", "ticket/v1", "WaitingApproval")]);
-    let said = super::super::start::refuse_tracked(&mut link, &items()[1], true).await.unwrap_err().to_string();
-    assert!(said.contains("ov-2 is tracked by the engine") && said.contains("agent dispatch --role builder --ticket ov-2"), "{said}");
-    let mut link = with_engine(&[("ov-9", "ticket/v1", "WaitingApproval")]);
-    super::super::start::refuse_tracked(&mut link, &items()[1], true).await.unwrap();
-    assert!(link.methods().iter().all(|m| *m == "workflow.get"), "{:?}", link.methods());
-}
-
-/// A member's orchestrator can't be asked: `task dispatch --new` makes no worktree on a guess, `--worktree` goes on.
-#[tokio::test]
-async fn task_dispatch_makes_no_worktree_when_the_engine_cannot_be_asked() {
-    let mut link = with_engine(&[]);
-    link.engine_unanswered = true;
-    let said = super::super::start::refuse_tracked(&mut link, &items()[1], true).await.unwrap_err().to_string();
-    assert!(said.contains("no worktree was made"), "{said}");
-    super::super::start::refuse_tracked(&mut link, &items()[1], false).await.unwrap();
 }
 
 /// ov-966: the published workflow with a build step that lists the models it may run with.
@@ -511,19 +337,31 @@ async fn a_named_worktree_covers_the_run_and_a_taken_one_is_said() {
     assert!(said.starts_with("ov-2 wasn't started on main. That's the landing branch"), "{said}");
 }
 
-/// A board with a published workflow gives no untracked ticket a pane by hand (ov-1011). `agent dispatch` is
-/// refused in words naming `workflow track` and `workflow start`, before any worktree is made or pane opened. A
-/// board with no published workflow dispatches as before.
+/// A ticket the engine doesn't hold gets one line pointing at `workflow start`, and nothing is sent that
+/// would open a pane.
 #[tokio::test]
-async fn a_published_board_dispatches_no_pane_by_hand() {
-    let mut link = with_engine(&[]);
-    let said = say(&mut link, "--role builder --ticket ov-2 --new n --branch b").await.unwrap_err().to_string();
-    assert!(said.contains("`farcooler workflow track`") && said.contains("`farcooler workflow start`"), "{said}");
-    for method in ["worktree.create", "terminal.create", "task.update", "task.set_status"] {
-        assert!(!link.methods().contains(&method), "{method}: {:?}", link.methods());
+async fn an_untracked_ticket_is_pointed_at_workflow_start() {
+    let unpublished = || {
+        let mut link = with_engine(&[]);
+        link.engine = Some(json!({"schema":1,"configuration":null,"state":null}));
+        link
+    };
+    for mut link in [runner(), unpublished(), with_engine(&[])] {
+        let said = say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.unwrap_err().to_string();
+        assert!(said.contains("`farcooler workflow start`") && !said.contains('\n'), "{said}");
+        for method in ["worktree.create", "terminal.create", "task.update", "task.set_status"] {
+            assert!(!link.methods().contains(&method), "{method}: {:?}", link.methods());
+        }
     }
-    let mut link = with_engine(&[]);
-    link.engine = Some(json!({"schema":1,"configuration":null,"state":null}));
-    say(&mut link, "--role builder --ticket ov-2 --worktree lane").await.expect("no workflow: a pane as before");
-    assert!(link.methods().contains(&"terminal.create"), "{:?}", link.methods());
+}
+
+/// `task dispatch` and `plan ticket set --stage` still parse, so that they can say where they went.
+#[test]
+fn the_old_verbs_still_parse_to_be_refused() {
+    for line in [
+        "farcooler task dispatch ov-2 --new n --branch b --again",
+        "farcooler plan ticket set ov-2 --stage building --workspace main",
+    ] {
+        crate::Cli::try_parse_from(line.split_whitespace()).unwrap_or_else(|e| panic!("{line}: {e}"));
+    }
 }

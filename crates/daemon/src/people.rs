@@ -475,7 +475,7 @@ fn gate_seen(svc: &crate::service::Service, peer: &Peer, caller_pid: Option<i32>
         refuse_rep_plan_reach(store, rep, req)?;
     }
     // A rep's member is refused that from their own device, so the rep is
-    // too: its `--stage dropped` would take a landing ticket off its landing
+    // too: a stage of dropped would take a landing ticket off its landing
     // (rereview N1). `rep_plan_change` holds the rest of the record.
     if caller_rep.is_some() && moves_a_landing_ticket(store, req)? {
         tracing::info!(method = %req.method, "refused: a rep moving a ticket that reached landing");

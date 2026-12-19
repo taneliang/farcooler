@@ -66,7 +66,7 @@ export const orchestratorUrgent = (workspace?: string) => (state: State): Entity
 
 /// The agent a ticket's page shows and acts on, and the one the sidebar
 /// highlights with it (ov-1751 §4). A ticket can have several (a second
-/// `task dispatch`, or ones that stopped): `asked`, a terminal, is the one
+/// one, or ones that stopped): `asked`, a terminal, is the one
 /// chosen while it is on the ticket; otherwise the newest live one, else the
 /// newest that stopped. Ids are UUIDv7, so the highest is the newest. Null
 /// with no ticket, or no agent on it.

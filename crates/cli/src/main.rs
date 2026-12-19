@@ -69,7 +69,6 @@ mod event_lines;
 mod images;
 mod ci_words;
 mod plan;
-mod tracked;
 mod message;
 mod needs_you;
 use needs_you::needs_you;
@@ -224,7 +223,7 @@ enum Command {
     Board(board_reads::BoardCmd),
     /// The plan (experimental): themes, the tickets on the line, and what's next. Run bare for the overview.
     Plan(plan::PlanArgs),
-    /// Agents at work (experimental): list them, dispatch one, record a subagent, and its work on tickets.
+    /// Agents at work (experimental): list them, start a builder, record a subagent, and its work on tickets.
     Agent(plan::AgentArgs),
     /// Landings (experimental): finished tickets on their way into the product, and their CI.
     Landing(plan::LandingArgs),
@@ -800,7 +799,6 @@ enum TerminalCmd {
         ///
         /// An agent pane exports it as FARCOOLER_TASK, now and after every
         /// restart, and starts on a short message that points it at the task.
-        /// `farcooler task dispatch` does this and moves the task too.
         #[arg(long, allow_negative_numbers = true)]
         task: Option<String>,
     },

@@ -36,7 +36,6 @@ mod a_task_notice_reaches_its_member;
 mod a_terminal_name_reaches_every_client;
 mod a_ticket_shows_its_pr_stage;
 mod a_worktree_names_its_open_tasks;
-mod agent_panes_over_the_socket;
 mod agent_rows_over_every_transport;
 mod agent_stop_over_the_socket;
 mod an_enrollment_is_logged;

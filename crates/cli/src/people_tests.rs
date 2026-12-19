@@ -79,7 +79,6 @@ impl tasks::DispatchLink for Runner {
         self.sent.push(req);
         Ok(pb::Result { value: Some(value) })
     }
-    async fn pause(&mut self, _wait: std::time::Duration) {}
 }
 
 fn runner() -> Runner {

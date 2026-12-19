@@ -52,7 +52,6 @@ impl DispatchLink for Runner {
             }),
         })
     }
-    async fn pause(&mut self, _wait: std::time::Duration) {}
 }
 
 fn the_board() -> Board {

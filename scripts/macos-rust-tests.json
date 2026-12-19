@@ -82,7 +82,6 @@
       "a_stdio_relay_ends_when_the_daemon_hangs_up": "Real sshd/pipe/process behavior on Darwin.",
       "a_resized_pane_says_so": "Real PTYs/tmux, resize, foreground process and terminal behavior.",
       "rpc_over_socket": "Real PTYs/tmux, resize, foreground process and terminal behavior.",
-      "agent_panes_over_the_socket": "Real PTYs/tmux, resize, foreground process and terminal behavior.",
       "agent_stop_over_the_socket": "Real PTYs/tmux, resize, foreground process and terminal behavior.",
       "a_running_agent_reaches_every_client": "Real PTYs/tmux, resize, foreground process and terminal behavior.",
       "git_runs_nothing_a_repository_plants": "Darwin sandbox enforcement in real git processes.",

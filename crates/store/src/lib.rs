@@ -15,7 +15,6 @@
 //! `compatible_down_to` at or below this build's schema. See `compat`.
 
 pub mod agents;
-pub mod agent_panes;
 mod backup;
 pub mod claude_logins;
 pub mod member_connectors;

@@ -18,7 +18,6 @@ impl tasks::DispatchLink for Runner {
         self.sent.push(req);
         Ok(pb::Result { value: Some(result::Value::MemberConnectorList(pb::MemberConnectorList { handle: p.handle, servers })) })
     }
-    async fn pause(&mut self, _wait: std::time::Duration) {}
 }
 
 fn cmd(line: &str) -> MemberCmd {

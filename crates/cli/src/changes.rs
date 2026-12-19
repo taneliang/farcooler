@@ -905,7 +905,6 @@ mod tests {
         fn capabilities(&self) -> Vec<String> {
             Vec::new()
         }
-        async fn pause(&mut self, _wait: std::time::Duration) {}
         async fn call(&mut self, req: pb::Request) -> Result<pb::Result, ClientError> {
             if let Some((method, refuse)) = self.refuse
                 && method == req.method

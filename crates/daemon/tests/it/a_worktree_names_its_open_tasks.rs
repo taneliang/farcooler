@@ -16,7 +16,7 @@ fn id(uuid: Uuid) -> bytes::Bytes {
     bytes::Bytes::copy_from_slice(uuid.as_bytes())
 }
 
-/// File a task on `lane` over the wire, as `farcooler task dispatch` does.
+/// File a task on `lane` over the wire, as `farcooler task set --worktree` does.
 async fn a_task_on(h: &Harness, repo: &Repo, lane: Uuid, title: &str) -> pb::Task {
     let mut create = request("task.create");
     create.payload = Some(payload::Payload::TaskCreate(pb::TaskCreate {

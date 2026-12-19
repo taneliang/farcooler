@@ -85,8 +85,7 @@ pub mod pane_env {
     /// The ticket this pane is working, as a task key.
     ///
     /// `farcooler_daemon::service` exports it beside `ACTOR` for an agent
-    /// pane opened for a task (`farcooler task dispatch`, or `terminal create
-    /// --task`), on its first launch and on every relaunch after, reading the
+    /// pane opened for a task (`terminal create --task`), on its first launch and on every relaunch after, reading the
     /// key off the terminal's record (`terminals.task_id`). A pane opened for
     /// no task gets nothing: a guessed key would file an agent's notes on
     /// somebody else's ticket.
@@ -107,9 +106,8 @@ pub mod pane_env {
     /// The role of the agent this pane is (ov-872): `orchestrator`,
     /// `builder`, `reviewer` or `lander`.
     ///
-    /// `farcooler_daemon::agent_panes` exports it for a pane `agent dispatch`
-    /// opened, on every launch while the pane's agent is open, read off the
-    /// agent's record. `TASK` beside it names the ticket the pane started on.
+    /// `farcooler_daemon::reps` exports it for a pane recorded as an agent, on
+    /// every launch while that agent is open, read off the agent's record.
     pub const ROLE: &str = "FARCOOLER_ROLE";
 
     /// The member this pane is the rep of (ov-494), by handle.
@@ -147,8 +145,7 @@ pub mod pane_env {
     /// say somebody is working a task nobody is.
     ///
     /// One list for both ends: the daemon refuses a task for anything else
-    /// (`terminal.create`), and `farcooler task dispatch` refuses it before
-    /// asking. The daemon's tests hold this list to the launch arms that
+    /// (`terminal.create`). The daemon's tests hold this list to the launch arms that
     /// really pass the prompt.
     pub const TASK_AGENTS: &[&str] = &["claude", "codex", "cursor"];
 
