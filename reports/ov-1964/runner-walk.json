@@ -1,0 +1,68 @@
+{
+  "where": "headless Chrome for the WebView, Node for Hermes, a real workday core behind farcooler web",
+  "connectMs": 317,
+  "coreLoadMs": 32.800000071525574,
+  "needsAtOpen": [
+    "Run the deployment checks?"
+  ],
+  "arrivedMs": 316,
+  "readsForTheQuestion": [
+    "board:…",
+    "board:…",
+    "needs"
+  ],
+  "offered": [
+    "Ship it",
+    "Not yet"
+  ],
+  "answerMs": 3014,
+  "events": [
+    "task_changed",
+    "needs_you_changed"
+  ],
+  "wireBytes": {
+    "in": 4775,
+    "out": 1701
+  },
+  "calls": [
+    {
+      "call": "linkDial",
+      "n": 1,
+      "roundMs": {
+        "p50": 21.14,
+        "p95": 21.14
+      },
+      "inBytes": 0,
+      "outBytes": 85
+    },
+    {
+      "call": "linkRead",
+      "n": 9,
+      "roundMs": {
+        "p50": 4.38,
+        "p95": 7.65
+      },
+      "inBytes": 35,
+      "outBytes": 838
+    },
+    {
+      "call": "linkWrite",
+      "n": 1,
+      "roundMs": {
+        "p50": 4.68,
+        "p95": 4.68
+      },
+      "inBytes": 193,
+      "outBytes": 4
+    }
+  ],
+  "notes": [
+    {
+      "what": "runner: dial",
+      "ok": true,
+      "link": 1,
+      "workspaces": 1
+    }
+  ],
+  "failures": []
+}
