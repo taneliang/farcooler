@@ -11,9 +11,120 @@
 //! (`glacier_shell::agents`, `doing`), so a working agent costs the open
 //! ticket no read of its own.
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use typeshare::typeshare;
 
-use crate::glacier_shell::entity;
+use crate::glacier_shell::entity_of;
+
+/// A ticket's page (ov-1757), by the ticket's id: the head, the tabs and the
+/// Brief, in the core's words (`glacier_ticket::page`).
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub id: String,
+    #[typeshare(typescript(type = "string"))]
+    pub key: Value,
+    #[typeshare(typescript(type = "string"))]
+    pub title: Value,
+    #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
+    pub glyph: &'static str,
+    pub state: &'static str,
+    /// An agent may be building it: the state line is the agent's own while one runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<bool>,
+    /// This browser may act here: message the agent, add a note.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub control: Option<bool>,
+    /// Since when, and the sentence its age goes in (`now` under a minute).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<PageSince>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
+    /// What the Changes tab can read, and its buttons' words (`web_review::links`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "{ files?: string | null; changes?: string | null; loading: string }"))]
+    pub review: Option<Value>,
+    /// Opening it marks it read on every device, up to here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(serialized_as = "Option<I54>")]
+    pub seen: Option<i64>,
+    pub tabs: Vec<PageTab>,
+    pub brief: Vec<BriefSection>,
+}
+
+/// Since when a ticket is in its state, and the sentence its age goes in.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct PageSince {
+    #[typeshare(serialized_as = "I54")]
+    pub at: i64,
+    pub ago: &'static str,
+    pub now: &'static str,
+}
+
+/// One of a ticket page's tabs.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct PageTab {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
+/// A section of the Brief: lines, or criteria with whether each is met. A
+/// `quiet` one says only that there is nothing.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct BriefSection {
+    pub id: &'static str,
+    pub title: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub criteria: Option<Vec<Criterion>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<bool>,
+}
+
+/// One acceptance item of the Brief.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct Criterion {
+    pub text: String,
+    pub met: bool,
+}
+
+/// One note on a ticket, as a line of its Activity.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct Note {
+    pub id: String,
+    pub ticket: String,
+    #[typeshare(serialized_as = "I54")]
+    pub at: i64,
+    pub text: String,
+    /// What it is and who wrote it; none on a `quiet` line, whose text says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done: Option<bool>,
+}
+
+/// How many files a ticket's worktree changes, by the ticket's id.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct Changed {
+    pub id: String,
+    #[typeshare(serialized_as = "I54")]
+    pub files: usize,
+}
 
 /// The page's words. `{key}` and `{n}` mark where values go.
 pub fn words() -> Value {
@@ -98,24 +209,26 @@ fn waits(task: &Value) -> Vec<String> {
 }
 
 /// The Brief's sections, in ov-1751's order; an empty one is left out.
-fn brief(task: &Value) -> Vec<Value> {
+fn brief(task: &Value) -> Vec<BriefSection> {
+    let section = |id, title| BriefSection { id, title, lines: None, criteria: None, quiet: None };
     let mut out = Vec::new();
     if let Some(intent) = task["intent"].as_str().filter(|s| !s.trim().is_empty()) {
-        out.push(json!({ "id": "intent", "title": "Intent", "lines": [intent] }));
+        out.push(BriefSection { lines: Some(vec![intent.to_string()]), ..section("intent", "Intent") });
     }
-    let criteria: Vec<Value> = task["acceptance"].as_array().into_iter().flatten()
-        .filter(|a| a["text"].is_string()).map(|a| json!({ "text": a["text"], "met": a["met"] == true })).collect();
-    if !criteria.is_empty() { out.push(json!({ "id": "acceptance", "title": "Done when", "criteria": criteria })) }
+    let criteria: Vec<Criterion> = task["acceptance"].as_array().into_iter().flatten()
+        .filter_map(|a| Some(Criterion { text: a["text"].as_str()?.to_string(), met: a["met"] == true })).collect();
+    if !criteria.is_empty() { out.push(BriefSection { criteria: Some(criteria), ..section("acceptance", "Done when") }) }
     for (id, title, said) in [("constraints", "Constraints", lines(&task["constraints"])), ("labels", "Labels", lines(&task["labels"]))] {
         if said.is_empty() { continue }
         // Labels are one line; each constraint is its own.
         let said = if id == "labels" { vec![said.join(", ")] } else { said.into_iter().map(str::to_string).collect() };
-        out.push(json!({ "id": id, "title": title, "lines": said }));
+        out.push(BriefSection { lines: Some(said), ..section(id, title) });
     }
     if matches!(task["status"].as_str(), Some("backlog" | "todo" | "in_progress")) {
         let waits = waits(task);
         let quiet = waits.is_empty();
-        out.push(json!({ "id": "waiting", "title": "Waiting on", "quiet": quiet, "lines": if quiet { vec!["Nothing.".to_string()] } else { waits } }));
+        let lines = if quiet { vec!["Nothing.".to_string()] } else { waits };
+        out.push(BriefSection { lines: Some(lines), quiet: Some(quiet), ..section("waiting", "Waiting on") });
     }
     out
 }
@@ -140,16 +253,20 @@ fn note(note: &Value, ticket: &str) -> Option<Value> {
     if body.is_empty() && !quiet { return None }
     let actor = match note["actor"].as_str().unwrap_or_default() { "user" => "you", other => other };
     let by = if actor.is_empty() { kind.to_string() } else { format!("{kind} · {actor}") };
-    let mut out = json!({ "id": id, "ticket": ticket, "at": note["at"].as_i64().unwrap_or(0) });
-    if quiet {
-        out["quiet"] = json!(true);
-        out["text"] = json!(if body.is_empty() { by } else { format!("{by}: {body}") });
+    let (text, by) = if quiet {
+        (if body.is_empty() { by } else { format!("{by}: {body}") }, None)
     } else {
-        out["text"] = json!(body);
-        out["by"] = json!(by);
-        if note["kind"] == "progress" { out["done"] = json!(true) }
-    }
-    Some(entity(out))
+        (body.to_string(), Some(by))
+    };
+    Some(entity_of(&Note {
+        id: id.to_string(),
+        ticket: ticket.to_string(),
+        at: note["at"].as_i64().unwrap_or(0),
+        text,
+        by,
+        quiet: quiet.then_some(true),
+        done: (!quiet && note["kind"] == "progress").then_some(true),
+    }))
 }
 
 fn put_notes(notes: &Value, ticket: &str) -> Vec<Value> {
@@ -171,31 +288,37 @@ pub fn page(request: &Value) -> Value {
     // A worktree's source is read at Control, as `web_review` has it.
     let source = control && front && worktree["id"].is_string();
     let changes = source && request["changes"] == true;
-    let mut tabs = vec![json!({ "id": "activity", "label": "Activity" })];
+    let tab = |id, label| PageTab { id, label };
+    let mut tabs = vec![tab("activity", "Activity")];
     // Below Control a terminal can't be attached.
-    if control && front { tabs.push(json!({ "id": "terminal", "label": "Terminal" })) }
-    tabs.push(json!({ "id": "brief", "label": "Brief" }));
-    if changes { tabs.push(json!({ "id": "changes", "label": "Changes" })) }
+    if control && front { tabs.push(tab("terminal", "Terminal")) }
+    tabs.push(tab("brief", "Brief"));
+    if changes { tabs.push(tab("changes", "Changes")) }
     // Its age: how long it has been in its status, or since it was added where it has not started.
     let queued = matches!(status, "backlog" | "todo");
     let since = task[if queued { "created_at" } else { "status_since" }].as_i64().unwrap_or(0);
-    let mut page = json!({
-        "id": id, "key": task["key"], "title": task["title"], "glyph": glyph, "state": words, "tabs": tabs, "brief": brief(task),
-    });
-    if live { page["live"] = json!(true) }
-    if control { page["control"] = json!(true) }
-    if since > 0 && !ago.is_empty() { page["since"] = json!({ "at": since, "ago": ago, "now": now }) }
-    if let Some(workspace) = task["workspace"].as_str() { page["workspace"] = json!(workspace) }
-    if let Some(branch) = worktree["branch"].as_str().filter(|b| !b.is_empty()) { page["branch"] = json!(branch) }
-    if source { page["worktree"] = worktree["id"].clone() }
-    // The review's own words, and which of its two views the runner can read.
-    if source { page["review"] = crate::web_review::links(request["scope"].as_str().unwrap_or_default(), true, request["files"] == true, changes) }
-    // Opening it marks it read on every device (ov-113): how far, by the runner's clock.
-    if control && front && request["reads"] == true {
-        page["seen"] = json!(["created_at", "updated_at", "status_since"].iter().filter_map(|k| task[*k].as_i64()).max().unwrap_or(0));
-    }
+    let page = Page {
+        id: id.to_string(),
+        key: task["key"].clone(),
+        title: task["title"].clone(),
+        glyph,
+        state: words,
+        live: live.then_some(true),
+        control: control.then_some(true),
+        since: (since > 0 && !ago.is_empty()).then_some(PageSince { at: since, ago, now }),
+        workspace: task["workspace"].as_str().map(str::to_string),
+        branch: worktree["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_string),
+        worktree: worktree["id"].as_str().filter(|_| source).map(str::to_string),
+        // The review's own words, and which of its two views the runner can read.
+        review: source.then(|| crate::web_review::links(request["scope"].as_str().unwrap_or_default(), true, request["files"] == true, changes)),
+        // Opening it marks it read on every device (ov-113): how far, by the runner's clock.
+        seen: (control && front && request["reads"] == true)
+            .then(|| ["created_at", "updated_at", "status_since"].iter().filter_map(|k| task[*k].as_i64()).max().unwrap_or(0)),
+        tabs,
+        brief: brief(task),
+    };
     json!({
-        "changes": { "page": { "put": [entity(page)] }, "note": { "put": put_notes(&request["notes"], id) } },
+        "changes": { "page": { "put": [entity_of(&page)] }, "note": { "put": put_notes(&request["notes"], id) } },
         "more": request["older"],
     })
 }
@@ -207,7 +330,7 @@ pub fn notes(page: &Value, ticket: &str) -> Value {
 
 /// How many files a ticket's worktree changes, for its Changes tab.
 pub fn changed(ticket: &str, files: usize) -> Value {
-    json!({ "changes": { "changed": { "put": [entity(json!({ "id": ticket, "files": files }))] } } })
+    json!({ "changes": { "changed": { "put": [entity_of(&Changed { id: ticket.to_string(), files })] } } })
 }
 
 #[cfg(test)]

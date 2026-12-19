@@ -339,10 +339,11 @@ jobs:
       # unique across both files.
       - run: ./scripts/migration-lint.py --self-test
       - run: ./scripts/migration-lint.py
-      # The web client's decoders are generated from the Rust view models (ov-1035): the CLI is pinned and
+      # The web client's decoders are generated from the Rust view models (ov-1035), and Glacier's
+      # entities into glacier-core (ov-1997): the CLI is pinned and
       # cached by version (the cargo install is skipped when it is already there), the script
-      # rewrites the TypeScript wire types, and a difference from what is
-      # checked in (or a generated file that is not checked in at all) fails the run.
+      # rewrites the TypeScript wire types and checks wasm.d.ts against crates/web's exports, and a
+      # difference from what is checked in (or a generated file that is not checked in at all) fails the run.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cargo/bin/typeshare
@@ -355,8 +356,8 @@ jobs:
       - name: The generated wire types are current
         run: |
           ./scripts/gen-wire-types.sh
-          git diff --exit-code -- services/web/src/client/generated
-          test -z "$(git status --porcelain -- services/web/src/client/generated)"
+          git diff --exit-code -- services/web/src/client/generated services/glacier-core/src/protocol/wire-types.ts
+          test -z "$(git status --porcelain -- services/web/src/client/generated services/glacier-core/src/protocol/wire-types.ts)"
       # The two self-tests started beside the steps above: each one's output
       # and result, under the same `if` as its start. Then the lifetime test.
       - name: The lane gate's self-test's result

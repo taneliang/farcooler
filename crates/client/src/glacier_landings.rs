@@ -17,7 +17,110 @@
 //! The core doesn't know the viewer's time zone, so the browser adds `day`
 //! (`2026-12-16`) and `clock` (`14:32`) to each landing, and says `today`.
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use typeshare::typeshare;
+
+/// A landing on main or a failed gate, as one line in the orchestrator's
+/// thread (ov-1751): what landed, its counts, and when. It opens the
+/// landing on the Landings page.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct Landing {
+    pub id: String,
+    /// The ticket it landed or failed, and the core's line and counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// The workspace it landed in: the thread draws only its own.
+    pub workspace: String,
+    /// When, in milliseconds since the epoch, and the core's words for it.
+    #[typeshare(serialized_as = "I54")]
+    pub at: i64,
+    pub time: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<bool>,
+}
+
+/// A landing as a row of the Landings page (ov-1759), as the core groups,
+/// orders and words it.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LandingRow {
+    pub id: String,
+    pub workspace: String,
+    /// The group it is drawn under, its head and its place: the gate (a card,
+    /// with no head), Waiting to land, Failed, then a group a day.
+    pub group: String,
+    pub group_title: String,
+    #[typeshare(serialized_as = "I54")]
+    pub group_order: i64,
+    /// Its place within its group, lowest first.
+    #[typeshare(serialized_as = "I54")]
+    pub rank: i64,
+    #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
+    pub glyph: &'static str,
+    /// The gate's fill, 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<f64>,
+    /// The glyph's tooltip: its state and its tickets.
+    pub detail: String,
+    /// Its first ticket's key, and its tickets' titles.
+    pub key: String,
+    pub title: String,
+    /// How many tickets it carries, in words, when more than one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<String>,
+    /// A lone ticket's review rounds, in words, when it had any; a phone leaves them out (ov-1978).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<String>,
+    /// Why it waits or failed, or what CI said of one that landed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// When it landed, as a clock says it; `since` is when it last moved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time: Option<String>,
+    #[typeshare(serialized_as = "I54")]
+    pub since: i64,
+    /// The gate card's steps, in order; `now` is the one it is at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "readonly LandingStep[]"))]
+    pub steps: Option<Vec<LandingStep>>,
+    /// Each ticket's commit; `rounds` is how many times its reviews requested changes, in words (ov-1978).
+    #[typeshare(typescript(type = "readonly LandingCommit[]"))]
+    pub commits: Vec<LandingCommit>,
+    /// Its failed tickets can be run again, and its ⋯ menu may hold repairs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repairs: Option<bool>,
+}
+
+/// One step of the gate card.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct LandingStep {
+    pub title: String,
+    #[typeshare(typescript(type = "'todo' | 'run' | 'done' | 'fail'"))]
+    pub glyph: &'static str,
+    pub now: bool,
+}
+
+/// One ticket's commit in a landing.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct LandingCommit {
+    #[typeshare(typescript(type = "string"))]
+    pub task: Value,
+    pub key: String,
+    pub title: String,
+    pub sha: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rounds: Option<String>,
+}
 
 /// A finished landing's rank, so the newest sorts first, exact in a JS number.
 const NEWEST_FIRST: i64 = 9_999_999_999_999;
@@ -84,7 +187,7 @@ pub(crate) fn step_title(kind: &str, id: &str) -> String {
 }
 
 /// The gate card's steps: each its title, its glyph, and whether the landing is at it now.
-fn steps(entry: &Value) -> Vec<Value> {
+fn steps(entry: &Value) -> Vec<LandingStep> {
     let mut out: Vec<(String, Vec<&str>)> = Vec::new();
     for step in entry["steps"].as_array().into_iter().flatten() {
         let title = step_title(step["kind"].as_str().unwrap_or_default(), step["id"].as_str().unwrap_or_default());
@@ -101,7 +204,7 @@ fn steps(entry: &Value) -> Vec<Value> {
             else if any("active") || any("waiting") || (any("done") && any("unstarted")) { ("run", true) }
             else if any("done") { ("done", false) }
             else { ("todo", false) };
-        json!({ "title": title, "glyph": glyph, "now": now })
+        LandingStep { title, glyph, now }
     }).collect()
 }
 
@@ -172,19 +275,17 @@ fn entities(entry: &Value, workspace: &str, today: &str) -> Option<Entities> {
     let landed_at = entry["landed_at"].as_i64().or_else(|| entry["state_since"].as_i64()).unwrap_or(since);
     let clock = entry["clock"].as_str().unwrap_or_default();
     let reason = reason(entry);
-    let commits: Vec<Value> = entry["commits"].as_array().into_iter().flatten().map(|c| {
+    let commits: Vec<LandingCommit> = entry["commits"].as_array().into_iter().flatten().map(|c| {
         let key = c["key"].as_str().unwrap_or_default();
         let title = c["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(key);
         // Seven characters, as git shortens one.
         let sha: String = c["sha"].as_str().unwrap_or_default().chars().take(7).collect();
-        let mut commit = json!({ "task": c["task"], "key": key, "title": title, "sha": sha });
-        if let Some(rounds) = rounds(c["review_rounds"].as_u64().unwrap_or(0)) { commit["rounds"] = json!(rounds) }
-        commit
+        LandingCommit { task: c["task"].clone(), key: key.to_string(), title: title.to_string(), sha, rounds: rounds(c["review_rounds"].as_u64().unwrap_or(0)) }
     }).collect();
-    let keys: Vec<&str> = commits.iter().filter_map(|c| c["key"].as_str()).filter(|k| !k.is_empty()).collect();
+    let keys: Vec<&str> = commits.iter().map(|c| c.key.as_str()).filter(|k| !k.is_empty()).collect();
     let summary = entry["summary"].as_str().filter(|s| !s.is_empty());
     let title = match commits.as_slice() {
-        [one] => one["title"].as_str().unwrap_or_default(),
+        [one] => one.title.as_str(),
         _ => summary.or_else(|| entry["title"].as_str()).unwrap_or_default(),
     };
     let steps = if place == Place::Gate { steps(entry) } else { Vec::new() };
@@ -208,36 +309,37 @@ fn entities(entry: &Value, workspace: &str, today: &str) -> Option<Entities> {
         (Place::Failed, _) => ("fail", "Failed", Some(reason.unwrap_or_else(|| "It stopped with no reason given".into()))),
         (Place::Landed, _) => ("done", "Landed", reason),
     };
-    let mut row = json!({
-        "id": id, "workspace": workspace, "group": group, "groupTitle": group_title, "groupOrder": order, "rank": rank,
-        "glyph": glyph, "key": keys.first().copied().unwrap_or_default(), "title": title,
-        "detail": if keys.is_empty() { state.to_string() } else { format!("{state} · {}", keys.join(", ")) },
-        "commits": commits, "since": since,
-    });
-    if keys.len() > 1 { row["meta"] = json!(format!("{} tickets", keys.len())) }
-    // One ticket's rounds are the row's; several tickets' are each on its commit, as the row opens (ov-1978).
-    else if let [one] = commits.as_slice() && let Some(rounds) = one["rounds"].as_str() { row["rounds"] = json!(rounds) }
-    if let Some(note) = &note { row["note"] = json!(note) }
-    if place == Place::Gate {
-        let done = steps.iter().filter(|s| s["glyph"] == "done").count();
-        if !steps.is_empty() { row["progress"] = json!((done as f64 / steps.len() as f64 * 100.0).round() / 100.0) }
-        row["steps"] = json!(steps);
-    }
-    if place == Place::Landed { row["time"] = json!(clock) } else { row["repairs"] = json!(true) }
-    // A landing whose commits reached main has nothing of its tickets' to run again.
-    if place == Place::Failed && entry["phase"] != "ci_failed" && !pushed { row["retry"] = json!(true) }
+    let done = steps.iter().filter(|s| s.glyph == "done").count();
+    let gate = place == Place::Gate;
+    let row = LandingRow {
+        id: id.to_string(), workspace: workspace.to_string(), group, group_title, group_order: order, rank, glyph,
+        progress: (gate && !steps.is_empty()).then(|| (done as f64 / steps.len() as f64 * 100.0).round() / 100.0),
+        detail: if keys.is_empty() { state.to_string() } else { format!("{state} · {}", keys.join(", ")) },
+        key: keys.first().copied().unwrap_or_default().to_string(),
+        title: title.to_string(),
+        meta: (keys.len() > 1).then(|| format!("{} tickets", keys.len())),
+        // One ticket's rounds are the row's; several tickets' are each on its commit, as the row opens (ov-1978).
+        rounds: match commits.as_slice() { [one] if keys.len() <= 1 => one.rounds.clone(), _ => None },
+        note: note.clone(),
+        time: (place == Place::Landed).then(|| clock.to_string()),
+        since,
+        steps: gate.then_some(steps),
+        commits: commits.clone(),
+        // A landing whose commits reached main has nothing of its tickets' to run again.
+        retry: (place == Place::Failed && entry["phase"] != "ci_failed" && !pushed).then_some(true),
+        repairs: (place != Place::Landed).then_some(true),
+    };
     let line = matches!(place, Place::Landed | Place::Failed).then(|| {
         let failed = place == Place::Failed;
         let text = format!("{} {}", named(&keys), if failed { "failed to land" } else { "landed on main" });
-        let mut line = json!({
-            "id": id, "workspace": workspace, "text": text, "at": if failed { since } else { landed_at }, "time": clock,
-        });
-        if let Some(detail) = if failed { note.as_deref() } else { Some(title) }.filter(|d| !d.is_empty()) { line["detail"] = json!(detail) }
-        if let Some(key) = keys.first() { line["ticket"] = json!(key) }
-        if failed { line["failed"] = json!(true) }
-        crate::glacier_shell::entity(line)
+        crate::glacier_shell::entity_of(&Landing {
+            id: id.to_string(), workspace: workspace.to_string(), text, at: if failed { since } else { landed_at }, time: clock.to_string(),
+            detail: if failed { note.as_deref() } else { Some(title) }.filter(|d| !d.is_empty()).map(str::to_string),
+            ticket: keys.first().map(|key| key.to_string()),
+            failed: failed.then_some(true),
+        })
     });
-    Some(Entities { row: crate::glacier_shell::entity(row), line })
+    Some(Entities { row: crate::glacier_shell::entity_of(&row), line })
 }
 
 /// `request`: `{workspace, today, landings: [landing_entry_json + day, clock]}`. What the page and the thread draw of

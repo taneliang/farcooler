@@ -12,7 +12,56 @@
 //! `Changes` shape, each entity with a `v` that is a hash of what it says,
 //! so the push transport sends the store only the rows that changed.
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use typeshare::typeshare;
+
+/// A ticket as a row on the Board, Needs you and Plan: the summary, never
+/// the whole record (intent, acceptance and notes are the brief's read).
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ticket {
+    pub id: String,
+    pub key: String,
+    pub title: String,
+    /// The `group` it is drawn under on the Board.
+    pub group: &'static str,
+    /// Milliseconds since the epoch, for its age.
+    #[typeshare(serialized_as = "I54")]
+    pub since: i64,
+    /// Its place within its group, lowest first, as the core orders it.
+    #[typeshare(serialized_as = "I54")]
+    pub rank: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The workspace whose Board it is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// The row's status glyph and the tooltip that names its state (and its
+    /// agent), as the core chose them (ov-1756). The client never maps a
+    /// status word to either.
+    #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
+    pub glyph: &'static str,
+    pub detail: String,
+}
+
+/// One of the Board's groups (ov-1751: Needs you, In progress, Up next,
+/// Landed today; Backlog and Done as tabs), as the core names and orders
+/// them.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    pub id: &'static str,
+    pub title: &'static str,
+    /// The tab it is on, and that tab's name.
+    pub tab: &'static str,
+    pub tab_title: &'static str,
+    /// Its place among all groups: tabs in the order of their first group.
+    #[typeshare(serialized_as = "I54")]
+    pub order: usize,
+}
 
 /// The groups, in order: id, title, tab, tab's title.
 const GROUPS: [(&str, &str, &str, &str); 7] = [
@@ -59,8 +108,8 @@ pub fn reads() -> Value {
 
 /// The group entities.
 pub fn groups() -> Vec<Value> {
-    GROUPS.iter().enumerate().map(|(order, (id, title, tab, tab_title))| {
-        crate::glacier_shell::entity(json!({ "id": id, "title": title, "tab": tab, "tabTitle": tab_title, "order": order }))
+    GROUPS.iter().enumerate().map(|(order, &(id, title, tab, tab_title))| {
+        crate::glacier_shell::entity_of(&Group { id, title, tab, tab_title, order })
     }).collect()
 }
 
@@ -119,13 +168,18 @@ pub fn ticket(row: &Value, today: i64, workspace: Option<&str>) -> Option<Value>
         Some(agent) => format!("{state} · {agent}"),
         None => state.to_string(),
     };
-    let mut ticket = json!({
-        "id": id, "key": row["key"].as_str().unwrap_or_default(), "title": row["title"].as_str().unwrap_or_default(),
-        "group": group, "since": since, "rank": rank, "glyph": glyph, "detail": detail,
-    });
-    if let Some(agent) = row["agent"].as_str().filter(|a| !a.is_empty()) { ticket["agent"] = json!(agent) }
-    if let Some(workspace) = workspace { ticket["workspace"] = json!(workspace) }
-    Some(crate::glacier_shell::entity(ticket))
+    Some(crate::glacier_shell::entity_of(&Ticket {
+        id: id.to_string(),
+        key: row["key"].as_str().unwrap_or_default().to_string(),
+        title: row["title"].as_str().unwrap_or_default().to_string(),
+        group,
+        since,
+        rank,
+        agent: row["agent"].as_str().filter(|a| !a.is_empty()).map(str::to_string),
+        workspace: workspace.map(str::to_string),
+        glyph,
+        detail,
+    }))
 }
 
 /// `request`: `{today, workspace, summaries: [row], drop?: [id]}`. The groups, every row

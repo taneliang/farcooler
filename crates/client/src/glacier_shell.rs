@@ -18,9 +18,257 @@
 //! {put: [entity]}}`. An entity's `v` is a hash of what it says, so the push
 //! transport can tell which rows changed and sends the store only those.
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use typeshare::typeshare;
 
 use crate::work_view::{self, Preset};
+
+/// One row of the sidebar's Agents list (ov-1751 §2): the orchestrator,
+/// each agent with its status glyph, and plain shells, as the core orders
+/// and words them. The glyph is the core's: the client never maps a status
+/// word to one.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Agent {
+    pub id: String,
+    /// The terminal it is: where its thread and its Terminal tab read.
+    pub terminal: String,
+    /// The core's words for the row (a ticket's title, "Orchestrator", "Shell · main").
+    pub label: String,
+    /// What the tooltip adds: the ticket's id and the agent's role.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// The core's own flags, so the client never compares a status word:
+    /// this row is the orchestrator's (the pane's place in the list), and it
+    /// has something to say (a question, a failure or work in hand), which
+    /// the collapsed pane's rail shows as the glyph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orchestrator: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub urgent: Option<bool>,
+    /// A plain shell, not an agent: drawn with a terminal icon, not a glyph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell: Option<bool>,
+    /// The ticket this agent works, by id, when it has one: what its row
+    /// opens, and what a ticket page highlights in the sidebar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
+    pub glyph: &'static str,
+    /// The glyph once its asks are answered, when `glyph` is the ask's: an
+    /// answer on Needs you drops the item at once, and the row (and the
+    /// collapsed pane's rail) shows this without waiting for the runner
+    /// (ov-1755).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "'todo' | 'run' | 'done' | 'fail'"))]
+    pub calm: Option<&'static str>,
+    /// Its ticket page's state line ("Building · step 3 of 8"), the line once its asks are answered, and the agent
+    /// and model it runs, for the line's tooltip (ov-1757).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calm_doing: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    /// A building agent's fill, 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<f64>,
+    /// The orchestrator pane's live line for a started agent, in the core's
+    /// words: who, and what it is doing now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    /// That line once its asks are answered, when it says it asks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calm_line: Option<String>,
+    /// Set while nothing runs in it (ov-1896): the core's word for its state,
+    /// and its Restart where the runner could take one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<Stopped>,
+    /// Its place in the list, lowest first: the orchestrator, agents, shells,
+    /// stopped agents.
+    #[typeshare(serialized_as = "I54")]
+    pub rank: u64,
+    /// The workspace whose Agents list it is in; none for a shell the runner places in none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+}
+
+/// What a stopped row adds: its state, and Restart where the runner could take it.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct Stopped {
+    pub state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<Restart>,
+}
+
+/// A Restart button in the core's words; `refused` is why it is off.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct Restart {
+    pub label: &'static str,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<&'static str>,
+}
+
+/// The orchestrator's place while nothing runs in it (ov-1896), by
+/// workspace id: why, and what the core offers about it.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct Seat {
+    pub id: String,
+    #[typeshare(typescript(type = "'none' | 'ended' | 'unknown'"))]
+    pub state: &'static str,
+    pub line: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restart: Option<SeatRestart>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<SeatStart>,
+}
+
+/// The seat's Restart: the ended orchestrator's, and the terminal it restarts.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct SeatRestart {
+    pub label: &'static str,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<&'static str>,
+    #[typeshare(typescript(type = "string"))]
+    pub terminal: Value,
+}
+
+/// Starting an orchestrator: the button, the agent picker's label and its agents.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct SeatStart {
+    pub label: &'static str,
+    pub agent: &'static str,
+    #[typeshare(typescript(type = "readonly SeatAgent[]"))]
+    pub agents: Vec<SeatAgent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<&'static str>,
+}
+
+/// One agent an orchestrator can be started with.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct SeatAgent {
+    pub id: &'static str,
+    pub label: &'static str,
+}
+
+/// A thing waiting on a person: one row of Needs you (ov-1755), from each
+/// runner's `needs_you.list` as the core projects it. Every word is the
+/// core's, and each answer carries what pressing it sends, so the client
+/// compares no kind.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Need {
+    pub id: String,
+    /// The connection it came from: "" for the runner in front.
+    pub runner: String,
+    /// Its group, the group's head and the group's place (Yours, Everyone
+    /// else, On other runners, Runner). A `headed` group shows its head even
+    /// when the list doesn't split.
+    pub group: &'static str,
+    pub group_title: &'static str,
+    #[typeshare(serialized_as = "I54")]
+    pub group_order: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub headed: Option<bool>,
+    /// Its place in the whole list, lowest first.
+    #[typeshare(serialized_as = "I54")]
+    pub rank: usize,
+    /// The row: the id column (a ticket's key, or the runner's name), its
+    /// words, and what it adds at the right (a review's size).
+    pub key: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<String>,
+    /// The open item: what it is, named once ("Decision"), and its whole text.
+    pub about: String,
+    pub body: String,
+    /// Its ticket: the key the row shows, and the id that opens it, on the board of `workspace`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket_title: Option<String>,
+    /// The terminal that asked, if one did: its agent's glyph clears with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
+    #[typeshare(serialized_as = "I54")]
+    pub since: i64,
+    /// The workspace it was asked in, whose orchestrator thread draws it; none for an item the runner places in none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    /// The question's words, which the pane's card and its one-line form draw.
+    pub text: String,
+    /// Who asks, in the core's words, on an item this browser can answer
+    /// (the pane draws those as cards), and what it adds to the question.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub who: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// It adds to the count (a quiet note does not).
+    pub counted: bool,
+    #[typeshare(typescript(type = "'ask' | 'todo'"))]
+    pub glyph: &'static str,
+    pub answers: Vec<NeedAnswer>,
+    /// R writes a reply, sent as the answer to the ticket's question.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<NeedReply>,
+    /// The pull request or review thread on github.com, which the open item
+    /// links in a new tab: the core carries only a link that passes the
+    /// `githubLink` rule. A pull request to review has no other way forward.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
+/// The ticket a Needs you reply is written to.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct NeedReply {
+    pub task: String,
+}
+
+/// One of an item's answers: its words and what pressing it sends.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct NeedAnswer {
+    pub id: String,
+    pub title: String,
+    /// Needs you's recommended answer: every open item has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary: Option<bool>,
+    /// The runner (or a draft) names it primary: what the pane's card fills.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destructive: Option<bool>,
+    #[typeshare(typescript(type = "{ how: 'ask'; terminal: string; ask: string; option: string } | { how: 'decide'; task: string; body: string } | { how: 'open'; terminal: string } | { how: 'changes'; task: string }"))]
+    pub press: Press,
+}
+
+/// What an answer does on its runner: answers an agent's ask, writes the
+/// answer to a ticket's question (a decision, a draft's Approve), opens the
+/// agent's terminal and sends nothing, or (a review's) opens the ticket's
+/// Changes view (ov-1894). Typeshare words no internally tagged enum, so
+/// `NeedAnswer::press` spells it out for TypeScript.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "how", rename_all = "lowercase")]
+pub enum Press {
+    Ask { terminal: String, ask: String, option: String },
+    Decide { task: String, body: String },
+    Open { terminal: String },
+    Changes { task: String },
+}
 
 /// The frame's words. `count` holds `{n}` where the number goes.
 pub fn words() -> Value {
@@ -84,6 +332,11 @@ pub(crate) fn entity(mut value: Value) -> Value {
     value
 }
 
+/// `entity`, of a view model: what the store holds of it, with its `v`.
+pub(crate) fn entity_of(model: &impl serde::Serialize) -> Value {
+    entity(serde_json::to_value(model).expect("a view model serializes"))
+}
+
 /// The Agents list. `request`: `{workspace, terminals: [work_view::Terminal],
 /// needs: needs_you.list}`. Terminals of another workspace are left out; a
 /// plain shell with no workspace is every workspace's.
@@ -142,22 +395,23 @@ pub fn agents(request: &Value) -> Value {
         } else {
             (title, (if stopped { 2_000 } else if agent { 1 } else { 1_000 }) + place as u64)
         };
-        let mut row = json!({
-            "id": id, "terminal": id, "label": label, "glyph": glyph, "rank": rank,
-        });
-        if glyph != calm { row["calm"] = json!(calm) }
-        if orchestrator {
-            row["orchestrator"] = json!(true);
-            if glyph != "run" { row["urgent"] = json!(true) }
-        } else if !agent {
-            row["shell"] = json!(true);
-        }
-        // The ticket it works, by the id that opens it (ov-1757): the terminal's own, or on a runner that doesn't
-        // say, its ask's.
-        if let Some(task) = terminal["task"].as_str().or_else(|| asked_on(id, "id")).filter(|_| agent && !orchestrator) {
-            row["ticket"] = json!(task);
-        }
-        if let Some(key) = ticket_of(id) { row["detail"] = json!(key) }
+        let mut row = Agent {
+            id: id.to_string(), terminal: id.to_string(), label: label.to_string(), glyph, rank,
+            calm: (glyph != calm).then_some(calm),
+            orchestrator: orchestrator.then_some(true),
+            urgent: (orchestrator && glyph != "run").then_some(true),
+            shell: (!orchestrator && !agent).then_some(true),
+            // The ticket it works, by the id that opens it (ov-1757): the terminal's own, or on a runner that doesn't
+            // say, its ask's.
+            ticket: terminal["task"].as_str().or_else(|| asked_on(id, "id")).filter(|_| agent && !orchestrator).map(str::to_string),
+            detail: ticket_of(id).map(str::to_string),
+            progress: None, doing: None, calm_doing: None, harness: None,
+            // Whose list it is in, so a workspace's list leaves out another's
+            // rows its topic still holds; a shell placed in none is every one's.
+            workspace: here.and(workspace).map(str::to_string),
+            stopped: stopped.then(|| stopped_row(terminal, control)),
+            line: None, calm_line: None,
+        };
         if agent && !orchestrator {
             // Its ticket page's state line: what it is doing, and how far through its own list.
             let steps = match (terminal["planDone"].as_u64(), terminal["planTotal"].as_u64()) {
@@ -168,32 +422,28 @@ pub fn agents(request: &Value) -> Value {
                 Some((done, total)) if done < total => format!("Building · step {} of {total}", done + 1),
                 _ => "Building".to_string(),
             };
-            if let Some((done, total)) = steps.filter(|_| !stopped) { row["progress"] = json!(done as f64 / total as f64) }
-            row["doing"] = json!(if stopped { state_label(state) } else if glyph == "ask" { "Needs you" } else { building.as_str() });
-            if glyph != calm { row["calmDoing"] = json!(building) }
-            if let Some(harness) = terminal["harness"].as_str() { row["harness"] = json!(harness) }
+            row.progress = steps.filter(|_| !stopped).map(|(done, total)| done as f64 / total as f64);
+            row.doing = Some(if stopped { state_label(state).to_string() } else if glyph == "ask" { "Needs you".to_string() } else { building.clone() });
+            if glyph != calm { row.calm_doing = Some(building) }
+            row.harness = terminal["harness"].as_str().map(str::to_string);
         }
-        // Whose list it is in, so a workspace's list leaves out another's
-        // rows its topic still holds; a shell placed in none is every one's.
-        if let (Some(_), Some(workspace)) = (here, workspace) { row["workspace"] = json!(workspace) }
         // The orchestrator pane's live line for a started agent (ov-1751): who,
         // and what it is doing now, redrawn in place as its glyph changes.
-        if stopped { row["stopped"] = stopped_row(terminal, control) }
         if agent && !orchestrator && !stopped {
             let who = ticket_of(id).unwrap_or(title);
             let says = |glyph: &str| {
                 let doing = match glyph { "ask" => "asks", "fail" => "stopped", "done" => "is done", "run" => "is working", _ => "is waiting" };
-                json!(format!("{who} {doing}"))
+                format!("{who} {doing}")
             };
-            row["line"] = says(glyph);
+            row.line = Some(says(glyph));
             // And once its asks are answered, with the glyph below.
-            if glyph != calm { row["calmLine"] = says(calm) }
+            if glyph != calm { row.calm_line = Some(says(calm)) }
         }
-        rows.push(entity(row));
+        rows.push(entity_of(&row));
     }
     let mut changes = json!({ "agent": { "put": rows } });
     if let Some(workspace) = workspace.filter(|w| !w.is_empty() && !running) {
-        changes["seat"] = json!({ "put": [entity(seat(workspace, ended, control))] });
+        changes["seat"] = json!({ "put": [entity_of(&seat(workspace, ended, control))] });
     }
     json!({ "changes": changes })
 }
@@ -210,21 +460,19 @@ fn refusal(terminal: Option<&Value>, control: bool) -> Option<&'static str> {
 }
 
 /// What a stopped row adds: its state, and Restart where the runner could take it.
-fn stopped_row(terminal: &Value, control: bool) -> Value {
+fn stopped_row(terminal: &Value, control: bool) -> Stopped {
     let state = terminal["state"].as_str().unwrap_or("unknown");
-    let mut stopped = json!({ "state": state_label(state) });
-    if matches!(state, "exited" | "error" | "lost") {
+    let restart = matches!(state, "exited" | "error" | "lost").then(|| {
         let title = terminal["title"].as_str().unwrap_or_default();
         let who = if terminal["orchestrator"] == true { "the orchestrator" } else { title };
-        stopped["restart"] = json!({ "label": "Restart", "name": format!("Restart {who}") });
-        if let Some(why) = refusal(Some(terminal), control) { stopped["restart"]["refused"] = json!(why) }
-    }
-    stopped
+        Restart { label: "Restart", name: format!("Restart {who}"), refused: refusal(Some(terminal), control) }
+    });
+    Stopped { state: state_label(state), restart }
 }
 
 /// The orchestrator's place while nothing runs in it (ov-1896): why, and what can be done about it. An ended one
 /// is restarted, which returns to its conversation, or left for a new one; an unvouched one gets neither.
-fn seat(workspace: &str, ended: Option<&Value>, control: bool) -> Value {
+fn seat(workspace: &str, ended: Option<&Value>, control: bool) -> Seat {
     let state = ended.map(|t| t["state"].as_str().unwrap_or("unknown"));
     let (kind, line) = match state {
         None => ("none", "This workspace has no orchestrator."),
@@ -233,19 +481,16 @@ fn seat(workspace: &str, ended: Option<&Value>, control: bool) -> Value {
         Some("lost") => ("ended", "The orchestrator was lost."),
         Some(_) => ("unknown", "The runner can’t say whether the orchestrator is running."),
     };
-    let mut seat = json!({ "id": workspace, "state": kind, "line": line });
+    let mut seat = Seat { id: workspace.to_string(), state: kind, line, restart: None, start: None };
     if kind == "unknown" { return seat }
-    if let Some(terminal) = ended {
-        let row = stopped_row(terminal, control);
-        let mut restart = row["restart"].clone();
-        restart["terminal"] = terminal["id"].clone();
-        seat["restart"] = restart;
-    }
-    let agents: Vec<Value> = [Preset::Claude, Preset::Codex, Preset::Cursor].iter()
-        .map(|p| json!({ "id": p.command(), "label": p.label() })).collect();
+    seat.restart = ended.and_then(|terminal| {
+        let Restart { label, name, refused } = stopped_row(terminal, control).restart?;
+        Some(SeatRestart { label, name, refused, terminal: terminal["id"].clone() })
+    });
+    let agents = [Preset::Claude, Preset::Codex, Preset::Cursor].iter()
+        .map(|p| SeatAgent { id: p.command(), label: p.label() }).collect();
     let label = if ended.is_some() { "Start New" } else { "Start Orchestrator" };
-    seat["start"] = json!({ "label": label, "agent": "Agent", "agents": agents });
-    if let Some(why) = refusal(None, control) { seat["start"]["refused"] = json!(why) }
+    seat.start = Some(SeatStart { label, agent: "Agent", agents, refused: refusal(None, control) });
     seat
 }
 
@@ -322,7 +567,7 @@ fn pull_number(link: &str) -> Option<String> {
 
 /// One Needs you row, or None for an item with no id. `runner` is the id of
 /// the connection it came from ("" for the runner in front).
-fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64, Value)> {
+fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64, Need)> {
     let id = item["id"].as_str()?;
     let kind = item["kind"].as_str().unwrap_or("unknown");
     let question = item["question"].as_str().unwrap_or_default();
@@ -359,29 +604,29 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
     for action in item["actions"].as_array().map(Vec::as_slice).unwrap_or_default() {
         let (Some(option), Some(label)) = (action["id"].as_str(), action["title"].as_str()) else { continue };
         let press = if option == "open" {
-            terminal.map(|t| json!({ "how": "open", "terminal": t }))
+            terminal.map(|t| Press::Open { terminal: t.to_string() })
         } else if kind == "ask" {
             match (terminal, item["ask_id"].as_str()) {
-                (Some(t), Some(ask)) => Some(json!({ "how": "ask", "terminal": t, "ask": ask, "option": option })),
+                (Some(t), Some(ask)) => Some(Press::Ask { terminal: t.to_string(), ask: ask.to_string(), option: option.to_string() }),
                 _ => None,
             }
         } else if matches!(kind, "decision" | "pr_thread") {
-            task_id.map(|task| json!({ "how": "decide", "task": task, "body": option }))
+            task_id.map(|task| Press::Decide { task: task.to_string(), body: option.to_string() })
         } else { None };
         let Some(press) = press else { continue };
-        let mut answer = json!({ "id": option, "title": label, "press": press });
+        let mut answer = NeedAnswer { id: option.to_string(), title: label.to_string(), primary: None, marked: None, destructive: None, press };
         // `marked` is a primary the runner (or the draft) names, which the pane's card fills; `primary` below
         // is Needs you's recommended answer, which every open item has.
         match draft {
             Some(approve) if option == approve => {
-                answer["title"] = json!("Approve");
-                answer["primary"] = json!(true);
-                answer["marked"] = json!(true);
+                answer.title = "Approve".into();
+                answer.primary = Some(true);
+                answer.marked = Some(true);
             }
-            Some(_) => { answer["title"] = json!("Decline"); answer["destructive"] = json!(true) }
+            Some(_) => { answer.title = "Decline".into(); answer.destructive = Some(true) }
             None => {
-                if action["primary"] == true { answer["primary"] = json!(true); answer["marked"] = json!(true) }
-                if action["destructive"] == true { answer["destructive"] = json!(true) }
+                if action["primary"] == true { answer.primary = Some(true); answer.marked = Some(true) }
+                if action["destructive"] == true { answer.destructive = Some(true) }
             }
         }
         answers.push(answer);
@@ -391,18 +636,19 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
     let readable = item["actions"].as_array().is_some_and(|a| !a.is_empty()) && item["worktree"].is_object();
     if kind == "review" && runner.is_empty() && readable && item["workspace_id"].is_string() {
         if let Some(task) = task_id {
-            answers.insert(0, json!({ "id": "changes", "title": "Review Changes", "press": { "how": "changes", "task": task } }));
+            let press = Press::Changes { task: task.to_string() };
+            answers.insert(0, NeedAnswer { id: "changes".into(), title: "Review Changes".into(), primary: None, marked: None, destructive: None, press });
         }
     }
     // One recommended answer: the runner's, or else the first that sends something and isn't destructive.
-    if !answers.iter().any(|a| a["primary"] == true) {
-        if let Some(first) = answers.iter_mut().find(|a| a["destructive"] != true && a["press"]["how"] != "open") {
-            first["primary"] = json!(true);
+    if !answers.iter().any(|a| a.primary == Some(true)) {
+        if let Some(first) = answers.iter_mut().find(|a| a.destructive != Some(true) && !matches!(a.press, Press::Open { .. })) {
+            first.primary = Some(true);
         }
     }
 
     // Whether this browser can answer it: an ask needs its id (absent below Control), a decision its task.
-    let answerable = answers.iter().any(|a| !matches!(a["press"]["how"].as_str(), Some("open" | "changes")));
+    let answerable = answers.iter().any(|a| !matches!(a.press, Press::Open { .. } | Press::Changes { .. }));
     let counted = kind != "fyi";
     // The pull request or thread on GitHub, for a kind that has one, and only when the link is github.com's.
     let link = matches!(kind, "pr_review" | "pr_thread").then(|| item["link"].as_str().and_then(github_link)).flatten();
@@ -410,45 +656,43 @@ fn need(runner: &str, runner_name: &str, item: &Value) -> Option<(u32, bool, u64
     let number = (kind == "pr_review").then(|| link.and_then(pull_number).unwrap_or_default());
     let key = ticket.or(item["terminal"]["label"].as_str().filter(|l| !l.is_empty()))
         .map(str::to_string).or(number).unwrap_or_else(|| runner_name.to_string());
-    let mut row = json!({
-        "id": if runner.is_empty() { id.to_string() } else { format!("{runner}|{id}") },
-        "runner": runner, "group": group.id, "groupTitle": group.title, "groupOrder": group.order,
-        "key": key, "title": title, "about": about, "body": body,
-        "since": item["since"].as_i64().unwrap_or(0), "counted": counted,
-        "glyph": if counted { "ask" } else { "todo" }, "answers": answers, "rank": 0,
-        "text": if question.is_empty() { kind } else { question },
-    });
-    // Whose orchestrator thread draws its card. Needs you lists them all.
-    if let Some(workspace) = item["workspace_id"].as_str() { row["workspace"] = json!(workspace) }
     // The pane's card (ov-1751): who asks, and what it adds to the question.
-    if answerable {
-        // Only a terminal makes it an agent's question (ov-1933): from the CLI it is the ticket's own.
-        let who = match (ticket, terminal, item["terminal"]["label"].as_str()) {
-            (Some(key), Some(_), _) => format!("{key}'s agent asks"),
-            (None, Some(_), Some(label)) if !label.is_empty() => format!("{label} asks"),
-            (None, Some(_), _) => "An agent asks".to_string(),
-            (Some(key), None, _) => format!("{key} asks"),
-            (None, None, _) => "A question".to_string(),
-        };
-        row["who"] = json!(who);
-        if let Some(detail) = item["detail"].as_str().filter(|d| !d.is_empty()) { row["detail"] = json!(detail) }
-    }
-    if let Some(link) = link { row["link"] = json!(link) }
-    if group.headed { row["headed"] = json!(true) }
-    // The key is what the row shows; the id, on the board of `workspace`, is what opens it.
-    if let Some(key) = ticket { row["ticket"] = json!(key) }
-    if let Some(id) = task_id { row["task"] = json!(id) }
-    if !ticket_title.is_empty() { row["ticketTitle"] = json!(ticket_title) }
-    if let Some(t) = terminal { row["terminal"] = json!(t) }
-    if kind == "review" {
-        let tree = &item["worktree"];
-        if let (Some(ins), Some(del)) = (tree["insertions"].as_u64(), tree["deletions"].as_u64()) {
-            row["meta"] = json!(format!("+{} −{}", grouped(ins), grouped(del)));
-        }
-    }
-    if draft.is_none() && matches!(kind, "decision" | "pr_thread") {
-        if let Some(task) = task_id { row["reply"] = json!({ "task": task }) }
-    }
+    // Only a terminal makes it an agent's question (ov-1933): from the CLI it is the ticket's own.
+    let who = answerable.then(|| match (ticket, terminal, item["terminal"]["label"].as_str()) {
+        (Some(key), Some(_), _) => format!("{key}'s agent asks"),
+        (None, Some(_), Some(label)) if !label.is_empty() => format!("{label} asks"),
+        (None, Some(_), _) => "An agent asks".to_string(),
+        (Some(key), None, _) => format!("{key} asks"),
+        (None, None, _) => "A question".to_string(),
+    });
+    let tree = &item["worktree"];
+    let meta = match (kind, tree["insertions"].as_u64(), tree["deletions"].as_u64()) {
+        ("review", Some(ins), Some(del)) => Some(format!("+{} −{}", grouped(ins), grouped(del))),
+        _ => None,
+    };
+    let row = Need {
+        id: if runner.is_empty() { id.to_string() } else { format!("{runner}|{id}") },
+        runner: runner.to_string(), group: group.id, group_title: group.title, group_order: group.order,
+        headed: group.headed.then_some(true),
+        rank: 0,
+        key, title, meta, about, body,
+        // The key is what the row shows; the id, on the board of `workspace`, is what opens it.
+        ticket: ticket.map(str::to_string),
+        task: task_id.map(str::to_string),
+        ticket_title: (!ticket_title.is_empty()).then(|| ticket_title.to_string()),
+        terminal: terminal.map(str::to_string),
+        since: item["since"].as_i64().unwrap_or(0),
+        // Whose orchestrator thread draws its card. Needs you lists them all.
+        workspace: item["workspace_id"].as_str().map(str::to_string),
+        text: (if question.is_empty() { kind } else { question }).to_string(),
+        who,
+        detail: item["detail"].as_str().filter(|d| answerable && !d.is_empty()).map(str::to_string),
+        counted,
+        glyph: if counted { "ask" } else { "todo" },
+        answers,
+        reply: task_id.filter(|_| draft.is_none() && matches!(kind, "decision" | "pr_thread")).map(|task| NeedReply { task: task.to_string() }),
+        link: link.map(str::to_string),
+    };
     let rank = item["rank"].as_u64().unwrap_or(u64::from(u32::MAX));
     Some((group.order, !known(kind), rank, row))
 }
@@ -472,14 +716,11 @@ pub fn needs(request: &Value) -> Value {
     for (runner, name, items) in &runners {
         for item in *items {
             let Some(row) = need(runner, name, item) else { continue };
-            if seen.insert(row.3["id"].as_str().unwrap_or_default().to_string()) { rows.push(row) }
+            if seen.insert(row.3.id.clone()) { rows.push(row) }
         }
     }
     rows.sort_by_key(|a| (a.0, a.1, a.2));
-    let rows: Vec<Value> = rows.into_iter().enumerate().map(|(place, (_, _, _, mut row))| {
-        row["rank"] = json!(place);
-        entity(row)
-    }).collect();
+    let rows: Vec<Value> = rows.into_iter().enumerate().map(|(place, (_, _, _, row))| entity_of(&Need { rank: place, ..row })).collect();
     json!({ "changes": { "need": { "put": rows } } })
 }
 

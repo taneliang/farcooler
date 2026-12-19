@@ -10,10 +10,94 @@
 //! ticket is one row by its id whichever section it is in, so one that starts
 //! moves from Next to Running now and is never drawn twice.
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use typeshare::typeshare;
 
 use crate::glacier_landings::{named, step_title};
-use crate::glacier_shell::entity;
+use crate::glacier_shell::entity_of;
+
+/// A section of the Plan (ov-1758): its head, as the core orders and words it.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanSection {
+    pub id: String,
+    pub workspace: String,
+    #[typeshare(serialized_as = "I54")]
+    pub order: usize,
+    /// Empty when the Plan has only something to say: `empty` is the page's then.
+    pub title: &'static str,
+    /// What the head adds: the agent places in use, or a count.
+    pub note: String,
+    /// Said under the head while it has no rows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub empty: Option<&'static str>,
+    /// What this browser may do from it: open today's drag dialog, keep every ruling.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reorder: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_all: Option<bool>,
+    /// There are more rows than it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more: Option<bool>,
+}
+
+/// A line of the Plan: a ticket by its id, whichever section it is in, an
+/// initiative, or a ruling.
+#[typeshare]
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanRow {
+    #[typeshare(typescript(type = "string"))]
+    pub id: Value,
+    pub workspace: String,
+    pub section: String,
+    #[typeshare(serialized_as = "I54")]
+    pub rank: usize,
+    #[typeshare(typescript(type = "string"))]
+    pub title: Value,
+    /// What it is doing, why it waits, or what comes next.
+    pub sub: String,
+    /// A ticket's status, with how far its run is (0 to 1); an icon on the rest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
+    pub glyph: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "'route' | 'check'"))]
+    pub icon: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "string"))]
+    pub key: Option<Value>,
+    /// The ticket it opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "string"))]
+    pub task: Option<Value>,
+    /// Its age is from here, or its right column says this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "number"))]
+    pub since: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<String>,
+    /// When its step began, where the sub says how long that is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(serialized_as = "Option<I54>")]
+    pub step_since: Option<i64>,
+    /// The title's tooltip.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "string"))]
+    pub detail: Option<Value>,
+    /// An initiative's Next line, where this browser may change it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit: Option<String>,
+    /// What opening a ruling adds, and whether this browser may keep it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep: Option<bool>,
+}
 
 /// The most tickets a runner answers as next (`rpc_plan/sections.rs`): past it there is no more to show.
 const NEXT_MAX: usize = 1000;
@@ -157,21 +241,28 @@ fn waiting(ticket: &Value) -> (&'static str, String) {
 
 struct Out { rows: Vec<Value>, sections: Vec<Value>, workspace: String }
 
+/// What a section's head adds besides its words.
+#[derive(Default)]
+struct Head { reorder: Option<bool>, keep_all: Option<bool>, more: Option<bool> }
+
 impl Out {
-    fn row(&mut self, section: &str, rank: usize, mut row: Value) {
-        row["section"] = json!(format!("{}:{section}", self.workspace));
-        row["rank"] = json!(rank);
-        row["workspace"] = json!(self.workspace);
-        self.rows.push(entity(row));
+    fn row(&mut self, section: &str, rank: usize, row: PlanRow) {
+        let row = PlanRow { section: format!("{}:{section}", self.workspace), rank, workspace: self.workspace.clone(), ..row };
+        self.rows.push(entity_of(&row));
     }
 
     /// `empty` is said under the head while it has no rows.
-    fn section(&mut self, id: &str, order: usize, title: &str, note: String, empty: Option<&str>, more: Value) {
-        let mut section = json!({ "id": format!("{}:{id}", self.workspace), "workspace": self.workspace, "order": order, "title": title, "note": note });
-        if let Some(empty) = empty { section["empty"] = json!(empty) }
-        for (key, value) in more.as_object().into_iter().flatten() { section[key] = value.clone() }
-        self.sections.push(entity(section));
+    fn section(&mut self, id: &str, order: usize, title: &'static str, note: String, empty: Option<&'static str>, head: Head) {
+        self.sections.push(entity_of(&PlanSection {
+            id: format!("{}:{id}", self.workspace), workspace: self.workspace.clone(), order, title, note, empty,
+            reorder: head.reorder, keep_all: head.keep_all, more: head.more,
+        }));
     }
+}
+
+/// A ticket's row: by its id, which is also what it opens.
+fn ticket_row(t: &Value, glyph: &'static str, sub: String) -> PlanRow {
+    PlanRow { id: t["task"].clone(), task: Some(t["task"].clone()), key: Some(t["key"].clone()), title: t["title"].clone(), glyph: Some(glyph), sub, ..PlanRow::default() }
 }
 
 /// `request`: `{workspace, running, next, initiatives, rulings, edit, keep, reorder}` as `plan.sections` answered
@@ -179,7 +270,7 @@ impl Out {
 pub fn plan(request: &Value) -> Value {
     let mut out = Out { rows: Vec::new(), sections: Vec::new(), workspace: text(request, "workspace").into() };
     if request["old"] == true {
-        out.section("old", 0, "", String::new(), Some("This runner is too old to show the plan here. Update Far Cooler on it."), json!({}));
+        out.section("old", 0, "", String::new(), Some("This runner is too old to show the plan here. Update Far Cooler on it."), Head::default());
         return json!({ "changes": { "planSection": { "put": out.sections }, "planRow": { "put": [] } } });
     }
     let none = Vec::new();
@@ -188,14 +279,14 @@ pub fn plan(request: &Value) -> Value {
     let tickets = list("running", "tickets");
     for (rank, t) in tickets.iter().enumerate() {
         let (glyph, sub) = running(t);
-        let mut row = json!({ "id": t["task"], "task": t["task"], "key": t["key"], "title": t["title"], "glyph": glyph, "sub": sub });
+        let mut row = ticket_row(t, glyph, sub);
         if glyph == "run" && let (Some(step), Some(steps @ 1..)) = (t["step"].as_u64(), t["steps"].as_u64()) {
-            row["progress"] = json!((step as f64 / steps as f64 * 100.0).round() / 100.0);
+            row.progress = Some((step as f64 / steps as f64 * 100.0).round() / 100.0);
         }
         // A time the runner doesn't know is 0, which is no age to draw.
-        for at in ["since", "stepSince"] {
-            if let Some(ms @ 1..) = t[at].as_i64() { row[at] = json!(ms) }
-        }
+        let at = |key: &str| t[key].as_i64().filter(|ms| *ms >= 1);
+        row.since = at("since").map(|ms| json!(ms));
+        row.step_since = at("stepSince");
         out.row("running", rank, row);
     }
     let slots = match (request["running"]["used"].as_u64(), request["running"]["slots"].as_u64()) {
@@ -204,16 +295,16 @@ pub fn plan(request: &Value) -> Value {
         _ => String::new(),
     };
     out.section("running", 0, "Running now", slots, tickets.is_empty().then_some("Nothing is running."),
-        json!({ "reorder": request["reorder"] == true }));
+        Head { reorder: Some(request["reorder"] == true), ..Head::default() });
 
     let tickets = list("next", "tickets");
     for (rank, t) in tickets.iter().enumerate() {
         let (glyph, sub) = waiting(t);
-        out.row("next", rank, json!({ "id": t["task"], "task": t["task"], "key": t["key"], "title": t["title"], "glyph": glyph, "sub": sub }));
+        out.row("next", rank, ticket_row(t, glyph, sub));
     }
     let total = request["next"]["total"].as_u64().unwrap_or(0);
     out.section("next", 1, "Next, in order", count(total), tickets.is_empty().then_some("Nothing is queued. Move a ticket to To Do to put it in line."),
-        json!({ "more": (tickets.len() as u64) < total && tickets.len() < NEXT_MAX }));
+        Head { more: Some((tickets.len() as u64) < total && tickets.len() < NEXT_MAX), ..Head::default() });
 
     let mut initiatives = 0;
     for theme in list("initiatives", "initiatives") {
@@ -225,25 +316,30 @@ pub fn plan(request: &Value) -> Value {
             else if !next.is_empty() { format!("Next: {next}") }
             else if theme["paused"] == true { "Paused".into() }
             else { "No next step yet".into() };
-        let mut row = json!({ "id": theme["id"], "title": theme["name"], "icon": "route", "sub": sub, "meta": format!("{done} of {total}") });
-        if !text(&theme, "outcome").is_empty() { row["detail"] = theme["outcome"].clone() }
-        if request["edit"] == true { row["edit"] = json!(next) }
-        out.row("initiatives", initiatives, row);
+        out.row("initiatives", initiatives, PlanRow {
+            id: theme["id"].clone(), title: theme["name"].clone(), icon: Some("route"), sub, meta: Some(format!("{done} of {total}")),
+            detail: (!text(&theme, "outcome").is_empty()).then(|| theme["outcome"].clone()),
+            edit: (request["edit"] == true).then(|| next.to_string()),
+            ..PlanRow::default()
+        });
         initiatives += 1;
     }
-    if initiatives > 0 { out.section("initiatives", 2, "Initiatives", count(initiatives as u64), None, json!({})); }
+    if initiatives > 0 { out.section("initiatives", 2, "Initiatives", count(initiatives as u64), None, Head::default()); }
 
     let rulings = list("rulings", "rulings");
     for (rank, r) in rulings.iter().enumerate() {
         let key = r["keys"][0].as_str().map_or_else(|| format!("R-{}", r["number"]), str::to_string);
-        let mut row = json!({ "id": r["id"], "key": key, "title": r["decision"], "icon": "check", "sub": text(r, "why"), "since": r["at"], "keep": request["keep"] == true });
         let reversal = text(r, "reversal");
-        if !reversal.is_empty() { row["more"] = json!(format!("To reverse it: {reversal}")) }
-        out.row("rulings", rank, row);
+        out.row("rulings", rank, PlanRow {
+            id: r["id"].clone(), key: Some(json!(key)), title: r["decision"].clone(), icon: Some("check"), sub: text(r, "why").to_string(),
+            since: Some(r["at"].clone()), keep: Some(request["keep"] == true),
+            more: (!reversal.is_empty()).then(|| format!("To reverse it: {reversal}")),
+            ..PlanRow::default()
+        });
     }
     if !rulings.is_empty() {
         let total = request["rulings"]["total"].as_u64().unwrap_or(0);
-        out.section("rulings", 3, "Decided for you", count(total), None, json!({ "keepAll": request["keep"] == true && total > 1 }));
+        out.section("rulings", 3, "Decided for you", count(total), None, Head { keep_all: Some(request["keep"] == true && total > 1), ..Head::default() });
     }
     json!({ "changes": { "planSection": { "put": out.sections }, "planRow": { "put": out.rows } } })
 }

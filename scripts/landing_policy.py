@@ -147,6 +147,7 @@ SCRIPT_USERS = {
     'scripts/gate_disk.py': None,  # Full: imported by lane-gate.py and landing-gate at admission.
     'scripts/gate_sccache.py': None,  # Full: optional compiler wrapper applied to every gate family.
     'scripts/gate_evidence.py': None,  # Full: canonical evidence planner and execution attest every family.
+    'scripts/check-wasm-dts.py': {'wire'},  # gen-wire-types.sh runs it, so ci.yml wire's wire-types step does (ov-1997). Leaf checker; reads crates/web and wasm.d.ts.
     'scripts/gen-wire-types.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gh-api-retry.sh': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/gh-download-test.sh': {'wire'},  # ci.yml wire invokes this shell test against a fake gh on PATH.

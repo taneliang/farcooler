@@ -131,6 +131,8 @@ declare module 'fc-web' {
   /// error}). Pure; no I/O.
   export function recoveryView(count: number, current: boolean): string
   export function planView(request: string): string
+  /// The workflow runs' presentation (crates/client's `workflow_presentation`), JSON in and out.
+  export function workflowPresentation(request: string): string
   export function workspacePageAvailable(page: string, workspace: boolean, ticket: boolean): boolean
   export function workspaceLayout(request: string): string
   /** The Engine view's words (`engine_page::words`), as a JSON object. */
@@ -188,6 +190,8 @@ declare module 'fc-web' {
     /// Hold the silence rule off while ICE restarts, or let it go (ov-1653).
     hold(on: boolean): void
     terminal_writer_supported(): boolean
+    /// Whether this browser's grant may start and restart terminals (Control).
+    may_operate(): boolean
     on_terminal_writer_change(listener: ((terminal: string | null) => void) | undefined): void
     terminal_writer(terminal: string, action: string): Promise<string>
     web_review(workspace: string, ticket: string, request: string): Promise<string>
@@ -210,9 +214,6 @@ declare module 'fc-web' {
     work_inventory(): Promise<string>
     work_intent(intent: string): Promise<string | undefined>
     workflow_call(method: string, args: string): Promise<string>
-    /// The runner's events (ov-1762) as `event_json` writes them, `listener(json)` for
-    /// each and `{"kind":"lost"}` when no more will come; `undefined` stops it.
-    subscribe(listener: ((json: string) => void) | undefined): void
     terminals(): Promise<string>
     attach(terminal: string, output: (bytes: Uint8Array) => void, ended: () => void): Promise<WebPane>
     /// Needs You in the phones' shape (crates/client's needs_you_json).

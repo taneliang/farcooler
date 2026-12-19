@@ -32,10 +32,114 @@
 //! The runner's `rev` would not do: it starts again in each new projection
 //! (a restarted daemon, a rebuilt projector), so a row's `rev` can go down.
 
+use serde::Serialize;
 use serde_json::{Value, json};
+use typeshare::typeshare;
 
 use crate::conversation_words::{self, Words};
 use crate::plan_view::words::{Style, capitalize};
+
+/// One row of an agent's thread (the runner's `agent.rows`), by row id,
+/// as the core projects it for the pane.
+#[typeshare]
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub id: String,
+    /// The thread it belongs to: its terminal.
+    pub thread: String,
+    /// Its place, never renumbered: the history cursor.
+    #[typeshare(serialized_as = "I54")]
+    pub ord: u64,
+    /// How it is drawn; the words are the core's. `turn` is the person's
+    /// message, `prose` the agent's (Markdown), `tool` one line for a call,
+    /// `files` what the agent sent, with `text` its caption, `notice` anything
+    /// nobody typed.
+    #[typeshare(typescript(type = "'turn' | 'prose' | 'tool' | 'files' | 'ask' | 'notice'"))]
+    pub kind: &'static str,
+    pub text: String,
+    /// What a tool's line opens to (ov-1895); none when there is nothing to show.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<RowDetail>,
+    /// The files the row draws: a send's, a message's own images, or the
+    /// images a reply's Markdown names (each with the `src` it names).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "readonly RowFile[]"))]
+    pub files: Option<Vec<RowFile>>,
+    /// The newest turn, while the agent is on it: Send becomes Stop.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub working: Option<bool>,
+    /// A `notice` that is a turn nobody typed: it starts and ends the agent's
+    /// work like any turn, and with no words it draws no line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<bool>,
+    /// A tool line's state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "'run' | 'done' | 'fail'"))]
+    pub state: Option<&'static str>,
+    /// A tool line's icon, the word before its path ("Read"), and the whole
+    /// line while it runs ("Editing chat.css"). A ticket's Activity opens the
+    /// line to `detail.result`, and shows it unasked when the call failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "'file-text' | 'pencil' | 'search' | 'sparkle' | 'square-terminal'"))]
+    pub icon: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verb: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
+    /// A note under the row, in the core's words ("Waiting to send").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'static str>,
+    /// When it happened (ms), where the row says: what places a landing
+    /// among the rows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(serialized_as = "Option<I54>")]
+    pub at: Option<i64>,
+}
+
+/// What a call was called with, the lines an edit changed, and what it
+/// answered, as the runner cut them.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct RowDetail {
+    #[typeshare(typescript(type = "string"))]
+    pub name: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(typescript(type = "readonly (readonly string[])[]"))]
+    pub diff: Option<Vec<Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+}
+
+/// One file of a thread's row: what the runner is asked for (a send's file, or
+/// a message's image, by its row and place, never a path), and how the runner
+/// says to draw it.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct RowFile {
+    #[typeshare(typescript(type = "'file' | 'image'"))]
+    pub from: &'static str,
+    pub row: String,
+    #[typeshare(serialized_as = "I54")]
+    pub index: u64,
+    #[typeshare(typescript(type = "string"))]
+    pub name: Value,
+    #[typeshare(typescript(type = "string"))]
+    pub mime: Value,
+    /// Its size in words, "48 KB"; empty when the runner doesn't say.
+    #[typeshare(typescript(type = "string"))]
+    pub size: Value,
+    /// A picture to draw, and whether to draw it before it is asked for.
+    pub image: bool,
+    pub auto: bool,
+    /// Small enough to fetch at all.
+    pub fetchable: bool,
+    /// The destination a reply's Markdown names it by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
+}
 
 /// What the composer says for each word a message or a file is refused with:
 /// the conversation's own sentences, and the two only this composer needs.
@@ -147,122 +251,104 @@ fn entity(row: &Value, thread: &str) -> Option<Value> {
             let nobody = body["notice"].as_bool().unwrap_or(false) || !body["harness"].is_null();
             let working = body["outcome"].is_null() && body["activity"].as_str() == Some("Busy");
             let kind = if typed && !nobody { "turn" } else { "notice" };
-            (kind, text("prompt"), json!({ "working": working, "turn": kind == "notice", "files": pictures(&body["images"], id) }))
+            let extra = Row { working: working.then_some(true), turn: (kind == "notice").then_some(true), files: pictures(&body["images"], id), ..Row::default() };
+            (kind, text("prompt"), extra)
         }
-        "Prose" => ("prose", text("text"), json!({ "files": sent(&body["images"], id) })),
+        "Prose" => ("prose", text("text"), Row { files: sent(&body["images"], id), ..Row::default() }),
         "Tool" if !body["sent"].is_null() => {
             let caption = body["sent"]["caption"].as_str().unwrap_or_default().to_string();
-            ("files", caption, json!({ "files": sent(&body["sent"]["files"], id) }))
+            ("files", caption, Row { files: sent(&body["sent"]["files"], id), ..Row::default() })
         }
         "Tool" => {
             let summary = text("summary");
             let name = text("name");
             let (icon, verb) = tool_look(&name);
-            let mut extra = json!({ "state": state(body["status"].as_str()), "detail": detail(body), "icon": icon });
+            let state = state(body["status"].as_str());
+            let mut extra = Row { state: Some(state), detail: detail(body), icon: Some(icon), ..Row::default() };
             if let Some((past, now)) = verb.filter(|_| !summary.is_empty()) {
-                extra["verb"] = json!(past);
-                if extra["state"] == "run" { extra["doing"] = json!(format!("{now} {summary}")) }
+                extra.verb = Some(past);
+                if state == "run" { extra.doing = Some(format!("{now} {summary}")) }
             }
             ("tool", if summary.is_empty() { name } else { summary }, extra)
         }
         "Subagent" => {
             let line = [text("type_words"), text("description")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
             let status = match body["status"].as_str() { Some("Running") => "Running", Some("Completed") => "Done", _ => "Failed" };
-            ("tool", line, json!({ "state": state(Some(status)), "icon": "sparkle" }))
+            ("tool", line, Row { state: Some(state(Some(status))), icon: Some("sparkle"), ..Row::default() })
         }
         "Ask" => {
             let asked = text("text");
             let said = if body["answered"].as_bool().unwrap_or(false) { "Answered" } else { "Asked" };
-            ("notice", format!("{said}: {asked}"), json!({}))
+            ("notice", format!("{said}: {asked}"), Row::default())
         }
         "Queued" => match body["state"].as_str() {
             Some("Withdrawn" | "Sent") => return None,
-            _ => ("turn", text("text"), json!({ "note": "Waiting to send" })),
+            _ => ("turn", text("text"), Row { note: Some("Waiting to send"), ..Row::default() }),
         },
-        "Notice" => ("notice", text("text"), json!({})),
-        "Handoff" => ("notice", text("reason"), json!({})),
-        "Gap" => ("notice", "Part of this conversation couldn't be read.".to_string(), json!({})),
+        "Notice" => ("notice", text("text"), Row::default()),
+        "Handoff" => ("notice", text("reason"), Row::default()),
+        "Gap" => ("notice", "Part of this conversation couldn't be read.".to_string(), Row::default()),
         _ => return None,
     };
-    if words.trim().is_empty() && kind != "turn" && extra["turn"] != true && extra["files"].is_null() {
+    if words.trim().is_empty() && kind != "turn" && extra.turn != Some(true) && extra.files.is_none() {
         return None;
     }
-    let mut out = json!({ "id": id, "thread": thread, "ord": ord, "kind": kind, "text": words });
-    // When it happened, where the row says: what places a landing among the rows.
-    if let Some(at) = ["started_ms", "at_ms", "asked_ms"].iter().find_map(|key| body[*key].as_i64()) {
-        out["at"] = json!(at);
-    }
-    for (key, value) in extra.as_object().into_iter().flatten() {
-        if value != &json!(false) && !value.is_null() { out[key] = value.clone() }
-    }
-    Some(crate::glacier_shell::entity(out))
+    Some(crate::glacier_shell::entity_of(&Row {
+        id: id.to_string(),
+        thread: thread.to_string(),
+        ord,
+        kind,
+        text: words,
+        // When it happened, where the row says: what places a landing among the rows.
+        at: ["started_ms", "at_ms", "asked_ms"].iter().find_map(|key| body[*key].as_i64()),
+        ..extra
+    }))
 }
 
-/// What a call's line opens to, or null when there is nothing behind it: its
+/// What a call's line opens to, or None when there is nothing behind it: its
 /// name, its input, an edit's lines and its answer, as the runner cut them.
-fn detail(tool: &Value) -> Value {
-    let mut out = json!({});
-    for key in ["input", "result"] {
-        if let Some(text) = tool[key].as_str().filter(|text| !text.is_empty()) {
-            out[key] = json!(text);
-        }
-    }
-    let hunks: Vec<&Value> = tool["diff"].as_array().into_iter().flatten().map(|hunk| &hunk["lines"]).collect();
-    if !hunks.is_empty() {
-        out["diff"] = json!(hunks);
-    }
-    if out.as_object().is_some_and(|o| o.is_empty()) {
-        return Value::Null;
-    }
-    out["name"] = tool["name"].clone();
-    out
+fn detail(tool: &Value) -> Option<RowDetail> {
+    let said = |key: &str| tool[key].as_str().filter(|text| !text.is_empty()).map(str::to_string);
+    let hunks: Vec<Value> = tool["diff"].as_array().into_iter().flatten().map(|hunk| hunk["lines"].clone()).collect();
+    let detail = RowDetail { name: tool["name"].clone(), input: said("input"), diff: (!hunks.is_empty()).then_some(hunks), result: said("result") };
+    (detail.input.is_some() || detail.diff.is_some() || detail.result.is_some()).then_some(detail)
 }
 
-/// The files of a send, or the sent images a reply's Markdown names, or null
+/// The files of a send, or the sent images a reply's Markdown names, or None
 /// for none. A reply's carry `src` and the row that sent them; a send's are on
 /// `row` itself, by their place.
-fn sent(files: &Value, row: &str) -> Value {
-    let files: Vec<Value> = files
+fn sent(files: &Value, row: &str) -> Option<Vec<RowFile>> {
+    let files: Vec<RowFile> = files
         .as_array()
         .into_iter()
         .flatten()
         .enumerate()
         .map(|(at, file)| {
             let flag = |key: &str| file[key].as_bool().unwrap_or(false);
-            let mut out = json!({
-                "from": "file", "row": file["row"].as_str().unwrap_or(row), "index": file["index"].as_u64().unwrap_or(at as u64),
-                "name": file["name"], "mime": file["mime"], "size": file["size_words"],
-                "image": flag("image"), "auto": flag("auto"), "fetchable": flag("fetchable"),
-            });
-            if let Some(src) = file["src"].as_str() {
-                out["src"] = json!(src);
+            RowFile {
+                from: "file", row: file["row"].as_str().unwrap_or(row).to_string(), index: file["index"].as_u64().unwrap_or(at as u64),
+                name: file["name"].clone(), mime: file["mime"].clone(), size: file["size_words"].clone(),
+                image: flag("image"), auto: flag("auto"), fetchable: flag("fetchable"),
+                src: file["src"].as_str().map(str::to_string),
             }
-            out
         })
         .collect();
-    if files.is_empty() { Value::Null } else { json!(files) }
+    (!files.is_empty()).then_some(files)
 }
 
-/// The images a person's message carried, or null for none.
-fn pictures(images: &Value, row: &str) -> Value {
-    if images.as_array().is_none_or(Vec::is_empty) {
-        return Value::Null;
-    }
+/// The images a person's message carried, or None for none.
+fn pictures(images: &Value, row: &str) -> Option<Vec<RowFile>> {
+    let images = images.as_array().filter(|images| !images.is_empty())?;
     let said = conversation_words::words(Style::Material, "").phrases;
     let name = said.get("image_attached").map_or("", String::as_str);
-    let files: Vec<Value> = images
-        .as_array()
-        .into_iter()
-        .flatten()
+    Some(images
+        .iter()
         .enumerate()
-        .map(|(at, image)| {
-            json!({
-                "from": "image", "row": row, "index": at, "name": name.replace("{n}", &(at + 1).to_string()), "mime": image["mime"],
-                "size": "", "image": true, "auto": true, "fetchable": true,
-            })
+        .map(|(at, image)| RowFile {
+            from: "image", row: row.to_string(), index: at as u64, name: json!(name.replace("{n}", &(at + 1).to_string())), mime: image["mime"].clone(),
+            size: json!(""), image: true, auto: true, fetchable: true, src: None,
         })
-        .collect();
-    json!(files)
+        .collect())
 }
 
 /// A call's icon (the client's sprite names it), and the word before what it was called with where that is a path or

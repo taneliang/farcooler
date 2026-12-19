@@ -226,7 +226,10 @@ Every topic reads again after a reconnect and on `events_missed`. Resuming from 
 
 ## Adding a screen or an entity
 
-**A new entity.** Add its fields to `Entities` in `protocol/messages.ts` and its name to `KINDS` beside it. That is the one place. The store, the sync layer and optimistic writes handle every kind the same way. Then add its selectors in `select/`. If its source is new, add a `Topic` variant and its `topicKey` case in the same file, and give the transports a reader for it.
+**A new entity.** Its fields are a `#[typeshare]` view model in crates/client's `glacier_*.rs`, which
+`scripts/gen-wire-types.sh` generates into `protocol/wire-types.ts` (ov-1997). Add the model there, run the script, then
+name it in `Entities` in `protocol/messages.ts` and add its name to `KINDS` beside it. A new field of an entity is
+one edit, to its Rust model, and the script: TypeScript fails to compile where the two sides drift. The store, the sync layer and optimistic writes handle every kind the same way. Then add its selectors in `select/`. If its source is new, add a `Topic` variant and its `topicKey` case in the same file, and give the transports a reader for it.
 
 **A new screen.** Write `screens/<Name>.tsx`. It calls `useTopic` for what it reads, uses `useSelector` with selectors from `select/`, writes through `useGlacier().actions`, and draws its rows with `VirtualList`. If it has its own URL, add its name to `Screen` in `route/route.ts`. It needs no timer, fetch or module state, and the lint rejects all three.
 
