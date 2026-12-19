@@ -22,8 +22,10 @@ import java.security.Signature
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 
-/// The spike's device module (ov-1945): a session key that never leaves the
-/// Android Keystore, and passkeys through Credential Manager.
+/// The device module (ov-1945, ov-1965): a session key that never leaves the
+/// Android Keystore, and passkeys through Credential Manager. R8 keeps
+/// Credential Manager's Play services provider by this library's own
+/// consumer rules (consumer-rules.pro).
 class FcDeviceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("FcDevice")
@@ -72,6 +74,27 @@ class FcDeviceModule : Module() {
         update(data.toByteArray(Charsets.UTF_8))
       }.sign()
       Base64.encodeToString(signature, Base64.NO_WRAP)
+    }
+
+    /// The session key's signature over raw bytes (base64 in, base64 DER
+    /// out): what an SSH login asks it to sign (ov-1965).
+    Function("signBytes") { alias: String, data: String ->
+      val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      val entry = store.getEntry(alias, null) as? KeyStore.PrivateKeyEntry
+        ?: throw CodedException("ERR_NO_KEY", "No session key named $alias", null)
+      val signature = Signature.getInstance("SHA256withECDSA").apply {
+        initSign(entry.privateKey)
+        update(Base64.decode(data, Base64.NO_WRAP))
+      }.sign()
+      Base64.encodeToString(signature, Base64.NO_WRAP)
+    }
+
+    /// Deletes the session key: the runner refused it, or the person signed out.
+    Function("forgetSessionKey") { alias: String ->
+      val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      val had = store.containsAlias(alias)
+      if (had) store.deleteEntry(alias)
+      had
     }
 
     AsyncFunction("passkeyCreate") Coroutine { requestJson: String ->

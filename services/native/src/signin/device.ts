@@ -1,0 +1,81 @@
+/// This phone's sign-in (ov-1965): the passkey through Credential Manager and
+/// a Keystore session key, as the two signers fc-web's sign-in asks for. A
+/// browser hands fc-web `navigator.credentials.get` and a WebCrypto key; the
+/// app hands it these, so the runner's enrollment, its login and its session
+/// keys are the web's, unchanged (crates/daemon `enrollment::session_keys`).
+///
+/// - **The passkey** is made for the app host (the RP ID every passkey of this
+///   channel has), which Play services allows only because the host's
+///   `assetlinks.json` names this build's certificate. Its assertions say
+///   `android:apk-key-hash:…`, which the runner takes for that certificate
+///   alone (proto/android-apps.json).
+/// - **The session key** is made in the Keystore (StrongBox, else the TEE),
+///   never leaves it, and signs each reconnect for the seven days the runner
+///   gives it, with no prompt. The passkey's verified signature enrolls it,
+///   as a browser's.
+///
+/// No React Native imports: the Node tests run this over a fake module.
+
+import { type Assertion, assertionOf, createRequest, fromB64, getRequest, madePasskey, passkeyLine, pointOf, rawSignature, sessionLine, toB64 } from './webauthn'
+
+/// What this needs of modules/fc-device.
+export interface DeviceModule {
+  sessionKey(alias: string): { publicKey: string; securityLevel: string; hardware: boolean }
+  signBytes(alias: string, data: string): string
+  forgetSessionKey(alias: string): boolean
+  passkeyCreate(requestJson: string): Promise<string>
+  passkeyGet(requestJson: string): Promise<string>
+}
+
+/// Credential Manager's refusal, as the word fc-web and the screens read:
+/// `declined` (the person closed the sheet), `exists` (this phone already has
+/// one), `no_provider` (no Play services or no Google account: below Android
+/// 14 the only passkey provider), else `failed`.
+export function refusal(error: unknown): Error {
+  const text = String((error as Error)?.message ?? error)
+  if (/Cancellation/.test(text)) return new Error('declined')
+  if (/INVALID_STATE|InvalidState|already/i.test(text)) return new Error('exists')
+  if (/no provider|NoCredential|ProviderConfiguration/i.test(text)) return new Error('no_provider')
+  return new Error('failed')
+}
+
+/// A new passkey for `rpId`, and the line its enrollment offers as Key A.
+/// `challenge` is the runner's: no attestation is asked, so it proves only
+/// that this answer is fresh.
+export async function makePasskey(device: DeviceModule, o: { rpId: string; userId: Uint8Array; name: string; challenge: Uint8Array; exclude?: Uint8Array[] }) {
+  let json: string
+  try {
+    json = await device.passkeyCreate(createRequest(o))
+  } catch (e) {
+    throw refusal(e)
+  }
+  const made = madePasskey(json)
+  return { ...made, json, line: passkeyLine(made.spki, o.rpId, 'farcooler-app') }
+}
+
+/// fc-web's `assert(challenge, verify)` over this phone's passkey `id`.
+export function passkeyAssert(device: DeviceModule, rpId: string, id: Uint8Array) {
+  return async (challenge: Uint8Array, verify = false): Promise<Assertion> => {
+    let json: string
+    try {
+      json = await device.passkeyGet(getRequest({ rpId, challenge, allow: [id], verify }))
+    } catch (e) {
+      throw refusal(e)
+    }
+    return assertionOf(json)
+  }
+}
+
+/// The Keystore session key named `alias`: its line, where it lives, and
+/// fc-web's `sign(data)`, r then s.
+export function sessionKey(device: DeviceModule, alias: string) {
+  const key = device.sessionKey(alias)
+  const point = pointOf(fromB64(key.publicKey))
+  return {
+    line: sessionLine(point),
+    point,
+    securityLevel: key.securityLevel,
+    hardware: key.hardware,
+    sign: async (data: Uint8Array): Promise<ArrayBuffer> => rawSignature(fromB64(device.signBytes(alias, toB64(data)))).buffer as ArrayBuffer,
+  }
+}

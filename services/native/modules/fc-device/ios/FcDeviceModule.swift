@@ -51,6 +51,28 @@ public class FcDeviceModule: Module {
       throw SpikeException("No session key named \(alias)")
     }
 
+    Function("signBytes") { (alias: String, data: String) -> String in
+      guard let bytes = Data(base64Encoded: data) else { throw SpikeException("Not base64") }
+      let defaults = UserDefaults.standard
+      if let blob = defaults.data(forKey: "fc.session.se.\(alias)") {
+        let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob)
+        return try key.signature(for: bytes).derRepresentation.base64EncodedString()
+      }
+      if let raw = defaults.data(forKey: "fc.session.sw.\(alias)") {
+        let key = try P256.Signing.PrivateKey(rawRepresentation: raw)
+        return try key.signature(for: bytes).derRepresentation.base64EncodedString()
+      }
+      throw SpikeException("No session key named \(alias)")
+    }
+
+    Function("forgetSessionKey") { (alias: String) -> Bool in
+      let defaults = UserDefaults.standard
+      let had = defaults.data(forKey: "fc.session.se.\(alias)") != nil || defaults.data(forKey: "fc.session.sw.\(alias)") != nil
+      defaults.removeObject(forKey: "fc.session.se.\(alias)")
+      defaults.removeObject(forKey: "fc.session.sw.\(alias)")
+      return had
+    }
+
     AsyncFunction("passkeyCreate") { (_: String) -> String in
       throw SpikeException("Passkeys are not in the iOS spike (reports/ov-1945)")
     }

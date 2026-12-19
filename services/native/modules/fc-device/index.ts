@@ -22,6 +22,10 @@ interface Native {
   sessionKey(alias: string): SessionKey
   /// An ECDSA P-256 SHA-256 signature over the UTF-8 of `data`, as base64 DER.
   sign(alias: string, data: string): string
+  /// The same over raw bytes, base64 in: what an SSH login signs (ov-1965).
+  signBytes(alias: string, data: string): string
+  /// Deletes the session key; whether there was one.
+  forgetSessionKey(alias: string): boolean
   /// WebAuthn through the platform (Credential Manager, ASAuthorization): the
   /// request and the response are the WebAuthn JSON forms.
   passkeyCreate(requestJson: string): Promise<string>

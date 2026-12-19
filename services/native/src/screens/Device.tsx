@@ -1,5 +1,5 @@
-/// The spike's device checks (ov-1945): the session key, a passkey sign-in to
-/// the local test runner, a local push, and which update is running. Each
+/// The device checks (ov-1945, ov-1965): the session key, a passkey sign-in to
+/// the local test runner (src/signin/walk.ts), a local push, and which update is running. Each
 /// result is shown and sent to the local test setup's log, so the report can
 /// quote what the device said. `run` (farcooler-spike://device?run=1) runs
 /// them all as the screen opens, for a headless emulator with no one to tap.
@@ -11,10 +11,16 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 
 import { FcDevice } from '../../modules/fc-device'
 import { BUILD_NOTE } from '../build-note'
+import { sessionKey } from '../signin/device'
+import { signInWalk } from '../signin/walk'
+import { fromB64, toB64 } from '../signin/webauthn'
 import { useTheme } from '../shared/theme'
 
-/// The local test setup, as the Android emulator reaches the computer it runs on.
-export const LOCAL = Platform.OS === 'android' ? 'http://10.0.2.2:8787' : 'http://localhost:8787'
+/// The local test setup, on the computer the device is plugged into or the
+/// emulator runs on: `adb reverse tcp:8787 tcp:8787` makes the phone's own
+/// 127.0.0.1 the computer's (ov-1965), which 10.0.2.2, the emulator's alias,
+/// never is on a phone. The updates URL in app.json is still 10.0.2.2.
+export const LOCAL = 'http://127.0.0.1:8787'
 const ALIAS = 'fc-session'
 
 Notifications.setNotificationHandler({
@@ -32,21 +38,23 @@ export const note = (what: string, detail: object) => post('/note', { what, ...d
 type Result = { ok: boolean; text: string }
 
 export const CHECKS: Record<string, () => Promise<string>> = {
+  /// The Keystore key signs a runner's challenge as an SSH login asks it to
+  /// (raw bytes, r then s), and the runner checks it against the key's line:
+  /// what an emulator can show, with no passkey to enroll it.
   async sessionKey() {
-    const key = FcDevice.sessionKey(ALIAS)
-    const challenge = `fc-session-${Date.now()}`
-    const signature = FcDevice.sign(ALIAS, challenge)
-    const { ok } = await post('/session', { publicKey: key.publicKey, signature, challenge, securityLevel: key.securityLevel })
-    return `${key.securityLevel}${key.hardware ? ' (hardware)' : ''}, attestation chain ${key.chain ?? '–'}${key.root ? ` to ${key.root}` : ''}; the runner ${ok ? 'checked' : 'REFUSED'} its signature`
+    const info = FcDevice.sessionKey(ALIAS)
+    const key = sessionKey(FcDevice, ALIAS)
+    const { challenge } = await post('/session/options', {})
+    const signature = toB64(new Uint8Array(await key.sign(fromB64(challenge))))
+    const { ok } = await post('/session/check', { line: key.line, challenge, signature, securityLevel: key.securityLevel })
+    return `${info.securityLevel}${info.hardware ? ' (hardware)' : ''}, attestation chain ${info.chain ?? '–'}${info.root ? ` to ${info.root}` : ''}; the runner ${ok ? 'checked' : 'REFUSED'} its signature`
   },
+  /// Device sign-in (ov-1965): the passkey made and signed in with through
+  /// Credential Manager, the Keystore session key enrolled by that verified
+  /// login, then two reconnects signed by the key alone.
   async passkey() {
-    const options = await post('/passkey/register/options', {})
-    const made = JSON.parse(await FcDevice.passkeyCreate(JSON.stringify(options)))
-    await post('/passkey/register', made)
-    const login = await post('/passkey/login/options', {})
-    const signed = JSON.parse(await FcDevice.passkeyGet(JSON.stringify(login)))
-    const { origin } = await post('/passkey/login', signed)
-    return `signed in, origin ${origin}`
+    const walked = await signInWalk({ device: FcDevice, alias: ALIAS, post })
+    return `signed in from ${walked.origin}; session key ${walked.securityLevel} enrolled, ${walked.reconnects} reconnects with no prompt`
   },
   async push() {
     const { granted } = await Notifications.requestPermissionsAsync()

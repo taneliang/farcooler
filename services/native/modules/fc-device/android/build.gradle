@@ -11,6 +11,9 @@ android {
   defaultConfig {
     versionCode 1
     versionName "0.0.1"
+    // Credential Manager finds its Play services provider by reflection, so
+    // R8 must keep it in any release build that takes this module (ov-1965).
+    consumerProguardFiles "consumer-rules.pro"
   }
 }
 

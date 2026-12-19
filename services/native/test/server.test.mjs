@@ -3,13 +3,13 @@
 // software authenticator playing the device.
 
 import assert from 'node:assert/strict'
-import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { makeRunner, multipart, newestManifest, sha256 } from '../local/server.mjs'
+import { androidOrigin, multipart, newestManifest, passkeyOrigins, sha256 } from '../local/server.mjs'
 
 const b64url = buf => Buffer.from(buf).toString('base64url')
 
@@ -46,45 +46,16 @@ test('serves the newest update for the runtime asked, with protocol 1 hashes', (
   assert.ok(body.endsWith(`--${boundary}--\r\n`))
 })
 
-/// A software authenticator: what Credential Manager's JSON would carry.
-function authenticator(rpId, origin) {
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const spki = publicKey.export({ format: 'der', type: 'spki' })
-  const clientData = (type, challenge) => b64url(JSON.stringify({ type, challenge, origin }))
-  return {
-    create: options => ({
-      id: 'cred-1', type: 'public-key',
-      response: { clientDataJSON: clientData('webauthn.create', options.challenge), publicKey: b64url(spki), publicKeyAlgorithm: -7 },
-    }),
-    get: (options, flags = 0x05) => {
-      const clientDataJSON = clientData('webauthn.get', options.challenge)
-      const auth = Buffer.concat([sha256(Buffer.from(rpId)), Buffer.from([flags]), Buffer.alloc(4)])
-      const signature = sign('sha256', Buffer.concat([auth, sha256(Buffer.from(clientDataJSON, 'base64url'))]), privateKey)
-      return { id: 'cred-1', type: 'public-key', response: { clientDataJSON, authenticatorData: b64url(auth), signature: b64url(signature) } }
-    },
-  }
-}
-
-test('signs in with a passkey: ES256 only, each challenge once, user verified', () => {
-  const runner = makeRunner('localhost')
-  const device = authenticator('localhost', 'android:apk-key-hash:abc')
-  const options = runner.registerOptions()
-  assert.deepEqual(options.pubKeyCredParams, [{ type: 'public-key', alg: -7 }])
-  assert.equal(runner.register(device.create(options)).origin, 'android:apk-key-hash:abc')
-  assert.throws(() => runner.register(device.create(options)), /challenge/)
-
-  const login = runner.loginOptions()
-  assert.equal(runner.login(device.get(login)).ok, true)
-  assert.throws(() => runner.login(device.get(login)), /challenge/)
-  assert.throws(() => runner.login(device.get(runner.loginOptions(), 0x01)), /verified/)
-  assert.throws(() => runner.login(authenticator('localhost', 'x').get(runner.loginOptions())), /signature/)
-})
-
-test('takes a session key only with its signature', () => {
-  const runner = makeRunner('localhost')
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-  const spki = publicKey.export({ format: 'der', type: 'spki' }).toString('base64')
-  const signature = sign('sha256', Buffer.from('c1'), privateKey).toString('base64')
-  assert.equal(runner.session({ publicKey: spki, signature, challenge: 'c1', securityLevel: 'tee' }).ok, true)
-  assert.equal(runner.session({ publicKey: spki, signature, challenge: 'c2', securityLevel: 'tee' }).ok, false)
+/// The stand-in runner's passkey and session-key rules are walked in
+/// signin.test.mjs, through the app's own sign-in code.
+test('takes an assertion from the page, and from an Android build only when listed', () => {
+  const print = Array.from({ length: 32 }, (_, i) => i.toString(16).toUpperCase().padStart(2, '0')).join(':')
+  assert.equal(androidOrigin(print), 'android:apk-key-hash:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8')
+  assert.throws(() => androidOrigin(print.toLowerCase()), /fingerprint/)
+  const host = 'app.canary.farcooler.com'
+  assert.deepEqual(passkeyOrigins(host, { hosts: {} }), [`https://${host}`])
+  assert.deepEqual(passkeyOrigins(host, { hosts: { [host]: [{ package: 'dev.farcooler.app', sha256_cert_fingerprints: [print] }] } }), [`https://${host}`, androidOrigin(print)])
+  assert.deepEqual(passkeyOrigins(host, { hosts: {} }, [print]), [`https://${host}`, androidOrigin(print)])
+  // The shipped list, as the runner reads it (crates/protocol android_apps).
+  assert.equal(passkeyOrigins(host)[0], `https://${host}`)
 })

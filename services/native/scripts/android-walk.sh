@@ -43,6 +43,8 @@ count() { log | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8")
 shot() { adb exec-out screencap -p > "$shots/$1.png"; echo "shot $1"; }
 open() { adb shell am start -W -a android.intent.action.VIEW -d "$1" $pkg >/dev/null; }
 
+# The device checks reach the local test setup at 127.0.0.1 (Device.tsx).
+adb reverse tcp:8787 tcp:8787
 adb install -r "$apk"
 adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS || true
 # A slow emulator's "isn't responding" dialogs would cover the screenshots.
