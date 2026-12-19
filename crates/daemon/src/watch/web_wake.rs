@@ -141,7 +141,8 @@ fn line_of(item: &farcooler_protocol::v1::NeedsYouItem, task: Option<Uuid>, term
     };
     let ticket = task.map(|t| t.to_string());
     let terminal = terminal.filter(|_| ticket.is_none()).map(|t| t.to_string());
-    Some(Line { id: item.id.clone(), line, about, ticket, terminal })
+    let workspace = Uuid::from_slice(&item.workspace_id).ok().map(|w| w.to_string());
+    Some(Line { id: item.id.clone(), line, about, ticket, terminal, workspace })
 }
 
 /// What an orchestrator's finished turn is, in a notification's words.
@@ -149,7 +150,7 @@ fn finished(o: &Outgoing<'_>) -> Summary {
     let who = if o.label.trim().is_empty() { "The orchestrator" } else { o.label };
     let terminal = o.terminal.map(str::to_string);
     let id = format!("finished:{}", o.terminal.unwrap_or_default());
-    Summary::new("finished", 1, vec![Line { id, line: format!("{who} is waiting for you"), about: o.subtitle.to_string(), ticket: None, terminal }])
+    Summary::new("finished", 1, vec![Line { id, line: format!("{who} is waiting for you"), about: o.subtitle.to_string(), ticket: None, terminal, workspace: None }])
 }
 
 /// What a read of the list holds that the browsers haven't been told.

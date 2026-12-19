@@ -162,6 +162,9 @@ pub struct Line {
     pub ticket: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal: Option<String>,
+    /// Its workspace, so the tap lands on that workspace's Board.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
 }
 
 /// What a wake is about.

@@ -3,8 +3,10 @@
 // You line only when there is nothing new. Run in Node, since workerd won't
 // evaluate a script from a string.
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
+import { parseRoute } from '../src/client/glacier/route/route'
+import { WorkspaceHistory } from '../src/client/workspace-history'
 import { pushWorker } from '../src/web-push-worker'
 import fixture from '../../../test/fixtures/notice-seal.json'
 
@@ -199,10 +201,11 @@ describe('what a sealed notice is about (ov-1926)', () => {
     expect(worker.opened).toEqual(['/?view=needs'])
   })
 
+  const space = '3c0ffee0-0000-4000-8000-0000000000a1'
   it('names one thing and its ask, and a tap opens that ticket; a finished turn opens its pane', async () => {
     const ticket = '6f1c0d1e-0000-4000-8000-000000001899'
     const pane = '0a7e0000-0000-4000-8000-00000000000b'
-    const one = { v: 1, kind: 'needs', count: 1, lines: [{ id: `decision:${ticket}`, line: 'ov-1899 needs your decision', about: '7-day session keys', ticket }] }
+    const one = { v: 1, kind: 'needs', count: 1, lines: [{ id: `decision:${ticket}`, line: 'ov-1899 needs your decision', about: '7-day session keys', ticket, workspace: space }] }
     const done = { v: 1, kind: 'finished', count: 1, lines: [{ id: `finished:${pane}`, line: 'Overnight orchestrator is waiting for you', about: 'Batch 3 is landed.', terminal: pane }] }
     const notices = [
       { id: 'f-1', kind: 'orchestrator_finished', title: 'Orchestrator finished', body: 'Its turn ended.', createdAt: 3, sealed: [{ k: FP, c: await sealTo(fixture.point, done) }] },
@@ -212,11 +215,11 @@ describe('what a sealed notice is about (ov-1926)', () => {
     await worker.push()
     expect(worker.shown.map(n => [n.title, n.options.body, n.options.data!.open])).toEqual([
       ['Overnight orchestrator is waiting for you', 'Batch 3 is landed.', `/?runner=run-1&terminal=${pane}`],
-      ['ov-1899 needs your decision', '7-day session keys', `/?runner=run-1&ticket=${ticket}`],
+      ['ov-1899 needs your decision', '7-day session keys', `/?runner=run-1&workspace=${space}&view=board&ticket=${ticket}`],
     ])
     await worker.click(worker.shown[0])
     await worker.click(worker.shown[1])
-    expect(worker.opened).toEqual([`/?runner=run-1&terminal=${pane}`, `/?runner=run-1&ticket=${ticket}`])
+    expect(worker.opened).toEqual([`/?runner=run-1&terminal=${pane}`, `/?runner=run-1&workspace=${space}&view=board&ticket=${ticket}`])
   })
 
   it("puts every runner's notices in one notification, not a stack", async () => {
@@ -249,9 +252,36 @@ describe('what a sealed notice is about (ov-1926)', () => {
 
   it('opens only a link of its own making', async () => {
     const worker = load(() => Response.json({ notices: [] }))
-    for (const open of ['https://evil.example/', '//evil.example', '/?runner=run-1&ticket=../../x', 'javascript:alert(1)']) {
-      await worker.click({ title: '', options: { body: '', tag: 'needs-you', data: { open } } })
+    const ticket = '6f1c0d1e-0000-4000-8000-000000001899'
+    const refused = ['https://evil.example/', '//evil.example', '/?runner=run-1&ticket=../../x', 'javascript:alert(1)',
+      `/?runner=run-1&view=board&ticket=${ticket}&next=//evil.example`, `/?runner=run-1&workspace=x&view=board&ticket=${ticket}`]
+    for (const open of refused) await worker.click({ title: '', options: { body: '', tag: 'needs-you', data: { open } } })
+    expect(worker.opened).toEqual(Array(refused.length).fill('/?view=needs'))
+  })
+
+  // The bug this caught: the link named the ticket and no view, so a phone read it as Home and the old pages as
+  // their own landing. Followed here the way the app reads it; frame-part.mjs follows it in a phone-sized Chromium.
+  it("a tap on one lands on that ticket's page on the Board, on a phone and on the old pages", async () => {
+    const ticket = '6f1c0d1e-0000-4000-8000-000000001899'
+    const one = { v: 1, kind: 'needs', count: 1, lines: [{ id: `decision:${ticket}`, line: 'ov-1899 needs your decision', about: '7-day session keys', ticket, workspace: space }] }
+    const notices = [{ id: 'q-1', kind: 'needs_you', ...generic, sealed: [{ k: FP, c: await sealTo(fixture.point, one) }] }]
+    const worker = load(() => Response.json({ notices }), await records())
+    await worker.push()
+    await worker.click(worker.shown[0])
+    const tapped = new URL(worker.opened[0], 'https://app.test')
+    // The frame, phone-sized: a URL that names no view is Home.
+    expect(parseRoute(tapped, 'home')).toEqual({ workspace: space, screen: 'board', ticket, tab: null, agent: null })
+    // The old pages' history (glacier-host's Board route).
+    const location = { href: tapped.href }
+    const history = { state: null, pushState() {}, replaceState() {} }
+    vi.stubGlobal('location', location)
+    vi.stubGlobal('history', history)
+    vi.stubGlobal('window', { location, history, addEventListener() {}, dispatchEvent() {} })
+    try {
+      const at = new WorkspaceHistory('s', 'run-1', { space: 'other', page: 'terminals', tab: 'terminals' }, route => route, () => {})
+      expect(at.route).toMatchObject({ space, page: 'board', boardTask: ticket })
+    } finally {
+      vi.unstubAllGlobals()
     }
-    expect(worker.opened).toEqual(Array(4).fill('/?view=needs'))
   })
 })

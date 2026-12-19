@@ -177,6 +177,9 @@ const WAKES = {
   },
 } as const
 export type Wake = keyof typeof WAKES
+/// The most wake notices `listNotices` hands back: one of each kind for each
+/// of this many runners, newest first.
+const WAKES_MOST = 2 * 16
 
 /// Whether a `/v1/notify` wakes browsers, and for what. The runner says so
 /// itself in `web` (ov-1904): `needs` for an item no other notice told of, and
@@ -220,9 +223,10 @@ export function sealedOf(raw: unknown): string | null {
 
 /// Wake the account's browsers for `wake`. What it was for is kept as a notice
 /// first, because the wake itself carries nothing and the worker must not call
-/// a finished turn something that needs you. Only the newest of each is kept,
-/// so a phone that was off all day hears of one, not a pile, and these never
-/// crowd a connect notice out of `listNotices`. `null` from a relay with no
+/// a finished turn something that needs you. Only the newest of each is kept
+/// per runner, so a phone that was off all day hears of one, not a pile; and
+/// `listNotices` counts these apart from the others, so however many runners
+/// keep one they never crowd a connect notice out. `null` from a relay with no
 /// key, which can wake nobody: not the same as nobody having asked.
 ///
 /// `sealed` is what `sealedOf` kept of the runner's, and `source` the runner
@@ -282,8 +286,15 @@ export async function tellBrowsers(
 export async function listNotices(request: Request, env: Env): Promise<Response> {
   const account = await requireAccount(request, env)
   if (account instanceof Response) return account
-  const { results } = await env.DB.prepare(
-    'SELECT id, kind, title, body, sealed, created_at AS createdAt FROM account_notices WHERE account_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 5',
-  ).bind(account, Date.now() - NOTICE_HOLD_MS).all<{ sealed: string | null } & Record<string, unknown>>()
+  // The newest five of the relay's own notices, and the wakes apart: each
+  // runner keeps one of each kind (`wakeBrowsers`), so with one limit three
+  // runners' wakes would leave no room for a runner that just connected.
+  const wakes = Object.keys(WAKES).map(kind => `'${kind}'`).join(', ')
+  const since = Date.now() - NOTICE_HOLD_MS
+  const read = (which: string, most: number) => env.DB.prepare(
+    `SELECT id, kind, title, body, sealed, created_at AS createdAt FROM account_notices WHERE account_id = ? AND created_at > ? AND kind ${which} (${wakes}) ORDER BY created_at DESC LIMIT ${most}`,
+  ).bind(account, since)
+  const [own, woken] = await env.DB.batch<{ sealed: string | null; createdAt: number } & Record<string, unknown>>([read('NOT IN', 5), read('IN', WAKES_MOST)])
+  const results = [...own.results, ...woken.results].sort((a, b) => b.createdAt - a.createdAt)
   return json({ notices: results.map(({ sealed, ...notice }) => (sealed ? { ...notice, sealed: JSON.parse(sealed) } : notice)) })
 }

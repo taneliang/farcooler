@@ -34,7 +34,10 @@ const shownCache = ${JSON.stringify(NOTICES_SHOWN)};
 const NEEDS = '/?view=needs';
 const RUNNER = /^[A-Za-z0-9-]{1,64}$/;
 const UUID = /^[0-9a-fA-F-]{36}$/;
-const OPEN = /^\\/\\?runner=[A-Za-z0-9-]{1,64}&(ticket|terminal)=[0-9a-fA-F-]{36}$/;
+// What openFor writes, and nothing else: a ticket on its workspace's Board (the
+// only route that opens one, workspace-history.ts and the frame's parseRoute),
+// or a pane by its terminal, as the app's own links to each are written.
+const OPEN = /^\\/\\?runner=[A-Za-z0-9-]{1,64}(&workspace=[0-9a-fA-F-]{36})?&(view=board&ticket|terminal)=[0-9a-fA-F-]{36}$/;
 async function accountNotices() {
   try {
     const response = await fetch('/api/relay/account/notices', {
@@ -98,6 +101,7 @@ function summaryOf(raw) {
   const lines = raw.lines.filter(l => l && typeof l.id === 'string' && typeof l.line === 'string' && l.line).slice(0, 5).map(l => ({
     id: text(l.id, 200), line: text(l.line, 120), about: text(l.about, 160),
     ticket: UUID.test(l.ticket || '') ? l.ticket : undefined, terminal: UUID.test(l.terminal || '') ? l.terminal : undefined,
+    workspace: UUID.test(l.workspace || '') ? l.workspace : undefined,
   }));
   return lines.length ? { kind: raw.kind, count: Math.max(raw.count, lines.length), lines } : null;
 }
@@ -123,10 +127,14 @@ async function opened(notice, keys) {
   }
   return null;
 }
+// Where a tap on \`line\` goes, as workspace-history.ts's workspaceUrl writes
+// it: a ticket opens only on the Board (\`view=board\`; with no view a phone
+// lands on Home), in its own workspace when the runner named it.
 function openFor(runner, line) {
   if (!runner) return NEEDS;
-  if (line.ticket) return '/?runner=' + runner + '&ticket=' + line.ticket;
-  if (line.terminal) return '/?runner=' + runner + '&terminal=' + line.terminal;
+  const at = '/?runner=' + runner + (line.workspace ? '&workspace=' + line.workspace : '');
+  if (line.ticket) return at + '&view=board&ticket=' + line.ticket;
+  if (line.terminal) return at + '&terminal=' + line.terminal;
   return NEEDS;
 }
 // One notification for everything that needs you, from every runner's newest

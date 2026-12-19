@@ -723,7 +723,7 @@ async fn a_notice_key_is_sealed_to_while_its_session_key_lives() {
     let result::Value::ClientEnrollSession(done) = call(&conn, signed(&r, &conn, req).await).await.expect("enrolled") else { panic!() };
     let key = done.key.expect("the key");
 
-    let line = Line { id: "decision:t".into(), line: "ov-1899 needs your decision".into(), about: "7-day session keys".into(), ticket: Some("t".into()), terminal: None };
+    let line = Line { id: "decision:t".into(), line: "ov-1899 needs your decision".into(), about: "7-day session keys".into(), ticket: Some("t".into()), terminal: None, workspace: None };
     let summary = Summary::new("needs", 1, vec![line]);
     let sealed = notice_seal::sealed_for(&r.svc, &summary);
     assert_eq!(sealed.iter().map(|s| s.k.as_str()).collect::<Vec<_>>(), vec![key.fingerprint.as_str()]);

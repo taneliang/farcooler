@@ -50,7 +50,7 @@ fn only_an_uncompressed_point_is_a_notice_key() {
 
 #[test]
 fn a_summary_keeps_its_lines_short_and_few() {
-    let line = |n: usize| Line { id: format!("decision:{n}"), line: "ov-1 needs your decision".into(), about: "word ".repeat(100), ticket: None, terminal: None };
+    let line = |n: usize| Line { id: format!("decision:{n}"), line: "ov-1 needs your decision".into(), about: "word ".repeat(100), ticket: None, terminal: None, workspace: None };
     let summary = Summary::new("needs", 9, (0..9).map(line).collect());
     assert_eq!(summary.count, 9);
     assert_eq!(summary.lines.len(), LINES);
@@ -68,9 +68,9 @@ fn the_shared_fixture_is_this_runners_seal() {
         "needs",
         3,
         vec![
-            Line { id: "decision:6f1c0d1e-0000-4000-8000-000000001899".into(), line: "ov-1899 needs your decision".into(), about: "7-day session keys".into(), ticket: Some("6f1c0d1e-0000-4000-8000-000000001899".into()), terminal: None },
-            Line { id: "review:6f1c0d1e-0000-4000-8000-000000001903".into(), line: "ov-1903 is ready for your review".into(), about: "iPhone passkey fix".into(), ticket: Some("6f1c0d1e-0000-4000-8000-000000001903".into()), terminal: None },
-            Line { id: "blocked:0a7e0000-0000-4000-8000-00000000000b".into(), line: "Overnight orchestrator is waiting for you".into(), about: "Approve the next batch?".into(), ticket: None, terminal: Some("0a7e0000-0000-4000-8000-00000000000b".into()) },
+            Line { id: "decision:6f1c0d1e-0000-4000-8000-000000001899".into(), line: "ov-1899 needs your decision".into(), about: "7-day session keys".into(), ticket: Some("6f1c0d1e-0000-4000-8000-000000001899".into()), terminal: None, workspace: Some("3c0ffee0-0000-4000-8000-0000000000a1".into()) },
+            Line { id: "review:6f1c0d1e-0000-4000-8000-000000001903".into(), line: "ov-1903 is ready for your review".into(), about: "iPhone passkey fix".into(), ticket: Some("6f1c0d1e-0000-4000-8000-000000001903".into()), terminal: None, workspace: None },
+            Line { id: "blocked:0a7e0000-0000-4000-8000-00000000000b".into(), line: "Overnight orchestrator is waiting for you".into(), about: "Approve the next batch?".into(), ticket: None, terminal: Some("0a7e0000-0000-4000-8000-00000000000b".into()), workspace: None },
         ],
     );
     let plain = serde_json::to_string(&summary).unwrap();

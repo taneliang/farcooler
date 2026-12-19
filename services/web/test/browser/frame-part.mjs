@@ -613,6 +613,29 @@ for (const [name, width, height, touch] of [['1280', 1280, 800, false], ['1100 r
   }))
 }
 
+// A tapped notification (ov-1926) on a phone: the link the push worker opens for one ticket is the ticket's own page on
+// the Board, under its own head, not Home. The same link without `view` (the worker's before) lands on Home. The
+// worker's test (web-push-worker.test.ts) shows it writes this link; this one that the worker's own check lets it through.
+const pushed = await build({ entryPoints: ['src/web-push-worker.ts'], bundle: true, write: false, format: 'esm', logLevel: 'error' })
+const { pushWorker } = await import(`data:text/javascript;base64,${Buffer.from(pushed.outputFiles[0].text).toString('base64')}`)
+const workerOpens = new Function(`${pushWorker.match(/^const OPEN = .*;$/m)[0]} return OPEN`)()
+const tapped = '?runner=run-1&workspace=3c0ffee0-0000-4000-8000-0000000000a1&view=board&ticket=6f1c0d1e-0000-4000-8000-000000001899'
+await test('a phone: a tapped notification opens its ticket on the Board, not Home', async () => {
+  assert.ok(workerOpens.test(`/${tapped}`), 'the worker opens it')
+  await withPage({ width: 390, height: 844, touch: true, query: tapped }, async page => {
+    assert.equal(await page.locator('.g-shell').getAttribute('data-screen'), 'board')
+    assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'none')
+    assert.equal(await page.locator('.g-tab[aria-current="page"]').innerText(), 'Board')
+    // The ticket's own head stands in for the phone's top bar.
+    assert.equal(await page.locator('.g-phonetop').count(), 0)
+    assert.equal((await route(page)).ticket, '6f1c0d1e-0000-4000-8000-000000001899')
+  })
+  await withPage({ width: 390, height: 844, touch: true, query: tapped.replace('&view=board', '') }, async page => {
+    assert.equal(await page.locator('.g-shell').getAttribute('data-screen'), 'home')
+    assert.equal(await page.locator('.g-phonetop').count(), 1)
+  })
+})
+
 // A phone (ov-1909): no field small enough for iOS to zoom to, and no text for Safari to enlarge.
 await test('a phone: every field is 16 px or more, so focusing one zooms nothing', () => withPage({ width: 390, height: 844, touch: true }, async page => {
   const small = () => page.evaluate(() => [...document.querySelectorAll('input, textarea, select')]

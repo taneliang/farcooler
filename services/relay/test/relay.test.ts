@@ -7815,6 +7815,20 @@ describe('what a wake is about, sealed by the runner (ov-1926)', () => {
     expect((await notices()).map((n: { sealed?: unknown }) => Boolean(n.sealed)).sort()).toEqual([false, true])
   })
 
+  it("never lets runners' wakes crowd a runner that just connected out of the list", async () => {
+    const { notices } = await subscribed()
+    const at = Date.now()
+    const row = (kind: string, source: string | null, ago: number) => env.DB.prepare(
+      'INSERT INTO account_notices (id, account_id, kind, title, body, created_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(crypto.randomUUID(), 'user_1', kind, 't', 'b', at - ago, source)
+    // A runner connected, and then four runners each kept a needs-you and a finished notice.
+    await env.DB.batch([row('runner_connected', null, 60_000), ...['a', 'b', 'c', 'd'].flatMap((r, i) => [row('needs_you', r, i * 10), row('orchestrator_finished', r, i * 10 + 5)])])
+    const listed = await notices()
+    expect(listed.map((n: { kind: string }) => n.kind)).toContain('runner_connected')
+    expect(listed).toHaveLength(9)
+    expect(listed.map((n: { createdAt: number }) => n.createdAt)).toEqual([...listed.map((n: { createdAt: number }) => n.createdAt)].sort((a, b) => b - a))
+  })
+
   it("forgets a runner's summary once its count goes down, so a handled item never comes back with another runner's wake", async () => {
     const { notify, notices } = await subscribed()
     watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
