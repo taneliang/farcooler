@@ -40,9 +40,18 @@ fail-fast = false
 # measured on a 10-core Mac (ov-540, ov-547); `cargo test` ran about a
 # runner's cores' worth at once. Everything else, groups included, is the
 # default profile's.
+# Except ci.yml's four Linux shards, which set NEXTEST_TEST_THREADS=8 over this
+# (ov-2016): their tests mostly wait, and one shard pinned to four CPUs took
+# 532, 345 and 210 s at 4, 6 and 8 (reports/ov-2016).
 [profile.ci]
 test-threads = "num-cpus"
 
+
+# The first sync has five seconds, and at eight at a time it missed them
+# (ov-2016). Five of the eight places: three tests beside it, as at one per CPU.
+[[profile.ci.overrides]]
+filter = 'package(farcooler-daemon) and binary(it) and test(/^a_large_sync_keeps_the_remote_link::/)'
+threads-required = 5
 
 # The local lane gate and the landing gate (ov-1285), never CI on main, which
 # stays strict so a real flake still shows. A hung test held three landings for

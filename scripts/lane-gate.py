@@ -488,7 +488,9 @@ def steps_for(job, workflows, ctx):
                              "python3 scripts/gate-flaky.py run -- python3 scripts/quarantine.py run -- "
                              "cargo nextest run --profile gate", match[1])
         local = Step(job, "Full Rust workspace (local)",
-                     aliases + gate_prefix + " --no-fail-fast --archive-file " + archive + "\n", wd, env)
+                     aliases + gate_prefix + " --no-fail-fast --archive-file " + archive + "\n", wd,
+                     # A shard's thread count is for a 4-CPU runner (ov-2016); here landing_policy.py sets it.
+                     {k: v for k, v in env.items() if k != "NEXTEST_TEST_THREADS"})
         before_doc = next((i for i, step in enumerate(steps)
                            if step.run.strip() == "cargo test --workspace --doc"), len(steps))
         steps[before_doc:before_doc] = [produce, local]
@@ -2054,6 +2056,8 @@ def _self_test():
     expect("the local gate reruns failures once, alone, through scripts/gate-flaky.py (ov-1285)", sum(
         "python3 scripts/gate-flaky.py run -- python3 scripts/quarantine.py run -- cargo nextest run --profile gate" in s.run
         and not s.skip for s in plans["rust"]), 1)
+    expect("the local suite keeps the gate's thread count, not the CI shards' (ov-2016)", [
+        "NEXTEST_TEST_THREADS" in s.env for s in plans["rust"] if s.name == "Full Rust workspace (local)"], [False])
     expect("CI on main keeps its strict profile and never reruns (ov-1285)", (
         "gate-flaky" in text, "--profile gate" in text, "--profile ci --no-fail-fast --binaries-metadata" in text), (False, False, True))
     native = parse_steps(job_block((ROOT / ".github/workflows/macos.yml").read_text(), "rust-macos-tests") or [])
