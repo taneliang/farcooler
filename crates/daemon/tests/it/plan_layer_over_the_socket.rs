@@ -400,7 +400,11 @@ async fn board_bytes(link: &mut Link, repo: &Repo) -> Vec<String> {
         out.push(format!("{detail:#?}"));
     }
     let value = link.call(request("needs_you.list")).await.expect("needs_you.list").value.expect("a value");
-    let result::Value::NeedsYouList(needs) = value else { panic!() };
+    let result::Value::NeedsYouList(mut needs) = value else { panic!() };
+    // A rank also carries the item's age in seconds, which moves between the two reads; its tier doesn't.
+    for item in &mut needs.items {
+        item.rank /= 100_000_000;
+    }
     out.push(format!("{needs:#?}"));
     let mut rep = request("report.get");
     rep.payload = Some(payload::Payload::ReportRequest(pb::ReportRequest {
