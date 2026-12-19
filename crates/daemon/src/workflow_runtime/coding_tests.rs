@@ -250,6 +250,11 @@ async fn check_review_limit_restart(reviewer: Reviewer, adopted: bool) {
     assert!(line.starts_with(&format!("{gate}: Waiting for a re-scope:")) && line.contains(&format!("Open items: (1) {open}.")), "{line}");
     let decisions = runtime.store.notes_for(card.id, Some(NoteKind::Decision)).unwrap();
     assert!(decisions.iter().any(|note| note.body.starts_with(farcooler_workflow::RESCOPE_WAIT)), "{decisions:?}");
+    // The card asks the owner with the verbs that restart it, not a retry it would refuse.
+    let asked = runtime.store.notes_for(card.id, Some(NoteKind::Question)).unwrap();
+    let asked = asked.last().expect("the stop asks on the card");
+    assert!(asked.body.contains(farcooler_workflow::RESCOPE_WAIT) && asked.body.contains(&open), "{}", asked.body);
+    assert_eq!(asked.extra["options"], serde_json::json!(["Re-scope", "Split", "Stronger model", "Decline"]), "{:?}", asked.extra);
 
     // A retry would only send it round again: refused. The rescope restarts its build in the same tree, with a
     // fresh agent told the open item, now in the ticket's acceptance.

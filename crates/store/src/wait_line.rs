@@ -72,6 +72,13 @@ pub(crate) fn of_run(item: &farcooler_workflow::Item) -> Option<(WaitLine, Strin
     let with = |said: String| match why { Some(why) => format!("{said}: {why}"), None => format!("{said}.") };
     let owner = || "owner".to_string();
     let (reason, decider, options): (String, String, &[&str]) = match item.phase {
+        // A run its reviews sent back three times refuses a retry (ov-1978): its line is the re-scope wait itself,
+        // open items included, and its choices are the verbs that restart it.
+        Phase::Failed if item.rescope_wait().is_some() => {
+            let wait = item.rescope_wait().unwrap_or_default();
+            (format!("{step}: {}", wait.strip_prefix(step).and_then(|w| w.strip_prefix(':')).map_or(wait, str::trim)), owner(),
+                &["Re-scope", "Split", "Stronger model", "Decline"])
+        }
         Phase::Failed => (with(format!("The run failed at {step} and did not land")), owner(), &["Retry", "Send back", "Decline"]),
         Phase::Uncertain => (with(format!("The run is uncertain at {step}: what it did is unknown")), owner(), &["Resolve", "Cancel"]),
         Phase::WaitingApproval => {
