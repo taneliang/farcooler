@@ -1,0 +1,6737 @@
+[
+ {
+  "name": "Sign in and connect",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 229,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-01-open-the-app.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Make a passkey for this browser"
+     ],
+     "actions": [
+      "Make Passkey",
+      "Settings"
+     ],
+     "status": "Make a passkey for this browser Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner. Make Passkey"
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 16,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Make a passkey for this browser"
+     ],
+     "actions": [
+      "Make Passkey",
+      "Settings"
+     ],
+     "status": "Make a passkey for this browser Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner. Make Passkey"
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Make Passkey (passkey touch)",
+    "ms": 53,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-03-make-passkey-passkey-touch.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Add this browser to your account"
+     ],
+     "actions": [
+      "Register This Browser",
+      "Settings"
+     ],
+     "status": "Add this browser to your account Select Register This Browser, then touch your passkey. This adds the browser to your account’s list of devices. Each runner still decides for itself whether to let it in. Register This Browser"
+    }
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Add this browser to your account"
+     ],
+     "actions": [
+      "Register This Browser",
+      "Settings"
+     ],
+     "status": "Add this browser to your account Select Register This Browser, then touch your passkey. This adds the browser to your account’s list of devices. Each runner still decides for itself whether to let it in. Register This Browser"
+    }
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Register This Browser (passkey touch)",
+    "ms": 43,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-05-register-this-browser-passkey-touch.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Adding this browser to your account…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Adding this browser to your account… Touch your passkey if your browser asks."
+    }
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 24,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Open Your Runners in This Browser",
+      "Your Runners",
+      "A Computer That Isn’t Listed?"
+     ],
+     "actions": [
+      "Open build-box in This Browser",
+      "Add a New Runner",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Add a New Runner",
+    "ms": 24,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-07-add-a-new-runner.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Add a New Runner",
+      "1. Install Far Cooler on It",
+      "2. Add It and Open It Here"
+     ],
+     "actions": [
+      "Open a Runner I Have",
+      "steps for Mac or Linux",
+      "Copy Command",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Add a New Runner",
+      "1. Install Far Cooler on It",
+      "2. Add It and Open It Here"
+     ],
+     "actions": [
+      "Open a Runner I Have",
+      "steps for Mac or Linux",
+      "Copy Command",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "tap",
+    "label": "Copy Command (the command)",
+    "ms": 6,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-09-copy-command-the-command.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Add a New Runner",
+      "1. Install Far Cooler on It",
+      "2. Add It and Open It Here"
+     ],
+     "actions": [
+      "Open a Runner I Have",
+      "steps for Mac or Linux",
+      "Select It and Copy",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 10,
+    "kind": "offDevice",
+    "label": "at studio’s terminal: paste and run the command, answer yes",
+    "ms": 10,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 11,
+    "kind": "wait",
+    "label": "the code to compare",
+    "ms": 2289,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-11-wait-the-code-to-compare.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Does studio’s terminal show this code?"
+     ],
+     "actions": [
+      "They Match",
+      "They Don’t Match",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 12,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Does studio’s terminal show this code?"
+     ],
+     "actions": [
+      "They Match",
+      "They Don’t Match",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 13,
+    "kind": "offDevice",
+    "label": "compare the code with the runner’s terminal",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 14,
+    "kind": "tap",
+    "label": "They Match",
+    "ms": 12,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-14-they-match.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "studio is in your account and opens here"
+     ],
+     "actions": [
+      "Connect to studio",
+      "All Runners",
+      "Settings"
+     ],
+     "status": "studio is in your account and opens here Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser. Connect to studio All Runners"
+    }
+   },
+   {
+    "n": 15,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 2,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "studio is in your account and opens here"
+     ],
+     "actions": [
+      "Connect to studio",
+      "All Runners",
+      "Settings"
+     ],
+     "status": "studio is in your account and opens here Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser. Connect to studio All Runners"
+    }
+   },
+   {
+    "n": 16,
+    "kind": "tap",
+    "label": "Connect to studio (passkey touch)",
+    "ms": 27,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-16-connect-to-studio-passkey-touch.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Connecting to studio…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Connecting to studio…"
+    }
+   },
+   {
+    "n": 17,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 374,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-laptop-17-wait-the-next-screen.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 18,
+    "kind": "wait",
+    "label": "connected and at work",
+    "ms": 3,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "the runner list says: “Open Your Runners in This Browser Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here. Your Runners build-box Last heard from 3 days ago Open in This Browser ”",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "text": "the terminal ended: “Done. Chrome on Linux can open studio now. studio is in your account now.”",
+    "at": 14
+   },
+   {
+    "kind": "observe",
+    "text": "after approval, a screen asks “studio is in your account and opens here” for one more tap",
+    "at": 15
+   }
+  ],
+  "count": {
+   "tap": 7,
+   "type": 0,
+   "key": 0,
+   "offDevice": 2
+  },
+  "waitMs": 2711,
+  "started": 1797696053848,
+  "touchesAtStart": 0,
+  "ms": 6099,
+  "passkeyTouches": 3
+ },
+ {
+  "name": "Sign in and connect",
+  "device": "tablet",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 199,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-tablet-01-open-the-app.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Reconnect with your passkey"
+     ],
+     "actions": [
+      "Use Passkey",
+      "Make a New Passkey",
+      "Settings"
+     ],
+     "status": "Reconnect with your passkey Far Cooler keeps your runners for your passkey. Touch your passkey once to use them here, with no need to add this browser again. Use Passkey Make a New Passkey"
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 14,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Reconnect with your passkey"
+     ],
+     "actions": [
+      "Use Passkey",
+      "Make a New Passkey",
+      "Settings"
+     ],
+     "status": "Reconnect with your passkey Far Cooler keeps your runners for your passkey. Touch your passkey once to use them here, with no need to add this browser again. Use Passkey Make a New Passkey"
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Use Passkey (passkey touch)",
+    "ms": 225,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-tablet-03-use-passkey-passkey-touch.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Connect to studio",
+      "Your Runners",
+      "Not Set Up in This Browser"
+     ],
+     "actions": [
+      "Connect",
+      "Add a New Runner",
+      "Set Up build-box",
+      "Settings"
+     ],
+     "status": "Connect to studio You’ll touch your passkey to sign in. Connect Add a New Runner Your Runners studio Answering Not Set Up in This Browser build-box Last heard from 3 days ago Set Up"
+    }
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Connect to studio",
+      "Your Runners",
+      "Not Set Up in This Browser"
+     ],
+     "actions": [
+      "Connect",
+      "Add a New Runner",
+      "Set Up build-box",
+      "Settings"
+     ],
+     "status": "Connect to studio You’ll touch your passkey to sign in. Connect Add a New Runner Your Runners studio Answering Not Set Up in This Browser build-box Last heard from 3 days ago Set Up"
+    }
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Connect (passkey touch)",
+    "ms": 220,
+    "ok": true,
+    "error": "",
+    "shot": "sign-in-and-connect-tablet-05-connect-passkey-touch.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Connecting to studio…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Connecting to studio…"
+    }
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 154,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "connected and at work",
+    "ms": 4,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "after approval, a screen asks “Connect to studio” for one more tap",
+    "at": 4
+   }
+  ],
+  "count": {
+   "tap": 3,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 173,
+  "started": 1797696060026,
+  "touchesAtStart": 3,
+  "ms": 2724,
+  "passkeyTouches": 2
+ },
+ {
+  "name": "Add a browser",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app",
+    "ms": 199,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-01-open-the-app.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Reconnect with your passkey"
+     ],
+     "actions": [
+      "Use Passkey",
+      "Make a New Passkey",
+      "Settings"
+     ],
+     "status": "Reconnect with your passkey Far Cooler keeps your runners for your passkey. Touch your passkey once to use them here, with no need to add this browser again. Use Passkey Make a New Passkey"
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 13,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Reconnect with your passkey"
+     ],
+     "actions": [
+      "Use Passkey",
+      "Make a New Passkey",
+      "Settings"
+     ],
+     "status": "Reconnect with your passkey Far Cooler keeps your runners for your passkey. Touch your passkey once to use them here, with no need to add this browser again. Use Passkey Make a New Passkey"
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Make a New Passkey",
+    "ms": 207,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-03-make-a-new-passkey.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Make a passkey for this browser"
+     ],
+     "actions": [
+      "Make Passkey",
+      "Use Existing Passkey",
+      "Settings"
+     ],
+     "status": "Make a passkey for this browser Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner. Make Passkey Use Existing Passkey"
+    }
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Make a passkey for this browser"
+     ],
+     "actions": [
+      "Make Passkey",
+      "Use Existing Passkey",
+      "Settings"
+     ],
+     "status": "Make a passkey for this browser Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner. Make Passkey Use Existing Passkey"
+    }
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Make Passkey (passkey touch)",
+    "ms": 233,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-05-make-passkey-passkey-touch.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Add this browser to your account"
+     ],
+     "actions": [
+      "Register This Browser",
+      "Settings"
+     ],
+     "status": "Add this browser to your account Select Register This Browser, then touch your passkey. This adds the browser to your account’s list of devices. Each runner still decides for itself whether to let it in. Register This Browser"
+    }
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Add this browser to your account"
+     ],
+     "actions": [
+      "Register This Browser",
+      "Settings"
+     ],
+     "status": "Add this browser to your account Select Register This Browser, then touch your passkey. This adds the browser to your account’s list of devices. Each runner still decides for itself whether to let it in. Register This Browser"
+    }
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Register This Browser (passkey touch)",
+    "ms": 232,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-07-register-this-browser-passkey-touch.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Open Your Runners in This Browser",
+      "Your Runners",
+      "A Computer That Isn’t Listed?"
+     ],
+     "actions": [
+      "Open build-box in This Browser",
+      "Open studio in This Browser",
+      "Add a New Runner",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Open Your Runners in This Browser",
+      "Your Runners",
+      "A Computer That Isn’t Listed?"
+     ],
+     "actions": [
+      "Open build-box in This Browser",
+      "Open studio in This Browser",
+      "Add a New Runner",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "tap",
+    "label": "“Open in This Browser” for studio",
+    "ms": 199,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-09-open-in-this-browser-for-studio.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Let This Browser Into studio",
+      "From studio’s Terminal",
+      "From a Browser That Opens studio"
+     ],
+     "actions": [
+      "Copy Command",
+      "Copy Code",
+      "Show QR Code",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 10,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Let This Browser Into studio",
+      "From studio’s Terminal",
+      "From a Browser That Opens studio"
+     ],
+     "actions": [
+      "Copy Command",
+      "Copy Code",
+      "Show QR Code",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "the door’s “Show QR Code”",
+    "ms": 237,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-11-the-door-s-show-qr-code.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Approve This Browser From Another Device"
+     ],
+     "actions": [
+      "Copy Code",
+      "Back",
+      "Start Over",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 12,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Approve This Browser From Another Device"
+     ],
+     "actions": [
+      "Copy Code",
+      "Back",
+      "Start Over",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 13,
+    "kind": "tap",
+    "label": "Approve from the runner CLI",
+    "ms": 213,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-13-approve-from-the-runner-cli.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Approve This Browser From Another Device"
+     ],
+     "actions": [
+      "Copy Code",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 14,
+    "kind": "tap",
+    "label": "Copy Code (the offer)",
+    "ms": 215,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-14-copy-code-the-offer.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Approve This Browser From Another Device"
+     ],
+     "actions": [
+      "Select It and Copy",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 15,
+    "kind": "offDevice",
+    "label": "send the code to the laptop (a message to self, AirDrop)",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 16,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 2,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "Approve This Browser From Another Device"
+     ],
+     "actions": [
+      "Select It and Copy",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 17,
+    "kind": "offDevice",
+    "label": "compare the code with the approving screen",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 18,
+    "kind": "tap",
+    "label": "They Match",
+    "ms": 200,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-18-they-match.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "studio opens in this browser now"
+     ],
+     "actions": [
+      "Connect to studio",
+      "All Runners",
+      "Settings"
+     ],
+     "status": "studio opens in this browser now Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser. Connect to studio All Runners"
+    }
+   },
+   {
+    "n": 19,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "",
+     "heads": [
+      "studio opens in this browser now"
+     ],
+     "actions": [
+      "Connect to studio",
+      "All Runners",
+      "Settings"
+     ],
+     "status": "studio opens in this browser now Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser. Connect to studio All Runners"
+    }
+   },
+   {
+    "n": 20,
+    "kind": "tap",
+    "label": "Connect to studio (passkey touch)",
+    "ms": 203,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-phone-20-connect-to-studio-passkey-touch.png",
+    "screen": {
+     "url": "",
+     "heads": [
+      "Connecting to studio…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Connecting to studio…"
+    }
+   },
+   {
+    "n": 21,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 158,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Board"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Active",
+      "Backlog",
+      "Done",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 22,
+    "kind": "wait",
+    "label": "connected and at work",
+    "ms": 3,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Board"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Active",
+      "Backlog",
+      "Done",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "confusion",
+    "text": "a browser that has never had a passkey opens on “Reconnect with your passkey”; the way on is the second button, Make a New Passkey",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "text": "the runner list says: “Open Your Runners in This Browser Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here. Your Runners build-box Last heard from 3 days ago Open in This Browser ”",
+    "at": 8
+   },
+   {
+    "kind": "dead-end",
+    "text": "the same screen came back: |enroll",
+    "at": 16
+   },
+   {
+    "kind": "observe",
+    "text": "after approval, a screen asks “studio opens in this browser now” for one more tap",
+    "at": 19
+   }
+  ],
+  "count": {
+   "tap": 10,
+   "type": 0,
+   "key": 0,
+   "offDevice": 2
+  },
+  "waitMs": 182,
+  "started": 1797696062815,
+  "touchesAtStart": 5,
+  "ms": 6566,
+  "passkeyTouches": 4
+ },
+ {
+  "name": "Add a browser",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "the runner at the sidebar’s foot",
+    "ms": 27,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-laptop-01-the-runner-at-the-sidebar-s-foot.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator",
+      "Runner"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Close",
+      "Set Up build-box",
+      "Add a New Runner",
+      "Devices"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "Devices",
+    "ms": 39,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-laptop-02-devices.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator",
+      "Devices on studio"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Close",
+      "Revoke Chrome on Linux on studio",
+      "Scan Its Code",
+      "Check Code"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the device list",
+    "ms": 2,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator",
+      "Devices on studio"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Close",
+      "Revoke Chrome on Linux on studio",
+      "Scan Its Code",
+      "Check Code"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "type",
+    "label": "paste the phone’s code",
+    "ms": 6,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-laptop-04-paste-the-phone-s-code.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator",
+      "Devices on studio"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Close",
+      "Revoke Chrome on Linux on studio",
+      "Scan Its Code",
+      "{\"v\":3,\"key_a\":\"sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrL",
+      "Check Code"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Check",
+    "ms": 32,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-laptop-05-check.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Revoke Chrome on Linux on studio",
+      "Scan Its Code",
+      "{\"v\":3,\"key_a\":\"sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrL",
+      "Check Code",
+      "5255070a-0004-095d-5355-005054025601",
+      "Approve"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "what to compare",
+    "ms": 2,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Revoke Chrome on Linux on studio",
+      "Scan Its Code",
+      "{\"v\":3,\"key_a\":\"sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrL",
+      "Check Code",
+      "5255070a-0004-095d-5355-005054025601",
+      "Approve"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Approve (passkey touch)",
+    "ms": 35,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-laptop-07-approve-passkey-touch.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Revoke Chrome on Linux on studio",
+      "Scan Its Code",
+      "{\"v\":3,\"key_a\":\"sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrL",
+      "Check Code"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "the code to compare",
+    "ms": 3,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Revoke Chrome on Linux on studio",
+      "Scan Its Code",
+      "{\"v\":3,\"key_a\":\"sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrL",
+      "Check Code"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "offDevice",
+    "label": "read the code to the phone: They Match is tapped there",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Close the devices sheet",
+    "ms": 37,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-browser-laptop-10-close-the-devices-sheet.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [],
+  "count": {
+   "tap": 5,
+   "type": 1,
+   "key": 0,
+   "offDevice": 1
+  },
+  "waitMs": 7,
+  "started": 1797696065105,
+  "touchesAtStart": 6,
+  "laterClose": true,
+  "ms": 4397,
+  "passkeyTouches": 3
+ },
+ {
+  "name": "See what needs me and answer it",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs you (in the tab bar)",
+    "ms": 228,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-phone-01-needs-you-in-the-tab-bar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Needs you"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "wo-1 · Deployment decision",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the list",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Needs you"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "wo-1 · Deployment decision",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "open “Run the deployment checks?”",
+    "ms": 208,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-phone-03-open-run-the-deployment-checks.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Needs you"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "wo-1 · Deployment decision",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Needs you 4",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "answer “Run checks”",
+    "ms": 228,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-phone-04-answer-run-checks.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Needs you"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "wo-5 · Decide whether the pane keeps its width at 1100 px",
+      "Keep 456",
+      "Shrink to 400",
+      "Reply…",
+      "Needs you 3",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "the item to leave",
+    "ms": 2,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Needs you"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "wo-5 · Decide whether the pane keeps its width at 1100 px",
+      "Keep 456",
+      "Shrink to 400",
+      "Reply…",
+      "Needs you 3",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "before: Needs you counts phone 4, tablet 4, laptop 4",
+    "at": 0
+   },
+   {
+    "kind": "observe",
+    "text": "after: Needs you counts phone 3, tablet 3, laptop 3",
+    "at": 5
+   }
+  ],
+  "count": {
+   "tap": 3,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 3,
+  "started": 1797696074719,
+  "touchesAtStart": 9,
+  "ms": 2300,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "See what needs me and answer it",
+  "device": "tablet",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs you (icon)",
+    "ms": 219,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-tablet-01-needs-you-icon.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-5 · Decide whether the pane keeps its width at 1100 px",
+      "Keep 456",
+      "Shrink to 400",
+      "Reply…",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the list",
+    "ms": 2,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-5 · Decide whether the pane keeps its width at 1100 px",
+      "Keep 456",
+      "Shrink to 400",
+      "Reply…",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "open “Keep the pane at 456”",
+    "ms": 211,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-tablet-03-open-keep-the-pane-at-456.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-5 · Decide whether the pane keeps its width at 1100 px",
+      "Keep 456",
+      "Shrink to 400",
+      "Reply…",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "answer “Keep 456”",
+    "ms": 210,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-tablet-04-answer-keep-456.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-6 · Pick the words for the runner sheet",
+      "Browsers",
+      "Devices",
+      "Reply…",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "the item to leave",
+    "ms": 2,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-6 · Pick the words for the runner sheet",
+      "Browsers",
+      "Devices",
+      "Reply…",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "before: Needs you counts phone 3, tablet 3, laptop 3",
+    "at": 0
+   },
+   {
+    "kind": "observe",
+    "text": "after: Needs you counts phone 2, tablet 2, laptop 2",
+    "at": 5
+   }
+  ],
+  "count": {
+   "tap": 3,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 4,
+  "started": 1797696077020,
+  "touchesAtStart": 9,
+  "ms": 2362,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "See what needs me and answer it",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Needs you (in the sidebar)",
+    "ms": 48,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-laptop-01-needs-you-in-the-sidebar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 2",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-6 · Pick the words for the runner sheet",
+      "Browsers",
+      "Devices",
+      "Reply…",
+      "Fold the orchestrator",
+      "wo-6 asks: Call them Browsers or Devices? · owner decides: B",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "the list",
+    "ms": 3,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 2",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-6 · Pick the words for the runner sheet",
+      "Browsers",
+      "Devices",
+      "Reply…",
+      "Fold the orchestrator",
+      "wo-6 asks: Call them Browsers or Devices? · owner decides: B",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "open “Call them Browsers or Devices?”",
+    "ms": 40,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-laptop-03-open-call-them-browsers-or-devices.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 2",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-6 · Pick the words for the runner sheet",
+      "Browsers",
+      "Devices",
+      "Reply…",
+      "Fold the orchestrator",
+      "wo-6 asks: Call them Browsers or Devices? · owner decides: B",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "answer “Browsers”",
+    "ms": 30,
+    "ok": true,
+    "error": "",
+    "shot": "see-what-needs-me-and-answer-it-laptop-04-answer-browsers.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-3 · Landings page shows the wrong step after a retry",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "the item to leave",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=needs",
+     "heads": [
+      "Agents",
+      "Needs you",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "wo-3 · Landings page shows the wrong step after a retry",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "before: Needs you counts phone 2, tablet 2, laptop 2",
+    "at": 0
+   },
+   {
+    "kind": "observe",
+    "text": "after: Needs you counts phone 1, tablet 1, laptop 1",
+    "at": 5
+   }
+  ],
+  "count": {
+   "tap": 3,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 4,
+  "started": 1797696079382,
+  "touchesAtStart": 9,
+  "ms": 1890,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Talk to the orchestrator",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (in the sidebar)",
+    "ms": 23,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-01-board-in-the-sidebar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "“Start Orchestrator”",
+    "ms": 19,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-02-start-orchestrator.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Start Orchestrator",
+      "Agent",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the orchestrator to start",
+    "ms": 79,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "type",
+    "label": "“What needs me today?”",
+    "ms": 73,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-04-what-needs-me-today.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 33,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-05-send.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "my message in the thread",
+    "ms": 6,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "a reply",
+    "ms": 30002,
+    "ok": false,
+    "error": "page.waitForFunction: Timeout 30000ms exceeded.",
+    "shot": "talk-to-the-orchestrator-laptop-07-wait-a-reply.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Retry",
+    "ms": 36,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-laptop-08-retry.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "text": "waiting for a reply: page.waitForFunction: Timeout 30000ms exceeded.",
+    "at": 7
+   },
+   {
+    "kind": "dead-end",
+    "text": "the composer kept the message and says “The orchestrator isn’t running in this pane.”",
+    "at": 7
+   },
+   {
+    "kind": "observe",
+    "text": "after Retry it says: “The orchestrator isn’t running in this pane.”",
+    "at": 8
+   }
+  ],
+  "count": {
+   "tap": 4,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 30087,
+  "started": 1797696081272,
+  "touchesAtStart": 9,
+  "ms": 34484,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Talk to the orchestrator",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Home (in the tab bar)",
+    "ms": 215,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-phone-01-home-in-the-tab-bar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "type",
+    "label": "“Anything blocked?”",
+    "ms": 43,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-phone-02-anything-blocked.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 216,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-phone-03-send.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "my message in the thread",
+    "ms": 5,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "a reply",
+    "ms": 30005,
+    "ok": false,
+    "error": "page.waitForFunction: Timeout 30000ms exceeded.",
+    "shot": "talk-to-the-orchestrator-phone-05-wait-a-reply.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Retry",
+    "ms": 211,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-phone-06-retry.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=home",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "no Start: the orchestrator is already there, or this screen does not offer it",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "text": "waiting for a reply: page.waitForFunction: Timeout 30000ms exceeded.",
+    "at": 5
+   },
+   {
+    "kind": "dead-end",
+    "text": "the composer kept the message and says “Another client is writing to this terminal.”",
+    "at": 5
+   },
+   {
+    "kind": "dead-end",
+    "text": "no Take Over beside it: only Retry, which tries the same thing again",
+    "at": 5
+   },
+   {
+    "kind": "observe",
+    "text": "after Retry it says: “Another client is writing to this terminal.”",
+    "at": 6
+   }
+  ],
+  "count": {
+   "tap": 3,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 30010,
+  "started": 1797696115756,
+  "touchesAtStart": 9,
+  "ms": 34677,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Talk to the orchestrator",
+  "device": "tablet",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (icon)",
+    "ms": 273,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-01-board-icon.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "“Open the orchestrator”",
+    "ms": 219,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-02-open-the-orchestrator.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "type",
+    "label": "“Summarise the board”",
+    "ms": 57,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-03-summarise-the-board.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Send",
+    "ms": 222,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-04-send.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "my message in the thread",
+    "ms": 4,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "wait",
+    "label": "a reply",
+    "ms": 30000,
+    "ok": false,
+    "error": "page.waitForFunction: Timeout 30000ms exceeded.",
+    "shot": "talk-to-the-orchestrator-tablet-06-wait-a-reply.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Retry",
+    "ms": 218,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-tablet-07-retry.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "no Start: the orchestrator is already there, or this screen does not offer it",
+    "at": 2
+   },
+   {
+    "kind": "dead-end",
+    "text": "waiting for a reply: page.waitForFunction: Timeout 30000ms exceeded.",
+    "at": 6
+   },
+   {
+    "kind": "dead-end",
+    "text": "the composer kept the message and says “Another client is writing to this terminal.”",
+    "at": 6
+   },
+   {
+    "kind": "dead-end",
+    "text": "no Take Over beside it: only Retry, which tries the same thing again",
+    "at": 6
+   },
+   {
+    "kind": "observe",
+    "text": "after Retry it says: “Another client is writing to this terminal.”",
+    "at": 7
+   }
+  ],
+  "count": {
+   "tap": 4,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 30004,
+  "started": 1797696150439,
+  "touchesAtStart": 9,
+  "ms": 35225,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Follow a ticket from start to landing",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (in the sidebar)",
+    "ms": 246,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-01-board-in-the-sidebar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket “Fix flaky reconnect after sleep”",
+    "ms": 193,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-02-the-ticket-fix-flaky-reconnect-after-sle.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-2",
+     "heads": [
+      "Agents",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the ticket page",
+    "ms": 9,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-2",
+     "heads": [
+      "Agents",
+      "wo-2",
+      "Fix flaky reconnect after sleep",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-2",
+      "Send",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "Terminal tab",
+    "ms": 183,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-04-terminal-tab.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-2&tab=terminal",
+     "heads": [
+      "Agents",
+      "wo-2",
+      "Fix flaky reconnect after sleep",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Search",
+    "ms": 147,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-05-search.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-2&tab=terminal",
+     "heads": [
+      "Agents",
+      "wo-2",
+      "Fix flaky reconnect after sleep",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry",
+      "Search commands"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "type",
+    "label": "type “New Terminal”",
+    "ms": 32,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "the “New Terminal” result",
+    "ms": 101,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-07-the-new-terminal-result.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-2&tab=terminal",
+     "heads": [
+      "Agents",
+      "wo-2",
+      "Fix flaky reconnect after sleep",
+      "Orchestrator",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Repository: workday",
+    "ms": 99,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-08-repository-workday.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "tap",
+    "label": "Worktree: Review checkout",
+    "ms": 8,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-09-worktree-review-checkout.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Terminal Type: Codex",
+    "ms": 11,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-10-terminal-type-codex.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Default Model gpt-5.6-sol gpt-5.6-sol-high",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "Start Terminal",
+    "ms": 45,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-11-start-terminal.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Default Model gpt-5.6-sol gpt-5.6-sol-high",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 12,
+    "kind": "wait",
+    "label": "the agent’s terminal",
+    "ms": 179,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=cbf0db81",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 13,
+    "kind": "tap",
+    "label": "Board (in the sidebar)",
+    "ms": 43,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-13-board-in-the-sidebar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 14,
+    "kind": "tap",
+    "label": "back to the ticket",
+    "ms": 50,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-laptop-14-back-to-the-ticket.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-2",
+     "heads": [
+      "Agents",
+      "wo-2",
+      "Fix flaky reconnect after sleep",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-2",
+      "Send",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Retry"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "confusion",
+    "text": "the Board has no way to make a ticket: the owner must ask the orchestrator or use the CLI",
+    "at": 1
+   },
+   {
+    "kind": "dead-end",
+    "text": "the ticket’s Terminal tab says no agent is working on it, and offers nothing to start one",
+    "at": 4
+   },
+   {
+    "kind": "confusion",
+    "text": "New Terminal asks for a repository and a worktree, not a ticket: nothing ties the agent to the ticket the owner came from",
+    "at": 9
+   },
+   {
+    "kind": "confusion",
+    "text": "the ticket page does not show the agent just started",
+    "at": 14
+   }
+  ],
+  "count": {
+   "tap": 11,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 188,
+  "started": 1797696185689,
+  "touchesAtStart": 9,
+  "ms": 4537,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Follow a ticket from start to landing",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Landings (in the tab bar)",
+    "ms": 259,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-phone-01-landings-in-the-tab-bar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=landings",
+     "heads": [
+      "Landings"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "Landings",
+    "ms": 11,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=landings",
+     "heads": [
+      "Landings"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the landing to appear",
+    "ms": 782,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-phone-03-wait-the-landing-to-appear.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=landings",
+     "heads": [
+      "Landings"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Landing now",
+      "More actions",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "the landing row",
+    "ms": 232,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-phone-04-the-landing-row.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=landings",
+     "heads": [
+      "Landings"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Landing now",
+      "More actions",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "the landing to move to CI",
+    "ms": 784,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-phone-05-wait-the-landing-to-move-to-ci.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=landings",
+     "heads": [
+      "Landings"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Landing now",
+      "More actions",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "the landing row reads: “Landing now Tests CI”",
+    "at": 5
+   }
+  ],
+  "count": {
+   "tap": 2,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 1577,
+  "started": 1797696190245,
+  "touchesAtStart": 9,
+  "ms": 3037,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Follow a ticket from start to landing",
+  "device": "tablet",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (icon)",
+    "ms": 215,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-tablet-01-board-icon.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket in review",
+    "ms": 56,
+    "ok": false,
+    "error": "covered by aside.g-pane “Orchestrator”",
+    "shot": "follow-a-ticket-from-start-to-landing-tablet-02-the-ticket-in-review.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator",
+      "Close",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "close what covers it (“Close”)",
+    "ms": 231,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-tablet-03-close-what-covers-it-close.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "tap",
+    "label": "the ticket in review (again)",
+    "ms": 279,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-tablet-04-the-ticket-in-review-again.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "the ticket page",
+    "ms": 2,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Activity tab",
+    "ms": 249,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-tablet-06-activity-tab.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Brief tab",
+    "ms": 278,
+    "ok": true,
+    "error": "",
+    "shot": "follow-a-ticket-from-start-to-landing-tablet-07-brief-tab.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3&tab=brief",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "text": "the ticket in review: covered by aside.g-pane “Orchestrator”",
+    "at": 2
+   },
+   {
+    "kind": "confusion",
+    "text": "“the ticket in review” was covered by aside.g-pane “Orchestrator”: the owner has to close that first",
+    "at": 2
+   },
+   {
+    "kind": "dead-end",
+    "text": "the ticket has no Changes tab",
+    "at": 7
+   }
+  ],
+  "count": {
+   "tap": 5,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 2,
+  "started": 1797696193283,
+  "touchesAtStart": 9,
+  "ms": 1662,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Review a change",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (in the sidebar)",
+    "ms": 17,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-01-board-in-the-sidebar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Send",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket in review",
+    "ms": 49,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-02-the-ticket-in-review.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Retry"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Search",
+    "ms": 35,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-03-search.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Retry",
+      "Search commands"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "type",
+    "label": "type “New Terminal”",
+    "ms": 25,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "the “New Terminal” result",
+    "ms": 39,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-05-the-new-terminal-result.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry",
+      "Orchestrator",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Fold the orchestrator",
+      "Plan this week from the open tickets",
+      "Write a ticket from an idea",
+      "What landed on main this week?",
+      "Message the orchestrator",
+      "Attach files",
+      "Retry",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Default Model gpt-5.6-sol gpt-5.6-sol-high",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Repository: workday",
+    "ms": 11,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-06-repository-workday.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Default Model gpt-5.6-sol gpt-5.6-sol-high",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Worktree: Review checkout",
+    "ms": 7,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-07-worktree-review-checkout.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Default Model gpt-5.6-sol gpt-5.6-sol-high",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 43,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-08-review-changes.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Default Model gpt-5.6-sol gpt-5.6-sol-high",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 795,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-09-wait-the-diff.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal",
+      "Review Changes"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Default Model gpt-5.6-sol gpt-5.6-sol-high",
+      "Start Terminal",
+      "review.txt"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Done (diff)",
+    "ms": 22,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-10-done-diff.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Default Model gpt-5.6-sol gpt-5.6-sol-high",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "Done (New Terminal)",
+    "ms": 33,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-laptop-11-done-new-terminal.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "text": "the ticket in review has no Changes: its diff can’t be read from it",
+    "at": 2
+   },
+   {
+    "kind": "dead-end",
+    "text": "the diff has no Approve, Land or comment: reading it is all the owner can do here",
+    "at": 9
+   }
+  ],
+  "count": {
+   "tap": 9,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 795,
+  "started": 1797696194961,
+  "touchesAtStart": 9,
+  "ms": 2486,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Review a change",
+  "device": "tablet",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (icon)",
+    "ms": 224,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-01-board-icon.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket in review",
+    "ms": 280,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-02-the-ticket-in-review.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Search",
+    "ms": 276,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-03-search.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Open the orchestrator",
+      "Search commands"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "type",
+    "label": "type “New Terminal”",
+    "ms": 65,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "the “New Terminal” result",
+    "ms": 301,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-05-the-new-terminal-result.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "Agents",
+      "wo-3",
+      "Landings page shows the wrong step after a retry",
+      "New Terminal"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Repository: workday",
+    "ms": 65,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-06-repository-workday.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Worktree: Review checkout",
+    "ms": 19,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-07-worktree-review-checkout.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 250,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-08-review-changes.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal",
+      "Review Changes"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal",
+      "review.txt"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 14,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal",
+      "Review Changes"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal",
+      "review.txt"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Done (diff)",
+    "ms": 265,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-10-done-diff.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "New Terminal"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "Done (New Terminal)",
+    "ms": 254,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-tablet-11-done-new-terminal.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "text": "the ticket in review has no Changes: its diff can’t be read from it",
+    "at": 2
+   },
+   {
+    "kind": "dead-end",
+    "text": "the diff has no Approve, Land or comment: reading it is all the owner can do here",
+    "at": 9
+   }
+  ],
+  "count": {
+   "tap": 9,
+   "type": 1,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 14,
+  "started": 1797696197457,
+  "touchesAtStart": 9,
+  "ms": 3723,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Review a change",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "Board (in the tab bar)",
+    "ms": 387,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-phone-01-board-in-the-tab-bar.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Board"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Active",
+      "Backlog",
+      "Done",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "the ticket in review",
+    "ms": 296,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-phone-02-the-ticket-in-review.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "wo-3",
+      "Landings page shows the wrong step after a retry"
+     ],
+     "actions": [
+      "Back",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "key",
+    "label": "Control+K (no Search button visible)",
+    "ms": 107,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 4,
+    "kind": "type",
+    "label": "type “New Terminal”",
+    "ms": 76,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "the “New Terminal” result",
+    "ms": 272,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-phone-05-the-new-terminal-result.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board&ticket=wo-3",
+     "heads": [
+      "wo-3",
+      "Landings page shows the wrong step after a retry",
+      "New Terminal"
+     ],
+     "actions": [
+      "Back",
+      "More",
+      "Activity",
+      "Terminal",
+      "Brief",
+      "Add a note to wo-3",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Repository: workday",
+    "ms": 157,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-phone-06-repository-workday.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "New Terminal"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "tap",
+    "label": "Worktree: Review checkout",
+    "ms": 21,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-phone-07-worktree-review-checkout.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "New Terminal"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "tap",
+    "label": "Review Changes",
+    "ms": 262,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-phone-08-review-changes.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "New Terminal",
+      "Review Changes"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal",
+      "review.txt"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "the diff",
+    "ms": 132,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "New Terminal",
+      "Review Changes"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal",
+      "review.txt"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "Done (diff)",
+    "ms": 235,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-phone-10-done-diff.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "New Terminal"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More",
+      "Review Changes",
+      "Done",
+      "workday",
+      "workday · main Review checkout · workday-review",
+      "New Worktree",
+      "Refresh",
+      "Shell Claude Code Codex Cursor",
+      "Start Terminal"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "Done (New Terminal)",
+    "ms": 283,
+    "ok": true,
+    "error": "",
+    "shot": "review-a-change-phone-11-done-new-terminal.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "dead-end",
+    "text": "the ticket in review has no Changes: its diff can’t be read from it",
+    "at": 2
+   },
+   {
+    "kind": "dead-end",
+    "text": "the diff has no Approve, Land or comment: reading it is all the owner can do here",
+    "at": 9
+   }
+  ],
+  "count": {
+   "tap": 8,
+   "type": 1,
+   "key": 1,
+   "offDevice": 0
+  },
+  "waitMs": 132,
+  "started": 1797696201185,
+  "touchesAtStart": 9,
+  "ms": 3644,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Add a runner",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "the runner at the sidebar’s foot",
+    "ms": 36,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-laptop-01-the-runner-at-the-sidebar-s-foot.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents",
+      "Runner"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator",
+      "Close",
+      "Set Up build-box",
+      "Add a New Runner",
+      "Devices"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "“Add a New Runner”",
+    "ms": 141,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-laptop-02-add-a-new-runner.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Add a New Runner",
+      "1. Install Far Cooler on It",
+      "2. Add It and Open It Here"
+     ],
+     "actions": [
+      "steps for Mac or Linux",
+      "Copy Command",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 123,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Add a New Runner",
+      "1. Install Far Cooler on It",
+      "2. Add It and Open It Here"
+     ],
+     "actions": [
+      "Open a Runner I Have",
+      "steps for Mac or Linux",
+      "Copy Command",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 4,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Add a New Runner",
+      "1. Install Far Cooler on It",
+      "2. Add It and Open It Here"
+     ],
+     "actions": [
+      "Open a Runner I Have",
+      "steps for Mac or Linux",
+      "Copy Command",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "tap",
+    "label": "Copy Command (the command)",
+    "ms": 63,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-laptop-05-copy-command-the-command.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Add a New Runner",
+      "1. Install Far Cooler on It",
+      "2. Add It and Open It Here"
+     ],
+     "actions": [
+      "Open a Runner I Have",
+      "steps for Mac or Linux",
+      "Select It and Copy",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "offDevice",
+    "label": "at build-box’s terminal: paste and run the command, answer yes",
+    "ms": 10,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 7,
+    "kind": "wait",
+    "label": "the code to compare",
+    "ms": 1807,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-laptop-07-wait-the-code-to-compare.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Does build-box’s terminal show this code?"
+     ],
+     "actions": [
+      "They Match",
+      "They Don’t Match",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Does build-box’s terminal show this code?"
+     ],
+     "actions": [
+      "They Match",
+      "They Don’t Match",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "offDevice",
+    "label": "compare the code with the runner’s terminal",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 10,
+    "kind": "tap",
+    "label": "They Match",
+    "ms": 105,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-laptop-10-they-match.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "build-box opens in this browser now"
+     ],
+     "actions": [
+      "Connect to build-box",
+      "All Runners",
+      "Settings"
+     ],
+     "status": "build-box opens in this browser now Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser. Connect to build-box All Runners"
+    }
+   },
+   {
+    "n": 11,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 7,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "build-box opens in this browser now"
+     ],
+     "actions": [
+      "Connect to build-box",
+      "All Runners",
+      "Settings"
+     ],
+     "status": "build-box opens in this browser now Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser. Connect to build-box All Runners"
+    }
+   },
+   {
+    "n": 12,
+    "kind": "tap",
+    "label": "Connect to build-box (passkey touch)",
+    "ms": 40,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-laptop-12-connect-to-build-box-passkey-touch.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Connecting to build-box…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Connecting to build-box…"
+    }
+   },
+   {
+    "n": 13,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 743,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-laptop-13-wait-the-next-screen.png",
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "01a28f08-e04e-7a42-b808-e37089bcc5b4",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "build-box",
+      "Settings",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 14,
+    "kind": "wait",
+    "label": "connected and at work",
+    "ms": 7,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "01a28f08-e04e-7a42-b808-e37089bcc5b4",
+      "Search",
+      "Needs you 2",
+      "Board",
+      "Plan",
+      "Landings",
+      "build-box",
+      "Settings",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "the terminal ended: “Done. Chrome on Linux can open build-box now. build-box was already in your account, so nothing was added twice.”",
+    "at": 10
+   },
+   {
+    "kind": "observe",
+    "text": "after approval, a screen asks “build-box opens in this browser now” for one more tap",
+    "at": 11
+   },
+   {
+    "kind": "observe",
+    "text": "the sidebar's runner now reads build-box",
+    "at": 14
+   }
+  ],
+  "count": {
+   "tap": 5,
+   "type": 0,
+   "key": 0,
+   "offDevice": 2
+  },
+  "waitMs": 2692,
+  "started": 1797696205867,
+  "touchesAtStart": 9,
+  "ms": 5842,
+  "passkeyTouches": 2
+ },
+ {
+  "name": "Add a runner",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "More",
+    "ms": 258,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-phone-01-more.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "More",
+      "Agents"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More",
+      "Close",
+      "Plan",
+      "studio",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "tap",
+    "label": "studio (in More)",
+    "ms": 242,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-phone-02-studio-in-more.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Runner"
+     ],
+     "actions": [
+      "Main · workday",
+      "Search",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More",
+      "Close",
+      "Set Up build-box",
+      "Add a New Runner",
+      "Devices"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "tap",
+    "label": "Set Up (build-box)",
+    "ms": 624,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-phone-03-set-up-build-box.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Let This Browser Into build-box",
+      "From build-box’s Terminal",
+      "From a Browser That Opens build-box"
+     ],
+     "actions": [
+      "Copy Command",
+      "Copy Code",
+      "Show QR Code",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 4,
+    "kind": "wait",
+    "label": "build-box’s first screen",
+    "ms": 9,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Let This Browser Into build-box",
+      "From build-box’s Terminal",
+      "From a Browser That Opens build-box"
+     ],
+     "actions": [
+      "Copy Command",
+      "Copy Code",
+      "Show QR Code",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 5,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Let This Browser Into build-box",
+      "From build-box’s Terminal",
+      "From a Browser That Opens build-box"
+     ],
+     "actions": [
+      "Copy Command",
+      "Copy Code",
+      "Show QR Code",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 6,
+    "kind": "tap",
+    "label": "Copy Command (the command)",
+    "ms": 224,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-phone-06-copy-command-the-command.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Let This Browser Into build-box",
+      "From build-box’s Terminal",
+      "From a Browser That Opens build-box"
+     ],
+     "actions": [
+      "Select It and Copy",
+      "Copy Code",
+      "Show QR Code",
+      "Back to Your Runners",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 7,
+    "kind": "offDevice",
+    "label": "at build-box’s terminal: paste and run the command, answer yes",
+    "ms": 6,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 8,
+    "kind": "wait",
+    "label": "the code to compare",
+    "ms": 1799,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-phone-08-wait-the-code-to-compare.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Does build-box’s terminal show this code?"
+     ],
+     "actions": [
+      "They Match",
+      "They Don’t Match",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 9,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Does build-box’s terminal show this code?"
+     ],
+     "actions": [
+      "They Match",
+      "They Don’t Match",
+      "Settings"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 10,
+    "kind": "offDevice",
+    "label": "compare the code with the runner’s terminal",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 11,
+    "kind": "tap",
+    "label": "They Match",
+    "ms": 220,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-phone-11-they-match.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "build-box opens in this browser now"
+     ],
+     "actions": [
+      "Connect to build-box",
+      "All Runners",
+      "Settings"
+     ],
+     "status": "build-box opens in this browser now Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser. Connect to build-box All Runners"
+    }
+   },
+   {
+    "n": 12,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 3,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "build-box opens in this browser now"
+     ],
+     "actions": [
+      "Connect to build-box",
+      "All Runners",
+      "Settings"
+     ],
+     "status": "build-box opens in this browser now Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser. Connect to build-box All Runners"
+    }
+   },
+   {
+    "n": 13,
+    "kind": "tap",
+    "label": "Connect to build-box (passkey touch)",
+    "ms": 228,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-phone-13-connect-to-build-box-passkey-touch.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Connecting to build-box…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Connecting to build-box…"
+    }
+   },
+   {
+    "n": 14,
+    "kind": "wait",
+    "label": "the next screen",
+    "ms": 259,
+    "ok": true,
+    "error": "",
+    "shot": "add-a-runner-phone-14-wait-the-next-screen.png",
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [],
+     "actions": [
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 15,
+    "kind": "wait",
+    "label": "connected and at work",
+    "ms": 7,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [],
+     "actions": [
+      "Search",
+      "Needs you 2",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "the phone’s runner sheet lists build-box under “Not in This Browser”, with Set Up",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "text": "the terminal ended: “Done. Chrome on Linux can open build-box now. build-box was already in your account, so nothing was added twice.”",
+    "at": 11
+   },
+   {
+    "kind": "observe",
+    "text": "after approval, a screen asks “build-box opens in this browser now” for one more tap",
+    "at": 12
+   }
+  ],
+  "count": {
+   "tap": 6,
+   "type": 0,
+   "key": 0,
+   "offDevice": 2
+  },
+  "waitMs": 2079,
+  "started": 1797696211729,
+  "touchesAtStart": 11,
+  "ms": 6605,
+  "passkeyTouches": 2
+ },
+ {
+  "name": "Come back after sleep",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "wake the device and look",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected again",
+    "ms": 279,
+    "ok": true,
+    "error": "",
+    "shot": "come-back-after-sleep-phone-02-wait-connected-again.png",
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [],
+     "actions": [
+      "Search",
+      "Needs you 3",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the new question in the count",
+    "ms": 1,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [],
+     "actions": [
+      "Search",
+      "Needs you 3",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "the runner line went Reconnecting → Connected → Connected directly",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "text": "passkey touches while reconnecting: 0",
+    "at": 3
+   }
+  ],
+  "count": {
+   "tap": 1,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 280,
+  "started": 1797696221289,
+  "touchesAtStart": 13,
+  "extraTouches": 0,
+  "ms": 20521,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Come back after sleep",
+  "device": "tablet",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "wake the device and look",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected again",
+    "ms": 304,
+    "ok": true,
+    "error": "",
+    "shot": "come-back-after-sleep-tablet-02-wait-connected-again.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the new question in the count",
+    "ms": 22,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "the runner line went Reconnecting → Connected → Connected directly",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "text": "passkey touches while reconnecting: 0",
+    "at": 3
+   }
+  ],
+  "count": {
+   "tap": 1,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 326,
+  "started": 1797696247095,
+  "touchesAtStart": 13,
+  "extraTouches": 0,
+  "ms": 20715,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Come back after sleep",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "wake the device and look",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": null
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "connected again",
+    "ms": 307,
+    "ok": true,
+    "error": "",
+    "shot": "come-back-after-sleep-laptop-02-wait-connected-again.png",
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "01a28f08-e04e-7a42-b808-e37089bcc5b4",
+      "Search",
+      "Needs you 5",
+      "Board",
+      "Plan",
+      "Landings",
+      "build-box",
+      "Settings",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 3,
+    "kind": "wait",
+    "label": "the new question in the count",
+    "ms": 19,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "01a28f08-e04e-7a42-b808-e37089bcc5b4",
+      "Search",
+      "Needs you 5",
+      "Board",
+      "Plan",
+      "Landings",
+      "build-box",
+      "Settings",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "the runner line went Reconnecting → Connected → Connected directly",
+    "at": 2
+   },
+   {
+    "kind": "observe",
+    "text": "passkey touches while reconnecting: 0",
+    "at": 3
+   }
+  ],
+  "count": {
+   "tap": 1,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 326,
+  "started": 1797696274159,
+  "touchesAtStart": 13,
+  "extraTouches": 0,
+  "ms": 20585,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Come back after a day away",
+  "device": "phone",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app again",
+    "ms": 234,
+    "ok": true,
+    "error": "",
+    "shot": "come-back-after-a-day-away-phone-01-open-the-app-again.png",
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [
+      "Finding the runner…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Finding the runner…"
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "at work",
+    "ms": 42,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [],
+     "actions": [
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Home",
+      "Landings",
+      "More"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "expired 2 session key(s), closed the tab, and opened the app again",
+    "at": 0
+   },
+   {
+    "kind": "observe",
+    "text": "it lands on  (?runner=build-box&workspace=…&terminal=…); passkey touches: 0",
+    "at": 2
+   }
+  ],
+  "count": {
+   "tap": 1,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 42,
+  "started": 1797696301741,
+  "touchesAtStart": 13,
+  "ms": 2272,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Come back after a day away",
+  "device": "tablet",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app again",
+    "ms": 275,
+    "ok": true,
+    "error": "",
+    "shot": "come-back-after-a-day-away-tablet-01-open-the-app-again.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Finding the runner…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Finding the runner…"
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "at work",
+    "ms": 44,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=studio&workspace=wo&terminal=4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Show the sidebar",
+      "Search",
+      "Needs you",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Rename",
+      "Close Terminal",
+      "Restart Orchestrator",
+      "Chat",
+      "Raw Terminal",
+      "Take Over",
+      "Attach Images",
+      "Message",
+      "Send",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "expired 1 session key(s), closed the tab, and opened the app again",
+    "at": 0
+   },
+   {
+    "kind": "observe",
+    "text": "it lands on Agents (?runner=studio&workspace=wo&terminal=4a13e3f6); passkey touches: 0",
+    "at": 2
+   }
+  ],
+  "count": {
+   "tap": 1,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 44,
+  "started": 1797696307075,
+  "touchesAtStart": 13,
+  "ms": 2331,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Come back after a day away",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "tap",
+    "label": "open the app again",
+    "ms": 225,
+    "ok": true,
+    "error": "",
+    "shot": "come-back-after-a-day-away-laptop-01-open-the-app-again.png",
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [
+      "Finding the runner…"
+     ],
+     "actions": [
+      "Settings"
+     ],
+     "status": "Finding the runner…"
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "at work",
+    "ms": 41,
+    "ok": true,
+    "error": "",
+    "shot": null,
+    "screen": {
+     "url": "?runner=build-box&workspace=01a28f08-e04e-7a42-b808-e37089bcc5b4&terminal=01a28f09-5101-7fa0-bf4b-a84a4a13e3f6",
+     "heads": [
+      "Agents"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "01a28f08-e04e-7a42-b808-e37089bcc5b4",
+      "Search",
+      "Needs you 1",
+      "Board",
+      "Plan",
+      "Landings",
+      "build-box",
+      "Settings",
+      "Open the orchestrator"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "expired 2 session key(s), closed the tab, and opened the app again",
+    "at": 0
+   },
+   {
+    "kind": "observe",
+    "text": "it lands on Agents (?runner=build-box&workspace=…&terminal=…); passkey touches: 0",
+    "at": 2
+   }
+  ],
+  "count": {
+   "tap": 1,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 41,
+  "started": 1797696312464,
+  "touchesAtStart": 13,
+  "ms": 2424,
+  "passkeyTouches": 0
+ }
+]

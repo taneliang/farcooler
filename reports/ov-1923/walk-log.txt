@@ -1,0 +1,363 @@
+
+=== Sign in and connect on laptop
+  1. tap open the app (229 ms)
+  2. wait the next screen: 0.0 s
+  3. tap Make Passkey (passkey touch) (53 ms)
+  4. wait the next screen: 0.0 s
+  5. tap Register This Browser (passkey touch) (43 ms)
+  6. wait the next screen: 0.0 s
+  [observe] the runner list says: “Open Your Runners in This Browser Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here. Your Runners build-box Last heard from 3 days ago Open in This Browser ”
+  7. tap Add a New Runner (24 ms)
+  8. wait the next screen: 0.0 s
+  9. tap Copy Command (the command) (6 ms)
+  10. offDevice at studio’s terminal: paste and run the command, answer yes (10 ms)
+  11. wait the code to compare: 2.3 s
+  12. wait the next screen: 0.0 s
+  13. offDevice compare the code with the runner’s terminal (0 ms)
+  14. tap They Match (12 ms)
+  [observe] the terminal ended: “Done. Chrome on Linux can open studio now. studio is in your account now.”
+  15. wait the next screen: 0.0 s
+  [observe] after approval, a screen asks “studio is in your account and opens here” for one more tap
+  16. tap Connect to studio (passkey touch) (27 ms)
+  17. wait the next screen: 0.4 s
+  18. wait connected and at work: 0.0 s
+  = {"tap":7,"type":0,"key":0,"offDevice":2}, waited 2.7 s, 3 passkey touches
+
+=== Sign in and connect on tablet
+  1. tap open the app (199 ms)
+  2. wait the next screen: 0.0 s
+  3. tap Use Passkey (passkey touch) (225 ms)
+  4. wait the next screen: 0.0 s
+  [observe] after approval, a screen asks “Connect to studio” for one more tap
+  5. tap Connect (passkey touch) (220 ms)
+  6. wait the next screen: 0.2 s
+  7. wait connected and at work: 0.0 s
+  = {"tap":3,"type":0,"key":0,"offDevice":0}, waited 0.2 s, 2 passkey touches
+
+=== Add a browser on phone
+  1. tap open the app (199 ms)
+  2. wait the next screen: 0.0 s
+  [confusion] a browser that has never had a passkey opens on “Reconnect with your passkey”; the way on is the second button, Make a New Passkey
+  3. tap Make a New Passkey (207 ms)
+  4. wait the next screen: 0.0 s
+  5. tap Make Passkey (passkey touch) (233 ms)
+  6. wait the next screen: 0.0 s
+  7. tap Register This Browser (passkey touch) (232 ms)
+  8. wait the next screen: 0.0 s
+  [observe] the runner list says: “Open Your Runners in This Browser Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here. Your Runners build-box Last heard from 3 days ago Open in This Browser ”
+  9. tap “Open in This Browser” for studio (199 ms)
+  10. wait the next screen: 0.0 s
+  11. tap the door’s “Show QR Code” (237 ms)
+  12. wait the next screen: 0.0 s
+  13. tap Approve from the runner CLI (213 ms)
+  14. tap Copy Code (the offer) (215 ms)
+  15. offDevice send the code to the laptop (a message to self, AirDrop) (0 ms)
+
+=== Add a browser on laptop
+  1. tap the runner at the sidebar’s foot (27 ms)
+  2. tap Devices (39 ms)
+  3. wait the device list: 0.0 s
+  4. type paste the phone’s code (6 ms)
+  5. tap Check (32 ms)
+  6. wait what to compare: 0.0 s
+  7. tap Approve (passkey touch) (35 ms)
+  8. wait the code to compare: 0.0 s
+  9. offDevice read the code to the phone: They Match is tapped there (0 ms)
+  = {"tap":4,"type":1,"key":0,"offDevice":1}, waited 0.0 s, 1 passkey touches
+  16. wait the next screen: 0.0 s
+  [dead-end] the same screen came back: |enroll
+  17. offDevice compare the code with the approving screen (0 ms)
+  18. tap They Match (200 ms)
+  19. wait the next screen: 0.0 s
+  [observe] after approval, a screen asks “studio opens in this browser now” for one more tap
+  20. tap Connect to studio (passkey touch) (203 ms)
+  21. wait the next screen: 0.2 s
+  22. wait connected and at work: 0.0 s
+  = {"tap":10,"type":0,"key":0,"offDevice":2}, waited 0.2 s, 4 passkey touches
+  10. tap Close the devices sheet (37 ms)
+  = {"tap":5,"type":1,"key":0,"offDevice":1}, waited 0.0 s, 3 passkey touches
+
+=== See what needs me and answer it on phone
+  [observe] before: Needs you counts phone 4, tablet 4, laptop 4
+  1. tap Needs you (in the tab bar) (228 ms)
+  2. wait the list: 0.0 s
+  3. tap open “Run the deployment checks?” (208 ms)
+  4. tap answer “Run checks” (228 ms)
+  5. wait the item to leave: 0.0 s
+  [observe] after: Needs you counts phone 3, tablet 3, laptop 3
+  = {"tap":3,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== See what needs me and answer it on tablet
+  [observe] before: Needs you counts phone 3, tablet 3, laptop 3
+  1. tap Needs you (icon) (219 ms)
+  2. wait the list: 0.0 s
+  3. tap open “Keep the pane at 456” (211 ms)
+  4. tap answer “Keep 456” (210 ms)
+  5. wait the item to leave: 0.0 s
+  [observe] after: Needs you counts phone 2, tablet 2, laptop 2
+  = {"tap":3,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== See what needs me and answer it on laptop
+  [observe] before: Needs you counts phone 2, tablet 2, laptop 2
+  1. tap Needs you (in the sidebar) (48 ms)
+  2. wait the list: 0.0 s
+  3. tap open “Call them Browsers or Devices?” (40 ms)
+  4. tap answer “Browsers” (30 ms)
+  5. wait the item to leave: 0.0 s
+  [observe] after: Needs you counts phone 1, tablet 1, laptop 1
+  = {"tap":3,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== Talk to the orchestrator on laptop
+  1. tap Board (in the sidebar) (23 ms)
+  2. tap “Start Orchestrator” (19 ms)
+  3. wait the orchestrator to start: 0.1 s
+  4. type “What needs me today?” (73 ms)
+  5. tap Send (33 ms)
+  6. wait my message in the thread: 0.0 s
+  7. wait a reply: 30.0 s — page.waitForFunction: Timeout 30000ms exceeded.
+  [dead-end] waiting for a reply: page.waitForFunction: Timeout 30000ms exceeded.
+  [dead-end] the composer kept the message and says “The orchestrator isn’t running in this pane.”
+  8. tap Retry (36 ms)
+  [observe] after Retry it says: “The orchestrator isn’t running in this pane.”
+  = {"tap":4,"type":1,"key":0,"offDevice":0}, waited 30.1 s, 0 passkey touches
+
+=== Talk to the orchestrator on phone
+  1. tap Home (in the tab bar) (215 ms)
+  [observe] no Start: the orchestrator is already there, or this screen does not offer it
+  2. type “Anything blocked?” (43 ms)
+  3. tap Send (216 ms)
+  4. wait my message in the thread: 0.0 s
+  5. wait a reply: 30.0 s — page.waitForFunction: Timeout 30000ms exceeded.
+  [dead-end] waiting for a reply: page.waitForFunction: Timeout 30000ms exceeded.
+  [dead-end] the composer kept the message and says “Another client is writing to this terminal.”
+  [dead-end] no Take Over beside it: only Retry, which tries the same thing again
+  6. tap Retry (211 ms)
+  [observe] after Retry it says: “Another client is writing to this terminal.”
+  = {"tap":3,"type":1,"key":0,"offDevice":0}, waited 30.0 s, 0 passkey touches
+
+=== Talk to the orchestrator on tablet
+  1. tap Board (icon) (273 ms)
+  2. tap “Open the orchestrator” (219 ms)
+  [observe] no Start: the orchestrator is already there, or this screen does not offer it
+  3. type “Summarise the board” (57 ms)
+  4. tap Send (222 ms)
+  5. wait my message in the thread: 0.0 s
+  6. wait a reply: 30.0 s — page.waitForFunction: Timeout 30000ms exceeded.
+  [dead-end] waiting for a reply: page.waitForFunction: Timeout 30000ms exceeded.
+  [dead-end] the composer kept the message and says “Another client is writing to this terminal.”
+  [dead-end] no Take Over beside it: only Retry, which tries the same thing again
+  7. tap Retry (218 ms)
+  [observe] after Retry it says: “Another client is writing to this terminal.”
+  = {"tap":4,"type":1,"key":0,"offDevice":0}, waited 30.0 s, 0 passkey touches
+
+=== Follow a ticket from start to landing on laptop
+  1. tap Board (in the sidebar) (246 ms)
+  [confusion] the Board has no way to make a ticket: the owner must ask the orchestrator or use the CLI
+  2. tap the ticket “Fix flaky reconnect after sleep” (193 ms)
+  3. wait the ticket page: 0.0 s
+  4. tap Terminal tab (183 ms)
+  [dead-end] the ticket’s Terminal tab says no agent is working on it, and offers nothing to start one
+  5. tap Search (147 ms)
+  6. type type “New Terminal” (32 ms)
+  7. tap the “New Terminal” result (101 ms)
+  8. tap Repository: workday (99 ms)
+  9. tap Worktree: Review checkout (8 ms)
+  [confusion] New Terminal asks for a repository and a worktree, not a ticket: nothing ties the agent to the ticket the owner came from
+  10. tap Terminal Type: Codex (11 ms)
+  11. tap Start Terminal (45 ms)
+  12. wait the agent’s terminal: 0.2 s
+  13. tap Board (in the sidebar) (43 ms)
+  14. tap back to the ticket (50 ms)
+  [confusion] the ticket page does not show the agent just started
+  = {"tap":11,"type":1,"key":0,"offDevice":0}, waited 0.2 s, 0 passkey touches
+
+=== Follow a ticket from start to landing on phone
+  1. tap Landings (in the tab bar) (259 ms)
+  2. wait Landings: 0.0 s
+  3. wait the landing to appear: 0.8 s
+  4. tap the landing row (232 ms)
+  5. wait the landing to move to CI: 0.8 s
+  [observe] the landing row reads: “Landing now Tests CI”
+  = {"tap":2,"type":0,"key":0,"offDevice":0}, waited 1.6 s, 0 passkey touches
+
+=== Follow a ticket from start to landing on tablet
+  1. tap Board (icon) (215 ms)
+  2. tap the ticket in review — FAILED: covered by aside.g-pane “Orchestrator” (56 ms)
+  [dead-end] the ticket in review: covered by aside.g-pane “Orchestrator”
+  [confusion] “the ticket in review” was covered by aside.g-pane “Orchestrator”: the owner has to close that first
+  3. tap close what covers it (“Close”) (231 ms)
+  4. tap the ticket in review (again) (279 ms)
+  5. wait the ticket page: 0.0 s
+  6. tap Activity tab (249 ms)
+  7. tap Brief tab (278 ms)
+  [dead-end] the ticket has no Changes tab
+  = {"tap":5,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== Review a change on laptop
+  1. tap Board (in the sidebar) (17 ms)
+  2. tap the ticket in review (49 ms)
+  [dead-end] the ticket in review has no Changes: its diff can’t be read from it
+  3. tap Search (35 ms)
+  4. type type “New Terminal” (25 ms)
+  5. tap the “New Terminal” result (39 ms)
+  6. tap Repository: workday (11 ms)
+  7. tap Worktree: Review checkout (7 ms)
+  8. tap Review Changes (43 ms)
+  9. wait the diff: 0.8 s
+  [dead-end] the diff has no Approve, Land or comment: reading it is all the owner can do here
+  10. tap Done (diff) (22 ms)
+  11. tap Done (New Terminal) (33 ms)
+  = {"tap":9,"type":1,"key":0,"offDevice":0}, waited 0.8 s, 0 passkey touches
+
+=== Review a change on tablet
+  1. tap Board (icon) (224 ms)
+  2. tap the ticket in review (280 ms)
+  [dead-end] the ticket in review has no Changes: its diff can’t be read from it
+  3. tap Search (276 ms)
+  4. type type “New Terminal” (65 ms)
+  5. tap the “New Terminal” result (301 ms)
+  6. tap Repository: workday (65 ms)
+  7. tap Worktree: Review checkout (19 ms)
+  8. tap Review Changes (250 ms)
+  9. wait the diff: 0.0 s
+  [dead-end] the diff has no Approve, Land or comment: reading it is all the owner can do here
+  10. tap Done (diff) (265 ms)
+  11. tap Done (New Terminal) (254 ms)
+  = {"tap":9,"type":1,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== Review a change on phone
+  1. tap Board (in the tab bar) (387 ms)
+  2. tap the ticket in review (296 ms)
+  [dead-end] the ticket in review has no Changes: its diff can’t be read from it
+  3. key Control+K (no Search button visible) (107 ms)
+  4. type type “New Terminal” (76 ms)
+  5. tap the “New Terminal” result (272 ms)
+  6. tap Repository: workday (157 ms)
+  7. tap Worktree: Review checkout (21 ms)
+  8. tap Review Changes (262 ms)
+  9. wait the diff: 0.1 s
+  [dead-end] the diff has no Approve, Land or comment: reading it is all the owner can do here
+  10. tap Done (diff) (235 ms)
+  11. tap Done (New Terminal) (283 ms)
+  = {"tap":8,"type":1,"key":1,"offDevice":0}, waited 0.1 s, 0 passkey touches
+
+=== Add a runner on laptop
+  1. tap the runner at the sidebar’s foot (36 ms)
+  2. tap “Add a New Runner” (141 ms)
+  3. wait the next screen: 0.1 s
+  4. wait the next screen: 0.0 s
+  5. tap Copy Command (the command) (63 ms)
+  6. offDevice at build-box’s terminal: paste and run the command, answer yes (10 ms)
+  7. wait the code to compare: 1.8 s
+  8. wait the next screen: 0.0 s
+  9. offDevice compare the code with the runner’s terminal (0 ms)
+  10. tap They Match (105 ms)
+  [observe] the terminal ended: “Done. Chrome on Linux can open build-box now. build-box was already in your account, so nothing was added twice.”
+  11. wait the next screen: 0.0 s
+  [observe] after approval, a screen asks “build-box opens in this browser now” for one more tap
+  12. tap Connect to build-box (passkey touch) (40 ms)
+  13. wait the next screen: 0.7 s
+  14. wait connected and at work: 0.0 s
+  [observe] the sidebar's runner now reads build-box
+  = {"tap":5,"type":0,"key":0,"offDevice":2}, waited 2.7 s, 2 passkey touches
+
+=== Add a runner on phone
+  1. tap More (258 ms)
+  2. tap studio (in More) (242 ms)
+  [observe] the phone’s runner sheet lists build-box under “Not in This Browser”, with Set Up
+  3. tap Set Up (build-box) (624 ms)
+  4. wait build-box’s first screen: 0.0 s
+  5. wait the next screen: 0.0 s
+  6. tap Copy Command (the command) (224 ms)
+  7. offDevice at build-box’s terminal: paste and run the command, answer yes (6 ms)
+  8. wait the code to compare: 1.8 s
+  9. wait the next screen: 0.0 s
+  10. offDevice compare the code with the runner’s terminal (0 ms)
+  11. tap They Match (220 ms)
+  [observe] the terminal ended: “Done. Chrome on Linux can open build-box now. build-box was already in your account, so nothing was added twice.”
+  12. wait the next screen: 0.0 s
+  [observe] after approval, a screen asks “build-box opens in this browser now” for one more tap
+  13. tap Connect to build-box (passkey touch) (228 ms)
+  14. wait the next screen: 0.3 s
+  15. wait connected and at work: 0.0 s
+  = {"tap":6,"type":0,"key":0,"offDevice":2}, waited 2.1 s, 2 passkey touches
+
+=== Come back after sleep on phone
+  1. tap wake the device and look (1 ms)
+  2. wait connected again: 0.3 s
+  [observe] the runner line went Reconnecting → Connected → Connected directly
+  3. wait the new question in the count: 0.0 s
+  [observe] passkey touches while reconnecting: 0
+  = {"tap":1,"type":0,"key":0,"offDevice":0}, waited 0.3 s, 0 passkey touches
+
+=== Come back after sleep on tablet
+  1. tap wake the device and look (0 ms)
+  2. wait connected again: 0.3 s
+  [observe] the runner line went Reconnecting → Connected → Connected directly
+  3. wait the new question in the count: 0.0 s
+  [observe] passkey touches while reconnecting: 0
+  = {"tap":1,"type":0,"key":0,"offDevice":0}, waited 0.3 s, 0 passkey touches
+
+=== Come back after sleep on laptop
+  1. tap wake the device and look (0 ms)
+  2. wait connected again: 0.3 s
+  [observe] the runner line went Reconnecting → Connected → Connected directly
+  3. wait the new question in the count: 0.0 s
+  [observe] passkey touches while reconnecting: 0
+  = {"tap":1,"type":0,"key":0,"offDevice":0}, waited 0.3 s, 0 passkey touches
+
+=== Come back after a day away on phone
+  [observe] expired 2 session key(s), closed the tab, and opened the app again
+  1. tap open the app again (234 ms)
+  2. wait at work: 0.0 s
+  [observe] it lands on  (?runner=build-box&workspace=…&terminal=…); passkey touches: 0
+  = {"tap":1,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== Come back after a day away on tablet
+  [observe] expired 1 session key(s), closed the tab, and opened the app again
+  1. tap open the app again (275 ms)
+  2. wait at work: 0.0 s
+  [observe] it lands on Agents (?runner=studio&workspace=wo&terminal=4a13e3f6); passkey touches: 0
+  = {"tap":1,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+
+=== Come back after a day away on laptop
+  [observe] expired 2 session key(s), closed the tab, and opened the app again
+  1. tap open the app again (225 ms)
+  2. wait at work: 0.0 s
+  [observe] it lands on Agents (?runner=build-box&workspace=…&terminal=…); passkey touches: 0
+  = {"tap":1,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
+file:///home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1923-ux-flows-review/services/web/test/browser/journey.mjs:79
+  if (failures.length) throw new PartFailed(failures.map(f => `- ${f}`).join('\n'))
+                             ^
+
+PartFailed [Error]: - page error: TypeError: Cannot read properties of undefined (reading 'get')
+    at refusable (<anonymous>:3:38)
+    at <anonymous>:9:3
+    at <anonymous>:10:7
+- page error: TypeError: Cannot read properties of undefined (reading 'get')
+    at refusable (<anonymous>:3:38)
+    at <anonymous>:9:3
+    at <anonymous>:10:7
+- page error: TypeError: Cannot read properties of undefined (reading 'get')
+    at refusable (<anonymous>:3:38)
+    at <anonymous>:9:3
+    at <anonymous>:10:7
+- page error: TypeError: Cannot read properties of undefined (reading 'get')
+    at refusable (<anonymous>:3:38)
+    at <anonymous>:9:3
+    at <anonymous>:10:7
+- page error: TypeError: Cannot read properties of undefined (reading 'get')
+    at refusable (<anonymous>:3:38)
+    at <anonymous>:9:3
+    at <anonymous>:10:7
+- page error: TypeError: Cannot read properties of undefined (reading 'get')
+    at refusable (<anonymous>:3:38)
+    at <anonymous>:9:3
+    at <anonymous>:10:7
+    at finish (file:///home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1923-ux-flows-review/services/web/test/browser/journey.mjs:79:30)
+    at appWalk (file:///home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1923-ux-flows-review/services/web/test/browser/app-host.mjs:621:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file:///home/e-liang/.local/share/farcoolercanary/worktrees/overnight/ov-1923-ux-flows-review/reports/ov-1923/src/flows-part.mjs:348:1
+
+Node.js v24.23.0
+exit 1

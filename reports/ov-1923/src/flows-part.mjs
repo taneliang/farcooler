@@ -1,0 +1,728 @@
+// ov-1923's UX flow review: the owner's day, end to end, on the built client
+// against a real runner (the disposable workday core behind a real sshd,
+// through app-host.mjs, as the workday walk uses), on three devices at once:
+//
+//   phone   390 × 844, touch (CDP touch emulation, coarse pointer, mobile metrics)
+//   tablet  820 × 1180, touch (an iPad in portrait: between the rail's 768 and the pane's 1100)
+//   laptop  1280 × 800, mouse and keyboard
+//
+// Each device is its own browser profile with its own passkey. The walk acts
+// as a person does: it taps what is visible, and only when nothing visible
+// leads on does it try the More sheet, then Search. Every act is counted
+// (tap, type, key, off-device: a step at the runner's CLI or another device),
+// every wait for the page is timed, and each step is screenshotted. A step
+// that can't be done is a dead end, recorded, and the flow goes on where it
+// can. Review only: it changes nothing in the product.
+//
+// Run from services/web, after building dist/ and the runner binaries, with
+// FARCOOLER_* unset except FARCOOLER_CHANNEL:
+//
+//   node ../../reports/ov-1923/src/flows-part.mjs --shots OUT \
+//     --workday-runner $CARGO_TARGET_DIR/debug/examples/web_workday_runner \
+//     --workday-cli $CARGO_TARGET_DIR/debug/farcooler
+//
+// It writes OUT/<flow>-<device>-<nn>-<step>.png and OUT/flows.json.
+
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { appWalk, authenticator, enrolling, expireKey, freshBrowser, launch, me, origin, runner, second, session, shots, startSecond, statusSays, touches, workdayCli } from '../../../services/web/test/browser/app-host.mjs'
+import { mod } from '../../../services/web/test/browser/frame-steps.mjs'
+
+if (!shots) throw new Error('--shots OUT is required')
+const DEVICES = {
+  phone: { width: 390, height: 844, touch: true },
+  tablet: { width: 820, height: 1180, touch: true },
+  laptop: { width: 1280, height: 800, touch: false },
+}
+const settle = ms => new Promise(r => setTimeout(r, ms))
+const within = (p, ms, what) => Promise.race([p, settle(ms).then(() => { throw new Error(`${what}: no answer in ${ms / 1000} s`) })])
+const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('FARCOOLER_') || k === 'FARCOOLER_CHANNEL'))
+const flows = []
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+
+const cli = (target, args, input) => {
+  const r = spawnSync(workdayCli, args, { env: { ...clean, FARCOOLER_HOME: target.runtime }, encoding: 'utf8', timeout: 30_000, input })
+  if (r.status !== 0) console.log(`farcooler ${args.join(' ')} failed: ${r.stdout}${r.stderr}`)
+  return r
+}
+
+/// What the screen shows, for the report: its headings, the visible actions, and any status line.
+const onScreen = page => page.evaluate(() => {
+  const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && getComputedStyle(el).visibility !== 'hidden' }
+  const words = el => (el.getAttribute('aria-label') || el.innerText || el.value || '').trim().replace(/\s+/g, ' ').slice(0, 60)
+  const heads = [...document.querySelectorAll('h1, h2, [role="heading"]')].filter(vis).map(words).filter(Boolean).slice(0, 8)
+  const acts = [...document.querySelectorAll('button, a[href], [role="button"], [role="tab"], select, input, textarea')].filter(vis).map(words).filter(Boolean)
+  const status = document.getElementById('status')
+  return { url: location.search, heads, actions: [...new Set(acts)].slice(0, 40), status: status && !status.hidden ? status.innerText.trim().replace(/\s+/g, ' ').slice(0, 300) : '' }
+}).catch(e => ({ error: e.message }))
+
+class Flow {
+  constructor(name, device, page) {
+    Object.assign(this, { name, device, page, steps: [], notes: [], count: { tap: 0, type: 0, key: 0, offDevice: 0 }, waitMs: 0, started: Date.now(), touchesAtStart: touches })
+    flows.push(this)
+    console.log(`\n=== ${name} on ${device}`)
+  }
+  /// One thing the owner does. `kind` is tap, type, key or offDevice; `fn` does it.
+  async act(kind, label, fn, { shot = true, timeout = 45_000 } = {}) {
+    const t = Date.now()
+    let ok = true, error = ''
+    try { await within(fn(), timeout, label) } catch (e) { ok = false; error = String(e.message).split('\n')[0] }
+    if (!ok && !(await within(this.page.evaluate(() => 1), 5000, 'page').then(() => true, () => false))) {
+      this.note('dead-end', `the page stopped answering after “${label}”; reloaded`)
+      await within(this.page.goto(this.page.url()), 30_000, 'reload').catch(() => {})
+      await atWork(this.page).catch(() => {})
+    }
+    if (ok) this.count[kind] = (this.count[kind] ?? 0) + 1
+    const step = { n: this.steps.length + 1, kind, label, ms: Date.now() - t, ok, error }
+    this.steps.push(step)
+    console.log(`  ${step.n}. ${kind} ${label}${ok ? '' : ` — FAILED: ${error}`} (${step.ms} ms)`)
+    if (shot) await this.shot(label, step)
+    if (!ok) this.note('dead-end', `${label}: ${error}`)
+    return ok
+  }
+  /// The owner waits for the page: how long, until `fn` resolves.
+  async wait(label, fn, timeout = 60_000) {
+    const t = Date.now()
+    let ok = true, error = ''
+    try { await Promise.race([fn(), settle(timeout).then(() => { throw new Error(`still waiting after ${timeout / 1000} s`) })]) } catch (e) { ok = false; error = String(e.message).split('\n')[0] }
+    const ms = Date.now() - t
+    this.waitMs += ms
+    const step = { n: this.steps.length + 1, kind: 'wait', label, ms, ok, error }
+    this.steps.push(step)
+    console.log(`  ${step.n}. wait ${label}: ${(ms / 1000).toFixed(1)} s${ok ? '' : ` — ${error}`}`)
+    await this.shot(`wait ${label}`, step)
+    if (!ok) this.note('dead-end', `waiting for ${label}: ${error}`)
+    return ok
+  }
+  async shot(label, step) {
+    const file = `${slug(this.name)}-${this.device}-${String(this.steps.length).padStart(2, '0')}-${slug(label)}.png`
+    await this.page.screenshot({ path: join(shots, file), timeout: 15_000 }).catch(() => {})
+    if (step) { step.shot = file; step.screen = await within(onScreen(this.page), 10_000, 'screen').catch(e => ({ error: e.message })) }
+  }
+  /// A point of confusion, a dead end, or a plain observation.
+  note(kind, text) {
+    this.notes.push({ kind, text, at: this.steps.length })
+    console.log(`  [${kind}] ${text}`)
+  }
+  end() {
+    this.ms = Date.now() - this.started
+    this.passkeyTouches = touches - this.touchesAtStart
+    console.log(`  = ${JSON.stringify(this.count)}, waited ${(this.waitMs / 1000).toFixed(1)} s, ${this.passkeyTouches} passkey touches`)
+    writeFileSync(join(shots, 'flows.json'), JSON.stringify(flows.map(({ page, ...f }) => f), null, 2))
+  }
+}
+
+/// Size a page as a device, with touch on for phone and tablet.
+async function asDevice(page, name) {
+  const d = DEVICES[name]
+  page.__cdp ??= await page.context().newCDPSession(page)
+  page.__device = name
+  await page.setViewportSize({ width: d.width, height: d.height })
+  await page.__cdp.send('Emulation.setTouchEmulationEnabled', { enabled: d.touch, maxTouchPoints: d.touch ? 5 : 1 })
+  await page.__cdp.send('Emulation.setEmitTouchEventsForMouse', { enabled: d.touch, configuration: 'mobile' })
+  if (d.touch) await page.__cdp.send('Emulation.setDeviceMetricsOverride', { width: d.width, height: d.height, deviceScaleFactor: 2, mobile: true })
+  else await page.__cdp.send('Emulation.clearDeviceMetricsOverride')
+}
+
+const visible = loc => loc.locator('visible=true').first()
+/// A tap on a touch device (a real touch, through CDP), a click with a mouse.
+async function press(page, loc) {
+  const el = visible(loc)
+  if (!DEVICES[page.__device]?.touch) return el.click({ timeout: 10_000 })
+  await el.waitFor({ timeout: 10_000 })
+  await el.scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => {})
+  const b = await el.boundingBox()
+  if (!b) throw new Error('nothing to tap')
+  const point = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+  const over = await el.evaluate((e, p) => {
+    const top = document.elementFromPoint(p.x, p.y)
+    if (!top || e.contains(top) || top.contains(e)) return ''
+    const box = top.closest('[role="dialog"], dialog, aside, .g-pane, nav, header') ?? top
+    return `${box.tagName.toLowerCase()}${box.className && typeof box.className === 'string' ? '.' + box.className.trim().split(/\s+/)[0] : ''} “${(box.getAttribute('aria-label') || box.innerText || '').trim().slice(0, 40)}”`
+  }, point)
+  if (over) throw new Error(`covered by ${over}`)
+  await within(page.__cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] }), 8000, 'touchStart')
+  await within(page.__cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }), 8000, 'touchEnd')
+  await settle(150)
+}
+/// Tap `loc`. If something covers it (a sheet or pane left open), the owner closes that first: noted, counted, retried.
+async function tapOn(f, kind, label, loc) {
+  const covered = { value: '' }
+  const ok = await f.act(kind, label, () => press(f.page, loc).catch(e => { if (/^covered by/.test(e.message)) covered.value = e.message; throw e }))
+  if (ok || !covered.value) return ok
+  f.note('confusion', `“${label}” was ${covered.value}: the owner has to close that first`)
+  const close = f.page.locator('[role="dialog"], dialog[open], .g-pane').getByRole('button', { name: /^(Close|Fold|Done|Cancel)/i }).locator('visible=true')
+  if (await close.count()) await f.act('tap', `close what covers it (“${await close.first().getAttribute('aria-label') ?? await close.first().innerText()}”)`, () => press(f.page, close))
+  else await f.act('key', 'Escape (nothing to tap to close it)', () => f.page.keyboard.press('Escape'))
+  return f.act(kind, `${label} (again)`, () => press(f.page, loc))
+}
+
+/// Reach a screen the way a person on this device would: a visible link, then the More sheet, then Search.
+async function reach(f, name) {
+  const { page } = f
+  const direct = page.locator('.g-sidebar a, .g-sidebar button, .g-tabbar a, .g-rail a, .g-rail button').filter({ hasText: new RegExp(`^\\s*${name}`) }).locator('visible=true')
+  if (await direct.count()) return tapOn(f, 'tap', `${name} (in the ${await direct.first().evaluate(e => e.closest('.g-tabbar') ? 'tab bar' : 'sidebar')})`, direct)
+  const byLabel = page.locator(`.g-sidebar [aria-label^="${name}"], .g-tabbar [aria-label^="${name}"]`).locator('visible=true')
+  if (await byLabel.count()) return tapOn(f, 'tap', `${name} (icon)`, byLabel)
+  const more = page.locator('.g-tabbar button').filter({ hasText: /More/ }).locator('visible=true')
+  if (await more.count()) {
+    await tapOn(f, 'tap', 'More', more)
+    const item = page.locator('.g-more').getByText(new RegExp(`^${name}`)).locator('visible=true')
+    if (await item.count()) return tapOn(f, 'tap', `${name} (in More)`, item)
+    f.note('confusion', `${name} is not in More either`)
+    await page.keyboard.press('Escape')
+  }
+  f.note('confusion', `no visible way to ${name} on the ${f.device}: went through Search`)
+  return search(f, name)
+}
+
+/// Search for `words` and take its first option.
+async function search(f, words, pick = new RegExp(`^${words}`, 'i')) {
+  const { page } = f
+  const button = page.getByRole('button', { name: /^Search/ }).locator('visible=true')
+  if (await button.count()) await tapOn(f, 'tap', 'Search', button)
+  else {
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+    await f.act('key', `${mod}+K (no Search button visible)`, () => page.keyboard.press(`${mod}+k`), { shot: false })
+  }
+  await f.act('type', `type “${words}”`, async () => {
+    await page.locator('.ui-palette-input:focus').waitFor({ timeout: 5000 })
+    await page.keyboard.type(words)
+  }, { shot: false })
+  const dialog = page.getByRole('dialog').filter({ has: page.locator('.ui-palette-input') })
+  return tapOn(f, 'tap', `the “${words}” result`, dialog.getByRole('option', { name: pick }))
+}
+
+/// At work on the runner: the frame is up and the runner line says connected.
+const atWork = page => page.locator('.page[data-screen="work"]').waitFor({ state: 'attached', timeout: 120_000 })
+  .then(() => page.locator('#runner-health').filter({ hasText: /^Connected directly$/ }).waitFor({ state: 'attached', timeout: 120_000 }))
+
+/// The sign-in screens, one at a time, as they come: whatever the page shows, the owner does what it asks. `how`
+/// says what the owner has: `synced` a passkey this device already holds (a synced iCloud or Google passkey), and
+/// `approve(f, offer)` how a new browser's code is approved (the runner's CLI, or another device), answering the
+/// reply to paste, or null when the approving device carries on by itself.
+async function signIn(f, how) {
+  await f.act('tap', 'open the app', () => f.page.goto(origin))
+  await screens(f, how)
+}
+
+let relay = null
+/// `farcooler join CODE` at `target`'s terminal, answering yes: it waits there for the browser's They Match.
+function joinAt(target, code) {
+  const env = { ...clean, FARCOOLER_HOME: target.runtime, USER: me }
+  const run = spawn(workdayCli, ['join', code, '--relay', relay.relay, '--host-key', join(target.dir, 'host.pub'), '--label', target.name, '--user', me], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  let said = ''
+  run.stdout.on('data', d => (said += d))
+  run.stderr.on('data', d => (said += d))
+  const exited = once(run, 'exit')
+  run.stdin.end('yes\n')
+  return { said: () => said, exited, stop: () => run.exitCode === null && run.kill('SIGKILL') }
+}
+
+/// The screens before work, whichever come. `pick` is the runner to choose on the runner list ('new' for Add a New
+/// Runner), `joinTarget` the runner whose terminal runs a door's join command.
+async function screens(f, { synced = false, approve, pick = 'new', joinTarget }) {
+  const { page } = f
+  let joining = null
+  const seen = new Set()
+  for (let i = 0; i < 16; i++) {
+    const ok = await f.wait('the next screen', () => page.waitForFunction(() => {
+      const shown = id => { const e = document.getElementById(id); return e && !e.hidden && e.getBoundingClientRect().height > 0 }
+      if (document.querySelector('.page[data-screen="work"]')) return true
+      if (shown('compare') || shown('runners') || shown('door') || shown('runner-add')) return true
+      if (shown('enroll') && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:')) return true
+      const status = document.getElementById('status')
+      return status && !status.hidden && !document.getElementById('status-action').hidden
+    }, null, { timeout: 60_000 }), 61_000)
+    if (!ok) return
+    if (await page.locator('.page[data-screen="work"]').count()) break
+    const s = await onScreen(page)
+    const key = `${s.status.slice(0, 40)}|${await page.locator('#compare:not([hidden]), #runners:not([hidden]), #door:not([hidden]), #enroll:not([hidden])').evaluateAll(es => es.map(e => e.id).join())}`
+    if (seen.has(key)) { f.note('dead-end', `the same screen came back: ${key}`); await settle(1500) }
+    seen.add(key)
+    if (await page.locator('#compare:not([hidden])').count()) {
+      await f.act('offDevice', joining ? 'compare the code with the runner’s terminal' : 'compare the code with the approving screen', async () => {}, { shot: false })
+      await tapOn(f, 'tap', 'They Match', page.locator('#compare-yes'))
+      if (joining) {
+        const done = await Promise.race([joining.exited.then(([code]) => code), settle(30_000).then(() => 'still running')])
+        if (done !== 0) f.note('dead-end', `farcooler join ended ${done}: ${joining.said().replace(/\s+/g, ' ').slice(-300)}`)
+        else f.note('observe', `the terminal ended: “${joining.said().trim().split('\n').slice(-2).join(' ').slice(0, 200)}”`)
+        joining.stop()
+        joining = null
+      }
+      continue
+    }
+    if (await page.locator('#runners:not([hidden])').count()) {
+      const listed = (await page.locator('#runners').innerText()).replace(/\s+/g, ' ')
+      f.note('observe', `the runner list says: “${listed.slice(0, 220)}”`)
+      if (pick === 'new') await tapOn(f, 'tap', 'Add a New Runner', page.locator('#runners-add-new'))
+      else {
+        const row = page.locator('#runners li').filter({ hasText: pick }).getByRole('button')
+        await tapOn(f, 'tap', `“${(await visible(row).innerText().catch(() => '?')).trim()}” for ${pick}`, row)
+      }
+      continue
+    }
+    const command = page.locator('#door:not([hidden]) #join-command').locator('visible=true')
+    if (joinTarget && !joining && await command.count() && / join /.test(await command.innerText())) {
+      const code = (await command.innerText()).trim().split(/\s+/)[2]
+      const copy = page.locator('#door').getByRole('button', { name: /^Copy/ })
+      if (await visible(copy).count()) await tapOn(f, 'tap', `${(await visible(copy).innerText()).trim()} (the command)`, copy)
+      else f.note('confusion', 'no Copy beside the join command')
+      await f.act('offDevice', `at ${joinTarget.name}’s terminal: paste and run the command, answer yes`, async () => { joining = joinAt(joinTarget, code) }, { shot: false })
+      await f.wait('the code to compare', () => page.locator('#compare:not([hidden])').waitFor({ timeout: 30_000 }))
+      continue
+    }
+    if (await page.locator('#door:not([hidden]), #runner-add:not([hidden])').count()) {
+      const door = page.locator('#join-from-device:visible, #door-show-code:visible, #door-have-open:visible')
+      await tapOn(f, 'tap', `the door’s “${(await visible(door).innerText().catch(() => '?')).trim()}”`, door)
+      continue
+    }
+    if (await page.locator('#enroll:not([hidden])').count()) {
+      if (!(await page.locator('#cli-offer').isVisible())) await tapOn(f, 'tap', 'Approve from the runner CLI', page.getByText('Approve from the runner CLI', { exact: true }))
+      const offer = await page.locator('#cli-offer').inputValue()
+      const copy = page.locator('#enroll').getByRole('button', { name: /^Copy/ })
+      if (await visible(copy).count()) await tapOn(f, 'tap', `${(await visible(copy).innerText()).trim()} (the offer)`, copy)
+      else { f.note('confusion', 'no Copy beside the offer: it has to be selected by hand'); f.count.tap++ }
+      const reply = await approve(f, offer)
+      if (reply) {
+        await f.act('type', 'paste the reply', () => page.locator('#cli-reply').fill(reply))
+        await tapOn(f, 'tap', 'Compare', page.locator('#cli-compare'))
+      }
+      continue
+    }
+    // The status screens: name what they ask, and take their main action (or, on Reconnect without a synced
+    // passkey, the second).
+    if (/Reconnect with your passkey/.test(s.status) && !synced) {
+      f.note('confusion', 'a browser that has never had a passkey opens on “Reconnect with your passkey”; the way on is the second button, Make a New Passkey')
+      await tapOn(f, 'tap', 'Make a New Passkey', page.locator('#status-cancel'))
+      continue
+    }
+    const label = (await page.locator('#status-action').innerText()).trim()
+    if (/Connect to/.test(s.status)) f.note('observe', `after approval, a screen asks “${s.heads[0]}” for one more tap`)
+    await tapOn(f, 'tap', `${label}${/Passkey|Register|Connect/.test(label) ? ' (passkey touch)' : ''}`, page.locator('#status-action'))
+  }
+  joining?.stop()
+  await f.wait('connected and at work', () => atWork(page))
+  await settle(1500)
+  await f.shot('first screen at work')
+}
+
+/// Approve a new browser's code at a runner's CLI: answers the reply to paste.
+const byCli = target => async (f, offer) => {
+  let reply = ''
+  await f.act('offDevice', `at ${target.name}’s terminal: farcooler enroll-browser, paste the offer, answer yes`, async () => {
+    const r = cli(target, ['enroll-browser', '--account', 'acct-test', '--label', target.name, '--user', me, '--host-key', readFileSync(join(target.dir, 'host.pub'), 'utf8').trim()], `${offer}\nyes\n`)
+    if (r.status !== 0) throw new Error(r.stderr.trim())
+    reply = r.stdout.trim()
+  }, { shot: false })
+  await f.act('offDevice', 'copy the CLI’s reply back to this device', async () => {}, { shot: false })
+  return reply
+}
+
+/// From wherever a step left it, connect if asked, and wait for work.
+async function connectAndLand(f) {
+  const { page } = f
+  const at = await page.waitForFunction(() => {
+    if (document.querySelector('.page[data-screen="work"]')) return 'work'
+    const status = document.getElementById('status')
+    return status && !status.hidden && !document.getElementById('status-action').hidden && status.textContent.includes('Connect to') && 'asks'
+  }, null, { timeout: 120_000 }).then(h => h.jsonValue()).catch(() => 'none')
+  if (at === 'asks') {
+    f.note('observe', 'a Connect screen asks for one more tap')
+    await tapOn(f, 'tap', 'Connect (passkey touch)', page.locator('#status-action'))
+  }
+  await f.wait('connected and at work', () => atWork(page))
+  await settle(1500)
+  await f.shot('at work')
+}
+
+/// The Needs you count the frame shows.
+const needsCount = page => page.evaluate(() => {
+  const el = [...document.querySelectorAll('.g-sidebar .ui-sidebar-count, .g-tab-count, .g-rail-count')].find(e => e.getBoundingClientRect().width > 0)
+  return el ? Number(el.textContent) || 0 : 0
+})
+
+await appWalk(async stub => {
+  relay = stub
+  const laptop = session.page
+  await asDevice(laptop, 'laptop')
+
+  // ---------------------------------------------------------------- 1. Sign in and connect
+  // The laptop: a new browser and a new passkey, approved at the runner's terminal (the first device there is).
+  let f = new Flow('Sign in and connect', 'laptop', laptop)
+  await signIn(f, { pick: 'new', joinTarget: runner, approve: byCli(runner) })
+  f.end()
+
+  // The tablet: an iPad whose passkey is the laptop's, synced (iCloud Keychain).
+  const [held] = await session.passkeys.held()
+  await session.passkeys.held(held.credentialId)
+  const tabletBrowser = await launch({ dir: mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'fc-tablet-')) })
+  const tablet = tabletBrowser.page
+  await asDevice(tablet, 'tablet')
+  f = new Flow('Sign in and connect', 'tablet', tablet)
+  await signIn(f, { synced: true, pick: 'studio', joinTarget: runner, approve: byCli(runner) })
+  f.end()
+
+  // ---------------------------------------------------------------- 2. Add a browser: a phone with no synced passkey, approved from the laptop
+  const phoneBrowser = await freshBrowser()
+  const phone = phoneBrowser.page
+  await asDevice(phone, 'phone')
+  f = new Flow('Add a browser', 'phone', phone)
+  let lf = null
+  await signIn(f, { pick: 'studio', approve: async (pf, offer) => {
+    // (lf is closed, below, once the phone is in.)
+    await pf.act('offDevice', 'send the code to the laptop (a message to self, AirDrop)', async () => {}, { shot: false })
+    lf = new Flow('Add a browser', 'laptop', laptop)
+    const foot = laptop.locator('.g-sidebar').getByRole('button', { name: /studio/ })
+    if (await visible(foot).count()) await tapOn(lf, 'tap', 'the runner at the sidebar’s foot', foot)
+    else await search(lf, 'Runner')
+    const devices = laptop.getByRole('button', { name: /^Devices/ })
+    if (await visible(devices).count()) await tapOn(lf, 'tap', 'Devices', devices)
+    else { lf.note('confusion', 'the runner sheet has no Devices; went through Search'); await laptop.keyboard.press('Escape'); await search(lf, 'Devices') }
+    const sheet = laptop.locator('#devices')
+    await lf.wait('the device list', () => sheet.locator('#devices-list li').first().waitFor({ timeout: 20_000 }))
+    await lf.act('type', 'paste the phone’s code', () => sheet.locator('#device-code').fill(offer))
+    await tapOn(lf, 'tap', 'Check', sheet.locator('#device-check'))
+    if (await lf.wait('what to compare', () => sheet.locator('#device-confirm:not([hidden])').waitFor({ timeout: 30_000 }))) {
+      await tapOn(lf, 'tap', 'Approve (passkey touch)', sheet.locator('#device-approve'))
+      if (await lf.wait('the code to compare', () => sheet.locator('#device-compare:not([hidden])').waitFor({ timeout: 30_000 }))) {
+        await lf.act('offDevice', 'read the code to the phone: They Match is tapped there', async () => {}, { shot: false })
+        lf.laterClose = true
+        lf.end()
+        return null
+      }
+    }
+    lf.note('dead-end', 'the laptop’s Devices could not approve the phone; it was approved at the runner’s terminal instead')
+    await laptop.keyboard.press('Escape').catch(() => {})
+    lf.end()
+    return byCli(runner)(pf, offer)
+  } })
+  f.end()
+  if (lf?.laterClose) {
+    await lf.shot('the laptop, once the phone is in')
+    const close = laptop.locator('#devices').getByRole('button', { name: /^Close/ })
+    await tapOn(lf, 'tap', 'Close the devices sheet', close)
+    lf.end()
+  }
+
+  // The runner's state: tickets in several statuses and a question for each device to answer.
+  const make = (title, status) => {
+    const r = cli(runner, ['task', 'create', '--json', '--title', title])
+    let key = null
+    try { const j = JSON.parse(r.stdout); key = j.task?.key ?? j.key } catch {}
+    if (key && status) cli(runner, ['task', 'set', key, '--status', status])
+    if (key) cli(runner, ['task', 'set', key, '--intent', `Why: ${title}.`, '--accept', 'It holds on a phone and a laptop', '--label', 'glacier'])
+    return key
+  }
+  const ask = (key, body, options) => cli(runner, ['task', 'ask', key, '--body', body, ...options.flatMap(o => ['--option', o])])
+  const tReconnect = make('Fix flaky reconnect after sleep', 'in_progress')
+  make('Landings page shows the wrong step after a retry', 'in_review')
+  make('Write the release notes for 0.42', 'backlog')
+  const tPane = make('Decide whether the pane keeps its width at 1100 px', 'todo')
+  const tCopy = make('Pick the words for the runner sheet', 'todo')
+  if (tPane) ask(tPane, 'Keep the pane at 456 px at 1100, or let it shrink to 400?', ['Keep 456', 'Shrink to 400'])
+  if (tCopy) ask(tCopy, 'Call them Browsers or Devices?', ['Browsers', 'Devices'])
+  await settle(5000)
+
+  // ---------------------------------------------------------------- 3. See what needs me and answer it
+  const answer = async (device, page, question, choice) => {
+    const f = new Flow('See what needs me and answer it', device, page)
+    const counts = {}
+    for (const [d, p] of Object.entries({ phone, tablet, laptop })) counts[d] = await needsCount(p)
+    f.note('observe', `before: Needs you counts phone ${counts.phone}, tablet ${counts.tablet}, laptop ${counts.laptop}`)
+    await f.shot('where the owner starts')
+    await reach(f, 'Needs you')
+    await f.wait('the list', () => page.locator('.g-needs .g-need').first().waitFor({ timeout: 20_000 }))
+    const item = page.locator('.g-needs .g-need').filter({ hasText: question })
+    if (!(await item.count())) { f.note('dead-end', `“${question}” is not on Needs you`); f.end(); return }
+    await tapOn(f, 'tap', `open “${question}”`, item.locator('.g-need-line'))
+    const button = item.getByRole('button', { name: choice, exact: true })
+    await tapOn(f, 'tap', `answer “${choice}”`, button)
+    await f.wait('the item to leave', () => item.waitFor({ state: 'detached', timeout: 20_000 }))
+    await settle(1500)
+    const after = {}
+    for (const [d, p] of Object.entries({ phone, tablet, laptop })) after[d] = await needsCount(p)
+    f.note('observe', `after: Needs you counts phone ${after.phone}, tablet ${after.tablet}, laptop ${after.laptop}`)
+    f.end()
+  }
+  await answer('phone', phone, 'Run the deployment checks?', 'Run checks')
+  await answer('tablet', tablet, 'Keep the pane at 456', 'Keep 456')
+  await answer('laptop', laptop, 'Call them Browsers or Devices?', 'Browsers')
+
+  // ---------------------------------------------------------------- 4. Talk to the orchestrator
+  const orchestrate = async (device, page, message, start) => {
+    const f = new Flow('Talk to the orchestrator', device, page)
+    await reach(f, device === 'phone' ? 'Home' : 'Board')
+    const composer = page.locator('.g-pane .g-composer textarea, .g-composer textarea').locator('visible=true')
+    if (device !== 'phone' && !(await composer.count())) {
+      const open = page.getByRole('button', { name: /orchestrator/i }).locator('visible=true')
+      if (await open.count()) await tapOn(f, 'tap', `“${(await open.first().getAttribute('aria-label')) ?? 'orchestrator'}”`, open)
+      else await f.act('key', `${mod}+J`, () => page.keyboard.press(`${mod}+j`))
+    }
+    await settle(800)
+    const startButton = page.locator('.g-pane, .g-orchestrator, .g-seat, main').getByRole('button', { name: /^Start/ }).locator('visible=true')
+    if (start && (await startButton.count())) {
+      await tapOn(f, 'tap', `“${(await startButton.first().innerText()).trim()}”`, startButton)
+      await f.wait('the orchestrator to start', () => page.locator('.g-seat button:has-text("Start")').waitFor({ state: 'detached', timeout: 45_000 }))
+    } else if (start) f.note('observe', 'no Start: the orchestrator is already there, or this screen does not offer it')
+    if (!(await composer.count())) { f.note('dead-end', 'no composer to write to the orchestrator in'); await f.shot('no composer'); f.end(); return }
+    await f.act('type', `“${message}”`, async () => { await composer.first().click(); await page.keyboard.type(message) })
+    const send = page.getByRole('button', { name: /^Send/ }).locator('visible=true')
+    if (await send.count()) await tapOn(f, 'tap', 'Send', send)
+    else await f.act('key', 'Enter', () => page.keyboard.press('Enter'))
+    await f.wait('my message in the thread', () => page.getByText(message).locator('visible=true').first().waitFor({ timeout: 20_000 }))
+    await f.wait('a reply', () => page.waitForFunction(m => {
+      const thread = document.querySelector('.g-thread, .g-pane')
+      return thread && thread.innerText.split(m)[1]?.trim().length > 20
+    }, message, { timeout: 30_000 }), 35_000)
+    const said = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const error = said.match(/(The orchestrator isn’t running[^.]*\.|Another client is writing[^.]*\.)/)?.[1]
+    if (error) {
+      f.note('dead-end', `the composer kept the message and says “${error}”`)
+      const takeOver = page.getByRole('button', { name: /^Take Over/ }).locator('visible=true')
+      if (/Another client/.test(error) && await takeOver.count()) await tapOn(f, 'tap', 'Take Over', takeOver)
+      else if (/Another client/.test(error)) f.note('dead-end', 'no Take Over beside it: only Retry, which tries the same thing again')
+      const retry = page.getByRole('button', { name: /^Retry/ }).locator('visible=true')
+      if (await retry.count()) {
+        await tapOn(f, 'tap', 'Retry', retry)
+        await settle(3000)
+        const after = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ')
+        f.note('observe', `after Retry it says: “${after.match(/(The orchestrator isn’t running[^.]*\.|Another client is writing[^.]*\.)/)?.[1] ?? 'no error'}”`)
+      }
+    }
+    f.end()
+  }
+  await orchestrate('laptop', laptop, 'What needs me today?', true)
+  await orchestrate('phone', phone, 'Anything blocked?', true)
+  await orchestrate('tablet', tablet, 'Summarise the board', true)
+
+  // ---------------------------------------------------------------- 5. Follow a ticket from start to landing
+  {
+    const f = new Flow('Follow a ticket from start to landing', 'laptop', laptop)
+    await reach(f, 'Board')
+    const add = laptop.locator('main, .g-page, #g-page').getByRole('button', { name: /^(New|Add|Create)/ }).locator('visible=true')
+    if (await add.count()) f.note('observe', `the Board offers “${await add.first().innerText()}”`)
+    else f.note('confusion', 'the Board has no way to make a ticket: the owner must ask the orchestrator or use the CLI')
+    await tapOn(f, 'tap', 'the ticket “Fix flaky reconnect after sleep”', laptop.getByText('Fix flaky reconnect after sleep'))
+    await f.wait('the ticket page', () => laptop.locator('#g-page .g-ticket-page').waitFor({ timeout: 20_000 }))
+    const startAgentHere = laptop.locator('#g-page').getByRole('button', { name: /Start/ }).locator('visible=true')
+    if (await startAgentHere.count()) f.note('observe', `the ticket offers “${await startAgentHere.first().innerText()}”`)
+    const termTab = laptop.getByRole('tab', { name: /^Terminal/ })
+    if (await termTab.count()) {
+      await tapOn(f, 'tap', 'Terminal tab', termTab)
+      await settle(600)
+      const said = (await laptop.locator('#g-page').innerText().catch(() => '')).replace(/\s+/g, ' ')
+      if (/No agent/i.test(said)) f.note('dead-end', 'the ticket’s Terminal tab says no agent is working on it, and offers nothing to start one')
+    }
+    // The way that works today: New Terminal from Search, a checkout, an agent type.
+    await search(f, 'New Terminal')
+    const work = laptop.getByRole('dialog', { name: 'New Terminal' })
+    await f.act('tap', 'Repository: workday', () => work.getByLabel('Repository').selectOption({ label: 'workday' }))
+    await f.act('tap', 'Worktree: Review checkout', async () => {
+      const wt = work.getByLabel('Worktree', { exact: true })
+      const v = await wt.locator('option').filter({ hasText: 'Review checkout' }).getAttribute('value')
+      await wt.selectOption(v)
+    })
+    f.note('confusion', 'New Terminal asks for a repository and a worktree, not a ticket: nothing ties the agent to the ticket the owner came from')
+    await f.act('tap', 'Terminal Type: Codex', () => work.getByLabel('Terminal Type').selectOption('codex'))
+    await tapOn(f, 'tap', 'Start Terminal', work.getByRole('button', { name: 'Start Terminal' }))
+    await f.wait('the agent’s terminal', () => laptop.locator('#terminal-name').filter({ hasText: /^Codex$/ }).waitFor({ timeout: 30_000 }))
+    await reach(f, 'Board')
+    await tapOn(f, 'tap', 'back to the ticket', laptop.getByText('Fix flaky reconnect after sleep'))
+    await settle(1000)
+    const agentOnTicket = await laptop.locator('#g-page').innerText().catch(() => '')
+    if (!/Codex|agent/i.test(agentOnTicket)) f.note('confusion', 'the ticket page does not show the agent just started')
+    f.end()
+
+    // The landing, watched from the phone.
+    const pf = new Flow('Follow a ticket from start to landing', 'phone', phone)
+    await reach(pf, 'Landings')
+    await pf.wait('Landings', () => phone.locator('.g-landings').waitFor({ timeout: 20_000 }))
+    writeFileSync(join(runner.dir, 'open-landing'), '')
+    await pf.wait('the landing to appear', () => phone.locator('.g-landing-row[data-gate]').waitFor({ timeout: 30_000 }))
+    await tapOn(pf, 'tap', 'the landing row', phone.locator('.g-landing-row').first())
+    await settle(800)
+    await pf.shot('landing open')
+    writeFileSync(join(runner.dir, 'advance-landing'), '')
+    await pf.wait('the landing to move to CI', () => phone.locator('.g-landing-row[data-gate] [aria-current="step"]').filter({ hasText: 'CI' }).waitFor({ timeout: 30_000 }))
+    const row = (await phone.locator('.g-landing-row').first().innerText().catch(() => '')).replace(/\s+/g, ' ')
+    pf.note('observe', `the landing row reads: “${row.slice(0, 160)}”`)
+    pf.end()
+
+    // The tablet: a ticket's progress, from the Board.
+    const tf = new Flow('Follow a ticket from start to landing', 'tablet', tablet)
+    await reach(tf, 'Board')
+    await tapOn(tf, 'tap', 'the ticket in review', tablet.getByText('Landings page shows the wrong step after a retry'))
+    await tf.wait('the ticket page', () => tablet.locator('#g-page .g-ticket-page').waitFor({ timeout: 20_000 }))
+    for (const tab of ['Activity', 'Brief', 'Changes']) {
+      const t = tablet.getByRole('tab', { name: new RegExp(`^${tab}`) })
+      if (await t.count()) await tapOn(tf, 'tap', `${tab} tab`, t)
+      else tf.note('dead-end', `the ticket has no ${tab} tab`)
+    }
+    tf.end()
+  }
+
+  // ---------------------------------------------------------------- 6. Review a change
+  for (const [device, page] of [['laptop', laptop], ['tablet', tablet], ['phone', phone]]) {
+    const f = new Flow('Review a change', device, page)
+    await reach(f, 'Board')
+    const inReview = page.getByText('Landings page shows the wrong step after a retry').locator('visible=true')
+    if (await inReview.count()) {
+      await tapOn(f, 'tap', 'the ticket in review', inReview)
+      await settle(800)
+      const changes = page.getByRole('tab', { name: /^Changes/ })
+      if (await changes.count()) await tapOn(f, 'tap', 'Changes', changes)
+      else f.note('dead-end', 'the ticket in review has no Changes: its diff can’t be read from it')
+    }
+    // Today’s way: New Terminal’s Review Changes, on a checkout.
+    await search(f, 'New Terminal')
+    const work = page.getByRole('dialog', { name: 'New Terminal' })
+    await f.act('tap', 'Repository: workday', () => work.getByLabel('Repository').selectOption({ label: 'workday' }))
+    await f.act('tap', 'Worktree: Review checkout', async () => {
+      const wt = work.getByLabel('Worktree', { exact: true })
+      await wt.selectOption(await wt.locator('option').filter({ hasText: 'Review checkout' }).getAttribute('value'))
+    })
+    await tapOn(f, 'tap', 'Review Changes', work.getByRole('button', { name: 'Review Changes' }))
+    const diff = page.getByRole('dialog', { name: 'Review Changes' })
+    await f.wait('the diff', () => diff.locator('pre').filter({ hasText: '+Verified deployment plan' }).waitFor({ timeout: 30_000 }))
+    const box = await diff.boundingBox().catch(() => null)
+    if (box && box.width > DEVICES[device].width) f.note('confusion', `the diff dialog is ${Math.round(box.width)} px wide on a ${DEVICES[device].width} px screen`)
+    const approve = diff.getByRole('button', { name: /Approve|Land|Accept|Merge/ })
+    if (!(await approve.count())) f.note('dead-end', 'the diff has no Approve, Land or comment: reading it is all the owner can do here')
+    await tapOn(f, 'tap', 'Done (diff)', diff.getByRole('button', { name: 'Done' }))
+    await tapOn(f, 'tap', 'Done (New Terminal)', work.getByRole('button', { name: 'Done' }))
+    f.end()
+  }
+
+  // ---------------------------------------------------------------- 7. Add a runner
+  {
+    await startSecond()
+    const f = new Flow('Add a runner', 'laptop', laptop)
+    const foot = laptop.locator('.g-sidebar').getByRole('button', { name: /studio/ })
+    if (await visible(foot).count()) {
+      await tapOn(f, 'tap', 'the runner at the sidebar’s foot', foot)
+      const add = laptop.getByRole('dialog').getByRole('button', { name: /^Add/ })
+      if (await visible(add).count()) await tapOn(f, 'tap', `“${(await visible(add).innerText()).trim()}”`, add)
+      else { f.note('confusion', 'the runner sheet has no Add Runner'); await laptop.keyboard.press('Escape'); await search(f, 'Add a New Runner') }
+    } else await search(f, 'Add a New Runner')
+    await f.wait('the next screen', () => laptop.waitForSelector('#door:not([hidden]), #runner-add:not([hidden]), #runners:not([hidden]), #enroll:not([hidden])', { timeout: 30_000 }))
+    await screens(f, { pick: 'build-box', joinTarget: second, approve: byCli(second) })
+    const side = await laptop.locator('.g-sidebar').innerText().catch(() => '')
+    f.note('observe', `the sidebar's runner now reads ${/build-box/.test(side) ? 'build-box' : 'studio still'}`)
+    f.end()
+
+    // The phone: the runner sheet, from More, and the switch to the new runner.
+    const pf = new Flow('Add a runner', 'phone', phone)
+    await reach(pf, 'studio')
+    await settle(600)
+    await pf.shot('the runner sheet')
+    const setUp = phone.getByRole('dialog').locator('li, div').filter({ hasText: /^\s*build-box/ }).getByRole('button', { name: /Set Up/ })
+    const sw = phone.getByRole('combobox', { name: 'Switch Runner' })
+    if (await visible(setUp).count()) {
+      pf.note('observe', 'the phone’s runner sheet lists build-box under “Not in This Browser”, with Set Up')
+      await tapOn(pf, 'tap', 'Set Up (build-box)', setUp)
+      await pf.wait('build-box’s first screen', () => phone.waitForSelector('#door:not([hidden]), #enroll:not([hidden]), #runners:not([hidden]), #status:not([hidden]), .page[data-screen="work"]', { timeout: 60_000 }))
+      await screens(pf, { pick: 'build-box', joinTarget: second, approve: byCli(second) })
+    } else if (await visible(sw).count()) {
+      const options = await sw.locator('option').allInnerTexts()
+      pf.note('observe', `the phone's runner switch offers ${JSON.stringify(options)}`)
+    } else {
+      const s = await onScreen(phone)
+      pf.note('dead-end', `the phone’s runner sheet offers no way to build-box; it shows: ${s.actions.slice(0, 12).join(', ')}`)
+    }
+    pf.end()
+  }
+
+  // ---------------------------------------------------------------- 8. Come back after sleep, and after a day away
+  const devices = { phone, tablet, laptop }
+  {
+    // Sleep, one device at a time: the others' tabs are closed meanwhile, so each one's connections and passkey touches
+    // are its own. A question arrives while it sleeps.
+    const urls = {}
+    for (const [d, p] of Object.entries(devices)) urls[d] = p.url()
+    for (const [device, page] of Object.entries(devices)) {
+      for (const [d, p] of Object.entries(devices)) if (d !== device) await p.goto('about:blank')
+      await settle(1500)
+      const f = new Flow('Come back after sleep', device, page)
+      const before = await needsCount(page)
+      await page.evaluate(() => {
+        const h = document.getElementById('runner-health')
+        globalThis.__seen = []
+        if (h) new MutationObserver(() => globalThis.__seen.push(h.textContent)).observe(h, { childList: true, characterData: true, subtree: true })
+      }).catch(() => {})
+      const t0 = touches
+      await page.context().setOffline(true)
+      for (const r of [runner, second]) for (const s of r?.sockets ?? []) s.destroy()
+      const key = make(`Asked while the ${device} slept`, 'todo')
+      if (key) ask(key, `Ship it from the ${device}?`, ['Ship', 'Wait'])
+      await settle(20_000)
+      await f.shot('asleep')
+      await page.context().setOffline(false)
+      await page.evaluate(() => window.dispatchEvent(new Event('online'))).catch(() => {})
+      await f.act('tap', 'wake the device and look', async () => {}, { shot: false })
+      await f.wait('connected again', () => page.locator('#runner-health').filter({ hasText: /^Connected directly$/ }).waitFor({ state: 'attached', timeout: 60_000 }))
+      const seen = await page.evaluate(() => globalThis.__seen ?? []).catch(() => [])
+      f.note('observe', `the runner line went ${[...new Set(seen)].join(' → ') || '(no change seen)'}`)
+      const ok = await f.wait('the new question in the count', () => page.waitForFunction(b => {
+        const el = [...document.querySelectorAll('.g-sidebar .ui-sidebar-count, .g-tab-count, .g-rail-count')].find(e => e.getBoundingClientRect().width > 0)
+        return el && Number(el.textContent) > b
+      }, before, { timeout: 30_000 }), 31_000)
+      if (!ok) f.note('dead-end', `after waking, Needs you still counts ${await needsCount(page)}, not ${before + 1}`)
+      f.extraTouches = touches - t0
+      f.note('observe', `passkey touches while reconnecting: ${touches - t0}`)
+      f.end()
+      for (const [d, p] of Object.entries(devices)) if (d !== device) await p.goto(urls[d])
+      for (const [d, p] of Object.entries(devices)) if (d !== device) await atWork(p).catch(() => {})
+      await settle(2000)
+    }
+
+    // A day away: the session key has ended (it lasts a day), and the page is opened again.
+    const kit = { phone: phoneBrowser, tablet: tabletBrowser, laptop: session }
+    for (const [device, old] of Object.entries(devices)) {
+      const url = old.url()
+      const context = old.context()
+      const ids = await old.evaluate(async () => {
+        const db = await new Promise(r => (indexedDB.open('farcooler').onsuccess = e => r(e.target.result)))
+        const keys = await new Promise(r => (db.transaction('device').objectStore('device').getAllKeys().onsuccess = e => r(e.target.result)))
+        db.close()
+        return keys.filter(k => typeof k === 'string' && k.startsWith('session:')).map(k => k.slice(8))
+      }).catch(() => [])
+      for (const id of ids) await expireKey(old, id, Date.now() - 1000).catch(() => {})
+      // The tab is closed (its SharedWorker, and so its connection, ends with it), and opened again a day later.
+      const [held] = await kit[device].passkeys.held()
+      if (held) await kit[device].passkeys.held(held.credentialId)
+      await old.close()
+      await settle(3000)
+      const page = await context.newPage()
+      kit[device].passkeys = await authenticator(context, page)
+      await asDevice(page, device)
+      devices[device] = page
+      const t0 = touches
+      const df = new Flow('Come back after a day away', device, page)
+      df.note('observe', `expired ${ids.length} session key(s), closed the tab, and opened the app again`)
+      await df.act('tap', 'open the app again', () => page.goto(url))
+      for (let i = 0; i < 4; i++) {
+        const at = await page.waitForFunction(() => {
+          if (document.querySelector('.page[data-screen="work"]')) return 'work'
+          return !document.getElementById('status')?.hidden && !document.getElementById('status-action')?.hidden && 'asks'
+        }, null, { timeout: 60_000 }).then(h => h.jsonValue()).catch(() => 'none')
+        if (at !== 'asks') break
+        const s = await onScreen(page)
+        df.note('observe', `it asks: “${s.status.slice(0, 160)}”`)
+        await tapOn(df, 'tap', `${(await page.locator('#status-action').innerText()).trim()} (passkey touch)`, page.locator('#status-action'))
+        await settle(1500)
+      }
+      await df.wait('at work', () => atWork(page), 90_000)
+      await settle(1500)
+      await df.shot('back at work')
+      const where = await onScreen(page)
+      df.note('observe', `it lands on ${where.heads.slice(0, 3).join(' / ')} (${where.url.replace(/=[0-9a-f-]{20,}/g, '=…')}); passkey touches: ${touches - t0}`)
+      df.end()
+    }
+  }
+
+  writeFileSync(join(shots, 'flows.json'), JSON.stringify(flows.map(({ page, ...f }) => f), null, 2))
+}, { joining: true })
