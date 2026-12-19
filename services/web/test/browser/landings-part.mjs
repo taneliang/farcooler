@@ -263,27 +263,28 @@ await test('review rounds: on a lone ticket\'s row and on each commit of several
   assert.equal(await row(page, 'ov-1705').locator('.g-commit .g-landing-rounds').allInnerTexts().then(t => t.join('|')), '2 review rounds')
 }))
 
-// ov-1978's design review: beside the orchestrator a 1280 list is about 580 px, and the
-// rounds give way there so the title keeps its room; an opened row says them. 768 and
-// 1024 have the room and keep them.
+// ov-1978's design review: beside the orchestrator a 1280 list is about 580 px, and at 768
+// it is 640; the rounds give way at both so the title keeps its room, and an opened row
+// says them. 1024's 896 px list has the room and keeps them.
 const listWidth = page => page.locator('.g-landings .g-body').evaluate(n => n.clientWidth)
 const shown = (page, key) => line(page, key).locator('.g-landing-rounds').evaluate(n => n.checkVisibility())
-await test('a narrow list leaves a closed row\'s rounds out, so the title keeps its room', () => withPage({ width: 1280 }, async page => {
-  assert.ok(await listWidth(page) < 600)
-  assert.deepEqual([await shown(page, 'ov-1736'), await shown(page, 'ov-1741'), await shown(page, 'ov-1731')], [false, false, false])
-  const width = async key => (await line(page, key).locator('.g-title').boundingBox()).width
-  assert.ok(await width('ov-1736') > 200, `ov-1736's title is ${await width('ov-1736')} px`)
-  assert.equal(await line(page, 'ov-1741').locator('.g-title').evaluate(n => n.scrollWidth <= n.clientWidth), true)
-  await line(page, 'ov-1736').click()
-  await settled(page)
-  assert.equal(await shown(page, 'ov-1736'), true)
-}))
-for (const width of [768, 1024]) {
-  await test(`at ${width} the rounds have the room and stay`, () => withPage({ width }, async page => {
-    assert.ok(await listWidth(page) >= 600)
-    assert.deepEqual([await shown(page, 'ov-1736'), await shown(page, 'ov-1741'), await shown(page, 'ov-1731')], [true, true, true])
+for (const width of [1280, 768]) {
+  await test(`at ${width} a narrow list leaves a closed row's rounds out, so the title keeps its room`, () => withPage({ width }, async page => {
+    assert.ok(await listWidth(page) < 720)
+    assert.deepEqual([await shown(page, 'ov-1736'), await shown(page, 'ov-1741'), await shown(page, 'ov-1731')], [false, false, false])
+    const titleWidth = async key => (await line(page, key).locator('.g-title').boundingBox()).width
+    assert.ok(await titleWidth('ov-1736') > 200, `ov-1736's title is ${await titleWidth('ov-1736')} px`)
+    assert.equal(await line(page, 'ov-1741').locator('.g-title').evaluate(n => n.scrollWidth <= n.clientWidth), true)
+    await line(page, 'ov-1736').click()
+    await settled(page)
+    assert.equal(await shown(page, 'ov-1736'), true)
   }))
 }
+await test('at 1024 the rounds have the room and stay', () => withPage({ width: 1024 }, async page => {
+  assert.ok(await listWidth(page) >= 720)
+  assert.deepEqual([await shown(page, 'ov-1736'), await shown(page, 'ov-1741'), await shown(page, 'ov-1731')], [true, true, true])
+  assert.ok((await line(page, 'ov-1736').locator('.g-title').boundingBox()).width > 200)
+}))
 
 for (const colorScheme of ['light', 'dark']) {
   await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {

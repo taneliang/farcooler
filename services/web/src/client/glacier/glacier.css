@@ -110,8 +110,9 @@
 .g-landings[data-phone] { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
 .g-landings[data-phone] .g-landing-line .g-key { display: none; }
 /* A narrow list (1280 with the orchestrator open is about 584 px; 768 is 640) gives the title the room: a closed row leaves its
-   review rounds out and an opened one says them, where the note gives way (ov-1978). 768 and 1024 keep them. */
-@container g-landings (width < 600px) { .g-landing-row:not([data-opened]) .g-landing-line .g-landing-rounds { display: none; } }
+   review rounds out and an opened one says them, where the note gives way (ov-1978). 720 sits above 768's 640, where the
+   rounds took a Failed title down to 163 px, and below 1024's 896, which keeps them. */
+@container g-landings (width < 720px) { .g-landing-row:not([data-opened]) .g-landing-line .g-landing-rounds { display: none; } }
 /* A phone's row and commit keep their width for the title, as ov-1751's phone drawing drops a row's meta (ov-1978). */
 .g-landings[data-phone] .g-landing-rounds { display: none; }
 .g-landings[data-phone] :is(.g-landing-top, .g-landing-line) { min-height: calc(var(--touch-h) + var(--sp-1)); }
