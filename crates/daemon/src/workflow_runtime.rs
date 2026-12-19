@@ -1,6 +1,18 @@
 //! Workflow runtime for private fixtures and the sole ordinary Service owner.
 //! The local capability boundary is intended for authenticated embedding, not wire grants.
-pub(crate) mod execution;
+#[macro_use]
+pub(crate) mod coding;
+mod native;
+mod build;
+mod landing;
+mod wire;
+mod recovery;
+// Each group's modules are nameable here and below, so siblings in different groups find each other.
+use {build::*, coding::*, landing::*, native::*, recovery::*, wire::*};
+// `farcooler_workflow` has modules of these names too; these are meant.
+use coding::{adapters, scheduling};
+#[cfg(test)]
+pub(crate) use coding::read_perf_tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -14,116 +26,29 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use tokio::sync::{mpsc, oneshot};
 
-mod background_task;
 use background_task::{BackgroundTask, Slot, effect_slot, next_finished};
-mod inbox;
+pub(crate) use coding::execution;
 pub(crate) use execution::PlanFacts;
 pub use inbox::{CommandHandle, Controller, DecisionSession, MoveBy, Request};
 use inbox::Inbox;
-mod open;
-mod dispatch;
-mod observe;
-mod scheduling;
-mod waiting_join;
-mod pass_carry;
-mod adapters;
-mod process_logs;
-mod script_hooks;
-pub(crate) mod coding;
-mod coding_review_policy;
-mod service_owner;
-mod publication_classes;
-mod coding_execute;
-mod verdict_shots;
-mod command_runner;
-mod ticket_brief;
-#[cfg(test)]
-#[macro_use]
-mod test_waits;
 #[cfg(test)]
 use test_waits::wait_until;
-mod coding_native;
-mod failure_reason;
-mod native_control;
-mod native_messages;
 
-
-#[cfg(test)]
-mod native_steering_live_tests;
-mod coding_landing;
-mod coding_verbs;
-mod coding_candidate;
-mod coding_ci_rerun;
-mod coding_settle;
-mod close_run;
-mod effect_clock;
-#[cfg(test)]
-mod test_support;
-mod coding_pr;
-mod review_agent;
-mod fold_trees;
-mod spotlight;
-mod builder_resources;
-mod build_cap;
-mod builder_vms;
 #[cfg(test)]
 pub(crate) use builder_resources::tests::disk_held_build;
-mod places;
-mod machine_limits;
 pub use places::{DEFAULT_EFFECT_CAP, DEFAULT_LANDING_PLACES, DEFAULT_WORK_PLACES};
 use places::{Placed, Places, Pool, WAITS_TO_MOVE};
 pub(crate) use places::{project_move_wait, project_slot_places};
-mod build_cleanup;
-mod dependency_seed;
-mod disk_usage;
-mod hold_reconcile;
-mod owned_directories;
-mod agent_github;
-mod scratch_sweep;
-#[cfg(test)]
-mod repin_reply_tests;
-#[cfg(test)]
-mod plan_moved_tests;
-#[cfg(test)]
-mod plan_sections_tests;
-#[cfg(test)]
-mod build_cleanup_tests;
-mod recovery_backoff;
-mod restart_pacing;
-#[cfg(test)]
-mod recovery_backoff_tests;
 pub use coding::{AGENT_REVIEWER, CodingConfigExt,CodingConfig, CodingCommand, CodingHarness, CodingReviewer, CodingCi, CodingLanding, CodingPullRequest, LaunchFile, MAX_COMMAND_MS};
 pub(crate) use coding::PinnedDefinition;
 pub use coding_execute::{CodingReviewReceipt, CodingCiReceipt};
-mod verdict_key;
-mod review_shell;
-mod wire_commands;
 pub(crate) use wire_commands::{GetView, encode_plan_get};
-mod wire_history;
-mod named_tree;
 pub use named_tree::{RepoLocks, WorktreeHost};
-mod admission;
 pub(crate) use admission::Admission;
-#[cfg(test)]
-mod admission_tests;
-#[cfg(test)]
-mod publication_bounds_tests;
-#[cfg(test)]
-mod seat_tests;
-#[cfg(test)]
-mod engine_view_tests;
-#[cfg(test)]
-mod member_tests;
-#[cfg(test)]
-mod review_tests;
-#[cfg(test)]
-mod decider_tests;
 use adapters::{Binding, Journal};
 pub use adapters::coding_definition;
 
-mod error;
 pub use error::{Error, Result};
-
 
 /// Everything one effect needs to run, and nothing a sweep owns. Cheap to clone, so each
 /// concurrent effect gets its own copy with its own item's configuration (ov-952).
@@ -755,70 +680,3 @@ fn durable(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod coding_tests;
-#[cfg(test)]
-mod scripted_adapter;
-#[cfg(test)]
-mod scripted_agent;
-#[cfg(test)]
-mod template_repo;
-#[cfg(test)]
-#[path = "../tests/fixtures/coding_config.rs"]
-mod coding_config;
-#[cfg(test)]
-mod concurrency_tests;
-#[cfg(test)]
-mod start_time_tests;
-#[cfg(test)]
-mod observe_tests;
-#[cfg(test)]
-mod coding_verbs_tests;
-#[cfg(test)]
-mod coding_landing_head_tests;
-#[cfg(test)]
-mod coding_fold_skip_tests;
-#[cfg(test)]
-mod coding_gate_tests;
-#[cfg(test)]
-mod coding_red_base_tests;
-#[cfg(test)]
-mod coding_setup_rerun_tests;
-#[cfg(test)]
-mod coding_candidate_tests;
-#[cfg(test)]
-mod coding_ci_rerun_tests;
-#[cfg(test)]
-mod coding_remote_tests;
-#[cfg(test)]
-mod landing_templates_tests;
-
-#[cfg(test)]
-mod coding_pr_tests;
-#[cfg(test)]
-mod gate_tests;
-#[cfg(test)]
-mod design_review_tests;
-#[cfg(test)]
-mod arch_security_review_tests;
-#[cfg(test)]
-mod send_back_tests;
-#[cfg(test)]
-mod pass_carry_tests;
-#[cfg(test)]
-mod landed_tests;
-#[cfg(test)]
-mod landed_red_ci_tests;
-#[cfg(test)]
-mod fold_trees_tests;
-#[cfg(test)]
-mod main_bundle_tests;
-
-#[cfg(test)]
-mod script_hooks_tests;
-
-#[cfg(test)]
-pub(crate) mod read_perf_tests;

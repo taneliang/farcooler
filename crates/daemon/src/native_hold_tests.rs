@@ -589,12 +589,12 @@ fn a_reaped_leader_is_never_signalled() {
 /// Where a native agent is signalled, and what each file may do.
 const NATIVE: [(&str, Rule); 10] = [
     ("src/native_hold/census.rs", Rule::NoSignals),
-    ("src/workflow_runtime/hold_reconcile.rs", Rule::NoSignals),
+    ("src/workflow_runtime/recovery/hold_reconcile.rs", Rule::NoSignals),
     ("src/native_hold/leftovers.rs", Rule::NoSignals),
     ("src/native_hold/strays.rs", Rule::OnlySignalStray),
-    ("src/workflow_runtime/coding_native.rs", Rule::NoSignals),
-    ("src/workflow_runtime/coding_native_quiesce.rs", Rule::NoSignals),
-    ("src/workflow_runtime/native_control.rs", Rule::NoSignals),
+    ("src/workflow_runtime/native/coding_native.rs", Rule::NoSignals),
+    ("src/workflow_runtime/native/coding_native_quiesce.rs", Rule::NoSignals),
+    ("src/workflow_runtime/native/native_control.rs", Rule::NoSignals),
     ("src/native_hold.rs", Rule::OnlySignalGroup),
     ("src/yielding.rs", Rule::NoProcessListing),
     ("src/yielding/heavy_queue.rs", Rule::NoSignals),

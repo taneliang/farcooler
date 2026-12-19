@@ -11,11 +11,11 @@ numbers. This is the seam that lets such a test run without them (ov-1796).
 | `FakeRunner`, all in memory | `crates/daemon/src/pane_runner/fake.rs` |
 | A fake step's hold, at its real socket | `crates/daemon/src/pane_runner/fake/hold.rs` |
 | A fake program written as one async function | `crates/daemon/src/pane_runner/fake/script.rs` |
-| The scripted native agent | `crates/daemon/src/workflow_runtime/scripted_agent.rs` |
+| The scripted native agent | `crates/daemon/src/workflow_runtime/coding/scripted_agent.rs` |
 | `TmuxRunner`, real tmux and processes | `crates/daemon/src/tmux_runner.rs` |
 | The contract suite | `crates/daemon/src/tmux_runner/contract.rs` |
 | What its panes run, in shell and in the fake | `crates/daemon/src/tmux_runner/contract/acts.rs` |
-| The native engine's real-pane tests | `crates/daemon/src/workflow_runtime/coding_native_pane_contract_tests.rs` |
+| The native engine's real-pane tests | `crates/daemon/src/workflow_runtime/native/coding_native_pane_contract_tests.rs` |
 
 The trait covers three things: pane I/O (open, type, read the screen, resize,
 respawn, close), the process table, and freezing, thawing and ending what runs

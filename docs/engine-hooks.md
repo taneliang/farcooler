@@ -82,7 +82,7 @@ ov-1108 noted where their branches change it.
 - **When**: a running effect that takes a build slot ends (a build, check,
   review), or a run leaves the budget.
 - **Today**: `launch_ready` takes the outbox in order, and each effect takes a
-  place in one of three pools (`Pool::of` in `workflow_runtime/places.rs`):
+  place in one of three pools (`Pool::of` in `workflow_runtime/build/places.rs`):
   agent sessions (builds and reviews, `DEFAULT_EFFECT_CAP = 4`), landing group
   steps (`DEFAULT_LANDING_PLACES = 2`) and other work such as provisions and
   checks (`DEFAULT_WORK_PLACES = 2`). Stops and waits take no place. An effect

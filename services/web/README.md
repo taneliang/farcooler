@@ -149,7 +149,7 @@ the walk `--shots DIR` to write captures there. CI's "Web
 bundles and browser checks" job and the landing check for web changes run both
 halves (ov-1532). The check's presses answer from a stand-in session; the
 runner's side of each press is tested in
-`crates/daemon/src/workflow_runtime/engine_view_tests.rs`.
+`crates/daemon/src/workflow_runtime/wire/engine_view_tests.rs`.
 
 ## Links
 

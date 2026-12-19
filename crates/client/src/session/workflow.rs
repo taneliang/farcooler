@@ -104,7 +104,7 @@ fn prepare(snapshot: &WorkflowSnapshot, workspace: Uuid, item: &str, selected: A
     }
 }
 // Only the authenticated server context supplies the caller. This matches
-// daemon workflow_runtime/wire_commands.rs's `wire:{principal}` source key;
+// daemon workflow_runtime/wire/wire_commands.rs's `wire:{principal}` source key;
 // socket tests assert the allocated source against actual server consumption.
 fn prepare_selection_with_reason(snapshot: &WorkflowSnapshot, workspace: Uuid, item: &str, selected: Action,
     revision: u64, epoch: u64, reason: Option<&str>) -> Result<PreparedWorkflowResult, SessionError>

@@ -2,7 +2,7 @@
 
 Publishing a workflow applies at once. A run goes on from the step it is in, and meets each change when it gets to
 the step that changed (ov-1906). It starts over only when the step it is in changed, or when its state means nothing
-under the new workflow. The code is `crates/daemon/src/workflow_runtime/publication_classes.rs`; the tests are
+under the new workflow. The code is `crates/daemon/src/workflow_runtime/wire/publication_classes.rs`; the tests are
 `publication_classes_tests.rs` beside it.
 
 ## The rules

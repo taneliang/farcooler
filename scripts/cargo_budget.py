@@ -3,7 +3,7 @@
 
 Each Build or Review used to run its cargo at full width, outside the budget landing checks share
 (scripts/machine_budget.py, ov-1887): with five build slots, load reached 23.8 on carson's 12 threads on Dec 17. Now
-the runner puts a `cargo` first on such a step's PATH (crates/daemon/src/workflow_runtime/machine_limits.rs). In a
+the runner puts a `cargo` first on such a step's PATH (crates/daemon/src/workflow_runtime/build/machine_limits.rs). In a
 tree that has this script it runs here, and a cargo that compiles holds its slots while it runs. Its compilers take
 tokens from the same budget as every landing check's, and a nextest run's test threads follow the slots it got.
 However many builders run, they never compile more at once than the budget has; one alone may use all of it.

@@ -166,7 +166,7 @@ jobs:
           # (nightly 40543895510).
           ./scripts/test-leak-check.py -- ./scripts/tmux-leak-check.py -- \
             cargo nextest run --color never --profile ci -p farcooler-daemon --lib --run-ignored only --success-output immediate \
-            -E 'test(=workflow_runtime::read_perf_tests::board_read_latency_with_engine_work)' \
+            -E 'test(=workflow_runtime::coding::read_perf_tests::board_read_latency_with_engine_work)' \
             2>&1 | tee "$RUNNER_TEMP/board-read-latency.log"
           grep -q 'Summary.* 1 test run: 1 passed' "$RUNNER_TEMP/board-read-latency.log"
       - name: Idle board spawn census
