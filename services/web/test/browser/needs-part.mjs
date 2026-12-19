@@ -25,6 +25,7 @@
 //   one was answered; but not while someone writes or the palette is open;
 // - the second press of a double-click does nothing to the item the first one
 //   opened;
+// - an empty reply's hint is the browser's muted placeholder;
 // - at 1280 and 390 px, light and dark: no sideways scroll, no console
 //   error, no CSP violation.
 //
@@ -32,7 +33,7 @@
 //
 // With a directory it also draws ov-1751's Needs you page (its report's
 // needs.html) at the same sizes, and each pair side by side: ours on the
-// left, ov-1751's on the right.
+// left, ov-1751's on the right, and ours with the reply open and empty.
 //
 // Chromium comes from playwright-core (CHROME_PATH overrides it).
 
@@ -651,7 +652,29 @@ await test('a phone: 48 px rows without the id, 40 px answers', async page => {
   assert(buttons.every(h => h === 40), `answers are ${buttons.join(', ')} px`)
 }, PHONE)
 
-// Each width and theme: nothing scrolls sideways, and a screenshot beside ov-1751's.
+// An empty reply's hint is the browser's muted placeholder, as the DOM
+// screen's was, not the field's text colour (ov-2005): read off a plain
+// textarea outside the shared screen, in both themes.
+for (const colorScheme of ['light', 'dark']) {
+  await test(`${colorScheme}: an empty reply's hint is the browser's placeholder`, async page => {
+    await focusList(page)
+    await page.keyboard.press('r')
+    const field = page.getByRole('textbox', { name: 'Your reply' })
+    await field.waitFor()
+    const [hint, text, browsers] = await field.evaluate(el => {
+      const plain = document.body.appendChild(document.createElement('textarea'))
+      plain.placeholder = 'x'
+      const colours = [getComputedStyle(el, '::placeholder').color, getComputedStyle(el).color, getComputedStyle(plain, '::placeholder').color]
+      plain.remove()
+      return colours
+    })
+    assert.notEqual(hint, text, 'the hint is drawn in the text colour, as though typed')
+    assert.equal(hint, browsers, 'the hint is not the browser\'s placeholder colour')
+  }, { width: 1280, colorScheme })
+}
+
+// Each width and theme: nothing scrolls sideways, and a screenshot beside ov-1751's;
+// then one of the reply open and empty (R), the hint showing.
 const ov1751 = pathToFileURL(resolve('../../.claude/agent/reports/ov-1751/needs.html')).href
 for (const [name, size, frame] of [['1280', { width: 1280, height: 800 }, 0], ['phone', PHONE, 1]]) {
   for (const colorScheme of ['light', 'dark']) {
@@ -671,6 +694,10 @@ for (const [name, size, frame] of [['1280', { width: 1280, height: 800 }, 0], ['
       await pair.setContent(`<body style="margin:0;display:flex;gap:24px;background:#888"><img src="${img(ours)}"><img src="${img(mock)}"></body>`)
       await pair.screenshot({ path: join(out, `pair-${name}-${colorScheme}.png`) })
       await context.close()
+      await focusList(page)
+      await page.keyboard.press('r')
+      await page.getByRole('textbox', { name: 'Your reply' }).waitFor()
+      await page.screenshot({ path: join(out, `needs-replyempty-${name}-${colorScheme}.png`) })
     }, { ...size, colorScheme })
   }
 }
