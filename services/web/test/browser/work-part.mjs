@@ -108,6 +108,24 @@ try {
   const screenTab = page => page.getByRole('tab', { name: 'Terminal', exact: true }).click()
   const attaches = (page, n) => page.waitForFunction(n => window.calls.filter(c => c.action === 'attach').length === n, n)
 
+  for (const width of [390, 768, 1024, 1280]) await test(`a link to a terminal that is gone says so once, across the page, at ${width}px`, async page => {
+    const note = page.locator('.g-term-note').filter({ hasText: 'This terminal is no longer on the runner.' })
+    await note.waitFor()
+    assert.equal(await page.getByText('This terminal is no longer on the runner.').filter({ visible: true }).count(), 1)
+    const panel = await page.locator('.g-ticket-page').boundingBox()
+    const line = await note.boundingBox()
+    assert.ok(Math.abs(line.width - panel.width) <= 1, `the note is ${line.width}px of ${panel.width}px`)
+    assert.ok(line.y - panel.y < 100 && line.height < 80, `the note is ${line.height}px tall, ${line.y - panel.y}px down`)
+    for (const scheme of out ? ['light', 'dark'] : []) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.screenshot({ path: join(out, `missing-${scheme}-${width}.png`) })
+    }
+    // The way back: the arrow on a phone, the crumb elsewhere.
+    const head = page.locator('.g-ticket-head')
+    await (width < 500 ? head.getByRole('button').first() : head.locator('.g-crumb')).click()
+    await page.waitForURL(/view=board/)
+  }, { width, query: '?sidebar&terminal=closed-elsewhere' })
+
   for (const width of [320, 1280]) await test(`lost terminals: their sheet, and Recover, at ${width}px`, async page => {
     await page.locator('.g-ticket-page, .g-sidebar, .g-tabbar').first().waitFor()
     await page.waitForFunction(() => window.shell?.read().lost === 1)

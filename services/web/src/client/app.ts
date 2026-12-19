@@ -1017,6 +1017,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       page: route.page,
       // The last terminal's record is not this one's.
       terminal: shell.read().terminal?.id === route.terminal ? shell.read().terminal : null, asked: null,
+      gone: shell.read().gone?.id === route.terminal ? shell.read().gone : null,
       card: route.page === 'ticket' && route.ticket
         ? { runner: route.ticket.runner === target.id ? '' : route.ticket.runner, id: route.ticket.id, from: route.tab } : null,
       hrefs: Object.fromEntries((['needs', 'board', 'plan'] as const).map(tab =>

@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { TerminalPage, Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, orchestratorTerminal, Plan, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type PlanWords, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { TerminalGone, TerminalPage, Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, orchestratorTerminal, Plan, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type PlanWords, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLinks, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
@@ -117,7 +117,7 @@ function initFor(state: ShellState): {
     // The old pages show something the URL doesn't name a screen of the frame's for (a terminal, Engine,
     // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
-    ownHead: state.page === 'terminal' && !!state.terminal,
+    ownHead: state.page === 'terminal' && !!(state.terminal || state.gone),
     // What the sidebar lights for that page (ov-1778): none. A terminal, the Engine, Workflow Runs and
     // a card stand for no screen.
     current: null,
@@ -305,16 +305,20 @@ function FramePage({ route, store, phone, shown, news, board, landings, plan, ti
   const [terminalTab, setTerminalTab] = useState<{ of: string; tab: 'activity' | 'terminal' }>({ of: '', tab: 'activity' })
   const glacierTerminal = (state: ShellState): ReactNode => {
     const term = state.page === 'terminal' ? state.terminal : null
-    const deps = term ? ticketDeps() : null
-    if (!term || !deps) return null
+    const gone = state.page === 'terminal' && !term ? state.gone : null
+    const deps = term || gone ? ticketDeps() : null
+    if (!deps) return null
     const said = words()
     const toBoard: Route = { ...route, screen: 'board', ticket: null, tab: null, agent: null }
     // Shells, the orchestrator and agents with no ticket live in the sidebar's Agents list, which is no screen of its
     // own: leaving goes back to where it was opened from, or to the Board when there is no earlier place here.
     const leave = (): void => { if (!nav().back(route)) nav().go(toBoard) }
+    const crumb = { label: said.agents, go: leave }
+    const back = { label: said.back, go: leave }
+    if (!term) return gone ? <TerminalGone title={deps.words.terminalPage.terminal} words={gone.words} crumb={crumb} back={back} phone={phone} /> : null
     return <TerminalPage key={term.id} term={term} words={deps.words} thread={said.thread} age={deps.age} phone={phone}
       tab={terminalTab.of === term.id ? terminalTab.tab : 'activity'} onTab={tab => setTerminalTab({ of: term.id, tab })}
-      crumb={{ label: said.agents, go: leave }} back={{ label: said.back, go: leave }} notStopped={notStopped} asked={state.asked ?? undefined}
+      crumb={crumb} back={back} notStopped={notStopped} asked={state.asked ?? undefined}
       onRename={name => store.handlers.renameTerminal(term.id, name)} onClose={() => store.handlers.closeTerminal(term.id)}
       onRecover={() => store.handlers.recoverTerminal(term.id)} onPrimary={held => store.set({ pagePrimary: held })}
       terminal={() => <TerminalHost key={term.id} terminal={term.id} ticket={term.title} words={{ ...deps.words, terminal: { ...deps.words.terminal, bar: deps.words.terminalPage.bar, ...(term.agent ? {} : { typing: deps.words.terminalPage.typingShell }) } }} store={store} holdPane={holdPane} remember />} />

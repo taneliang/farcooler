@@ -366,7 +366,8 @@ export function mountWork(options: Options) {
     }
     shown = terminal
     const open = terminal ? shownOf(view, terminal) : null
-    shell.set({ lost: lostRows.length, terminal: open, terminalLost: !!open?.recover?.loud })
+    const gone = view.missingTerminal && selection.terminal ? { id: selection.terminal, words: view.notice } : null
+    shell.set({ lost: lostRows.length, terminal: open, terminalLost: !!open?.recover?.loud, gone })
     notify(terminal ? '' : view.notice)
   }
 

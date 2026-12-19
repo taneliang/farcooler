@@ -112,3 +112,7 @@ Run on this build: tsc, the token and Glacier lints, `npm test`, the budget gate
 | Rename | [png](term-shell-rename-light-1280.png) | [png](term-shell-rename-dark-1280.png) | [png](term-shell-rename-light-390.png) | [png](term-shell-rename-dark-390.png) |
 | Close | [png](term-shell-close-light-1280.png) | [png](term-shell-close-dark-1280.png) | [png](term-shell-close-light-390.png) | [png](term-shell-close-dark-390.png) |
 | Keyboard map | [png](keymap-light-1280.png) | [png](keymap-dark-1280.png) | [png](keymap-light-390.png) | [png](keymap-dark-390.png) |
+
+## A terminal that is gone
+
+A link to a terminal the runner no longer has draws the terminal page's head (the way back, "Terminal") with the core's sentence as its `g-term-note`, rather than an empty state card: it is the same page, saying what became of it. `#work-status`, still shown when no screen is drawn, now runs across the page inside `--page-pad` instead of stretching into a column. Shots: `missing-{light,dark}-{390,1024,1280}.png`, from the work part of walk-ticket (`--shots`), which also checks 768.

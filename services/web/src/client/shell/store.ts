@@ -98,6 +98,8 @@ export interface ShellState {
   /// The open terminal, and whether its Recover is the window's one primary.
   terminal: TerminalShown | null
   terminalLost: boolean
+  /// A terminal asked for that the runner no longer has, and the core's sentence for it.
+  gone: { id: string; words: string } | null
   /// A command asked for from the keyboard on the open terminal; a new `n` asks again.
   asked: { what: 'rename' | 'close' | 'recover'; n: number } | null
   /// The connection is coming back by itself: what the small spinner says (ov-1909). Empty while it isn't.
@@ -171,6 +173,7 @@ export const INITIAL: ShellState = {
   startWork: null,
   terminal: null,
   terminalLost: false,
+  gone: null,
   asked: null,
   linking: '',
   pageAsks: null,

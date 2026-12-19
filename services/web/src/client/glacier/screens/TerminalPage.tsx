@@ -93,11 +93,7 @@ export function TerminalPage(props: TerminalPageProps): ReactNode {
   return (
     <section className="g-screen g-ticket-page" data-phone={phone || undefined} data-tab={tab} data-terminal={term.id} aria-labelledby="g-terminal-name">
       <header className="g-head g-ticket-head" data-drag>
-        {phone ? <IconButton icon="arrow-left" label={back.label} onClick={back.go} /> : <>
-          <button type="button" className="g-crumb" onClick={crumb.go}>{crumb.label}</button>
-          <span className="g-crumb-sep" aria-hidden>/</span>
-        </>}
-        <h1 id="g-terminal-name">{term.title}</h1>
+        <HeadStart title={term.title} crumb={crumb} back={back} phone={phone} />
         <div className="g-ticket-actions">
           {working && <Button variant="ghost" title={words.stopTip} onClick={working.stop}>{words.stop}</Button>}
           {entries.length > 0 && <Menu trigger={<IconButton icon="ellipsis" label={words.more} />} entries={entries} onSelect={id => (id === 'recover' ? recover() : setDialog(id as 'rename' | 'close'))} />}
@@ -129,6 +125,29 @@ export function TerminalPage(props: TerminalPageProps): ReactNode {
       {dialog === 'close' && term.close && <ConfirmDialog title={words.close.title} primary={words.close.save} body={term.close.prompt} onConfirm={props.onClose} onClose={() => setDialog(null)} />}
       {dialog === 'recover' && term.recover?.confirm && <ConfirmDialog title={term.recover.label} body={term.recover.confirm}
         onConfirm={props.onRecover} onClose={() => setDialog(null)} />}
+    </section>
+  )
+}
+
+/// The way back and the name, at the start of the head.
+function HeadStart({ title, crumb, back, phone }: Pick<TerminalPageProps, 'crumb' | 'back' | 'phone'> & { title: string }): ReactNode {
+  return <>
+    {phone ? <IconButton icon="arrow-left" label={back.label} onClick={back.go} /> : <>
+      <button type="button" className="g-crumb" onClick={crumb.go}>{crumb.label}</button>
+      <span className="g-crumb-sep" aria-hidden>/</span>
+    </>}
+    <h1 id="g-terminal-name">{title}</h1>
+  </>
+}
+
+/// The page of a terminal the runner no longer has: the head, which leads back, and the sentence.
+export function TerminalGone({ title, words, ...head }: Pick<TerminalPageProps, 'crumb' | 'back' | 'phone'> & { title: string; words: string }): ReactNode {
+  return (
+    <section className="g-screen g-ticket-page" data-phone={head.phone || undefined} aria-labelledby="g-terminal-name">
+      <header className="g-head g-ticket-head" data-drag>
+        <HeadStart title={title} {...head} />
+      </header>
+      <p className="g-term-note" role="status">{words}</p>
     </section>
   )
 }
