@@ -23,12 +23,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, Plan, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type PlanWords, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, orchestratorTerminal, Plan, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type PlanWords, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
 import { TicketPage, type TicketDeps } from './glacier-ticket'
 import { links } from './readable-links'
+import { paneOnShow } from './notice-withdraw'
 import { age } from './needs'
 import { answerRefusal } from './needs-present'
 import { sendFailure } from './chat-copy'
@@ -334,8 +335,8 @@ function FramePage({ route, store, phone, board, landings, plan, ticketDeps, nav
 /// The pane slot: the orchestrator pane (ov-1743). While the old pages hold a
 /// split (a second terminal beside the page, which ov-1751 moves to a ticket's
 /// Terminal tab with ov-1760), that split is the pane's.
-function FramePane({ at, store, words, choose, chooseLanding }: {
-  at: PaneAt; store: ShellStore; words: ShellWords; choose(need: string): void; chooseLanding(landing: string): void
+function FramePane({ at, store, words, choose, chooseLanding, thread }: {
+  at: PaneAt; store: ShellStore; words: ShellWords; choose(need: string): void; chooseLanding(landing: string): void; thread: PaneThread
 }): ReactNode {
   const split = useSyncExternalStore(store.subscribe, () => store.read().split)
   // The ticket beside the pane draws its own questions (ov-1757): each is one line here, and one of them may hold the
@@ -362,9 +363,21 @@ function FramePane({ at, store, words, choose, chooseLanding }: {
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   const notTaken = useNotTaken(store)
   const notStopped = useNotStopped(store)
+  // This is mounted only while the pane is drawn, so its thread is on screen once read (ov-1926).
+  const reading = useSyncExternalStore(thread.subscribe, () => (split ? null : thread.read(at.workspace)))
+  useEffect(() => (reading === null ? undefined : thread.show(reading)), [thread, reading])
   if (split) return <LegacyPane store={store} />
   return <Orchestrator workspace={at.workspace} words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={pagePrimary || recovering} onPrimary={onPrimary} onOpenNeeds={onOpenNeeds}
     onOpenLanding={onOpenLanding} onOpenAgent={at.openAgent} age={ago} notTaken={notTaken} notStopped={notStopped} />
+}
+
+/// The orchestrator's thread, for telling when its pane is read.
+interface PaneThread {
+  subscribe(listener: () => void): () => void
+  /// `workspace`'s orchestrator's terminal, once its thread has been read.
+  read(workspace: string): string | null
+  /// It is on screen, until the returned function is called.
+  show(terminal: string): (() => void) | undefined
 }
 
 export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
@@ -431,13 +444,22 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     mounted.actions.activate('landings', `landing:${landing}`)
     mounted.actions.open(landing, true)
   }
+  const paneThread: PaneThread = {
+    subscribe: listener => mounted.store.subscribe(listener),
+    read: workspace => {
+      const state = mounted.store.read()
+      const terminal = orchestratorTerminal(state, workspace)
+      return terminal !== null && state.topics[`thread:${terminal}`]?.status === 'live' ? terminal : null
+    },
+    show: terminal => (front?.id ? paneOnShow(front.id, terminal) : undefined),
+  }
   // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const mounted: MountedShell = mountGlacierShell(host, transport, {
     ...initFor(store.read()),
     words: silent(),
     mac: undefined,
     page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} landings={landings} plan={plan} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
-    pane: (_mode, at) => <FramePane at={at} store={store} words={current} choose={chooseNeed} chooseLanding={chooseLanding} />,
+    pane: (_mode, at) => <FramePane at={at} store={store} words={current} choose={chooseNeed} chooseLanding={chooseLanding} thread={paneThread} />,
     onWorkspace: id => store.handlers.pickSpace(id),
     onSettings: () => openSheet('settings'),
     onRunner: () => openSheet('runner-sheet'),
@@ -474,6 +496,21 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   // The old pages moved the URL (opening a terminal names it with `terminal=`, which the store may not see): the frame looks again.
   const moved = (): void => mounted.nav.sync()
   window.addEventListener(URL_MOVED, moved)
+  // A terminal on the old page is a pane on show too (ov-1926): a finished orchestrator's notification opens it there.
+  let terminalShown = ''
+  let hideTerminal: (() => void) | undefined
+  const showTerminal = (): void => {
+    const { screen, page: on, linkLost, terminalLost } = store.read()
+    const at = new URL(mounted.nav.read()).searchParams
+    // With a view named, the frame's own screen has the page.
+    const terminal = screen === 'work' && on === 'terminals' && !linkLost && !terminalLost && !at.has('view') ? at.get('terminal') : null
+    const next = front?.id && terminal ? `${front.id} ${terminal}` : ''
+    if (next === terminalShown) return
+    terminalShown = next
+    hideTerminal?.()
+    hideTerminal = front?.id && terminal ? paneOnShow(front.id, terminal) : undefined
+  }
+  const stopShown = mounted.nav.subscribe(showTerminal)
   const stop = store.subscribe(() => {
     const state = store.read()
     const next = initFor(state)
@@ -512,6 +549,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       if (sheet instanceof HTMLDialogElement && sheet.open) sheet.close()
     }
     hold()
+    showTerminal()
   })
   // "Landed today" turns over at local midnight, with nothing read (ov-1784).
   const stopDay = mounted.clock.onNewDay(() => transport.reproject())
@@ -526,6 +564,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     connect(runner, name, id) {
       front = { runner, name, id }
       link()
+      showTerminal()
     },
     join(id, runner, name) {
       behind.set(id, { runner, name })
@@ -541,6 +580,8 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       stopLinks()
       stop()
       stopDay()
+      stopShown()
+      hideTerminal?.()
       mounted.dispose()
     },
   }

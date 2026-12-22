@@ -10,7 +10,7 @@ import { WorkspaceHistory } from '../src/client/workspace-history'
 import { pushWorker } from '../src/web-push-worker'
 import fixture from '../../../test/fixtures/notice-seal.json'
 
-interface Shown { title: string; options: { body: string; tag: string; renotify?: boolean; data?: { open?: string; items?: unknown[] } } }
+interface Shown { title: string; options: { body: string; tag: string; renotify?: boolean; data?: { open?: string; items?: unknown[]; pane?: unknown } } }
 
 /// The page's IndexedDB as the worker reads it: `records` by key, or no
 /// database at all.
@@ -225,9 +225,30 @@ describe('what a sealed notice is about (ov-1926)', () => {
       ['Overnight orchestrator is waiting for you', 'Batch 3 is landed.', `/?runner=run-1&terminal=${pane}`],
       ['ov-1899 needs your decision', '7-day session keys', `/?runner=run-1&workspace=${space}&view=board&ticket=${ticket}`],
     ])
+    // What the page takes it down by (client/notice-withdraw.ts).
+    expect(worker.shown[0].options.data!.pane).toEqual({ runner: 'run-1', terminal: pane })
     await worker.click(worker.shown[0])
     await worker.click(worker.shown[1])
     expect(worker.opened).toEqual([`/?runner=run-1&terminal=${pane}`, `/?runner=run-1&workspace=${space}&view=board&ticket=${ticket}`])
+  })
+
+  it('never shows a finished turn, a landing or a red main again once it was taken down', async () => {
+    const pane = '0a7e0000-0000-4000-8000-00000000000b'
+    const said = {
+      orchestrator_finished: { v: 1, kind: 'finished', count: 1, lines: [{ id: `finished:${pane}`, line: 'Overnight orchestrator is waiting for you', about: 'Done.', terminal: pane }] },
+      landed: { v: 1, kind: 'landed', count: 1, lines: [landing(1903)] },
+      main_red: { v: 1, kind: 'main_red', count: 1, lines: [{ id: 'main_red:abc', line: 'Main is red', about: 'CI failed.', workspace: space }] },
+    }
+    for (const [kind, summary] of Object.entries(said)) {
+      const worker = load(() => Response.json({ notices: [notice] }), await records())
+      const notice = { id: 'n-1', kind, ...generic, sealed: [{ k: FP, c: await sealTo(fixture.point, summary) }] }
+      await worker.push()
+      await worker.push()
+      expect(worker.shown[1], kind).toEqual({ ...worker.shown[0], options: { ...worker.shown[0].options, renotify: false } })
+      await worker.click(worker.shown[1])
+      await worker.push()
+      expect(worker.shown[2], kind).toMatchObject({ title: 'Far Cooler', options: { body: 'Something needs your attention.', tag: 'needs-you' } })
+    }
   })
 
   it("puts every runner's notices in one notification, not a stack", async () => {

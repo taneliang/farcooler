@@ -7873,10 +7873,28 @@ describe('what a wake is about, sealed by the runner (ov-1926)', () => {
     const held = await notices()
     expect(held.map((n: { sealed: unknown }) => n.sealed)).toEqual([[{ k: fp, c: noticeSeal.sealed }]])
     expect(await open(noticeSeal.d, noticeSeal.point, held[0].sealed[0].c)).toBe(noticeSeal.plain)
-    // A count that holds or grows keeps what it sealed.
+    // A count that holds or grows keeps what it sealed, whichever notice brings it.
     await fromB({ kind: 'count', needsYou: 1 })
+    await fromB({ title: 'Builder', status: 'working', label: 'Builder', terminal: 't-b', needsYou: 1 })
     await fromB({ kind: 'count', needsYou: 2 })
     expect(await notices()).toHaveLength(1)
+  })
+
+  it("forgets it when an agent's own notice brings the lower count, as answering a blocked agent does", async () => {
+    const sealed = [{ k: fp, c: noticeSeal.sealed }]
+    for (const status of ['working', 'done', 'blocked']) {
+      const { notify, notices } = await subscribed()
+      watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
+      await notify({ kind: 'count', needsYou: 2, web: 'needs', sealed })
+      expect(await notices(), status).toHaveLength(1)
+      // Quiet, so a blocked one doesn't wake with a summary of its own.
+      await notify({ title: 'Builder', status, label: 'Builder', terminal: 't-1', needsYou: 1, alert: false })
+      expect(await notices(), status).toEqual([])
+      // Told again, the count hasn't moved: nothing is left for it to forget.
+      await notify({ kind: 'count', needsYou: 1 })
+      expect(await notices(), status).toEqual([])
+      await env.DB.batch(['web_push', 'daemons'].map(table => env.DB.prepare(`DELETE FROM ${table}`)))
+    }
   })
 })
 

@@ -15,6 +15,7 @@
 //   lights the page shown (a terminal lights its row, the Engine none);
 //   the runner's sheet, Settings and the palette hold what the footer did;
 //   lost terminals are one line under Agents that opens their sheet;
+// - a finished orchestrator's notification is closed once its pane shows (ov-1926);
 // - at 390, 1100 and 1280 px: no sideways scroll, no page error.
 //
 //   node test/browser/layout-check.mjs page --part shell
@@ -283,6 +284,37 @@ await test('a page the frame has no screen for (a terminal) shows on a phone, an
   assert.equal(await page.locator('.g-page').isHidden(), true)
   assert.equal(await page.locator('.g-pane').count(), 1)
 }, { width: 390, query: '?page=terminals&terminal=t1' })
+
+// A finished orchestrator's notification (ov-1926) comes down once its pane is on screen, not when the frame reads its
+// thread behind another tab.
+await test('a phone: a finished turn\'s notification stays while the Board shows, and goes once its pane does', async page => {
+  await page.evaluate(() => {
+    window.takenDown = []
+    window.up = [['studio', 'seat'], ['studio', 't1'], ['mini', 'seat']]
+    const getNotifications = async () => window.up.map(([runner, terminal]) => ({
+      data: { pane: { runner, terminal } },
+      close() { window.takenDown.push(`${runner} ${terminal}`); window.up = window.up.filter(([r, t]) => r !== runner || t !== terminal) },
+    }))
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ getNotifications }) } })
+  })
+  const closed = () => page.evaluate(() => window.takenDown)
+  const again = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await again()
+  await page.waitForTimeout(300)
+  assert.deepEqual(await closed(), [], 'taken down with no pane on show')
+  // The terminal on the old page is a pane too.
+  await page.evaluate(() => window.openTerminal('t1'))
+  await page.waitForFunction(() => window.takenDown.length > 0)
+  assert.deepEqual(await closed(), ['studio t1'])
+  await page.getByRole('link', { name: /Home/ }).click()
+  await page.waitForFunction(() => window.takenDown.length > 1)
+  assert.deepEqual(await closed(), ['studio t1', 'studio seat'])
+  // One that comes while it is on show goes as the page is left; another runner's stays.
+  await page.evaluate(() => { window.up.push(['studio', 'seat']) })
+  await again()
+  await page.waitForFunction(() => window.takenDown.length > 2)
+  assert.deepEqual(await page.evaluate(() => window.up), [['mini', 'seat']])
+}, { width: 390, query: '?page=board&view=board' })
 
 await test('from a terminal (no view named), Board in the sidebar brings the Board back', async page => {
   assert.equal(await page.locator('.g-sb-group a[aria-current="page"]').count(), 0, 'a terminal lights a screen')

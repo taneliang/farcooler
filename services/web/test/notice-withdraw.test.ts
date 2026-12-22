@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { withdrawHandled, withdrawSeen } from '../src/client/notice-withdraw'
+import { paneOnShow, withdrawHandled, withdrawSeen } from '../src/client/notice-withdraw'
 
 function shown(items: unknown) {
   const n = { data: { open: '/?view=needs', items }, closed: false, close() { n.closed = true } }
@@ -54,5 +54,35 @@ describe('withdrawing news once it is seen', () => {
     const needs = all()
     await withdrawHandled([{ runner: 'run-1', ids: [] }], needs.registration)
     expect(needs.closed()).toEqual(['needs'])
+  })
+
+  it("takes an orchestrator's finished turn down while its pane is on show in front, and no other's", async () => {
+    const pane = (terminal: string, runner = 'run-1') => note({ pane: { runner, terminal } })
+    const up = { mine: pane('t-1'), next: pane('t-2'), theirs: pane('t-1', 'run-2'), generic: note({ open: '/' }), red: note({ red: { runner: 'run-1', workspace: 'w-1' } }) }
+    const closed = async () => {
+      await new Promise(done => setTimeout(done))
+      return Object.entries(up).filter(([, n]) => n.closed).map(([name]) => name)
+    }
+    const page = Object.assign(new EventTarget(), { visibilityState: 'hidden' as DocumentVisibilityState })
+    const turn = (to: DocumentVisibilityState) => {
+      page.visibilityState = to
+      page.dispatchEvent(new Event('visibilitychange'))
+    }
+    const show = (terminal: string) => paneOnShow('run-1', terminal, page as never, async () => ({ getNotifications: async () => Object.values(up) }))
+    // Behind another window, nobody has read it.
+    const leave = show('t-1')
+    expect(await closed()).toEqual([])
+    turn('visible')
+    expect(await closed()).toEqual(['mine'])
+    // One that came while it was on show goes as the pane is left, or the page is.
+    up.mine = pane('t-1')
+    leave()
+    expect(await closed()).toEqual(['mine'])
+    up.mine = pane('t-1')
+    turn('hidden')
+    expect(await closed()).toEqual([])
+    show('t-2')
+    turn('visible')
+    expect(await closed()).toEqual(['next'])
   })
 })

@@ -565,9 +565,11 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
       .bind(install, daemon.id, install)
       .run()
   }
-  // What this token last said, read before it is overwritten, so an ask
-  // notice can tell a count that moved from one told again. See below.
-  const was = (kind === 'ask' || kind === 'count' || taskLike) && needsYou !== null
+  // What this token last said, read before it is overwritten, so a notice can
+  // tell a count that moved from one told again. See below. Of every kind: an
+  // agent's working or done notice is often the first to bring a lower count,
+  // and `forgetNeeds` must see that drop (ov-1926).
+  const was = needsYou !== null
     ? await env.DB.prepare(`SELECT needs_you, reviews, pr_reviews FROM daemons WHERE id = ?`)
         .bind(daemon.id)
         .first<{ needs_you: number | null; reviews: number | null; pr_reviews: number | null }>()

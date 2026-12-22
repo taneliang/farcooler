@@ -10,7 +10,7 @@
 /// a notice as well, so each has its own tag: a newer one replaces the one
 /// still showing, and sounds again. Two wakes can find both notices on the
 /// first; the second then shows the newest again, quietly, since a browser
-/// must show something on every push.
+/// must show something on every push. Never one taken down since: it was read.
 ///
 /// **What it is about** (ov-1926). A runner's notice may carry `sealed`: what
 /// the wake is about, sealed by the runner (crates/daemon `push::notice_seal`)
@@ -24,7 +24,8 @@
 /// ids so the page can take it down once they are handled
 /// (client/notice-withdraw.ts). What landed is one notification too: a new
 /// landing joins the one still showing ("3 landed"). "Main is red" is its own
-/// and opens Landings. Without the key, or with one that doesn't
+/// and opens Landings. A finished turn carries its pane, so the page can take
+/// it down once that is read. Without the key, or with one that doesn't
 /// open it, the relay's words stand, as before.
 ///
 /// A notice is shown once per browser: its id is kept in the worker's own
@@ -195,7 +196,7 @@ function saidOf(notice, group, landed) {
       : { title: notice.title, body: notice.body, tag: 'needs-you', data: { open: NEEDS } };
   }
   if (notice.kind === 'orchestrator_finished') {
-    return about ? { title: about.line, body: about.about || notice.body, tag: 'orchestrator-finished', data: { open: openFor(notice.opened.runner, about), items: [] } }
+    return about ? { title: about.line, body: about.about || notice.body, tag: 'orchestrator-finished', data: { open: openFor(notice.opened.runner, about), pane: { runner: notice.opened.runner, terminal: about.terminal } } }
       : { title: notice.title, body: notice.body, tag: 'orchestrator-finished', data: { open: '/' } };
   }
   if (notice.kind === 'landed') return about && landed ? { ...landed, tag: 'landed' } : null;
@@ -243,15 +244,13 @@ async function wake() {
   }
   if (told.size) return;
   // Nothing new, but a push must show something: the newest again, quietly.
-  const newest = notices.find(n => n.kind !== 'landed' && n.kind !== 'main_red' || n.opened);
-  const again = newest && newest.kind === 'landed' ? await landedGroup([newest.opened]) : null;
-  if (newest && Object.values(KINDS).includes(newest.kind) && !(newest.kind === 'needs_you' && !group)) {
-    await show(saidOf(newest, group, again), false);
-    return;
-  }
-  const needs = notices.find(n => n.kind === 'needs_you');
-  if (group && needs) {
-    await show(saidOf(needs, group, null), false);
+  // What needs you is the runners' word, so it stands until they say
+  // otherwise; news is over once its notification has been taken down.
+  for (const notice of notices) {
+    if (!Object.values(KINDS).includes(notice.kind) || (notice.kind === 'needs_you' && !group)) continue;
+    const said = saidOf(notice, group, notice.kind === 'landed' && notice.opened ? await landedGroup([notice.opened]) : null);
+    if (!said || (notice.kind !== 'needs_you' && !(await self.registration.getNotifications({ tag: said.tag }).catch(() => [])).length)) continue;
+    await show(said, false);
     return;
   }
   await self.registration.showNotification('Far Cooler', {

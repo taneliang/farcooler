@@ -9,7 +9,9 @@
 ///
 /// News is on no list, so it is handled once the page it opens is read here:
 /// "Main is red" with its workspace's Landings, and a landing with those or
-/// its ticket.
+/// its ticket. An orchestrator's finished turn is handled once its pane is on
+/// screen here (`paneOnShow`): the frame keeps the orchestrator's thread open
+/// while the pane is folded or behind another tab, so a read of it isn't enough.
 
 export interface ReadList {
   /// The runner's id, as the page's grants name it.
@@ -59,16 +61,37 @@ export async function withdrawHandled(lists: readonly ReadList[], registration?:
   }, registration)
 }
 
-/// What the page just read on `runner`: a ticket, or a workspace's Landings.
-export type Seen = { runner: string; ticket: string } | { runner: string; workspace: string }
+/// What the page just read on `runner`: a ticket, a workspace's Landings, or a
+/// terminal's pane.
+export type Seen = { runner: string; ticket: string } | { runner: string; workspace: string } | { runner: string; terminal: string }
 
 /// Close the news `seen` shows was read.
 export async function withdrawSeen(seen: Seen, registration?: Promise<Registration | undefined>): Promise<number> {
   if (!seen.runner) return 0
   return withdraw(data => {
-    const { landed, red } = (data ?? {}) as { landed?: unknown; red?: { runner?: unknown; workspace?: unknown } }
+    const { landed, red, pane } = (data ?? {}) as { landed?: unknown; red?: { runner?: unknown; workspace?: unknown }; pane?: { runner?: unknown; terminal?: unknown } }
+    if ('terminal' in seen) return !!pane && pane.runner === seen.runner && pane.terminal === seen.terminal
     if (red) return 'workspace' in seen && red.runner === seen.runner && red.workspace === seen.workspace
     return Array.isArray(landed) && landed.length > 0
       && landed.every(l => l?.runner === seen.runner && ('ticket' in seen ? l.ticket === seen.ticket : l.workspace === seen.workspace))
   }, registration)
+}
+
+/// `terminal`'s pane is on show here until the returned function is called:
+/// take its finished turn down now, when the page comes back to the front,
+/// and as the pane or the page is left, for one that came meanwhile.
+export function paneOnShow(
+  runner: string,
+  terminal: string,
+  page: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'> = document,
+  registration?: () => Promise<Registration | undefined>,
+): () => void {
+  const seen = (): void => void withdrawSeen({ runner, terminal }, registration?.())
+  const inFront = (): void => { if (page.visibilityState === 'visible') seen() }
+  inFront()
+  page.addEventListener('visibilitychange', seen)
+  return () => {
+    page.removeEventListener('visibilitychange', seen)
+    inFront()
+  }
 }
