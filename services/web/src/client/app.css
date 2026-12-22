@@ -180,6 +180,8 @@ button.danger { color: var(--danger-text); }
 .review-line.removed { background: color-mix(in srgb, var(--danger) 14%, var(--bg-card)); }
 .review-number { background: transparent; color: var(--text); padding: var(--sp-1) var(--sp-0); font: var(--fs-sm) var(--font-mono); white-space: pre; }
 .review-note { margin: var(--sp-2) var(--sp-3); padding: var(--sp-3); border: var(--hairline) solid var(--border); border-radius: var(--r-md); background: var(--bg-card); }
+[role="status"]:not([hidden]) + .review-verdict { margin-top: var(--sp-3); }
+.review-verdict > .review-note { margin-inline: 0; }
 .review-note p { white-space: pre-wrap; margin: var(--sp-1) 0 0; }
 .review-note label { display: grid; gap: var(--sp-1); }
 .review-note textarea { width: 100%; min-height: var(--min-text-h-sm); resize: vertical; background: var(--bg-panel); color: var(--text); margin-bottom: var(--sp-2); }

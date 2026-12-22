@@ -801,7 +801,7 @@ await appWalk(async stub => {
     r.stacked = await page.locator('dialog[open], [role="dialog"], [aria-modal="true"]').locator('visible=true')
       .evaluateAll(es => es.map(e => `${e.tagName.toLowerCase()} “${(e.getAttribute('aria-label') || e.innerText || '').trim().slice(0, 40)}”`))
     if (r.stacked.length) f.note('dead-end', `over the diff: ${r.stacked.join(', ')}`)
-    const actions = await changes.locator('.review-verdict button').allInnerTexts()
+    const actions = await changes.locator('.review-verdict > .board-actions button').allInnerTexts()
     f.note('observe', `the diff is at ${r.diffAt}: ${r.files} file(s), ${r.hunks} hunk(s); its verdict offers ${JSON.stringify(actions)}`)
     const approve = changes.getByRole('button', { name: 'Approve', exact: true })
     if (!(await approve.count())) { f.note('dead-end', 'the diff has no Approve'); f.end(); continue }

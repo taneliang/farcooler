@@ -268,19 +268,22 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
   /// Approve and Request changes, first on the page so the verdict is one tap from the diff on every width. Request
   /// changes opens its field in place: nothing is stacked over the ticket.
   function verdictBar(view: ChangeView): HTMLElement {
+    const wrap = el('div', undefined, 'review-verdict')
     const bar = el('div', undefined, 'board-actions')
-    bar.classList.add('review-verdict')
+    wrap.append(bar)
     const { verdict, approval } = view
-    if (approval) bar.append(button(approval.action.label, () => void read(undefined, approval), ''))
-    else if (verdict?.approve) bar.append(button(verdict.approve, () => void read({ action: 'approve' }), ''))
-    if (!verdict) return bar
+    if (approval) bar.append(button(approval.action.label, () => void read(undefined, approval), 'primary'))
+    else if (verdict?.approve) bar.append(button(verdict.approve, () => void read({ action: 'approve' }), 'primary'))
+    if (!verdict) return wrap
     const form = el('form', undefined, 'review-note')
     form.hidden = true
     const label = el('label', verdict.field)
     const input = el('textarea')
     input.required = true
     label.append(input)
-    form.append(label, el('button', verdict.send), button(verdict.cancel, () => { form.hidden = true; ask.hidden = false }))
+    const actions = el('div', undefined, 'board-actions')
+    actions.append(el('button', verdict.send), button(verdict.cancel, () => { form.hidden = true; ask.hidden = false }))
+    form.append(label, actions)
     form.onsubmit = event => {
       event.preventDefault()
       void read({ action: 'request', body: input.value })
@@ -291,8 +294,7 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
       input.focus()
     })
     bar.append(ask)
-    const wrap = el('div')
-    wrap.append(bar, form)
+    wrap.append(form)
     return wrap
   }
 
