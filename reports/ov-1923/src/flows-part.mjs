@@ -395,7 +395,7 @@ async function onTerminal(f) {
   const work = page.getByRole('dialog', { name: 'New Terminal' })
   await f.act('tap', 'Terminal Type: Shell', () => work.getByLabel('Terminal Type').selectOption('shell'))
   await tapOn(f, 'tap', 'Start Terminal', work.getByRole('button', { name: 'Start Terminal' }))
-  await f.wait('the shell', () => page.waitForFunction(() => new URLSearchParams(location.search).has('terminal') && document.getElementById('terminal-name')?.getClientRects().length, null, { timeout: 30_000 }))
+  await f.wait('the shell', () => page.waitForFunction(() => new URLSearchParams(location.search).has('terminal') && document.getElementById('g-terminal-name')?.getClientRects().length, null, { timeout: 30_000 }))
   return page.evaluate(() => new URL(history.state.exact).searchParams.get('terminal'))
 }
 
@@ -696,7 +696,7 @@ await appWalk(async stub => {
     f.note('confusion', 'New Terminal asks for a repository and a worktree, not a ticket: nothing ties the agent to the ticket the owner came from')
     await f.act('tap', 'Terminal Type: Codex', () => work.getByLabel('Terminal Type').selectOption('codex'))
     await tapOn(f, 'tap', 'Start Terminal', work.getByRole('button', { name: 'Start Terminal' }))
-    await f.wait('the agent’s terminal', () => laptop.locator('#terminal-name').filter({ hasText: /^Codex$/ }).waitFor({ timeout: 30_000 }))
+    await f.wait('the agent’s terminal', () => laptop.locator('#g-terminal-name').filter({ hasText: /^Codex$/ }).waitFor({ timeout: 30_000 }))
     await reach(f, 'Board')
     await tapOn(f, 'tap', 'back to the ticket', laptop.getByText('Fix flaky reconnect after sleep'))
     await settle(1000)

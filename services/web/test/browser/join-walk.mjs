@@ -276,7 +276,7 @@ export async function joinWalk(stub) {
     await runCommand(a, 'New Terminal')
     await a.locator('#work-preset').selectOption('shell')
     await a.click('#work-start')
-    await a.waitForFunction(() => new URLSearchParams(location.search).has('terminal') && document.getElementById('terminal-name')?.getClientRects().length, null, wait)
+    await a.waitForFunction(() => new URLSearchParams(location.search).has('terminal') && document.getElementById('g-terminal-name')?.getClientRects().length, null, wait)
     return a.evaluate(() => new URL(history.state.exact).searchParams.get('terminal'))
   }
   await newShell()

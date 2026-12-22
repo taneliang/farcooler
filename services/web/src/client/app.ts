@@ -963,7 +963,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     started: () => {},
     gone: terminal => {
       const route = navigation?.route
-      if (route?.page !== 'terminals' || route.slot === 'side' || route.terminal !== terminal) return
+      if (route?.page !== 'terminal' || route.terminal !== terminal) return
       const space = spaces.some(each => each.id === route.space) ? route.space : currentWork.workspace
       navigation?.navigate({ space, page: 'board', tab: 'board' }, false, true)
       shell.set({ said: currentWork.labels.gone })
