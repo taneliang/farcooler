@@ -88,7 +88,7 @@ Nothing is kept in a module-level variable. The lint fails on a top-level `let` 
 
 ## The frame
 
-`shell/Shell.tsx` is the app's frame (ov-1751 §2 and §4). `mountGlacierShell` in `app.tsx` mounts it, and `app.ts` boots it through `glacier-host.tsx` (`mountFrame`): the real app, in the browser and the Electron window, runs the frame, and every move goes through `Navigator`. Until a workspace is shown (sign-in, enrollment, status) the frame is `bare`: only the page. A screen ticket fills `page(route)` and the pane ticket fills `pane(mode)`; neither touches the frame.
+`shell/Shell.tsx` is the app's frame (ov-1751 §2 and §4). `mountGlacierShell` in `app.tsx` mounts it, and `app.ts` boots it through `glacier-host.tsx` (`mountFrame`): the real app, in the browser and the Electron window, runs the frame, and every move goes through `Navigator`. Until a workspace is shown (sign-in, enrollment, status) the frame is `bare`: only the page. A screen ticket fills `page(route, at)` and the pane ticket fills `pane(mode)`; neither touches the frame.
 
 | Part | Where | What it does |
 |---|---|---|

@@ -58,7 +58,8 @@ export interface LandingsProps {
   onChanges(commit: Commit): void
   /// The age of a timestamp, as the gate card shows it.
   age(ms: number): string
-  phone?: boolean
+  /// The page is a phone's width: 48 px rows, without the id.
+  narrow?: boolean
 }
 
 /// What every row is given: the same object for as long as the page's props are.
@@ -110,7 +111,7 @@ export function Landings(props: LandingsProps): ReactNode {
     void sync.older({ kind: 'landings', workspace }).catch(() => {})
   }, [sync, workspace])
   return (
-    <section className="g-screen g-landings" data-phone={props.phone || undefined} aria-labelledby="g-landings-title">
+    <section className="g-screen g-landings" data-phone={props.narrow || undefined} aria-labelledby="g-landings-title">
       <header className="g-head g-board-head" data-drag><h1 id="g-landings-title">{props.title}</h1></header>
       <Body topicKey={topicKey} empty={!lines.length} more={next !== null} words={words}>
         <Minutes>
@@ -121,7 +122,7 @@ export function Landings(props: LandingsProps): ReactNode {
             count={lines.length}
             keyOf={keyOf}
             row={row}
-            estimate={rowHeight(!!props.phone, touch)}
+            estimate={rowHeight(!!props.narrow, touch)}
             activeKey={activeKey}
             onActive={key => actions.activate('landings', key)}
             onOpen={i => { if (!lines[i].startsWith('head:')) toggle(idOf(lines[i])) }}

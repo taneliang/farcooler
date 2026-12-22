@@ -131,6 +131,9 @@
    a title with a line under it, and what a row opens under its title. */
 .g-plan { --g-under: calc(var(--sp-4) + var(--glyph) + var(--sp-3) + var(--id-w) + var(--sp-3)); }
 .g-plan-reorder { margin-inline: auto calc(-1 * var(--sp-2)); }
+@media (pointer: coarse) {
+  .g-plan-reorder { height: var(--touch-h); }
+}
 .g-plan .g-body { position: relative; display: flex; flex-direction: column; }
 .g-plan .g-body > * { flex: 1; min-height: 0; }
 .g-plan .g-body > .ui-empty, .g-plan .g-body > .ui-skeleton { position: absolute; z-index: 1; top: 0; left: 0; right: 0; margin: var(--sp-2) var(--list-inset); }

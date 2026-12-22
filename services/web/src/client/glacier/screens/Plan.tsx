@@ -5,7 +5,7 @@
 /// - A ticket's row opens the ticket. An initiative's opens its Next line to
 ///   change, in place. A ruling's opens to what would reverse it, and Keep;
 ///   Keep all is in the section's head.
-/// - Reorder opens the app's drag dialog, on a desktop only.
+/// - Reorder opens the app's drag dialog, on a desktop or a tablet, not a phone.
 /// - The topic is the four sections and nothing else of the board
 ///   (glacier-plan-link.ts). Each row selects its own entity, so a change
 ///   draws that row and no other.
@@ -66,6 +66,9 @@ export interface PlanProps {
   age(ms: number): string
   /// Why the runner didn't take a change to `what`, as a sentence.
   notTaken(refusal: Refusal, what: string): string
+  /// The page is a phone's width: 48 px rows, without the id.
+  narrow?: boolean
+  /// The window is a phone's, which has no Reorder.
   phone?: boolean
 }
 
@@ -126,7 +129,7 @@ export function Plan(props: PlanProps): ReactNode {
       : <SectionLine line={line} active={active} said={failed} workspace={workspace} shared={shared} />
   }, [lines, opened, said, shared, workspace])
   return (
-    <section className="g-screen g-plan" data-phone={props.phone || undefined} aria-labelledby="g-plan-title">
+    <section className="g-screen g-plan" data-phone={props.narrow || undefined} aria-labelledby="g-plan-title">
       <header className="g-head g-board-head" data-drag>
         <h1 id="g-plan-title">{props.title}</h1>
         {reorder && <Button variant="ghost" className="g-plan-reorder" title={words.reorderHint} aria-haspopup="dialog" onClick={props.onReorder}>{words.reorder}</Button>}

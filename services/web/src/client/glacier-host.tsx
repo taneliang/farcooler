@@ -250,8 +250,8 @@ function NeedsPage({ beside, clock, store }: { beside: ReturnType<typeof besideS
 /// it, from a runner behind the one in front too (ov-1757). Needs you is Glacier's own; the old pages
 /// stay mounted behind it, hidden, so what they hold (the terminals' DOM) is
 /// there when you go back. Landings (ov-1759) and the Plan (ov-1758) take the old page's place the way the Board does.
-function FramePage({ route, store, phone, shown, news, board, landings, plan, ticketDeps, nav, needs, words, holdPane, choose }: {
-  route: Route; store: ShellStore; phone: boolean; shown: boolean; news: News; board(): BoardDeps | null; landings(): PageDeps<LandingsWords> | null; plan(): PageDeps<PlanWords> | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
+function FramePage({ route, store, narrow, phone, shown, news, board, landings, plan, ticketDeps, nav, needs, words, holdPane, choose }: {
+  route: Route; store: ShellStore; narrow: boolean; phone: boolean; shown: boolean; news: News; board(): BoardDeps | null; landings(): PageDeps<LandingsWords> | null; plan(): PageDeps<PlanWords> | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
   words(): ShellWords; holdPane(hold: boolean): void; choose(need: string): void
 }): ReactNode {
   const first = useRef(true)
@@ -294,7 +294,7 @@ function FramePage({ route, store, phone, shown, news, board, landings, plan, ti
     return <><NewsShown news={news} of={{ runner: open.runner, ticket: open.id }} shown={shown && !(isCard && named)} />
     <TicketPage key={`${open.runner}:${open.id}`} deps={deps} store={store} thread={said.thread} ticket={open.id} runner={open.runner || undefined}
       tab={isCard ? cardTab : tab} onTab={isCard ? setCardTab : onTab} agent={isCard ? cardAgent : route.agent}
-      onTerminal={isCard ? terminal => { setCardAgent(terminal); setCardTab('terminal') } : onTerminal} phone={phone}
+      onTerminal={isCard ? terminal => { setCardAgent(terminal); setCardTab('terminal') } : onTerminal} phone={narrow}
       crumb={isCard ? { label: said.screens[open.from], go: leave }
         : { label: said.screens.board, href: nav().href(toBoard), go: () => nav().go(toBoard) }}
       back={{ label: said.back, go: isCard ? leave : () => { nav().back(route) } }}
@@ -334,17 +334,17 @@ function FramePage({ route, store, phone, shown, news, board, landings, plan, ti
   const glacierScreen = (state: ShellState): ReactNode => {
     if (state.page === 'plan') {
       const said = plan()
-      return said && state.space ? <Plan key={state.space} workspace={state.space} {...said} phone={phone} onTicket={onPlanned} onReorder={onReorder} notTaken={planNotTaken} /> : null
+      return said && state.space ? <Plan key={state.space} workspace={state.space} {...said} narrow={narrow} phone={phone} onTicket={onPlanned} onReorder={onReorder} notTaken={planNotTaken} /> : null
     }
     if (state.page === 'landings') {
       const said = landings()
       // The old page follows the route a moment late, and not at all to a phone's Home, so the route says too.
       return said && state.space ? <><NewsShown news={news} of={{ runner: '', workspace: state.space }} shown={shown && screen === 'landings'} />
-        <Landings workspace={state.space} {...said} phone={phone} onChanges={onChanges} /></> : null
+        <Landings workspace={state.space} {...said} narrow={narrow} onChanges={onChanges} /></> : null
     }
     const deps = state.page === 'board' && !ticket && state.space ? board() : null
     if (!deps || !state.space) return null
-    return <Board workspace={state.space} title={deps.title} words={deps.words} tab={route.tab} said={state.said} phone={phone} age={deps.age}
+    return <Board workspace={state.space} title={deps.title} words={deps.words} tab={route.tab} said={state.said} narrow={narrow} age={deps.age}
       onTab={tab => nav().go({ ...route, tab })} onOpen={id => nav().go({ ...route, ticket: id, tab: null, agent: null })} />
   }
   // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.
@@ -517,7 +517,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     ...initFor(store.read()),
     words: silent(),
     mac: undefined,
-    page: (route, phone, shown) => <FramePage route={route} store={store} phone={phone} shown={shown} news={news} board={board} landings={landings} plan={plan} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
+    page: (route, at) => <FramePage route={route} store={store} {...at} news={news} board={board} landings={landings} plan={plan} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
     pane: (_mode, at) => <FramePane at={at} store={store} words={current} choose={chooseNeed} chooseLanding={chooseLanding} thread={paneThread} />,
     onWorkspace: id => store.handlers.pickSpace(id),
     onSettings: () => openSheet('settings'),

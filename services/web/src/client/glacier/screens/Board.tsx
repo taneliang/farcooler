@@ -53,8 +53,8 @@ export interface BoardProps {
   age(ms: number): string
   /// One quiet line under the head, which stays level with the pane's: the terminal asked for is gone (ov-2035).
   said?: string
-  /// A phone: 48 px rows without the id.
-  phone?: boolean
+  /// The page is a phone's width: 48 px rows, without the id.
+  narrow?: boolean
 }
 
 export function Board(props: BoardProps): ReactNode {
@@ -101,7 +101,7 @@ export function Board(props: BoardProps): ReactNode {
       count={lines.length}
       keyOf={keyOf}
       row={row}
-      rowHeight={rowHeight(!!props.phone, touch)}
+      rowHeight={rowHeight(!!props.narrow, touch)}
       activeKey={activeKey}
       onActive={key => actions.activate(list, key)}
       onOpen={index => {
@@ -113,7 +113,7 @@ export function Board(props: BoardProps): ReactNode {
     />
   )
   return (
-    <section className="g-screen g-board" data-phone={props.phone || undefined} aria-labelledby="g-board-title">
+    <section className="g-screen g-board" data-phone={props.narrow || undefined} aria-labelledby="g-board-title">
       <header className="g-head g-board-head" data-drag>
         <h1 id="g-board-title">{props.title}</h1>
         {tabs.length > 1 && (

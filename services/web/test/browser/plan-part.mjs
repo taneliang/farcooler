@@ -7,8 +7,8 @@
 //   Decided for you;
 // - a ticket opens its page, an initiative its Next line to change in place,
 //   a ruling what would reverse it and Keep; a refusal is said at its line;
-// - Reorder asks for the drag dialog, on a desktop and where the runner lets
-//   this browser; a phone and a reader have no button;
+// - Reorder asks for the drag dialog, on a desktop or a tablet and where the
+//   runner lets this browser; a phone and a reader have no button;
 // - the keyboard walks every line, opens it and reaches its buttons;
 // - one changed row redraws alone, one that starts moves to Running now, and
 //   nothing is read on a clock;
@@ -18,7 +18,7 @@
 //
 //   node test/browser/walk-ticket.mjs page --part plan [--shots DIR]
 //
-// With a directory it also draws the page at 1280 and at phone width, light
+// With a directory it also draws the page at 1280, 744 and phone width, light
 // and dark, each beside ov-1751's drawing of it
 // (.claude/agent/reports/ov-1751/plan.html).
 
@@ -48,8 +48,8 @@ const browser = await openChromium()
 const failures = []
 const PLAN = '?view=plan&workspace=w'
 
-async function open({ width, height = 800, colorScheme = 'light', query = PLAN, clock = false, platform = 'MacIntel' }) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
+async function open({ width, height = 800, colorScheme = 'light', query = PLAN, clock = false, platform = 'MacIntel', touch = false }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce', ...(touch ? { hasTouch: true, isMobile: true } : {}) })
   await context.route(origin + '/**', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/frame.js') return route.fulfill({ contentType: 'text/javascript', body: script })
@@ -266,6 +266,21 @@ await test('a phone: rows of 48 px or more without the id, no Reorder, buttons a
   assert.ok(await page.evaluate(() => [...document.querySelectorAll('.g-plan .v-row')].every(n => n.scrollWidth <= n.clientWidth)))
 }))
 
+// Beside the docked orchestrator a small tablet's page is a phone's width, but it is not a phone (ov-2025).
+for (const [width, height] of [[744, 1133], [834, 1194]]) {
+  await test(`a tablet at ${width}, the orchestrator docked: a phone’s rows, and Reorder a finger tall`, () => withPage({ width, height, touch: true }, async page => {
+    assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'docked')
+    assert.equal(await row(page, 'ov-1743').locator('.g-key').isVisible(), false)
+    const reorder = page.getByRole('button', { name: 'Reorder', exact: true })
+    const [button, head] = await Promise.all([reorder.boundingBox(), page.locator('.g-plan > .g-head').boundingBox()])
+    assert.ok(button.height >= 44, `Reorder is ${button.height} px tall`)
+    assert.ok(button.y >= head.y && button.y + button.height <= head.y + head.height && button.x + button.width <= head.x + head.width, JSON.stringify({ button, head }))
+    await reorder.tap()
+    assert.deepEqual(await page.evaluate(() => window.__frame.reordered), ['asked'])
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }))
+}
+
 await test('a row opened at the list’s edge is brought in view, with its buttons', () => withPage({ width: 1280 }, async page => {
   await list(page).focus()
   for (let i = 0; i < 30 && !await page.locator('.g-plan-row[data-row="ov-1746"][data-active]').count(); i++) await page.keyboard.press('j')
@@ -286,8 +301,8 @@ for (const colorScheme of ['light', 'dark']) {
 if (out) {
   const shots = []
   for (const colorScheme of ['light', 'dark']) {
-    for (const [name, width, height] of [['1280', 1280, 800], ['phone', 390, 844]]) {
-      const { context, page } = await open({ width, height, colorScheme })
+    for (const [name, width, height] of [['1280', 1280, 800], ['744', 744, 1133], ['phone', 390, 844]]) {
+      const { context, page } = await open({ width, height, colorScheme, touch: name === '744' })
       const ours = `${out}/plan-${name}-${colorScheme}.png`
       await page.mouse.move(0, 0)
       // The drawing shows no focus; the frame puts it on the list at start.

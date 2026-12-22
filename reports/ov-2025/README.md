@@ -30,7 +30,7 @@ so they overlapped; they no longer do.
 | Item | State |
 |---|---|
 | 1. Bands, height rule and 44 px rows in one component | Met |
-| 2. Docked from 744 on every screen, full screen under it; rotation keeps the conversation and its scroll | Met on the web and in the app's React Native tree in Chromium. Not seen on a device |
+| 2. Docked from 744 on every screen, full screen under it; rotation keeps the conversation and its scroll | Met on the web and in the app's React Native tree in Chromium. Turning has not been seen on iOS, only in Chromium |
 | 3. Captures at 390, 744, 1024 and 1280, light and dark | Web: met. App: taken through react-native-web. **iOS Simulator: not taken** |
 | 3. The visual review passes | **Not met.** The engine's `design` step runs after the code review passes, so it has not run. A separate reviewer used its brief on these captures: the web passed, the app failed on one point, since fixed (below). The fix was not reviewed again |
 | 4. ov-1959 and ov-1976 closed as replaced | The manager had closed both, and ov-2038, before this work |
@@ -98,6 +98,27 @@ A separate reviewer then worked from `reports/ov-1921/design-brief.txt`:
 
 It did not open the `web-594` and `runner` captures.
 
+## The third round
+
+The review found that Plan had lost its Reorder button from 744 to 999 px with
+the orchestrator docked, which is how it now starts. The frame told each page
+only that it was narrow, and Plan read that as being on a phone. The frame now
+says the two apart (`PageAt` in `Shell.tsx`): `narrow` gives a phone's rows,
+`phone` takes Reorder away.
+
+- Reorder is there from 744 px, docked or folded, and 44 px tall under a finger.
+- `plan-part.mjs` checks it by touch at 744 and 834. Both checks fail with the
+  old behavior put back.
+- **From 681 to 743 px Reorder is gone,** where it was there before this ticket.
+  Those widths are now a phone's layout, with tabs and a full-screen
+  orchestrator.
+- An open ticket beside the pane at 744 to 999 px has a phone's head: a Back
+  arrow in place of the "Board" link. That is deliberate, since the page is as
+  narrow as 324 px, and Back still leads out of the ticket.
+
+The review's other point, the iOS Simulator captures, is still open. See "Not
+shown" for the command; this round had no working GitHub login and no Mac.
+
 ## Choices
 
 - **456 px starts at 1280, not 1376,** so the desktop web client is unchanged
@@ -133,6 +154,7 @@ It did not open the `web-594` and `runner` captures.
 |---|---|---|
 | Web 390 | ![](shots/web-390-light.png) | ![](shots/web-390-dark.png) |
 | Web 744 | ![](shots/web-744-light.png) | ![](shots/web-744-dark.png) |
+| Web 744, Plan | ![](shots/web-744-plan-light.png) | ![](shots/web-744-plan-dark.png) |
 | Web 1024 | ![](shots/web-1024-light.png) | ![](shots/web-1024-dark.png) |
 | Web 1280 | ![](shots/web-1280-light.png) | ![](shots/web-1280-dark.png) |
 | App 390 | ![](shots/app-390-needs-light.png) | ![](shots/app-390-needs-dark.png) |

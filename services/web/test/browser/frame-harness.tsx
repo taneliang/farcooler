@@ -260,14 +260,14 @@ const openPlanned = (ticket: { key: string }): void => { (window as unknown as {
 const reorderPlan = (): void => { reordered.push('asked') }
 const planNotTaken = (refusal: { code?: string }, what: string): string => `${what}: ${refusal.code ?? 'lost'}`
 
-function Page({ route, phone }: { route: Route; phone: boolean }) {
+function Page({ route, narrow, phone }: { route: Route; narrow: boolean; phone: boolean }) {
   const { screen } = route
   const holdPane = useCallback((hold: boolean) => mounted.actions.holdPane(hold), [])
   if (screen === 'board' && route.ticket && ticketPage) {
-    return <ticketPage.Frame route={route} nav={mounted.nav} phone={phone} thread={words.thread!} age={age} holdPane={holdPane} />
+    return <ticketPage.Frame route={route} nav={mounted.nav} phone={narrow} thread={words.thread!} age={age} holdPane={holdPane} />
   }
   if (screen === 'board') {
-    return <Board workspace={route.workspace ?? 'w'} title="Board" words={BOARD_WORDS} tab={route.tab} phone={phone} age={age}
+    return <Board workspace={route.workspace ?? 'w'} title="Board" words={BOARD_WORDS} tab={route.tab} narrow={narrow} age={age}
       onTab={tab => mounted.nav.go({ ...route, tab })} onOpen={ticket => mounted.nav.go({ ...route, ticket, tab: null, agent: null })} />
   }
   if (screen === 'needs') {
@@ -276,10 +276,10 @@ function Page({ route, phone }: { route: Route; phone: boolean }) {
       onTerminal={terminal => record(`terminal ${terminal}`)} canOpen={need => !need.runner} />
   }
   if (screen === 'landings') {
-    return <Landings workspace={route.workspace ?? 'w'} title="Landings" words={LANDINGS_WORDS} age={age} phone={phone} onChanges={record} />
+    return <Landings workspace={route.workspace ?? 'w'} title="Landings" words={LANDINGS_WORDS} age={age} narrow={narrow} onChanges={record} />
   }
   if (screen === 'plan') {
-    return <Plan workspace={route.workspace ?? 'w'} title="Plan" words={PLAN_WORDS} age={age} phone={phone} onTicket={openPlanned}
+    return <Plan workspace={route.workspace ?? 'w'} title="Plan" words={PLAN_WORDS} age={age} narrow={narrow} phone={phone} onTicket={openPlanned}
       onReorder={reorderPlan} notTaken={planNotTaken} />
   }
   return (
@@ -296,7 +296,7 @@ const mounted = mountGlacierShell(host, runner, {
   workspace: 'w',
   runner: { label: 'studio', detail: 'Runner studio, connected directly' },
   firstRun: query.has('first'),
-  page: (route, phone) => <Page route={route} phone={phone} />,
+  page: (route, at) => <Page route={route} narrow={at.narrow} phone={at.phone} />,
   pane: (_mode, at) => (
     <>
       {/* As the app wires the pane: while Needs you shows, its questions are one line each. */}

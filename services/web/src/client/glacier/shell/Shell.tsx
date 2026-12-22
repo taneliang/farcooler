@@ -74,10 +74,8 @@ export interface ShellProps {
   mac: boolean
   /// The Electron wrapper's bridge, when the page runs inside it.
   desktop: DesktopBridge | null
-  /// The page for `route`: the screen's own head and list. `phone`: the
-  /// page is a phone's width, where lists draw their phone rows. `shown`: it
-  /// is on screen, not held behind the orchestrator (a phone's Home).
-  page(route: Route, phone: boolean, shown: boolean): ReactNode
+  /// The page for `route`: the screen's own head and list.
+  page(route: Route, at: PageAt): ReactNode
   /// The pane's thread and composer, in its current mode, beside the page at
   /// `at.route`; `at.open` moves the page (a question to Needs you, a landing
   /// to Landings, an agent to its ticket).
@@ -87,6 +85,16 @@ export interface ShellProps {
   /// A terminal's own page: a plain shell or an agent with no ticket opened from the Agents list, or the
   /// orchestrator's raw terminal.
   onShell?(terminal: string): void
+}
+
+/// How the page is drawn right now.
+export interface PageAt {
+  /// The page is a phone's width, where lists draw their phone rows: a phone, or a small tablet beside the docked pane.
+  narrow: boolean
+  /// The window is a phone's: too narrow to dock the orchestrator. What a phone doesn't offer goes by this, not by `narrow`.
+  phone: boolean
+  /// It is on screen, not held behind the orchestrator (a phone's Home).
+  shown: boolean
 }
 
 /// Where the page beside the pane is, and how the pane moves it.
@@ -407,7 +415,7 @@ export function Shell(props: ShellProps): ReactNode {
           )}
         </>
       )}
-      page={props.page({ ...route, screen }, pageRows, !pageHidden)}
+      page={props.page({ ...route, screen }, { narrow: pageRows, phone, shown: !pageHidden })}
       rail={<PaneRail words={words} mac={mac} open={mode === 'overlay'} urgent={urgent} onOpen={() => actions.setSheet(true)} />}
       pane={props.bare ? null : (
         <Pane words={words} mode={mode} mac={mac} canDock={!held}
