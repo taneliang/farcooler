@@ -56,8 +56,8 @@ export function TicketPage(props: TicketPageProps): ReactNode {
     // The review reads a ticket from the board it is on.
     const workspace = page.workspace ?? store.read().space
     if (!workspace || !page.review) return null
-    return <TicketChanges key={`${page.worktree}:${files}`} store={store} workspace={workspace} ticket={ticket} files={files} links={page.review} toTab={onTab} />
-  }, [store, ticket, onTab])
+    return <TicketChanges key={`${page.worktree}:${files}`} store={store} workspace={workspace} ticket={ticket} files={files} links={page.review} toTab={onTab} onPrimary={onPrimary} />
+  }, [store, ticket, onTab, onPrimary])
   return (
     <Ticket ticket={ticket} runner={runner} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={props.onTerminal} words={deps.words} thread={props.thread} crumb={props.crumb} back={props.back}
       phone={props.phone} age={deps.age} notTaken={props.notTaken} notStopped={props.notStopped} onReply={props.onReply} onPrimary={onPrimary} onAsks={onAsks}
@@ -102,13 +102,13 @@ export function TerminalHost({ terminal, ticket, words, store, holdPane, remembe
   )
 }
 
-function TicketChanges({ store, workspace, ticket, files, links, toTab }: Omit<ChangesAt, 'toTab'> & { store: ShellStore; toTab(tab: string): void }): ReactNode {
+function TicketChanges({ store, workspace, ticket, files, links, toTab, onPrimary }: Omit<ChangesAt, 'toTab'> & { store: ShellStore; toTab(tab: string): void }): ReactNode {
   const host = useRef<HTMLDivElement>(null)
   // The page's entity is a new object each time it changes; the words are the same ones.
   const words = JSON.stringify(links)
   useEffect(() => {
     if (!host.current) return
-    return store.handlers.mountChanges(host.current, { workspace, ticket, files, links: JSON.parse(words) as ChangesAt['links'], toTab })
-  }, [store, workspace, ticket, files, words, toTab])
+    return store.handlers.mountChanges(host.current, { workspace, ticket, files, links: JSON.parse(words) as ChangesAt['links'], toTab, onPrimary })
+  }, [store, workspace, ticket, files, words, toTab, onPrimary])
   return <div className="g-changes" ref={host} />
 }

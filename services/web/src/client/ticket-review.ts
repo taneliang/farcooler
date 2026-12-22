@@ -14,7 +14,7 @@ type Entry = { depth?: number; review?: ReviewRoute } | null
 
 const viewOf = (route: ReviewRoute): 'files' | 'changes' => (route.view === 'changes' ? 'changes' : 'files')
 
-export function mountTicketReview(host: HTMLElement, at: ChangesAt, options: Omit<ReviewOptions, 'navigate' | 'resolve'>): { again(): void; dispose(): void } {
+export function mountTicketReview(host: HTMLElement, at: ChangesAt, options: Omit<ReviewOptions, 'navigate' | 'resolve' | 'onPrimary'>): { again(): void; dispose(): void } {
   const body = document.createElement('div')
   host.append(body)
   const mine = at.files ? 'files' : 'changes'
@@ -37,6 +37,7 @@ export function mountTicketReview(host: HTMLElement, at: ChangesAt, options: Omi
       show()
     },
     resolve: (_ticket, route) => write(route, false),
+    onPrimary: at.onPrimary,
   })
   const show = (): void => review.show(at.workspace, at.ticket, here(), at.links)
   const listeners = new AbortController()

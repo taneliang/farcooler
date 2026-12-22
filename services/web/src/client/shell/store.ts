@@ -67,6 +67,8 @@ export interface ChangesAt {
   files: boolean
   links: { files?: string | null; changes?: string | null; loading: string }
   toTab(tab: 'files' | 'changes'): void
+  /// The review starts or stops drawing Approve, the window's one primary while it shows.
+  onPrimary?(held: boolean): void
 }
 
 export interface ShellState {
@@ -108,7 +110,7 @@ export interface ShellState {
   /// isn't read, ov-1926).
   linkLost: boolean
   /// The ticket whose questions the page is drawing, so the pane says each on one line; and whether one of them is the
-  /// window's primary (ov-1757).
+  /// window's primary (ov-1757), or its Changes tab's Approve is (ov-2032).
   pageAsks: string | null
   pagePrimary: boolean
   /// What the Board says quietly under its head until the next move: the terminal asked for is gone (ov-2035).

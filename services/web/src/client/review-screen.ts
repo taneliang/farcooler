@@ -42,6 +42,8 @@ export interface ReviewOptions {
   current(): ReviewRunner | null
   navigate(ticket: string, route: ReviewRoute): void
   resolve(ticket: string, route: ReviewRoute): void
+  /// Approve, the window's one primary (ov-1510), starts or stops being drawn.
+  onPrimary?(held: boolean): void
   failure(error: WorkError): string
   approvalResult(raw: string): string
   workflow: WorkflowPort
@@ -151,7 +153,8 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
     }
   }
 
-  function shell(title: string, ticket: string): HTMLElement {
+  function shell(title: string, ticket: string, primary = false): HTMLElement {
+    options.onPrimary?.(primary)
     const article = el('article', undefined, 'worktree-review')
     const nav = el('nav', undefined, 'board-actions')
     if (links) {
@@ -189,7 +192,7 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
   }
 
   function renderChanges(view: ChangeView, ticket: string): void {
-    const article = shell(view.title, ticket)
+    const article = shell(view.title, ticket, !!(view.approval || view.verdict?.approve))
     const go = (position: Position) => options.navigate(ticket, { view: 'changes', position })
     if (view.verdict || view.approval) article.append(verdictBar(view))
     article.append(el('p', view.branch, 'review-branch'), el('p', view.summary, 'board-meta'))
@@ -322,6 +325,7 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
     scrollKey = null
     generation++
     selection = null
+    options.onPrimary?.(false)
     root.replaceChildren()
     root.inert = false
     root.removeAttribute('aria-busy')
