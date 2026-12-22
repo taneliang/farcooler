@@ -4,6 +4,9 @@
 use super::*;
 use aes_gcm::aead::Aead;
 
+/// For the watcher's tests, which may not reach into enrollment themselves.
+pub(crate) use crate::enrollment::session_keys::tests::a_browser_with_a_notice_key;
+
 /// What the worker does: ECDH with its own key, the same SHA-256, AES-GCM.
 pub(crate) fn open(mine: &p256::SecretKey, sealed: &str) -> Option<Vec<u8>> {
     let bytes = Base64UrlUnpadded::decode_vec(sealed).ok()?;

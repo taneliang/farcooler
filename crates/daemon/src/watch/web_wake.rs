@@ -28,7 +28,7 @@
 //!
 //! **A push that doesn't reach the relay is tried again** (`RETRIES`), and one
 //! given up is noted: the next beat that lands sends the count again, and with
-//! it whatever item was never told.
+//! it whatever item was never told, and the news (`news`) it missed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -315,7 +315,7 @@ impl Watcher {
         let sealed = summary.map(|s| notice_seal::sealed_for(&self.service, &s)).unwrap_or_default();
         let outgoing = Outgoing { sealed: &sealed, ..outgoing };
         let landed = match pairing {
-            Some(pairing) => self.send_until_landed(pairing, &outgoing).await,
+            Some(pairing) => self.send_until_landed(pairing, &outgoing, &|| true).await == Sent::Landed,
             None => true,
         };
         if !landed {
@@ -324,7 +324,9 @@ impl Watcher {
         landed
     }
 
-    async fn send_until_landed(&self, mut pairing: Pairing, outgoing: &Outgoing<'_>) -> bool {
+    /// Send `outgoing`, trying again (`RETRIES`) while `still` says it is worth
+    /// it. `Unreached` is one given up, or that stopped being worth it.
+    async fn send_until_landed(&self, mut pairing: Pairing, outgoing: &Outgoing<'_>, still: &(dyn Fn() -> bool + Send + Sync)) -> Sent {
         let replaced = outgoing.status == "working" || outgoing.kind == Some("ask");
         let mut waits = if replaced { &[][..] } else { &RETRIES[..] }.iter();
         let mut attempt = 1;
@@ -335,9 +337,9 @@ impl Watcher {
                     if attempt > 1 {
                         self.schedule_count_notice();
                     }
-                    return true;
+                    return Sent::Landed;
                 }
-                Sent::Refused => return false,
+                Sent::Refused => return Sent::Refused,
                 Sent::Unreached => {}
             }
             let Some(wait) = waits.next() else {
@@ -345,20 +347,25 @@ impl Watcher {
                     tracing::error!(attempts = attempt, "gave up on a push; what still needs you is sent when the relay is back");
                     self.web_wakes.lost.store(true, Ordering::SeqCst);
                 }
-                return false;
+                return Sent::Unreached;
             };
             tokio::time::sleep(self.timing().push_retry * *wait).await;
             attempt += 1;
+            if !still() {
+                return Sent::Unreached;
+            }
             // Unpaired, or paired anew, while it waited.
-            let Some(now) = Pairing::load_in(self.service.root_dir()) else { return false };
+            let Some(now) = Pairing::load_in(self.service.root_dir()) else { return Sent::Refused };
             pairing = now;
         }
     }
 
-    /// The relay took a beat: if a push was given up, send the count again.
+    /// The relay took a beat: if a push was given up, send the count
+    /// again, and what landed or turned main red meanwhile.
     pub(super) fn relay_is_back(&self) {
         if self.web_wakes.lost.swap(false, Ordering::SeqCst) {
             self.schedule_count_notice();
+            self.web_news_again();
         }
     }
 }

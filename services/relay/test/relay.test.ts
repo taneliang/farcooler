@@ -7806,11 +7806,11 @@ describe('what a wake is about, sealed by the runner (ov-1926)', () => {
     const { notify, notices } = await subscribed()
     watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
     await pair('user_1', 'other')
-    await notify({ kind: 'count', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: noticeSeal.sealed }] })
-    await notify({ kind: 'count', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: noticeSeal.sealed }] })
+    await notify({ kind: 'count', install: 'one', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: noticeSeal.sealed }] })
+    await notify({ kind: 'count', install: 'one', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: noticeSeal.sealed }] })
     expect(await notices()).toHaveLength(1)
     await worker.fetch(new Request('https://relay.test/v1/notify', {
-      method: 'POST', headers: { authorization: 'Bearer other' }, body: JSON.stringify({ kind: 'count', needsYou: 2, web: 'needs' }),
+      method: 'POST', headers: { authorization: 'Bearer other' }, body: JSON.stringify({ kind: 'count', install: 'other', needsYou: 2, web: 'needs' }),
     }), { ...env, WEB_PUSH_PUBLIC_KEY: 'k', WEB_PUSH_PRIVATE_JWK: '{}' } as never)
     expect((await notices()).map((n: { sealed?: unknown }) => Boolean(n.sealed)).sort()).toEqual([false, true])
   })
@@ -7863,20 +7863,20 @@ describe('what a wake is about, sealed by the runner (ov-1926)', () => {
     }), { ...env, WEB_PUSH_PUBLIC_KEY: 'k', WEB_PUSH_PRIVATE_JWK: '{}' } as never)
     // Runner A wakes for X; the owner handles X, and A's count says so.
     const x = 'X'.repeat(124)
-    await notify({ kind: 'count', needsYou: 2, web: 'needs', sealed: [{ k: fp, c: x }] })
-    await notify({ kind: 'count', needsYou: 1 })
+    await notify({ kind: 'count', install: 'one', needsYou: 2, web: 'needs', sealed: [{ k: fp, c: x }] })
+    await notify({ kind: 'count', install: 'one', needsYou: 1 })
     expect(await notices()).toEqual([])
-    await notify({ kind: 'count', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: x }] })
-    await notify({ kind: 'count', needsYou: 0 })
+    await notify({ kind: 'count', install: 'one', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: x }] })
+    await notify({ kind: 'count', install: 'one', needsYou: 0 })
     // Hours later runner B wakes for Y: what the worker gets names Y alone.
-    await fromB({ kind: 'count', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: noticeSeal.sealed }] })
+    await fromB({ install: 'other', kind: 'count', needsYou: 1, web: 'needs', sealed: [{ k: fp, c: noticeSeal.sealed }] })
     const held = await notices()
     expect(held.map((n: { sealed: unknown }) => n.sealed)).toEqual([[{ k: fp, c: noticeSeal.sealed }]])
     expect(await open(noticeSeal.d, noticeSeal.point, held[0].sealed[0].c)).toBe(noticeSeal.plain)
     // A count that holds or grows keeps what it sealed, whichever notice brings it.
-    await fromB({ kind: 'count', needsYou: 1 })
-    await fromB({ title: 'Builder', status: 'working', label: 'Builder', terminal: 't-b', needsYou: 1 })
-    await fromB({ kind: 'count', needsYou: 2 })
+    await fromB({ install: 'other', kind: 'count', needsYou: 1 })
+    await fromB({ install: 'other', title: 'Builder', status: 'working', label: 'Builder', terminal: 't-b', needsYou: 1 })
+    await fromB({ install: 'other', kind: 'count', needsYou: 2 })
     expect(await notices()).toHaveLength(1)
   })
 

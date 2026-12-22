@@ -16,6 +16,7 @@
 import { installKey, json, requireDaemon, sha256, TOKEN_LIFETIME_MS, type Env } from '../index'
 import { ROW_RETENTION_MS } from '../bounds'
 import { recheckSignaling } from '../signal'
+import { forgetGoneRunners } from '../web-push'
 import { parsePublicKey, verifySignature, type PublicKey } from '../sshsig'
 import { audit, bodyOf, isConstraint, nameOf, requireUser, teamFor, type RunnerRole } from './common'
 
@@ -253,7 +254,9 @@ export async function retireOldTokens(env: Env, daemon: { id: string; account_id
   } catch {}
   const runner = { id: row.id, team: row.team_id, fingerprint: row.runner_key_fingerprint, installKey: row.install_key }
   const statements: D1PreparedStatement[] = []
-  for (const victim of pending) statements.push(...(await retireOlderTokens(env, runner, daemon.id, daemon.account_id, victim, install)))
+  for (const victim of pending) {
+    statements.push(...(await retireOlderTokens(env, runner, daemon.id, daemon.account_id, victim, install)), forgetGoneRunners(env, victim.account))
+  }
   statements.push(
     env.DB.prepare(`UPDATE runners SET old_token_accounts = NULL WHERE id = ? AND daemon_id = ?`).bind(row.id, daemon.id),
   )
@@ -444,6 +447,7 @@ export async function claim(env: Env, p: Proven): Promise<Response> {
   await env.DB.batch([
     await daemonRow(env, daemonId, p.account, token, p),
     env.DB.prepare(`DELETE FROM daemons WHERE id = (SELECT daemon_id FROM runners WHERE id = ?)`).bind(existing.id),
+    ...(existing.owner ? [forgetGoneRunners(env, existing.owner)] : []),
     env.DB.prepare(`DELETE FROM runner_roles WHERE runner_id = ?`).bind(existing.id),
     env.DB.prepare(`UPDATE runners SET team_id = ?, name = ?, daemon_id = ?, install_key = ?, grant_key = ?, host = COALESCE(?, host), old_token_accounts = ${sameInstall ? MERGE_PENDING : 'NULL'} WHERE id = ?`).bind(
       p.team,
@@ -477,9 +481,11 @@ export async function claim(env: Env, p: Proven): Promise<Response> {
 /// can be registered again, by whoever it signs for. The web app's Remove
 /// calls it after its passkey check (`account-web.ts`, ov-1549).
 export async function removeRunnerAs(env: Env, account: string, id: string): Promise<Response> {
-  const runner = await env.DB.prepare(`SELECT id, team_id, name FROM runners WHERE id = ?`)
+  const runner = await env.DB.prepare(
+    `SELECT id, team_id, name, (SELECT account_id FROM daemons WHERE id = daemon_id) AS holder FROM runners WHERE id = ?`,
+  )
     .bind(id)
-    .first<{ id: string; team_id: string; name: string }>()
+    .first<{ id: string; team_id: string; name: string; holder: string | null }>()
   if (!runner) return json({ error: 'not found' }, 404)
   const found = await teamFor(env, account, runner.team_id, ['admin', 'member', 'billing'])
   if (found instanceof Response) return json({ error: 'not found' }, 404)
@@ -487,6 +493,7 @@ export async function removeRunnerAs(env: Env, account: string, id: string): Pro
 
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM daemons WHERE id = (SELECT daemon_id FROM runners WHERE id = ?)`).bind(runner.id),
+    ...(runner.holder ? [forgetGoneRunners(env, runner.holder)] : []),
     env.DB.prepare(`DELETE FROM runners WHERE id = ?`).bind(runner.id),
     audit(env, { team: runner.team_id, actor: account, action: 'runner.removed', subject: runner.id, detail: { name: runner.name } }),
   ])

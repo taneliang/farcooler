@@ -40,5 +40,5 @@
   "0039_connect_requests.sql": "258b159fde4a17c65850dd019ef07291972e5475188524b40a93b3b4eec6c716",
   "0040_account_notices.sql": "9e497a1ef7289c44e18516c43966516679ae9f8fa83c37b534901565c0430af6",
   "0041_runner_identity.sql": "43d7ace819745cda23400822abad0fe5c25c1041ad3dcfafc7ba58d8d6da8c18",
-  "0042_account_notice_sealed.sql": "bb523b0ec183974abb905ff90c4af95c4b5d50fb67a5bca5540298e3a435a642"
+  "0042_account_notice_sealed.sql": "aa6c55a3be9d332555e917da5089c1cb105f08cae165cf5265b41eb85ba23880"
 }

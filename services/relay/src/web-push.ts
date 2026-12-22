@@ -235,9 +235,12 @@ export function sealedOf(raw: unknown): string | null {
 /// keep one they never crowd a connect notice out. `null` from a relay with no
 /// key, which can wake nobody: not the same as nobody having asked.
 ///
-/// `sealed` is what `sealedOf` kept of the runner's, and `source` the runner
-/// row it came from: the newest of each kind is kept per runner, so one
-/// runner's wake doesn't take another's summary away.
+/// `sealed` is what `sealedOf` kept of the runner's, and `source` the runner it
+/// came from: the newest of each kind is kept per runner, so one runner's wake
+/// doesn't take another's summary away. A runner is its install
+/// (`daemons.install_id`), never its token, so one paired again replaces its
+/// own. `null` is a runner too old to name its install, which seals nothing:
+/// all of those share one notice of each kind.
 export async function wakeBrowsers(env: Env, account: string, wake: Wake, send = fetch, sealed: string | null = null, source: string | null = null): Promise<Woken | null> {
   if (!env.WEB_PUSH_PUBLIC_KEY || !env.WEB_PUSH_PRIVATE_JWK) return null
   const { topic, title, body } = WAKES[wake]
@@ -255,17 +258,30 @@ export async function wakeBrowsers(env: Env, account: string, wake: Wake, send =
 /// a summary of was handled, so that summary goes. Kept, the worker would put
 /// the handled item back on the lock screen beside the next runner's wake. Its
 /// next wake brings a fresh one; until then its other items go unnamed, which
-/// is better than naming one already done.
-export async function forgetNeeds(env: Env, account: string, source: string, was: number | null, now: number): Promise<void> {
-  if (now > 0 && (was === null || now >= was)) return
+/// is better than naming one already done. `was` is `null` on a token's first
+/// count: a runner paired again may have handled something in between, so that
+/// goes the same way.
+export async function forgetNeeds(env: Env, account: string, source: string | null, was: number | null, now: number): Promise<void> {
+  if (now > 0 && was !== null && now >= was) return
   await forget(env, account, 'needs_you', source)
 }
 
 /// The runner `source`'s notice of `wake` is over: a browser that wakes later
 /// doesn't hear of it. Main is green again (`web: "main_green"`), say.
-export async function forget(env: Env, account: string, wake: Wake, source: string): Promise<void> {
-  await env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ? AND source = ?')
+export async function forget(env: Env, account: string, wake: Wake, source: string | null): Promise<void> {
+  await env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ? AND source IS ?')
     .bind(account, wake, source).run()
+}
+
+/// Drop `account`'s notices from runners it no longer has: to run after a
+/// token row is deleted or moved to another account. Such a runner can never
+/// say that what it sealed was handled. One with another token left on the
+/// account is still the account's, and keeps its own.
+export function forgetGoneRunners(env: Env, account: string): D1PreparedStatement {
+  return env.DB.prepare(`
+    DELETE FROM account_notices WHERE account_id = ?1 AND source IS NOT NULL
+      AND source NOT IN (SELECT install_id FROM daemons WHERE account_id = ?1 AND install_id IS NOT NULL)
+  `).bind(account)
 }
 
 /// How long the relay keeps an account notice for a browser to read: as long

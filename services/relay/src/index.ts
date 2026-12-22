@@ -589,7 +589,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
       .bind(needsYou, Date.now(), reviews, prReviews, daemon.id)
       .run()
     // Before any wake below, which brings this runner's fresh summary.
-    await forgetNeeds(env, daemon.account_id, daemon.id, told, needsYou)
+    await forgetNeeds(env, daemon.account_id, install, told, needsYou)
     // Re-pairing replaces, never adds. Every other token of this install is
     // this runner under an older pairing, and this count is its whole truth
     // now. `readFleet` already keeps only the newest per install; this stops
@@ -630,9 +630,9 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   const quiet = body.alert === false || (taskLike && event === undefined)
   // Sent beside the rest, and waited for at the end: the runner logs the result.
   const wake = wakeFor(body, kind, event, quiet)
-  if (body.web === 'main_green') await forget(env, daemon.account_id, 'main_red', daemon.id)
+  if (body.web === 'main_green') await forget(env, daemon.account_id, 'main_red', install)
   const sealed = sealedOf(body.sealed)
-  let woken = wake && wakeBrowsers(env, daemon.account_id, wake, fetch, sealed, daemon.id).catch(() => null)
+  let woken = wake && wakeBrowsers(env, daemon.account_id, wake, fetch, sealed, install).catch(() => null)
   if (woken) ctx?.waitUntil(woken)
   if (alerts && body.status !== 'working' && !quiet) {
     for (const device of devices.results ?? []) {
@@ -717,7 +717,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // daemon stamps a count on every notice, told again or not.
       const changed = await rememberAsk(env, daemon, install, body)
       if (changed !== null && body.ask && body.alert !== false) {
-        woken = wakeBrowsers(env, daemon.account_id, 'needs_you', fetch, sealed, daemon.id).catch(() => null)
+        woken = wakeBrowsers(env, daemon.account_id, 'needs_you', fetch, sealed, install).catch(() => null)
         ctx?.waitUntil(woken)
       }
       const counted = (needsYou !== null && needsYou !== told) || reviewsMoved
@@ -821,6 +821,12 @@ async function heartbeat(request: Request, env: Env): Promise<Response> {
        WHERE id = ?1 OR (account_id = ?2 AND install_id IS NOT NULL
          AND (install_id = ?3
               OR install_id = (SELECT install_id FROM daemons WHERE id = ?1)))`,
+    )
+      .bind(daemon.id, daemon.account_id, named)
+      .run()
+    // Nor will it ever say that what it sealed was handled (ov-1926).
+    await env.DB.prepare(
+      `DELETE FROM account_notices WHERE account_id = ?2 AND (source = ?3 OR source = (SELECT install_id FROM daemons WHERE id = ?1))`,
     )
       .bind(daemon.id, daemon.account_id, named)
       .run()

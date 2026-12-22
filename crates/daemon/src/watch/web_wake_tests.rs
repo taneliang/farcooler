@@ -234,6 +234,136 @@ async fn a_landing_is_not_sent_with_no_browser_to_read_it() {
     }
 }
 
+/// What the browser holding secret `7` reads in `body`, as (what it is about, each line).
+fn read(body: &serde_json::Value) -> (String, Vec<String>) {
+    let (mine, _) = notice_seal::tests::browser(7);
+    let plain = notice_seal::tests::open(&mine, body["sealed"][0]["c"].as_str().expect("sealed")).expect("this browser's");
+    let said: serde_json::Value = serde_json::from_slice(&plain).unwrap();
+    let lines = said["lines"].as_array().unwrap().iter().map(|l| format!("{} / {}", l["line"].as_str().unwrap(), l["about"].as_str().unwrap())).collect();
+    (body["web"].as_str().unwrap().to_string(), lines)
+}
+
+/// The next of `relay`'s bodies that is a landing's or main's.
+async fn next_news(relay: &mut UnboundedReceiver<serde_json::Value>) -> serde_json::Value {
+    let heard = async {
+        loop {
+            let body = relay.recv().await.unwrap();
+            if matches!(body["web"].as_str(), Some("landed" | "main_red" | "main_green")) {
+                return body;
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), heard).await.expect("the relay is sent news")
+}
+
+/// Wait until no sender is at it, which is after the relay has the body.
+async fn settled(watcher: &Watcher) {
+    let busy = || watcher.web_wakes.untold.busy();
+    tokio::time::timeout(std::time::Duration::from_secs(30), async { while busy() { tokio::time::sleep(std::time::Duration::from_millis(2)).await } }).await.expect("the sender ends");
+}
+
+/// A runner with a browser that can read it, quick to try and to give up.
+async fn an_outage() -> (crate::test_support::ScratchDir, Arc<Service>, Arc<Watcher>, Uuid) {
+    let (dir, svc, watcher, workspace, _) = a_runner().await;
+    notice_seal::tests::a_browser_with_a_notice_key(&svc, 7);
+    watcher.with_timing(|t| {
+        t.push_retry = std::time::Duration::from_millis(1);
+        t.count_notice_every = std::time::Duration::from_millis(1);
+    });
+    (dir, svc, watcher, workspace)
+}
+
+/// The relay was away for every try of a landing: it is told once the relay
+/// is back, with what landed meanwhile, and then never again.
+#[tokio::test]
+async fn a_landing_the_relay_missed_is_told_when_it_is_back() {
+    let (_dir, svc, watcher, workspace) = an_outage().await;
+    let mut relay = a_relay(&svc, vec![None, None, None, None, Some("200 OK")]).await;
+    let first = done(&svc, workspace, "iPhone passkey fix", Actor::Runner, Some(Stage::Landed));
+    watcher.web_landed(&[first]);
+    let line = format!("{} / iPhone passkey fix", svc.store.get_task(first.task).unwrap().key);
+    for _ in 0..4 {
+        assert_eq!(read(&next_news(&mut relay).await), ("landed".into(), vec![line.clone()]));
+    }
+    settled(&watcher).await;
+    assert!(watcher.beat().await, "the relay is back");
+    assert_eq!(read(&next_news(&mut relay).await), ("landed".into(), vec![line.clone()]), "told after all");
+    settled(&watcher).await;
+
+    let second = done(&svc, workspace, "7-day session keys", Actor::Runner, Some(Stage::Landed));
+    watcher.web_landed(&[second]);
+    let line = format!("{} / 7-day session keys", svc.store.get_task(second.task).unwrap().key);
+    assert_eq!(read(&next_news(&mut relay).await), ("landed".into(), vec![line]), "the first is not told twice");
+}
+
+/// The same for main: red is owed until the relay takes it, or until it is
+/// green; and a green the relay missed is owed too, or a phone that was off
+/// would still hear of the red.
+#[tokio::test]
+async fn main_red_and_green_the_relay_missed_are_told_when_it_is_back() {
+    use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
+    use farcooler_workflow::LandingCi;
+    let (_dir, svc, watcher, workspace) = an_outage().await;
+    seed_landing_groups(&svc.store, workspace, 2);
+    let gone = [None; 4];
+    let answers = [&gone[..], &[Some("200 OK")], &gone[..], &[Some("200 OK")]].concat();
+    let mut relay = a_relay(&svc, answers).await;
+    let verdict = |group: usize, ci| {
+        seed_landing_verdict(&svc.store, workspace, &format!("group-{group:03}"), &format!("{group}").repeat(40), ci);
+        watcher.tell_landings_changed(workspace);
+    };
+    watcher.web_main();
+    verdict(1, LandingCi::Red { observed_ms: now_millis(), origin: None, inherited: vec![] });
+    for _ in 0..4 {
+        assert_eq!(read(&next_news(&mut relay).await).0, "main_red");
+    }
+    settled(&watcher).await;
+    // `beat`, without the count notice it also owes, which would take an answer.
+    watcher.web_news_again();
+    let (web, lines) = read(&next_news(&mut relay).await);
+    assert_eq!((web.as_str(), lines.len()), ("main_red", 1));
+    assert!(lines[0].starts_with("Main is red / CI failed at 1111111"), "{lines:?}");
+    settled(&watcher).await;
+    watcher.tell_landings_changed(workspace);
+    settled(&watcher).await;
+    assert!(relay.try_recv().is_err(), "red is told once");
+
+    verdict(1, LandingCi::Green { observed_ms: now_millis() });
+    for _ in 0..4 {
+        assert_eq!(next_news(&mut relay).await["web"], "main_green");
+    }
+    settled(&watcher).await;
+    watcher.web_news_again();
+    assert_eq!(next_news(&mut relay).await["web"], "main_green");
+    settled(&watcher).await;
+    watcher.web_news_again();
+    settled(&watcher).await;
+    assert!(relay.try_recv().is_err(), "green is told once");
+}
+
+/// Main went green while its red was still being tried: the red is not sent
+/// after the green, which is all the relay hears.
+#[tokio::test]
+async fn a_red_that_is_over_is_never_sent_after_its_green() {
+    use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
+    use farcooler_workflow::LandingCi;
+    let (_dir, svc, watcher, workspace) = an_outage().await;
+    watcher.with_timing(|t| t.push_retry = std::time::Duration::from_millis(300));
+    seed_landing_groups(&svc.store, workspace, 1);
+    let mut relay = a_relay(&svc, vec![None, Some("200 OK")]).await;
+    let verdict = |ci| {
+        seed_landing_verdict(&svc.store, workspace, "group-000", &"0".repeat(40), ci);
+        watcher.tell_landings_changed(workspace);
+    };
+    watcher.web_main();
+    verdict(LandingCi::Red { observed_ms: now_millis(), origin: None, inherited: vec![] });
+    assert_eq!(next_news(&mut relay).await["web"], "main_red");
+    verdict(LandingCi::Green { observed_ms: now_millis() });
+    assert_eq!(next_news(&mut relay).await["web"], "main_green");
+    settled(&watcher).await;
+    assert!(relay.try_recv().is_err());
+}
+
 /// A relay that answers each `/v1/notify` with the next of `answers`, the last
 /// for good; `None` closes the connection without one.
 async fn a_relay(svc: &Service, answers: Vec<Option<&'static str>>) -> UnboundedReceiver<serde_json::Value> {

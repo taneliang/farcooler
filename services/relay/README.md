@@ -372,7 +372,8 @@ every phone as a push.
 A runner's `/v1/notify` keeps one too, in fixed words (`WAKES`, ov-1904), so the
 worker can say which it was: `needs_you`, or `orchestrator_finished` for a
 notice with `web: "finished"`. Only the newest of each kind is kept for each
-runner. `web: "needs"` on a count notice marks an item no other notice told of.
+runner, which is its install and not its token: one paired again replaces its
+own, and a runner's notices go when it is removed, claimed away or unpaired. `web: "needs"` on a count notice marks an item no other notice told of.
 `web: "landed"` and `web: "main_red"` (ov-1926) wake browsers only with a
 `sealed` summary, and `web: "main_green"` drops the runner's `main_red`.
 

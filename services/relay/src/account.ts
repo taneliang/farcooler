@@ -6,6 +6,7 @@
 import { requireAccount } from './session'
 import { json, type Env } from './index'
 import { recheckSignaling } from './signal'
+import { forgetGoneRunners } from './web-push'
 
 /// Everything this account has registered, for the apps' management screen.
 ///
@@ -123,6 +124,7 @@ export async function deleteOwned(env: Env, account: string, table: 'devices' | 
   )
     .bind(body.id, account)
     .run()
+  if (table === 'daemons') await forgetGoneRunners(env, account).run()
   if (runners?.results.length) await recheckSignaling(env, runners.results.map(r => r.id))
   return (result.meta?.changes ?? 0) > 0
 }

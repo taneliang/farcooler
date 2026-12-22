@@ -8,6 +8,7 @@
 
 import { json, type Env } from '../index'
 import { recheckSignaling } from '../signal'
+import { forgetGoneRunners } from '../web-push'
 import { audit, bodyOf, nameOf, requireUser, teamFor, TEAM_ROLES, type TeamRole } from './common'
 
 /// Who the caller is: their teams with their role in each, and their devices.
@@ -300,6 +301,8 @@ export function succession(env: Env, team: string, leaving: string, actor: strin
          AND id IN (SELECT daemon_id FROM runners WHERE team_id = ?1)
          AND ${LEFT}`,
     ).bind(team, leaving),
+    // What the runners they no longer hold told their browsers goes too.
+    forgetGoneRunners(env, leaving),
     env.DB.prepare(
       `INSERT INTO audit (team_id, actor, action, subject, detail, at)
        SELECT ?1, ?3, 'runner.owner_changed', o.account_id, json_object('runner', o.runner_id, 'from', ?2), ?4

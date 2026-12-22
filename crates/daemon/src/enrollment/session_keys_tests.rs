@@ -64,6 +64,20 @@ pub(crate) async fn browser() -> Runner {
     r
 }
 
+/// The owner's browser on `svc`, whose session key has the notice key of the
+/// secret `n`: written as an enrollment leaves them, for a test of what is sent.
+pub(crate) fn a_browser_with_a_notice_key(svc: &crate::service::Service, n: u8) {
+    use base64ct::Base64UrlUnpadded;
+    let expires = i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()).unwrap() + 24 * 60 * 60;
+    let lines = [
+        fence::render(&passkey(15), "Browser", WEB, Scope::Control, fence::Grant::FarCooler).unwrap(),
+        fence::render_session_key(&browser_key(40), "Browser", WEB, Scope::Control, expires).unwrap(),
+    ];
+    fence::write(svc.authorized_keys(), fence::AUTHORIZED_KEYS, &lines, &[], fence::Placement::Last).unwrap();
+    let key = ssh_key::PublicKey::from_openssh(&browser_key(40)).unwrap().fingerprint(ssh_key::HashAlg::Sha256).to_string();
+    super::super::notice_keys::remember(svc.root_dir(), &svc.store, svc.authorized_keys(), &key, &Base64UrlUnpadded::encode_string(&point(n))).unwrap();
+}
+
 fn session_lines(r: &Runner) -> Vec<Entry> {
     entries(r).into_iter().filter(fence::is_session_key_line).collect()
 }

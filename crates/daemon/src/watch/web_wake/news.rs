@@ -13,8 +13,14 @@
 //!   phone that was off doesn't hear of it afterwards.
 //!
 //! **What isn't news:** a landing the owner's own write made, and a member's.
+//!
+//! **Told means the relay took it.** One sender at a time carries the landings,
+//! and one main's state, so an older send never lands after a newer one. What
+//! it says is read again before each try. News given up on is kept, and
+//! `relay_is_back` sends it, as it does a needs-you item. Kept in memory only:
+//! a restart while the relay is away forgets it.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 use farcooler_store::BoardMove;
@@ -24,39 +30,143 @@ use farcooler_store::workflow::RedMain;
 
 use super::*;
 
+/// How long a landing nobody could be told of is still news: as long as the
+/// relay keeps a notice for a browser.
+const LANDING_NEWS_MS: i64 = 24 * 60 * 60 * 1000;
+
 #[derive(Default)]
 pub(super) struct Untold {
-    /// What landed and hasn't been said: not empty while its window is open.
-    landed: Mutex<Vec<Line>>,
-    /// The commit each red target was last seen red at; `None` before the
-    /// first look.
-    reds: Mutex<Option<BTreeMap<String, String>>>,
+    landed: Mutex<Landings>,
+    main: Mutex<Main>,
+}
+
+#[cfg(test)]
+impl Untold {
+    /// Whether a sender is at work.
+    pub(super) fn busy(&self) -> bool {
+        locked(&self.landed).sending || locked(&self.main).sending
+    }
+}
+
+#[derive(Default)]
+struct Landings {
+    /// What landed and the relay hasn't taken, and when it did, oldest first.
+    lines: Vec<(i64, Line)>,
+    /// A sender has them: its window is open, or its push is going out.
+    sending: bool,
+}
+
+/// Main's state, as last read and as last told.
+#[derive(Default)]
+struct Main {
+    /// The targets red at the last look; `None` before the first.
+    red: Option<Vec<RedMain>>,
+    /// The red targets the relay took word of, or that need none.
+    told: BTreeSet<String>,
+    /// The relay may hold a red notice of this runner's.
+    held: bool,
+    /// A sender is on it.
+    sending: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum MainNews {
+    Red(Vec<RedMain>),
+    Green,
+}
+
+impl Main {
+    /// Main as just read. A target that is no longer red is news when it next is.
+    fn look(&mut self, reds: Vec<RedMain>, started: i64) {
+        if self.red.is_none() {
+            self.told = reds.iter().filter(|r| r.since < started).map(|r| r.resource.clone()).collect();
+            self.held = !self.told.is_empty();
+        }
+        self.told.retain(|t| reds.iter().any(|r| r.resource == *t));
+        self.red = Some(reds);
+    }
+
+    /// What the relay is still to be told, if anything.
+    fn news(&self) -> Option<MainNews> {
+        let reds = self.red.as_deref()?;
+        let new: Vec<RedMain> = reds.iter().filter(|r| !self.told.contains(&r.resource)).cloned().collect();
+        match new.is_empty() {
+            false => Some(MainNews::Red(new)),
+            true => (reds.is_empty() && self.held).then_some(MainNews::Green),
+        }
+    }
+
+    /// The relay took `news`, which may be over by now.
+    fn took(&mut self, news: &MainNews) {
+        match news {
+            MainNews::Red(new) => {
+                let red = self.red.as_deref().unwrap_or_default();
+                self.told.extend(new.iter().map(|r| &r.resource).filter(|t| red.iter().any(|r| r.resource == **t)).cloned());
+            }
+            MainNews::Green => self.held = false,
+        }
+    }
+}
+
+fn locked<T>(of: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Watcher {
     /// The engine moved these cards: those that landed are news.
     pub(crate) fn web_landed(&self, moves: &[BoardMove]) {
         let done = moves.iter().filter(|m| m.to == TaskStatus::Done && m.from != Some(m.to));
-        let lines: Vec<Line> = done.filter_map(|m| self.landed_line(m.task)).collect();
+        let now = now_millis();
+        let lines: Vec<(i64, Line)> = done.filter_map(|m| Some((now, self.landed_line(m.task)?))).collect();
         if lines.is_empty() {
             return;
         }
+        locked(&self.web_wakes.untold.landed).lines.extend(lines);
+        self.web_send_landed();
+    }
+
+    /// Send what landed and hasn't been told, unless a sender already is.
+    fn web_send_landed(&self) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
         {
-            let mut landed = self.web_wakes.untold.landed.lock().unwrap_or_else(|e| e.into_inner());
-            let open = !landed.is_empty();
-            landed.extend(lines);
-            if open {
+            let mut landed = locked(&self.web_wakes.untold.landed);
+            if landed.sending || landed.lines.is_empty() {
                 return;
             }
+            landed.sending = true;
         }
         let (me, every) = (self.me.clone(), self.timing().count_notice_every);
         runtime.spawn(async move {
-            tokio::time::sleep(every).await;
-            let Some(watcher) = me.upgrade() else { return };
-            let lines = std::mem::take(&mut *watcher.web_wakes.untold.landed.lock().unwrap_or_else(|e| e.into_inner()));
-            let count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
-            watcher.send_news("landed", Some(Summary::new("landed", count, lines))).await;
+            loop {
+                tokio::time::sleep(every).await;
+                let Some(watcher) = me.upgrade() else { return };
+                let untold = &watcher.web_wakes.untold.landed;
+                let lines = {
+                    let mut landed = locked(untold);
+                    let since = now_millis() - LANDING_NEWS_MS;
+                    landed.lines.retain(|(at, _)| *at > since);
+                    landed.lines.clone()
+                };
+                let count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
+                let summary = Summary::new("landed", count, lines.iter().map(|(_, l)| l.clone()).collect());
+                // One more landing, and it goes out again with that one in it.
+                let still = || locked(untold).lines.len() == lines.len();
+                let sent = match lines.is_empty() {
+                    true => Sent::Landed,
+                    false => watcher.send_news("landed", Some(summary), &still).await,
+                };
+                let mut landed = locked(untold);
+                if sent == Sent::Landed {
+                    landed.lines.drain(..lines.len());
+                }
+                let more = landed.lines.len() > if sent == Sent::Landed { 0 } else { lines.len() };
+                if !more {
+                    landed.sending = false;
+                    drop(landed);
+                    watcher.owed(sent);
+                    return;
+                }
+            }
         });
     }
 
@@ -86,28 +196,66 @@ impl Watcher {
     /// The landings moved: main may have turned red, or green again.
     pub(in crate::watch) fn web_main(&self) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-        let started = self.web_wakes.started_ms.load(Ordering::SeqCst);
-        let (reds, before) = {
+        {
             // Held over the read, so of two boards' passes the later look is the one kept.
-            let mut seen = self.web_wakes.untold.reds.lock().unwrap_or_else(|e| e.into_inner());
+            let mut main = locked(&self.web_wakes.untold.main);
             let Ok(reds) = self.service.store.workflow_red_mains() else { return };
-            let named = |reds: &[RedMain], old: bool| reds.iter().filter(|r| !old || r.since < started).map(|r| (r.resource.clone(), r.sha.clone())).collect();
-            let before: BTreeMap<String, String> = seen.take().unwrap_or_else(|| named(&reds, true));
-            *seen = Some(named(&reds, false));
-            (reds, before)
-        };
-        let new: Vec<Line> = reds.iter().filter(|r| !before.contains_key(&r.resource)).map(|r| self.red_line(r)).collect();
-        let (web, summary) = match u32::try_from(new.len()).unwrap_or(u32::MAX) {
-            0 if reds.is_empty() && !before.is_empty() => ("main_green", None),
-            0 => return,
-            count => ("main_red", Some(Summary::new("main_red", count, new))),
-        };
+            main.look(reds, self.web_wakes.started_ms.load(Ordering::SeqCst));
+            if main.sending || main.news().is_none() {
+                return;
+            }
+            main.sending = true;
+        }
         let me = self.me.clone();
         runtime.spawn(async move {
-            if let Some(watcher) = me.upgrade() {
-                watcher.send_news(web, summary).await;
+            let Some(watcher) = me.upgrade() else { return };
+            let untold = &watcher.web_wakes.untold.main;
+            let mut sent;
+            loop {
+                let news = {
+                    let mut main = locked(untold);
+                    let Some(news) = main.news() else {
+                        main.sending = false;
+                        sent = Sent::Landed;
+                        break;
+                    };
+                    // From the first try: one it never answered may have reached it.
+                    main.held |= matches!(news, MainNews::Red(_));
+                    news
+                };
+                let (web, summary) = match &news {
+                    MainNews::Green => ("main_green", None),
+                    MainNews::Red(new) => {
+                        let count = u32::try_from(new.len()).unwrap_or(u32::MAX);
+                        ("main_red", Some(Summary::new("main_red", count, new.iter().map(|r| watcher.red_line(r)).collect())))
+                    }
+                };
+                let still = || locked(untold).news().as_ref() == Some(&news);
+                sent = watcher.send_news(web, summary, &still).await;
+                let mut main = locked(untold);
+                if sent == Sent::Landed {
+                    main.took(&news);
+                } else if main.news().as_ref() == Some(&news) {
+                    main.sending = false;
+                    break;
+                }
             }
+            watcher.owed(sent);
         });
+    }
+
+    /// The relay is back after a push was given up: tell it the news it missed.
+    pub(super) fn web_news_again(&self) {
+        self.web_send_landed();
+        self.web_main();
+    }
+
+    /// A sender is done. If it gave up, the next beat that lands starts another:
+    /// said again here, as a beat since found this one still at it.
+    fn owed(&self, sent: Sent) {
+        if sent == Sent::Unreached {
+            self.web_wakes.lost.store(true, Ordering::SeqCst);
+        }
     }
 
     /// "Main is red", and which commit and tickets it went red at.
@@ -135,15 +283,16 @@ impl Watcher {
         }
     }
 
-    /// Send `web` with `summary` sealed. A count notice with no count, so a
-    /// relay that doesn't know the word does nothing with it.
-    async fn send_news(&self, web: &'static str, summary: Option<Summary>) {
-        let Some(pairing) = self.audience() else { return };
+    /// Send `web` with `summary` sealed, for as long as `still` says it is what
+    /// there is to tell. A count notice with no count, so a relay that doesn't
+    /// know the word does nothing with it. With nobody to read it, it is told.
+    async fn send_news(&self, web: &'static str, summary: Option<Summary>, still: &(dyn Fn() -> bool + Send + Sync)) -> Sent {
+        let Some(pairing) = self.audience() else { return Sent::Landed };
         let said = |s: &Summary| s.lines.iter().map(|l| format!("{} / {}", l.line, l.about)).collect::<Vec<_>>().join("\n");
         self.tap(Tapped { kind: Some("count"), web: Some(web), subtitle: summary.as_ref().map(said).unwrap_or_default(), ..Tapped::default() });
         let sealed = summary.as_ref().map(|s| notice_seal::sealed_for(&self.service, s)).unwrap_or_default();
-        let Some(pairing) = pairing.filter(|_| summary.is_none() || !sealed.is_empty()) else { return };
+        let Some(pairing) = pairing.filter(|_| summary.is_none() || !sealed.is_empty()) else { return Sent::Landed };
         let outgoing = Outgoing { kind: Some("count"), web: Some(web), sealed: &sealed, install: Some(self.service.install_id()), ..Outgoing::default() };
-        self.send_until_landed(pairing, &outgoing).await;
+        self.send_until_landed(pairing, &outgoing, still).await
     }
 }
