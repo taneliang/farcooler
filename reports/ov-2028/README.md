@@ -7,6 +7,9 @@ Every card below has a note saying why. **No status was set**: status writes go 
     task set <key> --status done        for: ov-1877 ov-1912 ov-1975 ov-2014
 
 Publication records open `done` from this ticket on, so no new ones pile up once a runner has it.
+Until then they still open: ov-2041 (Dec 22) is one, with no note, and closes the same way:
+
+    task set ov-2041 --status done
 
 ## Say if these are still wanted
 
