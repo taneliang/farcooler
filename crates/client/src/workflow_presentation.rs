@@ -135,6 +135,10 @@ pub struct RunCard {
     pub actions: Vec<Action>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forms: Vec<ActionForm>,
+    /// How a person ends a step whose receipt was lost (ov-1760). Each is sent by `workflow.repair`, which holds it to
+    /// this run alone, so a board that moves meanwhile doesn't refuse it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repairs: Vec<crate::engine_page::Offer>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rework_history: Vec<farcooler_workflow::ReworkDecision>,
 }
@@ -305,6 +309,7 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
             attempt: item.attempt, fence: item.fence,
             forms: if kinds.contains(&ActionKind::RequestRework) {
                 vec![display::rework_form(farcooler_workflow::MAX_REWORK_REASON_BYTES, style)] } else { Vec::new() },
+            repairs: crate::engine_page::run_repairs(state, id, original, auth),
             rework_history: item.rework_history.clone(),
             reasons: reasons.clone(), page,
             actions: kinds.into_iter().map(|kind| Action { weight: if kind == ActionKind::Cancel || kind == ActionKind::RejectReview { ActionWeight::Destructive } else if Some(&kind) == primary.as_ref() { ActionWeight::Primary } else { ActionWeight::Secondary }, label: if kind == ActionKind::Cancel && item.phase == Phase::Failed { display::close_label(style) } else { display::action_label(&kind, style) }, kind, guard: guard.clone() }).collect() });

@@ -1,5 +1,5 @@
 import { readLocal, writeLocal } from './shortcuts'
-import { WorkflowBoard, type WorkflowPort, type WorkflowRun, type WorkflowView } from './workflow'
+import { WorkflowBoard, type WorkflowAction, type WorkflowPort, type WorkflowRun, type WorkflowView } from './workflow'
 
 /// The page's title, and the name of the tool that opens it.
 export const RUNS_TITLE = 'Workflow Runs'
@@ -50,6 +50,34 @@ export function renderWorkflow(root: HTMLElement, view: WorkflowView, board: Wor
 }
 const drafts = new WeakMap<WorkflowBoard, Map<string, { value: string; start: number; end: number }>>()
 const draftScopes = new WeakMap<WorkflowBoard, string>()
+const weigh = (node: HTMLButtonElement, weight: `${WorkflowAction['weight']}`) => { node.className = `workflow-action-${weight.toLowerCase()}`; return node }
+/** A box for the person's own words, kept under `key` across draws and visits. */
+function reasonField(title: string, key: string, view: WorkflowView, board: WorkflowBoard): { label: HTMLElement; text(): string } {
+  const scope = draftScopes.get(board)
+  const draftKey = scope && `${scope}:reason:${key}`
+  let saved = drafts.get(board)
+  if (!saved) { saved = new Map(); drafts.set(board, saved) }
+  let draft = saved.get(key) ?? { value: '', start: 0, end: 0 }
+  const memory = !saved.has(key) && draftKey ? readLocal(draftKey) : ''
+  if (memory) {
+    try {
+      const restored = JSON.parse(memory)
+      if (typeof restored?.value === 'string') draft = restored
+    } catch {}
+  }
+  saved.set(key, draft)
+  const label = el('label', title), input = keyed(el('textarea'), key + ':input')
+  input.value = draft.value; input.disabled = !view.ready || view.busy
+  input.setAttribute('aria-label', title)
+  input.oninput = input.onselect = () => {
+    draft = { value: input.value, start: input.selectionStart, end: input.selectionEnd }
+    saved.set(key, draft)
+    if (draftKey) writeLocal(draftKey, draft.value ? JSON.stringify(draft) : '')
+  }
+  input.onfocus = () => input.setSelectionRange(draft.start, draft.end)
+  label.append(input)
+  return { label, text: () => draft.value }
+}
 function runCard(run: WorkflowRun, view: WorkflowView, board: WorkflowBoard): HTMLElement {
   const card = el('article'); card.append(el('h2', run.page.ticket), el('h3', run.page.outcome), el('p', run.page.reason))
   for (const line of run.page.more) card.append(el('p', line))
@@ -57,33 +85,22 @@ function runCard(run: WorkflowRun, view: WorkflowView, board: WorkflowBoard): HT
   for (const action of run.actions) {
     const key = JSON.stringify(['action', run.item, run.run, action.kind, action.guard])
     const form = run.forms?.find(f => f.action === action.kind)
-    const weighted = (node: HTMLButtonElement) => { node.className = `workflow-action-${action.weight.toLowerCase()}`; return node }
+    const weighted = (node: HTMLButtonElement) => weigh(node, action.weight)
     if (form) {
-      const scope = draftScopes.get(board)
-      const draftKey = scope && `${scope}:reason:${key}`
-      let saved = drafts.get(board)
-      if (!saved) { saved = new Map(); drafts.set(board, saved) }
-      let draft = saved.get(key) ?? { value: '', start: 0, end: 0 }
-      const memory = !saved.has(key) && draftKey ? readLocal(draftKey) : ''
-      if (memory) {
-        try {
-          const restored = JSON.parse(memory)
-          if (typeof restored?.value === 'string') draft = restored
-        } catch {}
-      }
-      saved.set(key, draft)
-      const label = el('label', form.label), input = keyed(el('textarea'), key + ':input')
-      input.value = draft.value; input.disabled = !view.ready || view.busy
-      input.setAttribute('aria-label', form.label)
-      input.oninput = input.onselect = () => {
-        draft = { value: input.value, start: input.selectionStart, end: input.selectionEnd }
-        saved.set(key, draft)
-        if (draftKey) writeLocal(draftKey, draft.value ? JSON.stringify(draft) : '')
-      }
-      input.onfocus = () => input.setSelectionRange(draft.start, draft.end)
-      label.append(input); actions.append(label, el('p', form.help),
-        keyed(weighted(button(form.submitLabel, () => void board.dispatch(run.item, action, draft.value), !view.ready || view.busy)), key))
+      const { label, text } = reasonField(form.label, key, view, board)
+      actions.append(label, el('p', form.help),
+        keyed(weighted(button(form.submitLabel, () => void board.dispatch(run.item, action, text()), !view.ready || view.busy)), key))
     } else actions.append(keyed(weighted(button(action.label, () => void board.dispatch(run.item, action), !view.ready || view.busy)), key))
+  }
+  for (const repair of run.repairs ?? []) {
+    // By the run, not the guard: words typed stay when the row's state moves under them.
+    const key = JSON.stringify(['repair', run.item, run.run, repair.kind])
+    const field = repair.reasonLabel ? reasonField(repair.reasonLabel, key, view, board) : null
+    const press = weigh(keyed(button(repair.label, () => void board.repair(run.item, repair, field?.text()), !view.ready || view.busy), key),
+      repair.destructive ? 'Destructive' : 'Secondary')
+    const block = el('div'); block.className = 'workflow-repair'
+    block.append(el('p', repair.confirm), ...(field ? [field.label] : []), press)
+    actions.append(block)
   }
   card.append(actions)
   for (const step of run.page.steps) card.append(el('p', `${step.label} · ${step.state}`))

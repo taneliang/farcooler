@@ -2,9 +2,10 @@
 // Session adapter owns reads, availability and latest-state action validation.
 // The runs are the Rust core's presentation, generated into generated/wire-types.ts (ov-1035). An absent
 // optional field is left out of the JSON.
-import type { Action, Presentation, RunCard } from './generated/wire-types'
+import type { Action, Presentation, RepairOffer, RunCard } from './generated/wire-types'
 export type WorkflowAction = Action
 export type WorkflowRun = RunCard
+export type WorkflowRepair = RepairOffer
 export type WorkflowPresentation = Presentation
 export interface RetainedWorkflow { reinspect?: boolean; id: string; item: string; run: string; label: string }
 export interface WorkflowPort {
@@ -14,11 +15,14 @@ export interface WorkflowPort {
   // Forward the complete supplied descriptor. Rust must authenticate, re-read
   // State and validate the guard; no client-generated Grant or command.
   dispatch(workspace: string, item: string, action: WorkflowAction, reason?: string): Promise<string>
+  // End a step whose receipt was lost. Answers with what came of it, in sentences.
+  repair?(workspace: string, item: string, repair: WorkflowRepair, reason?: string): Promise<string>
 }
 export interface WorkflowView {
   retained?: RetainedWorkflow[]; presentation: WorkflowPresentation | null; selected: string | null
   ready: boolean; busy: boolean; readFailed: boolean; notice: string; inspection: string
 }
+const UNCONFIRMED = 'The action wasn’t confirmed. Check the refreshed run before trying again.'
 export const WORKFLOW_PENDING = 'Workflow runs are not connected on this runner yet.'
 
 // No polling, ACK or runtime ownership. Refresh on open/reconnect is display I/O.
@@ -82,9 +86,23 @@ export class WorkflowBoard {
       if (generation === this.generation) {
         this.view = { ...this.view, busy: false, ready: false }; this.draw()
         const current = await this.refresh()
-        if (failed && current !== null && current === this.generation) { this.view = { ...this.view, notice: 'The action wasn’t confirmed. Check the refreshed run before trying again.' }; this.draw() }
+        if (failed && current !== null && current === this.generation) { this.view = { ...this.view, notice: UNCONFIRMED }; this.draw() }
       }
     }
+  }
+  async repair(item: string, repair: WorkflowRepair, reason?: string): Promise<void> {
+    const port = this.port()
+    const card = this.view.presentation?.runs.find(r => r.item === item)
+    if (!port?.repair || !this.view.ready || this.view.busy || !card?.repairs?.includes(repair)) return
+    const generation = this.generation
+    this.view = { ...this.view, busy: true, inspection: '' }; this.draw()
+    let said: string
+    try { said = await port.repair(this.workspace, item, repair, reason) } catch { said = UNCONFIRMED }
+    if (generation !== this.generation) return
+    this.view = { ...this.view, busy: false, ready: false }; this.draw()
+    const current = await this.refresh()
+    // The sentence outlives the run it was about: a resolved step's run may be gone from the read after it.
+    if (current !== null && current === this.generation) { this.view = { ...this.view, notice: said }; this.draw() }
   }
   async retry(entry: RetainedWorkflow): Promise<void> {
     const port = this.port()

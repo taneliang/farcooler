@@ -129,3 +129,21 @@ bport=new WorkflowSessionPort(bcurrent,bstorage,exclusive);await bport.read(b.wo
 lost=false;await bport.retry(b.workspace,(await bport.pending(b.workspace))[0].id)
 assert.equal(bp,2);assert.equal(bs,2);assert.equal(sent[0],sent[1])
 console.log('PASS B shared form, validation/no submit, exact borrowed text, edit refusal, restored immutable retry')
+
+// ov-1760: a repair is a fresh look by the runner each time, so it is never answered from the journal.
+const repaired = [], cdata = new Map()
+const crun = fixture.runs[0].item, offer = { kind: 'resolve', label: 'Resolve Step', confirm: 'c', destructive: false, guard: 'row' }
+let canswer = { ok: false, message: 'The runner didn’t do it.', detail: 'A process is still running.' }
+const csession = { async workflow_call(method, raw) {
+  if (method === 'workflow.snapshot') return JSON.stringify({ host: 'c-host', presentation: fixture })
+  assert.equal(method, 'workflow.repair'); repaired.push(JSON.parse(raw)); return JSON.stringify(canswer)
+} }
+const cport = new WorkflowSessionPort(() => ({ account: 'c', host: 'c', session: csession }), { getItem: k => cdata.get(k) ?? null, setItem: (k, v) => cdata.set(k, v) }, exclusive)
+await assert.rejects(cport.repair(fixture.workspace, crun, offer), /Refresh/)
+await cport.read(fixture.workspace)
+assert.equal(await cport.repair(fixture.workspace, crun, offer), 'The runner didn’t do it. A process is still running.')
+canswer = { ok: true, message: 'The step was resolved.', detail: null }
+assert.equal(await cport.repair(fixture.workspace, crun, offer, 'why'), 'The step was resolved.')
+assert.deepEqual(repaired.map(c => c.selection), [{ item: crun, kind: 'resolve', guard: 'row' }, { item: crun, kind: 'resolve', guard: 'row', reason: 'why' }])
+assert.equal((await cport.pending(fixture.workspace)).length, 0); assert.equal(cdata.size, 0)
+console.log('PASS a repair is sent again on the same row and leaves nothing retained')

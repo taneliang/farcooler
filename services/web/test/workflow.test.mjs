@@ -207,3 +207,37 @@ await test('Feature B finite form retains draft/caret/focus and renders borrowed
   assert.equal(root.querySelectorAll('script').length,0);assert(allText(root).includes(shared.reason))
   board.disconnect();assert.equal(root.querySelectorAll('textarea')[0].disabled,true)
 })
+
+await test('a lost step is resolved from its run: words kept, the runner\u2019s sentence said, pressed again after a refusal', async () => {
+  const p = clone(fixtures.find(f => f.name === 'lost_cancellation').response.card), run = p.runs[0]
+  const [resolve, cancellation] = run.repairs
+  assert.deepEqual([resolve.kind, cancellation.kind], ['resolve', 'resolve_cancellation'])
+  const sent = []; let view, said = 'The runner didn’t do it. A process is still running.'
+  const root = new Element('div')
+  const port = { read: async () => clone(p), dispatch: async () => assert.fail('not the journaled path'), repair: async (...args) => {
+    sent.push(args); if (said === null) throw Error('answer lost'); return said } }
+  const board = new WorkflowBoard(p.workspace, () => port, v => { view = v; renderWorkflow(root, v, board) })
+  await board.refresh(); board.select(run.item)
+  const press = label => { const b = root.querySelectorAll('button').find(b => b.textContent === label); assert(b, label); assert(!b.disabled); return b }
+  const settled = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+  assert(allText(root).includes(resolve.confirm)); assert(allText(root).includes(cancellation.confirm))
+  assert.equal(press(resolve.label).className, 'workflow-action-secondary')
+  assert.equal(press(cancellation.label).className, 'workflow-action-destructive')
+  press(resolve.label).onclick(); await settled()
+  assert.equal(view.notice, said)
+  press(resolve.label).onclick(); await settled()
+  assert.equal(sent.length, 2, 'a refused resolve can be pressed again on the same row')
+  assert.deepEqual(sent[1].slice(0, 2), [p.workspace, run.item]); assert.equal(sent[1][2].guard, resolve.guard); assert.equal(sent[1][3], undefined)
+  // Words typed stay when the run's guard moves, and are what is sent.
+  const input = root.querySelectorAll('textarea')[0]
+  input.value = 'I checked.'; input.oninput()
+  p.runs[0].repairs[1].guard = 'moved'; await board.refresh()
+  assert.equal(root.querySelectorAll('textarea')[0].value, 'I checked.')
+  said = null; press(cancellation.label).onclick(); await settled()
+  assert.equal(sent[2][2].guard, 'moved'); assert.equal(sent[2][3], 'I checked.')
+  assert(view.notice.startsWith('The action wasn’t confirmed.'))
+  // The run is gone from the read after it: what came of the press is still said.
+  said = 'The step was resolved.'; const label = resolve.label
+  press(label).onclick(); p.runs = []; await settled()
+  assert.equal(view.notice, said); assert(allText(root).includes(said))
+})

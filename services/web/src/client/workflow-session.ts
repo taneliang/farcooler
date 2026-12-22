@@ -1,4 +1,4 @@
-import type { WorkflowAction, WorkflowPort, WorkflowPresentation, RetainedWorkflow } from './workflow'
+import type { WorkflowAction, WorkflowPort, WorkflowPresentation, WorkflowRepair, RetainedWorkflow } from './workflow'
 
 // Preserve integer tokens BEFORE JSON.parse can round them. Strings/escapes are
 // copied as tokens, so numeric-looking text is never rewritten.
@@ -132,6 +132,13 @@ export class WorkflowSessionPort implements WorkflowPort {
       if (this.scope(workspace).key !== key) throw new Error('Workflow account changed')
       return this.retryLocked(workspace, id)
     })
+  }
+  // Not kept in the journal: the runner looks again on each press, so a step it refused to end can be pressed again
+  // once what was in the way is gone, though its row hasn't changed. Rust holds the press to that row.
+  async repair(workspace: string, item: string, repair: WorkflowRepair, reason?: string): Promise<string> {
+    const outcome: { message: string; detail: string | null } = JSON.parse(await this.scope(workspace).session.workflow_call('workflow.repair', keyOf({
+      workspace, selection: { item, kind: repair.kind, guard: repair.guard, ...(reason === undefined ? {} : { reason }) } })))
+    return outcome.detail ? `${outcome.message} ${outcome.detail}` : outcome.message
   }
   private async retryLocked(workspace: string, id: string): Promise<string> {
     const scope = this.scope(workspace)

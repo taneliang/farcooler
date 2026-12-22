@@ -192,6 +192,7 @@ impl Session {
             workspace: Uuid, style: Style, item: String, action: Action, revision: String, epoch: String,
             #[serde(default)] reason: Option<String>,
         }
+        #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Repair { workspace: Uuid, selection: crate::engine_page::Selection }
         #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Submit { prepared: PreparedWorkflowAction }
         if method.starts_with("plan.") { return self.plan_call(method, args).await; }
         if method.starts_with("landing.") { return self.landing_call(method, args).await; }
@@ -207,6 +208,8 @@ impl Session {
                 };
                 serde_json::to_value(prepare_selection_with_reason(&self.workflow_snapshot(a.workspace, a.style).await?, a.workspace, &a.item, a.action,
                     decimal(&a.revision)?, decimal(&a.epoch)?, a.reason.as_deref())?) },
+            "workflow.repair" => { let a: Repair = serde_json::from_value(args).map_err(|e| invalid(e.to_string()))?;
+                serde_json::to_value(self.engine_act(a.workspace, a.selection).await?) },
             "workflow.submit_action" => { let a: Submit = serde_json::from_value(args).map_err(|e| invalid(e.to_string()))?;
                 return self.workflow_submit_action(&a.prepared).await; },
             _ => return Err(invalid("unknown workflow Session method")),

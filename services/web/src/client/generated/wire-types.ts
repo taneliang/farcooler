@@ -113,6 +113,18 @@ export interface NeedsYouAggregateView {
 	unclaimed_counts: NeedsYouBucket[];
 }
 
+export interface RepairOffer {
+	kind: RepairKind;
+	label: string;
+	/** What pressing it does, shown before the person confirms. */
+	confirm: string;
+	destructive: boolean;
+	/** Set when the action records the person's own words. */
+	reasonLabel?: string | null;
+	/** Opaque. Names the row as it stood when it was shown. */
+	guard: string;
+}
+
 export enum Phase {
 	Blocked = "Blocked",
 	WaitingApproval = "WaitingApproval",
@@ -225,6 +237,11 @@ export interface RunCard {
 	page: RunPage;
 	actions: Action[];
 	forms?: ActionForm[] | null;
+	/**
+	 * How a person ends a step whose receipt was lost (ov-1760). Each is sent by `workflow.repair`, which holds it to
+	 * this run alone, so a board that moves meanwhile doesn't refuse it.
+	 */
+	repairs?: RepairOffer[] | null;
 	reworkHistory?: ReworkDecision[] | null;
 }
 
@@ -261,5 +278,18 @@ export interface UsageSaid {
 	time?: string | null;
 	/** Most tokens first, then by title. */
 	rows: UsageRowSaid[];
+}
+
+export enum RepairKind {
+	/** Cancel a run, or close a failed one. */
+	Cancel = "cancel",
+	/** Have the runner look at an uncertain build or worktree step, and end it if nothing is there. */
+	Resolve = "resolve",
+	/** The owner's word that a cancellation whose receipt was lost is over. */
+	ResolveCancellation = "resolve_cancellation",
+	/** The owner's word that a push whose outcome was lost landed. */
+	SettleLanded = "settle_landed",
+	/** The owner's word that it didn't. */
+	SettleNotLanded = "settle_not_landed",
 }
 

@@ -66,9 +66,19 @@ fn fixtures() -> Vec<(&'static str, State)> {
     let item = landed.items.get_mut("item").unwrap();
     item.phase = Phase::Done;
     item.stage = item.definition.stages.len();
+    // A worktree step whose receipt was lost on a ticket in no landing, and its cancellation, whose receipt was lost
+    // too: what a person ends from the run itself (ov-1760).
+    let lose = |state: &State| {
+        let item = &state.items["item"];
+        let effect = item.pending.clone().unwrap();
+        apply(state, Command::Observe { item: "item".into(), effect: effect.clone(), run: item.run.clone(), fence: item.fence,
+            outcome: Outcome::Uncertain }, Grant::Operation { effect, run: item.run.clone(), fence: item.fence })
+    };
+    let lost_step = lose(&automatic);
+    let lost_cancellation = lose(&apply(&lost_step, Command::Cancel { item: "item".into(), reason: None }, Grant::Controller));
     vec![("automatic", automatic), ("approval", approval), ("rework", rework),
         ("uncertain", uncertain), ("invalidated", invalidated), ("cancelled", cancelled), ("failed", failed),
-        ("landed", landed)]
+        ("landed", landed), ("lost_step", lost_step), ("lost_cancellation", lost_cancellation)]
 }
 
 #[test]
@@ -660,4 +670,54 @@ fn a_schema_two_split_is_presented_with_its_members_and_kept_failure() {
     state.items.get_mut("item").unwrap().handed = vec!["ov-1".into()];
     state.items.get_mut("item").unwrap().members.clear();
     assert_eq!(project(&state, &auth(), STYLE).unwrap().landing_groups[0].members, ["ov-1"]);
+}
+
+/// ov-1760: a ticket whose Provision or Build lost its receipt is usually in no landing, so its own run has to offer the
+/// way out. The press is held to the run, so a board that moves meanwhile doesn't refuse it.
+#[test]
+fn a_lost_step_is_resolved_from_the_tickets_own_run() {
+    use crate::engine_page::{self, Kind, Selection};
+    use farcooler_protocol::workflow_commands::Action as Wire;
+    let workspace = uuid::Uuid::from_u128(7);
+    let found = |name: &str| {
+        let mut state = fixtures().into_iter().find(|(n, _)| *n == name).unwrap().1;
+        state.workspace = workspace.to_string();
+        state
+    };
+    let auth = Capabilities { workspace: workspace.to_string(), ..auth() };
+    let repairs = |state: &State, auth: &Capabilities| project(state, auth, STYLE).unwrap().runs.remove(0).repairs;
+    let kinds = |state: &State, auth: &Capabilities| repairs(state, auth).iter().map(|r| r.kind).collect::<Vec<_>>();
+    let press = |state: &State, kind: Kind, guard: &str| engine_page::command(workspace,
+        &serde_json::json!({ "state": state, "context": { "capabilities": auth, "binding": "b" } }),
+        &Selection { item: "item".into(), kind, guard: guard.into(), reason: Some("I checked.".into()) }).unwrap();
+
+    let lost = found("lost_step");
+    assert_eq!(kinds(&lost, &auth), [Kind::Resolve]);
+    let mut build = lost.clone();
+    build.items.get_mut("item").unwrap().stage = 1;
+    assert_eq!(build.items["item"].definition.stages[1].kind, StageKind::Build);
+    assert_eq!(kinds(&build, &auth), [Kind::Resolve]);
+    let seen = repairs(&lost, &auth).remove(0);
+    let mut moved = lost.clone();
+    moved.revision += 5;
+    assert!(matches!(press(&moved, Kind::Resolve, &seen.guard), Some(Wire::Resolve { mutation, item, .. })
+        if item == "item" && mutation.revision == moved.revision));
+    moved.items.get_mut("item").unwrap().phase = Phase::Failed;
+    assert_eq!(press(&moved, Kind::Resolve, &seen.guard), None, "the run moved on");
+
+    let cancelled = found("lost_cancellation");
+    assert_eq!(kinds(&cancelled, &auth), [Kind::Resolve, Kind::ResolveCancellation]);
+    let word = repairs(&cancelled, &auth).remove(1);
+    assert!(word.destructive && word.reason_label.is_some());
+    assert!(matches!(press(&cancelled, word.kind, &word.guard), Some(Wire::ResolveCancellation { reason, .. }) if reason == "I checked."));
+
+    // Neither is offered where the runner would refuse it, nor on a landing group, whose repairs are the Landings menu's.
+    let orchestrator = Capabilities { decision_principal: Some("orchestrator".into()), ..auth.clone() };
+    assert_eq!(kinds(&cancelled, &orchestrator), [Kind::Resolve]);
+    assert!(kinds(&cancelled, &Capabilities { controller: false, decision_principal: None, ..auth.clone() }).is_empty());
+    for name in ["automatic", "uncertain", "failed", "landed"] { assert!(kinds(&found(name), &auth).is_empty(), "{name}"); }
+    let mut group = lost.clone();
+    let item = group.items.get_mut("item").unwrap();
+    item.group_of = Some(farcooler_workflow::GroupOf { name: "main".into(), pin: item.pin.clone() });
+    assert!(engine_page::run_repairs(&group, "item", &group.items["item"], &auth).is_empty());
 }

@@ -8,7 +8,7 @@
 | Its head, ⋯, recovery row | The terminal's own page: crumb, name, ⋯ (Rename, Close), Recover |
 | Chat / Raw switch | An agent with no ticket has Activity and Terminal tabs |
 | Split pane, side pane | The orchestrator pane. Its terminal opens from its sidebar row |
-| The Engine sheet | Already split by ov-1755, ov-1758 and ov-1759 |
+| The Engine sheet | Already split by ov-1755, ov-1758 and ov-1759. Resolving a ticket's lost step is on its run in Workflow Runs |
 | The old ticket detail sheet | Already gone (ov-1757) |
 | Banners (update, notifications, copy, link) | One toast at a time |
 | Page footer | Settings, the sidebar foot, the palette |
@@ -168,3 +168,21 @@ Both sit where the ticket's Activity has its empty state (`.g-activity-list`), a
 | Loading, dark | [png](agent-loading-dark-390.png) | [png](agent-loading-dark-768.png) | [png](agent-loading-dark-1024.png) | [png](agent-loading-dark-1280.png) |
 | Empty, light | [png](agent-empty-light-390.png) | [png](agent-empty-light-768.png) | [png](agent-empty-light-1024.png) | [png](agent-empty-light-1280.png) |
 | Empty, dark | [png](agent-empty-dark-390.png) | [png](agent-empty-dark-768.png) | [png](agent-empty-dark-1024.png) | [png](agent-empty-dark-1280.png) |
+
+## After the eighth review (a lost step on a ticket in no landing)
+
+The Engine sheet was the only place a person could resolve a Provision or Build step that lost its receipt while its ticket was in no landing. The Landings menu reads only the tickets a landing holds. The run in Workflow Runs, which already showed the step as uncertain and holds its Cancel, now offers it:
+
+- **Resolve Step**, and **Resolve Cancellation** with what the person checked, each under the sentence that says what it does. They are the engine's own offers (`engine_page::run_repairs`), so they show only where the runner would take them.
+- They are sent by a new route, `workflow.repair`, not by the page's journaled actions. The journal answers a second press on an unchanged row with the first answer, so a step the runner once refused to end could never be resolved after what was in the way was cleared. A press is held to its own run, so a busy board does not refuse it, and typed words stay when the board moves.
+- What came of it is said in a sentence, with the runner's own words when it refuses.
+- Chosen over a menu on the ticket page: the run's page is where its state and its Cancel already are. A landing's ⋯ menu keeps what it had.
+
+A ticket has no push of its own (the workflow allows one only in a landing group), so settling a lost push stays in the Landings menu alone.
+
+Pictures from `layout-check.mjs page --part shell --shots DIR`, on the core's golden run whose step and cancellation both lost their receipts:
+
+| | 390 | 768 | 1024 | 1280 |
+|---|---|---|---|---|
+| Light | [png](workflow-lost-light-390.png) | [png](workflow-lost-light-768.png) | [png](workflow-lost-light-1024.png) | [png](workflow-lost-light-1280.png) |
+| Dark | [png](workflow-lost-dark-390.png) | [png](workflow-lost-dark-768.png) | [png](workflow-lost-dark-1024.png) | [png](workflow-lost-dark-1280.png) |

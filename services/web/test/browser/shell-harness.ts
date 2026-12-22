@@ -68,10 +68,10 @@ if (screen === 'work') {
   get('work').hidden = false
   show(params.get('page') ?? 'board')
 } else get('status').hidden = false
-// Workflow Runs as app.ts opens it, on the core's golden run that awaits approval.
+// Workflow Runs as app.ts opens it, on the core's golden run that awaits approval, or the one `run` names.
 if (params.get('page') === 'workflow') {
-  const card = (golden as unknown as { name: string; response: { card: WorkflowPresentation } }[]).find(c => c.name === 'approval')!.response.card
-  const port: WorkflowPort = { read: async () => card, dispatch: async () => '' }
+  const card = (golden as unknown as { name: string; response: { card: WorkflowPresentation } }[]).find(c => c.name === (params.get('run') ?? 'approval'))!.response.card
+  const port: WorkflowPort = { read: async () => card, dispatch: async () => '', repair: async (_workspace, _item, repair, reason) => `${repair.kind}: ${reason ?? ''}` }
   installWorkflowPort(() => port)
   localStorage.setItem('harness:workflow:run', card.runs[0]!.item)
   openWorkflow(get<HTMLDialogElement>('workflow-runs'), 'studio', card.workspace, 'harness:workflow', () => {})
