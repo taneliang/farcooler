@@ -241,6 +241,13 @@ async fn main() {
     }
     let service = Arc::new(service);
     let watcher = Watcher::new(service.clone());
+    // With a stand-in agent, a walk talks to a real TUI in a pane
+    // (reports/ov-1923/src/claude-stand-in.mjs, ov-2034). A message is typed
+    // only into a pane the watcher has seen idle, so it watches, as
+    // farcoolerd's does; otherwise every message is held as Queued.
+    if farcooler_daemon::service::stand_in_agent().is_some() {
+        tokio::spawn(watcher.clone().run());
+    }
     let socket = state.join("farcoolerd.sock");
     let admin = UnixListenerServer::bind(&socket).unwrap();
     let (local, local_watcher) = (service.clone(), watcher.clone());

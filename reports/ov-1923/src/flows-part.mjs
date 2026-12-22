@@ -21,6 +21,11 @@
 //     --workday-runner $CARGO_TARGET_DIR/debug/examples/web_workday_runner \
 //     --workday-cli $CARGO_TARGET_DIR/debug/farcooler
 //
+// It needs claude installed (or --claude PATH): the orchestrator is the real
+// one against a stand-in model, so nothing is paid for (claude-stand-in.mjs).
+// Commit first: a tree with changes builds the runner as `local`, which the
+// canary page won't connect to. --only orchestrator walks flow 4 alone.
+//
 // It writes OUT/<flow>-<device>-<nn>-<step>.png and OUT/flows.json.
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -30,11 +35,17 @@ import { join } from 'node:path'
 
 import { appWalk, authenticator, enrolling, expireKey, freshBrowser, launch, me, origin, runner, second, session, shots, startSecond, statusSays, touches, workdayCli } from '../../../services/web/test/browser/app-host.mjs'
 import { mod } from '../../../services/web/test/browser/frame-steps.mjs'
+import { claudeStandIn } from './claude-stand-in.mjs'
 import { flag } from '../../../services/web/test/browser/journey.mjs'
 
 if (!shots) throw new Error('--shots OUT is required')
 // `--only orchestrator`: sign the three devices in, then walk Talk to the orchestrator alone (ov-2034).
 const only = flag('--only') ?? null
+// The orchestrator is the real claude against a stand-in model (ov-2034), so the runner types into it as it would for
+// the owner. Set before the runner starts, which hands its environment on (app-host.mjs's startRunner).
+const orchestrator = await claudeStandIn(flag('--claude') ?? undefined)
+process.env.FARCOOLER_STAND_IN_AGENT = orchestrator.standIn
+process.env.CLAUDE_CONFIG_DIR = orchestrator.config
 const DEVICES = {
   phone: { width: 390, height: 844, touch: true },
   tablet: { width: 820, height: 1180, touch: true },
@@ -275,7 +286,8 @@ async function screens(f, { synced = false, approve, pick = 'new', joinTarget })
       if (await visible(copy).count()) await tapOn(f, 'tap', `${(await visible(copy).innerText()).trim()} (the command)`, copy)
       else f.note('confusion', 'no Copy beside the join command')
       await f.act('offDevice', `at ${joinTarget.name}’s terminal: paste and run the command, answer yes`, async () => { joining = joinAt(joinTarget, code) }, { shot: false })
-      await f.wait('the code to compare', () => page.locator('#compare:not([hidden])').waitFor({ timeout: 30_000 }))
+      if (!(await f.wait('the code to compare', () => page.locator('#compare:not([hidden])').waitFor({ timeout: 30_000 }))))
+        f.note('dead-end', `farcooler join said: ${joining.said().replace(/\s+/g, ' ').slice(-300) || 'nothing'}`)
       continue
     }
     if (await page.locator('#door:not([hidden]), #runner-add:not([hidden])').count()) {
@@ -502,6 +514,9 @@ await appWalk(async stub => {
     await settle(1500)
     let answer = await said(page)
     let error = answer.match(SAID)?.[1]
+    // Where a message the runner took goes: the orchestrator's thread, as the thread's own row.
+    const row = page.locator('.g-orch .g-thread-row').filter({ hasText: message }).locator('visible=true')
+    const landed = () => f.wait('the message in the thread', () => row.first().waitFor({ timeout: 30_000 }), 35_000)
     if (error && /Another client/.test(error)) {
       f.note('dead-end', `the composer kept the message and says “${error}”`)
       const takeOver = page.locator('.g-orch').getByRole('button', { name: /^Take [Oo]ver/ }).locator('visible=true')
@@ -513,10 +528,19 @@ await appWalk(async stub => {
       } else f.note('dead-end', 'no Take over beside it: only Retry, which tries the same thing again')
     }
     f.extraTaps = f.count.tap + f.count.key - tapsAtSend - 1
-    if (!error) f.note('observe', 'the runner took the message: it left the box for the thread')
-    else if (/isn’t running/.test(error)) f.note('observe', `past the lease: the runner's own gate answered “${error}”, as it does the device that started it (the fixture's orchestrator is a stub, which takes no message)`)
+    if (!error) await landed()
+    const kind = error ? null : await row.first().getAttribute('data-kind', { timeout: 2000 }).catch(() => null)
+    const retry = await page.locator('.g-orch').getByRole('button', { name: /^Retry/ }).locator('visible=true').count()
+    const box = await composer.first().inputValue().catch(() => null)
+    // And past the pane: claude sent it to its model in a turn of its own.
+    for (let i = 0; i < 60 && !error && !orchestrator.heard(message); i++) await settle(500)
+    const heard = orchestrator.heard(message)
+    f.landed = { row: kind !== null, kind, refused: error ?? null, retry: retry > 0, boxCleared: box === '', modelHeard: heard }
+    if (error) f.note('dead-end', `the runner refused the message: “${error}”${retry ? ', with Retry' : ''}`)
+    else f.note(kind !== null ? 'observe' : 'dead-end', kind !== null ? `the message is the thread's own row (${kind}), with no refusal${retry ? '' : ' and no Retry'}, and the box is ${box === '' ? 'empty' : `“${box}”`}` : 'the message left the box but no row in the thread says it')
+    f.note(heard ? 'observe' : 'dead-end', heard ? 'the orchestrator (claude) sent the message to its model' : 'the orchestrator never sent the message to its model')
     f.note('observe', `extra taps after Send: ${f.extraTaps}`)
-    f.answer = error ?? 'taken'
+    f.answer = error ?? (kind !== null && heard ? 'reached the orchestrator' : 'taken')
     // The device it was taken from: Viewer, with its draft kept.
     if (before) {
       await settle(1500)
@@ -780,3 +804,5 @@ await appWalk(async stub => {
 
   writeFileSync(join(shots, 'flows.json'), JSON.stringify(flows.map(({ page, ...f }) => f), null, 2))
 }, { joining: true })
+// Nothing else ends the run (app-host leaves that to `journey`), and the devices' browsers would keep it open.
+process.exit(0)
