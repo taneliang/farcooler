@@ -71,6 +71,7 @@ const SHOTS = 'test/stories/shots'
 const KNOWN = [
   { story: 'toast/Failed', rule: 'aria-hidden-focus', ticket: 'ov-1928' },
   { story: 'toast/LongText', rule: 'aria-hidden-focus', ticket: 'ov-1928' },
+  { story: 'toast/RefusedPasskey', rule: 'aria-hidden-focus', ticket: 'ov-1928' },
 ]
 // The window's height at each width: a phone, a tablet upright and on its side, a laptop.
 const SIZES = { 390: 844, 768: 1024, 1024: 768, 1280: 800 }

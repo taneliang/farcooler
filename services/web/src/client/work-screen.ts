@@ -1,5 +1,6 @@
 /// Browser navigation and rendering for the shared Rust work view.
 import { type Space } from './scope'
+import { saidOnce } from './notices'
 import { links } from './readable-links'
 import { shell, type TerminalShown } from './shell/store'
 
@@ -210,9 +211,8 @@ export function mountWork(options: Options) {
     else if (sheet?.open) lostSays(why)
     else shell.notices.say('lost', { title: why, sticky: true })
   }
-  const readFailed = (words: string) => words
-    ? shell.notices.say('work', { title: words, sticky: true })
-    : shell.notices.clear('work')
+  const sayRead = saidOnce(shell.notices, 'work')
+  const readFailed = (words: string) => sayRead(words ? { title: words, sticky: true } : null)
 
   // A control the view turned off says so in `data-off`, and stays off
   // when a command in flight finishes.

@@ -39,5 +39,18 @@ export class Notices {
   }
 }
 
+/// Says a notice about something read again and again (a poll) once: dismissed,
+/// it stays away until the words change. Null, once all is well, takes it away,
+/// and the same words are then news again.
+export function saidOnce(notices: Notices, id: string): (notice: Notice | null) => void {
+  let said: Notice | null = null
+  return notice => {
+    if (notice && said && sameWords(said, notice)) return
+    said = notice
+    if (notice) notices.say(id, notice)
+    else notices.clear(id)
+  }
+}
+
 const sameWords = (a: Notice, b: Notice): boolean =>
   a.title === b.title && a.kind === b.kind && a.action?.label === b.action?.label && a.second?.label === b.second?.label

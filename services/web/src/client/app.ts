@@ -44,6 +44,7 @@ import { frame, openSheet } from './glacier-host'
 import { keepCopy } from './keep-copy'
 import { shell } from './shell/store'
 import { useNeedsYouPresenter } from './needs-present'
+import { saidOnce } from './notices'
 import { onPasskeyDetails, withPasskeyDetail } from './passkey-errors'
 import { askToUsePasskey, LATE } from './passkey-prompt'
 import { adopt, admittedOthers, setAlsoAllowed, SwitchedPasskey } from './other-passkeys'
@@ -690,7 +691,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     log: logLine,
   })
   let checkingHealth: WebRunner | null = null
-  let saidHealth = ''
+  const sayHealth = saidOnce(shell.notices, 'health')
   async function refreshRuntimeHealth(): Promise<void> {
     void front.showPath(reconnector, target.label)
     const runner = reconnector.current
@@ -702,10 +703,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       const { words: health, alert }: { words: string; alert: boolean } = said ? JSON.parse(said) : { words: '', alert: false }
       shell.set({ runner: { ...shell.read().runner, runtime: health } })
       // Said once: a toast somebody dismissed doesn't come back until the runner says something else.
-      if (health === saidHealth) return
-      saidHealth = health
-      if (!alert) return shell.notices.clear('health')
-      shell.notices.say('health', { title: health, sticky: true, action: { label: 'Show Runner', run: () => openSheet('runner-sheet') } }) // platform copy: opens this page's own sheet
+      sayHealth(alert ? { title: health, sticky: true, action: { label: 'Show Runner', run: () => openSheet('runner-sheet') } } : null) // platform copy: opens this page's own sheet
     } finally {
       if (checkingHealth === runner) checkingHealth = null
     }

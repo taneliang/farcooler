@@ -5,6 +5,7 @@
 import { runnerHealth, type WebRunner } from 'fc-web'
 
 import { connectFailure, connectSteps, type Fix } from './copy'
+import { withPasskeyDetail } from './passkey-errors'
 import { cameBack, firstOpening, type LinkView, type Opening, type Reconnector } from './reconnect'
 import { shell } from './shell/store'
 import type { Path, RunnerConn } from './tunnel'
@@ -85,7 +86,14 @@ export class FrontLink {
     const fix = 'word' in view && steps ? connectSteps(view.word)[0] : 'retry'
     // A failed connect carries its failure word; the copy for it is still this
     // page's own (copy.ts), as it was in app.ts before the move.
-    const detail = 'word' in view ? connectFailure(view.word, label) : health.detail
+    // A passkey the browser refused has what the browser said after it: this
+    // toast has no Details (ov-1903). The try the page made by itself carries
+    // no word, only that the passkey stopped it.
+    const detail = 'word' in view
+      ? withPasskeyDetail(view.word, connectFailure(view.word, label))
+      : view.kind === 'reconnecting' && view.stuck?.why === 'passkey'
+        ? withPasskeyDetail('passkey_declined', health.detail ?? '')
+        : health.detail
     shell.notices.say('link', {
       stays: true,
       title: detail ? `${health.title}. ${detail}` : (health.title ?? ''),

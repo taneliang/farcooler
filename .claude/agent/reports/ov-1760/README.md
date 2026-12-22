@@ -116,3 +116,8 @@ Run on this build: tsc, the token and Glacier lints, `npm test`, the budget gate
 ## A terminal that is gone
 
 A link to a terminal the runner no longer has draws the terminal page's head (the way back, "Terminal") with the core's sentence as its `g-term-note`, rather than an empty state card: it is the same page, saying what became of it. `#work-status`, still shown when no screen is drawn, now runs across the page inside `--page-pad` instead of stretching into a column. Shots: `missing-{light,dark}-{390,1024,1280}.png`, from the work part of walk-ticket (`--shots`), which also checks 768.
+
+## The connection's toast and a refused passkey
+
+- A refused passkey's toast says what the browser said (its error, its message, how long it took and what was asked), as the old banner's Details did (ov-1903). It is there for a Reconnect that failed and for a page that stopped at the passkey by itself. It is plain text after the sentence, as on the runners behind the front one, not a Details to open: the toast has no other room for it. Pictures: `services/web/test/stories/shots/toast/RefusedPasskey.*`, 390 to 1280, light and dark.
+- A read that keeps failing is said once: dismissed, its toast stays away until a read succeeds or the words change. The runner's health toast shares that rule (`saidOnce` in `notices.ts`).
