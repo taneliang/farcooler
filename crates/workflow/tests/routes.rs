@@ -395,12 +395,15 @@ fn refuses_every_plain_restart(state: &State) {
     for command in [
         Command::Retry { item: "item".into() },
         Command::RestartReview { item: "item".into() },
-        Command::SendBack { item: "item".into(), reason: "Once more.".into() },
         Command::Start { start_load: None, item: "item".into(), definition, policy_pin: "policy-2".into(), resource: "run".into(),
             dependencies: Default::default(), initial_candidate: None, models: Default::default(), tree: None, with: Vec::new() },
     ] {
         assert_eq!(step(state, &input(state, command.clone(), Grant::Controller)), refused, "{command:?}");
     }
+    // A send-back's refusal is kept on the item, so it is one of its own.
+    let back = Command::SendBack { item: "item".into(), reason: "Once more.".into() };
+    assert_eq!(step(state, &input(state, back, Grant::Controller)),
+        Err(Refusal::SendBackRefused(format!("stage-3: {RESCOPE_NOT_RETRY}"))));
 }
 
 /// ov-1978: the third "changes requested" stops the run at its review, its line listing the open items, instead of

@@ -40,6 +40,7 @@ From ov-1982's product review (reports/ov-1982/report.md, ticket 5).
 | Both routes, run by the real runtime: gate-0 then `light` for a ported-soon screen, gate-0 then `design` for `tokens.css`, neither for a non-UI file, all reaching the join | same file: `the_runtime_sends_a_ported_soon_screen_to_light_and_another_ui_file_to_design` |
 | At a gate's limit: the re-scope wait, Retry, RestartReview, a send-back, a start and a model move refused with the reason, and a re-brief or a split restarting the build with rounds from zero | `crates/workflow/tests/routes.rs`: `a_gates_send_back_limit_offers_only_a_rebrief_or_a_split_and_refuses_a_plain_retry` |
 | At the third round, with send-backs left at the gate: the same plain restarts refused | same file: `the_third_changes_requested_stops_for_a_rescope_and_a_rescope_restarts_the_build` |
+| At the limit through the daemon: a send-back and a start refused; once the run is cancelled, a start reuses its branch | `crates/daemon/src/workflow_runtime/landing/coding_remote_tests.rs`: `a_start_past_the_review_limit_is_refused_until_the_run_is_cancelled_then_reuses_its_branch_with_a_new_model` |
 | A run an earlier engine stopped at its limit refuses a retry and takes a rescope | same file: `a_run_stopped_at_its_limit_by_an_earlier_engine_refuses_a_retry_and_takes_a_rescope` |
 | A model move out of review rounds is refused until the rescope, then allowed | `crates/workflow/tests/usage_limit.rs`: `a_run_out_of_review_rounds_takes_a_new_model_only_after_its_rescope` |
 
@@ -97,3 +98,13 @@ I can't read the board from here (the same scope refusal), so the "before" comes
 - **A model move is refused at the re-scope stop.** The acceptance item reads "offers only split or re-brief", and a
   model move on a failed run is a retry by another name. After a rescope, the model can still be moved while the build
   runs.
+- **`send-back` and `start` are refused there too.** At the third round a gate can have send-backs left, so a plain
+  `send-back` still sent the run round, and `start` replaced it with every round given back. `start` used to be allowed
+  at the limit, and its test now cancels the run first.
+
+## Seen on the way
+
+`machine_limits::tests::a_build_step_runs_nextest_with_its_build_jobs` times out (300 s) in any engine agent's session,
+and passes in 5 s with the session's `cargo` shim off PATH. The shim (ov-1925) runs the next `cargo` on PATH that isn't
+itself; with two shims on PATH, the test's and the session's, each runs the other forever. This branch doesn't touch
+it. It needs a ticket of its own.

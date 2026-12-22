@@ -876,14 +876,14 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                         || item.group_of.is_some() || item.definition.is_ticket()
                     { return Err(Refusal::Phase); }
                     if !valid_rework_reason(reason) { return Err(Refusal::Invalid); }
-                    // A send-back out of review rounds is the same loop again; a rescope is the way back (ov-2029).
-                    if item.rescope_due() { return Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into())); }
                     let to = item.definition.stages[..=item.stage].iter().rposition(|s| s.kind == StageKind::Build)
                         .ok_or(Refusal::Invalid)?;
                     // Never back across a landing: what it landed would be built and landed again.
                     if item.definition.stages[to..=item.stage].iter().any(|s| lands(&s.kind)) { return Err(Refusal::Phase); }
                     let stage = &item.definition.stages[item.stage];
                     let refused = |cause: &str| Refusal::SendBackRefused(format_reason(&stage.id, cause, None));
+                    // A send-back out of review rounds is the same loop again; a rescope is the way back (ov-2029).
+                    if item.rescope_due() { return Err(refused(RESCOPE_NOT_RETRY)); }
                     let limit = item.definition.send_back_limit();
                     let fold = item.fold_failed();
                     if !fold && item.counted_send_backs() >= usize::from(limit) {

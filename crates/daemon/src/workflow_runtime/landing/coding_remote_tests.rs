@@ -798,7 +798,7 @@ async fn a_start_that_names_a_worktree_pins_the_remotes_main_not_the_stale_one()
 }
 
 #[tokio::test]
-async fn workflow_start_reuses_a_failed_tickets_branch_with_a_new_model() {
+async fn a_start_past_the_review_limit_is_refused_until_the_run_is_cancelled_then_reuses_its_branch_with_a_new_model() {
     use farcooler_protocol::{workflow_commands::{Action, Mutation, NamedTree}, workflow_config::AdapterConfiguration};
     use super::wire_commands::Prepared;
 
@@ -861,14 +861,25 @@ async fn workflow_start_reuses_a_failed_tickets_branch_with_a_new_model() {
         run: old.run.clone(), pin: old.pin.clone(), reason: "Fix the check".into(),
     }).unwrap();
     let refusal = denied["receipt"]["reason"].as_str().unwrap();
-    assert!(refusal.starts_with("gate-0:") && refusal.contains("back-edge limit of 2") && refusal.contains("wire:owner:deny"), "{denied}");
+    assert!(refusal.starts_with("gate-0:") && refusal.contains("workflow rescope") && refusal.contains("wire:owner:deny"), "{denied}");
     let get = runtime.wire_command(&board, "owner", Action::Get).unwrap();
     let failure = get["state"]["items"][key]["reason"].as_str().unwrap();
     // The third rejection is the third review round: the run waits for a re-scope (ov-1978).
     assert!(failure.starts_with("gate-0: Waiting for a re-scope:") && failure.contains("receipt"), "{get}");
     assert_eq!(get["state"]["items"][key]["send_back_refused"], refusal);
     let head = adapters::git(Path::new(&tree.path), &["rev-parse", "HEAD"]).await.unwrap();
-    let again = start(&failed, "restart", "claude:sonnet", true);
+    // A new run in its place would be a retry (ov-2029): refused, until the run is given up by cancelling it.
+    let past = start(&failed, "past-limit", "claude:sonnet", true);
+    let kept = runtime.prepare_start(&board, "owner", &past).await.unwrap();
+    let denied = runtime.wire_command_with(&board, "owner", &[], None, past, Prepared { tree: kept, ..Default::default() }).unwrap();
+    assert_eq!(denied.pointer("/receipt/result/Err/TicketControl").and_then(|w| w.as_str()),
+        Some(farcooler_workflow::RESCOPE_NOT_RETRY), "{denied}");
+    let refused = runtime.state(&board).unwrap().unwrap();
+    accepted(runtime.wire_command(&board, "owner", Action::Cancel { mutation: mutation("give-up", refused.revision), item: key.into(),
+        run: old.run.clone(), pin: old.pin.clone() }).unwrap());
+    let mut again = start(&failed, "restart", "claude:sonnet", true);
+    let Action::Start { mutation: at, .. } = &mut again else { unreachable!() };
+    *at = mutation("restart", runtime.state(&board).unwrap().unwrap().revision);
     let adopted = runtime.prepare_start(&board, "owner", &again).await.unwrap().unwrap();
     assert_eq!(adopted.branch, tree.branch);
     assert_eq!(Path::new(&adopted.path).canonicalize().unwrap(), Path::new(&tree.path).canonicalize().unwrap());
