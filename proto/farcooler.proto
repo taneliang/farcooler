@@ -6523,8 +6523,10 @@ message PlanInitiative {
   PlanStatusCounts counts = 7;
   // The `done` or `cancelled` tickets its Next line names, and those its story
   // names, so a page can say which words are stale (ov-2028).
-  repeated string closed_next = 8;
-  repeated string closed_story = 9;
+  // Tags 8 and 9 numbered these lists while the change was in review.
+  reserved 8, 9;
+  repeated string closed_next = 10;
+  repeated string closed_story = 11;
 }
 
 // `landing.close` (ov-1891), at `control`, behind `landing_close`: close a
