@@ -1,7 +1,7 @@
 /// Browser navigation and rendering for the shared Rust work view.
 import { type Space } from './scope'
 import { saidOnce } from './notices'
-import { links } from './readable-links'
+import { links, type Places } from './readable-links'
 import { shell, type TerminalShown } from './shell/store'
 
 interface Choice { id: string; label: string }
@@ -51,6 +51,8 @@ export interface WorkView {
   missingTerminal: boolean
   labels: {
     open: string
+    /// Said on the Board, in place of a terminal the runner doesn't have.
+    gone: string
     link: string
     repository: string
     worktree: string
@@ -93,6 +95,8 @@ interface Options {
   select: (view: WorkView, terminal: WorkTerminal | undefined, open: boolean, replace?: string, historyMode?: 'pushState' | 'replaceState') => void
   review?: (worktree: string) => void
   started: () => void
+  /** The runner was asked and doesn't have `terminal`, which this screen was showing. */
+  gone?: (terminal: string) => void
   note: (words: string) => void
   prefer: () => string | null
   inventory?: string
@@ -375,6 +379,8 @@ export function mountWork(options: Options) {
     const runner = options.current()
     if (!runner || disposed) return
     const revision = ++readId
+    // One named after this read began may be newer than its answer.
+    const asked = selection.terminal
     if (open || historyMode) owed = { open, historyMode }
     try {
       const data = await runner.work_inventory()
@@ -395,6 +401,8 @@ export function mountWork(options: Options) {
       const old = replaced
       await project(due?.open ?? false, due?.historyMode, old)
       if (replaced === old) replaced = undefined
+      // A command of this page's own says itself what became of its terminal.
+      if (asked && !busy && selection.terminal === asked && !(JSON.parse(data) as Places).terminals?.some(t => t.id === asked)) options.gone?.(asked)
     } catch (e) {
       if (disposed || revision !== readId) return
       owed = undefined
@@ -517,6 +525,8 @@ export function mountWork(options: Options) {
       if (terminal) ended.delete(terminal)
       selection = { workspace, terminal, worktree }
       await project(false)
+      // The Agents list may know of a terminal before the inventory does, or this one is gone: ask now.
+      if (terminal && !disposed && selection.terminal === terminal && view?.missingTerminal) void refresh()
       if (!disposed && selection.worktree === worktree && worktree && view?.worktree === worktree && !dialog.open) {
         dialog.showModal()
       }

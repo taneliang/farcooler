@@ -111,6 +111,8 @@ export interface ShellState {
   /// window's primary (ov-1757).
   pageAsks: string | null
   pagePrimary: boolean
+  /// What the page says quietly above the Board until the next move: the terminal asked for is gone (ov-2035).
+  said: string
   /// How many of the workspace's terminals were lost: the frame offers them on one line (ov-1778).
   lost: number
   /// Every terminal the runner in front lists, with the workspace it is in: where an Open can go.
@@ -182,6 +184,7 @@ export const INITIAL: ShellState = {
   linkLost: false,
   pageAsks: null,
   pagePrimary: false,
+  said: '',
   lost: 0,
   places: {},
   hrefs: {},

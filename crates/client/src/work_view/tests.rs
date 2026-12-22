@@ -94,6 +94,18 @@ fn deep_links_select_lost_terminal_and_do_not_fall_through_if_gone() {
 }
 
 #[test]
+fn a_workspace_without_a_name_goes_by_its_repository() {
+    let mut data = inventory("control");
+    data.workspaces[0].name = String::new();
+    data.workspaces[2].name = " ".into();
+    data.repositories[1].label = String::new();
+    let shown = view(&data, &Selection::default());
+    assert_eq!((&shown["workspaces"][0]["name"], &shown["workspaces"][0]["label"]), (&json!("Product"), &json!("Product")));
+    assert_eq!(shown["workspaces"][1]["label"], "Other project · Product");
+    assert_eq!(shown["workspaces"][2]["label"], "Workspace");
+}
+
+#[test]
 fn a_worktree_link_opens_its_owner_and_never_substitutes_a_checkout() {
     let data = inventory("control");
     let select = |id: &str| view(&data, &Selection {

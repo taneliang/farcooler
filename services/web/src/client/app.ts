@@ -37,6 +37,7 @@ import { optionLabel, type Space } from './scope'
 import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
 import { openChanges } from './changes-view'
 import { saveSpace, savedSpace } from './space-picker'
+import { ownAddress, placeOn } from './runner-place'
 import { forgetPlace, goneRunner, keepPlaceWith, placeToReopen, restoredPage } from './last-place'
 import { listCopies, passkeyDevices } from './account-copies'
 import { moveUrl } from './url-moves'
@@ -718,11 +719,20 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   let initial: WorkView
   let linkedSpace: string | null
   let linkedTerminal: string | undefined
+  let terminalGone: boolean
   try {
     const why = front.opening()
     const runner = shared ? await reconnector.open(shared, why, true) : (await session.dialer.open(target, conn => reconnector.open(conn, why, quiet), () => connecting(target.label, askedAgain(target.label)))).value
     inventory = await runner.work_inventory()
-    const params = await links.open(target.id, inventory, runner)
+    // Never at another runner's workspace or terminal, and never at a terminal that is gone (ov-2035).
+    const own = ownAddress(target, links.known())
+    if (own) moveUrl(null, own, false)
+    await links.open(target.id, inventory, runner)
+    const placed = placeOn(links.here(), inventory)
+    terminalGone = placed.terminalGone
+    // The entry's own route would be restored over the address (workspace-history.ts), so it goes too.
+    if (placed.url.href !== links.here().href) moveUrl({ depth: (history.state as { depth?: number } | null)?.depth ?? 0 }, placed.url, false)
+    const params = placed.url.searchParams
     linkedSpace = params.get('workspace')
     linkedTerminal = params.get('terminal') ?? undefined
     initial = JSON.parse(workView(inventory, JSON.stringify({
@@ -950,6 +960,13 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     openTerminal: id => openTerminal(id),
     failure: e => workFailure(e.message, e.code ?? '', e.what ?? ''),
     started: () => {},
+    gone: terminal => {
+      const route = navigation?.route
+      if (route?.page !== 'terminals' || route.slot === 'side' || route.terminal !== terminal) return
+      const space = spaces.some(each => each.id === route.space) ? route.space : currentWork.workspace
+      navigation?.navigate({ space, page: 'board', tab: 'board' }, false, true)
+      shell.set({ said: currentWork.labels.gone })
+    },
     note: words => {
       const note = $('work-status')
       note.textContent = words
@@ -1012,6 +1029,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     const changedTerminal = route.terminal !== cameFrom?.terminal
     const changedWorktree = route.worktree !== cameFrom?.worktree
     shell.set({
+      said: '',
       page: route.page,
       // The last terminal's record is not this one's.
       terminal: shell.read().terminal?.id === route.terminal ? shell.read().terminal : null, asked: null,
@@ -1041,6 +1059,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   }
   navigation = new WorkspaceHistory(scope, target.id, { space: fallbackSpace, page: 'terminal', tab: 'board', terminal: linkedTerminal }, resolve, renderRoute)
   renderRoute(navigation.route)
+  if (terminalGone) shell.set({ said: initial.labels.gone })
   shell.handle({
     pickSpace: space => {
       const tab = navigation?.route.tab ?? 'board'

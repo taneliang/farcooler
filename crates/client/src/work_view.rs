@@ -454,9 +454,14 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
         ""
     };
     let workspace_rows: Vec<_> = workspaces.iter().map(|w| {
-        let label = repositories.iter().find(|r| r.id == w.repository && !r.label.is_empty())
-            .map_or_else(|| w.name.clone(), |r| format!("{} · {}", w.name, r.label));
-        json!({"id": w.id, "name": w.name, "isMain": w.is_main, "repository": w.repository, "label": label})
+        // One with no name of its own goes by its repository's, never by its id (ov-2035).
+        let repository = repositories.iter().map(|r| (&r.id, r.label.trim())).find(|(id, label)| **id == w.repository && !label.is_empty()).map(|(_, label)| label);
+        let (name, label) = match (w.name.trim(), repository) {
+            ("", repository) => { let name = repository.unwrap_or("Workspace"); (name, name.to_string()) }
+            (name, Some(repository)) => (name, format!("{name} · {repository}")),
+            (name, None) => (name, name.to_string()),
+        };
+        json!({"id": w.id, "name": name, "isMain": w.is_main, "repository": w.repository, "label": label})
     }).collect();
     json!({
         "workspaces": workspace_rows, "repositories": repositories, "worktrees": owned_trees,
@@ -467,6 +472,7 @@ pub fn view(inventory: &Inventory, selection: &Selection) -> Value {
         "notice": notice,
         "missingTerminal": selected.is_none() && selection.terminal.is_some(),
         "labels": {
+            "gone": "That terminal is gone.",
             "open": "New Terminal", "link": "Workspace Link", "repository": "Repository", "worktree": "Worktree",
             "close": "Done", "refresh": "Refresh", "review": (readable && chosen_tree.is_some()).then_some("Review Changes"), "emptyTree": "No worktrees available",
         },

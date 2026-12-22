@@ -343,13 +343,15 @@ export function Shell(props: ShellProps): ReactNode {
     } else run({ do: what.id } as Do)
   }
 
+  // One the runner doesn't list has no name, and its id is nobody's: the runner's stands in (ov-2035).
+  const workspaceName = props.workspaces.find(w => w.id === props.workspace)?.label || props.runner.label
   const desktop = props.desktop ? props.desktop.platform : undefined
   /// Rebinding the app's own commands, offered beside the key map (ov-1751 §5).
   const shortcuts = props.tools?.find(tool => tool.id === 'shortcuts' && !tool.disabled)
   const ownHead = (screen === 'board' && !!route.ticket && !legacy) || (!!props.ownHead && legacy)
   const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
     <Sidebar
-      words={words} mode={over ? 'full' : side} route={route} href={hrefOf} screen={lit} terminal={terminal} firstRun={firstRun} workspace={props.workspaces.find(w => w.id === props.workspace)?.label ?? props.workspace}
+      words={words} mode={over ? 'full' : side} route={route} href={hrefOf} screen={lit} terminal={terminal} firstRun={firstRun} workspace={workspaceName}
       here={props.workspace}
       runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'} lost={props.lost ?? 0}
       onGo={go} onSearch={() => openPalette('all')} onSwitch={() => openPalette('workspaces')} onSettings={props.onSettings}
@@ -365,7 +367,7 @@ export function Shell(props: ShellProps): ReactNode {
       {phone && !props.bare && !ownHead && (
         <header className="g-phonetop">
           <button type="button" className="g-switch" data-ui="switch" onClick={() => openPalette('workspaces')}>
-            <span className="g-switch-name">{props.workspaces.find(w => w.id === props.workspace)?.label}</span>
+            <span className="g-switch-name">{workspaceName}</span>
           </button>
           <Linking words={props.runner.busy} />
           <button type="button" className="ui-icon-button" data-ui="icon-button" aria-label={words.search} onClick={() => openPalette('all')}>
