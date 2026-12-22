@@ -50,12 +50,33 @@ export function samePage(own: string, url: string): boolean {
 
 /// Whether a message that says it is from `from` is the component's own.
 /// iOS, and Android before WebView 86, name the page. A newer Android WebView
-/// names only the sender's origin, which every file shares, so there the page
-/// the web view is showing (`showing`) must be the component's too.
-export function ownMessage(own: string, showing: string, from: string): boolean {
+/// names only the sender's origin, so there the page the web view is showing
+/// (`showing`) must be the component's too. For any file that origin is the
+/// text `null`, whatever the file-access settings (AndroidX's
+/// WebMessageListener); in development the page is Metro's, and has a real one.
+export function ownMessage(own: string, showing: string, from: string, android: boolean): boolean {
   if (samePage(own, from)) return true
-  const origin = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(own)?.[0]
-  return origin !== undefined && from === origin && samePage(own, showing)
+  const origin = own.startsWith('file:') ? 'null' : /^https?:\/\/[^/]*/i.exec(own)?.[0]
+  return android && from === origin && samePage(own, showing)
+}
+
+/// What one web view is showing, from what it reports. Each web view gets its
+/// own, so one that lost its page is never listened to again, not even for a
+/// message still on its way when the next web view is up.
+export function watchPage(own: string, android: boolean) {
+  let showing = own
+  let up = false
+  let lost = false
+  return {
+    /// It has started on `url`. False once it has left the component's page.
+    started(url: string): boolean {
+      showing = url
+      if (samePage(own, url)) up = true
+      else if (up) lost = true
+      return !lost
+    },
+    hears: (from: string): boolean => !lost && ownMessage(own, showing, from, android),
+  }
 }
 
 /// The web view's options for the page `own`. They are set over whatever

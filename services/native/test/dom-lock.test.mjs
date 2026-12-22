@@ -13,7 +13,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { promisify } from 'node:util'
 
-import { CSP, ownMessage, pack, samePage, unpack, webViewOptions } from '../src/dom/lock.ts'
+import { CSP, ownMessage, pack, samePage, unpack, watchPage, webViewOptions } from '../src/dom/lock.ts'
 import { CHROME, openPage } from './chrome-page.mjs'
 
 const app = resolve(import.meta.dirname, '..')
@@ -39,14 +39,45 @@ test('only the component\'s own page is its own', () => {
   assert.ok(samePage('file:///var/mobile/Library/Application%20Support/.expo-internal/aa.html', 'file:///private/var/mobile/Library/Application Support/.expo-internal/aa.html'))
 })
 
+// What react-native-webview hands us as a message's `url`. With Android's
+// WEB_MESSAGE_LISTENER it is `sourceOrigin.toString()`, and AndroidX's
+// WebViewCompat.WebMessageListener says: "when the frame is file: or content:
+// origin, the value of sourceOrigin is a string "null"". Chromium does it for
+// every local scheme, even with setAllowFileAccessFromFileURLs on
+// (GetOriginString, components/js_injection/browser/js_to_browser_messaging.cc).
+const FILE_ORIGIN = 'null'
+
 test('a message counts only from the component\'s own page', () => {
-  assert.ok(ownMessage(EMBEDDED, EMBEDDED, EMBEDDED))
-  assert.ok(ownMessage(IOS, IOS, IOS_FULL))
-  // A newer Android web view says only the origin, which every file shares.
-  assert.ok(ownMessage(EMBEDDED, EMBEDDED, 'file://'))
-  assert.equal(ownMessage(EMBEDDED, EMBEDDED.replace('aa', 'bb'), 'file://'), false, 'another file is showing')
-  for (const from of ['https://example.com', 'https://example.com/', 'null', '', EMBEDDED.replace('aa', 'bb')]) assert.equal(ownMessage(EMBEDDED, EMBEDDED, from), false, from)
-  assert.equal(ownMessage(IOS, IOS, 'file://'), false)
+  for (const own of [EMBEDDED, UPDATED]) {
+    const other = own.replace('aa', 'bb')
+    assert.ok(ownMessage(own, own, own, true), 'a WebView before 86 names the page')
+    assert.ok(ownMessage(own, own, FILE_ORIGIN, true), 'a newer one says null for any file')
+    for (const showing of [other, 'https://example.com/', 'about:blank', 'data:text/html,x', 'content://x/aa.html', '']) {
+      assert.equal(ownMessage(own, showing, FILE_ORIGIN, true), false, `null while ${showing} is showing`)
+    }
+    for (const from of ['https://example.com', 'https://example.com/', 'file://', '', other]) assert.equal(ownMessage(own, own, from, true), false, from)
+    assert.equal(ownMessage(own, own, FILE_ORIGIN, false), false, 'iOS names the page')
+  }
+  assert.ok(ownMessage(IOS, IOS, IOS_FULL, false))
+  for (const from of [FILE_ORIGIN, 'file://']) assert.equal(ownMessage(IOS, IOS, from, false), false, from)
+  // In development the page is Metro's.
+  const metro = 'http://10.0.2.2:8081/_expo/@dom/aa.html?file=x'
+  assert.ok(ownMessage(metro, metro, 'http://10.0.2.2:8081', true))
+  for (const from of [FILE_ORIGIN, 'http://10.0.2.2:80', 'https://example.com']) assert.equal(ownMessage(metro, metro, from, true), false, from)
+})
+
+test('a web view is heard until it loses its page, and never after', () => {
+  for (const own of [EMBEDDED, UPDATED]) {
+    const page = watchPage(own, true)
+    assert.ok(page.hears(FILE_ORIGIN), 'its first message may come before it reports the page')
+    assert.ok(page.started(own))
+    assert.ok(page.hears(FILE_ORIGIN))
+    assert.equal(page.started(own.replace('aa', 'bb')), false, 'it left')
+    assert.equal(page.hears(FILE_ORIGIN), false)
+    page.started(own)
+    assert.equal(page.hears(FILE_ORIGIN), false, 'back again is too late: it is being replaced')
+    assert.ok(watchPage(own, true).hears(FILE_ORIGIN), 'the one that replaces it is heard')
+  }
 })
 
 test('files are off where the page loads without them, and the page\'s own folder on iOS', () => {
@@ -121,6 +152,15 @@ test('that check sees each way round the wrapper', () => {
   assert.equal(say('const dom = { useExpoDOMWebView: true }'), 1)
   assert.equal(say("import { WebView } from 'react-native-webview'"), 1)
   assert.equal(say("import { WebView } from 'expo/dom/internal'"), 1)
+})
+
+test('the web view asks those rules about every message', () => {
+  const code = readFileSync(join(app, 'src/dom/web-view.tsx'), 'utf8')
+  assert.match(code, /if \(page\.hears\(event\.nativeEvent\.url\)\) onMessage\?\.\(event\)/)
+  assert.match(code, /\{\.\.\.props\} \{\.\.\.webViewOptions\(own\)\}\s+onLoadStart=\{start\} onMessage=\{message\}/)
+  // The value those tests are given is the one the installed package passes on.
+  const java = readFileSync(join(app, 'node_modules/react-native-webview/android/src/main/java/com/reactnativecommunity/webview/RNCWebView.java'), 'utf8')
+  assert.match(java, /onMessage\(message\.getData\(\), sourceOrigin\.toString\(\)\)/)
 })
 
 test('every bundle\'s web view is the locked one, and every page starts with the policy', () => {
