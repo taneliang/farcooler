@@ -652,6 +652,34 @@ await test('a phone: 48 px rows without the id, 40 px answers', async page => {
   assert(buttons.every(h => h === 40), `answers are ${buttons.join(', ')} px`)
 }, PHONE)
 
+// Beside the docked orchestrator the open item's title wraps: it is the question being answered (ov-2025).
+for (const [width, colorScheme] of [[744, 'light'], [768, 'light'], [768, 'dark'], [1024, 'light'], [390, 'light']]) {
+  await test(`at ${width}, ${colorScheme}, the open item's title is whole, also with Reply open; closed rows keep one line`, async page => {
+    const cut = () => page.locator('.g-need[data-open] .g-title').evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight)
+    const line = page.locator('.g-need[data-open] .g-need-line')
+    const row = width < 1000 ? 48 : 36
+    const check = async (id, name) => {
+      assert.equal(await openId(page), id)
+      assert.equal(await cut(), false, `${id}'s title is cut`)
+      const inside = await line.evaluate(n => { const [box, title] = [n, n.querySelector('.g-title')].map(x => x.getBoundingClientRect()); return title.top >= box.top + 7 && title.bottom <= box.bottom - 7 })
+      assert.equal(inside, true, `${id}'s line grows with its title`)
+      const closed = await page.$$eval('.g-need:not([data-open]) .g-need-line', rows => rows.map(r => r.getBoundingClientRect().height))
+      assert(closed.every(h => h === row), `closed rows are ${closed.join(', ')} px`)
+      if (out) await page.screenshot({ path: join(out, `open-${name}-${width}-${colorScheme}.png`) })
+    }
+    await check(ALL[0], 'question')
+    await focusList(page)
+    await page.keyboard.press('r')
+    await page.getByRole('textbox', { name: 'Your reply' }).waitFor()
+    await check(ALL[0], 'reply')
+    await page.locator(`.g-need[data-need="${ALL[3]}"] .g-need-line`).click()
+    await check(ALL[3], 'approve')
+    // The long one is over a line here, or this checks nothing.
+    assert((await line.boundingBox()).height > row, 'the long title takes more than one line')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  }, { width, height: 1024, colorScheme })
+}
+
 // An empty reply's hint is the browser's muted placeholder, as the DOM
 // screen's was, not the field's text colour (ov-2005): read off a plain
 // textarea outside the shared screen, in both themes.

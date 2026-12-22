@@ -68,7 +68,7 @@ so they overlapped; they no longer do.
   reached. It scrolls now.
 - Beside the pane at 744, a failed landing's reason squeezed its title to 60 px.
   In a list under 380 px the reason now waits until the row is opened. This also
-  applies to phones narrower than 380 px.
+  applies to phones narrower than 380 px. The fifth round widened this.
 - The app's web export drew Needs you half in the web's style, without its
   stylesheet. It now draws as the app does.
 
@@ -133,6 +133,25 @@ native type check failed, and that screen lost its phone rows.
 - `shell-shots.mjs` checks both at 390, 744, 1024 and 1133 px, in Chromium.
 - The type checks of `services/native` and `services/web` both pass, as do all
   47 native tests.
+
+## The fifth round
+
+The design review found two places on the web where the docked orchestrator cut
+off text a person needs.
+
+- **Needs you:** the open item's title now wraps and its line grows, as in the
+  app, also with Reply open. Closed rows keep one line. `needs-part.mjs` checks
+  this at 390, 744, 768 (light and dark) and 1024 px.
+- **Landings:** a Failed row's reason now waits until the row is opened wherever
+  the page has a phone's rows beside the orchestrator, not only under 380 px.
+  `landings-part.mjs` checks 744, 820, 834 and 951 px. The title still ends in
+  an ellipsis at 820 and 834, beside Retry and the menu.
+- A phone of 380 px or more still shows the reason in the closed row (ov-2018),
+  so the rule goes by the docked orchestrator, not by a larger width.
+
+| Needs you, 768 | Reply open, 768 | Landings, 820 |
+|---|---|---|
+| ![](shots/web-768-needs-light.png) | ![](shots/web-768-reply-dark.png) | ![](shots/web-820-landings-light.png) |
 
 ## Choices
 

@@ -287,11 +287,14 @@ for (const width of [1280, 1024]) {
     assert.equal(await shown(page, 'ov-1736'), true)
   }))
 }
-for (const width of [744, 834]) {
+for (const width of [744, 820, 834, 951]) {
   await test(`at ${width}, beside the orchestrator, the rows are a phone's and the title has the room`, () => withPage({ width, height: 1133 }, async page => {
     assert.equal((await row(page, 'ov-1748').boundingBox()).height, 48)
     const title = (await line(page, 'ov-1736').locator('.g-title').boundingBox()).width
-    assert.ok(title > 100, `ov-1736's title is ${title} px`)
+    // The reason gives way whatever its font's width, so the title has all of the line but the glyph (ov-2025).
+    assert.equal(await line(page, 'ov-1736').locator('.g-landing-note').isVisible(), false, 'the reason waits until the row is opened')
+    assert.ok(title > (width < 800 ? 100 : 200), `ov-1736's title is ${title} px`)
+    if (out) await page.screenshot({ path: `${out}/landings-${width}-light.png` })
     await line(page, 'ov-1736').click()
     await settled(page)
     assert.equal(await row(page, 'ov-1736').locator('.g-landing-said').first().isVisible(), true, 'opened, it says why it failed')

@@ -114,10 +114,11 @@
 .g-landings[data-phone] .g-landing-line .g-key { display: none; }
 /* A narrow list (1024 or 1280 with the orchestrator docked is 584 px) gives the title the room: a closed row leaves its review
    rounds out and an opened one says them, where the note gives way (ov-1978). A list under 720 px took a Failed title down to
-   163 px; 1024's 896 with the orchestrator folded keeps them. Beside the orchestrator on the smallest iPads (324 to 368 px)
-   the note gives way too, and the opened row says it (ov-2025). */
+   163 px; 1024's 896 with the orchestrator folded keeps them. Where the page is a phone's width beside the orchestrator (an
+   upright iPad), and on a phone under 380 px, the note gives way too, and the opened row says it (ov-2025). */
 @container g-landings (width < 720px) { .g-landing-row:not([data-opened]) .g-landing-line .g-landing-rounds { display: none; } }
 @container g-landings (width < 380px) { .g-landing-line .g-landing-note { display: none; } }
+.g-shell[data-viewport="wide"] .g-landings[data-phone] .g-landing-note { display: none; }
 /* A phone's row and commit keep their width for the title, as ov-1751's phone drawing drops a row's meta (ov-1978). */
 .g-landings[data-phone] .g-landing-rounds { display: none; }
 .g-landings[data-phone] :is(.g-landing-top, .g-landing-line) { min-height: calc(var(--touch-h) + var(--sp-1)); }
@@ -218,6 +219,10 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-shell[data-narrow] .g-need { padding: 0; }
 .g-shell[data-narrow] .g-need-line { grid-template-columns: var(--glyph) minmax(0, 1fr) auto auto; height: var(--sp-12); padding: 0 var(--sp-4); }
 .g-shell[data-narrow] .g-need-line .g-key { display: none; }
+/* The open item's title is the question being answered: it wraps, as the app's does, and its line grows (ov-2025). */
+.g-need[data-open] .g-need-line { height: auto; min-height: var(--row-h-list); padding-block: var(--sp-2); }
+.g-shell[data-narrow] .g-need[data-open] .g-need-line { min-height: var(--sp-12); }
+.g-need[data-open] .g-need-line .g-title { overflow-wrap: anywhere; white-space: normal; }
 .g-shell[data-narrow] .g-need-card { border-radius: 0; }
 .g-shell[data-narrow] .g-need-body { padding: var(--sp-1) var(--sp-4) 0 calc(var(--sp-4) + var(--glyph) + var(--sp-3)); }
 .g-shell[data-narrow] .g-need-answers .ui-button { height: var(--sp-10); }
