@@ -226,6 +226,7 @@ const PlanRow = memo(function PlanRow({ id, active, opened, said, shared }: {
         <span className="g-plan-words">
           <span className="g-plan-title" title={row.detail ?? row.title}>{row.title}</span>
           <span className="g-plan-sub">{row.sub}{!!row.stepSince && <> · <InStep since={row.stepSince} shared={shared} /></>}</span>
+          {row.stale && <span className="g-plan-stale">{row.stale}</span>}
         </span>
         <span className="g-plan-time">{row.meta ?? (row.since !== undefined && <Age since={row.since} age={shared.age} />)}</span>
       </button>

@@ -44,8 +44,10 @@ pub struct Initiative {
     pub owner_ask: String,
     pub paused: bool,
     pub counts: StatusCounts,
-    /// The `done` or `cancelled` tickets its Next line or story names (ov-2028).
-    pub closed_named: Vec<String>,
+    /// The `done` or `cancelled` tickets its Next line names (ov-2028).
+    pub closed_next: Vec<String>,
+    /// The same, of its story.
+    pub closed_story: Vec<String>,
 }
 
 impl Store {
@@ -129,7 +131,8 @@ impl Store {
                 let id = get_uuid(r, 0)?;
                 let (next, story): (String, String) = (r.get(3)?, r.get(6)?);
                 Ok(Initiative {
-                    closed_named: keys.closed_in(&[&next, &story]),
+                    closed_next: keys.closed_in(&[&next]),
+                    closed_story: keys.closed_in(&[&story]),
                     id,
                     name: r.get(1)?,
                     outcome: r.get(2)?,

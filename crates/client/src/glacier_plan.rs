@@ -59,6 +59,10 @@ pub struct PlanRow {
     pub title: Value,
     /// What it is doing, why it waits, or what comes next.
     pub sub: String,
+    /// An initiative whose words name closed tickets: which words, and which tickets. A line of its own, so that
+    /// it takes no room from `sub` (ov-2028).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stale: Option<String>,
     /// A ticket's status, with how far its run is (0 to 1); an icon on the rest.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
@@ -309,17 +313,16 @@ pub fn plan(request: &Value) -> Value {
     let mut initiatives = 0;
     for theme in list("initiatives", "initiatives") {
         let (done, total) = (theme["done"].as_u64().unwrap_or(0), theme["total"].as_u64().unwrap_or(0));
-        let closed: Vec<&str> = theme["closed"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        let stale = stale(&theme);
         // Every ticket is done: it has nothing to say about order, unless its words are stale.
-        if total > 0 && done >= total && closed.is_empty() { continue; }
+        if total > 0 && done >= total && stale.is_none() { continue; }
         let (ask, next) = (text(&theme, "ask"), text(&theme, "next"));
         let sub = if !ask.is_empty() { format!("Waiting on you: {ask}") }
             else if !next.is_empty() { format!("Next: {next}") }
             else if theme["paused"] == true { "Paused".into() }
             else { "No next step yet".into() };
-        let sub = if closed.is_empty() { sub } else { format!("{} · {sub}", stale(&closed)) };
         out.row("initiatives", initiatives, PlanRow {
-            id: theme["id"].clone(), title: theme["name"].clone(), icon: Some("route"), sub, meta: Some(format!("{done} of {total}")),
+            id: theme["id"].clone(), title: theme["name"].clone(), icon: Some("route"), sub, stale, meta: Some(format!("{done} of {total}")),
             detail: (!text(&theme, "outcome").is_empty()).then(|| theme["outcome"].clone()),
             edit: (request["edit"] == true).then(|| next.to_string()),
             ..PlanRow::default()
@@ -346,14 +349,27 @@ pub fn plan(request: &Value) -> Value {
     json!({ "changes": { "planSection": { "put": out.sections }, "planRow": { "put": out.rows } } })
 }
 
-/// What a row says of a theme whose words name closed tickets (ov-2028).
-fn stale(keys: &[&str]) -> String {
-    let which = match keys {
+/// What a row says of a theme whose words name closed tickets: which words, so it is known what to rewrite
+/// (ov-2028). `None` of one that names none.
+fn stale(theme: &Value) -> Option<String> {
+    let of = |field: &str| -> Vec<&str> { theme[field].as_array().into_iter().flatten().filter_map(Value::as_str).collect() };
+    let (next, story) = (of("closedNext"), of("closedStory"));
+    let words = match (next.is_empty(), story.is_empty()) {
+        (true, true) => return None,
+        (false, true) => "the Next line names",
+        (true, false) => "the story names",
+        (false, false) => "the Next line and story name",
+    };
+    let mut keys = next;
+    for key in story {
+        if !keys.contains(&key) { keys.push(key); }
+    }
+    let which = match keys.as_slice() {
         [one] => (*one).into(),
         [first @ .., last] if keys.len() <= 3 => format!("{} and {last}", first.join(", ")),
         _ => format!("{}, {} and {} more", keys[0], keys[1], keys.len() - 2),
     };
-    format!("Stale, names closed {which}")
+    Some(format!("Stale: {words} closed {which}"))
 }
 
 fn count(n: u64) -> String { if n == 0 { String::new() } else { n.to_string() } }

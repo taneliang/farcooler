@@ -39,7 +39,7 @@ pub(crate) fn sections_json(s: &pb::PlanSections) -> serde_json::Value {
         "next": s.next.as_ref().map(|n| json!({ "digest": n.digest.to_string(), "total": n.total, "tickets": tickets(&n.tickets) })),
         "initiatives": s.initiatives.as_ref().map(|i| json!({ "digest": i.digest.to_string(), "initiatives": i.initiatives.iter().map(|i| {
             let c = i.counts.unwrap_or_default();
-            json!({ "id": id(&i.theme_id), "name": i.name, "outcome": i.outcome, "next": i.next, "ask": i.owner_ask, "paused": i.paused, "closed": i.closed_named,
+            json!({ "id": id(&i.theme_id), "name": i.name, "outcome": i.outcome, "next": i.next, "ask": i.owner_ask, "paused": i.paused, "closedNext": i.closed_next, "closedStory": i.closed_story,
                 "done": c.done, "total": c.backlog + c.todo + c.needs_decision + c.in_progress + c.in_review + c.done + c.cancelled })
         }).collect::<Vec<_>>() })),
         "rulings": s.rulings.as_ref().map(|r| json!({ "digest": r.digest.to_string(), "total": r.total, "rulings": r.rulings.iter().map(|r| json!({

@@ -82,20 +82,27 @@ fn the_four_sections_in_order_with_their_counts() {
 }
 
 #[test]
-fn a_theme_naming_closed_tickets_says_it_is_stale() {
-    let sub = |closed: Value, at: usize| {
+fn a_theme_naming_closed_tickets_says_which_words_are_stale() {
+    let row = |next: Value, story: Value, at: usize| {
         let mut request = whole();
-        request["initiatives"]["initiatives"][at]["closed"] = closed;
+        request["initiatives"]["initiatives"][at]["closedNext"] = next;
+        request["initiatives"]["initiatives"][at]["closedStory"] = story;
         let out = plan(&request);
-        out["changes"]["planRow"]["put"].as_array().unwrap().iter().find(|r| r["id"] == ["a", "b", "c"][at])
-            .map(|r| r["sub"].as_str().unwrap().to_string())
+        out["changes"]["planRow"]["put"].as_array().unwrap().iter().find(|r| r["id"] == ["a", "b", "c"][at]).cloned()
     };
-    assert_eq!(sub(json!(["ov-5"]), 0).unwrap(), "Stale, names closed ov-5 · Next: ov-1742, the shell");
-    assert_eq!(sub(json!(["ov-5", "ov-6"]), 1).unwrap(), "Stale, names closed ov-5 and ov-6 · Waiting on you: ov-1747's run");
-    assert_eq!(sub(json!(["ov-1", "ov-2", "ov-3", "ov-4"]), 0).unwrap(), "Stale, names closed ov-1, ov-2 and 2 more · Next: ov-1742, the shell");
+    let stale = |next, story| row(next, story, 0).unwrap()["stale"].as_str().unwrap().to_string();
+    assert_eq!(stale(json!(["ov-5"]), json!([])), "Stale: the Next line names closed ov-5");
+    assert_eq!(stale(json!([]), json!(["ov-5", "ov-6"])), "Stale: the story names closed ov-5 and ov-6");
+    assert_eq!(stale(json!(["ov-5"]), json!(["ov-5", "ov-6"])), "Stale: the Next line and story name closed ov-5 and ov-6");
+    assert_eq!(stale(json!(["ov-1", "ov-2"]), json!(["ov-3", "ov-4"])), "Stale: the Next line and story name closed ov-1, ov-2 and 2 more");
+    // The ask and the Next line are said as they are without it, on their own line.
+    let asked = row(json!(["ov-5"]), json!([]), 1).unwrap();
+    assert_eq!(asked["sub"], "Waiting on you: ov-1747's run");
+    assert_eq!(row(json!(["ov-5"]), json!([]), 0).unwrap()["sub"], "Next: ov-1742, the shell");
     // A theme whose tickets are all done is left out, unless its words are stale.
-    assert_eq!(sub(json!([]), 2), None);
-    assert_eq!(sub(json!(["ov-5"]), 2).unwrap(), "Stale, names closed ov-5 · No next step yet");
+    assert_eq!(row(json!([]), json!([]), 2), None);
+    assert_eq!(row(json!([]), json!(["ov-5"]), 2).unwrap()["sub"], "No next step yet");
+    assert!(row(json!([]), json!([]), 0).unwrap().get("stale").is_none());
 }
 
 #[test]

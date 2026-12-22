@@ -103,7 +103,8 @@ async fn compose(
             owner_ask: line(&i.owner_ask),
             paused: i.paused,
             counts: Some(pb_counts(&i.counts)),
-            closed_named: i.closed_named,
+            closed_next: i.closed_next,
+            closed_story: i.closed_story,
         }).collect(),
     };
     initiatives.digest = digest(&initiatives);

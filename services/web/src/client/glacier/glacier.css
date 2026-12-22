@@ -149,15 +149,15 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-plan-icon { display: grid; place-items: center; width: var(--glyph); height: var(--glyph); color: var(--text-faint); }
 .g-plan-line .g-key { overflow: hidden; color: var(--text-faint); line-height: var(--lh-body); white-space: nowrap; }
 .g-plan-words { min-width: 0; }
-.g-plan-title, .g-plan-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.g-plan-sub, .g-plan-time { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.g-plan-title, .g-plan-sub, .g-plan-stale { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-plan-sub, .g-plan-stale, .g-plan-time { color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .g-plan-time { line-height: var(--lh-body); }
 .g-plan-row:hover { background: var(--bg-hover); }
 .g-plan-row[data-active], .g-plan-row[data-opened], .g-plan-row[data-active]:hover, .g-plan-row[data-opened]:hover { background: var(--bg-selected); }
 /* Faint text on the selected fill is under 4.5:1 in dark (ov-1751). */
-:is(.g-plan-row[data-active], .g-plan-row[data-opened]) :is(.g-key, .g-plan-sub, .g-plan-time, .g-plan-icon) { color: var(--text-muted); }
+:is(.g-plan-row[data-active], .g-plan-row[data-opened]) :is(.g-key, .g-plan-sub, .g-plan-stale, .g-plan-time, .g-plan-icon) { color: var(--text-muted); }
 /* An opened row says its line whole, and so does every row of a phone, which is too narrow for most titles (ov-1751). */
-:is(.g-plan-row[data-opened], .g-plan[data-phone]) :is(.g-plan-title, .g-plan-sub) { overflow-wrap: anywhere; white-space: normal; }
+:is(.g-plan-row[data-opened], .g-plan[data-phone]) :is(.g-plan-title, .g-plan-sub, .g-plan-stale) { overflow-wrap: anywhere; white-space: normal; }
 .g-plan-open, .g-plan-next { display: grid; gap: var(--sp-2); justify-items: start; padding: 0 var(--sp-4) var(--sp-3) var(--g-under); }
 .g-plan-open p { margin: 0; max-width: var(--measure); color: var(--text-muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .g-plan-next .ui-field { width: 100%; max-width: var(--measure); }

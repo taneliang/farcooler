@@ -344,6 +344,11 @@ export interface PlanRow {
 	title: string;
 	/** What it is doing, why it waits, or what comes next. */
 	sub: string;
+	/**
+	 * An initiative whose words name closed tickets: which words, and which tickets. A line of its own, so that
+	 * it takes no room from `sub` (ov-2028).
+	 */
+	stale?: string;
 	/** A ticket's status, with how far its run is (0 to 1); an icon on the rest. */
 	glyph?: 'todo' | 'run' | 'ask' | 'done' | 'fail';
 	progress?: number;

@@ -6521,8 +6521,10 @@ message PlanInitiative {
   string owner_ask = 5;
   bool paused = 6;
   PlanStatusCounts counts = 7;
-  // As `BoardThemeView.closed_named` (ov-2028).
-  repeated string closed_named = 8;
+  // The `done` or `cancelled` tickets its Next line names, and those its story
+  // names, so a page can say which words are stale (ov-2028).
+  repeated string closed_next = 8;
+  repeated string closed_story = 9;
 }
 
 // `landing.close` (ov-1891), at `control`, behind `landing_close`: close a

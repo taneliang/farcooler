@@ -79,7 +79,11 @@ fn a_theme_naming_a_closed_key_is_flagged() {
     store.update_theme(theme, &words, Actor::Manager).unwrap();
     let said = || {
         let plan = store.plan(main, i64::MIN).unwrap().themes.remove(0).closed_named;
-        let section = store.live_initiatives(main).unwrap().into_iter().next().map(|i| i.closed_named);
+        let section = store.live_initiatives(main).unwrap().into_iter().next().map(|i| {
+            let mut both = i.closed_next;
+            both.extend(i.closed_story.into_iter().filter(|k| !both.contains(k)).collect::<Vec<_>>());
+            both
+        });
         assert!(section.is_none_or(|s| s == plan), "both reads say the same");
         plan
     };

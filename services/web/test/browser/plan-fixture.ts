@@ -41,7 +41,7 @@ export const planRows = (now: number): Row[] => [
   ticket('next', 3, 'ov-1738', 'Engine: give the long-board test the gate’s ten minutes', 'Starts when a slot frees', { glyph: 'todo' }),
   ticket('next', 4, 'ov-1739', 'Web: a long typed message arrives as typed, not as a paste', 'Starts when a slot frees', { glyph: 'todo' }),
   initiative(0, 'calm', 'Calm UI', 'ov-1742, the shell', '4 of 9'),
-  { ...initiative(1, 'gate', 'The gate under load', 'ov-1738', '7 of 10'), sub: 'Waiting on you: ov-1747’s test run' },
+  { ...initiative(1, 'gate', 'The gate under load', 'ov-1738', '7 of 10'), sub: 'Waiting on you: ov-1747’s test run', stale: 'Stale: the Next line names closed ov-1980 and ov-2011' },
   ruling(0, 'ov-1748', 'Not reverting ov-1745: the flake is ov-1734’s test', 'Main’s red came from a test that read the hold too early.', 'Revert ov-1745 by hand.', now - 240 * min),
   ruling(1, 'ov-1746', 'Lucide for icons: ISC, not tied to a product', 'It covers every icon the drawings use.', 'Swap the sprite; the names are ours.', now - 600 * min),
 ]

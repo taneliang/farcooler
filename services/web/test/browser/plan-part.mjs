@@ -113,6 +113,12 @@ await test('the four sections in order, each ticket with its step or why it wait
   assert.equal(await said(line(page, 'ov-1744')), 'ov-1744 Gate: one compile serves the binaries and the tests Lander · in the gate, CI · 14m in this step 22m')
   assert.equal(await said(row(page, 'ov-1742').locator('.g-plan-sub')), 'Starts when ov-1741 lands')
   assert.equal(await said(line(page, 'Calm UI')), 'Calm UI Next: ov-1742, the shell 4 of 9')
+  // Stale words are a line under the ask, which is said whole (ov-2028).
+  const gate = row(page, 'The gate under load')
+  assert.equal(await said(gate.locator('.g-plan-sub')), 'Waiting on you: ov-1747’s test run')
+  assert.equal(await said(gate.locator('.g-plan-stale')), 'Stale: the Next line names closed ov-1980 and ov-2011')
+  const [ask, stale] = await Promise.all(['.g-plan-sub', '.g-plan-stale'].map(of => gate.locator(of).evaluate(n => ({ top: n.getBoundingClientRect().top, bottom: n.getBoundingClientRect().bottom, cut: n.scrollWidth > n.clientWidth }))))
+  assert.deepEqual([stale.top >= ask.bottom, ask.cut, stale.cut], [true, false, false])
   assert.deepEqual(await page.locator('.g-plan-row .ui-status').evaluateAll(nodes => nodes.map(n => n.dataset.status)), ['run', 'run', 'run', 'ask', 'ask', 'todo', 'todo', 'todo'])
 }))
 
