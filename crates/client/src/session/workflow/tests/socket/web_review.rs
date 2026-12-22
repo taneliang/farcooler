@@ -53,16 +53,26 @@ fn move_head(path: &Path) {
     git(path, &["commit", "-qam", "Replace the candidate"]);
 }
 
-async fn fixture() -> (Harness, ReviewFixture) {
-    fixture_with(true).await
+/// What holds the review fixture's ticket.
+#[derive(PartialEq)]
+enum Held {
+    /// A tracker run in the fixture engine, waiting for the owner's approval of the candidate.
+    ByARun,
+    /// Nothing: the board has no published workflow.
+    ByNothing,
+    /// The service's own engine, at rest in review: the board has a workflow, and no run was started.
+    AtRest,
 }
 
-/// The review fixture, with the tracker workflow deciding its candidate or not.
-async fn fixture_with(workflow: bool) -> (Harness, ReviewFixture) {
+async fn fixture() -> (Harness, ReviewFixture) {
+    fixture_with(Held::ByARun).await
+}
+
+async fn fixture_with(held: Held) -> (Harness, ReviewFixture) {
     use farcooler_store::models::{Actor, TaskUpdate};
 
     let mut fixture = None;
-    let harness = start_with_service(|db, workspace, service| {
+    let harness = start_with_engine(held == Held::AtRest, |db, workspace, service| {
         let checkout = db.parent().unwrap().join("checkout");
         fs::create_dir_all(checkout.join("reports")).unwrap();
         git(&checkout, &["init", "-qb", "main"]);
@@ -164,7 +174,14 @@ async fn fixture_with(workflow: bool) -> (Harness, ReviewFixture) {
                 Actor::User,
             )
             .unwrap();
-        if !workflow {
+        if held == Held::AtRest {
+            use farcooler_store::{models::TaskStatus, workflow_publication::Write};
+            service.store.set_task_status(task.id, TaskStatus::InReview, Actor::User).unwrap();
+            service.store.workflow_wire_write(&workspace.to_string(), "publish", "publish", Write::Publish {
+                expected_pin: None, definition: &coding_definition(false), adapter: None, notifications: None, revision: 0,
+            }).unwrap();
+        }
+        if held != Held::ByARun {
             fixture = Some(ReviewFixture { checkout, ticket: task.id, key: task.key });
             return;
         }
@@ -422,7 +439,7 @@ async fn web_review_socket_takes_the_owners_verdict_on_a_ticket_in_review() {
     use farcooler_protocol::v1::{TaskNoteKind, TaskStatus as Wire};
     use farcooler_store::{Actor, TaskStatus};
 
-    let (h, fixture) = fixture_with(false).await;
+    let (h, fixture) = fixture_with(Held::ByNothing).await;
     let (workspace, task, key) = (h.workspace, fixture.ticket, fixture.key.clone());
     let in_review = || h.service.store.set_task_status(task, TaskStatus::InReview, Actor::User).unwrap();
     let session = Session::connect_local(&h.socket).await.unwrap();
@@ -469,6 +486,123 @@ async fn web_review_socket_takes_the_owners_verdict_on_a_ticket_in_review() {
     assert!(matches!(stale, Err(SessionError::Refused { what, .. }) if what == "review_stale"));
     assert_eq!(status().await, Wire::InReview as i32);
     h.shutdown().await;
+}
+
+/// An agent's terminal on the review fixture's ticket, starting.
+fn agent_on(h: &Harness, task: Uuid) -> farcooler_core::Result<farcooler_store::models::Terminal> {
+    let store = &h.service.store;
+    let tree = store.get_task(task).unwrap().worktree_id.unwrap();
+    store.create_terminal_for_task(tree, "worker", "claude", farcooler_protocol::v1::TerminalIntent::Running, 80, 24, Some(task))
+}
+
+/// The verdicts on the notes of `task`, oldest first.
+async fn decisions(session: &Session, task: Uuid) -> Vec<String> {
+    use farcooler_protocol::v1::TaskNoteKind;
+    session.task_record(task).await.unwrap().notes.into_iter()
+        .filter(|n| n.kind == TaskNoteKind::Decision as i32).map(|n| n.body).collect()
+}
+
+/// A board with a published workflow: its engine tracks every open card, so a hand move is refused, and the owner's
+/// verdict on a ticket at rest goes through the engine instead (ov-2032).
+#[tokio::test]
+async fn web_review_socket_moves_a_ticket_at_rest_through_its_engine() {
+    use farcooler_protocol::v1::TaskStatus as Wire;
+    use farcooler_store::{Actor, TaskStatus, models::NoteKind};
+
+    for (edit, said, to) in [
+        (json!({"action":"approve"}), "Approved. {key} is done.", Wire::Done),
+        (json!({"action":"request","body":"Keep the old file name."}), "Added to {key}. No agent is working on it.", Wire::InProgress),
+    ] {
+        let (h, fixture) = fixture_with(Held::AtRest).await;
+        let (workspace, task) = (h.workspace, fixture.ticket);
+        assert!(h.service.store.task_is_tracked_ticket(task).unwrap(), "the engine holds it at rest");
+        assert!(h.service.store.set_task_status(task, TaskStatus::Done, Actor::User).is_err(), "no hand moves it");
+        assert!(agent_on(&h, task).is_err(), "and none puts an agent on it, so there is never one to tell");
+        let session = Session::connect_local(&h.socket).await.unwrap();
+        let read = async |req: Value| session.web_review(workspace, task, serde_json::from_value(req).unwrap()).await;
+        let view = read(json!({"view":"changes"})).await.unwrap();
+        assert!(view["approval"].is_null());
+        assert_eq!(view["verdict"]["approve"], "Approve");
+        let taken = read(json!({"view":"changes","position":view["position"],"edit":edit})).await.unwrap();
+        assert_eq!(taken["said"], said.replace("{key}", &fixture.key));
+        assert!(taken["verdict"].is_null());
+        assert_eq!(session.task_record(task).await.unwrap().task.unwrap().status, to as i32);
+        assert_eq!(decisions(&session, task).await.len(), 1);
+        let moved = h.service.store.notes_for(task, Some(NoteKind::StatusChange)).unwrap().pop().unwrap();
+        assert_eq!(moved.actor, Actor::User, "its history names the owner");
+        h.service.stop_workflows().await.unwrap();
+        h.shutdown().await;
+    }
+}
+
+/// Request changes with an agent that can't take a message, on a ticket nothing holds and on one a run holds. The
+/// ticket keeps the words either way, and the page says what became of both. A ticket that moved refuses the same
+/// press again, so its agent can't be sent the words twice.
+#[tokio::test]
+async fn web_review_socket_requests_changes_with_an_agent() {
+    use farcooler_protocol::v1::TaskStatus as Wire;
+    use farcooler_store::{Actor, TaskStatus};
+
+    for (held, to) in [(Held::ByNothing, Wire::InProgress), (Held::ByARun, Wire::InReview)] {
+        let (h, fixture) = fixture_with(held).await;
+        let (workspace, task, key) = (h.workspace, fixture.ticket, fixture.key.clone());
+        h.service.store.set_task_status(task, TaskStatus::InReview, Actor::User).unwrap();
+        agent_on(&h, task).unwrap();
+        let session = Session::connect_local(&h.socket).await.unwrap();
+        let read = async |req: Value| session.web_review(workspace, task, serde_json::from_value(req).unwrap()).await;
+        let view = read(json!({"view":"changes"})).await.unwrap();
+        assert_eq!(view["verdict"]["send"], "Send to the agent");
+        let press = json!({"view":"changes","position":view["position"],"edit":{"action":"request","body":"Keep it."}});
+        let asked = read(press.clone()).await.unwrap();
+        let said = asked["said"].as_str().unwrap();
+        assert!(said.starts_with(&format!("Added to {key}. ")), "{said}");
+        assert!(!said.contains("No agent is working on it."), "{said}");
+        assert_eq!(said.ends_with(&format!(" {key} is still in review.")), to == Wire::InReview, "{said}");
+        assert_eq!(session.task_record(task).await.unwrap().task.unwrap().status, to as i32);
+        assert_eq!(decisions(&session, task).await.len(), 1);
+        if to == Wire::InProgress {
+            assert!(matches!(read(press).await, Err(SessionError::Refused { what, .. }) if what == "review_settled"));
+            assert_eq!(decisions(&session, task).await.len(), 1);
+        }
+        h.shutdown().await;
+    }
+}
+
+/// A run holds the ticket and doesn't wait on this candidate: no Approve is offered or taken, and Request changes
+/// leaves the words without moving the card. The same when the engine can't be read (ov-2032).
+#[tokio::test]
+async fn web_review_socket_moves_nothing_a_run_holds() {
+    use farcooler_protocol::v1::TaskStatus as Wire;
+    use farcooler_store::{Actor, TaskStatus};
+
+    for unreadable in [false, true] {
+        let (h, fixture) = fixture_with(if unreadable { Held::AtRest } else { Held::ByARun }).await;
+        let (workspace, task, key) = (h.workspace, fixture.ticket, fixture.key.clone());
+        let session = Session::connect_local(&h.socket).await.unwrap();
+        if unreadable {
+            // The connection keeps the engine it opened with, which now answers nothing.
+            session.web_review(workspace, task, serde_json::from_value(json!({"view":"changes"})).unwrap()).await.unwrap();
+            h.service.stop_workflows().await.unwrap();
+        } else {
+            h.service.store.set_task_status(task, TaskStatus::InReview, Actor::User).unwrap();
+            move_head(&fixture.checkout);
+        }
+        let read = async |req: Value| session.web_review(workspace, task, serde_json::from_value(req).unwrap()).await;
+        let view = read(json!({"view":"changes"})).await.unwrap();
+        assert!(view["approval"].is_null());
+        assert!(view["verdict"]["approve"].is_null(), "{}", view["verdict"]);
+        assert_eq!(view["verdict"]["request"], "Request changes");
+        let approve = read(json!({"view":"changes","position":view["position"],"edit":{"action":"approve"}})).await;
+        assert!(matches!(approve, Err(SessionError::Refused { what, .. }) if what == "review_held"));
+        assert!(decisions(&session, task).await.is_empty(), "nothing was approved");
+        let asked = read(json!({"view":"changes","position":view["position"],"edit":{"action":"request","body":"Keep it."}}))
+            .await.unwrap();
+        assert_eq!(asked["said"], format!("Added to {key}. No agent is working on it. {key} is still in review."));
+        assert_eq!(asked["verdict"]["request"], "Request changes");
+        assert_eq!(session.task_record(task).await.unwrap().task.unwrap().status, Wire::InReview as i32);
+        assert_eq!(decisions(&session, task).await.len(), 1);
+        h.shutdown().await;
+    }
 }
 
 /// Private browser harness. The browser drives the production screen and

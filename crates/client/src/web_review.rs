@@ -70,17 +70,17 @@ pub enum Edit {
     Review { reviewed: bool },
     Comment { body: String },
     /// The owner's verdict on a ticket in review (ov-2032): the candidate is
-    /// good. Moves the ticket to Done, unless its workflow decides (`approval`).
+    /// good. Moves the ticket to Done. Refused while a workflow run holds it.
     Approve,
     /// The owner's verdict: what should change. It goes to the ticket's agent
-    /// and onto the ticket, which goes back to In progress unless its workflow
-    /// holds it.
+    /// and onto the ticket, which goes back to In progress unless a workflow
+    /// run holds it.
     Request { body: String },
 }
 
 /// What the owner can say of a ticket in review, from its Changes (ov-2032).
-/// `approve` is absent when the workflow's own Approve (`approval`) stands
-/// in for it. `send` names where Request changes goes: the agent, or the
+/// `approve` is absent while a workflow run holds the ticket, whether or not
+/// the run's own Approve (`approval`) is there to stand in for it. `send` names where Request changes goes: the agent, or the
 /// ticket when none is working on it.
 pub fn verdict(approve: bool, agent: bool) -> Value {
     json!({
@@ -92,19 +92,24 @@ pub fn verdict(approve: bool, agent: bool) -> Value {
     })
 }
 
-/// What the Changes view says once a verdict is taken. `agent`: what became of
-/// the message to the ticket's agent, `Err` with the word it was refused with.
-pub fn verdict_said(edit: &Edit, key: &str, moved: bool, agent: Option<Result<(), &str>>) -> String {
-    match (edit, agent) {
-        (Edit::Approve, _) if moved => format!("Approved. {key} is done."),
-        (Edit::Approve, _) => format!("Approved {key}."),
-        (Edit::Request { .. }, Some(Ok(()))) => format!("Sent to {key}’s agent."),
-        (Edit::Request { .. }, Some(Err(why))) => {
-            format!("Added to {key}. {}", conversation_words::unsent("the agent", why))
-        }
-        (Edit::Request { .. }, None) => format!("Added to {key}. No agent is working on it."),
-        _ => String::new(),
+/// What the Changes view says once a ticket is approved here.
+pub fn approved_said(key: &str) -> String {
+    format!("Approved. {key} is done.")
+}
+
+/// What the Changes view says once changes are requested. `moved`: the ticket
+/// went back to In progress. `agent`: what became of the message to the
+/// ticket's agent, `Err` with the word it was refused with.
+pub fn request_said(key: &str, moved: bool, agent: Option<Result<(), &str>>) -> String {
+    let mut said = match agent {
+        Some(Ok(())) => format!("Sent to {key}’s agent."),
+        Some(Err(why)) => format!("Added to {key}. {}", conversation_words::unsent("the agent", why)),
+        None => format!("Added to {key}. No agent is working on it."),
+    };
+    if !moved {
+        said.push_str(&format!(" {key} is still in review."));
     }
+    said
 }
 
 /// The message Request changes sends the ticket's agent, and the note it
@@ -441,6 +446,7 @@ pub fn failure(word: &str, code: &str, what: &str) -> &'static str {
         (_, _, "review_worktree") => "The ticket’s worktree is no longer available.",
         (_, _, "review_comment") => "Enter an inline comment.",
         (_, _, "review_request") => "Say what should change.",
+        (_, _, "review_held") => "The ticket’s workflow decides this. Refresh to see what it’s waiting for.",
         (_, _, "review_settled") => "This ticket is no longer in review. Refresh to see where it is.",
         (_, "not-found", _) => "The ticket or path is no longer available.",
         (_, "capability-unsupported", _) | ("runner_too_old", _, _) => {
@@ -465,8 +471,7 @@ mod tests {
     /// Request changes says where it went, and when the agent didn't take it, why in words a person reads (ov-2032).
     #[test]
     fn request_changes_says_what_became_of_it() {
-        let request = Edit::Request { body: "Keep it.".into() };
-        let said = |agent| verdict_said(&request, "wo-3", true, agent);
+        let said = |agent| request_said("wo-3", true, agent);
         assert_eq!(said(Some(Ok(()))), "Sent to wo-3’s agent.");
         assert_eq!(said(None), "Added to wo-3. No agent is working on it.");
         assert_eq!(said(Some(Err("busy"))), "Added to wo-3. The agent takes messages only between turns, so this one wasn’t sent. Send it again when the turn ends.");
@@ -475,6 +480,7 @@ mod tests {
         assert_eq!(said(Some(Err("not_running"))), "Added to wo-3. The agent isn’t running, so the message wasn’t sent.");
         assert!(said(Some(Err("timed_out"))).contains("may have been sent"));
         assert_eq!(said(Some(Err("a word from a newer runner"))), "Added to wo-3. The message wasn’t sent.");
+        assert_eq!(request_said("wo-3", false, Some(Ok(()))), "Sent to wo-3’s agent. wo-3 is still in review.");
     }
 
     #[test]

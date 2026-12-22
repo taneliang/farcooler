@@ -35,6 +35,9 @@
 // acceptance), and writes OUT/review.json: per device, the taps from Needs you
 // to the diff and to Approve, and whether anything was stacked over the diff;
 // then Request changes on each, one with an agent, and what became of it.
+// WORKDAY_WORKFLOW=1 with it walks a board with a published workflow, whose
+// engine holds every open ticket: the verdicts move them through it, and none
+// has an agent, which the runner refuses to put on such a ticket by hand.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -70,6 +73,9 @@ const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.
 const flows = []
 /// Which of the flows after the devices' sign-in to walk: all, or `review` alone (ov-2032).
 const only = process.env.FLOWS ?? ''
+/// The runner's board has a published workflow (web_workday_runner), so its engine moves the tickets.
+const engine = !!process.env.WORKDAY_WORKFLOW
+if (engine && only !== 'review') throw new Error('WORKDAY_WORKFLOW walks FLOWS=review alone')
 const walks = name => !only || only.split(',').includes(name)
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
 
@@ -477,7 +483,18 @@ await appWalk(async stub => {
     const r = cli(runner, ['task', 'create', '--json', '--title', title, ...(worktree ? ['--worktree', worktree] : [])])
     let key = null
     try { const j = JSON.parse(r.stdout); key = j.task?.key ?? j.key } catch {}
-    if (key && status) cli(runner, ['task', 'set', key, '--status', status])
+    if (key && status && engine) {
+      // The engine holds the ticket from its creation: only its own move, as the owner, puts it in a column.
+      const board = JSON.parse(cli(runner, ['workspace', 'list', '--json']).stdout)
+      const id = (board.workspaces ?? board)[0].id
+      const { state } = JSON.parse(cli(runner, ['workflow', 'get', id, '--json']).stdout)
+      const to = { in_progress: 'doing', in_review: 'review' }[status] ?? status
+      const { run, pin } = state.items[key]
+      if (to !== 'backlog') { // where a new ticket starts
+        cli(runner, ['workflow', 'move', id, key, '--to', to, '--run', run, '--pin', pin, '--command-id', `walk-${key}`,
+          '--revision', state.revision, '--epoch', state.epoch, '--sequence', (state.source_sequences['wire:owner'] ?? 0) + 1].map(String))
+      }
+    } else if (key && status) cli(runner, ['task', 'set', key, '--status', status])
     if (key) cli(runner, ['task', 'set', key, '--intent', `Why: ${title}.`, '--accept', 'It holds on a phone and a laptop', '--label', 'glacier'])
     return key
   }
@@ -498,7 +515,7 @@ await appWalk(async stub => {
     phone: 'Show the branch above the files',
   }
   const sentBack = Object.fromEntries(Object.entries(sendBacks).map(([device, title]) => [device, make(title, 'in_review', 'Review checkout')]))
-  if (walks('review')) cli(runner, ['terminal', 'create', 'Review checkout', '--preset', 'codex', '--task', sentBack.laptop])
+  if (!engine) cli(runner, ['terminal', 'create', 'Review checkout', '--preset', 'codex', '--task', sentBack.laptop])
   make('Write the release notes for 0.42', 'backlog')
   const tPane = make('Decide whether the pane keeps its width at 1100 px', 'todo')
   const tCopy = make('Pick the words for the runner sheet', 'todo')
@@ -818,7 +835,7 @@ await appWalk(async stub => {
       await changes.getByLabel('What should change').and(page.locator(':focus')).waitFor({ timeout: 5000 })
       await page.keyboard.type(words)
     })
-    await tapOn(f, 'tap', 'send it', changes.getByRole('button', { name: device === 'laptop' ? 'Send to the agent' : 'Add to the ticket', exact: true }))
+    await tapOn(f, 'tap', 'send it', changes.getByRole('button', { name: device === 'laptop' && !engine ? 'Send to the agent' : 'Add to the ticket', exact: true }))
     const said = changes.locator('[role="status"]').filter({ hasText: /^(Sent to|Added to) / })
     if (await f.wait('what became of it', () => said.waitFor({ timeout: 60_000 }))) r.said = (await said.innerText()).trim()
     const shown = JSON.parse(cli(runner, ['task', 'show', sentBack[device], '--json']).stdout || '{}')

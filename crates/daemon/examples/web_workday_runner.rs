@@ -181,6 +181,29 @@ async fn marker(root: &Path, name: &str) {
     }
 }
 
+/// The board as a runner with a published workflow has it (ov-2032): the engine runs, and tracks every open card.
+/// Not with `landing_fixture`, which writes the board's first engine state itself.
+async fn workflow_board(service: &Service, workspace: Uuid) {
+    use farcooler_store::workflow_publication::Write as Publication;
+    service
+        .store
+        .workflow_wire_write(
+            &workspace.to_string(),
+            "workday-publish",
+            "workday-publish",
+            Publication::Publish {
+                expected_pin: None,
+                definition: &farcooler_daemon::workflow_runtime::coding_definition(false),
+                adapter: None,
+                notifications: None,
+                revision: 0,
+            },
+        )
+        .unwrap();
+    service.start_workflows().unwrap();
+    service.track_tickets(None).await;
+}
+
 /// Seed a workflow group, then change its stage when the browser is watching.
 async fn landing_fixture(service: &Service, watcher: &Watcher, root: &Path, workspace: Uuid) {
     marker(root, "open-landing").await;
@@ -295,6 +318,9 @@ async fn main() {
         .await
         .unwrap();
     let workspace = prepare(&mut link, &service, &root).await;
+    if std::env::var_os("WORKDAY_WORKFLOW").is_some() {
+        workflow_board(&service, workspace).await;
+    }
     println!("ready");
     io::stdout().flush().unwrap();
 
@@ -303,5 +329,6 @@ async fn main() {
         _ = landing_fixture(&service, &watcher, &root, workspace) => {},
     }
     local_server.abort();
+    let _ = service.stop_workflows().await;
     let _ = service.tmux.kill_server().await;
 }

@@ -38,6 +38,11 @@ async fn start_seeded(seed: impl FnOnce(&std::path::Path, Uuid)) -> Harness {
 }
 
 async fn start_with_service(seed: impl FnOnce(&std::path::Path, Uuid, &Service)) -> Harness {
+    start_with_engine(false, seed).await
+}
+/// `own`: the service runs its own engine over its own store, tracking the board's open cards, as the daemon does
+/// at start. Otherwise the engine is a fixture beside it. End an `own` test with `stop_workflows`, then `shutdown`.
+async fn start_with_engine(own: bool, seed: impl FnOnce(&std::path::Path, Uuid, &Service)) -> Harness {
     let dir=farcooler_core::scratch::short("wf927");
     let mut runtime=Runtime::create(&dir.path().join("runtime")).await.unwrap();
     let handle=runtime.command_handle(&runtime.controller()).unwrap();
@@ -48,13 +53,14 @@ async fn start_with_service(seed: impl FnOnce(&std::path::Path, Uuid, &Service))
     let workspace=service.store.ensure_main_workspace(repo.id).unwrap().id;
     seed(&dir.path().join("runtime/workflow.sqlite"), workspace, &service);
     let worker=tokio::spawn(async move {runtime.run(rx).await.unwrap()});
+    if own { service.start_workflows().unwrap(); service.track_tickets(None).await; }
     service.store.bind_owner_device("phone",None).unwrap();
     let socket=dir.path().join("d.sock"); let listener=UnixListenerServer::bind(&socket).unwrap();
     let svc=service.clone(); let scope=Arc::new(AtomicI32::new(Scope::Control as i32)); let scope2=scope.clone();
     let server=tokio::spawn(async move {listener.serve(move |_| {
-        Some((HandshakeConfig {daemon_version:"fixture".into()},RpcFactory::new(svc.clone(),Watcher::new(svc.clone()),
-            Arc::new(tokio::sync::Notify::new()),Peer {client_id:Some("phone".into()),scope:Scope::try_from(scope2.load(Ordering::SeqCst)).unwrap()})
-            .with_workflow_fixture(handle.clone())))
+        let rpc=RpcFactory::new(svc.clone(),Watcher::new(svc.clone()),
+            Arc::new(tokio::sync::Notify::new()),Peer {client_id:Some("phone".into()),scope:Scope::try_from(scope2.load(Ordering::SeqCst)).unwrap()});
+        Some((HandshakeConfig {daemon_version:"fixture".into()},if own {rpc} else {rpc.with_workflow_fixture(handle.clone())}))
     }).await.unwrap()});
     Harness {_dir:dir,socket,workspace,service,scope,server,worker,stop}
 }

@@ -12,7 +12,7 @@ export type ReviewRoute = { view: 'directory' | 'file'; path: string } | { view:
 export type ReviewLinks = { files?: string | null; changes?: string | null; loading: string }
 type Approval = { item: string; action: WorkflowAction }
 type Edit = { action: 'review'; reviewed: boolean } | { action: 'comment'; body: string } | { action: 'approve' } | { action: 'request'; body: string }
-/// The owner's verdict on a ticket in review (ov-2032). No `approve` when the workflow's own Approve (`approval`) stands in.
+/// The owner's verdict on a ticket in review (ov-2032). No `approve` while a workflow run holds it.
 type Verdict = { approve?: string | null; request: string; field: string; send: string; cancel: string }
 type Line = {
   id: string; label: string; kind: string; sign: string; text: string; noNewline: boolean

@@ -1,16 +1,29 @@
 //! Ticket-linked review through the existing scoped runner methods.
 use super::{FilesPlace, Session, SessionError, task_note_append, web_board::on_board};
 use crate::{
-    web_board,
+    engine_page, web_board,
     web_review::{self, Candidate, Edit, Position, Request},
     workflow_presentation::{Action, ActionKind, Style},
 };
 use farcooler_protocol::{
     capability,
     v1::{self as pb, ErrorCode},
+    workflow_commands,
 };
+use farcooler_workflow::{Item, Phase};
 use serde_json::Value;
 use uuid::Uuid;
+
+/// Who moves a ticket's card (ov-2032): what decides which verdicts its Changes offer, and how one is sent.
+#[derive(Clone, Copy, PartialEq)]
+enum Holder {
+    /// No engine holds it: a person moves it (`task.set_status`).
+    Board,
+    /// The engine holds it at rest, with no run: whoever acts on this board's runs moves it (`workflow.move`).
+    AtRest,
+    /// A run holds it, this person may not act on it, or the engine couldn't be read. It isn't moved from here.
+    Workflow,
+}
 
 impl Session {
     pub async fn web_review(
@@ -92,17 +105,15 @@ impl Session {
                     Some(patch)
                 };
                 let mut notes = detail.notes;
-                // A verdict reads the workflow first: when it decides this candidate, its Approve stands in for ours,
-                // and the card is the workflow's to move.
-                let approval = if self.can(capability::WORKFLOW_COMMANDS)
-                    && view.position.comparison.scope() == "branch"
-                    && !changes.base_commit.is_empty()
-                {
-                    self.web_review_approval(workspace, &key, &changes.head_commit)
-                        .await
+                // A verdict is on the candidate: the branch against its base, with something in it.
+                let candidate = matches!(view.position.comparison, web_review::Comparison::Branch)
+                    && !changes.base_commit.is_empty();
+                let (holder, approval) = if candidate {
+                    self.web_review_holder(workspace, &key, &changes.head_commit).await?
                 } else {
-                    None
+                    (Holder::Workflow, None)
                 };
+                let candidate = candidate && !changes.files.is_empty();
                 let mut in_review = in_review;
                 let mut said = None;
                 match edit {
@@ -125,11 +136,11 @@ impl Session {
                         notes.push(self.task_note_record(note).await?);
                     }
                     Some(verdict @ (Edit::Approve | Edit::Request { .. })) => {
-                        if !in_review || matches!(view.position.comparison, web_review::Comparison::Local) {
+                        if !in_review || !candidate {
                             return Err(refused(ErrorCode::InvalidArgument, "review_settled"));
                         }
                         let (note, words, moved) = self
-                            .web_review_verdict(ticket, &key, &changes.head_commit, agent, approval.is_some(), &verdict)
+                            .web_review_verdict((workspace, ticket, &key), &changes.head_commit, agent, holder, &verdict)
                             .await?;
                         notes.push(note);
                         said = Some(words);
@@ -137,10 +148,8 @@ impl Session {
                     }
                     None => {}
                 }
-                // Ours only on the candidate: the branch against its base, with something in it.
-                let verdict = (in_review && matches!(view.position.comparison, web_review::Comparison::Branch)
-                    && !changes.base_commit.is_empty() && !changes.files.is_empty())
-                    .then(|| web_review::verdict(approval.is_none(), agent.is_some()));
+                let verdict = (in_review && candidate)
+                    .then(|| web_review::verdict(holder != Holder::Workflow, agent.is_some()));
                 let mut out = view.view(
                     patch.as_ref(),
                     &notes,
@@ -157,65 +166,134 @@ impl Session {
         }
     }
 
-    /// Take the owner's verdict on the candidate at `head` (ov-2032): Request changes goes to `agent` first, then
-    /// both move the card, unless its workflow holds it (`owned`), and leave a note on it. Answers the note, what the
-    /// page says, and whether the card moved.
+    /// Take the owner's verdict on the candidate at `head` (ov-2032). Approve moves the card, then leaves a note.
+    /// Request changes leaves the note first and moves the card next, so the agent is told last: whatever fails
+    /// before that, a retry can't send it the words twice. A card that isn't ours to move stays where it is.
+    /// Answers the note, what the page says, and whether the card moved.
     async fn web_review_verdict(
         &self,
-        ticket: Uuid,
-        key: &str,
+        card: (Uuid, Uuid, &str),
         head: &str,
         agent: Option<Uuid>,
-        owned: bool,
+        holder: Holder,
         verdict: &Edit,
     ) -> Result<(pb::TaskNote, String, bool), SessionError> {
+        let (_, ticket, key) = card;
         let head = head.get(..12).unwrap_or(head);
-        let (body, to, told) = match verdict {
-            // The workflow's own Approve stands in for this one, and the page offers only that.
-            Edit::Approve if owned => return Err(refused(ErrorCode::InvalidArgument, "review_settled")),
-            Edit::Request { body } if body.trim().is_empty() => {
-                return Err(refused(ErrorCode::InvalidArgument, "review_request"));
-            }
-            Edit::Request { body } => {
-                let message = web_review::request_message(key, body);
-                // What the agent is told is what the note on the ticket says. A lost link ends the verdict here, before
-                // anything moves; any other refusal still leaves the note.
-                let told = match agent {
-                    Some(terminal) => match self.compose(terminal, &message, &[]).await {
-                        Ok(_) => Some(Ok(())),
-                        Err(SessionError::Refused { what, .. }) => Some(Err(what)),
-                        Err(SessionError::TimedOut { .. }) => Some(Err("timed_out".to_string())),
-                        Err(e) if e.is_disconnect() => return Err(e),
-                        Err(_) => Some(Err(String::new())),
-                    },
-                    None => None,
-                };
-                (format!("{message} (at {head})"), pb::TaskStatus::InProgress, told)
-            }
-            _ => (format!("Approved at {head}."), pb::TaskStatus::Done, None),
+        let note = async |body: String| {
+            self.task_note_record(task_note_append(ticket, pb::TaskNoteKind::Decision, &body)).await
         };
-        let moved = !owned;
-        if moved {
-            self.web_review_move(ticket, to).await?;
+        let Edit::Request { body } = verdict else {
+            if holder == Holder::Workflow {
+                return Err(refused(ErrorCode::InvalidArgument, "review_held"));
+            }
+            if !self.web_review_move(card, holder, pb::TaskStatus::Done).await? {
+                return Err(refused(ErrorCode::InvalidArgument, "review_settled"));
+            }
+            return Ok((note(format!("Approved at {head}.")).await?, web_review::approved_said(key), true));
+        };
+        if body.trim().is_empty() {
+            return Err(refused(ErrorCode::InvalidArgument, "review_request"));
         }
-        let note = self.task_note_record(task_note_append(ticket, pb::TaskNoteKind::Decision, &body)).await?;
-        Ok((note, web_review::verdict_said(verdict, key, moved, told.as_ref().map(|t| t.as_ref().map(|_| ()).map_err(String::as_str))), moved))
+        let message = web_review::request_message(key, body);
+        let note = note(format!("{message} (at {head})")).await?;
+        let moved = match self.web_review_move(card, holder, pb::TaskStatus::InProgress).await {
+            Err(SessionError::Refused { .. }) => false,
+            moved => moved?,
+        };
+        let told = match agent {
+            Some(terminal) => Some(match self.compose(terminal, &message, &[]).await {
+                Ok(_) => Ok(()),
+                Err(SessionError::Refused { what, .. }) => Err(what),
+                // Nobody knows whether it arrived. The words are on the ticket either way.
+                Err(e) if e.is_disconnect() || matches!(e, SessionError::TimedOut { .. }) => Err("timed_out".into()),
+                Err(_) => Err(String::new()),
+            }),
+            None => None,
+        };
+        let told = told.as_ref().map(|t| t.as_ref().map(|_| ()).map_err(String::as_str));
+        Ok((note, web_review::request_said(key, moved, told), moved))
     }
 
-    /// The owner's verdict moves the card, as the owner: `task.set_status`.
-    async fn web_review_move(&self, ticket: Uuid, to: pb::TaskStatus) -> Result<(), SessionError> {
-        let payload = pb::request::Payload::TaskSetStatus(pb::TaskSetStatus {
-            task_id: bytes::Bytes::copy_from_slice(ticket.as_bytes()),
-            status: to as i32,
-            actor: "user".into(),
-        });
-        self.value("task.set_status", Some(ticket), Some(payload)).await.map(|_| ())
+    /// The owner's verdict moves the card, as the owner. `false` when it isn't ours to move, or no longer in review.
+    async fn web_review_move(
+        &self,
+        (workspace, ticket, key): (Uuid, Uuid, &str),
+        holder: Holder,
+        to: pb::TaskStatus,
+    ) -> Result<bool, SessionError> {
+        match holder {
+            Holder::Workflow => return Ok(false),
+            Holder::Board => {
+                let payload = pb::request::Payload::TaskSetStatus(pb::TaskSetStatus {
+                    task_id: bytes::Bytes::copy_from_slice(ticket.as_bytes()),
+                    status: to as i32,
+                    actor: "user".into(),
+                });
+                return self.value("task.set_status", Some(ticket), Some(payload)).await.map(|_| true);
+            }
+            Holder::AtRest => {}
+        }
+        let column = if to == pb::TaskStatus::Done { "done" } else { "doing" };
+        // The engine takes a command against one revision of the whole board, so a stale answer is read again, as
+        // `engine_act` does, and sent only while the ticket is still in review.
+        for _ in 0..3 {
+            let (state, auth) = engine_page::decode(workspace, &self.read_workflow(workspace).await?)?;
+            let Some(item) = state.items.get(key).filter(|i| {
+                at_rest(i) && i.definition.stages.get(i.stage).is_some_and(|s| s.id == "review")
+            }) else {
+                return Ok(false);
+            };
+            let action = workflow_commands::Action::Move {
+                mutation: engine_page::mutation(&state, &auth)?,
+                item: key.into(),
+                run: item.run.clone(),
+                pin: item.pin.clone(),
+                to: column.into(),
+            };
+            let reply = self.engine_command(workspace, &action).await?;
+            if reply.pointer("/receipt/result/Ok").is_some() {
+                return Ok(true);
+            }
+            if reply.pointer("/receipt/result/Err").and_then(Value::as_str) != Some("Stale") {
+                return Ok(false);
+            }
+        }
+        Err(refused(ErrorCode::ResourceConflict, "workflow_stale"))
     }
 
-    async fn web_review_approval(&self, workspace: Uuid, key: &str, head: &str) -> Option<Action> {
-        let snapshot = self.workflow_snapshot(workspace, Style::Web).await.ok()?;
-        review_action(snapshot.presentation.runs, key, head)
+    /// Who moves the card at `key`, and the workflow's own Approve when it waits on this candidate.
+    async fn web_review_holder(
+        &self,
+        workspace: Uuid,
+        key: &str,
+        head: &str,
+    ) -> Result<(Holder, Option<Action>), SessionError> {
+        if !self.can(capability::WORKFLOW_COMMANDS) {
+            return Ok((Holder::Board, None));
+        }
+        let snapshot = match self.workflow_snapshot(workspace, Style::Web).await {
+            Ok(snapshot) => snapshot,
+            Err(e) if e.is_disconnect() => return Err(e),
+            // A runner whose engine isn't running.
+            Err(SessionError::Refused { code, .. }) if code == ErrorCode::CapabilityUnsupported as i32 => {
+                return Ok((Holder::Board, None));
+            }
+            // The diff still reads. No verdict here claims a move nobody knows the runner would take.
+            Err(_) => return Ok((Holder::Workflow, None)),
+        };
+        let holder = match snapshot.state.items.get(key) {
+            None => Holder::Board,
+            Some(item) if at_rest(item) && snapshot.context.capabilities.controller => Holder::AtRest,
+            Some(_) => Holder::Workflow,
+        };
+        Ok((holder, review_action(snapshot.presentation.runs, key, head)))
     }
+}
+
+/// A ticket the engine holds with no run, which `workflow.move` takes.
+fn at_rest(item: &Item) -> bool {
+    item.definition.is_ticket() && item.phase == Phase::WaitingApproval && item.follows.is_none()
 }
 
 fn review_action(
