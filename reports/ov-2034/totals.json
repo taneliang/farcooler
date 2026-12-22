@@ -6,8 +6,21 @@
   "typed": 1,
   "keys": 0,
   "offDevice": 0,
-  "waitS": 0.6,
+  "waitS": 0.5,
   "longestWaitS": 0.4,
+  "passkeyTouches": 0,
+  "deadEnds": 0,
+  "confusions": 0
+ },
+ {
+  "flow": "Talk to the orchestrator: a split opened and closed",
+  "device": "laptop",
+  "taps": 2,
+  "typed": 0,
+  "keys": 0,
+  "offDevice": 0,
+  "waitS": 0.0,
+  "longestWaitS": 0.0,
   "passkeyTouches": 0,
   "deadEnds": 0,
   "confusions": 0

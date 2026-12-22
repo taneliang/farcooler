@@ -1,81 +1,94 @@
-
 === Sign in and connect on laptop
-  1. tap open the app (511 ms)
-  3. tap Make Passkey (passkey touch) (56 ms)
-  5. tap Register This Browser (passkey touch) (55 ms)
+  1. tap open the app (289 ms)
+  3. tap Make Passkey (passkey touch) (44 ms)
+  5. tap Register This Browser (passkey touch) (47 ms)
   [observe] the runner list says: “Open Your Runners in This Browser Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here. Your Runners build-box Last heard from 3 days ago Open in This Browser ”
-  7. tap Add a New Runner (15 ms)
-  9. tap Copy Command (the command) (21 ms)
-  10. offDevice at studio’s terminal: paste and run the command, answer yes (7 ms)
-  11. wait the code to compare: 2.4 s
+  7. tap Add a New Runner (22 ms)
+  9. tap Copy Command (the command) (44 ms)
+  10. offDevice at studio’s terminal: paste and run the command, answer yes (15 ms)
+  11. wait the code to compare: 2.3 s
   13. offDevice compare the code with the runner’s terminal (0 ms)
-  14. tap They Match (336 ms)
+  14. tap They Match (29 ms)
   [observe] the terminal ended: “Done. Chrome on Linux can open studio now. studio is in your account now.”
   [observe] after approval, a screen asks “studio is in your account and opens here” for one more tap
-  16. tap Connect to studio (passkey touch) (219 ms)
-  17. wait the next screen: 1.5 s
-  = {"tap":7,"type":0,"key":0,"offDevice":2}, waited 4.2 s, 3 passkey touches
+  16. tap Connect to studio (passkey touch) (57 ms)
+  17. wait the next screen: 0.5 s
+  18. wait connected and at work: 0.0 s
+  = {"tap":7,"type":0,"key":0,"offDevice":2}, waited 2.8 s, 3 passkey touches
 
 === Sign in and connect on tablet
-  1. tap open the app (684 ms)
-  3. tap Use Passkey (passkey touch) (261 ms)
+  1. tap open the app (236 ms)
+  3. tap Use Passkey (passkey touch) (203 ms)
   [observe] after approval, a screen asks “Connect to studio” for one more tap
-  5. tap Connect (passkey touch) (219 ms)
-  6. wait the next screen: 0.4 s
-  = {"tap":3,"type":0,"key":0,"offDevice":0}, waited 0.6 s, 2 passkey touches
+  5. tap Connect (passkey touch) (222 ms)
+  6. wait the next screen: 0.2 s
+  7. wait connected and at work: 0.0 s
+  = {"tap":3,"type":0,"key":0,"offDevice":0}, waited 0.3 s, 2 passkey touches
 
 === Add a browser on phone
-  1. tap open the app (1618 ms)
-  2. wait the next screen: 0.2 s
+  1. tap open the app (185 ms)
   [confusion] a browser that has never had a passkey opens on “Reconnect with your passkey”; the way on is the second button, Make a New Passkey
-  3. tap Make a New Passkey (274 ms)
-  5. tap Make Passkey (passkey touch) (271 ms)
-  7. tap Register This Browser (passkey touch) (270 ms)
+  3. tap Make a New Passkey (197 ms)
+  5. tap Make Passkey (passkey touch) (224 ms)
+  7. tap Register This Browser (passkey touch) (212 ms)
   [observe] the runner list says: “Open Your Runners in This Browser Your runners are in your account. Each one lets a browser in only once you say so, so choose the one to open here. Your Runners build-box Last heard from 3 days ago Open in This Browser ”
-  9. tap “Open in This Browser” for studio (226 ms)
-  11. tap the door’s “Show QR Code” (244 ms)
-  13. tap Approve from the runner CLI (352 ms)
-  14. tap Copy Code (the offer) (216 ms)
+  9. tap “Open in This Browser” for studio (212 ms)
+  11. tap the door’s “Show QR Code” (235 ms)
+  13. tap Approve from the runner CLI (211 ms)
+  14. tap Copy Code (the offer) (210 ms)
   15. offDevice send the code to the laptop (a message to self, AirDrop) (0 ms)
 
 === Add a browser on laptop
-  1. tap the runner at the sidebar’s foot (36 ms)
-  2. tap Devices (38 ms)
-  4. type paste the phone’s code (14 ms)
-  5. tap Check (50 ms)
-  7. tap Approve (passkey touch) (34 ms)
-  8. wait the code to compare: 0.3 s
+  1. tap the runner at the sidebar’s foot (43 ms)
+  2. tap Devices (49 ms)
+  3. wait the device list: 0.0 s
+  4. type paste the phone’s code (5 ms)
+  5. tap Check (38 ms)
+  6. wait what to compare: 0.0 s
+  7. tap Approve (passkey touch) (37 ms)
+  8. wait the code to compare: 0.0 s
   9. offDevice read the code to the phone: They Match is tapped there (0 ms)
-  = {"tap":4,"type":1,"key":0,"offDevice":1}, waited 0.3 s, 1 passkey touches
+  = {"tap":4,"type":1,"key":0,"offDevice":1}, waited 0.0 s, 1 passkey touches
   [dead-end] the same screen came back: |enroll
   17. offDevice compare the code with the approving screen (0 ms)
-  18. tap They Match (214 ms)
+  18. tap They Match (201 ms)
   [observe] after approval, a screen asks “studio opens in this browser now” for one more tap
-  20. tap Connect to studio (passkey touch) (202 ms)
+  20. tap Connect to studio (passkey touch) (229 ms)
   21. wait the next screen: 0.2 s
-  = {"tap":10,"type":0,"key":0,"offDevice":2}, waited 0.5 s, 4 passkey touches
-  10. tap Close the devices sheet (30 ms)
-  = {"tap":5,"type":1,"key":0,"offDevice":1}, waited 0.3 s, 3 passkey touches
+  22. wait connected and at work: 0.0 s
+  = {"tap":10,"type":0,"key":0,"offDevice":2}, waited 0.2 s, 4 passkey touches
+  10. tap Close the devices sheet (37 ms)
+  = {"tap":5,"type":1,"key":0,"offDevice":1}, waited 0.0 s, 3 passkey touches
 
 === Talk to the orchestrator on laptop
-  1. tap Board (in the sidebar) (21 ms)
-  2. tap “Start Orchestrator” (22 ms)
-  3. wait the orchestrator to start: 0.3 s
-  4. type “What needs me today?” (72 ms)
-  5. tap Send (38 ms)
+  1. tap Board (in the sidebar) (20 ms)
+  2. tap “Start Orchestrator” (40 ms)
+  3. wait the orchestrator to start: 0.1 s
+  4. type “What needs me today?” (87 ms)
+  5. tap Send (34 ms)
   6. wait the runner’s answer: 0.4 s
+  7. wait the message in the thread: 0.0 s
   [observe] the message is the thread's own row (turn), with no refusal and no Retry, and the box is empty
   [observe] the orchestrator (claude) sent the message to its model
   [observe] extra taps after Send: 0
-  = {"tap":3,"type":1,"key":0,"offDevice":0}, waited 0.6 s, 0 passkey touches
+  = {"tap":3,"type":1,"key":0,"offDevice":0}, waited 0.5 s, 0 passkey touches
+
+=== Talk to the orchestrator: a split opened and closed on laptop
+  1. tap the orchestrator in Agents (46 ms)
+  2. wait its terminal as the writer: 0.0 s
+  3. tap Close Split (27 ms)
+  4. wait the pane again: 0.0 s
+  [observe] the pane is back, its draft “a draft on the laptop”
+  = {"tap":2,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
 
 === Talk to the orchestrator on phone
-  1. tap Home (in the tab bar) (217 ms)
+  1. tap Home (in the tab bar) (219 ms)
   [observe] Home is the Glacier pane, with the orchestrator running
   [observe] no Start: the orchestrator is already there, or this screen does not offer it
-  2. type “Anything blocked?” (40 ms)
-  3. tap Send (248 ms)
+  2. type “Anything blocked?” (45 ms)
+  3. tap Send (214 ms)
   4. wait the runner’s answer: 0.2 s
+  5. wait the message in the thread: 0.0 s
   [observe] the message is the thread's own row (turn), with no refusal and no Retry, and the box is empty
   [observe] the orchestrator (claude) sent the message to its model
   [observe] extra taps after Send: 0
@@ -84,12 +97,13 @@
   = {"tap":2,"type":1,"key":0,"offDevice":0}, waited 0.2 s, 0 passkey touches
 
 === Talk to the orchestrator on tablet
-  1. tap Board (icon) (194 ms)
-  2. tap “Open the orchestrator” (244 ms)
+  1. tap Board (icon) (207 ms)
+  2. tap “Open the orchestrator” (249 ms)
   [observe] no Start: the orchestrator is already there, or this screen does not offer it
-  3. type “Summarise the board” (62 ms)
-  4. tap Send (215 ms)
+  3. type “Summarise the board” (47 ms)
+  4. tap Send (220 ms)
   5. wait the runner’s answer: 0.2 s
+  6. wait the message in the thread: 0.0 s
   [observe] the message is the thread's own row (turn), with no refusal and no Retry, and the box is empty
   [observe] the orchestrator (claude) sent the message to its model
   [observe] extra taps after Send: 0
@@ -98,8 +112,7 @@
   = {"tap":3,"type":1,"key":0,"offDevice":0}, waited 0.2 s, 0 passkey touches
 
 === Talk to the orchestrator: Home again on phone
-  1. tap Board (in the tab bar) (205 ms)
-  2. tap Home (in the tab bar) (225 ms)
+  1. tap Board (in the tab bar) (210 ms)
+  2. tap Home (in the tab bar) (222 ms)
   [observe] Home is the Glacier pane; it says “Viewer · Another client took over this terminal.”
   = {"tap":2,"type":0,"key":0,"offDevice":0}, waited 0.0 s, 0 passkey touches
-exit 0

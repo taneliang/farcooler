@@ -14,7 +14,7 @@ lease keeps the old refusal, with Retry.
 
 ## Acceptance, walked
 
-The canary client at `19b10513a` (`dist/` with the real wasm) was walked against the workday runner
+The canary client at `dfa6f2ebd` (`dist/` with the real wasm) was walked against the workday runner
 (`web_workday_runner` behind a real sshd, app-host's joining mode). The walk is ov-1923's
 (`reports/ov-1923/src/flows-part.mjs`), run as `--only orchestrator`: the three devices sign in, then walk flow 4,
 which now checks what this ticket asks for.
@@ -33,6 +33,10 @@ stand-in answers every turn "ok" and says which messages claude sent it.
   typed into claude, shows in the thread as its own row with claude's reply under it, and is in the request claude sends
   its model. So are the laptop's and the tablet's.
 - **The laptop shows it as viewer:** yes, with its draft "a draft on the laptop" still in the box.
+- **Also after a split was opened and closed.** Between its Send and the phone's, the laptop opens the orchestrator
+  from its Agents row ([shot](shots/talk-to-the-orchestrator-a-split-opened--laptop-01-the-orchestrator-in-agents.png))
+  and taps Close Split. It still says Viewer when the phone takes over. The same walk on the client before that fix
+  (`c2514cf15`) ends with "the laptop doesn't say it only watches".
 - **Walked at 390 and 820:** the phone at 390 and the tablet at 820. The tablet took the orchestrator from the phone,
   and the phone, now at 390, shows Viewer.
 - **The phone's Home stays the Glacier pane once the orchestrator runs (ov-1918 P9):** it does, after the laptop
@@ -58,9 +62,13 @@ flow finished, and the run ended in the `refusable` page errors that ov-1923's R
   lease only once it has written to the terminal, because Watch also claims an empty lease. The host keeps which
   terminals those are beside the connection, so a link made again over it still knows. A message refused for the
   agent's sake counts as written too, since farcoolerd grants the lease before the agent's checks. The runner tells
-  every watcher except the device that moved the lease, so after each of its own writes a device reads its own hold
-  again.
+  every watcher except the device that moved the lease, so after each of its own writes the pane sends Watch again,
+  which also reads its own hold.
+- **One lease per connection** (`runner-events.ts`): the pane, a split and a ticket's Terminal tab share the
+  connection, and the runner keeps one lease and one watch for all of them. Each holds the terminal while it shows it
+  (the pane, once it has written). `TerminalWriter` sends Release only when nobody else on the connection still
+  holds it. When one of them takes the lease, it tells the others, because the runner doesn't.
 - **Pane** (`Orchestrator.tsx`): one status line, drawn with the existing `g-doing` style. Per R-160 there is no new
   CSS. The DOM pane is due to be ported, and the native pane can draw `ui.viewing` from the same store.
 - Tests: `services/web/test/glacier-writer.test.ts`, two devices over one fake lease through the real link,
-  transport, actions and store.
+  transport, actions and store, and the split's real `TerminalWriter`.
