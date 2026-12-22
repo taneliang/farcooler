@@ -14,7 +14,7 @@ lease keeps the old refusal, with Retry.
 
 ## Acceptance, walked
 
-The canary client at `4238cdf7f` (`dist/` with the real wasm) was walked against the workday runner
+The canary client at `3e472ca8b` (then `4238cdf7f`, before a rebase; `dist/` with the real wasm) was walked against the workday runner
 (`web_workday_runner` behind a real sshd, app-host's joining mode). The walk is ov-1923's
 (`reports/ov-1923/src/flows-part.mjs`), run as `--only orchestrator`: the three devices sign in, then walk flow 4,
 which now checks what this ticket asks for.
@@ -36,7 +36,7 @@ stand-in answers every turn "ok" and says which messages claude sent it.
 - **Also after a split was opened and closed.** Between its Send and the phone's, the laptop opens the orchestrator
   from its Agents row ([shot](shots/talk-to-the-orchestrator-a-split-opened--laptop-01-the-orchestrator-in-agents.png))
   and taps Close Split. It still says Viewer when the phone takes over. The same walk on the client before that fix
-  (`c2514cf15`) ends with "the laptop doesn't say it only watches".
+  (`b3955c423`) ends with "the laptop doesn't say it only watches".
 - **Also after a reconnect.** The laptop's connection is cut twice, and each time it signs in again by itself. Cut as
   the writer, it comes back saying nothing, and says Viewer when the phone then sends. Cut as the viewer, it comes back
   saying "Viewer · Another client is writing to this terminal."
@@ -48,6 +48,11 @@ stand-in answers every turn "ok" and says which messages claude sent it.
 - **The phone's Home stays the Glacier pane once the orchestrator runs (ov-1918 P9):** it does, after the laptop
   started the orchestrator and again after Board → Home
   ([shot](shots/talk-to-the-orchestrator-home-again-phone-02-home-in-the-tab-bar.png)).
+
+**After the rebase onto `5c679bcfc`** (which brought ov-1926's notifications into the same two client files), the walk
+was run again on `077f52622`, client and runner both built from it. It passed with the same results: 0 extra taps on
+the phone and the tablet, the other device saying Viewer with its draft kept, and both reconnects. The shots and logs
+here are the run before the rebase.
 
 `flows.json` and `totals.json` hold every step, and `walk-log.txt` is the run's log, with the sign-in screens'
 repeated waits left out.
