@@ -131,6 +131,25 @@ describe('the orchestrator from any device', () => {
     expect(phone.viewing()).toBeUndefined()
   })
 
+  it('still says viewer when the link is made again over the same connection', async () => {
+    const fake = runnerWithLease()
+    const runner = fake.device('laptop')
+    const transport = new PushTransport(delay)
+    const store = new Store()
+    const actions = new Actions(store, transport)
+    const writtenTo = new Set<string>()
+    const link = () => transport.connect(runnerLink(runner, { agents: () => '{"changes":{}}', needs: () => '{"changes":{}}' } as never, [], '', '', writtenTo))
+    link()
+    actions.watchWriter('orch')
+    await actions.say('orch', 'one')
+    await settle()
+    // Another runner joined behind this one.
+    link()
+    await on(fake.device('phone')).actions.say('orch', 'two')
+    await settle()
+    expect(store.read().ui.viewing.orch).toBe(`Viewer · ${TOOK}`)
+  })
+
   it('stops saying viewer once the pane no longer watches', async () => {
     const fake = runnerWithLease()
     const laptop = on(fake.device('laptop'))

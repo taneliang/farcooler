@@ -86,10 +86,6 @@ export interface LinkedRunner extends BoardRunner, LandingsRunner {
   on_terminal_writer_change?(listener?: (terminal: string | null) => void): void
 }
 
-/// The terminals each runner's connection has written to through the pane, so watches: a link made again over the
-/// same connection (a runner behind it came or went) knows it still does.
-const wrote = new WeakMap<LinkedRunner, Set<string>>()
-
 /// A runner connected behind the one in front, by the id its items carry;
 /// `name` is what Needs you calls it (an item with no ticket or terminal,
 /// such as a Claude sign-in, is shown by its runner's name).
@@ -128,7 +124,10 @@ export const FOLLOW_WAIT_MS = 20_000
 /// runner that can't be reached right now adds nothing. `name` is the runner
 /// in front's, for Needs you as `Beside.name` is, and `id` its id, by which
 /// a read of the list takes handled notifications down (notice-withdraw.ts).
-export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = [], name = '', id = ''): PushLink & { reread(): void } {
+///
+/// `writtenTo` is the terminals this connection has written to through the pane, so watches. Its holder keeps it as long
+/// as the connection, so a link made again over the same one (a runner behind it came or went) knows it still does.
+export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = [], name = '', id = '', writtenTo = new Set<string>()): PushLink & { reread(): void } {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   /// The runner an item or a ticket names: "" is the one in front.
   const at = (id: string): LinkedRunner | undefined => (id === '' ? runner : beside.find(other => other.id === id)?.runner)
@@ -152,8 +151,6 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   // The input lease (ov-2034). A pane that has written to a terminal watches its lease, so the runner tells it when
   // another device takes the terminal; one that never has says nothing of it, since its Send takes it anyway.
   const watchers = new Map<string, Set<(action: 'status' | 'watch') => void>>()
-  const writtenTo = wrote.get(runner) ?? new Set<string>()
-  wrote.set(runner, writtenTo)
   // A write taken, or a lease taken over: the first registers the watch; after that, the runner tells everyone of
   // the move but the device that made it, so it reads its own hold again (a viewer that sent is the writer now).
   const writing = (terminal: string): void => {

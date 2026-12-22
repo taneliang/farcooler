@@ -589,16 +589,16 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   })
   // "Landed today" turns over at local midnight, with nothing read (ov-1784).
   const stopDay = mounted.clock.onNewDay(() => transport.reproject())
-  let front: { runner: LinkedRunner; name: string; id?: string } | null = null
+  let front: { runner: LinkedRunner; name: string; id?: string; writtenTo: Set<string> } | null = null
   const behind = new Map<string, { runner: LinkedRunner; name: string }>()
   const link = (): void => {
     if (!front) return
-    linked = runnerLink(front.runner, deps.projections, [...behind].map(([id, other]) => ({ id, ...other })), front.name, front.id)
+    linked = runnerLink(front.runner, deps.projections, [...behind].map(([id, other]) => ({ id, ...other })), front.name, front.id, front.writtenTo)
     transport.connect(linked)
   }
   return {
     connect(runner, name, id) {
-      front = { runner, name, id }
+      front = { runner, name, id, writtenTo: front?.runner === runner ? front.writtenTo : new Set() }
       link()
       showTerminal()
     },
