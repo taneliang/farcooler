@@ -79,6 +79,8 @@ impl Watcher {
         // A failed read records nothing, so the change is told on the next announce.
         let Ok((prints, changed)) = self.service.store.landing_changes(workspace, &known, first) else { return };
         self.landings_told.lock().unwrap_or_else(|e| e.into_inner()).insert(workspace, prints.into_iter().collect());
+        // Main turning red or green may change no landing here, so it is looked at on every pass.
+        self.web_main();
         for entry in changed {
             let _ = self.events.send(Event {
                 event_id: bytes::Bytes::copy_from_slice(Uuid::now_v7().as_bytes()),

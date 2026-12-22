@@ -7815,6 +7815,31 @@ describe('what a wake is about, sealed by the runner (ov-1926)', () => {
     expect((await notices()).map((n: { sealed?: unknown }) => Boolean(n.sealed)).sort()).toEqual([false, true])
   })
 
+  it('wakes for a landing or a red main only with a summary it cannot read, and drops the red one once main is green', async () => {
+    const { notify, notices } = await subscribed()
+    const calls = watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
+    const sealed = [{ k: fp, c: noticeSeal.sealed }]
+    // Nobody could be told which, so nobody is woken.
+    for (const web of ['landed', 'main_red']) expect(await notify({ kind: 'count', web, sealed: [{ k: fp, c: 'ov-1903 landed' }] })).not.toHaveProperty('web')
+    expect(await notices()).toEqual([])
+    expect(calls.filter(call => call.url === endpoint)).toEqual([])
+
+    await notify({ kind: 'count', web: 'landed', sealed })
+    await notify({ kind: 'count', web: 'main_red', sealed })
+    const held = await notices()
+    // A browser without the key has only today's generic line to show for either.
+    expect(held.map((n: { kind: string; title: string; body: string }) => [n.kind, n.title, n.body]).sort()).toEqual([
+      ['landed', 'Far Cooler', 'Something needs your attention.'], ['main_red', 'Far Cooler', 'Something needs your attention.'],
+    ])
+    expect(calls.filter(call => call.url === endpoint).map(call => call.body)).toEqual([null, null])
+    // A count that moves says nothing about either; main going green does, and wakes nobody.
+    await notify({ kind: 'count', needsYou: 0 })
+    expect(await notices()).toHaveLength(2)
+    await notify({ kind: 'count', web: 'main_green' })
+    expect((await notices()).map((n: { kind: string }) => n.kind)).toEqual(['landed'])
+    expect(calls.filter(call => call.url === endpoint)).toHaveLength(2)
+  })
+
   it("never lets runners' wakes crowd a runner that just connected out of the list", async () => {
     const { notices } = await subscribed()
     const at = Date.now()

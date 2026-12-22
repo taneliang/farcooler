@@ -22,7 +22,9 @@
 /// ticket or pane. Several things are one notification ("3 things need you")
 /// whose tap opens Needs You, every runner's together, and it carries their
 /// ids so the page can take it down once they are handled
-/// (client/notice-withdraw.ts). Without the key, or with one that doesn't
+/// (client/notice-withdraw.ts). What landed is one notification too: a new
+/// landing joins the one still showing ("3 landed"). "Main is red" is its own
+/// and opens Landings. Without the key, or with one that doesn't
 /// open it, the relay's words stand, as before.
 ///
 /// A notice is shown once per browser: its id is kept in the worker's own
@@ -36,8 +38,11 @@ const RUNNER = /^[A-Za-z0-9-]{1,64}$/;
 const UUID = /^[0-9a-fA-F-]{36}$/;
 // What openFor writes, and nothing else: a ticket on its workspace's Board (the
 // only route that opens one, workspace-history.ts and the frame's parseRoute),
-// or a pane by its terminal, as the app's own links to each are written.
-const OPEN = /^\\/\\?runner=[A-Za-z0-9-]{1,64}(&workspace=[0-9a-fA-F-]{36})?&(view=board&ticket|terminal)=[0-9a-fA-F-]{36}$/;
+// a pane by its terminal, or a workspace's Landings, as the app's own links to
+// each are written.
+const OPEN = /^\\/\\?runner=[A-Za-z0-9-]{1,64}(&workspace=[0-9a-fA-F-]{36})?&(view=landings|(view=board&ticket|terminal)=[0-9a-fA-F-]{36})$/;
+// A summary's kind, and the notice it comes with.
+const KINDS = Object.freeze({ needs: 'needs_you', finished: 'orchestrator_finished', landed: 'landed', main_red: 'main_red' });
 async function accountNotices() {
   try {
     const response = await fetch('/api/relay/account/notices', {
@@ -97,7 +102,7 @@ function text(value, most) {
 }
 // A summary as this worker will show it, or null.
 function summaryOf(raw) {
-  if (!raw || raw.v !== 1 || (raw.kind !== 'needs' && raw.kind !== 'finished') || !Number.isInteger(raw.count) || !Array.isArray(raw.lines)) return null;
+  if (!raw || raw.v !== 1 || !Object.hasOwn(KINDS, raw.kind) || !Number.isInteger(raw.count) || !Array.isArray(raw.lines)) return null;
   const lines = raw.lines.filter(l => l && typeof l.id === 'string' && typeof l.line === 'string' && l.line).slice(0, 5).map(l => ({
     id: text(l.id, 200), line: text(l.line, 120), about: text(l.about, 160),
     ticket: UUID.test(l.ticket || '') ? l.ticket : undefined, terminal: UUID.test(l.terminal || '') ? l.terminal : undefined,
@@ -151,24 +156,72 @@ function needsGroup(summaries) {
   if (count > lines.length) listed.push('and ' + (count - lines.length) + ' more');
   return { title: count + ' things need you', body: listed.join('\\n'), open: NEEDS, items };
 }
-function show(notice, fresh, group) {
-  const own = notice.kind === 'needs_you' ? 'needs-you' : notice.kind === 'orchestrator_finished' ? 'orchestrator-finished' : null;
+function landingsOf(lines) {
+  const [{ runner, workspace }] = lines;
+  if (!runner || !workspace || lines.some(l => l.runner !== runner || l.workspace !== workspace)) return '/';
+  return '/?runner=' + runner + '&workspace=' + workspace + '&view=landings';
+}
+// What landed, as one notification: \`summaries\` and whatever the one still
+// showing names, so a second landing never takes the first off the screen.
+async function landedGroup(summaries) {
+  let lines = summaries.flatMap(s => s.lines.map(line => ({ ...line, runner: s.runner })));
+  if (!lines.length) return null;
+  let more = summaries.reduce((n, s) => n + s.count, 0) - lines.length;
+  const showing = await self.registration.getNotifications({ tag: 'landed' }).catch(() => []);
+  for (const { data } of showing) {
+    if (!data || !Array.isArray(data.landed)) continue;
+    const has = (all, line) => all.some(l => l.id === line.id && l.runner === line.runner);
+    // Told again, it says what it said.
+    if (lines.every(line => has(data.landed, line))) [lines, more] = [[...data.landed], data.more];
+    else {
+      lines.push(...data.landed.filter(line => !has(lines, line)));
+      more += data.more;
+    }
+  }
+  more += Math.max(0, lines.length - 20);
+  lines.splice(20);
+  const count = lines.length + more;
+  const data = { landed: lines, more };
+  if (count === 1) return { title: 'Landed: ' + lines[0].line, body: lines[0].about, data: { ...data, open: openFor(lines[0].runner, lines[0]) } };
+  const listed = lines.slice(0, 5).map(l => l.about ? l.line + ': ' + l.about : l.line);
+  if (count > listed.length) listed.push('and ' + (count - listed.length) + ' more');
+  return { title: count + ' landed', body: listed.join('\\n'), data: { ...data, open: landingsOf(lines) } };
+}
+// The notification for \`notice\`, or null for one only its summary could word.
+function saidOf(notice, group, landed) {
   const about = notice.opened && notice.opened.lines[0];
-  const said = own === 'needs-you' && group ? group
-    : own === 'orchestrator-finished' && about ? { title: about.line, body: about.about || notice.body, open: openFor(notice.opened.runner, about), items: [] }
-    : { title: notice.title, body: notice.body, open: own === 'needs-you' ? NEEDS : '/' };
+  if (notice.kind === 'needs_you') {
+    return group ? { title: group.title, body: group.body, tag: 'needs-you', data: { open: group.open, items: group.items } }
+      : { title: notice.title, body: notice.body, tag: 'needs-you', data: { open: NEEDS } };
+  }
+  if (notice.kind === 'orchestrator_finished') {
+    return about ? { title: about.line, body: about.about || notice.body, tag: 'orchestrator-finished', data: { open: openFor(notice.opened.runner, about), items: [] } }
+      : { title: notice.title, body: notice.body, tag: 'orchestrator-finished', data: { open: '/' } };
+  }
+  if (notice.kind === 'landed') return about && landed ? { ...landed, tag: 'landed' } : null;
+  if (notice.kind === 'main_red') {
+    if (!about) return null;
+    const line = { ...about, runner: notice.opened.runner };
+    return { title: about.line, body: about.about, tag: 'main-red-' + line.runner, data: { open: landingsOf([line]), red: { runner: line.runner, workspace: line.workspace } } };
+  }
+  return { title: notice.title, body: notice.body, tag: 'notice-' + notice.id, data: { open: '/' }, once: true };
+}
+function show(said, fresh) {
   return self.registration.showNotification(said.title, {
     body: said.body,
-    tag: own || 'notice-' + notice.id,
-    ...(own ? { renotify: fresh } : { requireInteraction: true }),
-    data: said.items ? { open: said.open, items: said.items } : { open: said.open },
+    tag: said.tag,
+    ...(said.once ? { requireInteraction: true } : { renotify: fresh }),
+    data: said.data,
   });
 }
 async function wake() {
   const notices = await accountNotices();
   const keys = notices.some(n => Array.isArray(n.sealed)) ? await noticeKeys() : new Map();
-  for (const notice of notices) notice.opened = keys.size ? await opened(notice, keys) : null;
-  const group = needsGroup(notices.filter(n => n.kind === 'needs_you' && n.opened && n.opened.kind === 'needs').map(n => n.opened));
+  for (const notice of notices) {
+    const summary = keys.size ? await opened(notice, keys) : null;
+    notice.opened = summary && KINDS[summary.kind] === notice.kind ? summary : null;
+  }
+  const group = needsGroup(notices.filter(n => n.kind === 'needs_you' && n.opened).map(n => n.opened));
   const shown = await caches.open(shownCache).catch(() => null);
   const fresh = [];
   for (const notice of notices) {
@@ -176,31 +229,36 @@ async function wake() {
     if (shown && await shown.match(key)) continue;
     fresh.push([notice, key]);
   }
-  if (!fresh.length && notices.length && notices[0].kind === 'orchestrator_finished') {
-    await show(notices[0], false, group);
-    return;
-  }
-  if (!fresh.length) {
-    const needs = notices.find(n => n.kind === 'needs_you');
-    if (group && needs) {
-      await show(needs, false, group);
-      return;
-    }
-    await self.registration.showNotification('Far Cooler', {
-      body: 'Something needs your attention.',
-      tag: 'needs-you',
-      data: { open: NEEDS },
-    });
-    return;
-  }
-  // Every runner's needs-you notice is one notification, shown once.
-  let grouped = false;
+  const landed = await landedGroup(fresh.filter(([n]) => n.kind === 'landed' && n.opened).map(([n]) => n.opened));
+  // Every runner's needs-you notice is one notification, shown once, and so
+  // is every landing.
+  const told = new Set();
   for (const [notice, key] of fresh) {
-    const needs = notice.kind === 'needs_you';
-    if (!(needs && grouped)) await show(notice, true, group);
-    grouped = grouped || needs;
+    const said = saidOf(notice, group, landed);
+    if (said && !told.has(said.tag)) {
+      told.add(said.tag);
+      await show(said, true);
+    }
     if (shown) await shown.put(key, new Response(''));
   }
+  if (told.size) return;
+  // Nothing new, but a push must show something: the newest again, quietly.
+  const newest = notices.find(n => n.kind !== 'landed' && n.kind !== 'main_red' || n.opened);
+  const again = newest && newest.kind === 'landed' ? await landedGroup([newest.opened]) : null;
+  if (newest && Object.values(KINDS).includes(newest.kind) && !(newest.kind === 'needs_you' && !group)) {
+    await show(saidOf(newest, group, again), false);
+    return;
+  }
+  const needs = notices.find(n => n.kind === 'needs_you');
+  if (group && needs) {
+    await show(saidOf(needs, group, null), false);
+    return;
+  }
+  await self.registration.showNotification('Far Cooler', {
+    body: 'Something needs your attention.',
+    tag: 'needs-you',
+    data: { open: NEEDS },
+  });
 }
 self.addEventListener('push', event => {
   event.waitUntil(wake());

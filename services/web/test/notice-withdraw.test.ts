@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { withdrawHandled } from '../src/client/notice-withdraw'
+import { withdrawHandled, withdrawSeen } from '../src/client/notice-withdraw'
 
 function shown(items: unknown) {
   const n = { data: { open: '/?view=needs', items }, closed: false, close() { n.closed = true } }
@@ -25,5 +25,34 @@ describe('withdrawing handled notifications', () => {
     expect(await withdrawHandled([{ runner: 'run-1', ids: [] }], Promise.resolve(undefined))).toBe(0)
     expect(await withdrawHandled([{ runner: 'run-1', ids: [] }], Promise.reject(new Error('no')))).toBe(0)
     expect(await withdrawHandled([], Promise.resolve({ getNotifications: async () => [shown([{ runner: 'r', id: 'x' }])] }))).toBe(0)
+  })
+})
+
+describe('withdrawing news once it is seen', () => {
+  const note = (data: unknown) => {
+    const n = { data, closed: false, close() { n.closed = true } }
+    return n
+  }
+  const all = () => {
+    const l = (ticket: string, workspace = 'w-1', runner = 'run-1') => ({ runner, workspace, ticket })
+    const ns = {
+      one: note({ landed: [l('a')] }), two: note({ landed: [l('a'), l('b')] }), other: note({ landed: [l('a'), l('c', 'w-2')] }), theirs: note({ landed: [l('a', 'w-1', 'run-2')] }),
+      red: note({ red: { runner: 'run-1', workspace: 'w-1' } }), needs: note({ items: [{ runner: 'run-1', id: 'review:b' }] }),
+    }
+    const registration = Promise.resolve({ getNotifications: async () => Object.values(ns) })
+    return { registration, closed: () => Object.entries(ns).filter(([, n]) => n.closed).map(([name]) => name) }
+  }
+
+  it('takes a landing down when its ticket or its Landings is read, and main red with the Landings', async () => {
+    const ticket = all()
+    await withdrawSeen({ runner: 'run-1', ticket: 'a' }, ticket.registration)
+    expect(ticket.closed()).toEqual(['one'])
+    const landings = all()
+    await withdrawSeen({ runner: 'run-1', workspace: 'w-1' }, landings.registration)
+    expect(landings.closed()).toEqual(['one', 'two', 'red'])
+    // Reading Needs You says nothing of either.
+    const needs = all()
+    await withdrawHandled([{ runner: 'run-1', ids: [] }], needs.registration)
+    expect(needs.closed()).toEqual(['needs'])
   })
 })

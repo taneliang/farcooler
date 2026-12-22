@@ -400,8 +400,9 @@ struct Notification<'a> {
     alert: Option<bool>,
     /// What this notice wakes the owner's browsers for, when nothing else in
     /// it says (ov-1904): `"finished"`, an orchestrator's turn ended, or
-    /// `"needs"`, the count holds an item no other notice told of. See
-    /// `watch::web_wake`. The relay shows its own fixed words for each, and
+    /// `"needs"`, the count holds an item no other notice told of; and
+    /// (ov-1926) `"landed"`, `"main_red"`, and `"main_green"`, which wakes
+    /// nobody and ends the last. See `watch::web_wake`. The relay shows its own fixed words for each, and
     /// one older than the field ignores it.
     #[serde(skip_serializing_if = "Option::is_none")]
     web: Option<&'a str>,

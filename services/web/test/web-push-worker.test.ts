@@ -47,12 +47,20 @@ function fakeDb(records: Record<string, unknown> | null) {
 function load(answer: () => Response, records: Record<string, unknown> | null = null) {
   const listeners: Record<string, (event: any) => void> = {}
   const shown: Shown[] = []
+  const down = new Set<Shown>()
   const opened: string[] = []
   const asked: { url: string; init: RequestInit }[] = []
   const store = new Map<string, Response>()
   const self = {
     addEventListener: (type: string, listener: (event: any) => void) => (listeners[type] = listener),
-    registration: { showNotification: async (title: string, options: Shown['options']) => void shown.push({ title, options }) },
+    registration: {
+      showNotification: async (title: string, options: Shown['options']) => void shown.push({ title, options }),
+      // What is still up: the last one shown under each tag, unless it was taken down.
+      getNotifications: async ({ tag }: { tag: string }) => {
+        const last = shown.filter(n => n.options.tag === tag).at(-1)
+        return last && !down.has(last) ? [{ data: last.options.data }] : []
+      },
+    },
     clients: { openWindow: async (url: string) => void opened.push(url) },
   }
   const fetch = async (url: string, init: RequestInit) => {
@@ -73,7 +81,7 @@ function load(answer: () => Response, records: Record<string, unknown> | null = 
   }
   const click = async (n: Shown) => {
     let done: Promise<unknown> = Promise.resolve()
-    listeners.notificationclick({ notification: { data: n.options.data, close() {} }, waitUntil: (p: Promise<unknown>) => (done = p) })
+    listeners.notificationclick({ notification: { data: n.options.data, close: () => void down.add(n) }, waitUntil: (p: Promise<unknown>) => (done = p) })
     await done
   }
   return { shown, opened, asked, push, click }
@@ -250,11 +258,63 @@ describe('what a sealed notice is about (ov-1926)', () => {
     }
   })
 
+  const landing = (n: number) => ({ id: `landed:${n}`, line: `ov-${n}`, about: `Fix ${n}`, ticket: `6f1c0d1e-0000-4000-8000-00000000${n}`, workspace: space })
+  const landed = async (id: string, lines: unknown[], count = lines.length, k = FP) =>
+    ({ id, kind: 'landed', ...generic, sealed: [{ k, c: await sealTo(fixture.point, { v: 1, kind: 'landed', count, lines }) }] })
+
+  it('names what landed and opens its ticket; the next landings join it until it is taken down', async () => {
+    let notices = [await landed('l-1', [landing(1903)])]
+    const worker = load(() => Response.json({ notices }), await records())
+    await worker.push()
+    expect(worker.shown[0]).toMatchObject({ title: 'Landed: ov-1903', options: { body: 'Fix 1903', tag: 'landed' } })
+
+    notices = [await landed('l-2', [landing(1904), landing(1905)])]
+    await worker.push()
+    expect(worker.shown[1]).toMatchObject({ title: '3 landed', options: { body: 'ov-1904: Fix 1904\nov-1905: Fix 1905\nov-1903: Fix 1903', tag: 'landed', data: { open: `/?runner=run-1&workspace=${space}&view=landings` } } })
+    // A push with nothing new says the same again, quietly, and counts nothing twice.
+    await worker.push()
+    expect(worker.shown[2]).toEqual({ ...worker.shown[1], options: { ...worker.shown[1].options, renotify: false } })
+
+    await worker.click(worker.shown[0])
+    await worker.click(worker.shown[2])
+    expect(worker.opened).toEqual([`/?runner=run-1&workspace=${space}&view=board&ticket=${landing(1903).ticket}`, `/?runner=run-1&workspace=${space}&view=landings`])
+    expect(parseRoute(new URL(worker.opened[1], 'https://app.test'), 'home')).toMatchObject({ workspace: space, screen: 'landings' })
+    // Read and gone, so the next one starts afresh; one with more than it names says how many.
+    notices = [await landed('l-3', [landing(1910), landing(1911)], 7)]
+    await worker.push()
+    expect(worker.shown[3]).toMatchObject({ title: '7 landed', options: { body: 'ov-1910: Fix 1910\nov-1911: Fix 1911\nand 5 more' } })
+  })
+
+  it('says main is red and opens Landings, beside what needs you', async () => {
+    const red = { v: 1, kind: 'main_red', count: 1, lines: [{ id: 'main_red:abc', line: 'Main is red', about: 'CI failed at abc1234, after ov-1903 landed.', workspace: space }] }
+    const notices = [
+      { id: 'r-1', kind: 'main_red', ...generic, sealed: [{ k: FP, c: await sealTo(fixture.point, red) }] },
+      { id: 'q-1', kind: 'needs_you', ...generic, sealed: [{ k: FP, c: fixture.sealed }] },
+    ]
+    const worker = load(() => Response.json({ notices }), await records())
+    await worker.push()
+    expect(worker.shown.map(n => [n.title, n.options.tag])).toEqual([['Main is red', 'main-red-run-1'], ['3 things need you', 'needs-you']])
+    expect(worker.shown[0].options).toMatchObject({ body: 'CI failed at abc1234, after ov-1903 landed.', data: { red: { runner: 'run-1', workspace: space } } })
+    await worker.click(worker.shown[0])
+    expect(worker.opened).toEqual([`/?runner=run-1&workspace=${space}&view=landings`])
+  })
+
+  it('shows a landing it cannot open as the one generic line, and never over what it can', async () => {
+    const other = await landed('l-1', [landing(1903)], 1, FP2)
+    const keyless = load(() => Response.json({ notices: [other, { ...other, id: 'r-1', kind: 'main_red' }] }))
+    await keyless.push()
+    expect(keyless.shown).toEqual([{ title: 'Far Cooler', options: { body: 'Something needs your attention.', tag: 'needs-you', data: { open: '/?view=needs' } } }])
+    const needs = { id: 'q-1', kind: 'needs_you', ...generic, sealed: [{ k: FP, c: fixture.sealed }] }
+    const keyed = load(() => Response.json({ notices: [other, needs] }), await records())
+    await keyed.push()
+    expect(keyed.shown.map(n => n.title)).toEqual(['3 things need you'])
+  })
+
   it('opens only a link of its own making', async () => {
     const worker = load(() => Response.json({ notices: [] }))
     const ticket = '6f1c0d1e-0000-4000-8000-000000001899'
     const refused = ['https://evil.example/', '//evil.example', '/?runner=run-1&ticket=../../x', 'javascript:alert(1)',
-      `/?runner=run-1&view=board&ticket=${ticket}&next=//evil.example`, `/?runner=run-1&workspace=x&view=board&ticket=${ticket}`]
+      `/?runner=run-1&view=board&ticket=${ticket}&next=//evil.example`, `/?runner=run-1&workspace=x&view=board&ticket=${ticket}`, `/?runner=run-1&view=landings&ticket=${ticket}`]
     for (const open of refused) await worker.click({ title: '', options: { body: '', tag: 'needs-you', data: { open } } })
     expect(worker.opened).toEqual(Array(refused.length).fill('/?view=needs'))
   })

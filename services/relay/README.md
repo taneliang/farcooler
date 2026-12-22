@@ -371,8 +371,14 @@ every phone as a push.
 
 A runner's `/v1/notify` keeps one too, in fixed words (`WAKES`, ov-1904), so the
 worker can say which it was: `needs_you`, or `orchestrator_finished` for a
-notice with `web: "finished"`. Only the newest of each kind is kept. `web:
-"needs"` on a count notice marks an item no other notice told of. The answer's
+notice with `web: "finished"`. Only the newest of each kind is kept for each
+runner. `web: "needs"` on a count notice marks an item no other notice told of.
+`web: "landed"` and `web: "main_red"` (ov-1926) wake browsers only with a
+`sealed` summary, and `web: "main_green"` drops the runner's `main_red`.
+
+`sealed` is what the notice is about, encrypted by the runner to each browser's
+notice key (`crates/daemon/src/push/notice_seal.rs`). The relay checks its
+shape, keeps it and hands it back; it holds no key that opens it. The answer's
 `web: {taken, refused}` counts the browsers woken, and the runner logs it: `push
 sent … browsers=1 refused=0`. `browsers=0 refused=0` means no browser on the
 account has Web Push on; no `browsers` at all means the relay has no key.

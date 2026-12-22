@@ -316,3 +316,20 @@ pub fn seed_landing_groups(store: &crate::Store, workspace: Uuid, n: usize) -> V
     tasks
     })
 }
+
+/// CI's verdict on the landing group `group` of `seed_landing_groups`, which pushed `sha` to the shared target: the
+/// group's own record, and the settled Push that orders verdicts (`workflow_landing_ci`).
+pub fn seed_landing_verdict(store: &crate::Store, workspace: Uuid, group: &str, sha: &str, ci: farcooler_workflow::LandingCi) {
+    let ws = workspace.to_string();
+    let mut state = store.workflow_state(&ws).unwrap().unwrap();
+    let item = state.items.get_mut(group).unwrap();
+    (item.pushed, item.landing_ci) = (Some(sha.into()), Some(ci));
+    let payload = serde_json::json!({ "kind": { "Execute": "Push" }, "item": group, "candidate": sha, "resource": item.resource });
+    store.workflow_state_for_tests(&state).unwrap();
+    let conn = store.conn();
+    // The fixture's state was written with no event behind it, which an outbox row must name.
+    conn.execute("INSERT OR IGNORE INTO workflow_events(workspace,revision,id,payload,payload_hash,notices) VALUES(?1,?2,'seed','{}','','[]')",
+        params![ws, state.revision as i64]).unwrap();
+    conn.execute("INSERT OR IGNORE INTO workflow_outbox(workspace,id,revision,payload,payload_hash,active,dispatch_state) VALUES(?1,?2,?3,?4,'',0,'settled')",
+        params![ws, format!("push-{sha}"), state.revision as i64, payload.to_string()]).unwrap();
+}

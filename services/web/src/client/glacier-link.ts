@@ -47,7 +47,7 @@ import { eventFeed } from './runner-events'
 import { BoardLink, type BoardCore, type BoardRunner } from './glacier-board-link'
 import { LandingsLink, type LandingsRunner } from './glacier-landings-link'
 import { PlanLink } from './glacier-plan-link'
-import { withdrawHandled } from './notice-withdraw'
+import { withdrawHandled, withdrawSeen } from './notice-withdraw'
 
 /// The parts of a `WebRunner` the link uses. The thread's and the writes'
 /// are absent from a runner that only lists (the tests of the frame).
@@ -124,6 +124,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   /// The runner an item or a ticket names: "" is the one in front.
   const at = (id: string): LinkedRunner | undefined => (id === '' ? runner : beside.find(other => other.id === id)?.runner)
+  const frontId = id
   const stops: (() => void)[] = []
   let heard: ((json: string) => void) | undefined
   /// Each write the pane and Needs you make, by its action (the Write's own names, not the runner's words). Each resolves true
@@ -212,7 +213,9 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     const target = at(on ?? '')
     if (!target?.glacierTicket) throw new Error('closed')
     try {
-      return { ...(JSON.parse(await target.glacierTicket(id, !on)) as TopicRead), newest: 'note' }
+      const page = await target.glacierTicket(id, !on)
+      void withdrawSeen({ runner: on || frontId, ticket: id })
+      return { ...(JSON.parse(page) as TopicRead), newest: 'note' }
     } catch (error) {
       const { message, code, what } = error as Error & { code?: string; what?: string }
       if (message !== 'refused' && message !== 'runner_too_old' && message !== 'not-found') throw error
@@ -270,7 +273,11 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       if (topic.kind === 'changed') return runner.glacierChanged ? JSON.parse(await runner.glacierChanged(topic.ticket, topic.worktree)) as TopicRead : nothing()
       if (topic.kind === 'board') return topic.tab ? board.tab(topic.workspace, topic.tab) : board.first(topic.workspace)
       if (topic.kind === 'search') return board.search(topic.workspace)
-      if (topic.kind === 'landings') return landings.read(topic.workspace)
+      if (topic.kind === 'landings') {
+        const read = await landings.read(topic.workspace)
+        void withdrawSeen({ runner: id, workspace: topic.workspace })
+        return read
+      }
       if (topic.kind === 'plan') return plan.read(topic.workspace)
       return nothing()
     },

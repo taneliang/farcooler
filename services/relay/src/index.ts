@@ -35,7 +35,7 @@ import { pulseTurns } from './pulse-turns'
 import { pruneSessionsSeen } from './session-prune'
 import { recordDailyActiveRunners } from './usage-counts'
 import { type Machine } from './needs-total'
-import { configureWebPush, forgetNeeds, listNotices, sealedOf, wakeBrowsers, wakeFor } from './web-push'
+import { configureWebPush, forget, forgetNeeds, listNotices, sealedOf, wakeBrowsers, wakeFor } from './web-push'
 import { type PasskeyConfig } from './sshsig'
 import { signOutEverywhere } from './signout'
 import {
@@ -628,6 +628,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   const quiet = body.alert === false || (taskLike && event === undefined)
   // Sent beside the rest, and waited for at the end: the runner logs the result.
   const wake = wakeFor(body, kind, event, quiet)
+  if (body.web === 'main_green') await forget(env, daemon.account_id, 'main_red', daemon.id)
   const sealed = sealedOf(body.sealed)
   let woken = wake && wakeBrowsers(env, daemon.account_id, wake, fetch, sealed, daemon.id).catch(() => null)
   if (woken) ctx?.waitUntil(woken)

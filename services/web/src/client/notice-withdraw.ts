@@ -6,6 +6,10 @@
 /// reads Needs You it hands the lists it read here, and a notification whose
 /// every item is on a runner just read and gone from its list is closed. One
 /// with an item on a runner that wasn't read, or still listed, stays.
+///
+/// News is on no list, so it is handled once the page it opens is read here:
+/// "Main is red" with its workspace's Landings, and a landing with those or
+/// its ticket.
 
 export interface ReadList {
   /// The runner's id, as the page's grants name it.
@@ -27,16 +31,14 @@ function itemsOf(data: unknown): { runner: string; id: string }[] {
   return Array.isArray(items) ? items.filter((i): i is { runner: string; id: string } => typeof i?.runner === 'string' && typeof i?.id === 'string') : []
 }
 
-/// Close what `lists` show is handled. Quiet when this browser can't say.
-export async function withdrawHandled(lists: readonly ReadList[], registration?: Promise<Registration | undefined>): Promise<number> {
+/// Close each notification `over` says is. Quiet when this browser can't say.
+async function withdraw(over: (data: unknown) => boolean, registration?: Promise<Registration | undefined>): Promise<number> {
   try {
     const found = await (registration ?? (navigator.serviceWorker?.getRegistration() as Promise<Registration | undefined> | undefined))
-    if (!found?.getNotifications || !lists.length) return 0
-    const read = new Map(lists.map(list => [list.runner, new Set(list.ids)]))
+    if (!found?.getNotifications) return 0
     let closed = 0
     for (const shown of await found.getNotifications()) {
-      const items = itemsOf(shown.data)
-      if (items.length && items.every(item => read.get(item.runner)?.has(item.id) === false)) {
+      if (over(shown.data)) {
         shown.close()
         closed += 1
       }
@@ -45,4 +47,28 @@ export async function withdrawHandled(lists: readonly ReadList[], registration?:
   } catch {
     return 0
   }
+}
+
+/// Close what `lists` show is handled.
+export async function withdrawHandled(lists: readonly ReadList[], registration?: Promise<Registration | undefined>): Promise<number> {
+  if (!lists.length) return 0
+  const read = new Map(lists.map(list => [list.runner, new Set(list.ids)]))
+  return withdraw(data => {
+    const items = itemsOf(data)
+    return items.length > 0 && items.every(item => read.get(item.runner)?.has(item.id) === false)
+  }, registration)
+}
+
+/// What the page just read on `runner`: a ticket, or a workspace's Landings.
+export type Seen = { runner: string; ticket: string } | { runner: string; workspace: string }
+
+/// Close the news `seen` shows was read.
+export async function withdrawSeen(seen: Seen, registration?: Promise<Registration | undefined>): Promise<number> {
+  if (!seen.runner) return 0
+  return withdraw(data => {
+    const { landed, red } = (data ?? {}) as { landed?: unknown; red?: { runner?: unknown; workspace?: unknown } }
+    if (red) return 'workspace' in seen && red.runner === seen.runner && red.workspace === seen.workspace
+    return Array.isArray(landed) && landed.length > 0
+      && landed.every(l => l?.runner === seen.runner && ('ticket' in seen ? l.ticket === seen.ticket : l.workspace === seen.workspace))
+  }, registration)
 }

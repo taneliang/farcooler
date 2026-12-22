@@ -104,7 +104,7 @@ function kind(error: unknown): string {
 /// What a wake is for, as the push service's `topic`: a pending wake replaces
 /// one of its own topic, so an account notice never stands in for a Needs You
 /// wake or the other way round. The worker reads notices on every wake.
-export type WakeTopic = 'needs-you' | 'account-notice' | 'orchestrator-finished'
+export type WakeTopic = 'needs-you' | 'account-notice' | 'orchestrator-finished' | 'landed' | 'main-red'
 
 /// How many of the account's browsers a wake was sent to: `taken` by their
 /// push service, or `refused` (or unanswered; see `refused` for why).
@@ -175,25 +175,31 @@ const WAKES = {
     title: 'Orchestrator finished',
     body: 'Its turn ended. Open Far Cooler to read it.',
   },
+  // Sent only sealed (ov-1926), so a browser that can't open one says what it
+  // always has.
+  landed: { topic: 'landed', title: 'Far Cooler', body: 'Something needs your attention.' },
+  main_red: { topic: 'main-red', title: 'Far Cooler', body: 'Something needs your attention.' },
 } as const
 export type Wake = keyof typeof WAKES
 /// The most wake notices `listNotices` hands back: one of each kind for each
 /// of this many runners, newest first.
-const WAKES_MOST = 2 * 16
+const WAKES_MOST = Object.keys(WAKES).length * 16
 
 /// Whether a `/v1/notify` wakes browsers, and for what. The runner says so
 /// itself in `web` (ov-1904): `needs` for an item no other notice told of, and
-/// `finished` for an orchestrator's turn. The rest are the notices that always
+/// `finished` for an orchestrator's turn; and since ov-1926 `landed` and
+/// `main_red`, which only a sealed summary can explain. The rest are the notices that always
 /// did, from a runner of any age: a blocked agent, a decision, a block or a
 /// review. `quiet` is a notice that interrupts nobody.
 export function wakeFor(
-  notice: { status?: unknown; web?: unknown },
+  notice: { status?: unknown; web?: unknown; sealed?: unknown },
   kind: string | undefined,
   event: string | undefined,
   quiet: boolean,
 ): Wake | null {
   if (quiet) return null
   if (notice.web === 'finished') return 'orchestrator_finished'
+  if (notice.web === 'landed' || notice.web === 'main_red') return sealedOf(notice.sealed) ? notice.web : null
   const needs = notice.web === 'needs' || kind === 'decision'
     || (kind === 'task' && (event === 'decision' || event === 'blocked' || event === 'review'))
     || (kind === undefined && notice.status === 'blocked')
@@ -252,8 +258,14 @@ export async function wakeBrowsers(env: Env, account: string, wake: Wake, send =
 /// is better than naming one already done.
 export async function forgetNeeds(env: Env, account: string, source: string, was: number | null, now: number): Promise<void> {
   if (now > 0 && (was === null || now >= was)) return
+  await forget(env, account, 'needs_you', source)
+}
+
+/// The runner `source`'s notice of `wake` is over: a browser that wakes later
+/// doesn't hear of it. Main is green again (`web: "main_green"`), say.
+export async function forget(env: Env, account: string, wake: Wake, source: string): Promise<void> {
   await env.DB.prepare('DELETE FROM account_notices WHERE account_id = ? AND kind = ? AND source = ?')
-    .bind(account, 'needs_you', source).run()
+    .bind(account, wake, source).run()
 }
 
 /// How long the relay keeps an account notice for a browser to read: as long

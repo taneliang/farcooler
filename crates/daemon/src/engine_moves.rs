@@ -14,6 +14,7 @@ fn is_an_item(status: TaskStatus) -> bool { matches!(status, TaskStatus::NeedsDe
 impl Watcher {
     pub(crate) fn announce_engine_moves(&self, moves: &[BoardMove]) {
         let svc = &self.service;
+        self.web_landed(moves);
         for m in moves {
             let Ok(task) = svc.store.get_task(m.task) else { continue };
             self.announce_task_changed(&task, None, Actor::Runner);

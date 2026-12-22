@@ -60,6 +60,8 @@ pub struct RedMain {
     pub resource: String,
     pub group: String,
     pub sha: String,
+    /// When its CI was seen red (Unix ms).
+    pub since: i64,
 }
 
 /// Each target's newest verdict, by push order.
@@ -73,7 +75,7 @@ fn latest(conn: &Connection, resource: Option<&str>) -> Result<BTreeMap<String, 
 
 pub(super) fn red_mains(conn: &Connection) -> Result<Vec<RedMain>> {
     Ok(latest(conn, None)?.into_values().filter(|v| matches!(v.ci, LandingCi::Red { .. }))
-        .map(|v| RedMain { workspace: v.workspace, resource: v.resource, group: v.group, sha: v.sha }).collect())
+        .map(|v| RedMain { since: v.ci.observed_ms(), workspace: v.workspace, resource: v.resource, group: v.group, sha: v.sha }).collect())
 }
 
 /// Whether a main CI that includes `sha`, pushed from `workspace`, has passed (ov-1958): the push's own verdict

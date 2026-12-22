@@ -19,6 +19,9 @@
 //! `AGAIN_AFTER_MS`, until that has passed. A task whose notice window is open
 //! is left for its own notice, and looked at again after.
 //!
+//! **A landing and a red main** wake them too (ov-1926, `news`), but only
+//! browsers that can read which: neither is an item in the list.
+//!
 //! **What it is about goes sealed** (ov-1926, `push::notice_seal`): the
 //! needs-you list's first few items, or the orchestrator that finished, in
 //! words only the owner's browsers can read.
@@ -33,10 +36,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use farcooler_store::models::TaskStatus;
 use uuid::Uuid;
 
-use super::{Watcher, now_millis};
+use super::{Tapped, Watcher, now_millis};
 use crate::needs_you::concern;
 use crate::push::notice_seal::{self, Line, Summary};
 use crate::push::{Outgoing, Pairing, Sent};
+
+/// Landings, and main going red (ov-1926).
+mod news;
 
 /// How soon an item that left the list and came back may wake anyone again:
 /// the relay's own limit on a member's needs-you push.
@@ -56,6 +62,7 @@ pub(super) struct Wakes {
     told: std::sync::Mutex<Told>,
     /// Whether a push was given up since the relay was last reached.
     lost: AtomicBool,
+    untold: news::Untold,
 }
 
 #[derive(Default)]
@@ -80,7 +87,7 @@ impl Entry {
 
 impl Default for Wakes {
     fn default() -> Self {
-        Wakes { started_ms: now_millis().into(), told: Default::default(), lost: AtomicBool::new(false) }
+        Wakes { started_ms: now_millis().into(), told: Default::default(), lost: AtomicBool::new(false), untold: Default::default() }
     }
 }
 

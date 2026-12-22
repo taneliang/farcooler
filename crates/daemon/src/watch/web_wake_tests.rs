@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use farcooler_protocol::v1::AgentActivity;
 use farcooler_store::models::{Actor, TaskStatus, TerminalRole};
+use farcooler_store::ticket_lines::{LineUpdate, Stage};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc::UnboundedReceiver;
 use uuid::Uuid;
@@ -154,6 +155,83 @@ async fn an_item_that_comes_straight_back_waits() {
         entry.at_ms -= AGAIN_AFTER_MS;
     }
     assert_eq!(news(&watcher).await, WAKE);
+}
+
+/// A card moved to Done the way the engine does it, landed or only closed.
+fn done(svc: &Service, workspace: Uuid, title: &str, by: Actor, stage: Option<Stage>) -> farcooler_store::BoardMove {
+    let task = svc.store.create_task(workspace, title, Actor::Runner).unwrap();
+    if let Some(stage) = stage {
+        svc.store.ensure_on_line(task.id, Actor::Runner).unwrap();
+        for stage in [Stage::Building, Stage::Reviewing, stage] {
+            svc.store.update_line(task.id, &LineUpdate { stage: Some(stage), ..Default::default() }, Actor::Runner).unwrap();
+        }
+    }
+    svc.store.set_task_status(task.id, TaskStatus::Done, by).unwrap();
+    farcooler_store::BoardMove { task: task.id, from: Some(TaskStatus::InReview), to: TaskStatus::Done }
+}
+
+/// What landed in one window is one wake that names each (ov-1926), and what
+/// closed without landing, or by the owner's own hand, is none.
+#[tokio::test]
+async fn what_landed_wakes_browsers_once_and_by_name() {
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
+    let mut taps = watcher.tap_notices();
+    tokio::time::pause();
+    let landed = |title| done(&svc, workspace, title, Actor::Runner, Some(Stage::Landed));
+    let key = |m: &farcooler_store::BoardMove| svc.store.get_task(m.task).unwrap().key;
+    let (first, second) = (landed("iPhone passkey fix"), landed("7-day session keys"));
+    watcher.web_landed(&[first, done(&svc, workspace, "Closed", Actor::Runner, None), done(&svc, workspace, "By hand", Actor::User, Some(Stage::Landed))]);
+    watcher.web_landed(&[second]);
+    let sent = next(&mut taps).await.expect("the landings are sent");
+    assert_eq!((sent.kind, sent.web, sent.needs_you), (Some("count"), Some("landed"), None));
+    assert_eq!(sent.subtitle, format!("{} / iPhone passkey fix\n{} / 7-day session keys", key(&first), key(&second)));
+    assert!(next(&mut taps).await.is_none(), "one wake for both");
+}
+
+/// Main red is told once, with the commit and tickets it went red at; what
+/// inherits it is not news, and green ends it.
+#[tokio::test]
+async fn main_turning_red_wakes_browsers_once_until_it_is_green() {
+    use farcooler_store::testing::{seed_landing_groups, seed_landing_verdict};
+    use farcooler_workflow::LandingCi;
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
+    let tasks = seed_landing_groups(&svc.store, workspace, 3);
+    let mut taps = watcher.tap_notices();
+    let red = |observed_ms| LandingCi::Red { observed_ms, origin: None, inherited: vec![] };
+    let verdict = |group: usize, ci| {
+        seed_landing_verdict(&svc.store, workspace, &format!("group-{group:03}"), &format!("{group}").repeat(40), ci);
+        watcher.tell_landings_changed(workspace);
+    };
+    // Red since before this daemon started: old, though its end is still told.
+    verdict(0, red(now_millis() - 2 * 60 * 60 * 1000));
+    verdict(0, LandingCi::Green { observed_ms: now_millis() });
+    let sent = next(&mut taps).await.expect("main is green again");
+    assert_eq!((sent.web, sent.subtitle.as_str()), (Some("main_green"), ""));
+
+    verdict(1, red(now_millis()));
+    let sent = next(&mut taps).await.expect("main went red");
+    assert_eq!((sent.kind, sent.web), (Some("count"), Some("main_red")));
+    assert_eq!(sent.subtitle, format!("Main is red / CI failed at 1111111, after {} landed.", tasks[1].key));
+
+    verdict(2, red(now_millis()));
+    verdict(2, LandingCi::Green { observed_ms: now_millis() });
+    assert_eq!(next(&mut taps).await.expect("green").web, Some("main_green"), "the landing that inherited it was not news");
+}
+
+/// Neither is sent where no browser could read it: the relay has no words for
+/// them.
+#[tokio::test]
+async fn a_landing_is_not_sent_with_no_browser_to_read_it() {
+    let (_dir, svc, watcher, workspace, _) = a_runner().await;
+    watcher.with_timing(|t| t.count_notice_every = std::time::Duration::from_millis(1));
+    let mut taps = watcher.tap_notices();
+    let mut relay = a_relay(&svc, vec![Some("200 OK")]).await;
+    watcher.web_landed(&[done(&svc, workspace, "Quiet", Actor::Runner, Some(Stage::Landed))]);
+    assert_eq!(next(&mut taps).await.unwrap().web, Some("landed"));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    while let Ok(body) = relay.try_recv() {
+        assert_ne!(body["web"], "landed", "{body}");
+    }
 }
 
 /// A relay that answers each `/v1/notify` with the next of `answers`, the last
