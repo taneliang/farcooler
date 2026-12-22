@@ -163,7 +163,7 @@ describe('the exported pages in Chrome', { skip: !chrome && !process.env.CI && `
 
   /// The hostile page's address, at the phone's port or at an earlier run's.
   const LOCAL = /127\.0\.0\.1:\d+\/lock/
-  /// What the hostile page in `dir` got, and which of its requests arrived.
+  /// What the hostile page in `dir` got from its loads, and which of them had arrived when it said so.
   async function hostile(dir) {
     const arrived = []
     const server = createServer((req, res) => { arrived.push(req.url); res.writeHead(200, { 'access-control-allow-origin': '*', 'content-type': 'text/html' }).end('<p>out</p>') }).listen(0, '127.0.0.1')
@@ -176,10 +176,13 @@ describe('the exported pages in Chrome', { skip: !chrome && !process.env.CI && `
     try {
       const props = { packed: pack({ greeting: 'a `greeting` "with" ${marks}' }) }
       return await openPage(pageOf(dir, 'fetch the file beside it'), {
-        names: ['hello', 'tried', 'stall'], props, answer: action => action === 'hello' || null,
+        names: ['hello', 'tried', 'stall'], props,
+        // `tried` gets no answer, so the page stops there: next it navigates, which the
+        // policy doesn't cover and only the app's web view refuses (scripts/lock-walk.sh).
+        answer: action => (action === 'hello' ? true : undefined),
         until: heard => {
           const said = heard.find(h => h.actionId === 'tried')
-          return said && { tries: said.args[0], greeting: heard.find(h => h.actionId === 'hello').args[0], arrived }
+          return said && { tries: said.args[0], greeting: heard.find(h => h.actionId === 'hello').args[0], arrived: [...arrived] }
         },
       })
     } finally {

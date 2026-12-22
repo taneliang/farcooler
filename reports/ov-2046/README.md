@@ -84,6 +84,24 @@ server's log). A go that failed also has `.logcat.txt`.
 The least certain part is the last try, made while the app is too busy to refuse. It relies on the web view reporting
 the lost page so that it is replaced. If that doesn't happen, the walk stops at `no 'lock: page' #2 in time`.
 
+## Changed since the second review
+
+The Chrome test of the hostile page failed at random. The lock had no hole; the test had three races, all fixed in
+`test/`:
+
+- **The page went on to navigate** before Chrome was closed, and `/lock/navigate` reached the server. The policy doesn't
+  cover navigation. The test now leaves the page waiting once it has reported its loads, and keeps what had arrived by
+  then.
+- **Chrome's child processes still wrote to the profile** while it was being removed. Chrome is now asked to close, which
+  ends them first, and a folder that still can't be removed is a warning.
+- **The page sometimes started without its bridge** and said nothing for 60 seconds. The review didn't list this one. The
+  helper told Chrome to open the page before Chrome had confirmed the bridge. It now waits. This was 8 of 119 opens on a
+  busy machine.
+
+One page opened again and again against one export: before, 3 of 30 opens failed (two navigations arrived, one silent
+page). After, 60 of 60 passed at a load of about 30, half of them with `--no-sandbox`. The profile race never showed
+here before the fix, so its fix rests on the review's finding and on no folder being left in those 60.
+
 ## Changed since the first review
 
 - Rebased on ov-2043. The "Page lock" step is in `native.yml`, after the phone's other walks, and the job summary
