@@ -116,6 +116,7 @@ impl Drop for Inbox<'_> {
                 if wake.to != Some(self.id) { continue; }
                 let record = format!("Not delivered to the engine agent: {}. The step ended; send this direction again to the current agent.", wake.body);
                 self.store.finish_wake(&wake, Some(&record))?;
+                crate::engine_steering::settled(wake.note, Some(crate::engine_steering::STEP_ENDED));
             }
             Ok(())
         });
@@ -159,6 +160,7 @@ impl Exec {
         let record = (!matches!(sent, Ok(true))).then_some("Couldn't confirm the engine agent got the message");
         for (wake, _) in claimed {
             self.store.finish_wake(&wake, record).map_err(Error::Domain)?;
+            crate::engine_steering::settled(wake.note, record.map(|_| crate::engine_steering::UNCONFIRMED));
         }
         let sent = sent?;
         if !sent && closing && stop {
@@ -169,22 +171,33 @@ impl Exec {
         Ok(if sent { Followup::Sent(reply) } else { Followup::Disconnected })
     }
 
-    /// Once Claude has redrawn after Stop, that hook has returned. Continue through
-    /// the same private pane, leaving the message queued if a safe prompt is unavailable.
+    /// Once the agent has redrawn after Stop, that hook has returned. Continue through
+    /// the same private pane, leaving the message queued if a safe prompt is unavailable,
+    /// and its sender told what is in the way (ov-1749).
     /// `pane` is the binding's own, on its terminal.
-    pub(in crate::workflow_runtime) async fn idle_claude_direction(&self, binding: &Binding, runner: &dyn crate::pane_runner::PaneRunner,
+    pub(in crate::workflow_runtime) async fn idle_direction(&self, binding: &Binding, runner: &dyn crate::pane_runner::PaneRunner,
         pane: &crate::pane_runner::Pane, tty: &str, closing: bool) -> Result<IdleDirection> {
+        use crate::engine_steering::{Reach, reached};
+        let id = super::coding_native::terminal(binding);
         if self.native_direction(binding, QueueRead::Peek, closing)?.is_empty() { return Ok(IdleDirection::Empty); }
-        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::of("claude", runner, pane, tty).await
-            else { return Ok(IdleDirection::Waiting) };
+        let agent = self.native_agent(binding)?;
+        let prompt = match crate::watch::answer_wake::engine::IdlePrompt::of(agent.as_str(), runner, pane, tty).await {
+            Ok(prompt) => prompt,
+            Err(held) => {
+                reached(id, if held == crate::watch::answer_wake::Held::Busy { Reach::Working } else { Reach::Held(held.now()) });
+                return Ok(IdleDirection::Waiting);
+            }
+        };
+        reached(id, Reach::AtPrompt);
         let claimed = self.native_direction(binding, QueueRead::Claim, false)?;
         if claimed.is_empty() { return Ok(IdleDirection::Waiting); }
         let sent = matches!(prompt.submit(&direction_text(&claimed)).await, Ok(true));
         for (wake, _) in claimed {
             self.store.finish_wake(&wake, (!sent).then_some("Couldn't confirm the engine agent got the message")).map_err(Error::Domain)?;
+            crate::engine_steering::settled(wake.note, (!sent).then_some(crate::engine_steering::UNCONFIRMED));
         }
         if sent { Ok(IdleDirection::Submitted) }
-        else { Err(Error::Refused("couldn't confirm Claude received direction after its background work")) }
+        else { Err(Error::Refused("couldn't confirm the agent received direction at its prompt")) }
     }
 
     /// Type [`FINISH_STEP`] into an idle builder's empty prompt. `None` when nothing was typed (the step is finished,
@@ -193,7 +206,7 @@ impl Exec {
         pane: &crate::pane_runner::Pane, tty: &str) -> Result<Option<bool>> {
         if self.unfinished_build(binding, tree).await.ok().flatten().is_none() { return Ok(None); }
         let agent = self.native_agent(binding)?;
-        let Ok(Some(prompt)) = crate::watch::answer_wake::engine::IdlePrompt::of(agent.as_str(), runner, pane, tty).await
+        let Ok(prompt) = crate::watch::answer_wake::engine::IdlePrompt::of(agent.as_str(), runner, pane, tty).await
             else { return Ok(None) };
         let sent = matches!(prompt.submit(FINISH_STEP).await, Ok(true));
         tracing::info!(effect = %binding.effect.id, sent, "told the idle builder to finish its step");

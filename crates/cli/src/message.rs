@@ -94,7 +94,7 @@ pub(crate) async fn send<L: tasks::DispatchLink>(
     let result::Value::MessageSent(sent) = expect_value(answer.value)? else {
         return Err(crate::daemon_link::UNREADABLE.into());
     };
-    Ok(sent_line(&sent, json))
+    sent_line(&sent, json).map_err(Into::into)
 }
 
 /// The board's workspace, or with none named, its repository's Main, as
@@ -124,15 +124,36 @@ pub(crate) fn sender<'a>(given: Option<&'a str>, pane: Option<&'a str>) -> Resul
     }
 }
 
-/// What's printed once it's queued.
-pub(crate) fn sent_line(sent: &pb::MessageSent, json: bool) -> String {
+/// What's printed once it's sent: `Err` for one that wasn't delivered, so the command fails too (ov-1749). JSON says
+/// which in `delivery`, and why in `detail`.
+pub(crate) fn sent_line(sent: &pb::MessageSent, json: bool) -> Result<String, String> {
+    use pb::MessageDelivery as Delivery;
+    let (to, on) = (&sent.recipient, &sent.task_key);
     if json {
-        return serde_json::json!({ "task": sent.task_key, "to": sent.recipient }).to_string();
+        let mut said = serde_json::json!({ "task": on, "to": to });
+        let word = match sent.delivery() {
+            Delivery::Unspecified => None,
+            Delivery::Queued => Some("queued"),
+            Delivery::Delivered => Some("delivered"),
+            Delivery::Waiting => Some("waiting"),
+            Delivery::Failed => Some("failed"),
+        };
+        if let Some(word) = word { said["delivery"] = word.into(); }
+        if !sent.detail.is_empty() { said["detail"] = sent.detail.as_str().into(); }
+        return Ok(said.to_string());
     }
-    if sent.recipient.ends_with("'s engine agent") {
-        return format!("queued for {}, on {}. it receives this before its next tool where supported, or when it's next at its prompt. undelivered direction is recorded on the ticket", sent.recipient, sent.task_key);
+    match sent.delivery() {
+        Delivery::Delivered => return Ok(format!("delivered to {to}, on {on}")),
+        Delivery::Waiting => return Err(format!(
+            "not delivered to {to}, on {on}, yet: {}. it's kept, and goes in if that changes, so don't send it again", sent.detail)),
+        Delivery::Failed => return Err(format!("not delivered to {to}, on {on}: {}", sent.detail)),
+        Delivery::Queued | Delivery::Unspecified => {}
     }
-    format!("queued for {}, on {}. it's typed in when it's ready", sent.recipient, sent.task_key)
+    Ok(if sent.recipient.ends_with("'s engine agent") {
+        format!("queued for {to}, on {on}. it receives this before its next tool where supported, or when it's next at its prompt. undelivered direction is recorded on the ticket")
+    } else {
+        format!("queued for {to}, on {on}. it's typed in when it's ready")
+    })
 }
 
 /// This CLI's line for a refusal the runner named, in clap's style.
@@ -172,9 +193,25 @@ mod tests {
 
     #[test]
     fn a_queued_message_says_where_it_went() {
-        let sent = pb::MessageSent { note_id: Default::default(), task_key: "ov-4".into(), recipient: "the builder on ov-4".into() };
-        assert_eq!(sent_line(&sent, false), "queued for the builder on ov-4, on ov-4. it's typed in when it's ready");
-        assert_eq!(sent_line(&sent, true), r#"{"task":"ov-4","to":"the builder on ov-4"}"#);
+        let sent = pb::MessageSent { note_id: Default::default(), task_key: "ov-4".into(), recipient: "the builder on ov-4".into(), ..Default::default() };
+        assert_eq!(sent_line(&sent, false).unwrap(), "queued for the builder on ov-4, on ov-4. it's typed in when it's ready");
+        assert_eq!(sent_line(&sent, true).unwrap(), r#"{"task":"ov-4","to":"the builder on ov-4"}"#);
+    }
+
+    /// A message to an engine agent says what became of it, and only one that's really queued says "queued" (ov-1749).
+    #[test]
+    fn a_message_to_an_engine_agent_says_what_became_of_it() {
+        let line = |delivery: pb::MessageDelivery, detail: &str, json| sent_line(&pb::MessageSent { task_key: "ov-4".into(),
+            recipient: "ov-4's engine agent".into(), delivery: delivery as i32, detail: detail.into(), ..Default::default() }, json);
+        assert!(line(pb::MessageDelivery::Queued, "", false).unwrap().starts_with("queued for ov-4's engine agent, on ov-4"));
+        assert_eq!(line(pb::MessageDelivery::Delivered, "", false).unwrap(), "delivered to ov-4's engine agent, on ov-4");
+        let waiting = line(pb::MessageDelivery::Waiting, "there's a draft in its box", false).unwrap_err();
+        assert!(waiting.starts_with("not delivered to ov-4's engine agent, on ov-4, yet: there's a draft in its box."), "{waiting}");
+        let failed = line(pb::MessageDelivery::Failed, "its step ended first", false).unwrap_err();
+        assert_eq!(failed, "not delivered to ov-4's engine agent, on ov-4: its step ended first");
+        assert!(!waiting.contains("queued") && !failed.contains("queued"));
+        let json: serde_json::Value = serde_json::from_str(&line(pb::MessageDelivery::Failed, "its step ended first", true).unwrap()).unwrap();
+        assert_eq!((&json["delivery"], &json["detail"]), (&"failed".into(), &"its step ended first".into()));
     }
 
     /// Every word the runner's `message_send` refuses with has a line here.

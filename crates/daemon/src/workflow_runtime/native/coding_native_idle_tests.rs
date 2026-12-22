@@ -16,8 +16,11 @@ struct AtPrompt { dir: tempfile::TempDir, runtime: Runtime, binding: Binding, co
 async fn at_prompt(build: Step) -> AtPrompt { at_prompt_of("claude", build).await }
 
 /// `name` is the agent, and `build` the whole of its build.
-async fn at_prompt_of(name: &str, build: Step) -> AtPrompt {
-    let (dir, mut runtime, fake) = tests::native_agent("pass", name).await;
+async fn at_prompt_of(name: &str, build: Step) -> AtPrompt { at_prompt_in("pass", name, build).await }
+
+/// In the scripted agent's `mode`.
+async fn at_prompt_in(mode: &str, name: &str, build: Step) -> AtPrompt {
+    let (dir, mut runtime, fake) = tests::native_agent(mode, name).await;
     fake.agents().before("build", build);
     let (service_dir, svc, repo) = crate::test_support::fixture().await;
     runtime.store = svc.store.clone();
@@ -252,4 +255,151 @@ async fn an_idle_builder_is_told_to_finish_only_once() {
     completion.unwrap();
     assert!(again, "the builder was never told");
     assert_eq!(std::fs::read_to_string(dir.path().join("told")).unwrap().lines().count(), 1);
+}
+
+impl AtPrompt {
+    /// Send `text` to the build's agent as its orchestrator, and have what its sender is told.
+    async fn message(&self, watcher: &crate::watch::Watcher, text: &str) -> (pb::MessageDelivery, String) {
+        let sent = watcher.message_send(pb::Request { method: "message.send".into(),
+            payload: Some(request::Payload::MessageSend(pb::MessageSend {
+                to: self.task.clone(), text: text.into(), actor: "manager".into(),
+                workspace_id: self.workspace.as_bytes().to_vec().into(), ..Default::default()
+            })), ..Default::default()
+        }, crate::people::Person::Owner).await.unwrap();
+        let result::Value::MessageSent(sent) = sent else { panic!("not a sent message") };
+        (sent.delivery(), sent.detail)
+    }
+    /// Once the agent has drawn a prompt holding `text`.
+    async fn drew(&self, text: &str) {
+        let log = self.runtime.process_log(&self.binding);
+        assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(20), Duration::from_millis(20),
+            || std::fs::read_to_string(&log).unwrap_or_default().contains(text)).await, "the agent never drew {text:?}");
+    }
+}
+
+/// Leaves its work uncommitted, sits at its prompt, and commits as the message typed there says.
+fn waits_for_direction(stop_heard: bool) -> Step {
+    step(move |agent| async move {
+        std::fs::write(agent.path("result.txt"), "started, not committed").unwrap();
+        let message = ends_turn(&agent, false, stop_heard).await;
+        assert!(message.contains("Use the new API"), "{message}");
+        takes(&agent, &message, "steered candidate").await;
+        agent.sleep(Duration::from_secs(30)).await;
+        None
+    })
+}
+
+/// ov-1749: an agent idle at its prompt with its real `farcooler hook wait` running is typed a message, and its sender
+/// hears it was delivered. It is too once the runner's `current` CLI moved to another release while the agent ran, and
+/// the one its waiter was started from is gone. The waiter's mailbox isn't how an engine agent is told, so nothing is
+/// left there to arrive twice.
+#[tokio::test]
+async fn a_message_reaches_an_idle_agent_beside_its_real_hook_wait_also_after_an_update() {
+    use farcooler_agent_hooks::mailbox::{Mailbox, pid_alive};
+    let cli = farcooler_core::scratch::cargo_profile(&std::env::current_exe().unwrap()).unwrap().join("farcooler");
+    assert!(cli.is_file(), "build the real hook CLI first: cargo build -p farcooler-cli --bin farcooler");
+    for updated in [false, true] {
+        let waiting: std::sync::Arc<std::sync::Mutex<Option<std::process::Child>>> = Default::default();
+        let waiter = waiting.clone();
+        let mut at = at_prompt(step(move |agent| {
+            let waiter = waiter.clone();
+            async move {
+                std::fs::write(agent.path("result.txt"), "started, not committed").unwrap();
+                *waiter.lock().unwrap() = Some(agent.pinned_waiter("Stop").await);
+                agent.pinned_hook("Stop", json!({})).await;
+                let message = agent.at_prompt(0).await;
+                assert!(message.contains("Use the new API"), "{message}");
+                takes(&agent, &message, "steered candidate").await;
+                agent.sleep(Duration::from_secs(30)).await;
+                None
+            }
+        })).await;
+        // The standalone runner's layout: hooks run `current`, a link an update points at the next release.
+        let (releases, current) = (at.dir.path().join("releases"), at.dir.path().join("current"));
+        for release in ["6710-old", "6752-new"] {
+            std::fs::create_dir_all(releases.join(release)).unwrap();
+            std::os::unix::fs::symlink(&cli, releases.join(release).join(crate::hook_install::binary_path())).unwrap();
+        }
+        std::os::unix::fs::symlink(releases.join("6710-old"), &current).unwrap();
+        let CodingHarness::Native { settings: Some(settings), .. } = &at.runtime.coding.as_ref().unwrap().harness else { unreachable!() };
+        let settings = settings.path.to_string_lossy().into_owned();
+        at.command.environment.insert("TEST_AGENT_SETTINGS".into(), settings);
+        at.command.environment.insert("PATH".into(), format!("{}:/usr/bin:/bin", current.display()));
+        let mailbox = Mailbox::of_session(&at.runtime.root.join("mailbox"), &terminal(&at.binding).to_string()).unwrap();
+        let watcher = crate::watch::Watcher::new(at.svc.clone());
+        let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+        let steer = async {
+            at.drew("? for shortcuts").await;
+            assert!(super::super::wait_until(tokio::time::Instant::now() + Duration::from_secs(20), Duration::from_millis(20),
+                || mailbox.waiter(&pid_alive).is_some()).await, "the real waiter never took the mailbox");
+            if updated {
+                std::fs::remove_file(&current).unwrap();
+                std::os::unix::fs::symlink(releases.join("6752-new"), &current).unwrap();
+                std::fs::remove_dir_all(releases.join("6710-old")).unwrap();
+            }
+            let asked = tokio::time::Instant::now();
+            let told = at.message(&watcher, "Use the new API").await;
+            assert!(asked.elapsed() < Duration::from_secs(60));
+            assert!(mailbox.waiter(&pid_alive).is_some(), "the waiter was still waiting when the message was typed");
+            assert_eq!(std::fs::read_dir(mailbox.dir().join("new")).unwrap().count(), 0, "nothing is left to arrive twice");
+            told
+        };
+        let (completion, told) = tokio::join!(at.runtime.exec.run_native(&at.binding, &at.command, cancelled), steer);
+        let log = std::fs::read_to_string(at.runtime.process_log(&at.binding)).unwrap_or_default();
+        // The waiter leaves with its mailbox.
+        std::fs::remove_dir_all(mailbox.dir()).unwrap();
+        let mut waiter = waiting.lock().unwrap().take().expect("a waiter");
+        tokio::task::spawn_blocking(move || waiter.wait().unwrap()).await.unwrap();
+        assert_eq!(told, (pb::MessageDelivery::Delivered, String::new()), "updated {updated}: {log}");
+        assert_eq!(completion.unwrap().code, Some(0), "updated {updated}: {log}");
+        assert_eq!(std::fs::read_to_string(at.runtime.tree(&at.binding).join("result.txt")).unwrap(), "steered candidate");
+        assert!(at.svc.store.pending_message_wakes().unwrap().is_empty());
+    }
+}
+
+/// ov-1749: a codex build that ended its turn unfinished has no hook to come that could hand it a message, and a claude
+/// whose first prompt was never heard was never looked at. Both are typed it.
+#[tokio::test]
+async fn a_message_is_typed_to_an_idle_codex_and_to_a_claude_whose_brief_was_never_heard() {
+    for (mode, name, stop_heard, prompt) in [("pass", "codex", true, "Explain this codebase"),
+        ("prompt-unheard", "claude", true, "? for shortcuts"), ("prompt-unheard", "claude", false, "? for shortcuts")] {
+        let at = at_prompt_in(mode, name, waits_for_direction(stop_heard)).await;
+        let watcher = crate::watch::Watcher::new(at.svc.clone());
+        let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+        let steer = async {
+            at.drew(prompt).await;
+            // The sender may be told "queued" before the agent is known to be idle. It's typed all the same.
+            let told = at.message(&watcher, "Use the new API").await;
+            assert!(matches!(told.0, pb::MessageDelivery::Delivered | pb::MessageDelivery::Queued), "{mode} {name}: {told:?}");
+        };
+        let (completion, ()) = tokio::join!(at.runtime.exec.run_native(&at.binding, &at.command, cancelled), steer);
+        let log = std::fs::read_to_string(at.runtime.process_log(&at.binding)).unwrap_or_default();
+        assert_eq!(completion.unwrap().code, Some(0), "{mode} {name}: {log}");
+        assert_eq!(std::fs::read_to_string(at.runtime.tree(&at.binding).join("result.txt")).unwrap(), "steered candidate", "{mode} {name}");
+    }
+}
+
+/// ov-1749: a message that can't be typed says why, not "queued", and is kept.
+#[tokio::test]
+async fn a_message_held_by_a_draft_says_so_and_stays_queued() {
+    let at = at_prompt(step(|agent| async move {
+        std::fs::write(agent.path("result.txt"), "started, not committed").unwrap();
+        stop(&agent).await;
+        // A prompt with a person's draft in it.
+        agent.at_prompt_holding("half a thought").await;
+        None
+    })).await;
+    let watcher = crate::watch::Watcher::new(at.svc.clone());
+    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    let steer = async {
+        at.drew("half a thought").await;
+        let told = at.message(&watcher, "Use the new API").await;
+        let kept = at.svc.store.pending_message_wakes().unwrap().len();
+        cancel.send_replace(true);
+        (told, kept)
+    };
+    let (completion, (told, kept)) = tokio::join!(at.runtime.exec.run_native(&at.binding, &at.command, cancelled), steer);
+    completion.unwrap();
+    assert_eq!(told, (pb::MessageDelivery::Waiting, "there's a draft in its box".into()));
+    assert_eq!(kept, 1);
 }

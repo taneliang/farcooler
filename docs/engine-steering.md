@@ -32,6 +32,26 @@ If the step times out, stops, or otherwise exits with direction still queued,
 the ticket records the undelivered message and asks the sender to send it again
 to the current agent. Messages stay bound to that step's terminal identity;
 they never move silently to a replacement step.
+
+An agent whose turn is over sits at its prompt, with no hook to come. The engine
+types the message there within a minute, once it has proved the prompt idle and
+its box empty. That doesn't depend on the agent's hooks, so it still works when
+the agent runs an older release's hook CLI than the runner. Claude's `hook wait`
+mailbox under `workflow/mailbox` is not used for engine agents and stays empty.
+
+`message` answers with what became of the message:
+
+- `delivered`: the agent has it.
+- `queued`: the agent is working and takes it at its next step.
+- `not delivered … yet`: something is in the way, such as a draft in the box or
+  a question on the screen. The message is kept and goes in if that clears.
+- `not delivered`: the step ended first, or the engine couldn't confirm the agent
+  got it. It isn't tried again.
+
+The last two make the command fail. With `--json`, `delivery` says `delivered`,
+`queued`, `waiting` or `failed`, and `detail` says why. The command waits up to 45
+seconds to find out when the agent is at its prompt, and answers at once when it
+is working.
 Shared builds and group gates are reachable through each ticket they work.
 
 Engine agents appear in `farcooler agent list` and the plan's agent rows with

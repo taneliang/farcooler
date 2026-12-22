@@ -5,6 +5,7 @@ use super::native_messages::{ClaudeStop, Followup, IdleDirection, send_native_re
 use farcooler_agent_core::event::{AgentEvent, EndReason};
 use farcooler_agent_hooks::{Agent, assemble::MessageAssembler, facts::facts, wire::HookLine};
 use farcooler_tmux::TmuxServer;
+use crate::engine_steering::{Reach, reached};
 use crate::pane_runner::{Pane, PaneRunner};
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
@@ -60,8 +61,13 @@ const TREE_REREAD_SETTLED: Duration = Duration::from_secs(1);
 /// within a minute. The prompt is still proven idle and its box empty before anything is typed.
 #[cfg(not(test))]
 const UNHEARD_QUIET: Duration = Duration::from_secs(20);
+#[cfg(not(test))]
+const _: () = assert!(UNHEARD_QUIET.as_secs() * 2 < 60);
 #[cfg(test)]
 const UNHEARD_QUIET: Duration = Duration::from_secs(1);
+
+/// How long after its turn's end an agent has to draw its idle prompt.
+const REDRAWN_WITHIN: Duration = Duration::from_secs(1);
 
 const FIRST_TOKENS_WITHIN: Duration = Duration::from_secs(3 * 60);
 pub(in crate::workflow_runtime) const BUILD_STARTUP_TIMEOUT: &str = "The builder produced no tokens within 3 minutes of launch.";
@@ -447,6 +453,9 @@ impl Exec {
         let nudge_after = super::native_messages::NUDGE_AFTER_FOR.get();
         let mut unread = PaneUnread::default();
         let mut exited_cleanly = false;
+        // What a message's sender is told of the agent meanwhile (ov-1749).
+        let id = terminal(binding);
+        reached(id, Reach::Working);
         loop {
             let stream = tokio::select! {
                 biased;
@@ -508,7 +517,11 @@ impl Exec {
                     if let Some(stop) = &mut claude_stop {
                         if verdict.is_some() { return Ok((true, hooks, None)); }
                         let now = clock.now();
-                        let Some(settled) = stop.idle(runner, &pane, now, heard, building.then_some(SHELL_QUIET)).await else { continue };
+                        let Some(settled) = stop.idle(runner, &pane, now, heard, building.then_some(SHELL_QUIET)).await else {
+                            // It's redrawing after its Stop, or works again: on a new turn, or on background agents.
+                            if now.saturating_sub(heard) >= REDRAWN_WITHIN { reached(id, Reach::Working); }
+                            continue;
+                        };
                         let reread = if settled { TREE_REREAD_SETTLED } else { TREE_REREAD_WAITING };
                         let stale = tree_read.is_none_or(|at: Duration| now.saturating_sub(at) >= reread);
                         if unfinished.is_none() && building && stale && {
@@ -521,11 +534,12 @@ impl Exec {
                             if let Some(waiting) = &self.seams.native_unfinished_waiting { waiting.notify_one(); }
                         }
                         let closing = settled && unfinished.is_none_or(|at| now.saturating_sub(at.max(heard)) >= unfinished_quiet);
-                        match self.idle_claude_direction(binding, runner, &pane, &owner.tty, closing).await? {
+                        match self.idle_direction(binding, runner, &pane, &owner.tty, closing).await? {
                             IdleDirection::Empty if closing => return Ok((true, hooks, None)),
                             IdleDirection::Submitted => {
                                 claude_stop = None;
                                 unfinished = None;
+                                reached(id, Reach::Working);
                             }
                             IdleDirection::Empty if !told && unfinished.is_some() && stop.idle_for(now) >= nudge_after => {
                                 if let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
@@ -537,12 +551,25 @@ impl Exec {
                         }
                         continue;
                     }
-                    if agent == Agent::Claude && prompted && clock.now().saturating_sub(heard.max(unheard_look)) >= UNHEARD_QUIET {
-                        unheard_look = clock.now();
-                        match self.idle_claude_direction(binding, runner, &pane, &owner.tty, false).await? {
-                            IdleDirection::Submitted => unfinished = None,
+                    // One whose first prompt was never heard is looked at too, later: reading for that hook alone left
+                    // every message to such an agent waiting (ov-1749). A message that comes is looked for at once.
+                    let unheard = if prompted { UNHEARD_QUIET } else { UNHEARD_QUIET * 2 };
+                    let (now, wanted) = (clock.now(), crate::engine_steering::look_wanted(id));
+                    let quiet = now.saturating_sub(heard) >= unheard;
+                    if wanted && !(agent == Agent::Claude && quiet || agent != Agent::Claude && unfinished.is_some()) {
+                        // Heard from just now, so it's working.
+                        reached(id, Reach::Working);
+                    }
+                    if agent == Agent::Claude && quiet && (wanted || now.saturating_sub(unheard_look) >= UNHEARD_QUIET) {
+                        unheard_look = now;
+                        match self.idle_direction(binding, runner, &pane, &owner.tty, false).await? {
+                            IdleDirection::Submitted => {
+                                unfinished = None;
+                                heard = clock.now();
+                                reached(id, Reach::Working);
+                            }
                             // Idle with no `Stop` heard is idle all the same: such a build is told too (ov-1730).
-                            IdleDirection::Empty if building && !told && clock.now().saturating_sub(heard) >= nudge_after => {
+                            IdleDirection::Empty if building && prompted && !told && clock.now().saturating_sub(heard) >= nudge_after => {
                                 if let Some(sent) = self.tell_to_finish(binding, &tree, runner, &pane, &owner.tty).await? {
                                     told = true;
                                     if sent { unfinished = None; }
@@ -554,6 +581,15 @@ impl Exec {
                     if verdict.is_some_and(|at: Duration| clock.now().saturating_sub(at.max(heard)) >= verdict_quiet) {
                         tracing::warn!(effect = %binding.effect.id, "the reviewer recorded its verdict and went quiet without its turn's end being heard; the verdict ends it");
                         return Ok((true, hooks, None));
+                    }
+                    // A Codex or Cursor build whose turn's end was heard sits at its prompt, with no hook to come that
+                    // could hand it a message: it's typed there (ov-1749).
+                    if agent != Agent::Claude && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= REDRAWN_WITHIN)
+                        && matches!(self.idle_direction(binding, runner, &pane, &owner.tty, false).await?, IdleDirection::Submitted) {
+                        // Its quiet wait starts again from what it was just told.
+                        unfinished = Some(clock.now());
+                        reached(id, Reach::Working);
+                        continue;
                     }
                     // Codex and Cursor have no idle read like Claude's: their turn's end, then a quiet spell.
                     if !told && unfinished.is_some_and(|at| clock.now().saturating_sub(at.max(heard)) >= nudge_after)
@@ -605,6 +641,7 @@ impl Exec {
             }
             heard = clock.now();
             heard_from.store(true, std::sync::atomic::Ordering::Relaxed);
+            reached(id, Reach::Working);
             // The session was launched with the brief, so the first prompt it reports is the brief. The session says so,
             // not the prompt's text: claude escapes its own paste tags in what its hook reports, and a brief that named
             // one never compared equal, so every end of ov-1739's builds was ignored until they read Stalled (ov-1870).
@@ -655,6 +692,7 @@ impl Exec {
             if hooks.len() > 4096 { return Err(Error::Refused("too many native hooks")); }
             if continued || check_claude {
                 claude_stop = (!continued).then(ClaudeStop::default);
+                if claude_stop.is_some() { reached(id, Reach::AtPrompt); }
                 unfinished = None;
                 // A new turn's end reads the tree it left at once.
                 tree_read = None;
@@ -669,6 +707,7 @@ impl Exec {
                         if waiting && reason == EndReason::EndTurn {
                             tracing::info!(effect = %binding.effect.id, "the build ended its turn without committing; waiting for its next turn");
                             unfinished = Some(clock.now());
+                            reached(id, Reach::AtPrompt);
                             continue;
                         }
                         // A turn that ended other than by finishing says how (ov-1593).

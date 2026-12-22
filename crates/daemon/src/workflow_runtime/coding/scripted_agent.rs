@@ -322,6 +322,22 @@ impl Agent {
         (!out.stdout.is_empty()).then(|| serde_json::from_slice(&out.stdout).unwrap())
     }
 
+    /// Start the pinned settings' `farcooler hook wait` for `event`, as claude does, and leave it waiting.
+    pub(in crate::workflow_runtime) async fn pinned_waiter(&self, event: &str) -> std::process::Child {
+        use std::io::Write;
+        let settings: Value = serde_json::from_slice(&std::fs::read(self.need("TEST_AGENT_SETTINGS")).unwrap()).unwrap();
+        let commands = settings["hooks"][event].as_array().unwrap().iter().flat_map(|entry| entry["hooks"].as_array().unwrap());
+        let wait = commands.filter_map(|hook| hook["command"].as_str()).find(|c| c.contains(" hook wait ")).expect("a pinned waiter");
+        let mut shell = self.command("/bin/sh");
+        shell.arg("-c").arg(wait).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        let payload = json!({ "session_id": self.need("FARCOOLER_NATIVE_SESSION"), "cwd": self.tree, "hook_event_name": event });
+        self.away(move || {
+            let mut waiter = shell.spawn().unwrap();
+            waiter.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+            waiter
+        }).await
+    }
+
     fn is(&self, modes: &[&str]) -> bool { modes.contains(&self.mode.as_str()) }
 
     async fn before(&self, work: &str) -> Option<i32> {
@@ -340,7 +356,9 @@ impl Agent {
         let cursor = self.name == "cursor";
         self.hook(if cursor { "sessionStart" } else { "SessionStart" }, json!({})).await;
         let said = if self.name == "claude" { as_claude_reports(&prompt) } else { prompt.clone() };
-        self.hook(if cursor { "beforeSubmitPrompt" } else { "UserPromptSubmit" }, json!({ "prompt": said })).await;
+        if self.mode != "prompt-unheard" {
+            self.hook(if cursor { "beforeSubmitPrompt" } else { "UserPromptSubmit" }, json!({ "prompt": said })).await;
+        }
         if prompt.starts_with("You are reviewing") { self.review().await } else { self.build().await }
     }
 
@@ -602,6 +620,11 @@ impl Agent {
 
     /// Sit at the empty prompt until something is typed there and submitted: what was. The fake only.
     pub(in crate::workflow_runtime) async fn at_prompt(&self, shells: usize) -> String {
+        self.at_prompt_from(shells, "").await
+    }
+    /// As [`Agent::at_prompt`], with a person's `draft` already in the box.
+    pub(in crate::workflow_runtime) async fn at_prompt_holding(&self, draft: &str) -> String { self.at_prompt_from(0, draft).await }
+    async fn at_prompt_from(&self, shells: usize, draft: &str) -> String {
         let Body::Fake(script) = &self.body else { panic!("a real agent draws its own prompt") };
         let name = if self.name == "codex" { "codex" } else { "claude" };
         script.act(move |os| {
@@ -609,7 +632,7 @@ impl Agent {
             os.raw();
             os.turn_over(true);
         }).await;
-        let mut typed = String::new();
+        let mut typed = draft.to_owned();
         loop {
             self.draws_prompt(shells, &typed).await;
             let bytes = script.line().await;

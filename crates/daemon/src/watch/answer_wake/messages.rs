@@ -59,6 +59,7 @@ use uuid::Uuid;
 
 use super::route::Kind;
 use super::{Held, Pass, may_be_typed_to, nobody, one_line};
+use crate::engine_steering::Delivery;
 use crate::people::Person;
 use crate::watch::{Watcher, now_millis};
 use crate::watch::task_notice::AgentNews;
@@ -263,16 +264,32 @@ impl Watcher {
             }
             (actor, _) => actor,
         };
-        let note = if recipient.native {
+        let (note, engine) = if recipient.native {
             let id = recipient.terminal.expect("native recipient");
-            crate::engine_steering::queue_message(id, || store.send_native_message(task.id, actor, &text, id, extra))?
-        } else { store.send_manual_message(task.id, actor, &text, recipient.terminal, extra)? };
+            let (note, sent) = crate::engine_steering::queue_message(id, || {
+                let note = store.send_native_message(task.id, actor, &text, id, extra)?;
+                let sent = crate::engine_steering::sent(note.id);
+                Ok((note, sent))
+            })?;
+            (note, Some((id, sent)))
+        } else { (store.send_manual_message(task.id, actor, &text, recipient.terminal, extra)?, None) };
         self.announce_task_changed(&task, None, actor);
         self.message_queued();
+        let (delivery, detail) = match engine {
+            Some((id, sent)) => match crate::engine_steering::delivery(id, sent).await {
+                Delivery::Queued => (pb::MessageDelivery::Queued, ""),
+                Delivery::Delivered => (pb::MessageDelivery::Delivered, ""),
+                Delivery::Waiting(why) => (pb::MessageDelivery::Waiting, why),
+                Delivery::Failed(why) => (pb::MessageDelivery::Failed, why),
+            },
+            None => (pb::MessageDelivery::Unspecified, ""),
+        };
         Ok(result::Value::MessageSent(pb::MessageSent {
             note_id: bytes::Bytes::copy_from_slice(note.id.as_bytes()),
             task_key: task.key.clone(),
             recipient: recipient.said,
+            delivery: delivery as i32,
+            detail: detail.into(),
         }))
     }
 

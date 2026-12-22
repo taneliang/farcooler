@@ -150,9 +150,9 @@ impl Watcher {
         let runner = runtime.panes();
         let on = Pane { id: pane.pane_id.clone(), window: pane.window_id.clone(), terminal: pane.terminal_id, hold: None };
         let prompt = match IdlePrompt::read(&runner, &on, &pane.tty, (preset, pid)).await {
-            Ok(Some(prompt)) => prompt,
-            Ok(None) => return waiting(),
-            Err(_) => return unread(),
+            Ok(prompt) => prompt,
+            Err(Held::ProcessUnreadable) => return unread(),
+            Err(_) => return waiting(),
         };
         match self.service.store.claim_wake(wake) {
             Ok(true) => {},
@@ -177,24 +177,33 @@ pub(crate) struct IdlePrompt<'a> {
 }
 
 impl<'a> IdlePrompt<'a> {
-    /// `pane`'s terminal is the run's, which its bracketed-paste follower is kept by.
+    /// `preset`'s agent at its empty prompt, or what is in the way. `pane`'s terminal is the run's, which its
+    /// bracketed-paste follower is kept by.
     pub(crate) async fn of(preset: &str, runner: &'a dyn PaneRunner, pane: &'a Pane, tty: &'a str)
-        -> Result<Option<Self>, Held> {
-        let Some(agent) = in_front_on(runner, tty).await?.filter(|(front, _)| *front == preset) else { return Ok(None) };
+        -> Result<Self, Held> {
+        let agent = in_front_on(runner, tty).await?.filter(|(front, _)| *front == preset).ok_or(Held::NotAnAgent)?;
         Self::read(runner, pane, tty, agent).await
     }
 
     async fn read(runner: &'a dyn PaneRunner, pane: &'a Pane, tty: &'a str, agent: (&'static str, i32))
-        -> Result<Option<Self>, Held> {
+        -> Result<Self, Held> {
         let rules = Registry::built_in();
-        let Ok(screen) = runner.screen(pane).await else { return Ok(None) };
-        let Some(background) = at_prompt(&rules, agent.0, &screen) else { return Ok(None) };
-        if !between(runner, agent.0, agent.1, background).await?
-            || composer::read(agent.0, &screen) != composer::Composer::Empty
-            || bracketed(runner, pane).await != Some(true) {
-            return Ok(None);
+        let screen = runner.screen(pane).await.map_err(|_| Held::ProcessUnreadable)?;
+        let Some(background) = at_prompt(&rules, agent.0, &screen) else {
+            let asking = rules.classify_main(agent.0, &screen) == AgentActivity::Blocked;
+            return Err(if asking { Held::Prompt } else { Held::Busy });
+        };
+        if !between(runner, agent.0, agent.1, background).await? { return Err(Held::Busy); }
+        match composer::read(agent.0, &screen) {
+            composer::Composer::Empty => {}
+            composer::Composer::Unrecognized => return Err(Held::Unfamiliar),
+            _ => return Err(Held::Draft),
         }
-        Ok(Some(Self { runner, pane, tty, agent, rules }))
+        match bracketed(runner, pane).await {
+            Some(true) => Ok(Self { runner, pane, tty, agent, rules }),
+            Some(false) => Err(Held::Unfamiliar),
+            None => Err(Held::Unproven),
+        }
     }
 
     pub(crate) async fn submit(self, text: &str) -> Result<bool, Held> {
@@ -417,10 +426,10 @@ mod tests {
             std::fs::write(dir.path().join("control"), mode).unwrap();
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        assert!(IdlePrompt::of("codex", &runner, &on, &pane.tty).await.unwrap().is_none(), "claude is in front, not codex");
+        assert!(IdlePrompt::of("codex", &runner, &on, &pane.tty).await.is_err(), "claude is in front, not codex");
         let mut prompt = None;
         for _ in 0..300 {
-            prompt = IdlePrompt::of("claude", &runner, &on, &pane.tty).await.unwrap();
+            prompt = IdlePrompt::of("claude", &runner, &on, &pane.tty).await.ok();
             if prompt.is_some() { break; }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

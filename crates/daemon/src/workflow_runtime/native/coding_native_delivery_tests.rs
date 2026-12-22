@@ -56,15 +56,20 @@ async fn deferred_claude_stop_delivers_direction_accepted_while_a_shell_runs() {
     let steer = async {
         assert!(super::wait_until(tokio::time::Instant::now() + Duration::from_secs(10),
             Duration::from_millis(20), || dir.path().join("stopped").exists()).await, "Stop was never acknowledged");
-        let sent = watcher.message_send(pb::Request { method: "message.send".into(),
+        let sending = watcher.message_send(pb::Request { method: "message.send".into(),
             payload: Some(request::Payload::MessageSend(pb::MessageSend {
                 to: task.key.clone(), text: "Use the new API".into(), actor: "manager".into(),
                 workspace_id: ws.id.as_bytes().to_vec().into(), ..Default::default()
             })), ..Default::default()
-        }, crate::people::Person::Owner).await.unwrap();
-        assert!(matches!(sent, result::Value::MessageSent(_)));
-        assert_eq!(svc.store.pending_message_wakes().unwrap().len(), 1);
-        std::fs::write(dir.path().join("release"), "").unwrap();
+        }, crate::people::Person::Owner);
+        // Its sender waits to hear it was delivered, so the shell ends meanwhile.
+        let accepted = async {
+            assert!(super::wait_until(tokio::time::Instant::now() + Duration::from_secs(10), Duration::from_millis(5),
+                || !svc.store.pending_message_wakes().unwrap().is_empty()).await, "the message was never accepted");
+            std::fs::write(dir.path().join("release"), "").unwrap();
+        };
+        let (sent, ()) = tokio::join!(sending, accepted);
+        assert!(matches!(sent.unwrap(), result::Value::MessageSent(_)));
     };
     let (_cancel, cancelled) = tokio::sync::watch::channel(false);
     let (completion, ()) = tokio::join!(runtime.exec.run_native(&binding, &command, cancelled), steer);

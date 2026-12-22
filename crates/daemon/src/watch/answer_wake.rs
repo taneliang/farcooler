@@ -275,7 +275,7 @@ pub(crate) enum Held {
 
 impl Held {
     /// Why it's waiting now, as the "Waiting to tell" note says it.
-    fn now(self) -> &'static str {
+    pub(crate) fn now(self) -> &'static str {
         match self {
             Held::Busy => "it's busy",
             Held::Prompt => "a question or menu is showing",

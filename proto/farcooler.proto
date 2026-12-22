@@ -6131,6 +6131,25 @@ message MessageSent {
   bytes note_id = 1;
   string task_key = 2;
   string recipient = 3;
+  // What became of it by the time this was answered (ov-1749). Said only for a
+  // message to an engine agent; unspecified for any other, and from a runner
+  // before this field.
+  MessageDelivery delivery = 4;
+  // Why, for WAITING and FAILED: a phrase, as a person reads it.
+  string detail = 5;
+}
+
+// What became of a message to an engine agent (`MessageSent.delivery`).
+enum MessageDelivery {
+  MESSAGE_DELIVERY_UNSPECIFIED = 0;
+  // It's working, and takes the message at its next step.
+  MESSAGE_DELIVERY_QUEUED = 1;
+  // The agent has it.
+  MESSAGE_DELIVERY_DELIVERED = 2;
+  // Something is in the way. It's still queued, and goes in if that clears.
+  MESSAGE_DELIVERY_WAITING = 3;
+  // It wasn't delivered, or nobody can say it was, and won't be tried again.
+  MESSAGE_DELIVERY_FAILED = 4;
 }
 
 // What `terminal.tell` did with a message (ov-360). `queued`: the agent was

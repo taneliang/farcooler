@@ -18,6 +18,90 @@ struct Live {
     row: pb::Agent,
     send: mpsc::Sender<Order>,
     accepting_messages: bool,
+    reach: Reach,
+    /// A turn is being read, so `reach` is kept up to date.
+    watched: bool,
+    /// A message came since the turn's reader last looked at the agent.
+    look: bool,
+}
+/// Whether a message can get to the agent now, as its turn's reader last found it (ov-1749).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// It takes a message at its next tool call, or when its turn ends.
+    Working,
+    /// Its turn is over: a message is typed at its prompt.
+    AtPrompt,
+    /// Its turn is over, and this keeps a message from being typed.
+    Held(&'static str),
+}
+/// What became of a message by the time its sender is answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    Queued,
+    Delivered,
+    /// Still queued, with this in the way.
+    Waiting(&'static str),
+    /// Never tried again.
+    Failed(&'static str),
+}
+pub(crate) const UNCONFIRMED: &str = "Far Cooler couldn't confirm the agent got it";
+pub(crate) const STEP_ENDED: &str = "its step ended first. Send it again to the ticket's current agent";
+/// How long a sender waits to hear about a message to an agent at its prompt: under the minute one is typed in, and
+/// longer than a slow process read or two.
+#[cfg(not(test))]
+const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(45);
+#[cfg(test)]
+const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+type Settled = oneshot::Sender<Option<&'static str>>;
+/// The senders still waiting to hear, by their message's note. Locked inside `LIVE`, never around it.
+static SENDERS: LazyLock<Mutex<HashMap<Uuid, Settled>>> = LazyLock::new(Default::default);
+/// A sender waiting to hear what became of its message.
+pub(crate) struct Sent { note: Uuid, answer: oneshot::Receiver<Option<&'static str>> }
+impl Drop for Sent {
+    fn drop(&mut self) { SENDERS.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.note); }
+}
+/// Wait on `note`. Called where it's queued, inside `queue_message`, so nothing settles it first.
+pub(crate) fn sent(note: Uuid) -> Sent {
+    let (send, answer) = oneshot::channel();
+    SENDERS.lock().unwrap_or_else(|e| e.into_inner()).insert(note, send);
+    Sent { note, answer }
+}
+/// `note` was handed to its agent, or wasn't, for this reason.
+pub(crate) fn settled(note: Uuid, failure: Option<&'static str>) {
+    if let Some(sender) = SENDERS.lock().unwrap_or_else(|e| e.into_inner()).remove(&note) { let _ = sender.send(failure); }
+}
+pub(crate) fn reached(id: Uuid, reach: Reach) {
+    if let Some(agent) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
+        (agent.reach, agent.watched, agent.look) = (reach, true, false);
+    }
+}
+/// Whether a message came that the agent hasn't been looked at for.
+pub(crate) fn look_wanted(id: Uuid) -> bool {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).get(&id).is_some_and(|agent| agent.look)
+}
+/// What became of a queued message to `id`: at once if the agent is working or takes it, else once that is known or
+/// `ANSWER_WITHIN` has passed. "Queued" was once said of every message, delivered or not (ov-1749).
+pub(crate) async fn delivery(id: Uuid, mut sent: Sent) -> Delivery {
+    let until = tokio::time::Instant::now() + ANSWER_WITHIN;
+    loop {
+        match sent.answer.try_recv() {
+            Ok(None) => return Delivery::Delivered,
+            Ok(Some(why)) => return Delivery::Failed(why),
+            Err(_) => {}
+        }
+        let now = LIVE.lock().unwrap_or_else(|e| e.into_inner()).get(&id).map(|a| (a.reach, a.look, a.row.working));
+        let late = tokio::time::Instant::now() >= until;
+        match now {
+            // Unlisted: the step's end settled it just before, unless the store refused the write.
+            None => return match sent.answer.try_recv() { Ok(None) => Delivery::Delivered, _ => Delivery::Failed(STEP_ENDED) },
+            Some((_, _, false)) => return Delivery::Waiting("it's paused"),
+            Some((Reach::Working, false, _)) => return Delivery::Queued,
+            Some((Reach::Held(why), ..)) if late => return Delivery::Waiting(why),
+            Some(_) if late => return Delivery::Waiting("the runner is busy and hasn't got to its prompt yet"),
+            Some(_) => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+        }
+    }
 }
 static LIVE: LazyLock<Mutex<HashMap<Uuid, Live>>> = LazyLock::new(Default::default);
 
@@ -33,7 +117,7 @@ pub(crate) fn publish(workspace: &str, item: &str, id: Uuid, harness: &str, mode
         role: if review { pb::AgentRole::Reviewer } else { pb::AgentRole::Builder } as i32,
         harness: harness.into(), model: model.unwrap_or_default(), title: format!("Engine: {item}"),
         started_at: now_ms(), working: true, ..Default::default() };
-    LIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Live { workspace:workspace.into(),item:item.into(),tickets,row,send,accepting_messages:true });
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).insert(id, Live { workspace:workspace.into(),item:item.into(),tickets,row,send,accepting_messages:true,reach:Reach::Working,watched:false,look:false });
     Listed(id)
 }
 pub(crate) fn workspace(id: Uuid) -> Option<Uuid> {
@@ -51,10 +135,12 @@ pub(crate) fn inbox<T>(id: Uuid, action: impl FnOnce(&mut bool) -> Result<T>) ->
     action(&mut agent.accepting_messages)
 }
 pub(crate) fn queue_message<T>(id: Uuid, append: impl FnOnce() -> Result<T>) -> Result<T> {
-    inbox(id, |open| {
+    let queued = inbox(id, |open| {
         if !*open { return Err(DomainError::Conflict { what:"nobody" }); }
         append()
-    })
+    })?;
+    if let Some(agent) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) { agent.look = agent.watched; }
+    Ok(queued)
 }
 pub(crate) async fn control(id: Uuid, op: Control) -> Result<()> {
     let sender = LIVE.lock().ok().and_then(|live| live.get(&id).map(|a| a.send.clone())).ok_or(DomainError::NotFound)?;
@@ -115,6 +201,44 @@ mod tests {
     use farcooler_store::models::Actor;
     use farcooler_transport::Handler;
     use std::sync::Arc;
+
+    /// What a sender is told follows what is known of the agent (ov-1749).
+    #[tokio::test]
+    async fn a_sender_hears_what_became_of_its_message() {
+        let id = Uuid::now_v7();
+        let (send, _orders) = mpsc::channel(8);
+        let listed = publish("w", "ov-1", id, "claude", None, false, vec!["ov-1".into()], send);
+        let queue = || queue_message(id, || Ok(sent(Uuid::now_v7()))).unwrap();
+        reached(id, Reach::Working);
+        let first = queue();
+        assert!(look_wanted(id), "a message asks for a look");
+        // Until the look is taken, nothing says it's working.
+        let (told, ()) = tokio::join!(delivery(id, first), async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            reached(id, Reach::Working);
+        });
+        assert_eq!(told, Delivery::Queued);
+        for (why, expected) in [(None, Delivery::Delivered), (Some(UNCONFIRMED), Delivery::Failed(UNCONFIRMED))] {
+            reached(id, Reach::AtPrompt);
+            let next = queue();
+            let to = next.note;
+            let (told, ()) = tokio::join!(delivery(id, next), async {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                settled(to, why);
+            });
+            assert_eq!(told, expected);
+        }
+        let held = queue();
+        reached(id, Reach::Held("there's a draft in its box"));
+        assert_eq!(delivery(id, held).await, Delivery::Waiting("there's a draft in its box"));
+        paused(id, true);
+        assert_eq!(delivery(id, queue()).await, Delivery::Waiting("it's paused"));
+        paused(id, false);
+        let last = queue();
+        settled(last.note, Some(STEP_ENDED));
+        drop(listed);
+        assert_eq!(delivery(id, last).await, Delivery::Failed(STEP_ENDED));
+    }
 
     #[tokio::test]
     async fn engine_rows_name_the_ticket_and_stop_uses_the_live_step_capability() {
