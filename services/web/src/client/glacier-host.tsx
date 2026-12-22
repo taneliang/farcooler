@@ -315,8 +315,8 @@ function FramePage({ route, store, narrow, phone, shown, news, board, landings, 
     const leave = (): void => { if (!nav().back(route)) nav().go(toBoard) }
     const crumb = { label: said.agents, go: leave }
     const back = { label: said.back, go: leave }
-    if (!term) return gone ? <TerminalGone title={deps.words.terminalPage.terminal} words={gone.words} crumb={crumb} back={back} phone={phone} /> : null
-    return <TerminalPage key={term.id} term={term} words={deps.words} thread={said.thread} age={deps.age} phone={phone}
+    if (!term) return gone ? <TerminalGone title={deps.words.terminalPage.terminal} words={gone.words} crumb={crumb} back={back} phone={narrow} /> : null
+    return <TerminalPage key={term.id} term={term} words={deps.words} thread={said.thread} age={deps.age} phone={narrow}
       tab={terminalTab.of === term.id ? terminalTab.tab : 'activity'} onTab={tab => setTerminalTab({ of: term.id, tab })}
       crumb={crumb} back={back} notStopped={notStopped} asked={state.asked ?? undefined}
       onRename={name => store.handlers.renameTerminal(term.id, name)} onClose={() => store.handlers.closeTerminal(term.id)}

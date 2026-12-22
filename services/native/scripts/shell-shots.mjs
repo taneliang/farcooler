@@ -8,7 +8,9 @@
 // - a phone's orchestrator is full screen, from its tab, and a page's tab
 //   takes it away again; a ticket opened beside a docked one leaves it there;
 // - turning the window keeps the conversation: the same list, what is typed,
-//   and the line at the top of the view, docked, full screen and hidden.
+//   and the line at the top of the view, docked, full screen and hidden;
+// - the DOM component's Board has a phone's rows where the page is that narrow,
+//   and turning the window keeps its tab and its list.
 //
 //   npx expo export --platform web --output-dir DIR
 //   node scripts/shell-shots.mjs DIR --out SHOTS
@@ -39,12 +41,12 @@ const origin = `http://127.0.0.1:${server.address().port}`
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
 const failures = []
 
-async function open(width, height, colorScheme = 'light') {
+async function open(width, height, colorScheme = 'light', at = 'needs') {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  await page.goto(`${origin}/needs`)
+  await page.goto(`${origin}/${at}`)
   await page.getByTestId('nav-Needs').waitFor({ timeout: 60_000 })
   await page.waitForTimeout(500)
   return { context, page, errors }
@@ -181,8 +183,38 @@ const turning = () => test('turning the window keeps the conversation, what is t
   await context.close()
 })
 
+const domBoard = () => test("the DOM component's Board follows the page's width and keeps its tab", async () => {
+  const { context, page, errors } = await open(744, 1133, 'light', 'web-board')
+  await page.locator('.g-board .g-ticket').first().waitFor()
+  const read = () => page.evaluate(() => {
+    const board = document.querySelector('.g-board')
+    const row = board.querySelector('.g-ticket')
+    const id = row.querySelector('.ui-row-id')
+    return {
+      phone: board.hasAttribute('data-phone'), id: !!id && getComputedStyle(id).display !== 'none',
+      row: Math.round((row.closest('[role="option"]') ?? row).getBoundingClientRect().height),
+      tab: board.querySelector('[role="tab"][aria-selected="true"]')?.textContent, same: board === (window.__board ??= board),
+    }
+  })
+  const first = await read()
+  await page.locator('.g-board [role="tab"][aria-selected="false"]').first().tap()
+  await page.locator('.g-board .g-ticket').first().waitFor()
+  const { tab } = await read()
+  assert.ok(tab && tab !== first.tab, `another tab shows: ${tab}`)
+  const phone = { phone: true, id: false, row: 48, tab, same: true }
+  const tablet = { phone: false, id: true, row: 44, tab, same: true }
+  assert.deepEqual(await read(), phone, '744: beside the orchestrator the page is a phone wide')
+  for (const [width, height, want] of [[1133, 744, tablet], [744, 1133, phone], [1024, 1366, tablet], [390, 844, phone]]) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(500)
+    assert.deepEqual(await read(), want, `${width} x ${height}`)
+  }
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), onItsSide(), turning()])
+await Promise.all([sizes('light'), sizes('dark'), onItsSide(), turning(), domBoard()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

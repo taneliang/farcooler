@@ -29,6 +29,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 
 import { needCount } from '@farcooler/glacier-core/select/agents'
 import { GlacierContext, useSelector } from '@farcooler/glacier-core/select/hooks'
+import { narrowPage } from '@farcooler/glacier-core/select/layout'
 import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
 import type { BoardWords } from '@farcooler/web-client/glacier/screens/Board'
@@ -286,6 +287,7 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
                 </Stack.Screen>
                 <Stack.Screen name="WebBoard" options={{ title: `${words.screens.board} (Glacier)` }}>
                   {({ navigation }) => <BoardPage style={{ flex: 1 }} needs={projected.needs} board={projected.board} words={boardWordsText}
+                    narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')}
                     onTicket={async key => navigation.navigate('Ticket', { key })} />}
                 </Stack.Screen>
                 <Stack.Screen name="Ticket" component={Ticket} options={({ route }) => ({ title: route.params.key })} />

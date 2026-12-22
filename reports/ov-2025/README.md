@@ -5,10 +5,11 @@ The frame is now one React Native component,
 client draws it through react-native-web. Both take their widths from one table,
 `services/glacier-core/src/select/layout.ts`.
 
-**Two parts of the acceptance are not met.** There are no iOS Simulator
-screenshots, and the project's visual review has not passed. An engine agent is
-given no GitHub login on purpose (ov-1943) and no Mac was online, so someone
-with a login has to start the Simulator run (see "Not shown").
+**iOS is unproven.** Nothing here has been seen on an iOS Simulator or a device:
+every "app" picture and check is the app's React Native tree in Chromium. The
+manager moved the Simulator captures to ov-2060 (Dec 22), so this ticket can
+land without them. The project's visual review has not run; it is the design
+step that follows the code review.
 
 ## The bands
 
@@ -31,8 +32,8 @@ so they overlapped; they no longer do.
 |---|---|
 | 1. Bands, height rule and 44 px rows in one component | Met |
 | 2. Docked from 744 on every screen, full screen under it; rotation keeps the conversation and its scroll | Met on the web and in the app's React Native tree in Chromium. Turning has not been seen on iOS, only in Chromium |
-| 3. Captures at 390, 744, 1024 and 1280, light and dark | Web: met. App: taken through react-native-web. **iOS Simulator: not taken** |
-| 3. The visual review passes | **Not met.** The engine's `design` step runs after the code review passes, so it has not run. A separate reviewer used its brief on these captures: the web passed, the app failed on one point, since fixed (below). The fix was not reviewed again |
+| 3. Captures at 390, 744, 1024 and 1280, light and dark | Web: met. App: taken through react-native-web. **iOS Simulator: not taken; moved to ov-2060** |
+| 3. The visual review passes | **Not yet run.** The engine's `design` step runs after the code review passes, so it has not run. A separate reviewer used its brief on these captures: the web passed, the app failed on one point, since fixed (below). The fix was not reviewed again |
 | 4. ov-1959 and ov-1976 closed as replaced | The manager had closed both, and ov-2038, before this work |
 
 ## What was checked
@@ -116,8 +117,22 @@ says the two apart (`PageAt` in `Shell.tsx`): `narrow` gives a phone's rows,
   arrow in place of the "Board" link. That is deliberate, since the page is as
   narrow as 324 px, and Back still leads out of the ticket.
 
-The review's other point, the iOS Simulator captures, is still open. See "Not
-shown" for the command; this round had no working GitHub login and no Mac.
+The review's other point, the iOS Simulator captures, is now ov-2060's.
+
+## The fourth round
+
+The third round renamed the Board's `phone` prop to `narrow` and missed the app's
+"Board (Glacier)" screen, which draws the web's Board in a DOM component. The
+native type check failed, and that screen lost its phone rows.
+
+- The app now passes `narrow` from the page's real width, by `narrowPage`. The
+  screen used to draw phone rows at every width; at 1000 px and up it now draws
+  a tablet's, as the web does.
+- Turning the window redraws that Board instead of starting it again, so it
+  keeps its tab.
+- `shell-shots.mjs` checks both at 390, 744, 1024 and 1133 px, in Chromium.
+- The type checks of `services/native` and `services/web` both pass, as do all
+  47 native tests.
 
 ## Choices
 
@@ -138,7 +153,7 @@ shown" for the command; this round had no working GitHub login and no Mac.
 
 ## Not shown
 
-- **iOS Simulator.** Once this branch is on GitHub, with a login that can start
+- **iOS Simulator (ov-2060).** Once this branch is on GitHub, with a login that can start
   workflows: `gh workflow run native.yml --ref <branch> -f shell_shots=true`,
   then take `shell-shots` from the run's `ios-simulator` artifact. Or on a Mac:
   `services/native/scripts/ios-shell-shots.sh <test build's .app> <folder>`.
