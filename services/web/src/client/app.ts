@@ -57,7 +57,8 @@ import { loadDoor, openDoor } from './doors'
 import { enrollingScreens } from './enrolling'
 import { say } from './say'
 import { AccountSheet, type AccountView } from './account'
-import { DevicesSheet, type LiveRunner, type SessionKeyRow } from './devices'
+import { DevicesSheet } from './devices'
+import { liveRunners } from './live-runners'
 import { readLocal, Shortcuts, writeLocal, type Tab } from './shortcuts'
 import { TicketBook, type Hit } from './ticket-book'
 import type { TicketPort } from './ticket-cards'
@@ -757,9 +758,9 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   const toAddRunner = () => { leave(); void addNew(session) }
   const toSetUp = (runner: Unenrolled) => { leave(); void letIn(session, { name: runner.name, grantKey: runner.grantKey, grantId: runner.grantId }) }
   const devices = new DevicesSheet($('devices') as HTMLDialogElement, $, {
-    runners: () => liveRunners(session, target, reconnector),
+    runners: () => liveRunners(session, target, reconnector, beside),
     offline: () => {
-      const live = new Set(liveRunners(session, target, reconnector).map(r => r.grant.id))
+      const live = new Set(liveRunners(session, target, reconnector, beside).map(r => r.grant.id))
       return (session.device.runners ?? []).filter(r => r.why === '' && !live.has(r.id)).map(r => r.label)
     },
     asking: code => JSON.parse(approvalAsking(code, session.device.account, session.keyLine)),
@@ -1146,39 +1147,6 @@ function recheckLink(moved: boolean): void {
 /// The connections to the runners behind the one in front, by runner id, for
 /// the Devices sheet.
 const beside = new Map<string, Reconnector<WebRunner, RunnerConn>>()
-
-/// Every runner connected now that this browser can change, the one in front
-/// first.
-function liveRunners(session: Session, front: Granted, rec: Reconnector<WebRunner, RunnerConn>): LiveRunner[] {
-  const passkey = session.device.passkey as Passkey
-  const rp = rpId()
-  const verify = async (challenge: Uint8Array) => await verifyWith(passkey, rp, challenge)
-  const all: [Granted, Reconnector<WebRunner, RunnerConn>][] = [[front, rec]]
-  for (const grant of session.device.runners ?? []) {
-    const other = beside.get(grant.id)
-    if (grant.id !== front.id && other) all.push([grant, other])
-  }
-  return all.flatMap(([grant, from]) => {
-    const live = () => {
-      const current = from.current
-      if (!current || from.hasLost(current)) throw new Error('closed')
-      return current
-    }
-    if (!from.current || from.hasLost(from.current)) return []
-    return [{
-      grant,
-      devices: async () => JSON.parse(await live().devices(session.keyLine)),
-      approve: (code: string) => live().approveBrowser(code, session.device.account, session.keyLine, grant.host_key, verify),
-      remove: (clientId: string) => live().removeDevice(clientId, session.keyLine, grant.host_key, verify),
-      sessionKeys: async () => await Promise.all((JSON.parse(await live().sessionKeys()) as Omit<SessionKeyRow, 'here'>[])
-        .map(async row => ({ ...row, here: await session.keys.here(session, grant.id, row.fingerprint) }))),
-      revokeKey: async (row: SessionKeyRow) => {
-        await live().revokeSessionKey(row.clientId, row.fingerprint)
-        await session.keys.revoked(session, grant.id, row.fingerprint)
-      },
-    }]
-  })
-}
 
 async function addAgain(session: Session): Promise<void> {
   link?.stop()
