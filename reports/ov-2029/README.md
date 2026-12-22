@@ -41,7 +41,11 @@ From ov-1982's product review (reports/ov-1982/report.md, ticket 5).
 | At a gate's limit: the re-scope wait, Retry, RestartReview, a send-back, a start and a model move refused with the reason, and a re-brief or a split restarting the build with rounds from zero | `crates/workflow/tests/routes.rs`: `a_gates_send_back_limit_offers_only_a_rebrief_or_a_split_and_refuses_a_plain_retry` |
 | At the third round, with send-backs left at the gate: the same plain restarts refused | same file: `the_third_changes_requested_stops_for_a_rescope_and_a_rescope_restarts_the_build` |
 | At the limit through the daemon: a send-back and a start refused; once the run is cancelled, a start reuses its branch | `crates/daemon/src/workflow_runtime/landing/coding_remote_tests.rs`: `a_start_past_the_review_limit_is_refused_until_the_run_is_cancelled_then_reuses_its_branch_with_a_new_model` |
-| A run an earlier engine stopped at its limit refuses a retry and takes a rescope | same file: `a_run_stopped_at_its_limit_by_an_earlier_engine_refuses_a_retry_and_takes_a_rescope` |
+| A review with no route back to a build (schema 1 and 2): the third rejection waits for a re-scope, and the rescope is taken | `crates/workflow/tests/send_back.rs`: `a_review_with_no_route_back_is_rescoped_to_the_build_before_it` |
+| A review with no build before it: it never waits for a re-scope, and a retry is taken | same file: `a_review_with_no_build_before_it_fails_plainly_and_can_be_retried` |
+| The same through the daemon, and a split with no open items refused with the acceptance kept | `crates/daemon/src/workflow_runtime/coding/coding_tests.rs`: `a_review_with_no_route_back_is_rescoped_and_a_split_with_no_open_items_keeps_the_acceptance` |
+| A rescope the engine refuses leaves the acceptance and the notes as they were | same file: `check_review_limit_rescope`, run by the four `review_limit_keeps_…` tests |
+| A run an earlier engine stopped at its limit refuses a retry and takes a rescope | `crates/workflow/tests/routes.rs`: `a_run_stopped_at_its_limit_by_an_earlier_engine_refuses_a_retry_and_takes_a_rescope` |
 | A model move out of review rounds is refused until the rescope, then allowed | `crates/workflow/tests/usage_limit.rs`: `a_run_out_of_review_rounds_takes_a_new_model_only_after_its_rescope` |
 
 ## For the manager: publishing it (R-156)
@@ -102,6 +106,12 @@ I can't read the board from here (the same scope refusal), so the "before" comes
 - **`send-back` and `start` are refused there too.** At the third round a gate can have send-backs left, so a plain
   `send-back` still sent the run round, and `start` replaced it with every round given back. `start` used to be allowed
   at the limit, and its test now cancels the run first.
+- **A re-scope is only asked for where it can be taken.** The architecture review found a run that could only be
+  cancelled: its review had no route back to a build, so its third rejection asked for a rescope that was then refused.
+  A rescope there now goes to the nearest build before the review, the same one `send-back` picks. Lifting the refusal
+  instead would have reopened the loop. Only a review with no build to go back to keeps its plain retry.
+- **A refused rescope changes nothing on the card.** The daemon now asks the engine before it edits the acceptance. A
+  split with no open items is refused too, because it would have emptied the acceptance.
 
 ## Seen on the way
 

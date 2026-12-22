@@ -233,6 +233,16 @@ async fn check_review_limit_rescope(reviewer: Reviewer, adopted: bool) {
     let state = runtime.state(&workspace).unwrap().unwrap();
     assert_eq!((&state.items[key].run, &state.items[key].phase), (&item.run, &Phase::Failed));
 
+    // A rescope the engine refuses, here for its source sequence, leaves the ticket's card as it was.
+    let before = runtime.store.get_task(card.id).unwrap().acceptance;
+    let notes = runtime.store.notes_for(card.id, None).unwrap().len();
+    let invalid = Mutation { sequence: 0, ..mutation("rescope-refused", &state) };
+    let refused = runtime.wire_command(&workspace, "owner", Action::Rescope { mutation: invalid,
+        item: key.clone(), run: item.run.clone(), pin: item.pin.clone(), split: true }).unwrap();
+    assert_eq!(refused.pointer("/receipt/result/Err"), Some(&serde_json::json!("Invalid")), "{refused}");
+    assert_eq!(runtime.store.get_task(card.id).unwrap().acceptance, before);
+    assert_eq!(runtime.store.notes_for(card.id, None).unwrap().len(), notes);
+
     // The rescope restarts its build in the same tree, with a fresh agent told the open item, now in the ticket's
     // acceptance, and its rounds from none.
     let rescope = runtime.wire_command(&workspace, "owner", Action::Rescope { mutation: mutation("rescope", &state),
@@ -249,6 +259,72 @@ async fn check_review_limit_rescope(reviewer: Reviewer, adopted: bool) {
     assert_eq!(runtime.effect_tree(&workspace, &effect), checkout);
     let brief = Exec::briefed("", &effect, restarted.iteration);
     assert!(brief.contains("fresh agent") && brief.contains(&format!("- {open}")), "{brief}");
+}
+
+/// A person's review with no route back to a build is sent back by hand. Its third rejection waits for a re-scope, and
+/// the rescope is taken (ov-2029). A person's "no" there leaves no open items, so a split, which would empty the
+/// ticket's acceptance, is refused with the card as it was.
+#[tokio::test]
+async fn a_review_with_no_route_back_is_rescoped_and_a_split_with_no_open_items_keeps_the_acceptance() {
+    use farcooler_protocol::workflow_commands::{Action, Mutation};
+    use farcooler_store::models::{AcceptanceItem, Actor, TaskUpdate};
+
+    let (_dir, mut runtime) = configured(true, "no-route").await;
+    let host = Uuid::now_v7();
+    let repo = runtime.repository();
+    let root = runtime.store.create_repository_root(host, repo.to_str().unwrap(), 0).unwrap();
+    let repository = runtime.store.create_repository(host, root.id, "No route", repo.join(".git").to_str().unwrap(), "").unwrap();
+    let board = runtime.store.ensure_main_workspace(repository.id).unwrap();
+    let workspace = board.id.to_string();
+    let card = runtime.store.create_task(board.id, "Sent back by hand", Actor::User).unwrap();
+    let line = AcceptanceItem { id: Uuid::now_v7(), text: "The line it had".into(), met: false };
+    runtime.store.update_task(card.id, card.resource_version, &TaskUpdate { title: card.title.clone(), intent: card.intent.clone(),
+        acceptance: vec![line.clone()], constraints: vec![], labels: vec![], worktree_id: None }).unwrap();
+    let key = &card.key;
+    let mut definition = runtime.configured_definition().unwrap();
+    definition.schema = 2;
+    definition.max_reworks = 0;
+    definition.rework_target = None;
+    let gate = definition.stages.iter_mut().find(|s| matches!(s.kind, StageKind::Review(_))).unwrap();
+    gate.operation.arguments[1] = "person:owner".into();
+    gate.kind = StageKind::Review(Reviewer::Person("owner".into()));
+    enqueue(&mut runtime, &workspace, key, definition);
+
+    let mutation = |id: String, state: &State| Mutation { id, revision: state.revision, epoch: state.epoch, sequence: state.revision + 1 };
+    for round in 1..=3 {
+        for now in round * 10..round * 10 + 10 {
+            runtime.pump(now).await.unwrap();
+            if runtime.state(&workspace).unwrap().unwrap().items[key].phase == Phase::WaitingReview { break; }
+        }
+        let state = runtime.state(&workspace).unwrap().unwrap();
+        let item = &state.items[key];
+        let reply = runtime.wire_command(&workspace, "owner", Action::Review { mutation: mutation(format!("reject-{round}"), &state),
+            item: key.clone(), run: item.run.clone(), pin: item.pin.clone(), evidence: item.last_evidence.clone().unwrap(),
+            passed: false, reason: None }).unwrap();
+        assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
+        if round == 3 { break; }
+        let state = runtime.state(&workspace).unwrap().unwrap();
+        let item = &state.items[key];
+        let reply = runtime.wire_command(&workspace, "owner", Action::SendBack { mutation: mutation(format!("back-{round}"), &state),
+            item: key.clone(), run: item.run.clone(), pin: item.pin.clone(), reason: "Once more.".into() }).unwrap();
+        assert!(reply.pointer("/receipt/result/Ok").is_some(), "{reply}");
+    }
+
+    let state = runtime.state(&workspace).unwrap().unwrap();
+    let item = &state.items[key];
+    assert!(item.rescope_due() && item.open_items().is_empty(), "{item:?}");
+    let rescope = |id: &str, split| runtime.wire_command(&workspace, "owner", Action::Rescope { mutation: mutation(id.into(), &state),
+        item: key.clone(), run: item.run.clone(), pin: item.pin.clone(), split }).unwrap();
+    let split = rescope("split", true);
+    assert!(split.pointer("/receipt/result/Err/TicketControl").and_then(|w| w.as_str()).is_some_and(|w| w.contains("no open items")), "{split}");
+    assert_eq!(runtime.store.get_task(card.id).unwrap().acceptance, std::slice::from_ref(&line));
+
+    let rebrief = rescope("rebrief", false);
+    assert!(rebrief.pointer("/receipt/result/Ok").is_some(), "{rebrief}");
+    assert_eq!(runtime.store.get_task(card.id).unwrap().acceptance, [line]);
+    let restarted = runtime.state(&workspace).unwrap().unwrap().items[key].clone();
+    let step = &restarted.definition.stages[restarted.stage];
+    assert_eq!((&step.kind, restarted.review_rounds), (&StageKind::Build, 0));
 }
 
 #[tokio::test]

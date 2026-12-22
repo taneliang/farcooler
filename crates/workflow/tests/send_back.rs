@@ -330,3 +330,61 @@ fn a_cancelled_uncertain_build_whose_stop_is_settled_ends_cancelled() {
     let item = &log.state.items["ov-1"];
     assert_eq!((&item.phase, item.pending.as_ref(), item.stopping.as_ref()), (&Phase::Cancelled, None, None));
 }
+
+/// A person's "no" at a review with no route back carries no reason: there is no rework to brief.
+fn reject(log: &mut Log) {
+    let run = log.state.items["ov-1"].run.clone();
+    log.try_run(Command::Review { item: "ov-1".into(), run, evidence: ev("c1"), passed: false, reason: None },
+        Grant::Decision { principal: "orchestrator".into() }).unwrap();
+}
+
+/// A review with no route back to a build is sent back by hand, and its third rejection waits for a re-scope too. The
+/// rescope the line names must be taken there, or only a cancel is left (ov-2029).
+#[test]
+fn a_review_with_no_route_back_is_rescoped_to_the_build_before_it() {
+    let mut routed = coding();
+    routed.schema = 2;
+    for definition in [coding(), routed] {
+        definition.validate().unwrap();
+        let mut log = at_review(definition);
+        for round in 1..=3 {
+            reject(&mut log);
+            assert_eq!((&log.state.items["ov-1"].phase, log.state.items["ov-1"].review_rounds), (&Phase::Failed, round));
+            if round == 3 { break; }
+            log.send_back("ov-1", "Bound the retry loop.").unwrap();
+            log.observe("ov-1", Outcome::Passed(ev("c1")));
+            log.observe("ov-1", Outcome::Passed(ev("c1")));
+        }
+        let item = &log.state.items["ov-1"];
+        assert!(item.rescope_wait().is_some() && item.rescope_due() && item.review_restart_stage() == Some(0), "{item:?}");
+        assert_eq!(log.try_run(Command::Retry { item: "ov-1".into() }, Grant::Controller), Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into())));
+        assert_eq!(log.send_back("ov-1", "Again."), Err(Refusal::SendBackRefused(format!("review: {RESCOPE_NOT_RETRY}"))));
+
+        log.try_run(Command::Rescope { item: "ov-1".into(), brief: "Re-scoped.".into() }, Grant::Controller).unwrap();
+        let item = &log.state.items["ov-1"];
+        assert_eq!((log.step_id("ov-1"), &item.phase, item.review_rounds), ("build".into(), &Phase::Running, 0));
+        assert_eq!(item.tree, Some(tree()), "the same tree");
+        assert_eq!(log.effects[0].brief.as_deref(), Some("Re-scoped."));
+    }
+}
+
+/// With no build before its review, a run has nothing to be re-scoped to: it never waits for one, and its plain verbs
+/// stay open (ov-2029).
+#[test]
+fn a_review_with_no_build_before_it_fails_plainly_and_can_be_retried() {
+    let mut definition = coding();
+    definition.stages[0].kind = StageKind::Action("collect-data".into());
+    definition.validate().unwrap();
+    let mut log = Log::new();
+    log.track("ov-1");
+    log.start("ov-1", definition, None);
+    log.observe("ov-1", Outcome::Passed(ev("c1")));
+    log.observe("ov-1", Outcome::Passed(ev("c1")));
+    for _ in 0..3 {
+        reject(&mut log);
+        let item = &log.state.items["ov-1"];
+        assert!(item.phase == Phase::Failed && item.rescope_wait().is_none() && !item.rescope_due(), "{item:?}");
+        log.try_run(Command::Retry { item: "ov-1".into() }, Grant::Controller).unwrap();
+        assert_eq!(log.state.items["ov-1"].phase, Phase::WaitingReview);
+    }
+}

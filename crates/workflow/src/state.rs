@@ -407,9 +407,22 @@ impl Item {
 
     /// Only a re-brief or a split restarts this run (ov-2029): it waits for a re-scope, or an earlier engine stopped it
     /// at a gate's send-back limit. Retry, RestartReview, SendBack, Start and a move to another model are refused, since
-    /// each sends it round the same loop again (ov-1760 was retried past its design limit by hand).
+    /// each sends it round the same loop again (ov-1760 was retried past its design limit by hand). Never due without a
+    /// build to go back to: a rescope could not restart that run, so it keeps its plain verbs.
     pub fn rescope_due(&self) -> bool {
-        self.rescope_wait().is_some() || (self.group_of.is_none() && self.review_limit_failure().is_some())
+        self.review_build().is_some()
+            && (self.rescope_wait().is_some() || (self.group_of.is_none() && self.review_limit_failure().is_some()))
+    }
+
+    /// The build a rescope sends this review's run back to: the one its rejections go to, else, as for a send-back, the
+    /// nearest before it. Never one across a landing: what it landed would be built and landed again.
+    pub(crate) fn review_build(&self) -> Option<usize> {
+        let target = self.review_return_target();
+        let mut builds = self.definition.stages.get(..self.stage)?.iter().enumerate().rev()
+            .take_while(|(_, stage)| !crate::lands(&stage.kind))
+            .filter(|(_, stage)| stage.kind == StageKind::Build);
+        builds.clone().find(|(_, stage)| Some(stage.id.as_str()) == target)
+            .or_else(|| builds.next()).map(|(index, _)| index)
     }
 
     /// What the last review asked for, one item a line, from the brief it left for the build (ov-1978). Bullets and
@@ -419,14 +432,8 @@ impl Item {
     }
 
     pub fn review_restart_stage(&self) -> Option<usize> {
-        if !self.can_start() { return None; }
-        if self.rescope_wait().is_none() { self.review_limit_failure()?; }
-        let target = self.review_return_target()?;
-        let mut builds = self.definition.stages[..self.stage].iter().enumerate().rev()
-            .take_while(|(_, stage)| !crate::lands(&stage.kind))
-            .filter(|(_, stage)| stage.kind == StageKind::Build);
-        builds.clone().find(|(_, stage)| stage.id == target)
-            .or_else(|| builds.next()).map(|(index, _)| index)
+        if !self.can_start() || !self.rescope_due() { return None; }
+        self.review_build()
     }
 
     /// Why the pending step waits to start: too little disk for a build (ov-1516), or too many of the

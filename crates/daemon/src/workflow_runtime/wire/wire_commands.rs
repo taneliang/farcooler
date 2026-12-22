@@ -642,14 +642,24 @@ impl Runtime {
                             self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(Refusal::TicketControl(why.into())))?
                         }
                         Some(current) => {
-                            // The card first: the fresh agent's brief is pinned from it when its build launches (ov-1978).
                             let open = current.open_items();
-                            if let Some(task) = self.store.workflow_item_task(workspace, item)? {
-                                self.store.rescope_acceptance(task, current.review_rounds, &open, *split).map_err(Error::Domain)?;
-                            }
                             let brief = farcooler_workflow::rescope_brief(current.review_rounds, &open, *split);
                             let input = input(Command::Rescope { item:item.clone(),brief },Grant::Controller);
-                            self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
+                            // A refused rescope leaves the card as it was (ov-2029).
+                            let refused = if *split && open.is_empty() {
+                                // Narrowing to nothing would leave its fresh agent and its reviewer no acceptance at all.
+                                Some(Refusal::TicketControl("The last review wrote no open items, so a split has nothing to narrow the acceptance to. \
+                                    Run `farcooler workflow rescope` without `--split`.".into()))
+                            } else { farcooler_workflow::step(&state, &input).err() };
+                            if let Some(why) = refused {
+                                self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Refuse(why))?
+                            } else {
+                                // The card first: the fresh agent's brief is pinned from it when its build launches (ov-1978).
+                                if let Some(task) = self.store.workflow_item_task(workspace, item)? {
+                                    self.store.rescope_acceptance(task, current.review_rounds, &open, *split).map_err(Error::Domain)?;
+                                }
+                                self.store.workflow_wire_write_by(workspace,&id,&payload,actor,Write::Apply(&input))?
+                            }
                         }
                     }
                 }

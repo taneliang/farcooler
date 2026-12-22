@@ -130,6 +130,12 @@ re-brief adds them to the lines it had, and a split replaces them, keeping the
 old lines in a decision note. Either way the run's rounds count from none
 again. A model can be changed once the rescoped build is running.
 
+A review with no route back to a build restarts at the nearest build before it,
+as a `send-back` does. If there is no such build, or a landing step lies between
+them, the run never waits for a re-scope: it fails plainly and takes a retry. A
+split is refused when the last review wrote no open items, since it would leave
+the ticket no acceptance; a re-brief is taken there.
+
 The Landings page shows each ticket's review rounds, and `farcooler report`
 lists the tickets whose reviews requested changes three times or more in its
 period: compare `--since 14d` with `--since 28d --until 14d`.
