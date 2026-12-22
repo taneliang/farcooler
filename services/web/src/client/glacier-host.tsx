@@ -29,7 +29,7 @@ import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
 import { TicketPage, type TicketDeps } from './glacier-ticket'
 import { links } from './readable-links'
-import { paneOnShow } from './notice-withdraw'
+import { onShow, type Seen } from './notice-withdraw'
 import { age } from './needs'
 import { answerRefusal } from './needs-present'
 import { sendFailure } from './chat-copy'
@@ -244,8 +244,8 @@ function NeedsPage({ beside, clock, store }: { beside: ReturnType<typeof besideS
 /// it, from a runner behind the one in front too (ov-1757). Needs you is Glacier's own; the old pages
 /// stay mounted behind it, hidden, so what they hold (the terminals' DOM) is
 /// there when you go back. Landings (ov-1759) and the Plan (ov-1758) take the old page's place the way the Board does.
-function FramePage({ route, store, phone, board, landings, plan, ticketDeps, nav, needs, words, holdPane, choose }: {
-  route: Route; store: ShellStore; phone: boolean; board(): BoardDeps | null; landings(): PageDeps<LandingsWords> | null; plan(): PageDeps<PlanWords> | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
+function FramePage({ route, store, phone, shown, news, board, landings, plan, ticketDeps, nav, needs, words, holdPane, choose }: {
+  route: Route; store: ShellStore; phone: boolean; shown: boolean; news: News; board(): BoardDeps | null; landings(): PageDeps<LandingsWords> | null; plan(): PageDeps<PlanWords> | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
   words(): ShellWords; holdPane(hold: boolean): void; choose(need: string): void
 }): ReactNode {
   const first = useRef(true)
@@ -284,14 +284,16 @@ function FramePage({ route, store, phone, board, landings, plan, ticketDeps, nav
     const isCard = state.page === 'ticket'
     const leave = (): void => store.handlers.leave()
     const toBoard: Route = { ...route, ticket: null, tab: null, agent: null }
-    return <TicketPage key={`${open.runner}:${open.id}`} deps={deps} store={store} thread={said.thread} ticket={open.id} runner={open.runner || undefined}
+    // A card's address names no view, so with one named the page is on its way to another screen.
+    return <><NewsShown news={news} of={{ runner: open.runner, ticket: open.id }} shown={shown && !(isCard && named)} />
+    <TicketPage key={`${open.runner}:${open.id}`} deps={deps} store={store} thread={said.thread} ticket={open.id} runner={open.runner || undefined}
       tab={isCard ? cardTab : tab} onTab={isCard ? setCardTab : onTab} agent={isCard ? cardAgent : route.agent}
       onTerminal={isCard ? terminal => { setCardAgent(terminal); setCardTab('terminal') } : onTerminal} phone={phone}
       crumb={isCard ? { label: open.from === 'terminals' ? said.screens.board : said.screens[open.from], go: leave }
         : { label: said.screens.board, href: nav().href(toBoard), go: () => nav().go(toBoard) }}
       back={{ label: said.back, go: isCard ? leave : () => { nav().back(route) } }}
       href={key => addressOf({ runner: open.runner, workspace: isCard ? null : state.space, task: open.id, key })}
-      holdPane={holdPane} onReply={onReply} notTaken={notTaken} notStopped={notStopped} />
+      holdPane={holdPane} onReply={onReply} notTaken={notTaken} notStopped={notStopped} /></>
   }
   const onChanges = useCallback((commit: Entity<'landingRow'>['commits'][number]) => {
     store.handlers.openTicket({ runner: '', workspace: store.read().space, task: commit.task, key: commit.key, title: commit.title, tab: 'changes' })
@@ -308,7 +310,9 @@ function FramePage({ route, store, phone, board, landings, plan, ticketDeps, nav
     }
     if (state.page === 'landings') {
       const said = landings()
-      return said && state.space ? <Landings workspace={state.space} {...said} phone={phone} onChanges={onChanges} /> : null
+      // The old page follows the route a moment late, and not at all to a phone's Home, so the route says too.
+      return said && state.space ? <><NewsShown news={news} of={{ runner: '', workspace: state.space }} shown={shown && screen === 'landings'} />
+        <Landings workspace={state.space} {...said} phone={phone} onChanges={onChanges} /></> : null
     }
     const deps = state.page === 'board' && !ticket && state.space ? board() : null
     if (!deps || !state.space) return null
@@ -330,6 +334,25 @@ function FramePage({ route, store, phone, board, landings, plan, ticketDeps, nav
     {page}
     {body && createPortal(<RunnerSheet store={store} close={close} />, body)}
   </>
+}
+
+/// What the page shows that a notification may be about, for taking it down (ov-1926).
+interface News {
+  subscribe(listener: () => void): () => void
+  /// The id of the runner `of` is on ("" names the one in front), once it has been read there.
+  read(of: Seen): string | null
+}
+
+/// While `shown`, `of` is on screen: the news of it comes off the lock screen once it is read. Draws nothing.
+function NewsShown({ news, of, shown }: { news: News; of: Exclude<Seen, { terminal: string }>; shown: boolean }): null {
+  const runner = useSyncExternalStore(news.subscribe, () => (shown ? news.read(of) : null))
+  const ticket = 'ticket' in of ? of.ticket : null
+  const workspace = 'workspace' in of ? of.workspace : null
+  useEffect(() => {
+    if (runner === null) return
+    return onShow(ticket !== null ? { runner, ticket } : { runner, workspace: workspace! })
+  }, [runner, ticket, workspace])
+  return null
 }
 
 /// The pane slot: the orchestrator pane (ov-1743). While the old pages hold a
@@ -451,14 +474,27 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       const terminal = orchestratorTerminal(state, workspace)
       return terminal !== null && state.topics[`thread:${terminal}`]?.status === 'live' ? terminal : null
     },
-    show: terminal => (front?.id ? paneOnShow(front.id, terminal) : undefined),
+    show: terminal => (front?.id ? onShow({ runner: front.id, terminal }) : undefined),
+  }
+  const news: News = {
+    subscribe: paneThread.subscribe,
+    read: of => {
+      const runner = of.runner || front?.id
+      const { topics, server } = mounted.store.read()
+      if (!runner) return null
+      if ('workspace' in of) return topics[`landings:${of.workspace}`]?.status === 'live' ? runner : null
+      if (!('ticket' in of) || topics[`ticket:${of.ticket}${of.runner ? `@${of.runner}` : ''}`]?.status !== 'live') return null
+      // One the runner won't show says only why.
+      const page = server.page.byId.get(of.ticket)
+      return page && !page.missing ? runner : null
+    },
   }
   // The page asks for `mounted.nav` only when a row or a tab is chosen, long after this returns.
   const mounted: MountedShell = mountGlacierShell(host, transport, {
     ...initFor(store.read()),
     words: silent(),
     mac: undefined,
-    page: (route, phone) => <FramePage route={route} store={store} phone={phone} board={board} landings={landings} plan={plan} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
+    page: (route, phone, shown) => <FramePage route={route} store={store} phone={phone} shown={shown} news={news} board={board} landings={landings} plan={plan} ticketDeps={ticketDeps} nav={theNav} needs={needsPage} words={() => current} holdPane={holdPane} choose={chooseNeed} />,
     pane: (_mode, at) => <FramePane at={at} store={store} words={current} choose={chooseNeed} chooseLanding={chooseLanding} thread={paneThread} />,
     onWorkspace: id => store.handlers.pickSpace(id),
     onSettings: () => openSheet('settings'),
@@ -508,7 +544,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
     if (next === terminalShown) return
     terminalShown = next
     hideTerminal?.()
-    hideTerminal = front?.id && terminal ? paneOnShow(front.id, terminal) : undefined
+    hideTerminal = front?.id && terminal ? onShow({ runner: front.id, terminal }) : undefined
   }
   const stopShown = mounted.nav.subscribe(showTerminal)
   const stop = store.subscribe(() => {

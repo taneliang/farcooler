@@ -28,7 +28,7 @@ harnessShell({
 }, Number(params.get('asks') ?? 0), [
   { id: 'seat', terminal: 'seat', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true },
   { id: 't1', terminal: 't1', label: 'Shell · main', glyph: 'run', rank: 1000, shell: true },
-], params.has('asks'))
+], params.has('asks'), params.has('news'))
 if (params.get('orchestrator') === 'none') shell.set({ orchestrator: false })
 if (params.get('terminals') === 'none') shell.set({ hasTerminals: false })
 shell.command('nav', 'board', { label: 'Board', disabled: false })
@@ -58,6 +58,8 @@ function show(name: string): void {
   get('needs').hidden = tab !== 'needs'
   get('pane').hidden = name !== 'terminals'
   if (tab) shell.set({ page: tab })
+  // Glacier's own page. As in app.ts, a phone's Home (`home`) leaves the page as it was, hidden.
+  if (name === 'landings') shell.set({ page: name })
 }
 
 get('who').textContent = 'owner.with.a.long.address@example.com'

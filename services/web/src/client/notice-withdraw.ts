@@ -7,11 +7,12 @@
 /// every item is on a runner just read and gone from its list is closed. One
 /// with an item on a runner that wasn't read, or still listed, stays.
 ///
-/// News is on no list, so it is handled once the page it opens is read here:
-/// "Main is red" with its workspace's Landings, and a landing with those or
-/// its ticket. An orchestrator's finished turn is handled once its pane is on
-/// screen here (`paneOnShow`): the frame keeps the orchestrator's thread open
-/// while the pane is folded or behind another tab, so a read of it isn't enough.
+/// News is on no list, so it is handled once what it opens is on screen here
+/// (`onShow`): "Main is red" with its workspace's Landings, a landing with
+/// those or its ticket, an orchestrator's finished turn with its pane. A read
+/// of the topic isn't enough: the frame keeps the landings and the
+/// orchestrator's thread open on every screen, and reads an open ticket again
+/// while its window is in the background.
 
 export interface ReadList {
   /// The runner's id, as the page's grants name it.
@@ -61,12 +62,12 @@ export async function withdrawHandled(lists: readonly ReadList[], registration?:
   }, registration)
 }
 
-/// What the page just read on `runner`: a ticket, a workspace's Landings, or a
+/// What is on screen of `runner`'s: a ticket, a workspace's Landings, or a
 /// terminal's pane.
 export type Seen = { runner: string; ticket: string } | { runner: string; workspace: string } | { runner: string; terminal: string }
 
 /// Close the news `seen` shows was read.
-export async function withdrawSeen(seen: Seen, registration?: Promise<Registration | undefined>): Promise<number> {
+async function withdrawSeen(seen: Seen, registration?: Promise<Registration | undefined>): Promise<number> {
   if (!seen.runner) return 0
   return withdraw(data => {
     const { landed, red, pane } = (data ?? {}) as { landed?: unknown; red?: { runner?: unknown; workspace?: unknown }; pane?: { runner?: unknown; terminal?: unknown } }
@@ -77,16 +78,15 @@ export async function withdrawSeen(seen: Seen, registration?: Promise<Registrati
   }, registration)
 }
 
-/// `terminal`'s pane is on show here until the returned function is called:
-/// take its finished turn down now, when the page comes back to the front,
-/// and as the pane or the page is left, for one that came meanwhile.
-export function paneOnShow(
-  runner: string,
-  terminal: string,
+/// `what` is on show here until the returned function is called: take its
+/// news down now, when the page comes back to the front, and as it or the
+/// page is left, for news that came meanwhile.
+export function onShow(
+  what: Seen,
   page: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'> = document,
   registration?: () => Promise<Registration | undefined>,
 ): () => void {
-  const seen = (): void => void withdrawSeen({ runner, terminal }, registration?.())
+  const seen = (): void => void withdrawSeen(what, registration?.())
   const inFront = (): void => { if (page.visibilityState === 'visible') seen() }
   inFront()
   page.addEventListener('visibilitychange', seen)

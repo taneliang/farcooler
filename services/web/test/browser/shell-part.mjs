@@ -16,6 +16,7 @@
 //   the runner's sheet, Settings and the palette hold what the footer did;
 //   lost terminals are one line under Agents that opens their sheet;
 // - a finished orchestrator's notification is closed once its pane shows (ov-1926);
+// - news of main and of landings is closed once Landings or its ticket shows, not when the frame reads them (ov-1926);
 // - at 390, 1100 and 1280 px: no sideways scroll, no page error.
 //
 //   node test/browser/layout-check.mjs page --part shell
@@ -315,6 +316,67 @@ await test('a phone: a finished turn\'s notification stays while the Board shows
   await page.waitForFunction(() => window.takenDown.length > 2)
   assert.deepEqual(await page.evaluate(() => window.up), [['mini', 'seat']])
 }, { width: 390, query: '?page=board&view=board' })
+
+// What `up` names is on the lock screen: `window.up` holds what still is.
+const notify = (page, up) => page.evaluate(up => {
+  window.up = up
+  const getNotifications = async () => window.up.map(n => ({ data: n.data, close() { window.up = window.up.filter(other => other !== n) } }))
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { getRegistration: async () => ({ getNotifications }) } })
+}, up)
+const still = page => page.evaluate(() => window.up.map(n => n.name))
+const landed = (...tickets) => ({ landed: tickets.map(ticket => ({ runner: 'studio', workspace: 'delivery', ticket })) })
+const RED = { name: 'red', data: { red: { runner: 'studio', workspace: 'delivery' } } }
+
+// The frame keeps the landings topic open on every screen, so only the page on screen says anyone read the news (ov-1926).
+await test('a phone: Main is red and Landed stay while the frame reads the landings, and go once Landings shows', async page => {
+  const theirs = { name: 'theirs', data: { red: { runner: 'mini', workspace: 'delivery' } } }
+  const news = [RED, { name: 'landed', data: landed('a', 'b') }, theirs]
+  await notify(page, news)
+  // Read again behind the Board, as after events were missed.
+  const before = await page.evaluate(() => window.reads.length)
+  await page.evaluate(() => window.tell({ kind: 'events_missed' }))
+  await page.waitForFunction(n => window.reads.slice(n).includes('landing.list'), before)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await page.waitForTimeout(300)
+  assert.deepEqual(await still(page), ['red', 'landed', 'theirs'], 'taken down behind the Board')
+  await page.keyboard.press('g')
+  await page.keyboard.press('l')
+  await page.waitForSelector('.g-landings')
+  await page.waitForFunction(() => window.up.length === 1)
+  assert.deepEqual(await still(page), ['theirs'])
+  // Home hides Landings without taking it down, and the way from there to the Board passes it.
+  await page.getByRole('link', { name: /Home/ }).click()
+  await page.locator('.g-landings').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.g-landings').count(), 1, 'Home no longer holds the page: this checks nothing')
+  await notify(page, news)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await page.getByRole('link', { name: /Board/ }).click()
+  await page.waitForSelector('.g-landings', { state: 'detached' })
+  await page.waitForTimeout(300)
+  assert.deepEqual(await still(page), ['red', 'landed', 'theirs'], 'taken down behind Home')
+}, { width: 390, query: '?page=board&view=board&news=1' })
+
+await test('a landing\'s notification goes once its ticket shows, not when the ticket is read in the background', async page => {
+  const one = { name: 'one', data: landed('a') }
+  await page.waitForSelector('.g-ticket-page')
+  await notify(page, [one, { name: 'two', data: landed('a', 'b') }, RED])
+  const turn = to => page.evaluate(to => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: to })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, to)
+  await turn('visible')
+  await page.waitForFunction(() => window.up.length === 2)
+  assert.deepEqual(await still(page), ['two', 'red'])
+  await turn('hidden')
+  await notify(page, [one])
+  const before = await page.evaluate(() => window.reads.length)
+  await page.evaluate(() => window.tell({ kind: 'task_changed', task: 'a' }))
+  await page.waitForFunction(n => window.reads.slice(n).includes('a'), before)
+  await page.waitForTimeout(300)
+  assert.deepEqual(await still(page), ['one'], 'taken down with the window in the background')
+  await turn('visible')
+  await page.waitForFunction(() => window.up.length === 0)
+}, { query: '?page=board&view=board&ticket=a&news=1' })
 
 await test('from a terminal (no view named), Board in the sidebar brings the Board back', async page => {
   assert.equal(await page.locator('.g-sb-group a[aria-current="page"]').count(), 0, 'a terminal lights a screen')

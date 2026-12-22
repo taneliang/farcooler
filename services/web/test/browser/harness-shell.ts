@@ -3,6 +3,8 @@
 /// every harness built on index.html mounts it first, then sets what the
 /// sidebar and header say. No runner is connected: the Agents list is empty.
 
+import type { TicketDeps } from '../../src/client/glacier-ticket'
+import { LANDINGS_WORDS } from './landings-fixture'
 import { THREAD_WORDS } from './thread-words'
 
 /// The core's words for the frame (crates/client glacier_shell), as the wasm
@@ -35,11 +37,20 @@ export const FRAME_WORDS = JSON.stringify({
 import { mountFrame } from '../../src/client/glacier-host'
 import { shell, type ShellState } from '../../src/client/shell/store'
 
+const TICKET_WORDS: TicketDeps['words'] = {
+  tabs: 'Tabs', activity: 'Activity', stop: 'Stop', stopTip: 'Stop', more: 'More', loading: 'Loading', empty: 'Nothing yet', message: 'Message', note: 'Note', send: 'Send',
+  notSent: 'Not sent', retry: 'Retry', notAdded: 'Not added', output: 'Output', terminal: { none: 'None', bar: '{key}', typing: 'Typing' }, copied: 'Copied',
+  menu: { worktree: 'Worktree', files: 'Files', runs: 'Runs', rename: 'Rename', close: 'Close', copy: 'Copy link' },
+  rename: { title: 'Rename', field: 'Name', save: 'Save' }, close: { title: 'Close', save: 'Close', body: '' }, done: 'Done', open: 'Open',
+}
+
 /// `needs`: how many items Needs you holds, as the frame's `needs` topic would
 /// read them from a runner that has that many. `agents`: the Agents list's rows,
 /// as the core's `glacierAgents` answers. `asks`: each item is a question this
 /// browser can answer, asked in the chosen workspace, so the pane draws it.
-export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents: Record<string, unknown>[] = [], asks = false) {
+/// `news`: Glacier's own Board, Landings (none yet) and ticket page are drawn too, for what a notification
+/// opens (ov-1926); `window.reads` lists what was read of them, and `window.tell` is an event of the runner's.
+export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents: Record<string, unknown>[] = [], asks = false, news = false) {
   const none = () => '{"changes":{}}'
   // What the runner took an answer for, so its next list leaves it out.
   const answered = new Set<string>()
@@ -51,10 +62,25 @@ export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents:
     })).filter((_, i) => !answered.has(`t${i}`)) } },
   })
   const listed = () => JSON.stringify({ changes: { agent: { put: agents.map(agent => ({ v: '1', ...agent })) } } })
+  const reads: string[] = []
+  const hears = new Set<(json: string) => void>()
+  if (news) Object.assign(window, { reads, tell: (event: object) => { for (const hear of [...hears]) hear(JSON.stringify(event)) } })
+  const opened = {
+    subscribe(listener?: (json: string) => void) { if (listener) hears.add(listener) },
+    workflow_call: async (method: string) => { reads.push(method); return '{"landings":[],"next":null}' },
+    glacierTicket: async (id: string) => {
+      reads.push(id)
+      return JSON.stringify({ changes: { page: { put: [{ id, v: reads.length, key: id, title: 'A ticket', glyph: 'done', state: 'Landed', tabs: [], brief: [] }] } }, more: null })
+    },
+  }
   const frame = mountFrame(document.getElementById('shell')!, {
-    projections: { agents: agents.length ? listed : none, needs: needs ? waiting : none, board: none, reads: () => '{"first":[],"tabs":{}}' }, words: () => FRAME_WORDS,
+    projections: { agents: agents.length ? listed : none, needs: needs ? waiting : none, board: none, reads: () => '{"first":[],"tabs":{}}', landings: none }, words: () => FRAME_WORDS,
+    ...(news ? {
+      board: { words: () => JSON.stringify({ label: 'Board', tabs: 'Tabs', loading: 'Loading', empty: {} }), age: () => '' },
+      landings: { words: () => JSON.stringify(LANDINGS_WORDS) }, ticket: { words: () => JSON.stringify(TICKET_WORDS) },
+    } : {}),
   })
-  if (needs || agents.length) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}', boardSummary: async () => '{"summaries":[]}', answer: async () => {}, answerDecision: async task => { answered.add(task) } }, 'Runner 1', 'studio')
+  if (needs || agents.length) frame.connect({ subscribe() {}, terminals: async () => '[]', needsYou: async () => '{"items":[]}', boardSummary: async () => '{"summaries":[]}', answer: async () => {}, answerDecision: async task => { answered.add(task) }, ...(news ? opened : {}) }, 'Runner 1', 'studio')
   shell.set({ screen: 'work', ...state })
   // As app.ts's show() does: the chosen screen, and no other, is showing.
   const screen = shell.read().screen

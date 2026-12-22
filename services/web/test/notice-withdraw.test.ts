@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { paneOnShow, withdrawHandled, withdrawSeen } from '../src/client/notice-withdraw'
+import { onShow, withdrawHandled, type Seen } from '../src/client/notice-withdraw'
 
 function shown(items: unknown) {
   const n = { data: { open: '/?view=needs', items }, closed: false, close() { n.closed = true } }
@@ -43,12 +43,18 @@ describe('withdrawing news once it is seen', () => {
     return { registration, closed: () => Object.entries(ns).filter(([, n]) => n.closed).map(([name]) => name) }
   }
 
-  it('takes a landing down when its ticket or its Landings is read, and main red with the Landings', async () => {
+  const front = Object.assign(new EventTarget(), { visibilityState: 'visible' }) as never
+  const see = async (what: Seen, registration: ReturnType<typeof all>['registration']) => {
+    onShow(what, front, () => registration)
+    await new Promise(done => setTimeout(done))
+  }
+
+  it('takes a landing down when its ticket or its Landings is on show, and main red with the Landings', async () => {
     const ticket = all()
-    await withdrawSeen({ runner: 'run-1', ticket: 'a' }, ticket.registration)
+    await see({ runner: 'run-1', ticket: 'a' }, ticket.registration)
     expect(ticket.closed()).toEqual(['one'])
     const landings = all()
-    await withdrawSeen({ runner: 'run-1', workspace: 'w-1' }, landings.registration)
+    await see({ runner: 'run-1', workspace: 'w-1' }, landings.registration)
     expect(landings.closed()).toEqual(['one', 'two', 'red'])
     // Reading Needs You says nothing of either.
     const needs = all()
@@ -68,7 +74,7 @@ describe('withdrawing news once it is seen', () => {
       page.visibilityState = to
       page.dispatchEvent(new Event('visibilitychange'))
     }
-    const show = (terminal: string) => paneOnShow('run-1', terminal, page as never, async () => ({ getNotifications: async () => Object.values(up) }))
+    const show = (terminal: string) => onShow({ runner: 'run-1', terminal }, page as never, async () => ({ getNotifications: async () => Object.values(up) }))
     // Behind another window, nobody has read it.
     const leave = show('t-1')
     expect(await closed()).toEqual([])
