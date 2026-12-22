@@ -1,8 +1,9 @@
 # ov-2046: DOM pages are locked down (N-4)
 
 Script in one of the app's DOM pages can no longer load anything, leave its page, or have another page's messages acted
-on. **The device run (item 6) hasn't happened yet, so item 6 is not met.** The walk is now a step in `native.yml`'s
-Android job. Starting that job takes someone with GitHub access (below).
+on. **None of this has run on a device or an emulator yet.** `native.yml`'s Page lock step tries it on an Android
+emulator, and has only been shown against a stand-in phone. ov-2065 reads its first live run on main, and ov-2022 waits
+for that.
 
 | # | Acceptance | State |
 |---|---|---|
@@ -11,7 +12,7 @@ Android job. Starting that job takes someone with GitHub access (below).
 | 3 | Other pages' messages dropped | Done. The rule is tested; the event it reads is a device's |
 | 4 | CSP | Done, tested in Chrome on the exported pages |
 | 5 | File reads off, or narrowed on iOS | Built, the options are tested. What couldn't be turned off is below |
-| 6 | Shown on Android | **Not met:** `scripts/lock-walk.sh` is in the CI job, which hasn't run with it |
+| 6 | The Page lock step tries it on Android | Done: the step fails if a try gets out, shown with a stand-in. **Not run live** |
 
 ## How it works
 
@@ -57,24 +58,27 @@ Choices the ticket left open:
 - The rest of `npm test`, and `tsc`.
 - `scripts/runner-walk.mjs`: the locked core page on a real runner, live, through to an answered question.
 - A release test build for x86_64, with the new Kotlin in it.
-- `lock-walk.sh` against a stand-in `adb`, which shows the script works and nothing about the lock. It passes a good
-  run, for the installed build and for a signed update it really published. It fails when a request got out, when a try
-  was only slow, and when the lost page was never replaced.
+- `test/lock-walk.test.mjs`, 10 tests: the Page lock step's own commands from `native.yml`, against a stand-in for `adb`
+  and the phone. This shows what the step does with a phone's answers, and nothing about the lock.
+
+  | The stand-in phone | The step |
+  |---|---|
+  | stops all 14 tries | passes |
+  | lets the page navigate to a website | fails: `reached the computer: /lock/navigate` |
+  | lets it navigate to the file beside it | fails: `10 tries of 14`, as the page was gone before its last four |
+  | lets it fetch a website | fails: `got out: fetch a website` |
+  | lets a request arrive | fails: `reached the computer: /lock/fetch` |
+  | lets it read the file beside it | fails: `got out: fetch the file beside it` |
+  | lets that read happen only from an update's page (a signed update, really published) | fails on its second go |
+  | is only slow to answer a try | fails: `only slow, not refused` |
+  | never replaces the page the last try cost | fails: `no 'lock: page' #2 in time` |
 
 Not run: anything on a device, and anything on iOS.
 
-## The device run
+## The live run
 
-It can't be done from this worktree. The manager's decision on this ticket's card (b462e563, Dec 22) is "No emulator on
-Carson; the emulator run belongs in CI (ov-2043)", no phone is attached, and agents hold no GitHub token. `native.yml`
-starts on a pull request, by hand, or on a push to main. So one of these has to happen:
-
-1. **Before landing:** someone with GitHub access pushes this branch and runs the Native workflow on it
-   (`gh workflow run native.yml --ref ov-2046-lock-dom-pages`), or opens a pull request.
-2. **After landing:** the push to main starts it. Item 6 then needs changing to say so, with a follow-up ticket to read
-   the run.
-
-I recommend the first: it is what item 6 asks for, and a failure is found before the change is on main.
+The push to main that lands this starts it, and ov-2065 reads it. It isn't needed to land. It couldn't be done from this
+worktree: no emulator runs on Carson, no phone is attached, and agents hold no GitHub token.
 
 **Reading it.** The job summary has two "Page lock" lines, one for the installed build's pages and one for an update's.
 Both should say "14 of 14 tries stopped" and nothing more. The `android-emulator` artifact's `walk/lock` folder holds
@@ -83,6 +87,12 @@ server's log). A go that failed also has `.logcat.txt`.
 
 The least certain part is the last try, made while the app is too busy to refuse. It relies on the web view reporting
 the lost page so that it is replaced. If that doesn't happen, the walk stops at `no 'lock: page' #2 in time`.
+
+## Changed since the third review
+
+Item 6 was rewritten: the live run moved to ov-2065, and what is asked here is the step, shown with a stand-in. That had
+only been done by hand, so it is now `test/lock-walk.test.mjs`. `lock-walk.sh` takes a port and a longest wait for it.
+The lock itself is unchanged.
 
 ## Changed since the second review
 

@@ -20,19 +20,24 @@
 # request that got out would be. A go that fails also leaves .logcat.txt.
 #
 # native.yml's Android job runs it, both ways (ov-2043). Not on Carson: no
-# emulator runs there. SKIP_INSTALL=1 uses the build already there. Each wait is on the log, not
-# the clock: the emulator may run in software.
+# emulator runs there. test/lock-walk.test.mjs runs that job's step against a
+# stand-in phone, and shows it fail when a try gets out.
+#
+# SKIP_INSTALL=1 uses the build already there. LOCAL_PORT moves the test setup
+# off :8787. Each wait is on the log, not the clock, as the emulator may run in
+# software; LOCK_WAIT is the most seconds one takes (600).
 set -euo pipefail
 apk=$1
 shots=$2
 here=$(cd "$(dirname "$0")/.." && pwd)
 pkg=dev.farcooler.spike.test # the test build (test-build.js)
+port=${LOCAL_PORT:-8787} # the computer's; the phone's is always 8787
 mkdir -p "$shots"
 
-log() { curl -s localhost:8787/log; }
+log() { curl -s localhost:$port/log; }
 count() { log | node -e 'const l=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(l.filter(e=>e.what===process.argv[1]).length)' "$1"; }
 want() {
-  local what=$1 n=$2 until=$(( $(date +%s) + ${3:-600} ))
+  local what=$1 n=$2 until=$(( $(date +%s) + ${LOCK_WAIT:-600} ))
   while [ "$(count "$what")" -lt "$n" ]; do
     [ "$(date +%s)" -gt "$until" ] && { echo "no '$what' #$n in time" >&2; log > "$shots/lock-log.json"; return 1; }
     sleep 3
@@ -80,13 +85,13 @@ server= update=
 # The update goes too: a walk after this one would download it.
 done_with() { [ -z "$server" ] || kill "$server" 2>/dev/null || true; [ -z "$update" ] || rm -rf "$update"; }
 trap done_with EXIT
-if ! curl -s -o /dev/null localhost:8787/log; then
-  node "$here/local/server.mjs" --port 8787 > "$shots/server.log" 2>&1 &
+if ! curl -s -o /dev/null localhost:$port/log; then
+  node "$here/local/server.mjs" --port "$port" > "$shots/server.log" 2>&1 &
   server=$!
-  for _ in $(seq 20); do curl -s -o /dev/null localhost:8787/log && break; sleep 0.5; done
+  for _ in $(seq 20); do curl -s -o /dev/null localhost:$port/log && break; sleep 0.5; done
 fi
 # The checks reach the local test setup at 127.0.0.1 (src/test-setup/note.ts).
-adb reverse tcp:8787 tcp:8787
+adb reverse tcp:8787 "tcp:$port"
 # Pushed and installed apart: a streamed install over a slow guest's binder breaks (core-walk.sh).
 [ "${SKIP_INSTALL:-}" ] || { adb push "$apk" /data/local/tmp/app.apk; adb shell pm install -r /data/local/tmp/app.apk | grep Success; }
 adb shell settings put global hide_error_dialogs 1
