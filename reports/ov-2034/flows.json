@@ -7,7 +7,7 @@
     "n": 1,
     "kind": "tap",
     "label": "Board (in the sidebar)",
-    "ms": 20,
+    "ms": 25,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-laptop-01-board-in-the-sidebar.png",
@@ -53,7 +53,7 @@
     "n": 2,
     "kind": "tap",
     "label": "“Start Orchestrator”",
-    "ms": 40,
+    "ms": 28,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-laptop-02-start-orchestrator.png",
@@ -99,10 +99,10 @@
     "n": 3,
     "kind": "wait",
     "label": "the orchestrator to start",
-    "ms": 82,
+    "ms": 285,
     "ok": true,
     "error": "",
-    "shot": null,
+    "shot": "talk-to-the-orchestrator-laptop-03-wait-the-orchestrator-to-start.png",
     "screen": {
      "url": "?runner=studio&workspace=wo&view=board",
      "heads": [
@@ -143,7 +143,7 @@
     "n": 4,
     "kind": "type",
     "label": "“What needs me today?”",
-    "ms": 87,
+    "ms": 85,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-laptop-04-what-needs-me-today.png",
@@ -187,7 +187,7 @@
     "n": 5,
     "kind": "tap",
     "label": "Send",
-    "ms": 34,
+    "ms": 54,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-laptop-05-send.png",
@@ -231,7 +231,7 @@
     "n": 6,
     "kind": "wait",
     "label": "the runner’s answer",
-    "ms": 373,
+    "ms": 366,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-laptop-06-wait-the-runner-s-answer.png",
@@ -275,10 +275,10 @@
     "n": 7,
     "kind": "wait",
     "label": "the message in the thread",
-    "ms": 2,
+    "ms": 5,
     "ok": true,
     "error": "",
-    "shot": null,
+    "shot": "talk-to-the-orchestrator-laptop-07-wait-the-message-in-the-thread.png",
     "screen": {
      "url": "?runner=studio&workspace=wo&view=board",
      "heads": [
@@ -339,8 +339,8 @@
    "key": 0,
    "offDevice": 0
   },
-  "waitMs": 457,
-  "started": 1797949266720,
+  "waitMs": 656,
+  "started": 1797954548237,
   "touchesAtStart": 9,
   "extraTaps": 0,
   "landed": {
@@ -352,7 +352,7 @@
    "modelHeard": true
   },
   "answer": "reached the orchestrator",
-  "ms": 7350,
+  "ms": 7584,
   "passkeyTouches": 0
  },
  {
@@ -363,7 +363,7 @@
     "n": 1,
     "kind": "tap",
     "label": "the orchestrator in Agents",
-    "ms": 46,
+    "ms": 43,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-a-split-opened--laptop-01-the-orchestrator-in-agents.png",
@@ -406,7 +406,7 @@
     "ms": 3,
     "ok": true,
     "error": "",
-    "shot": null,
+    "shot": "talk-to-the-orchestrator-a-split-opened--laptop-02-wait-its-terminal-as-the-writer.png",
     "screen": {
      "url": "?runner=studio&workspace=wo&view=board",
      "heads": [
@@ -443,7 +443,7 @@
     "n": 3,
     "kind": "tap",
     "label": "Close Split",
-    "ms": 27,
+    "ms": 56,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-a-split-opened--laptop-03-close-split.png",
@@ -490,7 +490,7 @@
     "ms": 3,
     "ok": true,
     "error": "",
-    "shot": null,
+    "shot": "talk-to-the-orchestrator-a-split-opened--laptop-04-wait-the-pane-again.png",
     "screen": {
      "url": "?runner=studio&workspace=wo&view=board",
      "heads": [
@@ -542,9 +542,126 @@
    "offDevice": 0
   },
   "waitMs": 6,
-  "started": 1797949274070,
+  "started": 1797954555822,
   "touchesAtStart": 9,
-  "ms": 1758,
+  "ms": 1809,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Talk to the orchestrator: dropped as writer",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "wait",
+    "label": "its connection to end",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-dropped-as-writ-laptop-01-wait-its-connection-to-end.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "a new connection",
+    "ms": 100,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-dropped-as-writ-laptop-02-wait-a-new-connection.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "the laptop is connected again, still the writer",
+    "at": 2
+   }
+  ],
+  "count": {
+   "tap": 0,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 100,
+  "started": 1797954557632,
+  "touchesAtStart": 9,
+  "lines": [
+   "far cooler: link ended cause=socket-close idle_ms=3000",
+   "far cooler: link opened why=reconnect after=socket-close"
+  ],
+  "says": "",
+  "ms": 6551,
   "passkeyTouches": 0
  },
  {
@@ -555,7 +672,7 @@
     "n": 1,
     "kind": "tap",
     "label": "Home (in the tab bar)",
-    "ms": 219,
+    "ms": 221,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-phone-01-home-in-the-tab-bar.png",
@@ -588,7 +705,7 @@
     "n": 2,
     "kind": "type",
     "label": "“Anything blocked?”",
-    "ms": 45,
+    "ms": 149,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-phone-02-anything-blocked.png",
@@ -621,7 +738,7 @@
     "n": 3,
     "kind": "tap",
     "label": "Send",
-    "ms": 214,
+    "ms": 220,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-phone-03-send.png",
@@ -654,7 +771,7 @@
     "n": 4,
     "kind": "wait",
     "label": "the runner’s answer",
-    "ms": 218,
+    "ms": 507,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-phone-04-wait-the-runner-s-answer.png",
@@ -687,10 +804,10 @@
     "n": 5,
     "kind": "wait",
     "label": "the message in the thread",
-    "ms": 2,
+    "ms": 6,
     "ok": true,
     "error": "",
-    "shot": null,
+    "shot": "talk-to-the-orchestrator-phone-05-wait-the-message-in-the-thread.png",
     "screen": {
      "url": "?runner=studio&workspace=wo&view=home",
      "heads": [],
@@ -765,8 +882,8 @@
    "key": 0,
    "offDevice": 0
   },
-  "waitMs": 220,
-  "started": 1797949275829,
+  "waitMs": 513,
+  "started": 1797954564184,
   "touchesAtStart": 9,
   "extraTaps": 0,
   "landed": {
@@ -783,7 +900,124 @@
    "says": "Viewer · Another client took over this terminal.",
    "draftKept": true
   },
-  "ms": 8723,
+  "ms": 9320,
+  "passkeyTouches": 0
+ },
+ {
+  "name": "Talk to the orchestrator: dropped as viewer",
+  "device": "laptop",
+  "steps": [
+   {
+    "n": 1,
+    "kind": "wait",
+    "label": "its connection to end",
+    "ms": 0,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-dropped-as-view-laptop-01-wait-its-connection-to-end.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   },
+   {
+    "n": 2,
+    "kind": "wait",
+    "label": "a new connection",
+    "ms": 101,
+    "ok": true,
+    "error": "",
+    "shot": "talk-to-the-orchestrator-dropped-as-view-laptop-02-wait-a-new-connection.png",
+    "screen": {
+     "url": "?runner=studio&workspace=wo&view=board",
+     "heads": [
+      "Agents",
+      "Board",
+      "Orchestrator"
+     ],
+     "actions": [
+      "Hide the sidebar",
+      "Main · workday",
+      "Search",
+      "Needs you 4",
+      "Board",
+      "Plan",
+      "Landings",
+      "1 lost terminals",
+      "studio",
+      "Settings",
+      "Active",
+      "Backlog",
+      "Done",
+      "Fold the orchestrator",
+      "Run checks",
+      "Hold",
+      "Reply…",
+      "Keep 456",
+      "Shrink to 400",
+      "Browsers",
+      "Devices",
+      "Message the orchestrator",
+      "Attach files",
+      "Send"
+     ],
+     "status": ""
+    }
+   }
+  ],
+  "notes": [
+   {
+    "kind": "observe",
+    "text": "connected again, the laptop says “Viewer · Another client is writing to this terminal.”",
+    "at": 2
+   }
+  ],
+  "count": {
+   "tap": 0,
+   "type": 0,
+   "key": 0,
+   "offDevice": 0
+  },
+  "waitMs": 101,
+  "started": 1797954573505,
+  "touchesAtStart": 9,
+  "lines": [
+   "far cooler: link ended cause=socket-close idle_ms=1002",
+   "far cooler: link opened why=reconnect after=socket-close"
+  ],
+  "says": "Viewer · Another client is writing to this terminal.",
+  "ms": 19771,
   "passkeyTouches": 0
  },
  {
@@ -794,7 +1028,7 @@
     "n": 1,
     "kind": "tap",
     "label": "Board (icon)",
-    "ms": 207,
+    "ms": 216,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-tablet-01-board-icon.png",
@@ -826,7 +1060,7 @@
     "n": 2,
     "kind": "tap",
     "label": "“Open the orchestrator”",
-    "ms": 249,
+    "ms": 234,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-tablet-02-open-the-orchestrator.png",
@@ -870,7 +1104,7 @@
     "n": 3,
     "kind": "type",
     "label": "“Summarise the board”",
-    "ms": 47,
+    "ms": 61,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-tablet-03-summarise-the-board.png",
@@ -914,7 +1148,7 @@
     "n": 4,
     "kind": "tap",
     "label": "Send",
-    "ms": 220,
+    "ms": 231,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-tablet-04-send.png",
@@ -958,7 +1192,7 @@
     "n": 5,
     "kind": "wait",
     "label": "the runner’s answer",
-    "ms": 218,
+    "ms": 241,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-tablet-05-wait-the-runner-s-answer.png",
@@ -1005,7 +1239,7 @@
     "ms": 3,
     "ok": true,
     "error": "",
-    "shot": null,
+    "shot": "talk-to-the-orchestrator-tablet-06-wait-the-message-in-the-thread.png",
     "screen": {
      "url": "?runner=studio&workspace=wo&view=board",
      "heads": [
@@ -1086,8 +1320,8 @@
    "key": 0,
    "offDevice": 0
   },
-  "waitMs": 221,
-  "started": 1797949284553,
+  "waitMs": 244,
+  "started": 1797954593277,
   "touchesAtStart": 9,
   "extraTaps": 0,
   "landed": {
@@ -1104,7 +1338,7 @@
    "says": "Viewer · Another client took over this terminal.",
    "draftKept": true
   },
-  "ms": 9094,
+  "ms": 9246,
   "passkeyTouches": 0
  },
  {
@@ -1115,7 +1349,7 @@
     "n": 1,
     "kind": "tap",
     "label": "Board (in the tab bar)",
-    "ms": 210,
+    "ms": 237,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-home-again-phone-01-board-in-the-tab-bar.png",
@@ -1143,7 +1377,7 @@
     "n": 2,
     "kind": "tap",
     "label": "Home (in the tab bar)",
-    "ms": 222,
+    "ms": 210,
     "ok": true,
     "error": "",
     "shot": "talk-to-the-orchestrator-home-again-phone-02-home-in-the-tab-bar.png",
@@ -1187,9 +1421,9 @@
    "offDevice": 0
   },
   "waitMs": 0,
-  "started": 1797949293648,
+  "started": 1797954602524,
   "touchesAtStart": 9,
-  "ms": 2002,
+  "ms": 2047,
   "passkeyTouches": 0
  }
 ]

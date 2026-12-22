@@ -14,7 +14,7 @@ lease keeps the old refusal, with Retry.
 
 ## Acceptance, walked
 
-The canary client at `dfa6f2ebd` (`dist/` with the real wasm) was walked against the workday runner
+The canary client at `4238cdf7f` (`dist/` with the real wasm) was walked against the workday runner
 (`web_workday_runner` behind a real sshd, app-host's joining mode). The walk is ov-1923's
 (`reports/ov-1923/src/flows-part.mjs`), run as `--only orchestrator`: the three devices sign in, then walk flow 4,
 which now checks what this ticket asks for.
@@ -37,6 +37,12 @@ stand-in answers every turn "ok" and says which messages claude sent it.
   from its Agents row ([shot](shots/talk-to-the-orchestrator-a-split-opened--laptop-01-the-orchestrator-in-agents.png))
   and taps Close Split. It still says Viewer when the phone takes over. The same walk on the client before that fix
   (`c2514cf15`) ends with "the laptop doesn't say it only watches".
+- **Also after a reconnect.** The laptop's connection is cut twice, and each time it signs in again by itself. Cut as
+  the writer, it comes back saying nothing, and says Viewer when the phone then sends. Cut as the viewer, it comes back
+  saying "Viewer · Another client is writing to this terminal."
+  ([shot](shots/talk-to-the-orchestrator-dropped-as-view-laptop-02-connected-again.png)); the
+  words differ because the runner keeps "took over" for the connection it was taken from. The phone still holds the
+  terminal either way.
 - **Walked at 390 and 820:** the phone at 390 and the tablet at 820. The tablet took the orchestrator from the phone,
   and the phone, now at 390, shows Viewer.
 - **The phone's Home stays the Glacier pane once the orchestrator runs (ov-1918 P9):** it does, after the laptop
@@ -59,8 +65,10 @@ flow finished, and the run ended in the `refusable` page errors that ov-1923's R
   `writer_busy` or `writer_taken_over`, it calls `Transport.takeOver` and sends again. `Actions.watchWriter` keeps
   `ui.viewing` for a terminal, and the Shell watches the orchestrator's terminal as long as it holds its thread.
 - **Web link** (`glacier-link.ts`): takeover is the runner's `terminal_writer(…, 'take-over')`. A pane watches the
-  lease only once it has written to the terminal, because Watch also claims an empty lease. The host keeps which
-  terminals those are beside the connection, so a link made again over it still knows. A message refused for the
+  lease only once it has written to the terminal, because Watch also claims an empty lease. The page keeps which
+  terminals those are for as long as it is open (`runnerLinks`), so the connection that replaces a lost one watches them
+  from the start. Watch never takes a lease another device holds. When nobody holds it, the Viewer line goes, since the
+  next Send has it. A watch that failed is tried again after 2 s, then less often. A message refused for the
   agent's sake counts as written too, since farcoolerd grants the lease before the agent's checks. The runner tells
   every watcher except the device that moved the lease, so after each of its own writes the pane sends Watch again,
   which also reads its own hold.
@@ -71,4 +79,5 @@ flow finished, and the run ended in the `refusable` page errors that ov-1923's R
 - **Pane** (`Orchestrator.tsx`): one status line, drawn with the existing `g-doing` style. Per R-160 there is no new
   CSS. The DOM pane is due to be ported, and the native pane can draw `ui.viewing` from the same store.
 - Tests: `services/web/test/glacier-writer.test.ts`, two devices over one fake lease through the real link,
-  transport, actions and store, and the split's real `TerminalWriter`.
+  transport, actions and store, and the split's real `TerminalWriter`. The reconnects are there too, among them the
+  phone leaving while the laptop is connected again or still away.
