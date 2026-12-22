@@ -1,7 +1,7 @@
 //! Retained managed tmux PTY + normalized hook ownership, without Service activation.
 use super::*;
 use super::coding::FileValidation;
-use super::native_messages::{ClaudeStop, Followup, IdleDirection, send_native_reply};
+use super::native_messages::{AfterStop, ClaudeStop, Followup, IdleDirection, reach_of, send_native_reply};
 use farcooler_agent_core::event::{AgentEvent, EndReason};
 use farcooler_agent_hooks::{Agent, assemble::MessageAssembler, facts::facts, wire::HookLine};
 use farcooler_tmux::TmuxServer;
@@ -517,10 +517,14 @@ impl Exec {
                     if let Some(stop) = &mut claude_stop {
                         if verdict.is_some() { return Ok((true, hooks, None)); }
                         let now = clock.now();
-                        let Some(settled) = stop.idle(runner, &pane, now, heard, building.then_some(SHELL_QUIET)).await else {
-                            // It's redrawing after its Stop, or works again: on a new turn, or on background agents.
-                            if now.saturating_sub(heard) >= REDRAWN_WITHIN { reached(id, Reach::Working); }
-                            continue;
+                        let settled = match stop.idle(runner, &pane, now, heard, building.then_some(SHELL_QUIET)).await {
+                            AfterStop::Idle(settled) => settled,
+                            AfterStop::Redrawing => continue,
+                            AfterStop::Not(held) => {
+                                // Until it has had time to redraw, the screen may be the turn's that just ended.
+                                if now.saturating_sub(heard) >= REDRAWN_WITHIN { reached(id, reach_of(held)); }
+                                continue;
+                            }
                         };
                         let reread = if settled { TREE_REREAD_SETTLED } else { TREE_REREAD_WAITING };
                         let stale = tree_read.is_none_or(|at: Duration| now.saturating_sub(at) >= reread);
@@ -641,7 +645,8 @@ impl Exec {
             }
             heard = clock.now();
             heard_from.store(true, std::sync::atomic::Ordering::Relaxed);
-            reached(id, Reach::Working);
+            // Claude notifies of a question, or of sitting idle: neither is work, and the next look says which it is.
+            if line.event != "Notification" { reached(id, Reach::Working); }
             // The session was launched with the brief, so the first prompt it reports is the brief. The session says so,
             // not the prompt's text: claude escapes its own paste tags in what its hook reports, and a brief that named
             // one never compared equal, so every end of ov-1739's builds was ignored until they read Stalled (ov-1870).

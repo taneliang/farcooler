@@ -52,7 +52,11 @@ pub(crate) async fn message(runner: Option<&str>, args: MessageArgs, json: bool)
     let mut link = connect_to(runner).await?;
     let var = |name: &str| std::env::var(name).ok();
     let pane = Pane { actor: var(ACTOR_ENV), workspace: var(WORKSPACE_ENV), task: var(farcooler_core::pane_env::TASK) };
-    println!("{}", send(&mut link, args, pane, json).await?);
+    let sent = send(&mut link, args, pane).await?;
+    // JSON is printed whatever became of it. One that wasn't delivered still fails the command.
+    if json { println!("{}", sent_json(&sent)); }
+    let line = sent_line(&sent)?;
+    if !json { println!("{line}"); }
     Ok(())
 }
 
@@ -66,13 +70,12 @@ pub(crate) struct Pane {
 
 const ACTOR_ENV: &str = farcooler_core::pane_env::ACTOR;
 
-/// `farcooler message` on `link`, from `pane`, answering what to print.
+/// `farcooler message` on `link`, from `pane`: what the runner answered.
 pub(crate) async fn send<L: tasks::DispatchLink>(
     link: &mut L,
     args: MessageArgs,
     pane: Pane,
-    json: bool,
-) -> Result<String, Box<dyn std::error::Error>> {
+) -> Result<pb::MessageSent, Box<dyn std::error::Error>> {
     if !link.capabilities().iter().any(|c| c == capability::AGENT_MESSAGES) {
         return Err("this runner's Far Cooler can't pass messages yet. update it and try again".into());
     }
@@ -94,7 +97,7 @@ pub(crate) async fn send<L: tasks::DispatchLink>(
     let result::Value::MessageSent(sent) = expect_value(answer.value)? else {
         return Err(crate::daemon_link::UNREADABLE.into());
     };
-    sent_line(&sent, json).map_err(Into::into)
+    Ok(sent)
 }
 
 /// The board's workspace, or with none named, its repository's Main, as
@@ -124,24 +127,10 @@ pub(crate) fn sender<'a>(given: Option<&'a str>, pane: Option<&'a str>) -> Resul
     }
 }
 
-/// What's printed once it's sent: `Err` for one that wasn't delivered, so the command fails too (ov-1749). JSON says
-/// which in `delivery`, and why in `detail`.
-pub(crate) fn sent_line(sent: &pb::MessageSent, json: bool) -> Result<String, String> {
+/// What's printed once it's sent: `Err` for one that wasn't delivered, so the command fails too (ov-1749).
+pub(crate) fn sent_line(sent: &pb::MessageSent) -> Result<String, String> {
     use pb::MessageDelivery as Delivery;
     let (to, on) = (&sent.recipient, &sent.task_key);
-    if json {
-        let mut said = serde_json::json!({ "task": on, "to": to });
-        let word = match sent.delivery() {
-            Delivery::Unspecified => None,
-            Delivery::Queued => Some("queued"),
-            Delivery::Delivered => Some("delivered"),
-            Delivery::Waiting => Some("waiting"),
-            Delivery::Failed => Some("failed"),
-        };
-        if let Some(word) = word { said["delivery"] = word.into(); }
-        if !sent.detail.is_empty() { said["detail"] = sent.detail.as_str().into(); }
-        return Ok(said.to_string());
-    }
     match sent.delivery() {
         Delivery::Delivered => return Ok(format!("delivered to {to}, on {on}")),
         Delivery::Waiting => return Err(format!(
@@ -154,6 +143,22 @@ pub(crate) fn sent_line(sent: &pb::MessageSent, json: bool) -> Result<String, St
     } else {
         format!("queued for {to}, on {on}. it's typed in when it's ready")
     })
+}
+
+/// What `--json` prints once it's sent: what became of it in `delivery`, and why in `detail`.
+pub(crate) fn sent_json(sent: &pb::MessageSent) -> serde_json::Value {
+    use pb::MessageDelivery as Delivery;
+    let mut said = serde_json::json!({ "task": sent.task_key, "to": sent.recipient });
+    let word = match sent.delivery() {
+        Delivery::Unspecified => None,
+        Delivery::Queued => Some("queued"),
+        Delivery::Delivered => Some("delivered"),
+        Delivery::Waiting => Some("waiting"),
+        Delivery::Failed => Some("failed"),
+    };
+    if let Some(word) = word { said["delivery"] = word.into(); }
+    if !sent.detail.is_empty() { said["detail"] = sent.detail.as_str().into(); }
+    said
 }
 
 /// This CLI's line for a refusal the runner named, in clap's style.
@@ -194,23 +199,24 @@ mod tests {
     #[test]
     fn a_queued_message_says_where_it_went() {
         let sent = pb::MessageSent { note_id: Default::default(), task_key: "ov-4".into(), recipient: "the builder on ov-4".into(), ..Default::default() };
-        assert_eq!(sent_line(&sent, false).unwrap(), "queued for the builder on ov-4, on ov-4. it's typed in when it's ready");
-        assert_eq!(sent_line(&sent, true).unwrap(), r#"{"task":"ov-4","to":"the builder on ov-4"}"#);
+        assert_eq!(sent_line(&sent).unwrap(), "queued for the builder on ov-4, on ov-4. it's typed in when it's ready");
+        assert_eq!(sent_json(&sent).to_string(), r#"{"task":"ov-4","to":"the builder on ov-4"}"#);
     }
 
     /// A message to an engine agent says what became of it, and only one that's really queued says "queued" (ov-1749).
     #[test]
     fn a_message_to_an_engine_agent_says_what_became_of_it() {
-        let line = |delivery: pb::MessageDelivery, detail: &str, json| sent_line(&pb::MessageSent { task_key: "ov-4".into(),
-            recipient: "ov-4's engine agent".into(), delivery: delivery as i32, detail: detail.into(), ..Default::default() }, json);
-        assert!(line(pb::MessageDelivery::Queued, "", false).unwrap().starts_with("queued for ov-4's engine agent, on ov-4"));
-        assert_eq!(line(pb::MessageDelivery::Delivered, "", false).unwrap(), "delivered to ov-4's engine agent, on ov-4");
-        let waiting = line(pb::MessageDelivery::Waiting, "there's a draft in its box", false).unwrap_err();
+        let sent = |delivery: pb::MessageDelivery, detail: &str| pb::MessageSent { task_key: "ov-4".into(),
+            recipient: "ov-4's engine agent".into(), delivery: delivery as i32, detail: detail.into(), ..Default::default() };
+        let line = |delivery, detail| sent_line(&sent(delivery, detail));
+        assert!(line(pb::MessageDelivery::Queued, "").unwrap().starts_with("queued for ov-4's engine agent, on ov-4"));
+        assert_eq!(line(pb::MessageDelivery::Delivered, "").unwrap(), "delivered to ov-4's engine agent, on ov-4");
+        let waiting = line(pb::MessageDelivery::Waiting, "there's a draft in its box").unwrap_err();
         assert!(waiting.starts_with("not delivered to ov-4's engine agent, on ov-4, yet: there's a draft in its box."), "{waiting}");
-        let failed = line(pb::MessageDelivery::Failed, "its step ended first", false).unwrap_err();
+        let failed = line(pb::MessageDelivery::Failed, "its step ended first").unwrap_err();
         assert_eq!(failed, "not delivered to ov-4's engine agent, on ov-4: its step ended first");
         assert!(!waiting.contains("queued") && !failed.contains("queued"));
-        let json: serde_json::Value = serde_json::from_str(&line(pb::MessageDelivery::Failed, "its step ended first", true).unwrap()).unwrap();
+        let json = sent_json(&sent(pb::MessageDelivery::Failed, "its step ended first"));
         assert_eq!((&json["delivery"], &json["detail"]), (&"failed".into(), &"its step ended first".into()));
     }
 
@@ -306,10 +312,10 @@ mod tests {
         let agent = "agent:01a0dad0-afd0-7bd1-9d62-3d125ede9ae2";
         let pane = || Pane { actor: Some(agent.into()), workspace: Some(WS.to_string()), task: Some("ov-1".into()) };
         let mut link = Runner(Vec::new());
-        let refused = send(&mut link, args("farcooler message orchestrator hi --actor user"), pane(), false).await;
+        let refused = send(&mut link, args("farcooler message orchestrator hi --actor user"), pane()).await;
         assert!(refused.is_err(), "an agent sent as the owner");
         assert!(!link.0.iter().any(|r| r.method == "message.send"), "something was sent to be queued");
-        send(&mut link, args("farcooler message orchestrator hi"), pane(), false).await.unwrap();
+        send(&mut link, args("farcooler message orchestrator hi"), pane()).await.unwrap();
         let sent: Vec<_> = link.0.iter().filter_map(|r| match &r.payload {
             Some(request::Payload::MessageSend(m)) => Some(m.actor.clone()),
             _ => None,

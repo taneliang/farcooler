@@ -44,11 +44,13 @@ mailbox under `workflow/mailbox` is not used for engine agents and stays empty.
 - `delivered`: the agent has it.
 - `queued`: the agent is working and takes it at its next step.
 - `not delivered … yet`: something is in the way, such as a draft in the box or
-  a question on the screen. The message is kept and goes in if that clears.
+  a question on the screen, or Claude's prompt is up but its turn can't be
+  confirmed over. The message is kept and goes in if that clears.
 - `not delivered`: the step ended first, or the engine couldn't confirm the agent
   got it. It isn't tried again.
 
-The last two make the command fail. With `--json`, `delivery` says `delivered`,
+The last two make the command fail, with `--json` too, which still prints its
+JSON. There, `delivery` says `delivered`,
 `queued`, `waiting` or `failed`, and `detail` says why. The command waits up to 45
 seconds to find out when the agent is at its prompt, and answers at once when it
 is working.

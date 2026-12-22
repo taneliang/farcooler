@@ -266,6 +266,8 @@ pub(crate) enum Held {
     ProcessUnreadable,
     Unfamiliar,
     Unproven,
+    /// The screen shows claude's prompt, and its registry doesn't say its turn is over (`engine`).
+    TurnUnproven,
     /// A cursor pane takes a person's message by its stop hook's followup,
     /// when its turn ends (`queued`).
     Followup,
@@ -290,6 +292,7 @@ impl Held {
                 "this runner’s tmux is older than 3.7, so Far Cooler can’t tell yet whether the agent accepts a paste. \
                  Restarting the agent in its pane lets it tell"
             }
+            Held::TurnUnproven => "its prompt is showing, but Far Cooler can’t confirm its turn is over",
             Held::Followup => "it's working, and Cursor takes it when this turn ends",
             Held::FollowupLimit => {
                 "Cursor has taken 5 messages in a row this way and stopped asking for more. Type anything in its pane to start it again"
@@ -310,6 +313,7 @@ impl Held {
                 "Far Cooler couldn’t tell whether the agent accepts a paste. This runner’s tmux is older than \
                  3.7. Restart the agent in its pane, or update tmux to 3.7 or later"
             }
+            Held::TurnUnproven => "Far Cooler couldn’t confirm the agent's turn was over",
             Held::Followup => "Cursor's turn didn't end to take it",
             Held::FollowupLimit => "Cursor stopped taking messages after 5 in a row with nothing typed in its pane"
         }

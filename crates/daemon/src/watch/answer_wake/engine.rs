@@ -190,10 +190,14 @@ impl<'a> IdlePrompt<'a> {
         let rules = Registry::built_in();
         let screen = runner.screen(pane).await.map_err(|_| Held::ProcessUnreadable)?;
         let Some(background) = at_prompt(&rules, agent.0, &screen) else {
-            let asking = rules.classify_main(agent.0, &screen) == AgentActivity::Blocked;
-            return Err(if asking { Held::Prompt } else { Held::Busy });
+            return Err(match rules.classify_main(agent.0, &screen) {
+                AgentActivity::Blocked => Held::Prompt,
+                // Idle here is a main loop beside background agents.
+                AgentActivity::Working | AgentActivity::Idle => Held::Busy,
+                _ => Held::Unfamiliar,
+            });
         };
-        if !between(runner, agent.0, agent.1, background).await? { return Err(Held::Busy); }
+        if !between(runner, agent.0, agent.1, background).await? { return Err(Held::TurnUnproven); }
         match composer::read(agent.0, &screen) {
             composer::Composer::Empty => {}
             composer::Composer::Unrecognized => return Err(Held::Unfamiliar),

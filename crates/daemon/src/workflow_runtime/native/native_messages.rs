@@ -4,6 +4,8 @@ use super::*;
 use farcooler_agent_hooks::wire::{HookLine, TAKES_FOLLOWUP};
 use farcooler_core::activity::Registry;
 use farcooler_protocol::v1::AgentActivity;
+use crate::engine_steering::{Reach, reached};
+use crate::watch::answer_wake::Held;
 use farcooler_store::{PendingWake, models::Actor};
 use tokio::io::AsyncWriteExt;
 
@@ -16,23 +18,48 @@ pub(in crate::workflow_runtime) struct ClaudeStop {
     clear: Option<Duration>,
 }
 
+/// What a look at Claude after its Stop found.
+pub(in crate::workflow_runtime) enum AfterStop {
+    /// At its prompt, and whether its turn may be taken as over.
+    Idle(bool),
+    /// Its idle prompt has only just been drawn: look again.
+    Redrawing,
+    /// Not at its prompt: what keeps a message from being typed. `Busy` only when its screen shows work.
+    Not(Held),
+}
+
 impl ClaudeStop {
     /// How long the prompt has been idle at `now`, as of the last read.
     pub(in crate::workflow_runtime) fn idle_for(&self, now: Duration) -> Duration {
         self.idle.map_or(Duration::ZERO, |since| now.saturating_sub(since))
     }
 
-    /// Claude at its prompt after Stop: `None` while it works or is redrawing, else whether its turn may be taken as
-    /// over. Background shells beside an idle main loop don't count as work (ov-1583): a message is typed in at once.
+    /// Claude at its prompt after Stop, and whether its turn may be taken as over, or what it's at instead. Background shells beside an idle main loop don't count as work (ov-1583): a message is typed in at once.
     /// They hold the turn's end, since Claude starts a new turn when one exits: for `shell_quiet` if given (a build;
     /// the hold ends any shell left past it), else until they exit (a reviewer waiting on a test run for its verdict,
     /// bounded by the step's time limit). Background agents are work the turn waits on.
     pub(in crate::workflow_runtime) async fn idle(&mut self, runner: &dyn crate::pane_runner::PaneRunner, pane: &crate::pane_runner::Pane, now: Duration, heard: Duration,
-        shell_quiet: Option<Duration>) -> Option<bool> {
+        shell_quiet: Option<Duration>) -> AfterStop {
+        use farcooler_core::activity::Background;
         static ACTIVITY: std::sync::LazyLock<Registry> = std::sync::LazyLock::new(Registry::built_in);
-        let background = runner.screen(pane).await.ok().and_then(|screen| (ACTIVITY.classify_main("claude", &screen)
-            == AgentActivity::Idle).then(|| ACTIVITY.background_work("claude", &screen)));
-        self.see(background, now, heard, shell_quiet)
+        let read = match runner.screen(pane).await {
+            Err(_) => Err(Held::ProcessUnreadable),
+            Ok(screen) => match ACTIVITY.classify_main("claude", &screen) {
+                AgentActivity::Idle => match ACTIVITY.background_work("claude", &screen) {
+                    Background::Agents => Err(Held::Busy),
+                    background => Ok(background),
+                },
+                AgentActivity::Working => Err(Held::Busy),
+                AgentActivity::Blocked => Err(Held::Prompt),
+                _ => Err(Held::Unfamiliar),
+            },
+        };
+        let settled = self.see(read.ok(), now, heard, shell_quiet);
+        match (read, settled) {
+            (Err(held), _) => AfterStop::Not(held),
+            (Ok(_), None) => AfterStop::Redrawing,
+            (Ok(_), Some(settled)) => AfterStop::Idle(settled),
+        }
     }
 
     /// What one read of the pane says at `now`: `background` is the work shown beside an idle main loop, `None` while
@@ -72,6 +99,11 @@ thread_local! {
 pub(in crate::workflow_runtime) const FINISH_STEP: &str = "[Far Cooler] Your build step isn't finished: this worktree has no commit of your \
     work, or has changes you haven't committed. Run its checks yourself, commit the work yourself, then end your turn to \
     end the step. Leave none of it for a person. If a check is still running, wait for it in the foreground.";
+
+/// What a sender is told of an agent that can't be typed to for `held`: "queued" only when it's seen working.
+pub(in crate::workflow_runtime) fn reach_of(held: Held) -> Reach {
+    if held == Held::Busy { Reach::Working } else { Reach::Held(held.now()) }
+}
 
 pub(in crate::workflow_runtime) enum IdleDirection {
     Empty,
@@ -177,14 +209,13 @@ impl Exec {
     /// `pane` is the binding's own, on its terminal.
     pub(in crate::workflow_runtime) async fn idle_direction(&self, binding: &Binding, runner: &dyn crate::pane_runner::PaneRunner,
         pane: &crate::pane_runner::Pane, tty: &str, closing: bool) -> Result<IdleDirection> {
-        use crate::engine_steering::{Reach, reached};
         let id = super::coding_native::terminal(binding);
         if self.native_direction(binding, QueueRead::Peek, closing)?.is_empty() { return Ok(IdleDirection::Empty); }
         let agent = self.native_agent(binding)?;
         let prompt = match crate::watch::answer_wake::engine::IdlePrompt::of(agent.as_str(), runner, pane, tty).await {
             Ok(prompt) => prompt,
             Err(held) => {
-                reached(id, if held == crate::watch::answer_wake::Held::Busy { Reach::Working } else { Reach::Held(held.now()) });
+                reached(id, reach_of(held));
                 return Ok(IdleDirection::Waiting);
             }
         };

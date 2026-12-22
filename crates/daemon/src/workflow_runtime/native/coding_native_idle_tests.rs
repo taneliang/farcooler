@@ -403,3 +403,44 @@ async fn a_message_held_by_a_draft_says_so_and_stays_queued() {
     assert_eq!(told, (pb::MessageDelivery::Waiting, "there's a draft in its box".into()));
     assert_eq!(kept, 1);
 }
+
+/// ov-1749: after a heard Stop, only a claude seen working is "queued" for. A question on its screen, or a prompt its
+/// registry doesn't say is between turns (the ov-1729 failure behind Dec 8), says what is in the way. A notification
+/// of either isn't work.
+#[tokio::test]
+async fn after_its_stop_only_a_claude_seen_working_is_queued_for() {
+    use crate::watch::answer_wake::Held;
+    const QUESTION: &[&str] = &[" Scripted agent", " Do you want to proceed?", " \u{276f} 1. Yes", "   2. No", " Esc to cancel · Tab to amend"];
+    const WORKING: &[&str] = &[" Scripted agent", "  esc to interrupt"];
+    let waiting = |held: Held| (pb::MessageDelivery::Waiting, held.now().to_owned());
+    for (rows, over, drawn, expected) in [
+        (Some(QUESTION), true, "Do you want to proceed?", waiting(Held::Prompt)),
+        (None, false, "? for shortcuts", waiting(Held::TurnUnproven)),
+        (Some(WORKING), false, "esc to interrupt", (pb::MessageDelivery::Queued, String::new())),
+    ] {
+        let at = at_prompt(step(move |agent| async move {
+            std::fs::write(agent.path("result.txt"), "started, not committed").unwrap();
+            stop(&agent).await;
+            agent.shows(rows, over).await;
+            // While the sender waits to hear.
+            agent.sleep(Duration::from_millis(2500)).await;
+            agent.hook("Notification", json!({ "notification_type": "idle_prompt" })).await;
+            agent.sleep(Duration::from_secs(30)).await;
+            None
+        })).await;
+        let watcher = crate::watch::Watcher::new(at.svc.clone());
+        let (cancel, cancelled) = tokio::sync::watch::channel(false);
+        let steer = async {
+            at.drew(drawn).await;
+            // Past the redraw a Stop is given.
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let told = at.message(&watcher, "Use the new API").await;
+            let kept = at.svc.store.pending_message_wakes().unwrap().len();
+            cancel.send_replace(true);
+            (told, kept)
+        };
+        let (completion, (told, kept)) = tokio::join!(at.runtime.exec.run_native(&at.binding, &at.command, cancelled), steer);
+        completion.unwrap();
+        assert_eq!((told, kept), (expected, 1), "{drawn}");
+    }
+}

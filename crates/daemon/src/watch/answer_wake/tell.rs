@@ -28,7 +28,7 @@ use crate::watch::Watcher;
 /// The word a refusal names, for `Held`.
 pub(crate) fn held_word(held: Held) -> &'static str {
     match held {
-        Held::Busy => "busy",
+        Held::Busy | Held::TurnUnproven => "busy",
         Held::Prompt => "prompt",
         Held::Draft => "draft",
         Held::Typing => "typing",

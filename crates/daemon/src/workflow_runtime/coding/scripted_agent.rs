@@ -624,6 +624,19 @@ impl Agent {
     }
     /// As [`Agent::at_prompt`], with a person's `draft` already in the box.
     pub(in crate::workflow_runtime) async fn at_prompt_holding(&self, draft: &str) -> String { self.at_prompt_from(0, draft).await }
+    /// Clear the screen, and draw `rows`, or an empty prompt. `over` is whether its registry says its turn is over. The fake only.
+    pub(in crate::workflow_runtime) async fn shows(&self, rows: Option<&[&str]>, over: bool) {
+        let Body::Fake(script) = &self.body else { panic!("a real agent draws its own screen") };
+        script.act(move |os| {
+            os.becomes("claude");
+            os.raw();
+            os.turn_over(over);
+        }).await;
+        match rows {
+            Some(rows) => self.say(&format!("\x1b[?2004h\x1b[2J\x1b[H{}", rows.join("\r\n"))).await,
+            None => self.draws_prompt(0, "").await,
+        }
+    }
     async fn at_prompt_from(&self, shells: usize, draft: &str) -> String {
         let Body::Fake(script) = &self.body else { panic!("a real agent draws its own prompt") };
         let name = if self.name == "codex" { "codex" } else { "claude" };
