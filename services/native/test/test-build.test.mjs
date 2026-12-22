@@ -50,6 +50,9 @@ test('a normal bundle has no device check, no log and no loopback address', asyn
     assert.deepEqual(holding(normal.files, text), [], `a normal export holds "${text}"`)
     assert.equal(holding(checks.files, text).filter(f => f.endsWith('.hbc')).length, 2, `the test build holds "${text}" on both platforms`)
   }
+  // The launch argument that runs the checks is iOS's alone (ov-1972).
+  assert.deepEqual(holding(normal.files, 'fcRun'), [])
+  assert.equal(holding(checks.files, 'fcRun').filter(f => f.endsWith('.hbc')).length, 1)
 })
 
 test('a test build is another app, and only FC_TEST_BUILD=1 makes one', async () => {

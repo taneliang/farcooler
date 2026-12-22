@@ -95,9 +95,9 @@ jobs:
     # A test build (test-build.js, ov-2044): the device checks are in no other.
     env:
       FC_TEST_BUILD: '1'
-    # Cold: about 10 minutes of pods and 15 to 25 of Xcode, by Expo's own
-    # numbers for a project this size; the first run replaces the guess.
-    timeout-minutes: 75
+    # The first run took 28 minutes, 11 of them Xcode and 8 the Simulator's
+    # boot (reports/ov-1972).
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: services/native
@@ -113,6 +113,21 @@ jobs:
           echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
           echo "LAST=$(date +%s)" >> "$GITHUB_ENV"
           echo '{}' > "$RUNNER_TEMP/timing.json"
+      # A first boot took 157 to 519 s, so it runs beside the steps below (ov-1972).
+      - name: Start a Simulator booting
+        run: |
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices
+            const ios = Object.entries(d).filter(([k]) => k.includes("iOS")).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
+            const phone = ios.flatMap(([, v]) => v).reverse().find(x => x.name.startsWith("iPhone"))
+            process.stdout.write(phone.udid)')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          (
+            start=$(date +%s); code=0
+            { xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b; } || code=$?
+            echo "$code $(($(date +%s) - start))" > "$RUNNER_TEMP/boot.part"
+            mv "$RUNNER_TEMP/boot.part" "$RUNNER_TEMP/boot.exit"
+          ) > "$RUNNER_TEMP/boot.log" 2>&1 &
       - name: Install packages
         run: |
           npm ci --no-audit --no-fund
@@ -135,32 +150,32 @@ jobs:
           node scripts/lap.mjs prebuild
       - name: Build for the Simulator
         run: |
-          set -o pipefail
           workspace=$(ls -d ios/*.xcworkspace | head -1)
           scheme=$(basename "$workspace" .xcworkspace)
+          # arm64 alone: the generic destination builds a Release for x86_64 too,
+          # and nothing here runs that half.
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -40
+            -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO -showBuildTimingSummary build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            || { grep -nE 'error:|BUILD FAILED' "$RUNNER_TEMP/xcodebuild.log" | tail -40; tail -40 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          tail -40 "$RUNNER_TEMP/xcodebuild.log"
           echo "APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/*.app | head -1)" >> "$GITHUB_ENV"
           node scripts/lap.mjs xcodebuild
-      - name: Boot a Simulator
+      - name: Wait for the Simulator
         run: |
-          udid=$(xcrun simctl list devices available -j | node -e '
-            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices
-            const ios = Object.entries(d).filter(([k]) => k.includes("iOS")).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
-            const phone = ios.flatMap(([, v]) => v).reverse().find(x => x.name.startsWith("iPhone"))
-            process.stdout.write(phone.udid)')
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          node scripts/lap.mjs boot
+          # Up to 15 minutes past the build; boot.exit is written last.
+          for _ in $(seq 180); do [ -f "$RUNNER_TEMP/boot.exit" ] && break; sleep 5; done
+          cat "$RUNNER_TEMP/boot.log"
+          node scripts/lap.mjs boot-wait
+          read -r code seconds < "$RUNNER_TEMP/boot.exit"
+          node scripts/lap.mjs 'boot (beside the steps above)' "$seconds"
+          exit "$code"
       - name: Smoke test
+        timeout-minutes: 15
         run: |
           node local/server.mjs --port 8787 > "$RUNNER_TEMP/local.log" 2>&1 &
-          xcrun simctl install "$UDID" "$APP"
-          xcrun simctl openurl "$UDID" 'farcooler-spike-test://device?run=1' || xcrun simctl launch "$UDID" dev.farcooler.spike.test
-          node scripts/smoke.mjs --url http://localhost:8787/log --want 'device: sessionKey' --seconds 240
-          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/ios-device.png"
+          scripts/ios-smoke.sh "$UDID" "$APP" "$RUNNER_TEMP"
           node scripts/lap.mjs smoke
       - name: Timing
         if: always()
@@ -178,4 +193,8 @@ jobs:
             ${{ runner.temp }}/timing.json
             ${{ runner.temp }}/local.log
             ${{ runner.temp }}/ios-device.png
+            ${{ runner.temp }}/xcodebuild.log
+            ${{ runner.temp }}/boot.log
+            ${{ runner.temp }}/app.log
+            ${{ runner.temp }}/*.ips
           if-no-files-found: ignore

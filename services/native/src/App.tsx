@@ -63,9 +63,12 @@ type Screens = {
 }
 const Stack = createNativeStackNavigator<Screens>()
 
+const opened = testSetup?.opened ?? null
+
 const linking: LinkingOptions<Screens> = {
   prefixes: [`${SCHEME}://`],
   config: { screens: linkPaths(testSetup?.screens ?? []) },
+  ...(opened ? { getInitialURL: () => opened } : {}),
 }
 
 function Home({ navigation, screens, orchestrator, docked, source }: NativeStackScreenProps<Screens, 'Home'> & {

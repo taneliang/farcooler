@@ -14,6 +14,8 @@ type Glacier = ReturnType<typeof nativeGlacier>
 export interface TestSetup {
   /// The test build's own link scheme (test-build.js).
   scheme: string
+  /// The link a launch names in its arguments, null when it names none (on.tsx).
+  opened: string | null
   /// Posts a line to the local test setup's log.
   note(what: string, detail: object): void
   /// Logs what a real runner's Needs you, and its orchestrator's thread, hold (watch.ts).

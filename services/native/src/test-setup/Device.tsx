@@ -3,6 +3,8 @@
 /// result is shown and sent to the local test setup's log, so the report can
 /// quote what the device said. `run` (farcooler-spike-test://device?run=1) runs
 /// them all as the screen opens, for a headless emulator with no one to tap.
+/// On iOS that is the session key alone: passkeys aren't in the iOS spike, and
+/// push stops at an alert no one is there to answer.
 /// In a test build only (index.ts).
 
 import * as Notifications from 'expo-notifications'
@@ -20,6 +22,7 @@ import { note, post } from './note'
 
 /// The checks' own key, never one a runner enrolls (ov-2044).
 const ALIAS = 'fc-test-session'
+const RUN = Platform.OS === 'ios' ? ['sessionKey'] : ['sessionKey', 'push', 'update', 'passkey']
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
@@ -83,7 +86,7 @@ export function Device(props: { run?: boolean }): ReactNode {
   useEffect(() => {
     void note('launched', { platform: Platform.OS, buildNote: BUILD_NOTE, updateId: Updates.updateId, embedded: Updates.isEmbeddedLaunch, runtimeVersion: Updates.runtimeVersion })
     if (!props.run) return
-    void (async () => { for (const name of ['sessionKey', 'push', 'update', 'passkey']) await runOne(name) })()
+    void (async () => { for (const name of RUN) await runOne(name) })()
   }, [props.run])
 
   const row = (name: string, label: string) => (

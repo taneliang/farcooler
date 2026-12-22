@@ -1,14 +1,24 @@
 /// The local test setup, in a test build only (index.ts says how). The scheme is
 /// test-build.js's SCHEME.
 
+import { Platform, Settings } from 'react-native'
+
 import type { TestSetup } from './index'
 import { CoreCost } from './CoreCost'
 import { Device } from './Device'
 import { note } from './note'
 import { watchNeeds, watchThread } from './watch'
 
+/// `simctl launch <device> <app> -fcRun device` opens the app on that screen
+/// with its checks running (ov-1972). A link is no use in CI: iOS can ask "Open
+/// in Far Cooler Test?" about one from `simctl openurl`, which exits 0 with no
+/// one there to answer. Launch arguments are in the app's defaults, for that
+/// launch only.
+const run: unknown = Platform.OS === 'ios' ? Settings.get('fcRun') : null
+
 export const testSetup: TestSetup | null = {
   scheme: 'farcooler-spike-test',
+  opened: typeof run === 'string' && run ? `farcooler-spike-test://${run}?run=1` : null,
   note: (what, detail) => void note(what, detail),
   watchNeeds,
   watchThread,
