@@ -269,7 +269,7 @@ export async function joinWalk(stub) {
   // Another runner, added from a page on a terminal of studio's: nothing of studio's goes with it (ov-2035).
   await startSecond()
   const onBoard = (name, said) => a.waitForFunction(([name, said]) => document.querySelector('#g-page .g-board')?.getClientRects().length
-    && document.querySelector('.runner-name')?.textContent === name && (document.querySelector('.page-said')?.textContent ?? '') === said
+    && document.querySelector('.runner-name')?.textContent === name && (document.querySelector('.g-board-said')?.textContent ?? '') === said
     && document.querySelector('.g-switch-name')?.textContent.includes('workday') && !new URLSearchParams(location.search).has('terminal'), [name, said], wait)
     .catch(async () => { throw new Error(`not on ${name}’s Board${said && `, saying “${said}”`}: ${a.url()} ${(await a.innerText('#g-page')).slice(0, 200)}`) })
   const newShell = async () => {
@@ -301,6 +301,14 @@ export async function joinWalk(stub) {
   for (const verb of ['stop', 'remove']) execFileSync(workdayCli, ['terminal', verb, id], { env: { ...env, FARCOOLER_HOME: another.runtime } })
   await a.goto(link)
   await onBoard('build-box', 'That terminal is gone.')
+  // The words go under the head, which stays at the top of the page, level with the pane's or its rail.
+  for (const width of [390, 768, 1024, 1280]) {
+    await a.setViewportSize({ width, height: 800 })
+    await a.waitForFunction(() => {
+      const top = q => document.querySelector(q).getBoundingClientRect().top
+      return top('.g-board-head') === top('#g-page .page') && top('.g-board-said') > top('.g-board-head') && document.documentElement.scrollWidth <= innerWidth
+    }, null, wait).catch(() => { throw new Error(`the Board's head is not at the top of its page at ${width} px`) })
+  }
   await shot(a, 'terminal-gone')
   console.log('join: a second runner landed on its own Board, and so did a link to a terminal it no longer has, which said so')
 }

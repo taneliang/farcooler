@@ -53,6 +53,8 @@ export interface BoardProps {
   onOpen(ticket: string): void
   /// The age of a timestamp, as the row shows it.
   age(ms: number): string
+  /// One quiet line under the head, which stays level with the pane's: the terminal asked for is gone (ov-2035).
+  said?: string
   /// A phone: 48 px rows without the id.
   phone?: boolean
 }
@@ -119,6 +121,7 @@ export function Board(props: BoardProps): ReactNode {
           <Tabs label={words.tabs} items={tabs.map(each => ({ id: each.id, label: each.title }))} value={tab} onChange={props.onTab} />
         )}
       </header>
+      {props.said && <p className="g-board-said" role="status">{props.said}</p>}
       <BoardBody topicKey={topicKey} empty={!lines.length} more={next !== null} emptyTitle={words.empty[tab] ?? ''} loading={words.loading}>
         <Minutes>{listbox}</Minutes>
       </BoardBody>

@@ -111,7 +111,7 @@ export interface ShellState {
   /// window's primary (ov-1757).
   pageAsks: string | null
   pagePrimary: boolean
-  /// What the page says quietly above the Board until the next move: the terminal asked for is gone (ov-2035).
+  /// What the Board says quietly under its head until the next move: the terminal asked for is gone (ov-2035).
   said: string
   /// How many of the workspace's terminals were lost: the frame offers them on one line (ov-1778).
   lost: number

@@ -373,12 +373,14 @@ const needsCount = page => page.evaluate(() => {
 /// The page is on `name`'s Board, with a list on it, in a workspace that has a name.
 async function onBoard(f, name, said = '') {
   const { page } = f
-  await f.wait(`${name}’s Board`, () => page.waitForFunction(said => document.querySelector('#g-page .g-board .g-body[aria-busy="false"]')?.getClientRects().length && (!said || document.querySelector('.page-said')?.textContent === said), said, { timeout: 20_000 }), 21_000)
+  await f.wait(`${name}’s Board`, () => page.waitForFunction(said => document.querySelector('#g-page .g-board .g-body[aria-busy="false"]')?.getClientRects().length && (!said || document.querySelector('.g-board-said')?.textContent === said), said, { timeout: 20_000 }), 21_000)
   const at = await page.evaluate(() => ({
     board: !!document.querySelector('#g-page .g-board')?.getClientRects().length, runner: document.querySelector('.runner-name')?.textContent ?? '',
-    said: document.querySelector('.page-said')?.textContent ?? '', space: [...document.querySelectorAll('.g-switch-name')].find(e => e.getClientRects().length)?.textContent ?? '', query: location.search,
+    said: document.querySelector('.g-board-said')?.textContent ?? '', space: [...document.querySelectorAll('.g-switch-name')].find(e => e.getClientRects().length)?.textContent ?? '', query: location.search,
+    // How far the Board's head is from the top of its page: words said go under it.
+    drop: document.querySelector('.g-board-head').getBoundingClientRect().top - document.querySelector('#g-page .page').getBoundingClientRect().top,
   }))
-  const ok = at.board && at.runner === name && at.said === said && at.space.includes('workday') && !/terminal=/.test(at.query)
+  const ok = at.board && at.runner === name && at.said === said && at.space.includes('workday') && at.drop === 0 && !/terminal=/.test(at.query)
   f.note(ok ? 'observe' : 'dead-end', `lands on ${JSON.stringify(at)}`)
   if (!ok) wrong.push(`${f.name} on ${f.device}: not on ${name}’s Board: ${JSON.stringify(at)}`)
 }
@@ -923,7 +925,7 @@ await appWalk(async stub => {
     await g.wait('connected and at work', () => atWork(page))
     await onBoard(g, 'build-box', 'That terminal is gone.')
     await reach(g, 'Landings')
-    await g.wait('the words to go with the next move', () => page.locator('.page-said').waitFor({ state: 'detached', timeout: 5000 }))
+    await g.wait('the words to go with the next move', () => page.locator('.g-board-said').waitFor({ state: 'detached', timeout: 5000 }))
     // One closed from elsewhere while it is on screen, then Back to it.
     const shown = await onTerminal(g)
     closeAt(second, shown)

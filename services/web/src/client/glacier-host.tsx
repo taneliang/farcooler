@@ -344,7 +344,7 @@ function FramePage({ route, store, phone, shown, news, board, landings, plan, ti
     }
     const deps = state.page === 'board' && !ticket && state.space ? board() : null
     if (!deps || !state.space) return null
-    return <Board workspace={state.space} title={deps.title} words={deps.words} tab={route.tab} phone={phone} age={deps.age}
+    return <Board workspace={state.space} title={deps.title} words={deps.words} tab={route.tab} said={state.said} phone={phone} age={deps.age}
       onTab={tab => nav().go({ ...route, tab })} onOpen={id => nav().go({ ...route, ticket: id, tab: null, agent: null })} />
   }
   // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.

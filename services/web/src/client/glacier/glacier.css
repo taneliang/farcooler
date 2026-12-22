@@ -47,6 +47,7 @@
    doesn't. */
 .g-board-head { min-height: var(--control-h); }
 .g-board-head h1 { flex: none; letter-spacing: var(--head-tracking); }
+.g-board-said { flex: none; margin: 0; padding: 0 var(--page-pad); color: var(--text-muted); font-size: var(--fs-sm); }
 .g-board .g-body { position: relative; display: flex; flex-direction: column; }
 .g-board .g-body > * { flex: 1; min-height: 0; }
 /* The loading rows and the empty note lie over the list, so the list has its
