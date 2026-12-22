@@ -574,7 +574,39 @@ await appWalk(async stub => {
     f.note(draft === atLaptop.draft ? 'observe' : 'dead-end', `the pane is back, its draft “${draft}”`)
     f.end()
   }
+  // The laptop's connection to the runner ends under it, and it signs in again by itself: what the pane wrote to
+  // must outlive the connection it wrote over (ov-2034). The relay's sockets don't say whose they are, so they end one
+  // at a time until the laptop says its link did; a device before it only reconnects too.
+  const reconnect = async () => {
+    const f = new Flow('Talk to the orchestrator: the connection dropped', 'laptop', laptop)
+    const lines = []
+    const heard = message => { if (/far cooler: link /.test(message.text())) lines.push(message.text()) }
+    laptop.on('console', heard)
+    const says = what => () => lines.some(line => line.includes(`link ${what}`))
+    const until = async (done, ms) => { for (let t = 0; t < ms && !done(); t += 100) await settle(100); if (!done()) throw new Error('not yet') }
+    for (const socket of [...runner.sockets]) {
+      socket.destroy()
+      if (await until(says('ended'), 8000).then(() => true, () => false)) break
+    }
+    await f.wait('its connection to end', () => until(says('ended'), 1000))
+    await f.wait('a new connection', () => until(says('opened'), 45_000))
+    await settle(3000)
+    f.lines = lines
+    laptop.off('console', heard)
+    const v = await viewer(laptop)
+    f.says = v
+    f.end()
+    return { f, says: v }
+  }
+  {
+    const { f, says } = await reconnect()
+    f.note(says ? 'dead-end' : 'observe', says ? `nobody took it, yet the laptop says “${says}”` : 'the laptop is connected again, still the writer')
+  }
   const atPhone = await orchestrate('phone', phone, 'Anything blocked?', true, atLaptop)
+  {
+    const { f, says } = await reconnect()
+    f.note(says ? 'observe' : 'dead-end', says ? `connected again, the laptop says “${says}”` : 'connected again, the laptop no longer says it only watches')
+  }
   await orchestrate('tablet', tablet, 'Summarise the board', true, atPhone)
   // The phone's Home after it: still the pane (ov-1918 P9), the tablet now the writer.
   {

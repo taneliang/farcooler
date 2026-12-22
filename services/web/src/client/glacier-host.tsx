@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { createPortal } from 'react-dom'
 
 import { Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, orchestratorTerminal, Plan, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type PlanWords, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
-import { runnerLink, type LinkedRunner, type Projections } from './glacier-link'
+import { runnerLinks, type LinkedRunner, type Projections } from './glacier-link'
 import { LegacyPage, LegacyPane, legacyTools, RunnerSheet } from './shell/shell'
 import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
 import { TicketPage, type TicketDeps } from './glacier-ticket'
@@ -524,7 +524,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   let held = ''
   let page = store.read().page
   let runtime = store.read().runner.runtime
-  let linked: ReturnType<typeof runnerLink> | null = null
+  let linked: ReturnType<typeof linkTo> | null = null
   // ov-1751 §4: a terminal wants its columns, so the pane folds to its rail while the old Terminals page is on screen.
   // A split's second leaf sits in the pane's slot, so the pane stays open while there is one.
   const hold = (): void => mounted.actions.holdPane(terminalTab || store.read().screen === 'work' && store.read().page === 'terminals' && !store.read().split)
@@ -589,16 +589,17 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   })
   // "Landed today" turns over at local midnight, with nothing read (ov-1784).
   const stopDay = mounted.clock.onNewDay(() => transport.reproject())
-  let front: { runner: LinkedRunner; name: string; id?: string; writtenTo: Set<string> } | null = null
+  let front: { runner: LinkedRunner; name: string; id?: string } | null = null
+  const linkTo = runnerLinks(deps.projections)
   const behind = new Map<string, { runner: LinkedRunner; name: string }>()
   const link = (): void => {
     if (!front) return
-    linked = runnerLink(front.runner, deps.projections, [...behind].map(([id, other]) => ({ id, ...other })), front.name, front.id, front.writtenTo)
+    linked = linkTo(front.runner, [...behind].map(([id, other]) => ({ id, ...other })), front.name, front.id)
     transport.connect(linked)
   }
   return {
     connect(runner, name, id) {
-      front = { runner, name, id, writtenTo: front?.runner === runner ? front.writtenTo : new Set() }
+      front = { runner, name, id }
       link()
       showTerminal()
     },

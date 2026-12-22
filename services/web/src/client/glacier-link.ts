@@ -117,6 +117,14 @@ export const OLDER_ROWS = 200
 /// How long the runner holds a follow while nothing changes (ms).
 export const FOLLOW_WAIT_MS = 20_000
 
+/// A terminal's input lease as `terminal_writer` answers it: `claim` says nobody holds it.
+type Lease = WriterState & { action?: { intent: 'take-over' | 'claim' } | null }
+/// Said of a terminal no other device is known to have taken from this one.
+const UNTAKEN: WriterState = Object.freeze({ writable: true, label: '', reason: '' })
+/// How soon a failed read of a lease is tried again, doubling up to the ceiling, as `terminal-writer.ts` does.
+const LEASE_RETRY_MS = 2_000
+const LEASE_RETRY_CEILING_MS = 30_000
+
 /// `beside` are the runners connected behind the one in front, for their
 /// Needs you alone (the old page counted every runner's asks): the `needs`
 /// topic is the union of their lists, read again on any of their
@@ -125,8 +133,7 @@ export const FOLLOW_WAIT_MS = 20_000
 /// in front's, for Needs you as `Beside.name` is, and `id` its id, by which
 /// a read of the list takes handled notifications down (notice-withdraw.ts).
 ///
-/// `writtenTo` is the terminals this connection has written to through the pane, so watches. Its holder keeps it as long
-/// as the connection, so a link made again over the same one (a runner behind it came or went) knows it still does.
+/// `writtenTo` is the terminals the pane has written to, so watches (`runnerLinks`).
 export function runnerLink(runner: LinkedRunner, project: Projections, beside: readonly Beside[] = [], name = '', id = '', writtenTo = new Set<string>()): PushLink & { reread(): void } {
   const nothing = (): TopicRead => ({ changes: {}, more: null })
   /// The runner an item or a ticket names: "" is the one in front.
@@ -156,9 +163,9 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     writtenTo.add(terminal)
     if (runner.on_terminal_writer_change) writerFeed(runner as WriterSource).moved(terminal)
   }
-  const lease = async (terminal: string, action: 'status' | 'watch' | 'take-over'): Promise<WriterState | null> => {
+  const lease = async (terminal: string, action: 'status' | 'watch' | 'take-over'): Promise<Lease | null> => {
     if (!runner.terminal_writer) return null
-    return JSON.parse(await runner.terminal_writer(terminal, action)) as WriterState | null
+    return JSON.parse(await runner.terminal_writer(terminal, action)) as Lease | null
   }
   const writes: { [A in Write['action']]?: (write: Extract<Write, { action: A }>) => Promise<true | undefined> } = {
     restart: write => launch({ action: 'restart', terminal: write.terminal }),
@@ -341,20 +348,39 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       return true
     },
     watchWriter(terminal, told) {
+      // What the last connection said of a terminal this one doesn't watch is no longer known.
+      if (!writtenTo.has(terminal) || !runner.terminal_writer) told(UNTAKEN)
       if (!runner.terminal_writer || !runner.on_terminal_writer_change) return () => {}
       const feed = writerFeed(runner as WriterSource)
       let live = true
       let letGo: (() => void) | null = null
       // Reads one at a time, so the last answer told is the newest.
       let queue = Promise.resolve()
+      let retry: ReturnType<typeof setTimeout> | undefined
+      let retryMs = LEASE_RETRY_MS
+      // A failed watch is tried again as one, or the runner never tells this connection anything.
+      let owed: 'status' | 'watch' = 'status'
       // Watch registers this connection with the runner, but takes an empty lease too: so only once this pane has
-      // written, and never on another device's news. From then the pane holds both, so another page of this
-      // connection that closes doesn't end them.
+      // written (on this connection or one it replaces), and never on another device's news. From then the pane holds
+      // both, so another page of this connection that closes doesn't end them.
       const read = (action: 'status' | 'watch'): void => {
         if (action === 'watch') letGo ??= feed.hold(terminal)
         queue = queue.then(async () => {
-          const state = live ? await lease(terminal, action).catch(() => null) : null
-          if (live && state && writtenTo.has(terminal)) told(state)
+          if (!live) return
+          try {
+            const state = await lease(terminal, action)
+            retryMs = LEASE_RETRY_MS
+            if (action === 'watch') owed = 'status'
+            // An empty lease is the next sender's, so nobody has taken the terminal from this device.
+            if (live && writtenTo.has(terminal)) told(!state || state.action?.intent === 'claim' ? UNTAKEN : state)
+          } catch (error) {
+            // Nothing else reads a lease that hasn't moved. A closed connection's replacement starts its own watch.
+            if (!live || !writtenTo.has(terminal) || (error as Error).message === 'closed') return
+            if (action === 'watch') owed = 'watch'
+            clearTimeout(retry)
+            retry = setTimeout(() => read(owed), retryMs)
+            retryMs = Math.min(retryMs * 2, LEASE_RETRY_CEILING_MS)
+          }
         })
       }
       const stop = feed.listen((moved, ours) => {
@@ -363,6 +389,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       read(writtenTo.has(terminal) ? 'watch' : 'status')
       return () => {
         live = false
+        clearTimeout(retry)
         letGo?.()
         stop()
       }
@@ -375,4 +402,12 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     // nothing (ov-1778). The page asks the Agents list to read them again then, as a fleet change would.
     reread: () => heard?.(JSON.stringify({ kind: 'fleet_changed' })),
   }
+}
+
+/// A page's links, one after another: `runnerLink` for each connection it puts in front. They share the terminals the
+/// pane has written to, so a link made again (a runner behind it came or went) or over the connection that replaces a
+/// lost one watches those terminals' input from the start, and says who has it now (ov-2034).
+export function runnerLinks(project: Projections): (runner: LinkedRunner, beside?: readonly Beside[], name?: string, id?: string) => ReturnType<typeof runnerLink> {
+  const writtenTo = new Set<string>()
+  return (runner, beside, name, id) => runnerLink(runner, project, beside, name, id, writtenTo)
 }
