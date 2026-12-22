@@ -400,8 +400,11 @@ await test('a phone: a finished turn\'s notification stays while the Board shows
   await again()
   await page.waitForTimeout(300)
   assert.deepEqual(await closed(), [], 'taken down with no pane on show')
-  // The terminal on the old page is a pane too.
-  await page.evaluate(() => window.openTerminal('t1'))
+  // A terminal's own page shows a pane too, but one whose connection is down shows nothing new.
+  await page.evaluate(() => { window.shell.set({ linkLost: true }); window.openTerminal('t1') })
+  await page.waitForTimeout(300)
+  assert.deepEqual(await closed(), [], 'taken down with the connection down')
+  await page.evaluate(() => window.shell.set({ linkLost: false }))
   await page.waitForFunction(() => window.takenDown.length > 0)
   assert.deepEqual(await closed(), ['studio t1'])
   await page.getByRole('link', { name: /Home/ }).click()

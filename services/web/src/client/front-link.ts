@@ -78,6 +78,7 @@ export class FrontLink {
       runner: { ...shell.read().runner, health: health.state, ...(view.kind !== 'up' ? { runtime: '' } : {}) },
       // The core's words for it, said by the spinner.
       linking: asks ? '' : (health.title ?? ''),
+      linkLost: asks,
     })
     if (!action) {
       shell.notices.clear('link')

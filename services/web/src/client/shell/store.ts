@@ -104,6 +104,9 @@ export interface ShellState {
   asked: { what: 'rename' | 'close' | 'recover'; n: number } | null
   /// The connection is coming back by itself: what the small spinner says (ov-1909). Empty while it isn't.
   linking: string
+  /// The connection is down and waits for Reconnect: what is on screen is what it last said (a notification it answers
+  /// isn't read, ov-1926).
+  linkLost: boolean
   /// The ticket whose questions the page is drawing, so the pane says each on one line; and whether one of them is the
   /// window's primary (ov-1757).
   pageAsks: string | null
@@ -176,6 +179,7 @@ export const INITIAL: ShellState = {
   gone: null,
   asked: null,
   linking: '',
+  linkLost: false,
   pageAsks: null,
   pagePrimary: false,
   lost: 0,
@@ -251,8 +255,8 @@ export class ShellStore {
   /// nothing but the screen and the runner's connection kept.
   reset(): void {
     this.handlers = NOTHING
-    const { screen, runner, linking, local, passkeyRefusals, passkeyStep } = this.state
-    this.set({ ...INITIAL, screen, runner, linking, local, passkeyRefusals, passkeyStep })
+    const { screen, runner, linking, linkLost, local, passkeyRefusals, passkeyStep } = this.state
+    this.set({ ...INITIAL, screen, runner, linking, linkLost, local, passkeyRefusals, passkeyStep })
   }
 }
 
