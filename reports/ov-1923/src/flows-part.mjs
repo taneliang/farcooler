@@ -560,6 +560,20 @@ await appWalk(async stub => {
     return { f, page, device, draft }
   }
   const atLaptop = await orchestrate('laptop', laptop, 'What needs me today?', true, null)
+  // The laptop opens the orchestrator from its Agents row, which shows its terminal in a split on the same connection,
+  // and closes it: the pane still has to hear the phone take over (ov-2034).
+  {
+    const f = new Flow('Talk to the orchestrator: a split opened and closed', 'laptop', laptop)
+    await tapOn(f, 'tap', 'the orchestrator in Agents', laptop.locator('.g-sidebar [data-kind="orchestrator"]').locator('visible=true'))
+    const close = laptop.locator('#close-split').locator('visible=true')
+    await f.wait('its terminal as the writer', () => laptop.locator('.terminal-writer strong').filter({ hasText: /^Writer$/ }).locator('visible=true').first().waitFor({ timeout: 20_000 }))
+    await tapOn(f, 'tap', 'Close Split', close)
+    await f.wait('the pane again', () => pane(laptop).first().waitFor({ timeout: 20_000 }))
+    await settle(1500)
+    const draft = await laptop.locator('.g-orch .g-composer textarea').locator('visible=true').first().inputValue().catch(() => null)
+    f.note(draft === atLaptop.draft ? 'observe' : 'dead-end', `the pane is back, its draft “${draft}”`)
+    f.end()
+  }
   const atPhone = await orchestrate('phone', phone, 'Anything blocked?', true, atLaptop)
   await orchestrate('tablet', tablet, 'Summarise the board', true, atPhone)
   // The phone's Home after it: still the pane (ov-1918 P9), the tablet now the writer.

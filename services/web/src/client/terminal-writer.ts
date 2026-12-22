@@ -1,7 +1,9 @@
 import type { WebRunner, WriterInput } from 'fc-web'
 
+import { writerFeed } from './runner-events'
+
 export type { WriterInput } from 'fc-web'
-type Runner = Pick<WebRunner, 'terminal_writer_supported' | 'terminal_writer'>
+type Runner = Pick<WebRunner, 'terminal_writer_supported' | 'terminal_writer' | 'on_terminal_writer_change'>
 type Action = 'watch' | 'claim' | 'status' | 'take-over' | 'release'
 /// How soon a failed lease read is tried again, doubling up to the ceiling.
 const RETRY_MS = 2000
@@ -26,6 +28,8 @@ export class TerminalWriter {
   private generation = 0
   private retry = 0
   private retryMs = RETRY_MS
+  private letGo: (() => void) | null = null
+  private telling = false
   private readonly pending = new WeakMap<Runner, Promise<void>>()
 
   constructor(
@@ -53,6 +57,8 @@ export class TerminalWriter {
     const previous = this.runner
     const previousSupported = this.supported
     this.runner = runner
+    this.letGo?.()
+    this.letGo = runner && writerFeed(runner).hold(this.terminal)
     this.supported = runner?.terminal_writer_supported() ?? false
     this.generation++
     clearTimeout(this.retry)
@@ -65,7 +71,9 @@ export class TerminalWriter {
     }
     if (previous && previousSupported && this.isConnected(previous)) {
       this.enqueue(previous, async () => {
-        if (!this.isConnected(previous)) return
+        // The orchestrator's pane or a Terminal tab on this connection can still write there (ov-2034): a release
+        // would end its lease and its watch too.
+        if (!this.isConnected(previous) || writerFeed(previous).held(this.terminal)) return
         try { await previous.terminal_writer(this.terminal, 'release') } catch { /* connection can have ended */ }
       })
     }
@@ -73,7 +81,7 @@ export class TerminalWriter {
   }
 
   refresh(): void {
-    if (this.runner && this.supported) this.request(this.runner, 'status')
+    if (!this.telling && this.runner && this.supported) this.request(this.runner, 'status')
   }
 
   private enqueue(runner: Runner, run: () => Promise<void>): void {
@@ -90,8 +98,10 @@ export class TerminalWriter {
         const view: State | null = JSON.parse(await runner.terminal_writer(this.terminal, action))
         if (!current()) return
         this.retryMs = RETRY_MS
-        if (view) this.draw(runner, view)
-        else {
+        if (view) {
+          this.draw(runner, view)
+          if (action !== 'status' && view.writable) this.tell(runner)
+        } else {
           this.supported = false
           this.bar.hidden = true
           this.setInput('writable')
@@ -107,6 +117,13 @@ export class TerminalWriter {
         this.retryMs = Math.min(this.retryMs * 2, RETRY_CEILING_MS)
       }
     })
+  }
+
+  /// The rest of the page that shows this terminal reads its hold again; this one has just been told.
+  private tell(runner: Runner): void {
+    this.telling = true
+    writerFeed(runner).moved(this.terminal)
+    this.telling = false
   }
 
   private draw(runner: Runner, view: State): void {

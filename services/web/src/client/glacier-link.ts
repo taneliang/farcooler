@@ -150,13 +150,11 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
   }
   // The input lease (ov-2034). A pane that has written to a terminal watches its lease, so the runner tells it when
   // another device takes the terminal; one that never has says nothing of it, since its Send takes it anyway.
-  const watchers = new Map<string, Set<(action: 'status' | 'watch') => void>>()
-  // A write taken, or a lease taken over: the first registers the watch; after that, the runner tells everyone of
-  // the move but the device that made it, so it reads its own hold again (a viewer that sent is the writer now).
+  // A write taken, or a lease taken over. The runner tells everyone of the move but the device that made it, so
+  // whatever here shows the terminal reads its hold again (a viewer that sent is the writer now).
   const writing = (terminal: string): void => {
-    const first = !writtenTo.has(terminal)
     writtenTo.add(terminal)
-    for (const read of watchers.get(terminal) ?? []) read(first ? 'watch' : 'status')
+    if (runner.on_terminal_writer_change) writerFeed(runner as WriterSource).moved(terminal)
   }
   const lease = async (terminal: string, action: 'status' | 'watch' | 'take-over'): Promise<WriterState | null> => {
     if (!runner.terminal_writer) return null
@@ -344,25 +342,28 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
     },
     watchWriter(terminal, told) {
       if (!runner.terminal_writer || !runner.on_terminal_writer_change) return () => {}
+      const feed = writerFeed(runner as WriterSource)
       let live = true
+      let letGo: (() => void) | null = null
       // Reads one at a time, so the last answer told is the newest.
       let queue = Promise.resolve()
+      // Watch registers this connection with the runner, but takes an empty lease too: so only once this pane has
+      // written, and never on another device's news. From then the pane holds both, so another page of this
+      // connection that closes doesn't end them.
       const read = (action: 'status' | 'watch'): void => {
+        if (action === 'watch') letGo ??= feed.hold(terminal)
         queue = queue.then(async () => {
           const state = live ? await lease(terminal, action).catch(() => null) : null
           if (live && state && writtenTo.has(terminal)) told(state)
         })
       }
-      const reads = watchers.get(terminal) ?? new Set()
-      watchers.set(terminal, reads.add(read))
-      const stop = writerFeed(runner as WriterSource).listen(moved => {
-        if (writtenTo.has(terminal) && (moved === null || moved === terminal)) read('status')
+      const stop = feed.listen((moved, ours) => {
+        if (writtenTo.has(terminal) && (moved === null || moved === terminal)) read(ours ? 'watch' : 'status')
       })
-      // Watch registers this connection with the runner, which an empty lease would also grant: only once written.
       read(writtenTo.has(terminal) ? 'watch' : 'status')
       return () => {
         live = false
-        reads.delete(read)
+        letGo?.()
         stop()
       }
     },

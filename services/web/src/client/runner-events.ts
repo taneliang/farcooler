@@ -47,23 +47,47 @@ export interface WriterSource {
 
 const WRITERS = Symbol('runner-writer-feed')
 
-/// Who may type in which terminal changed: `terminal`'s, or any when it says
-/// none. `WebRunner.on_terminal_writer_change` holds one listener too, and the
-/// Terminals page and a ticket's Terminal tab both show a writer (ov-1757).
-export function writerFeed(runner: WriterSource): { listen(listener: (terminal: string | null) => void): () => void } {
-  const host = runner as WriterSource & { [WRITERS]?: ReturnType<typeof writerFeed> }
+/// Hears that `terminal`'s writer moved, or any's when null. `ours` when this connection moved it.
+type WriterHeard = (terminal: string | null, ours: boolean) => void
+
+export interface WriterFeed {
+  listen(listener: WriterHeard): () => void
+  /// This connection moved `terminal`'s lease. The runner tells every device but that one, so whoever else in this
+  /// page shows the terminal hears it here.
+  moved(terminal: string): void
+  /// Use `terminal`'s lease and watch until the returned function is called. The runner keeps one of each for the
+  /// whole connection, so they are released only once nobody here still uses them (`held`).
+  hold(terminal: string): () => void
+  held(terminal: string): boolean
+}
+
+/// Who may type in which terminal changed. `WebRunner.on_terminal_writer_change`
+/// holds one listener too, and the orchestrator's pane, the Terminals page and
+/// a ticket's Terminal tab all show a writer (ov-1757, ov-2034).
+export function writerFeed(runner: WriterSource): WriterFeed {
+  const host = runner as WriterSource & { [WRITERS]?: WriterFeed }
   const kept = host[WRITERS]
   if (kept) return kept
-  const listeners = new Set<(terminal: string | null) => void>()
-  const feed = {
-    listen(listener: (terminal: string | null) => void) {
-      const entry = (terminal: string | null) => listener(terminal)
-      if (listeners.size === 0) runner.on_terminal_writer_change(terminal => { for (const each of [...listeners]) each(terminal) })
+  const listeners = new Set<WriterHeard>()
+  const holds = new Set<{ terminal: string }>()
+  const feed: WriterFeed = {
+    listen(listener) {
+      const entry: WriterHeard = (terminal, ours) => listener(terminal, ours)
+      if (listeners.size === 0) runner.on_terminal_writer_change(terminal => { for (const each of [...listeners]) each(terminal, false) })
       listeners.add(entry)
       return () => {
         if (listeners.delete(entry) && listeners.size === 0) runner.on_terminal_writer_change(undefined)
       }
     },
+    moved(terminal) {
+      for (const each of [...listeners]) each(terminal, true)
+    },
+    hold(terminal) {
+      const held = { terminal }
+      holds.add(held)
+      return () => { holds.delete(held) }
+    },
+    held: terminal => [...holds].some(each => each.terminal === terminal),
   }
   host[WRITERS] = feed
   return feed
