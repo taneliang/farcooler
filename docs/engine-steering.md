@@ -117,7 +117,7 @@ run stops it at that review instead of sending it back again (ov-1978), and so
 does a gate's send-back limit if it comes first (ov-2029). Its line reads
 `Waiting for a re-scope:`, with the open items the last review named. Retry is
 refused there, since it would only send the run round the same loop again, and
-so is a move to another model. Only a re-brief or a split restarts it:
+so are `send-back`, `start` and a move to another model. Only a re-brief or a split restarts it:
 
 ```sh
 farcooler workflow rescope <workspace> <key>           # re-brief

@@ -9,15 +9,16 @@ It reads docs/dom-port-list.txt and pins it into the `ui` route that ov-1921 add
 `light`, placed before the first rule that answers `design`, so a file on the list takes the light review and any other
 UI file still takes the full one (the route answers its most careful file's label: skip, then light, then design). It
 adds the `light` review step right after `ui`, with light-brief.txt as its brief, `rejected` back to the build as the
-design review's, and `passed` on to where `ui` sends a ticket that skips the design review. Its models are Sonnet,
-then Opus. Run again on a bundle that already has it, it re-pins the list and the brief: that is how the list is
-updated. Nothing else in the bundle changes. It refuses a bundle with no `ui` or `design` step.
+design review's, and `passed` on to where `ui` sends a ticket that skips the design review. Its models are Sonnet 5.6,
+then Opus 5.6, by full ID, since the short names can still mean 5.5. Run again on a bundle that already has it, it
+re-pins the list and the brief: that is how the list is updated. Nothing else in the bundle changes. It refuses a
+bundle with no `ui` or `design` step.
 """
 import json, pathlib, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 LIST = HERE.parent.parent / 'docs' / 'dom-port-list.txt'
-MODELS = ['claude:sonnet', 'claude:opus']
+MODELS = ['claude:claude-sonnet-5-6', 'claude:claude-opus-5-6']
 
 
 def port_list(text):

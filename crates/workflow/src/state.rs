@@ -406,8 +406,8 @@ impl Item {
     }
 
     /// Only a re-brief or a split restarts this run (ov-2029): it waits for a re-scope, or an earlier engine stopped it
-    /// at a gate's send-back limit. Retry, RestartReview and a move to another model are refused, since each sent it
-    /// round the same loop again (ov-1760 was retried past its design limit by hand).
+    /// at a gate's send-back limit. Retry, RestartReview, SendBack, Start and a move to another model are refused, since
+    /// each sends it round the same loop again (ov-1760 was retried past its design limit by hand).
     pub fn rescope_due(&self) -> bool {
         self.rescope_wait().is_some() || (self.group_of.is_none() && self.review_limit_failure().is_some())
     }
@@ -1006,7 +1006,7 @@ pub fn back_edge_budgets(item: &Item) -> BTreeMap<String, BackEdgeBudget> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackEdgeBudget { pub used: u8, pub limit: u8 }
 
-/// Why a run stopped for a re-scope refuses Retry, RestartReview and a model move (ov-1978, ov-2029).
+/// Why a run stopped for a re-scope refuses Retry, RestartReview, SendBack, Start and a model move (ov-1978, ov-2029).
 pub const RESCOPE_NOT_RETRY: &str = "This run's reviews reached their limit, so a retry would only send it round the same loop again. \
     Restart it as a re-brief, `farcooler workflow rescope <workspace> <key>`, which puts the open items in its acceptance, \
     or as a split, `farcooler workflow rescope <workspace> <key> --split`, which narrows its acceptance to them.";

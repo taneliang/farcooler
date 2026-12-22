@@ -388,6 +388,21 @@ fn changes(state: &State) -> Input {
         summary: "Changes needed:\n- Bound the retry loop\n2. Add a test for the third round".into(), receipt: "review-receipt".into() })
 }
 
+/// Retry, RestartReview, a send-back and a new run in its place are each refused with the way out (ov-2029).
+fn refuses_every_plain_restart(state: &State) {
+    let refused = Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
+    let definition = state.items["item"].definition.clone();
+    for command in [
+        Command::Retry { item: "item".into() },
+        Command::RestartReview { item: "item".into() },
+        Command::SendBack { item: "item".into(), reason: "Once more.".into() },
+        Command::Start { start_load: None, item: "item".into(), definition, policy_pin: "policy-2".into(), resource: "run".into(),
+            dependencies: Default::default(), initial_candidate: None, models: Default::default(), tree: None, with: Vec::new() },
+    ] {
+        assert_eq!(step(state, &input(state, command.clone(), Grant::Controller)), refused, "{command:?}");
+    }
+}
+
 /// ov-1978: the third "changes requested" stops the run at its review, its line listing the open items, instead of
 /// sending it back again. Retry is refused there; a rescope restarts its build in the same tree with a fresh brief,
 /// and its rounds count from none.
@@ -415,10 +430,8 @@ fn the_third_changes_requested_stops_for_a_rescope_and_a_rescope_restarts_the_bu
     assert!(stopped.failed_reason().unwrap().starts_with("stage-3: Waiting for a re-scope:"), "{:?}", stopped.reason);
     assert_eq!(stopped.open_items(), ["Bound the retry loop", "Add a test for the third round"]);
 
-    // The loop is over: neither retry restarts it.
-    let refused = Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
-    assert_eq!(step(&state, &retry(&state)), refused);
-    assert_eq!(step(&state, &input(&state, Command::RestartReview { item: "item".into() }, Grant::Controller)), refused);
+    // The loop is over: no plain restart is taken, though the gate has send-backs left.
+    refuses_every_plain_restart(&state);
 
     let brief = rescope_brief(3, &stopped.open_items(), false);
     assert!(brief.contains("fresh agent") && brief.contains("- Bound the retry loop"), "{brief}");
@@ -470,12 +483,10 @@ fn a_gates_send_back_limit_offers_only_a_rebrief_or_a_split_and_refuses_a_plain_
         && wait.contains("Open items: (1) Bound the retry loop (2) Add a test for the third round.")
         && !wait.contains("workflow model"), "{wait}");
 
-    let refused = Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
     assert!(RESCOPE_NOT_RETRY.contains("re-brief") && RESCOPE_NOT_RETRY.contains("--split"), "{RESCOPE_NOT_RETRY}");
-    assert_eq!(step(&state, &retry(&state)), refused);
-    assert_eq!(step(&state, &input(&state, Command::RestartReview { item: "item".into() }, Grant::Controller)), refused);
+    refuses_every_plain_restart(&state);
     let model = Command::SetModel { item: "item".into(), model: "claude:sonnet".into(), step: Some("stage-1".into()) };
-    assert_eq!(step(&state, &input(&state, model, Grant::Controller)), refused);
+    assert_eq!(step(&state, &input(&state, model, Grant::Controller)), Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into())));
 
     for split in [false, true] {
         let brief = rescope_brief(stopped.review_rounds, &stopped.open_items(), split);

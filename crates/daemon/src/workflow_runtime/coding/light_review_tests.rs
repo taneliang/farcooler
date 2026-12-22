@@ -52,7 +52,7 @@ fn the_ui_route_pins_the_port_list_and_the_light_step_pins_its_brief() {
     for asks in ["function", "accessibility", "regression", "Don't send it back for spacing values, wording"] {
         assert!(BRIEF.contains(asks), "{asks}");
     }
-    assert_eq!(models["light"], ["claude:sonnet", "claude:opus"]);
+    assert_eq!(models["light"], ["claude:claude-sonnet-5-6", "claude:claude-opus-5-6"]);
     assert_eq!(light.routes.get("rejected"), Some(&Target::Step("build".into())));
 }
 

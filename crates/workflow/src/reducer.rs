@@ -141,6 +141,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
             let archived = next.archive.remove(id);
             if let Some(item) = &prior {
                 if !item.can_start() { return Err(Refusal::Phase); }
+                // A new run in its place would be a retry with every round given back (ov-2029).
+                if item.rescope_due() { return Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into())); }
             } else {
                 if !archived.as_ref().ok_or(Refusal::Missing)?.can_start() { return Err(Refusal::Phase); }
                 if next.items.len() >= MAX_ITEMS { return Err(Refusal::Limit); }
@@ -874,6 +876,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                         || item.group_of.is_some() || item.definition.is_ticket()
                     { return Err(Refusal::Phase); }
                     if !valid_rework_reason(reason) { return Err(Refusal::Invalid); }
+                    // A send-back out of review rounds is the same loop again; a rescope is the way back (ov-2029).
+                    if item.rescope_due() { return Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into())); }
                     let to = item.definition.stages[..=item.stage].iter().rposition(|s| s.kind == StageKind::Build)
                         .ok_or(Refusal::Invalid)?;
                     // Never back across a landing: what it landed would be built and landed again.
