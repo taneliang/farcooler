@@ -9,6 +9,15 @@
 #   check reaches the local test setup. No signing, no Apple account, no
 #   secrets. Each step's time goes to the job summary and to timing.json, so
 #   the first run after landing measures what an iOS build costs.
+# - android: builds the release APK, also as a test build, on a Linux runner with
+#   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a
+#   test-only provider, and the orchestrator pane on a real runner at phone and
+#   tablet size, upright and landscape. The APK is signed with a key made in
+#   the job and dropped with it. It waits for fingerprint as well as core, so this workflow
+#   is never wider than two jobs, which is what scripts/ci-macos-capacity.py
+#   leaves beside a landing's CI. It saves no cache of its own, Gradle's or
+#   Cargo's: gigabytes of either would push main CI's out of the repository's
+#   cache space, and a cold build here holds nothing up.
 name: Native
 
 on:
@@ -197,4 +206,150 @@ jobs:
             ${{ runner.temp }}/boot.log
             ${{ runner.temp }}/app.log
             ${{ runner.temp }}/*.ips
+          if-no-files-found: ignore
+
+  android:
+    name: Android emulator walk
+    needs: [fingerprint, core]
+    # By version: its Android SDK, JDK 21 and tmux are the image's.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    defaults:
+      run:
+        working-directory: services/native
+    env:
+      # A test build (test-build.js, ov-2044): the device checks are in no other.
+      FC_TEST_BUILD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # crates/protocol's build.rs asks scripts/version.sh which channel
+          # the tree stamps, and that reads tags and the commit count.
+          fetch-depth: 0
+      - name: Start the clock
+        run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          echo "LAST=$(date +%s)" >> "$GITHUB_ENV"
+          echo '{}' > "$RUNNER_TEMP/timing.json"
+          mkdir -p "$RUNNER_TEMP/walk"
+      # First, so a runner without it fails in a minute, not after the builds.
+      - name: Turn KVM on
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          ls -l /dev/kvm
+          test -w /dev/kvm
+      - name: Make room, and get the emulator
+        run: |
+          # The NDK, two Rust builds, Gradle and an Android image together need
+          # more than the image leaves free. Nothing here uses these.
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+          test -n "$JAVA_HOME_21_X64"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          sudo chown -R "$USER" "$ANDROID_HOME"
+          sdkmanager=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          (yes || true) | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install platform-tools emulator 'system-images;android-36;default;x86_64' > "$RUNNER_TEMP/sdk.log" || { tail -40 "$RUNNER_TEMP/sdk.log"; exit 1; }
+          test -d "$ANDROID_HOME/system-images/android-36/default/x86_64"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          node scripts/lap.mjs sdk
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: services/native/package-lock.json
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat "$GITHUB_WORKSPACE/rust-toolchain")"
+      - name: Install packages
+        run: |
+          npm ci --no-audit --no-fund
+          node scripts/lap.mjs install
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: native-core
+          path: services/native/.fc-web
+      - name: Build the runner
+        env:
+          FARCOOLER_CHANNEL: canary
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
+        run: |
+          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-daemon --bin farcoolerd --example web_workday_runner
+          cargo build --locked --manifest-path ../../Cargo.toml -p farcooler-cli --bin farcooler
+          node scripts/lap.mjs runner
+      - name: Build the release APK
+        id: apk
+        run: |
+          # As the Simulator job: until the owner commits the update-signing
+          # certificate, this never-distributed build pins a throwaway one.
+          if [ ! -f certs/certificate.pem ]; then
+            npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/throwaway-update-key" \
+              --certificate-output-directory certs --certificate-validity-duration-years 1 \
+              --certificate-common-name 'Far Cooler CI (throwaway)'
+          fi
+          npx expo prebuild --platform android --clean --no-install
+          # The template's 512 MB of metaspace is used up by the end of this build.
+          android/gradlew -p android :app:assembleRelease -PreactNativeArchitectures=x86_64 '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' \
+            --no-daemon --console plain > "$RUNNER_TEMP/walk/gradle.log" 2>&1 \
+            || { tail -80 "$RUNNER_TEMP/walk/gradle.log"; exit 1; }
+          node scripts/lap.mjs gradle
+          # Signed again with a key made here and never kept: Expo's template
+          # signs a release with React Native's public debug key.
+          password=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.p12" -storetype PKCS12 -storepass "$password" -alias throwaway \
+            -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Far Cooler CI (throwaway)'
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          THROWAWAY=$password "$tools/apksigner" sign --ks "$RUNNER_TEMP/throwaway.p12" --ks-pass env:THROWAWAY \
+            --out "$RUNNER_TEMP/app.apk" android/app/build/outputs/apk/release/app-release.apk
+          rm "$RUNNER_TEMP/throwaway.p12"
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/app.apk"
+      - name: Boot the phone
+        id: phone
+        run: |
+          scripts/android-emulator.sh start phone "$RUNNER_TEMP/walk"
+          node scripts/lap.mjs boot-phone
+      - name: Sign-in walk
+        run: |
+          scripts/signin-walk.sh "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/signin"
+          node scripts/lap.mjs signin
+      # Each walk below is tried even if one before it failed, so one run says all it can.
+      - name: Orchestrator pane, phone
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        run: |
+          scripts/android-emulator.sh pane phone "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/pane"
+          node scripts/lap.mjs pane-phone
+      - name: Passkey through a test provider
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        run: |
+          android/gradlew -p test/passkey-provider assembleDebug --no-daemon --console plain > "$RUNNER_TEMP/walk/gradle-provider.log" 2>&1 \
+            || { tail -60 "$RUNNER_TEMP/walk/gradle-provider.log"; exit 1; }
+          scripts/signin-walk.sh "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/passkey" \
+            --provider test/passkey-provider/build/outputs/apk/debug/passkey-provider-debug.apk
+          node scripts/lap.mjs passkey
+      - name: Boot the tablet
+        id: tablet
+        if: ${{ !cancelled() && steps.apk.outcome == 'success' }}
+        run: |
+          scripts/android-emulator.sh stop
+          scripts/android-emulator.sh start tablet "$RUNNER_TEMP/walk"
+          node scripts/lap.mjs boot-tablet
+      - name: Orchestrator pane, tablet
+        if: ${{ !cancelled() && steps.tablet.outcome == 'success' }}
+        run: |
+          scripts/android-emulator.sh pane tablet "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/pane"
+          node scripts/lap.mjs pane-tablet
+      - name: Summary
+        if: always()
+        run: node scripts/android-summary.mjs "$RUNNER_TEMP/walk" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: android-emulator
+          path: |
+            ${{ runner.temp }}/timing.json
+            ${{ runner.temp }}/walk
           if-no-files-found: ignore

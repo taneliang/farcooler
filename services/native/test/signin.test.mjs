@@ -103,6 +103,12 @@ test("Credential Manager's refusals are the words fc-web and the screens read", 
   assert.equal(refusal(new Error('CreateCredentialNoCreateOptionException: createCredentialAsync no provider dependencies found')).message, 'no_provider')
   assert.equal(refusal(new Error('NoCredentialException: no credentials available')).message, 'no_provider')
   assert.equal(refusal(new Error('CreatePublicKeyCredentialDomException: androidx.credentials.TYPE_CREATE_PUBLIC_KEY_CREDENTIAL_DOM_EXCEPTION/androidx.credentials.TYPE_INVALID_STATE_ERROR')).message, 'exists')
+  // A release build's, where R8 has renamed the exception classes: the type string alone (ov-2043).
+  assert.equal(refusal(new Error('android.credentials.CreateCredentialException.TYPE_USER_CANCELED: User cancelled the selector')).message, 'declined')
+  assert.equal(refusal(new Error('android.credentials.GetCredentialException.TYPE_USER_CANCELED: activity is cancelled by the user.')).message, 'declined')
+  assert.equal(refusal(new Error('android.credentials.CreateCredentialException.TYPE_NO_CREATE_OPTIONS: No create options available.')).message, 'no_provider')
+  assert.equal(refusal(new Error('android.credentials.GetCredentialException.TYPE_NO_CREDENTIAL: No credentials available')).message, 'no_provider')
+  assert.equal(refusal(new Error('androidx.credentials.TYPE_CREATE_CREDENTIAL_PROVIDER_CONFIGURATION_EXCEPTION: no Play services')).message, 'no_provider')
   assert.equal(refusal(new Error('something else')).message, 'failed')
   // The spike emulator's answer, with no Play services, reaches the walk as no_provider.
   const { post } = runnerFor(passkeyOrigins(RP))

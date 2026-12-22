@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// The Android job's summary (native.yml, ov-2043), as Markdown: what the
+// device said, from each walk's log of the local test setup, which runner the
+// pane was shot against, each step's time, and what still needs a phone.
+//
+//   node scripts/android-summary.mjs <walk dir>
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const dir = process.argv[2]
+const read = path => existsSync(path) ? readFileSync(path, 'utf8') : null
+const json = path => { try { return JSON.parse(read(path)) } catch { return null } }
+const said = (walk, what) => {
+  const entry = json(join(dir, walk, 'local-log.json'))?.filter(e => e.what === what).at(-1)
+  return entry ? `${entry.ok ? 'ok' : 'refused'}: ${entry.text}` : 'not reached'
+}
+const pane = existsSync(join(dir, 'pane')) ? readdirSync(join(dir, 'pane')) : []
+const shots = pane.filter(name => name.endsWith('.png')).sort()
+
+const lines = ['### Android emulator walk', '',
+  `- **Session key** (Keystore): ${said('signin', 'device: sessionKey')}`,
+  `- **Passkey, no provider on the image**: ${said('signin', 'device: passkey')} (\`no_provider\` is expected)`,
+  `- **Passkey, through the test provider**: ${said('passkey', 'device: passkey')}`,
+  `- **Orchestrator pane**: ${shots.length ? shots.map(name => `\`${name}\``).join(', ') : 'no shots'}`,
+  `- ${read(join(dir, 'pane', 'runner.txt'))?.trim() ?? 'The pane\'s runner did not start.'}`,
+  '', 'Still a phone\'s to show: Google\'s own passkey, the site\'s real assetlinks.json entry, and a hardware-backed key.', '']
+const timing = process.env.RUNNER_TEMP && json(join(process.env.RUNNER_TEMP, 'timing.json'))
+if (timing) {
+  lines.push('| Step | Seconds |', '|---|---|', ...Object.entries(timing).map(([step, seconds]) => `| ${step} | ${seconds} |`))
+  if (process.env.STARTED) lines.push(`| total | ${Math.round(Date.now() / 1000) - Number(process.env.STARTED)} |`)
+}
+console.log(lines.join('\n'))

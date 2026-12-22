@@ -30,12 +30,14 @@ export interface DeviceModule {
 /// Credential Manager's refusal, as the word fc-web and the screens read:
 /// `declined` (the person closed the sheet), `exists` (this phone already has
 /// one), `no_provider` (no Play services or no Google account: below Android
-/// 14 the only passkey provider), else `failed`.
+/// 14 the only passkey provider; from 14, no provider turned on), else
+/// `failed`. Read from the exception's `type` string: a release build's class
+/// names are R8's (ov-2043).
 export function refusal(error: unknown): Error {
   const text = String((error as Error)?.message ?? error)
-  if (/Cancellation/.test(text)) return new Error('declined')
+  if (/Cancellation|TYPE_USER_CANCELED/.test(text)) return new Error('declined')
   if (/INVALID_STATE|InvalidState|already/i.test(text)) return new Error('exists')
-  if (/no provider|NoCredential|ProviderConfiguration/i.test(text)) return new Error('no_provider')
+  if (/no provider|NoCredential|ProviderConfiguration|TYPE_NO_CREDENTIAL|TYPE_NO_CREATE_OPTIONS|PROVIDER_CONFIGURATION/i.test(text)) return new Error('no_provider')
   return new Error('failed')
 }
 

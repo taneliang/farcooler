@@ -40,7 +40,7 @@ export const CHECKS: Record<string, () => Promise<string>> = {
     const { challenge } = await post('/session/options', {})
     const signature = toB64(new Uint8Array(await key.sign(fromB64(challenge))))
     const { ok } = await post('/session/check', { line: key.line, challenge, signature, securityLevel: key.securityLevel })
-    return `${info.securityLevel}${info.hardware ? ' (hardware)' : ''}, attestation chain ${info.chain ?? '–'}${info.root ? ` to ${info.root}` : ''}; the runner ${ok ? 'checked' : 'REFUSED'} its signature`
+    return `made ${info.made ? 'now' : 'earlier'} in ${info.securityLevel}${info.hardware ? ' (hardware)' : ''}, attestation chain ${info.chain ?? '–'}${info.root ? ` to ${info.root}` : ''}; the runner ${ok ? 'checked' : 'REFUSED'} its signature`
   },
   /// Device sign-in (ov-1965): the passkey made and signed in with through
   /// Credential Manager, the Keystore session key enrolled by that verified

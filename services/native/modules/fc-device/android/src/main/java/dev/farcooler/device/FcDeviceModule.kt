@@ -11,6 +11,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.GetCredentialException
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -102,6 +104,9 @@ class FcDeviceModule : Module() {
       try {
         val response = CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(requestJson))
         (response as CreatePublicKeyCredentialResponse).registrationResponseJson
+      } catch (e: CreateCredentialException) {
+        // The type's string, not the class's name: R8 renames the class in a release build (ov-2043).
+        throw CodedException("ERR_PASSKEY", "${e.type}: ${e.message}", e)
       } catch (e: Exception) {
         throw CodedException("ERR_PASSKEY", "${e.javaClass.simpleName}: ${e.message}", e)
       }
@@ -113,6 +118,8 @@ class FcDeviceModule : Module() {
         val result = CredentialManager.create(activity)
           .getCredential(activity, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(requestJson))))
         (result.credential as PublicKeyCredential).authenticationResponseJson
+      } catch (e: GetCredentialException) {
+        throw CodedException("ERR_PASSKEY", "${e.type}: ${e.message}", e)
       } catch (e: Exception) {
         throw CodedException("ERR_PASSKEY", "${e.javaClass.simpleName}: ${e.message}", e)
       }

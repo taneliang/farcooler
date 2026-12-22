@@ -3,7 +3,8 @@
 # Android emulator or phone (adb), or one booted iOS Simulator (xcrun simctl),
 # with a test build (FC_TEST_BUILD=1, README.md) from this branch already installed. Carson can run
 # neither (no KVM for the engine's user, no macOS), so this is for the Mac
-# runner or a host with KVM:
+# runner or a host with KVM. native.yml's Android job runs it on its emulator
+# (scripts/android-emulator.sh, ov-2043):
 #
 #   node local/server.mjs --port 8787 &          # the local test setup: the app logs to it
 #   scripts/pane-device-shots.sh android <runner address> <shots dir> [tablet|phone]
@@ -12,7 +13,8 @@
 # <runner address> is what `farcooler-spike-test://runner?at=` takes (ov-1964): a
 # `farcooler web` address the device can reach. Use a tablet (744 dp or more
 # wide: an iPad, or a Pixel Tablet AVD) for the docked shots, then a phone
-# for the pane as its own screen.
+# for the pane as its own screen. Each is shot upright and landscape. A phone
+# turned landscape is often 744 dp wide or more, and then docks the pane too.
 #
 # Each wait is on the app's own log lines, not the clock:
 #   runner: thread   the pane read the orchestrator's thread
@@ -25,6 +27,7 @@ address=$2
 shots=$3
 form=${4:-tablet}
 pkg=dev.farcooler.spike.test # the test build (test-build.js)
+here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$shots"
 say="Hello from the native pane on $platform ($form)"
 
@@ -49,21 +52,28 @@ case $platform in
     shot() { adb exec-out screencap -p > "$shots/android-$form-$1.png"; echo "shot android-$form-$1"; }
     open() { adb shell am start -W -a android.intent.action.VIEW -d "$1" $pkg >/dev/null; }
     turn() { adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation "$1"; }
-    # React Native gives testID to Android as the view's resource-id.
+    # React Native gives testID to Android as the view's resource-id. The dump
+    # fails while something on screen moves, so it is tried again.
     tap() {
       local at
-      at=$(adb exec-out uiautomator dump /dev/tty | node -e '
-        const xml = require("fs").readFileSync(0, "utf8")
-        const m = xml.match(new RegExp(`resource-id="${process.argv[1]}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`))
-        if (!m) process.exit(1)
-        const [x1, y1, x2, y2] = m.slice(1).map(Number)
-        process.stdout.write(`${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`)' "$1") || { echo "no $1 on screen" >&2; return 1; }
-      adb shell input tap $at
+      for _ in $(seq 10); do
+        if adb shell uiautomator dump /sdcard/fc-ui.xml >/dev/null 2>&1 \
+          && at=$(adb exec-out cat /sdcard/fc-ui.xml | node "$here/adb-ui.mjs" --id "$1"); then
+          adb shell input tap $at
+          return 0
+        fi
+        sleep 2
+      done
+      echo "no $1 on screen" >&2
+      return 1
     }
     type_and_send() {
       tap pane-box
       adb shell input text "$(printf %s "$say" | sed 's/ /%s/g; s/[()]//g')"
-      adb shell input keyevent KEYCODE_BACK # the keyboard down, so the shot shows the thread
+      # The keyboard down, so the shot shows the thread. With none up, Back would leave the screen.
+      if adb shell dumpsys input_method | grep -E 'mInputShown=true|mIsInputViewShown=true' >/dev/null; then
+        adb shell input keyevent KEYCODE_BACK
+      fi
       tap pane-send
     }
     adb shell settings put global hide_error_dialogs 1
@@ -102,6 +112,12 @@ if [ "$form" = phone ]; then
   want 'runner: sent' "$sent" true 600
   sleep 3
   shot pane-sent
+  docks=$(count 'runner: dock')
+  turn 1
+  want 'runner: dock' "$docks" 'e.width > e.height' 120
+  sleep 5
+  shot pane-landscape
+  turn 0
 else
   want 'runner: dock' "$docks" 'e.width >= 744 && e.height > e.width && e.pane !== null' 120
   sleep 5

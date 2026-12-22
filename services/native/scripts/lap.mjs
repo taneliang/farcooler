@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One lap of the iOS job's clock (.github/workflows/native.yml): the seconds
+// One lap of a device job's clock (.github/workflows/native.yml): the seconds
 // since the last lap, under `name`, in $RUNNER_TEMP/timing.json. Given `seconds`,
 // it writes those instead and leaves the clock: work that ran beside the laps.
 //

@@ -1,0 +1,7 @@
+// A test-only passkey provider (ov-2043): an app of its own, never part of
+// the Far Cooler build. Built with the app's own wrapper:
+//
+//   android/gradlew -p test/passkey-provider assembleDebug
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+rootProject.name = 'passkey-provider'

@@ -18,15 +18,14 @@
 // the page is served from a small proxy that passes /local/session and /wire
 // to the bridge as from the bridge's origin, as the app's native sockets do
 // (src/runner/wire.ts).
-import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { connect } from 'node:net'
-import { tmpdir } from 'node:os'
-import { dirname, extname, join, resolve } from 'node:path'
-import { createInterface } from 'node:readline'
+import { extname, join, resolve } from 'node:path'
+
+import { makeScratch, startWorkday, stopper } from './workday.mjs'
 
 const flag = (name, fallback) => { const at = process.argv.indexOf(name); return at > 0 ? process.argv[at + 1] : fallback }
 const dir = process.argv[2] && resolve(process.argv[2])
@@ -34,11 +33,10 @@ const cli = flag('--cli') && resolve(flag('--cli'))
 const workdayRunner = flag('--workday-runner') && resolve(flag('--workday-runner'))
 const out = flag('--out') && resolve(flag('--out'))
 if (!dir || !cli || !workdayRunner || !out) { console.error('usage: pane-shots.mjs <web export dir> --cli farcooler --workday-runner BINARY --out DIR [--chrome PATH]'); process.exit(2) }
-if (!existsSync(join(dirname(cli), 'farcoolerd'))) throw new Error(`no farcoolerd beside ${cli}`)
 const chrome = flag('--chrome', process.env.CHROME ?? 'google-chrome')
 mkdirSync(out, { recursive: true })
 
-const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH && process.env.FARCOOLER_SCRATCH.length < 60 ? process.env.FARCOOLER_SCRATCH : tmpdir(), 'fc-ps-'))
+const scratch = makeScratch('fc-ps-')
 const stopping = []
 const failures = []
 const check = (what, ok, detail = '') => {
@@ -46,32 +44,6 @@ const check = (what, ok, detail = '') => {
   if (!ok) failures.push(what)
 }
 const sleep = ms => new Promise(done => setTimeout(done, ms))
-async function firstLine(child, what) {
-  const lines = createInterface({ input: child.stdout })
-  const [line] = await Promise.race([once(lines, 'line'), once(child, 'exit').then(([code]) => { throw new Error(`${what} exited with ${code}`) })])
-  lines.close()
-  child.stdout.resume()
-  return line
-}
-const stopper = (child, signal) => async () => {
-  if (child.exitCode !== null || child.signalCode) return
-  child.kill(signal)
-  await once(child, 'exit')
-}
-function assets() {
-  const dist = join(scratch, 'dist')
-  mkdirSync(join(dist, 'a'), { recursive: true })
-  const put = (name, bytes) => {
-    const [stem, ext] = name.split('.')
-    const path = `/a/${stem}.${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`
-    writeFileSync(join(dist, path), bytes)
-    return path
-  }
-  const files = Object.fromEntries(['app.js', 'shared-worker.js', 'app.css', 'app.webmanifest'].map(name => [name, put(name, Buffer.from(name.endsWith('webmanifest') ? '{}' : ''))]))
-  writeFileSync(join(dist, 'version.json'), JSON.stringify({ files }))
-  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Far Cooler</title>')
-  return dist
-}
 
 /// The export, and the bridge's two doors as from its own origin.
 async function proxy(bridge) {
@@ -151,21 +123,7 @@ const PANE = `(() => {
 
 const report = { where: 'the app\'s React Native tree through react-native-web in headless Chrome, a real workday core behind farcooler web' }
 try {
-  const core = join(scratch, 'core')
-  const runtime = join(core, 'state')
-  mkdirSync(join(core, '.ssh'), { recursive: true })
-  const runner = spawn(workdayRunner, [core, runtime, join(core, '.ssh', 'authorized_keys')], { stdio: ['ignore', 'pipe', 'inherit'] })
-  stopping.push(stopper(runner, 'SIGINT'))
-  if ((await firstLine(runner, 'the workday core')) !== 'ready') throw new Error('the workday core did not become ready')
-  const env = { ...process.env, FARCOOLER_HOME: runtime }
-  for (const name of Object.keys(env)) if (name.startsWith('FARCOOLER_') && name !== 'FARCOOLER_HOME') delete env[name]
-  const farcooler = (...args) => execFileSync(cli, args, { env, encoding: 'utf8' })
-  const listed = JSON.parse(farcooler('--json', 'workspace', 'list'))
-  const workspace = (Array.isArray(listed) ? listed : listed.workspaces)?.[0]
-  farcooler('workspace', 'start-orchestrator', workspace.id)
-  const bridgeProcess = spawn(cli, ['web', '--no-open', '--assets', assets()], { env, stdio: ['ignore', 'pipe', 'inherit'] })
-  stopping.push(stopper(bridgeProcess, 'SIGTERM'))
-  const address = await firstLine(bridgeProcess, 'farcooler web')
+  const { address } = await startWorkday({ cli, workdayRunner, scratch, stopping })
   const bridge = new URL(address).origin
   const front = await proxy(bridge)
   // The launch token, offered at the proxy's door: the page trades it there.

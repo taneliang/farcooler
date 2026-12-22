@@ -31,14 +31,11 @@
 //
 // What this leaves out is Android's own crossing (evaluateJavascript, then
 // onMessage into Hermes) and React Native's WebSocket: only a device has them.
-import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
-import { dirname, extname, join, resolve } from 'node:path'
-import { createInterface } from 'node:readline'
+import { extname, join, resolve } from 'node:path'
 
 import { makeBridge, summarize } from '../src/core/bridge.ts'
 import { makeWires } from '../src/runner/wire.ts'
@@ -48,13 +45,13 @@ import { answersOf, needLines } from '@farcooler/glacier-core/select/needs'
 import { orchestratorTerminal, threadView } from '@farcooler/glacier-core/select/thread'
 import { NO_DRAFT } from '@farcooler/glacier-core/store/store'
 import { paneSays } from '../src/pane.ts'
+import { makeScratch, startWorkday, stopper } from './workday.mjs'
 
 const flag = (name, fallback) => { const at = process.argv.indexOf(name); return at > 0 ? process.argv[at + 1] : fallback }
 const dir = process.argv[2]
 const cli = flag('--cli') && resolve(flag('--cli'))
 const workdayRunner = flag('--workday-runner') && resolve(flag('--workday-runner'))
 if (!dir || !cli || !workdayRunner) { console.error('usage: runner-walk.mjs <export dir> --cli farcooler --workday-runner BINARY [--out FILE] [--chrome PATH]'); process.exit(2) }
-if (!existsSync(join(dirname(cli), 'farcoolerd'))) throw new Error(`no farcoolerd beside ${cli}`)
 const chrome = flag('--chrome', process.env.CHROME ?? 'google-chrome')
 const out = flag('--out')
 
@@ -65,8 +62,7 @@ const page = readdirSync(www).filter(f => f.endsWith('.html')).find(html => {
 })
 if (!page) throw new Error(`no DOM page in ${www} loads fc-web`)
 
-// A short base: the daemon's socket path must fit in sun_path.
-const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH && process.env.FARCOOLER_SCRATCH.length < 60 ? process.env.FARCOOLER_SCRATCH : tmpdir(), 'fc-rw-'))
+const scratch = makeScratch('fc-rw-')
 const stopping = []
 const failures = []
 const check = (what, ok, detail = '') => {
@@ -82,38 +78,6 @@ async function until(what, test, ms = 30_000) {
     if (Date.now() > end) throw new Error(`${what}: not in ${ms} ms`)
     await sleep(50)
   }
-}
-
-async function firstLine(child, what) {
-  const lines = createInterface({ input: child.stdout })
-  const [line] = await Promise.race([
-    once(lines, 'line'),
-    once(child, 'exit').then(([code]) => { throw new Error(`${what} exited with ${code}`) }),
-  ])
-  lines.close()
-  child.stdout.resume()
-  return line
-}
-const stopper = (child, signal) => async () => {
-  if (child.exitCode !== null || child.signalCode) return
-  child.kill(signal)
-  await once(child, 'exit')
-}
-
-/// The least `farcooler web --assets` serves: no page is loaded from it here.
-function assets() {
-  const dist = join(scratch, 'dist')
-  mkdirSync(join(dist, 'a'), { recursive: true })
-  const put = (name, bytes) => {
-    const [stem, ext] = name.split('.')
-    const path = `/a/${stem}.${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}.${ext}`
-    writeFileSync(join(dist, path), bytes)
-    return path
-  }
-  const files = Object.fromEntries(['app.js', 'shared-worker.js', 'app.css', 'app.webmanifest'].map(name => [name, put(name, Buffer.from(name.endsWith('webmanifest') ? '{}' : ''))]))
-  writeFileSync(join(dist, 'version.json'), JSON.stringify({ files }))
-  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Far Cooler</title>')
-  return dist
 }
 
 /// The exported page, from localhost, in headless Chrome with a DevTools binding as react-native-webview's bridge.
@@ -178,23 +142,7 @@ async function webview(names) {
 const report = { where: 'headless Chrome for the WebView, Node for Hermes, a real workday core behind farcooler web' }
 try {
   // The runner.
-  const core = join(scratch, 'core')
-  const runtime = join(core, 'state')
-  mkdirSync(join(core, '.ssh'), { recursive: true })
-  const runner = spawn(workdayRunner, [core, runtime, join(core, '.ssh', 'authorized_keys')], { stdio: ['ignore', 'pipe', 'inherit'] })
-  stopping.push(stopper(runner, 'SIGINT'))
-  if ((await firstLine(runner, 'the workday core')) !== 'ready') throw new Error('the workday core did not become ready')
-  const env = { ...process.env, FARCOOLER_HOME: runtime }
-  for (const name of Object.keys(env)) if (name.startsWith('FARCOOLER_') && name !== 'FARCOOLER_HOME') delete env[name]
-  const farcooler = (...args) => execFileSync(cli, args, { env, encoding: 'utf8' })
-  const listed = JSON.parse(farcooler('--json', 'workspace', 'list'))
-  const workspace = (Array.isArray(listed) ? listed : listed.workspaces)?.[0]
-  if (!workspace) throw new Error(`no workspace: ${JSON.stringify(listed).slice(0, 300)}`)
-  // The pane's orchestrator: the runner's stub agent, as services/web's idle walk starts it.
-  farcooler('workspace', 'start-orchestrator', workspace.id)
-  const bridgeProcess = spawn(cli, ['web', '--no-open', '--assets', assets()], { env, stdio: ['ignore', 'pipe', 'inherit'] })
-  stopping.push(stopper(bridgeProcess, 'SIGTERM'))
-  const address = await firstLine(bridgeProcess, 'farcooler web')
+  const { workspace, farcooler, address } = await startWorkday({ cli, workdayRunner, scratch, stopping })
 
   // The WebView, and the app's native half.
   const view = await webview(['answer', 'ready', 'failed', 'wireOpen', 'wireSend', 'wireClose', 'event'])

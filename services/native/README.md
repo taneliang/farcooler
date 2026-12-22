@@ -22,7 +22,8 @@ by default, and a normal build has none of that code
   `farcooler-spike-test://`, its own Keystore and its own update runtime. Its
   checks sign with the key `fc-test-session`, which no runner enrolls.
 - The walks (`scripts/android-walk.sh`, `core-walk.sh`, `signin-walk.sh`,
-  `pane-device-shots.sh`) and `native.yml`'s iOS smoke test need one.
+  `pane-device-shots.sh`), and `native.yml`'s iOS smoke test and Android
+  emulator walk (ov-2043), need one.
 - **Always prebuild with `--clean` when switching** between the two. Gradle
   doesn't know about the flag and could reuse the other build's JavaScript.
   Bundling with the flag stops if `android/` or `ios/` was prebuilt without it.

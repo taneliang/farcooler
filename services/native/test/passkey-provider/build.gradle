@@ -1,0 +1,24 @@
+// The Android plugin's version is React Native's (react-native/gradle/libs.versions.toml),
+// so the app's build has already fetched it.
+plugins { id 'com.android.application' version '9.2.1' }
+
+android {
+  namespace 'dev.farcooler.testprovider'
+  compileSdk 37
+  buildToolsVersion '37.0.0'
+  defaultConfig {
+    applicationId 'dev.farcooler.testprovider'
+    minSdk 34 // Android 14: the first with other passkey providers than Play services.
+    targetSdk 36
+    versionCode 1
+    versionName '1'
+  }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+}
+
+dependencies {
+  implementation 'androidx.credentials:credentials:1.5.0'
+}
