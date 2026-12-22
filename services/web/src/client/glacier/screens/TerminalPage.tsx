@@ -15,7 +15,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
-import { Button, Dialog, Field, IconButton, Menu, Tabs, type MenuEntry } from '../../ui'
+import { Button, Dialog, EmptyState, Field, IconButton, Menu, Skeleton, Tabs, type MenuEntry } from '../../ui'
 import { type TicketWords } from '../components/ticket-words'
 import type { ThreadWords } from '../components/composer/words'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
@@ -158,7 +158,8 @@ function TerminalActivity(props: TerminalPageProps & { onWorking(working: { stop
   const { actions } = useGlacier()
   useTopic(useMemo(() => ({ kind: 'thread', terminal: term.id }) as const, [term.id]))
   const view = useMemo(() => rowsView(term.id), [term.id])
-  const { working, doing } = useSelector(view, sameThread)
+  const { working, doing, empty } = useSelector(view, sameThread)
+  const live = useSelector(state => state.topics[`thread:${term.id}`]?.status === 'live')
   const compose = useCompose(`terminal:${term.id}`, (text, pasted, files) => actions.say(term.id, text, pasted, files))
   const [failed, setFailed] = useState('')
   const sending = !!compose.draft.text.trim() || !!compose.draft.files?.length
@@ -178,7 +179,8 @@ function TerminalActivity(props: TerminalPageProps & { onWorking(working: { stop
       event.preventDefault()
       void actions.attach(compose.draftKey, [...event.dataTransfer.files])
     }}>
-      <div className="g-orch-thread">
+      <div className="g-activity-list">
+        {empty && !doing && (live ? <EmptyState title={words.terminalPage.empty} /> : <Skeleton rows={6} label={words.terminalPage.loading} />)}
         <Thread terminal={term.id} view={view} label={words.terminalPage.log} words={thread} age={props.age} />
       </div>
       {doing && <p className="g-doing" role="status">{doing}…</p>}

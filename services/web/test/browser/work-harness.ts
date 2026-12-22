@@ -61,6 +61,9 @@ let heldReads: (() => void)[] | undefined
 let linkLost = false
 let readsFail = false
 let heldIntents: (() => void)[] | undefined
+/// The agent's thread (`?agent`), which waits until a test answers it.
+let answerRows: (rows: string) => void
+const agentRows = new Promise<string>(answer => { answerRows = answer })
 const fake = {
   terminal_writer_supported: () => scope === 'control',
   on_terminal_writer_change: (listener?: (terminal: string | null) => void) => { writerListener = listener },
@@ -143,7 +146,7 @@ const front = () => linkLost ? null : connection as unknown as WebRunner
 const views = new Map<string, TicketTerminal>()
 // The frame, its terminal page and the lost terminals' sheet, over the real work screen, wired as app.ts wires them.
 harnessShell({ runner: runnerNamed('Production macOS runner for Continuous Delivery and release verification', runner), page: 'terminal' },
-  0, [], false, glacierTicketWords)
+  0, [], false, glacierTicketWords, params.has('agent') ? () => agentRows : undefined)
 document.getElementById('status')!.hidden = true
 document.getElementById('work')!.hidden = false
 const address = (terminal: string | null, push: boolean, workspace?: string | null): void => {
@@ -215,6 +218,7 @@ function reconnectWriter(): void {
   for (const view of views.values()) view.resume()
 }
 Object.assign(window, { writerChanged: (terminal: string) => writerListener?.(terminal), shell: frameStore, dropStream: () => dropStream?.(), reconnectWriter, openTerminal: open,
+  answerRows: (changes: object) => answerRows(JSON.stringify({ changes })),
   // The app's poll, and the reads a test holds: how many wait, and the oldest one's answer.
   poll: () => void screen.refresh(), holdReads: () => { heldReads = [] }, heldReads: () => heldReads?.length,
   answerRead: () => heldReads?.shift()?.(),

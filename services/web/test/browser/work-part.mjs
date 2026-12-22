@@ -112,12 +112,13 @@ try {
     assert.equal(Math.round(button.y - card.y), Math.round(card.y + card.height - button.y - button.height))
   }
   /// Report pictures only, at the widths a design review draws.
-  const pictures = async (page, name) => {
+  const pictures = async (page, name, widths = [390, 768, 1024, 1280]) => {
     if (!out) return
     const before = page.viewportSize()
-    for (const width of [390, 768, 1024, 1280]) for (const scheme of ['light', 'dark']) {
+    for (const width of widths) for (const scheme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: 850 })
       await page.emulateMedia({ colorScheme: scheme })
+      await page.waitForTimeout(400) // the tabs' colour transition
       await page.screenshot({ path: join(out, `${name}-${scheme}-${width}.png`) })
     }
     await page.setViewportSize(before)
@@ -643,10 +644,41 @@ try {
     }, { width, query: '?sidebar' })
   }
 
+  // An agent's page opens on its Activity (ov-1760): it says it is loading until the thread is read, then that there is
+  // nothing yet, and neither once there are rows.
+  const agentRow = { row: { put: [{ id: 'billing-1', v: 1, thread: 'billing-agent', ord: 1, kind: 'prose', text: 'The invoices reconcile.' }] } }
+  for (const width of [390, 768, 1024, 1280]) await test(`an agent’s Activity says it is loading, then that it is empty, at ${width}px`, async page => {
+    await open(page, 'billing-agent')
+    const loading = page.getByRole('status', { name: 'Loading the conversation', exact: true })
+    const empty = page.locator('.g-activity-list > .ui-empty').filter({ hasText: /^No messages yet\. Send one below\.$/ })
+    /// `box` is at the top of the space between the tabs and the message box, inside the page.
+    const placed = async box => {
+      const [at, list, panel] = await Promise.all([box, page.locator('.g-activity-list'), page.locator('.g-ticket-page')].map(part => part.boundingBox()))
+      assert.ok(Math.abs(at.y - list.y) <= 1 && at.y + at.height <= list.y + list.height, `${at.y} to ${at.y + at.height}, in ${list.y} to ${list.y + list.height}`)
+      assert.ok(at.x > panel.x && Math.abs(at.x - panel.x - (panel.x + panel.width - at.x - at.width)) <= 1, `${at.x} and ${at.width}px wide, in ${panel.x} and ${panel.width}px`)
+    }
+    await loading.waitFor()
+    await placed(loading)
+    assert.equal(await empty.count(), 0)
+    await pictures(page, 'agent-loading', [width])
+    await page.evaluate(() => window.answerRows({}))
+    await empty.waitFor()
+    await placed(empty)
+    assert.equal(await loading.count(), 0)
+    await pictures(page, 'agent-empty', [width])
+    await page.reload()
+    await loading.waitFor()
+    await page.evaluate(rows => window.answerRows(rows), agentRow)
+    await page.getByText('The invoices reconcile.').waitFor()
+    assert.equal(await loading.count() + await empty.count(), 0)
+  }, { width, query: '?sidebar&agent' })
+
   // An agent with no ticket: its page's Activity and its Terminal tab, set beside ov-1751's ticket.html (ov-1760's README).
   if (out) for (const width of [390, 1280]) {
     await test(`an agent's Activity and Terminal pictured at ${width}px`, async page => {
       await open(page, 'billing-agent')
+      await page.evaluate(rows => window.answerRows(rows), agentRow)
+      await page.getByText('The invoices reconcile.').waitFor()
       for (const [tab, name] of [['Activity', 'activity'], ['Terminal', 'terminal']]) {
         if (name === 'terminal') {
           await screenTab(page)

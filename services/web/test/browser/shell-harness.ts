@@ -30,7 +30,7 @@ harnessShell({
 }, Number(params.get('asks') ?? 0), [
   { id: 'seat', terminal: 'seat', label: 'Orchestrator', glyph: 'run', rank: 0, orchestrator: true },
   { id: 't1', terminal: 't1', label: 'Shell · main', glyph: 'run', rank: 1000, shell: true },
-], params.has('asks'), undefined, params.has('news'))
+], params.has('asks'), undefined, undefined, params.has('news'))
 if (params.get('orchestrator') === 'none') shell.set({ orchestrator: false })
 if (params.get('terminals') === 'none') shell.set({ hasTerminals: false })
 // The app names this one from the core's commands.

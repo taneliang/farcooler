@@ -152,3 +152,19 @@ ov-1751 does not draw Workflow Runs, so it keeps its look from before this ticke
 | Dark | [png](workflow-approval-dark-390.png) | [png](workflow-approval-dark-768.png) | [png](workflow-approval-dark-1024.png) | [png](workflow-approval-dark-1280.png) |
 
 Reconnecting: [390](reconnecting-390.png), [1280](reconnecting-1280.png).
+
+## After the seventh review (an agent's page with no rows)
+
+An agent's page opens on Activity, which was blank until the agent had said something. It now shows:
+
+- the shared skeleton, named "Loading the conversation", until the thread is first read;
+- the shared empty state, "No messages yet. Send one below.", once it is read, has no rows and no call is running. That is the old chat's sentence, kept because it says what to do; the ticket's ("Nothing has happened on this ticket yet.") would name a ticket this agent doesn't have.
+
+Both sit where the ticket's Activity has its empty state (`.g-activity-list`), and the words are the core's (`terminalPage` in `glacier_ticket.rs`). The work part of walk-ticket checks both states, their place, and that neither is there once a row is, at 390, 768, 1024 and 1280. These pictures are from it, with `--shots`.
+
+| | 390 | 768 | 1024 | 1280 |
+|---|---|---|---|---|
+| Loading, light | [png](agent-loading-light-390.png) | [png](agent-loading-light-768.png) | [png](agent-loading-light-1024.png) | [png](agent-loading-light-1280.png) |
+| Loading, dark | [png](agent-loading-dark-390.png) | [png](agent-loading-dark-768.png) | [png](agent-loading-dark-1024.png) | [png](agent-loading-dark-1280.png) |
+| Empty, light | [png](agent-empty-light-390.png) | [png](agent-empty-light-768.png) | [png](agent-empty-light-1024.png) | [png](agent-empty-light-1280.png) |
+| Empty, dark | [png](agent-empty-dark-390.png) | [png](agent-empty-dark-768.png) | [png](agent-empty-dark-1024.png) | [png](agent-empty-dark-1280.png) |
