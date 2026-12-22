@@ -9,7 +9,7 @@ import { recall } from '../src/client/glacier/app'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { SCREENS, type Route } from '../src/client/glacier/route/route'
 import { agentIds, agentOfTicket, needCount, orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
-import { paneMode, sidebarMode, viewportOf } from '@farcooler/glacier-core/select/layout'
+import { DOCK_MIN, layoutOf, narrowPage, paneMode, rowHeight, sidebarMode } from '@farcooler/glacier-core/select/layout'
 import { commandRoute, paletteCommands, SCREEN_ORDER } from '../src/client/glacier/shell/commands'
 import { trafficPosition, TRAFFIC_RAIL, TRAFFIC_W } from '../src/client/glacier/shell/desktop'
 import { nextRegion } from '../src/client/glacier/shell/focus'
@@ -24,32 +24,54 @@ const press = (key: string, extra: Partial<Press> = {}): Press => ({
   key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, timeStamp: 1000, ...extra,
 })
 
+/// A layout by its size; the devices are ov-1910 §2's.
+const at = (width: number, height = 1000) => layoutOf(width, height)
+
 describe('widths and the pane', () => {
-  it('draws the sidebar full from 1280, as a rail from 1100, and not on a phone', () => {
-    expect([390, 680, 681, 1099, 1100, 1279, 1280, 1600].map(viewportOf)).toEqual(
-      ['phone', 'phone', 'compact', 'compact', 'rail', 'rail', 'full', 'full'])
-    expect(sidebarMode('full')).toBe('full')
-    expect(sidebarMode('rail')).toBe('rail')
-    expect(sidebarMode('compact')).toBe('rail')
-    expect(sidebarMode('phone')).toBe('none')
-    expect(sidebarMode('full', true)).toBe('rail')
+  it('has five bands, and the same layout object for every size that draws the same', () => {
+    expect([320, 559, 560, 759, 760, 1023, 1024, 1279, 1280, 2000].map(width => at(width).band).join('')).toBe('aabbccddee')
+    expect(at(1300)).toBe(at(1700))
+    expect(at(390, 844)).toBe(at(440, 956))
+  })
+
+  it('has tabs on a phone, a rail from 744, the full sidebar from 1280, and a rail where a phone lies on its side', () => {
+    expect([390, 669, 743, 744, 1023, 1024, 1279, 1280].map(width => sidebarMode(at(width)))).toEqual(
+      ['none', 'none', 'none', 'rail', 'rail', 'rail', 'rail', 'full'])
+    expect(sidebarMode(at(1280), true)).toBe('rail')
+    // The height rule: the Duo folded sideways, and an iPhone on its side. A narrow split keeps its tabs.
+    expect(sidebarMode(at(594, 368))).toBe('rail')
+    expect(sidebarMode(at(594, 480))).toBe('none')
+    expect(sidebarMode(at(844, 390))).toBe('rail')
+    expect(sidebarMode(at(385, 400))).toBe('none')
+  })
+
+  it('docks the orchestrator from 744 px, wider as the window is, and never under it', () => {
+    for (const [width, height] of [[390, 844], [669, 867], [594, 368], [743, 1133]]) expect(at(width, height).dock).toBeNull()
+    expect([744, 834, 951, 952, 1024, 1032, 1100, 1133, 1210, 1279, 1280, 1376].map(width => at(width).dock)).toEqual(
+      [340, 340, 340, 360, 360, 360, 400, 400, 400, 400, 456, 456])
+  })
+
+  it('draws phone rows where the page is under 560 px: a phone, or beside the pane on a small tablet', () => {
+    const rail = 72 + 8
+    for (let width = DOCK_MIN; width < 1280; width++) expect(narrowPage(at(width), 'docked'), `${width}`).toBe(width - rail - at(width).dock! < 560)
+    expect(narrowPage(at(834), 'collapsed')).toBe(false)
+    expect(narrowPage(at(390), 'takeover')).toBe(true)
+    expect([rowHeight(true, true), rowHeight(false, true), rowHeight(false, false)]).toEqual([48, 44, 36])
   })
 
   const ui = { paneHome: null, sheet: false, paneHold: false } as const
-  it('docks the pane from 1100 px and folds it below, until chosen', () => {
-    expect(paneMode(ui, 'full', false)).toBe('docked')
-    expect(paneMode(ui, 'rail', false)).toBe('docked')
-    expect(paneMode(ui, 'compact', false)).toBe('collapsed')
-    expect(paneMode({ ...ui, paneHome: 'collapsed' }, 'full', false)).toBe('collapsed')
+  it('shows the pane docked wherever it fits, unless the person folded it', () => {
+    for (const width of [744, 1024, 1280]) expect(paneMode(ui, at(width), false)).toBe('docked')
+    expect(paneMode({ ...ui, paneHome: 'collapsed' }, at(1280), false)).toBe('collapsed')
   })
 
   it('a sheet overlays, first run and the phone take over, a held width folds the pane', () => {
-    expect(paneMode({ ...ui, sheet: true, paneHome: 'collapsed' }, 'full', false)).toBe('overlay')
-    expect(paneMode(ui, 'full', true)).toBe('takeover')
-    expect(paneMode(ui, 'phone', false)).toBe('takeover')
-    expect(paneMode({ ...ui, paneHold: true }, 'full', false)).toBe('collapsed')
+    expect(paneMode({ ...ui, sheet: true, paneHome: 'collapsed' }, at(1280), false)).toBe('overlay')
+    expect(paneMode(ui, at(1280), true)).toBe('takeover')
+    expect(paneMode(ui, at(390), false)).toBe('takeover')
+    expect(paneMode({ ...ui, paneHold: true }, at(1280), false)).toBe('collapsed')
     // Holding never overrides what is shown over the page.
-    expect(paneMode({ ...ui, paneHold: true, sheet: true }, 'full', false)).toBe('overlay')
+    expect(paneMode({ ...ui, paneHold: true, sheet: true }, at(1280), false)).toBe('overlay')
   })
 
   it('⌘⇧J folds a docked pane and docks a folded one, and remembers which', () => {
@@ -63,7 +85,7 @@ describe('widths and the pane', () => {
     actions.togglePane('overlay')
     expect(store.read().ui).toMatchObject({ paneHome: 'docked', sheet: false })
     actions.holdPane(true)
-    expect(paneMode(store.read().ui, 'full', false)).toBe('collapsed')
+    expect(paneMode(store.read().ui, at(1280), false)).toBe('collapsed')
     expect(store.read().ui.paneHome).toBe('docked')
   })
 

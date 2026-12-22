@@ -5,7 +5,8 @@
 // behind `farcooler web`, with its stub orchestrator started), at the
 // smallest iPad upright (744 x 1133), turned landscape (1133 x 744) without a
 // reload, the 13-inch iPad (1376 x 1032), and a phone (390 x 844), where the
-// pane is a screen of its own instead (shot on Needs you, and on its own).
+// pane is full screen from its tab instead (shot on Needs you, and on its own).
+// The frame at every width, on the stand-in runner, is shell-shots.mjs.
 //
 //   node scripts/pane-shots.mjs <web export dir> --cli farcooler --workday-runner web_workday_runner --out DIR [--chrome PATH]
 //
@@ -113,15 +114,11 @@ async function browser() {
   return { send, evaluate, errors, logs }
 }
 
-/// The page's own measure of the pane: its left edge and width, from the composer's box, or null with none drawn.
+/// Where the frame's pane is, or null with none on show.
 const PANE = `(() => {
-  const boxes = [...document.querySelectorAll('textarea')].filter(t => t.offsetParent)
-  if (!boxes.length) return null
-  let pane = boxes[0]
-  // Up to the docked pane: the element as tall as the window, beside the page.
-  while (pane.parentElement && pane.getBoundingClientRect().height < innerHeight - 1) pane = pane.parentElement
-  const r = pane.getBoundingClientRect()
-  return { left: Math.round(r.left), width: Math.round(r.width), window: innerWidth, boxes: boxes.length }
+  const pane = document.querySelector('[data-testid="g-pane"]')
+  const r = pane && pane.getBoundingClientRect()
+  return r && r.width ? { left: Math.round(r.left), width: Math.round(r.width), window: innerWidth } : null
 })()`
 
 const report = { where: 'the app\'s React Native tree through react-native-web in headless Chrome, a real workday core behind farcooler web' }
@@ -190,7 +187,7 @@ try {
   if (outcome?.drawn) check('the message sent from the pane is drawn in its thread, and the box is empty', outcome.kept === '')
   else check('the runner\'s refusal is said in the pane, and the words stay in the box', !!outcome?.refused && outcome.kept === said, JSON.stringify(outcome))
 
-  const widths = [['744-upright.png', 744, 1133, 340], ['1133-landscape.png', 1133, 744, 400], ['1376-landscape.png', 1376, 1032, 456], ['390-phone.png', 390, 844, null]]
+  const widths = [['744-upright.png', 744, 1133, 340], ['1133-landscape.png', 1133, 744, 400], ['1280-landscape.png', 1280, 800, 456], ['1376-landscape.png', 1376, 1032, 456], ['390-phone.png', 390, 844, null]]
   report.shots = []
   for (const [name, width, height, pane] of widths) {
     await size(width, height)
@@ -200,14 +197,14 @@ try {
     if (pane === null) check(`${width} x ${height}: no pane beside the page (a phone: its own screen)`, measured === null, JSON.stringify(measured))
     else check(`${width} x ${height}: the pane is docked at the right edge, ${pane} wide`, measured?.width === pane && measured.left === width - pane, JSON.stringify(measured))
   }
-  // On the phone the pane is a screen of its own: opened by the app's own link (react-navigation's, on the web the path).
-  await page.evaluate(`(() => { history.pushState(null, '', '/orchestrator'); dispatchEvent(new PopStateEvent('popstate')) })()`)
+  // On the phone the pane is full screen, from its tab.
+  await page.evaluate(`document.querySelector('[data-testid="nav-orchestrator"]').click()`)
   await sleep(800)
   const phonePane = await page.evaluate(`(() => { const t = document.querySelector('textarea'); return t && t.offsetParent ? { width: Math.round(t.getBoundingClientRect().width), kept: t.value } : null })()`)
   await shot('390-phone-orchestrator.png')
   report.shots.push({ name: '390-phone-orchestrator.png', width: 390, height: 844, pane: phonePane })
-  check('390 x 844: the pane is a screen of its own, the whole width, with the same box', !!phonePane && phonePane.width > 300 && phonePane.kept === said, JSON.stringify(phonePane))
-  await page.evaluate(`(() => { history.pushState(null, '', '/needs'); dispatchEvent(new PopStateEvent('popstate')) })()`)
+  check('390 x 844: the pane is full screen, the whole width, with the same box', !!phonePane && phonePane.width > 300 && phonePane.kept === said, JSON.stringify(phonePane))
+  await page.evaluate(`document.querySelector('[data-testid="nav-Needs"]').click()`)
   await sleep(500)
   // Back upright: the pane is still there, and its thread with it (nothing was reloaded).
   await size(744, 1133)

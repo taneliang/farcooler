@@ -2,11 +2,13 @@
 // Glacier's frame (ov-1742) in Chromium, under the app's strict style policy,
 // over the real stylesheets (styles.mjs) and the design system's icon sprite:
 //
-// - widths: the sidebar 232 px, a 72 px rail from 1100 to 1279, the pane
-//   456 px, the page 584 px at 1280 and 564 at 1100, a tab bar at 390;
+// - the five bands (ov-2025): the sidebar 232 px from 1280, a 72 px rail from
+//   744, tabs under it (the rail again on a phone's side); the pane docked at
+//   340 to 456 px on every screen from 744, full screen under it;
+// - turning the window keeps the conversation, its draft and the line read;
 // - the pane's four modes: docked, folded by ⌘⇧J and remembered across a
-//   reload, an overlay sheet by ⌘J that Esc or a click on the page closes,
-//   taking over (first run, phone);
+//   reload, an overlay sheet by ⌘J that Esc, a press outside it or another
+//   screen closes, taking over (first run, phone);
 // - the keyboard: F6 through the three regions, one tab stop per region,
 //   arrows inside the sidebar into the Agents list and back, G then a key,
 //   ⌘K reaching every screen, ⌘[ back, ⌘J to the composer and back;
@@ -123,46 +125,117 @@ await test('1280: sidebar 232, page 584, pane 456; heads and traffic space line 
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
 }))
 
-await test('1100 to 1279: a 72 px rail, the page 564 px at 1100, and the pane still docked', () => withPage({ width: 1100 }, async page => {
-  assert.equal((await box(page, '.g-sidebar')).w, 72)
-  assert.equal((await box(page, '.g-page')).w, 564)
-  assert.equal((await box(page, '.g-pane')).w, 456)
-  assert.equal(await page.locator('.g-sidebar').getAttribute('data-mode'), 'rail')
+await test('744 to 1279: a 72 px rail and the orchestrator docked at 340, 360 or 400 px, on every screen', () => withPage({ width: 744, height: 1133 }, async page => {
+  const shell = page.locator('.g-shell')
+  for (const view of ['needs', 'board', 'plan', 'landings']) {
+    await page.evaluate(screen => window.__frame.nav.go({ workspace: 'w', screen, ticket: null, tab: null }), view)
+    for (const [width, height, band, pane] of [[744, 1133, 'b', 340], [951, 585, 'c', 340], [1023, 800, 'c', 360], [1024, 1366, 'd', 360], [1133, 744, 'd', 400], [1279, 800, 'd', 400]]) {
+      await resize(page, width, height)
+      assert.deepEqual([await shell.getAttribute('data-band'), await shell.getAttribute('data-pane')], [band, 'docked'], `${view} at ${width}`)
+      assert.deepEqual([(await box(page, '.g-sidebar')).w, (await box(page, '.g-pane')).w, (await box(page, '.g-page')).w], [72, pane, width - 72 - 8 - pane], `${view} at ${width}`)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${view} scrolls sideways at ${width}`)
+    }
+  }
   // The rail keeps the Needs you count and the agents' glyphs, and drops the words.
+  assert.equal(await page.locator('.g-sidebar').getAttribute('data-mode'), 'rail')
   assert.equal(await page.locator('.g-rail-count').innerText(), '5')
   assert.equal(await page.locator('.g-agent .ui-sidebar-label').count(), 0)
   assert.ok(await page.locator('.g-agent .ui-status').count() >= 5)
-  await resize(page, 1279)
-  assert.equal((await box(page, '.g-sidebar')).w, 72)
   await resize(page, 1280)
   assert.equal((await box(page, '.g-sidebar')).w, 232)
 }))
 
-await test('below 1100 the pane starts folded; ⌘J opens it as a sheet, Esc and a click on the page close it', () => withPage({ width: 1000 }, async page => {
-  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'collapsed')
+await test('a phone on its side: the rail stands in for the tabs, and Home is the orchestrator, full screen', () => withPage({ width: 594, height: 368, touch: true }, async page => {
+  assert.equal(await page.locator('.g-tabbar').count(), 0)
+  assert.equal(await page.locator('.g-phonetop').count(), 0)
+  await page.getByRole('link', { name: 'Board' }).tap()
+  assert.equal(await page.locator('.g-page').isVisible(), true)
+  assert.equal(await page.locator('.g-pane').isVisible(), false)
+  await page.getByRole('link', { name: 'Home' }).tap()
+  assert.equal(await page.locator('.g-page').isVisible(), false)
+  assert.equal((await box(page, '.g-pane')).w, 594 - 72 - 8)
+  // The rail is taller than the window: it scrolls to its foot, there and docked on an iPhone's side.
+  for (const [width, height] of [[594, 368], [844, 390]]) {
+    await resize(page, width, height)
+    await page.locator('.g-sb-foot .ui-icon-button').last().scrollIntoViewIfNeeded()
+    const foot = await box(page, '.g-sb-foot')
+    assert.ok(foot.y + foot.h <= height, `the foot ends at ${foot.y + foot.h} of ${height}`)
+    assert.ok(await page.locator('.g-agent').count() >= 2, 'the Agents list still has rows')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true)
+  }
+}))
+
+await test('a folded pane opens as a sheet, and gets out of the way of whatever is opened (ov-2038)', () => withPage({ width: 834, height: 1194, touch: true, query: '?view=board' }, async page => {
+  const mode = () => page.locator('.g-shell').getAttribute('data-pane')
+  await page.getByRole('button', { name: 'Fold the orchestrator' }).tap()
+  assert.equal(await mode(), 'collapsed')
   assert.equal((await box(page, '.g-pane')).w, 48)
   await key(page, `${mod}+j`)
-  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'overlay')
-  const sheet = await box(page, '.g-pane[data-sheet]')
-  assert.equal(sheet.w, 456)
+  assert.equal(await mode(), 'overlay')
+  assert.equal((await box(page, '.g-pane[data-sheet]')).w, 456)
   assert.notEqual(await page.locator('.g-pane[data-sheet]').evaluate(node => getComputedStyle(node).boxShadow), 'none')
-  assert.equal((await where(page)).region, 'pane')
   assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-composer')), true)
   await key(page, 'Escape')
-  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'collapsed')
-  await page.locator('.g-pane-rail button').first().click()
-  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'overlay')
-  await page.locator('.g-page .g-head').click({ position: { x: 20, y: 20 } })
-  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'collapsed')
-  // The dock button pins it.
-  await page.locator('.g-pane-rail button').first().click()
-  // There is no room to dock it here, so no dock button.
-  assert.equal(await page.getByRole('button', { name: 'Dock the orchestrator' }).count(), 0)
-  await resize(page, 1200)
-  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'overlay')
-  await page.getByRole('button', { name: 'Dock the orchestrator' }).click()
-  assert.equal(await page.locator('.g-shell').getAttribute('data-pane'), 'docked')
-  assert.equal(await page.evaluate(() => window.__frame.store.read().ui.paneHome), 'docked')
+  assert.equal(await mode(), 'collapsed')
+  // Open over Needs you: Board, then a ticket. Each press lands, and the sheet is gone.
+  await page.getByRole('link', { name: 'Needs you' }).tap()
+  const sheet = async () => { await page.getByRole('button', { name: 'Open the orchestrator' }).tap(); assert.equal(await mode(), 'overlay') }
+  await sheet()
+  await page.getByRole('link', { name: 'Board' }).tap()
+  assert.deepEqual([(await route(page)).view, await mode()], ['board', 'collapsed'])
+  await sheet()
+  await page.locator('.g-ticket').nth(3).tap({ position: { x: 60, y: 20 } })
+  assert.equal(await mode(), 'collapsed')
+  assert.ok((await route(page)).ticket, 'the ticket under the finger opened')
+  // Opened from the keyboard, with no press on the page: the same.
+  await sheet()
+  await page.evaluate(() => window.__frame.nav.go({ workspace: 'w', screen: 'landings', ticket: null, tab: null }))
+  await settled(page)
+  assert.equal(await mode(), 'collapsed')
+  // Its dock button pins it beside the page again.
+  await sheet()
+  await page.getByRole('button', { name: 'Dock the orchestrator' }).tap()
+  assert.deepEqual([await mode(), await page.evaluate(() => window.__frame.store.read().ui.paneHome)], ['docked', 'docked'])
+}))
+
+// The owner's "not jarring" (Dec 17): turning the window keeps the conversation, what is typed, and the line being read.
+await test('rotation keeps the conversation: the same thread, its draft, and the line at the top of the view', () => withPage({ width: 744, height: 1133, touch: true, query: '?view=board' }, async page => {
+  await page.evaluate(() => {
+    const words = 'The gate ran the browser walks again after the rebase, and every one of them passed on the second try. '
+    window.__frame.runner.push({ kind: 'thread', terminal: 't-orch' }, { row: { put: Array.from({ length: 120 }, (_, i) => ({ id: `long${i}`, v: 1, thread: 't-orch', ord: 100 + i, kind: i % 4 ? 'prose' : 'turn', text: `Line ${i}. ${words.repeat(1 + i % 5)}` })) } })
+  })
+  await settled(page)
+  const list = page.locator('[data-region="pane"] .v-list')
+  const read = () => list.evaluate(node => {
+    const top = node.getBoundingClientRect().top
+    const row = [...node.querySelectorAll('.v-row')].map(each => ({ at: each.getBoundingClientRect(), text: each.textContent.slice(0, 9) })).sort((a, b) => a.at.top - b.at.top).find(each => each.at.bottom > top + 1)
+    return { line: row?.text, bottom: node.scrollHeight - node.scrollTop - node.clientHeight, same: node === (window.__list ??= node) }
+  })
+  await page.locator('[data-region="pane"] textarea').fill('half a thought')
+  const turn = async (width, height) => { await resize(page, width, height); await page.waitForTimeout(150) }
+  // At the newest line it stays there.
+  assert.ok((await read()).bottom <= 2)
+  for (const size of [[1133, 744], [744, 1133]]) { await turn(...size); assert.ok((await read()).bottom <= 2, `the newest line at ${size}`) }
+  // Scrolled back, the line being read stays at the top, upright and landscape and on a phone.
+  await list.evaluate(node => { node.scrollTop = node.scrollHeight / 2 })
+  await page.waitForTimeout(150)
+  const was = (await read()).line
+  for (const size of [[1133, 744], [744, 1133], [1024, 1366], [1366, 1024], [744, 1133]]) {
+    await turn(...size)
+    const now = await read()
+    assert.deepEqual([now.line, now.same], [was, true], `${size}`)
+  }
+  // An iPhone turned upright shows its page, the Board; turned back, the conversation is where it was, and Home shows it there too.
+  await turn(844, 390)
+  assert.equal((await read()).line, was, 'on its side')
+  await turn(390, 844)
+  assert.equal(await page.locator('.g-pane').isVisible(), false)
+  await page.getByRole('link', { name: 'Home' }).tap()
+  await page.waitForTimeout(150)
+  assert.deepEqual([(await read()).line, (await read()).same], [was, true], 'full screen')
+  await turn(844, 390)
+  assert.deepEqual([(await read()).line, (await read()).same], [was, true], 'docked again')
+  assert.equal(await page.locator('[data-region="pane"] textarea').inputValue(), 'half a thought')
 }))
 
 await test('⌘⇧J folds the pane to a 48 px rail with its urgent glyph, and the choice is remembered', async () => {
@@ -213,7 +286,7 @@ await test('a phone: a tab bar, the orchestrator as Home, no sidebar', () => wit
   assert.equal(bar.y + bar.h, 844)
   await page.getByRole('link', { name: /Board/ }).click()
   assert.equal(await page.locator('.g-page').isVisible(), true)
-  assert.equal(await page.locator('.g-pane').count(), 0)
+  assert.equal(await page.locator('.g-pane').isVisible(), false)
   assert.equal((await route(page)).view, 'board')
   // Under an open ticket the tab you came from stays lit.
   await page.evaluate(() => window.__frame.nav.go({ workspace: 'w', screen: 'board', ticket: 'ov-1743', tab: null }))
@@ -520,7 +593,7 @@ await test('⌘\\ folds the sidebar at 1280 and opens it over the page below', (
   assert.equal(over.w, 232)
   assert.equal((await where(page)).region, 'sidebar')
   assert.equal(await page.locator('.g-sidebar-over .g-switch').isVisible(), true)
-  assert.equal((await box(page, '.g-page')).w, 1150 - 72 - 8 - 456, 'the page does not move')
+  assert.equal((await box(page, '.g-page')).w, 1150 - 72 - 8 - 400, 'the page does not move')
   await key(page, 'Escape')
   assert.equal(await page.locator('.g-sidebar-over').count(), 0)
 }))
@@ -588,7 +661,7 @@ for (const [name, width, height, touch] of [['1280', 1280, 800, false], ['1100 r
       assert.equal(at.ends.length, 1, `one right edge for counts and controls, got ${at.ends}`)
     }
     await check()
-    if ((await page.locator('.g-shell').getAttribute('data-viewport')) !== 'full') {
+    if ((await page.locator('.g-shell').getAttribute('data-sidebar')) !== 'full') {
       await key(page, `${mod}+\\`)
       assert.equal((await grid(page)).mode, 'full', 'the sidebar opened over the page')
       await check()
@@ -681,7 +754,7 @@ await test('reconnecting on a phone\'s ticket, which has its own head: the spinn
 // Screenshots: each width, light and dark.
 if (out) {
   for (const colorScheme of ['light', 'dark']) {
-    for (const [name, width, height] of [['1100', 1100, 760], ['1280', 1280, 800], ['1600', 1600, 900], ['phone', 390, 844]]) {
+    for (const [name, width, height] of [['744', 744, 1133], ['1024', 1024, 1366], ['1100', 1100, 760], ['1280', 1280, 800], ['1600', 1600, 900], ['phone', 390, 844]]) {
       const { context, page } = await open({ width, height, colorScheme, desktop: width > 700 })
       await page.waitForTimeout(100)
       if (name === 'phone') await page.evaluate(() => window.__frame.nav.go({ workspace: 'w', screen: 'home', ticket: null, tab: null }))

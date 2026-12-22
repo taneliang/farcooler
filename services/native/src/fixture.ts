@@ -74,3 +74,23 @@ export function boardRead(now: number): { today: number; workspace: string; summ
   })
   return { today, workspace: WORKSPACE, summaries }
 }
+
+/// The orchestrator's seat and its thread (ov-2025): long enough to scroll, with each kind of line the pane draws
+/// often, so the pane is drawn without a runner.
+export const ORCHESTRATOR = 'orchestrator'
+export function orchestratorAgent(): object {
+  return { id: 'a-orch', v: 1, terminal: ORCHESTRATOR, label: 'Orchestrator', orchestrator: true, glyph: 'run', rank: 0, workspace: WORKSPACE }
+}
+const SAID = [
+  'Two landings overnight, both green.\n\n- **ov-1907** keeps the tab across a reload.\n- **ov-1931** pages older rows by 100.\n\nThe push notifications ticket failed its gate on one flaky test; it is running again.',
+  'The Keystore ticket is waiting on you: the emulator has no secure hardware, so its key says it is software-backed. The code and the check are done.',
+  'Started **ov-1954** and **ov-1953**. Each has a worktree of its own, and I will say when either asks for something.',
+  'Nothing new since the last landing. The backlog has twenty tickets, and the next four in To Do are small.',
+]
+const ASKED = ['What landed overnight?', 'What is waiting on me?', 'Start the next two tickets.', 'Anything else?']
+export function orchestratorThread(): object[] {
+  return Array.from({ length: 48 }, (_, i) => {
+    const row = { id: `r${i}`, v: 1, thread: ORCHESTRATOR, ord: i + 1 }
+    return i % 2 ? { ...row, kind: 'prose', text: SAID[(i >> 1) % SAID.length] } : { ...row, kind: 'turn', text: ASKED[(i >> 1) % ASKED.length] }
+  })
+}

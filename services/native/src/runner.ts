@@ -8,7 +8,7 @@
 
 import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
-import { WORKSPACE } from './fixture'
+import { ORCHESTRATOR, orchestratorAgent, orchestratorThread, WORKSPACE } from './fixture'
 
 /// The core's answers for the fixture, as JSON text: `glacierNeeds` of
 /// `needsList` and `glacierBoard` of `boardRead`, each `{changes}`.
@@ -22,6 +22,8 @@ export function fixtureRunner(projected: Projected): MemoryRunner {
   const runner = new MemoryRunner()
   runner.push({ kind: 'needs' }, changes(projected.needs))
   runner.push({ kind: 'board', workspace: WORKSPACE }, changes(projected.board))
+  runner.push({ kind: 'agents', workspace: WORKSPACE }, { agent: { put: [orchestratorAgent()] } } as Changes)
+  runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: orchestratorThread() } } as Changes)
   runner.onWrite = async write => {
     if (write.action === 'answer') runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
     return null

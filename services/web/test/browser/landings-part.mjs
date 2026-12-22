@@ -266,12 +266,12 @@ await test('review rounds: on a lone ticket\'s row and on each commit of several
   assert.equal(await row(page, 'ov-1705').locator('.g-commit .g-landing-rounds').allInnerTexts().then(t => t.join('|')), '2 review rounds')
 }))
 
-// ov-1978's design review: beside the orchestrator a 1280 list is about 580 px, and at 768
-// it is 640; the rounds give way at both so the title keeps its room, and an opened row
-// says them. 1024's 896 px list has the room and keeps them.
+// ov-1978's design review: beside the orchestrator a 1024 or 1280 list is 584 px; the rounds
+// give way so the title keeps its room, and an opened row says them. 1024's 896 px list,
+// with the orchestrator folded, has the room and keeps them.
 const listWidth = page => page.locator('.g-landings .g-body').evaluate(n => n.clientWidth)
 const shown = (page, key) => line(page, key).locator('.g-landing-rounds').evaluate(n => n.checkVisibility())
-for (const width of [1280, 768]) {
+for (const width of [1280, 1024]) {
   await test(`at ${width} a narrow list leaves a closed row's rounds out, so the title keeps its room`, () => withPage({ width }, async page => {
     assert.ok(await listWidth(page) < 720)
     assert.deepEqual([await shown(page, 'ov-1736'), await shown(page, 'ov-1741'), await shown(page, 'ov-1731')], [false, false, false])
@@ -287,7 +287,20 @@ for (const width of [1280, 768]) {
     assert.equal(await shown(page, 'ov-1736'), true)
   }))
 }
-await test('at 1024 the rounds have the room and stay', () => withPage({ width: 1024 }, async page => {
+for (const width of [744, 834]) {
+  await test(`at ${width}, beside the orchestrator, the rows are a phone's and the title has the room`, () => withPage({ width, height: 1133 }, async page => {
+    assert.equal((await row(page, 'ov-1748').boundingBox()).height, 48)
+    const title = (await line(page, 'ov-1736').locator('.g-title').boundingBox()).width
+    assert.ok(title > 100, `ov-1736's title is ${title} px`)
+    await line(page, 'ov-1736').click()
+    await settled(page)
+    assert.equal(await row(page, 'ov-1736').locator('.g-landing-said').first().isVisible(), true, 'opened, it says why it failed')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }))
+}
+await test('at 1024 with the orchestrator folded the rounds have the room and stay', () => withPage({ width: 1024 }, async page => {
+  await page.getByRole('button', { name: 'Fold the orchestrator' }).click()
+  await settled(page)
   assert.ok(await listWidth(page) >= 720)
   assert.deepEqual([await shown(page, 'ov-1736'), await shown(page, 'ov-1741'), await shown(page, 'ov-1731')], [true, true, true])
   assert.ok((await line(page, 'ov-1736').locator('.g-title').boundingBox()).width > 200)

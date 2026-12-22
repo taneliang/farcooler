@@ -5,7 +5,11 @@
 
 export function linkPaths(checks: readonly { name: string; path: string }[]): Record<string, string> {
   return {
-    Home: '', Needs: 'needs', Orchestrator: 'orchestrator', Board: 'board', WebBoard: 'web-board', Runner: 'runner', Ticket: 'ticket/:key',
+    Home: '', Needs: 'needs', Board: 'board', WebBoard: 'web-board', Runner: 'runner', Ticket: 'ticket/:key',
     ...Object.fromEntries(checks.map(check => [check.name, check.path])),
   }
 }
+
+/// A link to the orchestrator. It is the frame's pane, not a screen of the
+/// stack (ov-2025), so the app opens it itself and the page under it stays.
+export const isOrchestrator = (url: string | null): boolean => !!url && /^[^:]+:\/\/(?:[^/?#]*\/)?orchestrator\/?(?:[?#]|$)/.test(url)

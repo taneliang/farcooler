@@ -1,14 +1,15 @@
 /// The sidebar (ov-1751 §2): the workspace switcher, Search, the four
 /// screens, the Agents list, and the runner and Settings at the foot. At
-/// 1280 px and up it is 232 px wide; from 1100 to 1279 (and below) it folds
-/// to a 72 px rail of icons, agent glyphs and the Needs you count.
+/// 1280 px and up it is 232 px wide; below, it folds to a 72 px rail of icons,
+/// agent glyphs and the Needs you count. A phone on its side has the rail too,
+/// with Home for the orchestrator, which isn't docked there.
 ///
 /// It is one tab stop with the arrows inside it (ov-1751 §4): every control
 /// in it is a stop of one rover, and the Agents list is one of them. The
 /// list is virtualized and reads the shared store through selectors, so a
 /// board of any size, or an agent changing, costs the sidebar one row.
 
-import { memo, useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { memo, useCallback, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { Button, IconButton, SidebarItem, Tooltip } from '../../ui'
 import { Icon, Linking, StatusGlyph } from '../../ui/states'
@@ -20,6 +21,7 @@ import { agentIds, agentOf, agentOfTicket, glyphOf, launchOf, needCount } from '
 import { sameItems, useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { SCREEN_ORDER } from './commands'
 import { chord, GO_KEYS } from './keys'
+import { useTouch } from '@farcooler/screens/touch'
 import type { SidebarMode } from '@farcooler/glacier-core/select/layout'
 import type { ShellWords } from './words'
 
@@ -27,15 +29,7 @@ import type { ShellWords } from './words'
 export const AGENT_ROW_HEIGHT = 28
 export const AGENT_ROW_HEIGHT_TOUCH = 44
 
-const COARSE = '(pointer: coarse)'
-const watchPointer = (changed: () => void): (() => void) => {
-  const query = matchMedia(COARSE)
-  query.addEventListener('change', changed)
-  return () => query.removeEventListener('change', changed)
-}
-const coarsePointer = (): boolean => matchMedia(COARSE).matches
-
-const ICONS = Object.freeze({ needs: 'inbox', board: 'kanban', plan: 'route', landings: 'git-merge', home: 'house' } as const)
+const ICONS = Object.freeze({ needs: 'inbox', board: 'kanban', plan: 'route', landings: 'git-merge', home: 'message-square' } as const)
 
 export interface SidebarProps {
   words: ShellWords
@@ -61,6 +55,8 @@ export interface SidebarProps {
   region: boolean
   /// The desktop window draws the traffic lights over the top strip.
   lights: boolean
+  /// The orchestrator is a screen of its own here, not docked: Home is offered.
+  home?: boolean
   onGo(screen: Screen): void
   onSearch(): void
   onSwitch(): void
@@ -74,7 +70,7 @@ export interface SidebarProps {
 export function Sidebar(props: SidebarProps): ReactNode {
   const { words, mode, route, mac } = props
   const rail = mode === 'rail'
-  const rowHeight = useSyncExternalStore(watchPointer, coarsePointer) ? AGENT_ROW_HEIGHT_TOUCH : AGENT_ROW_HEIGHT
+  const rowHeight = useTouch() ? AGENT_ROW_HEIGHT_TOUCH : AGENT_ROW_HEIGHT
   const { actions, store } = useGlacier()
   const needs = useSelector(needCount)
   const ids = useSelector(useCallback((state: State) => agentIds(state, props.here), [props.here]), sameItems)
@@ -157,6 +153,7 @@ export function Sidebar(props: SidebarProps): ReactNode {
         <Tooltip name={words.search} keys={chord(mac, 'k')}>
           <SidebarItem {...stopProps('search')} icon="search" label={words.search} collapsed={rail} titled={false} onClick={props.onSearch} />
         </Tooltip>
+        {props.home && item('home')}
         {SCREEN_ORDER.map(screen => item(screen, screen === 'needs' && !props.firstRun ? needs : undefined))}
       </div>
       <div className="g-sb-agents">

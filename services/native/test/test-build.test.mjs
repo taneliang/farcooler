@@ -13,7 +13,7 @@ import { after, test } from 'node:test'
 import { promisify } from 'node:util'
 
 import { getStateFromPath } from '@react-navigation/core'
-import { linkPaths } from '../src/links.ts'
+import { isOrchestrator, linkPaths } from '../src/links.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
@@ -76,6 +76,10 @@ test('a link to a check names no screen in a normal build', () => {
   const at = (path, checks) => getStateFromPath(path, { screens: linkPaths(checks) })
   for (const path of ['device?run=1', 'device', 'core?run=1', 'lock?run=1']) assert.equal(at(path, []), undefined, path)
   assert.equal(at('needs', []).routes.at(-1).name, 'Needs')
+  // The orchestrator is the frame's pane, not a screen (ov-2025): the app opens it itself.
+  assert.equal(at('orchestrator', []), undefined)
+  for (const url of ['farcooler-spike://orchestrator', 'http://127.0.0.1:80/orchestrator?at=x']) assert.equal(isOrchestrator(url), true, url)
+  for (const url of [null, 'farcooler-spike://needs', 'farcooler-spike://runner?at=http://a/orchestrator']) assert.equal(isOrchestrator(url), false, String(url))
   assert.deepEqual(at('device?run=1', [{ name: 'Device', path: 'device' }]).routes.at(-1).params, { run: '1' })
 })
 

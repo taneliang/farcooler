@@ -3,7 +3,7 @@
 // browser enrolled from the runner's CLI, a runner switched to, an agent
 // started on a checkout, its terminal lost, recovered, watched, taken over and
 // dropped, its question answered, its diff read, its landing followed and its
-// ticket found by ⌘K (ov-1897)
+// ticket found by ⌘K (ov-1897), the orchestrator giving way on a tablet (ov-2038)
 // (workday-steps.mjs), then shells and agents started, exited and restarted on
 // each runner (terminals-walk.mjs).
 //
@@ -17,7 +17,7 @@ import { appWalk, authenticator, enrolling, failures, makePasskey, me, origin, r
 import { atWork, runCommand } from './frame-steps.mjs'
 import { terminalsWalk } from './terminals-walk.mjs'
 import { connectIfAsked } from './walk-parts.mjs'
-import { answerNeed, assert, chooseCheckout, CONNECTED, findTicket, followLanding, LIVE, nativeTakeover, newTerminal, recoverLost, reviewChanges, secondTab, startAgent, tmuxOutage, typingHere, wait } from './workday-steps.mjs'
+import { answerNeed, assert, chooseCheckout, CONNECTED, findTicket, followLanding, LIVE, nativeTakeover, newTerminal, recoverLost, reviewChanges, secondTab, sheetGivesWay, startAgent, tmuxOutage, typingHere, wait } from './workday-steps.mjs'
 
 await appWalk(async () => {
   const { context, page, passkeys } = session
@@ -117,6 +117,7 @@ await appWalk(async () => {
   await reviewChanges(page)
   await followLanding(page, second.dir)
   await findTicket(page, shoot)
+  await sheetGivesWay(page, shoot)
 
   const walk = { cli: workdayCli, shoot, failures }
   await terminalsWalk({ ...walk, page, runtime: second.runtime, label: 'build-box', agents: true, chooseCheckout: () => chooseCheckout(page), work: newTerminal(page), assert, wait })

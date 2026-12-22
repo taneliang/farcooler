@@ -18,6 +18,9 @@
 // (ov-2046, src/dom/lock.ts). Expo's own web view for DOM components has no
 // such locks, so it is left out: a component that asks for it fails to draw.
 //
+// src/shared/web.ts says a bundle is the web client; none of Metro's is, so each
+// gets web.app.ts (ov-2025).
+//
 // src/test-setup holds nothing in a normal build; a test build (test-build.js,
 // ov-2044) gets its on.tsx instead.
 const path = require('path')
@@ -62,6 +65,7 @@ config.resolver.resolveRequest = (context, name, platform) => {
   if (held) return held
   const found = (resolveRequest ?? context.resolveRequest)(context, name, platform)
   if (testBuild.on() && found.filePath === path.join(testSetup, 'index.ts')) return { ...found, filePath: path.join(testSetup, 'on.tsx') }
+  if (found.filePath === path.join(__dirname, 'src/shared/web.ts')) return { ...found, filePath: path.join(__dirname, 'src/shared/web.app.ts') }
   return found
 }
 module.exports = config

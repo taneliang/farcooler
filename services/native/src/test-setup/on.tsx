@@ -15,6 +15,7 @@ import { watchNeeds, watchThread } from './watch'
 /// in Far Cooler Test?" about one from `simctl openurl`, which exits 0 with no
 /// one there to answer. Launch arguments are in the app's defaults, for that
 /// launch only.
+/// `-fcRun needs`, `board` and `orchestrator` open the app there, on the stand-in runner (scripts/ios-shell-shots.sh).
 const run: unknown = Platform.OS === 'ios' ? Settings.get('fcRun') : null
 
 export const testSetup: TestSetup | null = {

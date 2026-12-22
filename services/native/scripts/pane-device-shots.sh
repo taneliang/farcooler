@@ -105,12 +105,14 @@ threads=$(count 'runner: thread')
 sent=$(count 'runner: sent')
 turn 0
 open "$link"
-want 'runner: thread' "$threads" 'e.rows >= 0' 900
 if [ "$form" = phone ]; then
-  want 'runner: dock' "$docks" 'e.pane === null' 120
+  # Nothing reads the thread until the pane is asked for (ov-2025).
+  want 'runner: dock' "$docks" 'e.pane === null' 900
+  sleep 5
   shot needs
   open 'farcooler-spike-test://orchestrator'
-  sleep 5
+  want 'runner: thread' "$threads" 'e.rows >= 0' 120
+  sleep 2
   shot pane-read
   type_and_send
   want 'runner: sent' "$sent" true 600
@@ -123,6 +125,7 @@ if [ "$form" = phone ]; then
   shot pane-landscape
   turn 0
 else
+  want 'runner: thread' "$threads" 'e.rows >= 0' 900
   want 'runner: dock' "$docks" 'e.width >= 744 && e.height > e.width && e.pane !== null' 120
   sleep 5
   shot upright-read

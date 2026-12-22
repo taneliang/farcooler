@@ -9,8 +9,9 @@
 //    in `types`, and only the packages listed. The model is imported as
 //    '@farcooler/glacier-core/<layer>/<file>'.
 //    A screen drawn in React Native on every platform (ov-2005) lives in
-//    services/native/src/shared, and only the screens layer imports it, as
-//    '@farcooler/screens/<file>', to hand it the web's kit.
+//    services/native/src/shared, and only the screens and shell layers import
+//    it, as '@farcooler/screens/<file>': a screen to hand it the web's kit, the
+//    shell for the one Frame (ov-2025).
 // 2. Nothing outside glacier/ imports a Glacier module but glacier/app.tsx,
 //    and nothing in glacier/ imports the rest of the client, except that the
 //    shell, screens and app layers draw with the design system (src/client/ui,
@@ -47,7 +48,7 @@ const GLACIER = join(CLIENT, 'glacier')
 /// imported by (the web build, vitest, tsc and Metro each map it to CORE).
 const CORE = resolve(web, '../glacier-core/src')
 export const CORE_PACKAGE = '@farcooler/glacier-core'
-/// The screens shared with services/native (ov-2005), for the screens layer.
+/// The screens and the frame shared with services/native (ov-2005, ov-2025), for the layers that draw them.
 export const SCREENS_PACKAGE = '@farcooler/screens'
 const CORE_LAYERS = Object.freeze(['protocol', 'store', 'sync', 'select'])
 const BASELINE = join(here, 'glacier-lint-baseline.json')
@@ -189,7 +190,7 @@ export function lintGlacier(file, text) {
     if (spec.startsWith(CORE_PACKAGE + '/')) {
       target = join(CORE, spec.slice(CORE_PACKAGE.length + 1))
     } else if (!spec.startsWith('.')) {
-      if (layer === 'screens' && spec.startsWith(SCREENS_PACKAGE + '/')) continue
+      if ((layer === 'screens' || layer === 'shell') && spec.startsWith(SCREENS_PACKAGE + '/')) continue
       if (!rules.packages.includes(spec)) at(line, `the ${layer} layer may not import the package '${spec}'`)
       continue
     } else {
@@ -305,6 +306,8 @@ function selfTest() {
     ['glacier may not import the old client', g('screens/a.tsx', "import { shell } from '../../shell/store'"), 1],
     ['the design system index index counts', g('shell/a.tsx', "import { Button } from '../../ui'"), 0],
     ['the shell layer may use the design system', g('shell/a.tsx', "import { Button } from '../../ui/button'"), 0],
+    ['the shell may draw the shared frame', g('shell/a.tsx', "import { Frame } from '@farcooler/screens/Frame'"), 0],
+    ['components may not draw a shared screen', g('components/a.tsx', "import { Frame } from '@farcooler/screens/Frame'"), 1],
     ['screens may use the design system', g('screens/a.tsx', "import { Icon } from '../../ui/states'"), 0],
     ['the store may not use the design system', c('store/a.ts', "import { Icon } from '../../../web/src/client/ui/states'"), 1],
     ['components stay free of the design system', g('components/a.tsx', "import { Icon } from '../../ui/states'"), 1],

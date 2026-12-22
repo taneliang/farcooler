@@ -23,11 +23,9 @@ import { VirtualList } from '../components/list/VirtualList'
 import type { Entity, Repair } from '@farcooler/glacier-core/protocol/messages'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { rowHeight } from '@farcooler/glacier-core/select/layout'
+import { useTouch } from '@farcooler/screens/touch'
 import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type LandingLine } from '@farcooler/glacier-core/select/landings'
-
-/// A row's height in px until it is measured (ov-1751: 36 on a desktop, 48 on a phone).
-const ROW_HEIGHT = 36
-const PHONE_ROW_HEIGHT = 48
 
 /// The page's own words, from the core (`glacierLandingsWords`).
 export interface LandingsWords {
@@ -76,6 +74,7 @@ interface Shared {
 export function Landings(props: LandingsProps): ReactNode {
   const { workspace, words, age, onChanges } = props
   const { actions, store, sync } = useGlacier()
+  const touch = useTouch()
   useTopic({ kind: 'landings', workspace })
   const topicKey = `landings:${workspace}`
   const view = useSelector(useMemo(() => landingsView(workspace), [workspace]), sameLandings)
@@ -122,7 +121,7 @@ export function Landings(props: LandingsProps): ReactNode {
             count={lines.length}
             keyOf={keyOf}
             row={row}
-            estimate={props.phone ? PHONE_ROW_HEIGHT : ROW_HEIGHT}
+            estimate={rowHeight(!!props.phone, touch)}
             activeKey={activeKey}
             onActive={key => actions.activate('landings', key)}
             onOpen={i => { if (!lines[i].startsWith('head:')) toggle(idOf(lines[i])) }}

@@ -7,6 +7,21 @@ The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
     npm run updates:publish  export the JavaScript, unsigned, to the local update server
     npm run release:check -- <apk>  may this APK be given to anyone?
 
+## The frame (ov-2025)
+
+`src/shared/Frame.tsx` is the one frame of the app and the web client: the
+navigation, the page, and the orchestrator docked beside it from 744 px. The
+widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
+`src/screens/AppNav.tsx` and the pane's head in `src/App.tsx`.
+
+    npx expo export --platform web --output-dir DIR
+    node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
+    npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
+    scripts/ios-shell-shots.sh <test build's .app> SHOTS                 on Simulators (a Mac)
+
+To take the Simulator screenshots in CI, run the Native workflow by hand with
+`shell_shots` on; they are in its `ios-simulator` artifact.
+
 ## The test build (ov-2044)
 
 The device checks, the core's cost screen and the log the walks wait on talk to

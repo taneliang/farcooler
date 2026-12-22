@@ -19,12 +19,15 @@
 /// - First run: what it does, and three asks. With nothing running in the
 ///   orchestrator's place (ov-1896): why, and Restart or Start.
 ///
+/// - Turned, or moved between docked and full screen, the list keeps the line
+///   at the top of the view there (ov-2025), though every row wraps anew.
+///
 /// What it leaves to later tickets: attaching files (the bridge refuses a
 /// message with files: ov-1964), a file's picture (named, with its size), and
 /// the web's keys (J / K, ⌘J), which come with a hardware keyboard on iPad.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { agentOf, glyphOf, launchOf, seatOf } from '@farcooler/glacier-core/select/agents'
@@ -32,7 +35,7 @@ import { rowOf } from '@farcooler/glacier-core/select/board'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { draftOf, landingOf, needOf, orchestratorTerminal, primaryQuestion, refusalOf, sameThread, sent, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
-import { localLine, paneSays } from '../pane'
+import { localLine, offsetOf, paneSays, placeAt, type Place } from '../pane'
 import { blocks, type Span } from '../prose'
 import { useTheme, type Theme } from '../shared/theme'
 
@@ -112,7 +115,9 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   }), [words, workspace, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.onOpenTicket, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])
-  const renderItem = useCallback(({ item }: { item: string }) => <Line line={item} shared={shared} />, [shared])
+  const kept = useKeptPlace(newestFirst)
+  const { measured } = kept
+  const renderItem = useCallback(({ item }: { item: string }) => <View onLayout={e => measured(item, e)}><Line line={item} shared={shared} /></View>, [shared, measured])
   const older = useCallback(() => { if (topic) void sync.older(topic) }, [sync, topic])
 
   return (
@@ -133,6 +138,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
         <View style={styles.center}><ActivityIndicator /></View>
       ) : (
         <FlatList
+          {...kept.list}
           inverted
           data={newestFirst}
           keyExtractor={line => line}
@@ -142,7 +148,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
           onEndReachedThreshold={0.5}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.thread}
+          contentContainerStyle={threadPad}
         />
       )}
       {seat && !opening && <Seat seat={seat} workspace={workspace} styles={styles} />}
@@ -182,6 +188,55 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
       </View>
     </KeyboardAvoidingView>
   )
+}
+
+/// How long after a turn the rows go on wrapping to the new width.
+const SETTLE_MS = 600
+const PAD = 12
+
+/// The list's place in the thread, held while the rows wrap to a new width: the line at the top of the view stays there.
+/// At the newest line there is nothing to hold, since the list is inverted.
+function useKeptPlace(lines: readonly string[]) {
+  const ref = useRef<FlatList<string>>(null)
+  const heights = useRef(new Map<string, number>()).current
+  const now = useRef({ lines, offset: 0, height: 0, width: 0, hidden: false, place: null as Place | null, holding: null as ReturnType<typeof setTimeout> | null })
+  now.current.lines = lines
+  const settle = useCallback(() => {
+    const at = now.current
+    if (!at.holding || !at.place) return
+    const top = offsetOf(at.lines, heights, at.place)
+    if (top !== null) ref.current?.scrollToOffset({ offset: Math.max(0, top + PAD - at.height), animated: false })
+  }, [heights])
+  const release = useCallback(() => {
+    if (now.current.holding) clearTimeout(now.current.holding)
+    now.current.holding = null
+  }, [])
+  useEffect(() => release, [release])
+  const onScroll = useCallback(({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const at = now.current
+    // A size not heard of yet is a turn under way: this scroll is the list's own, not the person's.
+    if (at.holding || at.hidden || !e.layoutMeasurement.width || Math.abs(e.layoutMeasurement.width - at.width) > 1) return
+    at.offset = e.contentOffset.y
+    at.place = at.offset > 2 ? placeAt(at.lines, heights, at.offset + at.height - PAD) : null
+  }, [heights])
+  const onLayout = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+    const at = now.current
+    // Hidden behind a phone's page: the list may lose its scroll, so the place is put back when it shows again.
+    if (!layout.width || !layout.height) { at.hidden = true; return }
+    const turned = at.hidden || (at.width !== 0 && (layout.width !== at.width || layout.height !== at.height))
+    Object.assign(at, { width: layout.width, height: layout.height, hidden: false })
+    if (!turned || !at.place) return
+    release()
+    at.holding = setTimeout(() => { at.holding = null }, SETTLE_MS)
+    settle()
+  }, [release, settle])
+  const measured = useCallback((line: string, { nativeEvent: { layout } }: LayoutChangeEvent) => {
+    if (!layout.height || heights.get(line) === layout.height) return
+    heights.set(line, layout.height)
+    settle()
+  }, [heights, settle])
+  const list = useMemo(() => ({ ref, onScroll, onLayout, onContentSizeChange: settle, onScrollBeginDrag: release, scrollEventThrottle: 16 }), [onScroll, onLayout, settle, release])
+  return { list, measured }
 }
 
 interface Shared {
@@ -234,7 +289,7 @@ function Row({ id, shared }: { id: string; shared: Shared }): ReactNode {
     const { detail } = row
     return (
       <View style={styles.row}>
-        <Pressable onPress={() => shared.onToggle(id)} accessibilityRole="button" accessibilityState={{ expanded: open }}>{line}</Pressable>
+        <Pressable onPress={() => shared.onToggle(id)} hitSlop={8} accessibilityRole="button" accessibilityState={{ expanded: open }}>{line}</Pressable>
         {open && (
           <View style={styles.detail}>
             <Text style={styles.detailName}>{detail.name}</Text>
@@ -431,12 +486,12 @@ type Styles = ReturnType<typeof make>
 const cache = new WeakMap<Theme, Styles>()
 const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
 
+const threadPad = { paddingVertical: PAD }
 const mono = Platform.select({ ios: 'Menlo', default: 'monospace' })
 const make = (t: Theme) => StyleSheet.create({
   pane: { flex: 1, backgroundColor: t.bgPanel },
   local: { color: t.text, fontSize: 13, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: t.bgCard },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  thread: { paddingVertical: 12 },
   flex: { flex: 1 },
   row: { paddingHorizontal: 16, paddingVertical: 6, gap: 4 },
   text: { color: t.text, fontSize: 15, lineHeight: 21 },
@@ -469,7 +524,7 @@ const make = (t: Theme) => StyleSheet.create({
   card: { marginHorizontal: 12, marginVertical: 6, padding: 14, gap: 8, borderRadius: 12, backgroundColor: t.bgCard },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4 },
-  button: { minHeight: 40, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  button: { minHeight: 44, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   buttonPressed: { opacity: 0.7 },
   primary: { backgroundColor: t.accent },
   secondary: { backgroundColor: t.bgPanel, borderWidth: StyleSheet.hairlineWidth, borderColor: t.borderStrong },
@@ -487,8 +542,8 @@ const make = (t: Theme) => StyleSheet.create({
   notSent: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 6 },
   notSentText: { flex: 1, color: t.dangerText, fontSize: 14 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
-  box: { flex: 1, minHeight: 40, maxHeight: 160, borderRadius: 12, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, fontSize: 16, color: t.text, backgroundColor: t.bgCard },
-  send: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent },
+  box: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: 12, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, fontSize: 16, color: t.text, backgroundColor: t.bgCard },
+  send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent },
   sendMark: { color: t.onAccent, fontSize: 20, fontWeight: '700' },
   stop: { backgroundColor: t.text },
   stopMark: { width: 12, height: 12, borderRadius: 2, backgroundColor: t.bgPanel },

@@ -3,17 +3,20 @@
 /// the command palette. Every screen ticket fills `page`; the pane ticket
 /// (ov-1743) fills `pane`. Nothing here knows what a screen shows.
 ///
-/// - Widths: 232 px sidebar from 1280; a 72 px rail from 1100 to 1279 (and
-///   below, down to a phone); the pane docked from 1100 up, otherwise a
-///   rail that opens as a sheet; a phone has a tab bar and the orchestrator
-///   as its home.
+/// - Which of these goes where at a width is the shared Frame's
+///   (services/native/src/shared/Frame.tsx, ov-2025), which the app draws too:
+///   from 744 px the orchestrator is docked beside the page; under it, it is
+///   the phone's home.
 /// - Where you are is the URL, read from the navigator. Moving is
 ///   `history.pushState`: no click, key or palette command reloads the page.
 /// - The pane's mode is the store's (`ui.paneHome`, `ui.sheet`, `ui.paneHold`)
-///   with the width and the first run, through `paneMode`.
+///   with the layout and the first run, through `paneMode`.
 /// - The frame renders on the route, the viewport, the pane's mode and the
 ///   palette: a list scrolling or a ticket changing renders none of it (the
 ///   palette reads the tickets it searches, in Palette.tsx).
+
+// First: where react-native-web writes its CSS, before it loads.
+import '../components/rnw/sheet'
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
@@ -24,15 +27,16 @@ import { parseRoute, type Route, type Screen } from '../route/route'
 import { agentIds, askOf, orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
 import { orchestratorTerminal } from '@farcooler/glacier-core/select/thread'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
-import { paneMode, sidebarMode, viewportOf, type Viewport } from '@farcooler/glacier-core/select/layout'
+import { narrowPage, paneMode, sidebarMode } from '@farcooler/glacier-core/select/layout'
 import type { PaneMode } from '@farcooler/glacier-core/store/store'
+import { Frame, useLayout } from '@farcooler/screens/Frame'
 import { commandRoute, paletteCommands, SCREEN_ORDER, type Tool } from './commands'
 import { trafficPosition, type DesktopBridge } from './desktop'
 import { focusRegion, isPlace, nextRegion, pageEntry, regionOf, regionsIn } from './focus'
 import { chord, contextOf, Keymap, type Do } from './keys'
 import type { Navigator } from './navigator'
 import { Palette } from './Palette'
-import { Pane } from './Pane'
+import { Pane, PaneRail } from './Pane'
 import { Sidebar } from './Sidebar'
 import { TabBar } from './TabBar'
 import type { ShellWords } from './words'
@@ -71,7 +75,7 @@ export interface ShellProps {
   /// The Electron wrapper's bridge, when the page runs inside it.
   desktop: DesktopBridge | null
   /// The page for `route`: the screen's own head and list. `phone`: the
-  /// window is a phone's width, where lists draw their phone rows. `shown`: it
+  /// page is a phone's width, where lists draw their phone rows. `shown`: it
   /// is on screen, not held behind the orchestrator (a phone's Home).
   page(route: Route, phone: boolean, shown: boolean): ReactNode
   /// The pane's thread and composer, in its current mode, beside the page at
@@ -95,17 +99,13 @@ export interface PaneAt {
   openAgent(agent: Entity<'agent'>): void
 }
 
-const subscribeViewport = (notify: () => void): (() => void) => {
-  window.addEventListener('resize', notify)
-  return () => window.removeEventListener('resize', notify)
-}
-const viewportNow = (): Viewport => viewportOf(window.innerWidth)
-
 export function Shell(props: ShellProps): ReactNode {
   const { words, nav, mac } = props
   const { actions, store } = useGlacier()
-  const viewport = useSyncExternalStore(subscribeViewport, viewportNow, viewportNow)
-  const phone = viewport === 'phone'
+  const layout = useLayout()
+  // Too narrow to dock the orchestrator: it is the home screen.
+  const phone = layout.dock === null
+  const tabs = layout.nav === 'tabs'
   const href = useSyncExternalStore(nav.subscribe, nav.read, nav.read)
   const route = useMemo(() => parseRoute(new URL(href), phone ? 'home' : 'board'), [href, phone])
   // A desktop window has no home page: the orchestrator is the pane.
@@ -128,11 +128,12 @@ export function Shell(props: ShellProps): ReactNode {
   const params = new URL(href).searchParams
   const firstRun = props.firstRun && !params.has('terminal') && !params.has('ticket') && (params.get('view') ?? 'board') === 'board'
 
-  const mode = useSelector(useCallback(state => paneMode(state.ui, viewport, firstRun), [viewport, firstRun]))
+  const mode = useSelector(useCallback(state => paneMode(state.ui, layout, firstRun), [layout, firstRun]))
+  const held = useSelector(state => state.ui.paneHold)
   const sidebarOver = useSelector(state => state.ui.sidebarOver)
   const folded = useSelector(state => state.ui.sidebarFolded)
   const urgent = useSelector(useMemo(() => orchestratorUrgent(props.workspace), [props.workspace]))
-  const side = props.bare ? 'none' : sidebarMode(viewport, folded)
+  const side = props.bare ? 'none' : sidebarMode(layout, folded)
   // On a phone the pane is the home tab; on the others it takes over only at first run.
   const legacy = !!props.legacy && !params.has('view')
   // What the sidebar lights: the frame's screen, or while an old page shows, the screen it stands for (none for a terminal).
@@ -159,6 +160,7 @@ export function Shell(props: ShellProps): ReactNode {
     const was = nav.read()
     nav.screen(parseRoute(new URL(was), 'board'), target)
     actions.setSidebarOver(false)
+    actions.setSheet(false)
     // Already there: nothing is drawn anew, so the list is given the focus here.
     if (nav.read() === was && root.current) pageEntry(root.current)?.focus({ preventScroll: true })
   }, [nav, actions])
@@ -199,8 +201,8 @@ export function Shell(props: ShellProps): ReactNode {
   /// full one over the page, or close it.
   const toggleSidebar = (): void => {
     const ui = store.read().ui
-    if (viewport === 'full') actions.foldSidebar(!ui.sidebarFolded)
-    else if (viewport !== 'phone') actions.setSidebarOver(!ui.sidebarOver)
+    if (layout.nav === 'full') actions.foldSidebar(!ui.sidebarFolded)
+    else if (!tabs) actions.setSidebarOver(!ui.sidebarOver)
   }
 
   // ⌘J: the composer, and back to where you were.
@@ -281,6 +283,16 @@ export function Shell(props: ShellProps): ReactNode {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [keymap, store, actions])
 
+  // An open sheet gives way to whatever was opened, and to a press anywhere outside it, which then lands (ov-2038).
+  useEffect(() => { if (store.read().ui.sheet) actions.setSheet(false) }, [store, actions, screen, route.ticket, terminal])
+  useEffect(() => {
+    const host = root.current
+    if (mode !== 'overlay' || !host) return
+    const press = (event: PointerEvent): void => { if (!(event.target as Element).closest('.g-pane')) actions.setSheet(false) }
+    host.addEventListener('pointerdown', press, true)
+    return () => host.removeEventListener('pointerdown', press, true)
+  }, [mode, actions])
+
   // Focus starts in the page.
   useEffect(() => {
     if (root.current && (document.activeElement === document.body || !document.activeElement)) focusRegion(root.current, 'page')
@@ -354,56 +366,64 @@ export function Shell(props: ShellProps): ReactNode {
       words={words} mode={over ? 'full' : side} route={route} href={hrefOf} screen={lit} terminal={terminal} firstRun={firstRun} workspace={workspaceName}
       here={props.workspace}
       runner={props.runner} mac={mac} region={over || !sidebarOver} lights={desktop === 'mac'} lost={props.lost ?? 0}
-      onGo={go} onSearch={() => openPalette('all')} onSwitch={() => openPalette('workspaces')} onSettings={props.onSettings}
+      home={phone} onGo={go} onSearch={() => openPalette('all')} onSwitch={() => openPalette('workspaces')} onSettings={props.onSettings}
       onRunner={props.onRunner ?? props.onSettings} onLost={props.onLost}
       onToggle={toggleSidebar} onOpenAgent={openAgent}
     />
   )
+  const pageRows = narrowPage(layout, mode)
   return (
-    <div ref={root} className="g-shell" data-viewport={viewport} data-sidebar={side} data-pane={paneHidden ? 'none' : mode}
-      data-desktop={desktop} data-screen={screen} data-workspace={props.workspace || undefined}>
-      <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
-      {/* An open ticket's own head, or a terminal page's, is the top bar on a phone: Back, its name and menu (ov-1751). */}
-      {phone && !props.bare && !ownHead && (
-        <header className="g-phonetop">
-          <button type="button" className="g-switch" data-ui="switch" onClick={() => openPalette('workspaces')}>
-            <span className="g-switch-name">{workspaceName}</span>
-          </button>
-          <Linking words={props.runner.busy} />
-          <button type="button" className="ui-icon-button" data-ui="icon-button" aria-label={words.search} onClick={() => openPalette('all')}>
-            <svg className="ui-icon" width="20" height="20" aria-hidden focusable="false"><use href="#i-search" /></svg>
-          </button>
-        </header>
-      )}
-      {sidebarEl(false)}
-      {sidebarOver && side === 'rail' && (
+    <Frame layout={layout} mode={paneHidden ? 'hidden' : mode} words={words} frameRef={root as never}
+      data={{
+        band: layout.band, viewport: phone ? 'phone' : 'wide', narrow: pageRows || undefined, sidebar: side, pane: paneHidden ? 'none' : mode,
+        desktop, screen, workspace: props.workspace || undefined,
+      }}
+      before={<>
+        <a className="g-skip" href="#g-page" onClick={event => { event.preventDefault(); if (root.current) focusRegion(root.current, 'page') }}>{words.skip}</a>
+        {/* An open ticket's own head, or a terminal page's, is the top bar on a phone: Back, its name and menu (ov-1751). */}
+        {tabs && !props.bare && !ownHead && (
+          <header className="g-phonetop">
+            <button type="button" className="g-switch" data-ui="switch" onClick={() => openPalette('workspaces')}>
+              <span className="g-switch-name">{workspaceName}</span>
+            </button>
+            <Linking words={props.runner.busy} />
+            <button type="button" className="ui-icon-button" data-ui="icon-button" aria-label={words.search} onClick={() => openPalette('all')}>
+              <svg className="ui-icon" width="20" height="20" aria-hidden focusable="false"><use href="#i-search" /></svg>
+            </button>
+          </header>
+        )}
+      </>}
+      nav={props.bare ? null : tabs ? (
+        <TabBar busy={ownHead ? props.runner.busy : undefined} words={words} workspace={props.workspace} runner={props.runner}
+          onOpenAgent={openAgent} onRunner={props.onRunner ?? props.onSettings} onSettings={props.onSettings} screen={legacy ? props.current ?? null : screen} href={hrefOf} onGo={go} />
+      ) : (
         <>
-          <div className="g-scrim" onPointerDown={() => actions.setSidebarOver(false)} />
-          <div className="g-sidebar-over">{sidebarEl(true)}</div>
+          {sidebarEl(false)}
+          {sidebarOver && side === 'rail' && (
+            <>
+              <div className="g-scrim" onPointerDown={() => actions.setSidebarOver(false)} />
+              <div className="g-sidebar-over">{sidebarEl(true)}</div>
+            </>
+          )}
         </>
       )}
-      <div className="g-panel">
-        <main id="g-page" className="g-page" data-region="page" aria-label={words.page} hidden={pageHidden || undefined}
-          onPointerDownCapture={mode === 'overlay' ? () => actions.setSheet(false) : undefined}>
-          {props.page({ ...route, screen }, phone, !pageHidden)}
-        </main>
-        {!paneHidden && (
-          <Pane words={words} mode={mode} mac={mac} canDock={viewport !== 'compact'} urgent={urgent}
-            onFold={() => actions.togglePane(mode === 'docked' ? 'docked' : 'collapsed')}
-            onOpenSheet={() => actions.setSheet(true)} onCloseSheet={() => actions.setSheet(false)} onDock={() => actions.dockPane()}>
-            {props.pane(mode, paneAt)}
-          </Pane>
-        )}
-      </div>
-      {phone && !props.bare && <TabBar busy={ownHead ? props.runner.busy : undefined} words={words} workspace={props.workspace} runner={props.runner}
-        onOpenAgent={openAgent} onRunner={props.onRunner ?? props.onSettings} onSettings={props.onSettings} screen={legacy ? props.current ?? null : screen} href={hrefOf} onGo={go} />}
-      <Palette open={palette !== null} tickets={palette === 'all' && !props.bare} workspace={props.workspace} heading={words.palette.tickets}
-        onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
-      <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
-        <KeyMap words={words} mac={mac} />
-        {shortcuts && <Button variant="ghost" className="g-keymap-rebind" onClick={() => { setHelp(false); props.onTool?.(shortcuts.id) }}>{words.help.rebind}</Button>}
-      </Dialog>
-    </div>
+      page={props.page({ ...route, screen }, pageRows, !pageHidden)}
+      rail={<PaneRail words={words} mac={mac} open={mode === 'overlay'} urgent={urgent} onOpen={() => actions.setSheet(true)} />}
+      pane={props.bare ? null : (
+        <Pane words={words} mode={mode} mac={mac} canDock={!held}
+          onFold={() => actions.togglePane('docked')} onCloseSheet={() => actions.setSheet(false)} onDock={() => actions.dockPane()}>
+          {props.pane(mode, paneAt)}
+        </Pane>
+      )}
+      after={<>
+        <Palette open={palette !== null} tickets={palette === 'all' && !props.bare} workspace={props.workspace} heading={words.palette.tickets}
+          onClose={() => setPalette(null)} commands={commands} onRun={runCommand} focusAfter={focusAfter} />
+        <Dialog title={words.help.title} open={help} onClose={() => setHelp(false)} primary={words.help.close} onSubmit={() => setHelp(false)}>
+          <KeyMap words={words} mac={mac} />
+          {shortcuts && <Button variant="ghost" className="g-keymap-rebind" onClick={() => { setHelp(false); props.onTool?.(shortcuts.id) }}>{words.help.rebind}</Button>}
+        </Dialog>
+      </>}
+    />
   )
 }
 

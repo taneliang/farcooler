@@ -1,5 +1,5 @@
-// The orchestrator pane's rules (ov-1981): where it goes at each width
-// (src/pane.ts), what it says from the thread and the draft, an agent's reply
+// The orchestrator pane's rules (src/pane.ts, ov-1981): where its thread is
+// after a turn (ov-2025), what it says from the thread and the draft, an agent's reply
 // in blocks (src/prose.ts), and the pane's reads and writes over a real
 // runner's path: Glacier's own store, sync and push transport, through the
 // runner source (src/runner/source.ts), over a stand-in for the hidden
@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { DOCK_MIN, localLine, paneSays, paneWidth } from '../src/pane.ts'
+import { localLine, offsetOf, paneSays, placeAt } from '../src/pane.ts'
 import { blocks, spans } from '../src/prose.ts'
 import { runnerSource } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
@@ -17,18 +17,19 @@ import { NO_DRAFT } from '@farcooler/glacier-core/store/store'
 
 const settle = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise(done => setTimeout(done, 0)) }
 
-test('from 744 px the pane is docked beside the page, upright and landscape, and grows with the window', () => {
-  assert.equal(DOCK_MIN, 744)
-  // Phones, either way up: a screen of its own.
-  for (const width of [360, 382, 393, 430, 594, 669, 743]) assert.equal(paneWidth(width), null, `${width}`)
-  // The iPads of ov-1910 §2, upright then landscape, and the 13-inch's 1376.
-  const at = { 744: 340, 820: 340, 834: 340, 951: 340, 1024: 360, 1133: 400, 1180: 400, 1194: 400, 1210: 400, 1366: 400, 1376: 456 }
-  for (const [width, pane] of Object.entries(at)) assert.equal(paneWidth(Number(width)), pane, width)
-  // Upright and landscape of the smallest iPad (744 x 1133) both dock, and leave the page more than the pane.
-  for (const [width] of [[744, 1133], [1133, 744]]) {
-    const pane = paneWidth(width)
-    assert.ok(pane !== null && width - pane > pane, `${width}: page ${width - pane}, pane ${pane}`)
-  }
+test('the line at the top of the view stays there when every row wraps to a new width', () => {
+  const lines = ['new', 'b', 'c', 'old']
+  const heights = new Map([['new', 40], ['b', 100], ['c', 60], ['old', 80]])
+  const place = placeAt(lines, heights, 90)
+  assert.deepEqual(place, { line: 'b', through: 0.5 })
+  // Narrower: the rows grow, one arrives, and the same half line is found again.
+  const taller = new Map([['newest', 20], ['new', 60], ['b', 180], ['c', 90], ['old', 120]])
+  assert.equal(offsetOf(['newest', ...lines], taller, place), 20 + 60 + 90)
+  assert.equal(offsetOf(lines, heights, place), 90)
+  // A row not drawn yet has no height, and a line can go: nothing is made up.
+  assert.equal(placeAt(lines, new Map([['new', 40]]), 90), null)
+  assert.equal(placeAt(lines, heights, 1000), null)
+  assert.equal(offsetOf(['new'], heights, place), null)
 })
 
 test('on a launch address the pane says it is a local runner, and which', () => {

@@ -27,6 +27,11 @@ on:
   pull_request:
     paths: ['services/native/**', 'services/glacier-core/**', 'services/web/src/client/glacier/**', 'services/web/src/client/ui/**', 'services/web/src/client/tokens.css', 'services/web/scripts/native-theme.mjs', '.github/workflows/native.yml']
   workflow_dispatch:
+    inputs:
+      shell_shots:
+        description: Also take the frame's screenshots on a phone and two iPads (ov-2025), about 10 minutes
+        type: boolean
+        default: false
 
 # The repository's one background Mac (scripts/ci-macos-capacity.py): the
 # Simulator job queues there behind Nightly and Canary, never beside a landing's
@@ -188,6 +193,13 @@ jobs:
           node local/server.mjs --port 8787 > "$RUNNER_TEMP/local.log" 2>&1 &
           scripts/ios-smoke.sh "$UDID" "$APP" "$RUNNER_TEMP"
           node scripts/lap.mjs smoke
+      # Only when asked for by hand: a push or a pull request leaves it out.
+      - name: The frame's screenshots
+        if: inputs.shell_shots
+        timeout-minutes: 15
+        run: |
+          scripts/ios-shell-shots.sh "$APP" "$RUNNER_TEMP/shell-shots"
+          node scripts/lap.mjs shell-shots
       - name: Timing
         if: always()
         run: |
@@ -204,6 +216,7 @@ jobs:
             ${{ runner.temp }}/timing.json
             ${{ runner.temp }}/local.log
             ${{ runner.temp }}/ios-device.png
+            ${{ runner.temp }}/shell-shots
             ${{ runner.temp }}/xcodebuild.log
             ${{ runner.temp }}/boot.log
             ${{ runner.temp }}/app.log

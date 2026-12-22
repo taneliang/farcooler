@@ -3,7 +3,7 @@
 /// opening anything. React Native primitives, drawn natively on Android and
 /// iOS and through react-native-web on the web.
 ///
-/// - 36 px rows (48 on a phone, without the id); one item is open inline with
+/// - 36 px rows (44 under a finger; 48 on a phone, without the id); one item is open inline with
 ///   its answers, the window's one filled card and one accent button.
 /// - J / K move the open item, 1–9 press its answers in order, R writes a
 ///   reply, Enter opens its ticket. An item with a pull request or thread on
@@ -37,20 +37,18 @@
 /// selectors; it holds no timer and no connection.
 
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentRef, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
-import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import type { Entity, NeedAnswer } from '@farcooler/glacier-core/protocol/messages'
 import { sameItems, useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { ageIn, answersOf, groupSize, lineNeed, needLines, needOf, nextOpen, type CanOpen, type Clock, type NeedsWords } from '@farcooler/glacier-core/select/needs'
 import { refusalOf } from '@farcooler/glacier-core/select/thread'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
+import { look, type Web } from './look'
 import { useTheme, type Theme } from './theme'
+import { WEB } from './web'
 
-/// A closed row's height (ov-1751); the open item and a row under a group's
-/// head are measured.
-export const NEED_ROW_HEIGHT = 36
 const LIST = 'needs'
-const WEB = Platform.OS === 'web'
 
 /// Presses this close together, in ms and px, are one double-click, for a
 /// browser or a finger that counts the second as a new click.
@@ -117,16 +115,6 @@ export interface NeedsNote {
   /// The button's words (Connect, Reconnect), when there is something to do.
   action?: string
   run?(): void
-}
-
-/// An element's look: on the web the classes the web's stylesheets draw and
-/// its `data-` attributes, with any web-only property; natively the theme's style.
-interface Web { c?: string; data?: Record<string, string | boolean | undefined>; [prop: string]: unknown }
-function look(style: object | undefined, web: Web = {}): object {
-  if (!WEB) return style === undefined ? {} : { style }
-  const { c, data, ...rest } = web
-  // react-native-web's way to a class it didn't make (`$$css`).
-  return { ...rest, ...(c ? { style: { $$css: true, c } } : {}), ...(data ? { dataSet: data } : {}) }
 }
 
 /// A tooltip, which react-native-web has no prop for: set on the element itself.
@@ -571,7 +559,7 @@ const make = (t: Theme) => StyleSheet.create({
   reply: { gap: 8 },
   field: { minHeight: 96, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 10, fontSize: 16, textAlignVertical: 'top', color: t.text, borderColor: t.controlEdge, backgroundColor: t.bgPanel },
   answers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 4 },
-  button: { height: 40, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  button: { height: 44, paddingHorizontal: 16, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   buttonPressed: { opacity: 0.7 },
   disabled: { opacity: 0.4 },
   primary: { backgroundColor: t.accent },

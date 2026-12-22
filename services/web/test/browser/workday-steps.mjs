@@ -263,3 +263,38 @@ export async function orderPlan(page, cli, runtime) {
   assert(await order() === swapped, `the drag left ${await order()}, not ${swapped}`)
   console.log('two tickets came up in the Plan’s Next as they were queued, and a drag in Reorder’s dialog changed their order there')
 }
+
+/// On a tablet, the orchestrator open over the page never covers what is opened next (ov-2038): Board, then a ticket,
+/// each pressed with the sheet open, each opens and leaves the sheet closed.
+export async function sheetGivesWay(page, shoot) {
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 834, height: 1194 })
+  const mode = kind => page.locator(`.g-shell[data-pane="${kind}"]`).waitFor(wait)
+  await mode('docked')
+  await page.getByRole('button', { name: 'Fold the orchestrator' }).click()
+  await mode('collapsed')
+  const open = async () => {
+    await page.getByRole('button', { name: 'Open the orchestrator' }).click()
+    await mode('overlay')
+  }
+  const rail = name => page.locator('.g-sidebar').getByRole('link', { name })
+  await rail('Plan').click()
+  await open()
+  await shoot(page, 'workday-tablet-sheet')
+  await rail('Board').click()
+  await mode('collapsed')
+  const ticket = page.locator('#g-page .g-ticket').first()
+  await ticket.waitFor(wait)
+  await open()
+  await ticket.click({ position: { x: 80, y: 20 } })
+  await mode('collapsed')
+  await page.locator('#g-page .g-ticket-page').waitFor(wait)
+  await shoot(page, 'workday-tablet-ticket')
+  await open()
+  await page.getByRole('button', { name: 'Dock the orchestrator' }).click()
+  await mode('docked')
+  // Beside it the ticket has a phone's head, with no crumb; at the walk's own width it is back.
+  await page.setViewportSize(size)
+  await page.locator('#g-page .g-ticket-page .g-crumb').click()
+  console.log('on a tablet the open orchestrator gave way to the Board and to a ticket')
+}

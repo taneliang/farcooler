@@ -3,10 +3,11 @@
 /// screen the web draws too (shared/Needs.tsx, ov-2005); the Board is in React
 /// Native and as Glacier's own screen in a DOM component.
 ///
-/// The orchestrator pane is the main surface (ov-1981, R-159): from 744 px it
-/// is docked beside the stack, upright and landscape, and the page drills in
-/// and back beside it (pane.ts says how wide). On a phone it is a screen of
-/// its own, the first after Needs you.
+/// The orchestrator pane is the main surface (ov-1981, R-159). The frame is the
+/// web's too (shared/Frame.tsx, ov-2025): from 744 px the pane is docked beside
+/// the stack, and the page drills in and back beside it. On a phone it is full
+/// screen, from the tab bar. Either way it is the one pane, so turning the
+/// window keeps the conversation, what is typed and the line being read.
 ///
 /// The core comes first: a hidden DOM component runs fc-web (core/), and the
 /// screens draw what it makes of the stand-in runner's lists (fixture.ts) in
@@ -22,7 +23,7 @@ import { DefaultTheme, DarkTheme, NavigationContainer, useNavigationContainerRef
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
@@ -35,17 +36,18 @@ import { CoreProvider, useCore } from './core/CoreProvider'
 import { BoardPage } from './dom/pages'
 import { boardRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
-import { linkPaths } from './links'
+import { isOrchestrator, linkPaths } from './links'
 import { fixtureRunner, type Projected } from './runner'
 import { cancelled, confirmed, launched, linked, originOf, START } from './runner/choice'
 import { addressOf, runnerSource, workspaceOf, type RunnerSource } from './runner/source'
 import { AskRunner } from './screens/AskRunner'
+import { AppNav } from './screens/AppNav'
 import { NativeBoard } from './screens/NativeBoard'
 import { needsKit } from './screens/needs-kit'
+import { Frame, useLayout } from './shared/Frame'
 import { Needs } from './shared/Needs'
 import { useTheme } from './shared/theme'
 import { NativeOrchestrator } from './screens/NativeOrchestrator'
-import { paneWidth } from './pane'
 import { testSetup } from './test-setup'
 
 /// The local test setup's log, in a test build; null in a normal one, which logs nothing.
@@ -55,7 +57,6 @@ const SCHEME = testSetup?.scheme ?? 'farcooler-spike'
 type Screens = {
   Home: undefined
   Needs: undefined
-  Orchestrator: undefined
   Board: undefined
   WebBoard: undefined
   Ticket: { key: string }
@@ -79,8 +80,8 @@ const linking: LinkingOptions<Screens> = {
 /// The same, once the owner has said yes to a runner: the app starts over on how it stands.
 const connected: LinkingOptions<Screens> = { ...linking, getInitialURL: () => `${SCHEME}://runner` }
 
-function Home({ navigation, screens, orchestrator, docked, source }: NativeStackScreenProps<Screens, 'Home'> & {
-  screens: Loaded['words']['screens']; orchestrator: string; docked: boolean; source: RunnerSource | null
+function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, 'Home'> & {
+  screens: Loaded['words']['screens']; source: RunnerSource | null
 }): ReactNode {
   const t = useTheme()
   const link = (to: Exclude<keyof Screens, 'Ticket' | 'Home'>, title: string, about: string) => (
@@ -93,7 +94,6 @@ function Home({ navigation, screens, orchestrator, docked, source }: NativeStack
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home} contentInsetAdjustmentBehavior="automatic">
       {link('Needs', screens.needs, 'The one screen: React Native here, react-native-web on the web')}
-      {!docked && link('Orchestrator', orchestrator, 'React Native primitives: the thread and the composer')}
       {link('Board', screens.board, 'React Native primitives, the first tab')}
       {link('WebBoard', `${screens.board} (Glacier)`, 'The web screen, unchanged, in a DOM component')}
       {testSetup?.screens.map(s => link(s.name, s.title, s.about))}
@@ -133,7 +133,7 @@ function Ticket({ route }: NativeStackScreenProps<Screens, 'Ticket'>): ReactNode
 /// What the core said, before anything draws: the frame's words (Needs
 /// you's among them), the Board's, and the stand-in runner's lists as items.
 interface Loaded {
-  words: { screens: Record<'needs' | 'board', string>; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
+  words: { screens: Record<'home' | 'needs' | 'board', string>; more: string; tabBar: string; page: string; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
   boardWords: BoardWords
   /// The same as JSON text, for the DOM component's props.
   boardWordsText: string
@@ -222,19 +222,32 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   useEffect(() => source ? testSetup?.watchThread(glacier, workspace) : undefined, [glacier, source, workspace])
   const dark = useColorScheme() === 'dark'
   const t = useTheme()
-  // From 744 px the pane is docked beside the page; under it, it is the Orchestrator screen.
+  // From 744 px the pane is docked beside the page; under it, it is full screen while `open`.
   const win = useWindowDimensions()
-  const dock = paneWidth(win.width)
+  const layout = useLayout()
+  const { dock } = layout
   // The pane's width each time the window turns, for the local test setup's log (the device walk waits on it).
   useEffect(() => { if (source) note?.('runner: dock', { width: win.width, height: win.height, pane: dock }) }, [source, win.width, win.height, dock])
   const nav = useNavigationContainerRef<Screens>()
   const [page, setPage] = useState<string | undefined>(undefined)
-  // Docked by turning a phone-sized window wider: the pane's own screen gives way to the page under it.
-  useEffect(() => { if (dock !== null && page === 'Orchestrator' && nav.canGoBack()) nav.goBack() }, [dock, page, nav])
+  // Kept while the window is wide, so a phone turned and turned back is where it was; going to a page ends it.
+  const [open, setOpen] = useOrchestratorLink()
+  const whole = dock === null && open
+  const moved = useCallback(() => { setPage(nav.getCurrentRoute()?.name); setOpen(false) }, [nav, setOpen])
+  // Android's Back leaves the orchestrator for the page under it.
+  useEffect(() => {
+    if (!whole) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { setOpen(false); return true })
+    return () => back.remove()
+  }, [whole, setOpen])
+  const go = (id: string): void => {
+    setOpen(id === 'orchestrator')
+    if (id !== 'orchestrator' && nav.isReady() && nav.getCurrentRoute()?.name !== id) nav.resetRoot({ index: 0, routes: [{ name: id as 'Needs' | 'Board' | 'Home' }] })
+  }
   // A question open on Needs you beside the pane shrinks to its line in the thread, so the window draws it once.
   const openOnNeeds = useCallback(() => dock !== null && page === 'Needs', [dock, page])
-  const onOpenNeeds = useCallback(() => { if (nav.isReady()) nav.navigate('Needs') }, [nav])
-  const onOpenTicket = useCallback((key: string) => { if (nav.isReady()) nav.navigate('Ticket', { key }) }, [nav])
+  const onOpenNeeds = useCallback(() => { setOpen(false); if (nav.isReady()) nav.navigate('Needs') }, [nav, setOpen])
+  const onOpenTicket = useCallback((key: string) => { setOpen(false); if (nav.isReady()) nav.navigate('Ticket', { key }) }, [nav, setOpen])
   const pane = (
     <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
       onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
@@ -242,16 +255,17 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   return (
     <GlacierContext.Provider value={glacier}>
       <SafeAreaProvider>
-        <View style={[styles.frame, { backgroundColor: t.bgPanel }]}>
-          <View style={styles.page}>
+        <Frame layout={layout} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
+          nav={<AppNav foot={layout.nav === 'tabs'} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={go} items={[
+            ...(dock === null ? [{ id: 'orchestrator', label: words.screens.home }] : []),
+            { id: 'Needs', label: words.screens.needs }, { id: 'Board', label: words.screens.board }, { id: 'Home', label: words.more },
+          ]} />}
+          page={
             <NavigationContainer ref={nav} linking={address ? connected : linking} theme={dark ? DarkTheme : DefaultTheme}
-              onReady={() => setPage(nav.getCurrentRoute()?.name)} onStateChange={() => setPage(nav.getCurrentRoute()?.name)}>
+              onReady={() => setPage(nav.getCurrentRoute()?.name)} onStateChange={moved}>
               <Stack.Navigator>
                 <Stack.Screen name="Home" options={{ title: 'Far Cooler' }}>
-                  {props => <Home {...props} screens={words.screens} orchestrator={words.orchestrator} docked={dock !== null} source={source} />}
-                </Stack.Screen>
-                <Stack.Screen name="Orchestrator" options={{ title: words.orchestrator }}>
-                  {() => pane}
+                  {props => <Home {...props} screens={words.screens} source={source} />}
                 </Stack.Screen>
                 <Stack.Screen name="Needs" options={{ title: needsWords.title }}>
                   {({ navigation }) => <Needs words={needsWords} kit={needsKit} clock={clock} canOpen={() => false}
@@ -276,22 +290,21 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
                 ))}
               </Stack.Navigator>
             </NavigationContainer>
-          </View>
-          {dock !== null && <Docked width={dock} title={words.orchestrator} label={words.pane}>{pane}</Docked>}
-        </View>
+          }
+          pane={<Pane title={words.orchestrator} foot={layout.nav === 'tabs'}>{pane}</Pane>} />
       </SafeAreaProvider>
       <StatusBar style="auto" />
     </GlacierContext.Provider>
   )
 }
 
-/// The pane docked beside the page: its own head, level with the page's, and the safe area's edges.
-function Docked({ width, title, label, children }: { width: number; title: string; label: string; children: ReactNode }): ReactNode {
+/// What the pane's box holds: its own head, level with the page's, and the thread within the safe area's edges. With
+/// tabs at the foot, those have the bottom edge.
+function Pane({ title, foot, children }: { title: string; foot: boolean; children: ReactNode }): ReactNode {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   return (
-    <View style={[styles.docked, { width, borderLeftColor: t.border, backgroundColor: t.bgPanel, paddingRight: insets.right, paddingBottom: insets.bottom }]}
-      accessibilityLabel={label} accessibilityRole="none">
+    <View style={[styles.pane, { backgroundColor: t.bgPanel, paddingRight: insets.right, paddingBottom: foot ? 0 : insets.bottom }]}>
       <View style={[styles.paneHead, { paddingTop: insets.top, borderBottomColor: t.border }]}>
         <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }} accessibilityRole="header">{title}</Text>
       </View>
@@ -300,12 +313,22 @@ function Docked({ width, title, label, children }: { width: number; title: strin
   )
 }
 
+/// Whether the orchestrator is asked for full screen; the app's `orchestrator` link asks for it.
+function useOrchestratorLink(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const ask = (url?: string | null): void => { if (isOrchestrator(url ?? null)) setOpen(true) }
+    void (opened ? Promise.resolve(opened) : Linking.getInitialURL()).then(ask, () => {})
+    const sub = Linking.addEventListener('url', ({ url }) => ask(url))
+    return () => sub.remove()
+  }, [])
+  return [open, setOpen]
+}
+
 const styles = StyleSheet.create({
   home: { padding: 16, gap: 12 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   link: { borderRadius: 14, padding: 16, gap: 4 },
-  frame: { flex: 1, flexDirection: 'row' },
-  page: { flex: 1 },
-  docked: { borderLeftWidth: StyleSheet.hairlineWidth },
+  pane: { flex: 1 },
   paneHead: { justifyContent: 'center', paddingHorizontal: 16, minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth, boxSizing: 'content-box' },
 })

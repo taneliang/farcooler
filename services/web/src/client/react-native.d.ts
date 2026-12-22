@@ -15,3 +15,4 @@ export const Platform: { OS: 'web' | 'ios' | 'android' }
 export const Linking: { openURL(url: string): Promise<void> }
 export const StyleSheet: { create<T>(styles: T): T; hairlineWidth: number }
 export function useColorScheme(): 'light' | 'dark' | null | undefined
+export function useWindowDimensions(): { width: number; height: number }

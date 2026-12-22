@@ -14,17 +14,19 @@ import '../components/rnw/sheet'
 
 import { useImperativeHandle, useRef, type ReactNode } from 'react'
 
-import { Needs as Screen, NEED_ROW_HEIGHT, type NeedsKit, type NeedsListProps, type NeedsProps as ScreenProps } from '@farcooler/screens/Needs'
+import { rowHeight } from '@farcooler/glacier-core/select/layout'
+import { useTouch } from '@farcooler/screens/touch'
+import { Needs as Screen, type NeedsKit, type NeedsListProps, type NeedsProps as ScreenProps } from '@farcooler/screens/Needs'
 import { Skeleton, StatusGlyph, type Status } from '../../ui'
 import { claimFocus, giveFocus } from '../components/list/claim'
 import { VirtualList } from '../components/list/VirtualList'
 
 export type { NeedsNote } from '@farcooler/screens/Needs'
 export type NeedsProps = Omit<ScreenProps, 'kit'>
-export { NEED_ROW_HEIGHT }
 
 function List(props: NeedsListProps): ReactNode {
   const list = useRef<HTMLDivElement | null>(null)
+  const touch = useTouch()
   useImperativeHandle(props.handle, () => ({
     claim: () => { if (list.current) claimFocus(list.current) },
     give: () => { if (list.current) giveFocus(list.current) },
@@ -32,7 +34,7 @@ function List(props: NeedsListProps): ReactNode {
   }), [])
   return (
     <VirtualList label={props.label} idPrefix="g-needs" entry listRef={list} count={props.count} keyOf={props.keyOf} row={props.row}
-      estimate={NEED_ROW_HEIGHT} activeKey={props.activeKey} onActive={key => props.onActive(key)} onOpen={props.onOpen} />
+      estimate={rowHeight(false, touch)} activeKey={props.activeKey} onActive={key => props.onActive(key)} onOpen={props.onOpen} />
   )
 }
 

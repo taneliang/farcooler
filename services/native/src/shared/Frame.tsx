@@ -1,0 +1,106 @@
+/// The app's frame (ov-2025), one for the web, Android and iOS: the
+/// navigation, the page, and the orchestrator beside it. Which goes where at
+/// which size is glacier-core's select/layout.ts (ov-1910's five bands, the
+/// height rule, the pane's widths, the row heights); this puts them there.
+///
+/// - The navigation is at the side, or at the foot on a phone.
+/// - From 744 px the orchestrator is docked beside the page on every screen.
+///   Under it, it has the whole panel while it is asked for.
+/// - Turning the window changes only the boxes' styles. The page and the
+///   conversation keep their places in the tree, so neither is made again:
+///   what is typed, opened and scrolled to stays. The conversation is made
+///   the first time it shows, and is then kept while a phone shows the page.
+///
+/// What is in each box is the platform's: the web hands in its sidebar, tab
+/// bar and pane, drawn by shell.css and pane.css; the app its own
+/// (screens/AppNav.tsx, screens/NativeOrchestrator.tsx).
+
+import { useRef, useSyncExternalStore, type ComponentRef, type ReactNode, type Ref } from 'react'
+import { StyleSheet, useWindowDimensions, View } from 'react-native'
+
+import { layoutOf, type Layout } from '@farcooler/glacier-core/select/layout'
+import type { PaneMode } from '@farcooler/glacier-core/store/store'
+import { look, type Web } from './look'
+import { useTheme } from './theme'
+import { WEB } from './web'
+
+const onResize = (changed: () => void): (() => void) => {
+  window.addEventListener('resize', changed)
+  return () => window.removeEventListener('resize', changed)
+}
+// The window, not react-native-web's Dimensions: those shrink as a phone's keyboard opens, which would move the tabs.
+const windowLayout = (): Layout => layoutOf(window.innerWidth, window.innerHeight)
+const useWebLayout = (): Layout => useSyncExternalStore(onResize, windowLayout)
+const useNativeLayout = (): Layout => {
+  const { width, height } = useWindowDimensions()
+  return layoutOf(width, height)
+}
+
+/// The window's layout. It changes only at an edge between two, not with each pixel.
+export const useLayout: () => Layout = WEB ? useWebLayout : useNativeLayout
+
+export interface FrameProps {
+  layout: Layout
+  /// How the orchestrator shows; `hidden` while a phone shows the page.
+  mode: PaneMode | 'hidden'
+  /// The sidebar, the rail or the tab bar, as `layout.nav` says; null before there is anywhere to go.
+  nav: ReactNode
+  page: ReactNode
+  /// The orchestrator; null when there is none to draw.
+  pane: ReactNode
+  /// What stands at the edge for a folded pane.
+  rail?: ReactNode
+  /// The page's and the pane's names, for a screen reader.
+  words: { page: string; pane: string }
+  /// Drawn before the panel (a phone's top bar) and after everything (dialogs).
+  before?: ReactNode
+  after?: ReactNode
+  /// The web's own: the outer element, and its `data-` attributes.
+  frameRef?: Ref<ComponentRef<typeof View>>
+  data?: Web['data']
+}
+
+export function Frame(props: FrameProps): ReactNode {
+  const { layout, mode, words } = props
+  const t = useTheme()
+  const made = useRef(false)
+  if (mode !== 'hidden' && mode !== 'collapsed') made.current = true
+  const foot = layout.nav === 'tabs'
+  const whole = mode === 'takeover'
+  const docked = mode === 'docked'
+  const box = (style: object, web: Web): object => WEB ? { ...look(undefined, web), style: [{ $$css: true, c: web.c }, style] } : { style, testID: web.c?.split(' ')[0] }
+  return (
+    <View ref={props.frameRef} {...box({ ...(foot ? boxes.column : boxes.row), ...(WEB ? {} : { flex: 1, backgroundColor: t.bgPanel }) }, { c: 'g-shell g-rn', data: props.data })}>
+      {props.before}
+      {foot ? null : props.nav}
+      <View {...box({ ...boxes.row, ...boxes.fill }, { c: 'g-panel' })}>
+        <View {...box(whole ? boxes.gone : { ...boxes.column, ...boxes.fill },
+          { c: 'g-page', role: 'main', nativeID: 'g-page', 'aria-label': words.page, data: { region: 'page' } })}>
+          {props.page}
+        </View>
+        {(mode === 'collapsed' || mode === 'overlay') && (
+          <View {...box(boxes.column, { c: 'g-pane', role: 'complementary', 'aria-label': words.pane, data: { mode: 'collapsed', region: mode === 'collapsed' ? 'pane' : undefined } })}>
+            {props.rail}
+          </View>
+        )}
+        {props.pane && made.current && mode !== 'collapsed' && (
+          <View {...box(mode === 'hidden' ? boxes.gone : whole ? { ...boxes.column, ...boxes.fill }
+            : { ...boxes.column, ...(docked ? { width: layout.dock, flexShrink: 0 } : {}), ...(WEB ? {} : { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }) },
+          { c: 'g-pane', role: 'complementary', 'aria-label': words.pane, data: { mode, region: 'pane', sheet: mode === 'overlay' ? 'true' : undefined } })}
+          accessibilityLabel={WEB ? undefined : words.pane}>
+            {props.pane}
+          </View>
+        )}
+      </View>
+      {foot ? props.nav : null}
+      {props.after}
+    </View>
+  )
+}
+
+const boxes = {
+  row: { display: 'flex', flexDirection: 'row' },
+  column: { display: 'flex', flexDirection: 'column' },
+  fill: { flex: 1, minWidth: 0, minHeight: 0 },
+  gone: { display: 'none' },
+} as const

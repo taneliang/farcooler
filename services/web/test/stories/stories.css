@@ -9,5 +9,5 @@ body { display: block; margin: 0; background: var(--bg-app); color: var(--text);
 .story-rail { display: grid; gap: var(--sp-0); width: var(--menu-w); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--bg-panel); }
 .story-room { min-height: var(--max-detail-h); }
 /* Glacier's frame, around a story of one of its parts: the panel the pane's sheet lies over. */
-.story-frame { display: flex; height: var(--max-sheet-h); }
-.story-frame > .g-panel { flex: 1; margin: 0; }
+.story-frame > .g-shell { height: var(--max-sheet-h); }
+.story-frame .g-panel { margin: 0; }
