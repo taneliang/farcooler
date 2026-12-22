@@ -106,6 +106,22 @@ try {
   const watching = page => page.locator('.terminal-writer-status').filter({ hasText: 'Viewer' }).waitFor()
   /// An agent's page opens on its Activity: its screen is the other tab.
   const screenTab = page => page.getByRole('tab', { name: 'Terminal', exact: true }).click()
+  /// The terminal page's card has the same space over its button as under it.
+  const evenCard = async page => {
+    const [card, button] = await Promise.all([page.locator('.g-ticket-stopped').boundingBox(), page.locator('#terminal-recover').boundingBox()])
+    assert.equal(Math.round(button.y - card.y), Math.round(card.y + card.height - button.y - button.height))
+  }
+  /// Report pictures only, at the widths a design review draws.
+  const pictures = async (page, name) => {
+    if (!out) return
+    const before = page.viewportSize()
+    for (const width of [390, 768, 1024, 1280]) for (const scheme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height: 850 })
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.screenshot({ path: join(out, `${name}-${scheme}-${width}.png`) })
+    }
+    await page.setViewportSize(before)
+  }
   const attaches = (page, n) => page.waitForFunction(n => window.calls.filter(c => c.action === 'attach').length === n, n)
 
   for (const width of [390, 768, 1024, 1280]) await test(`a link to a terminal that is gone says so once, across the page, at ${width}px`, async page => {
@@ -236,6 +252,8 @@ try {
     await open(page, 'ended')
     await page.locator('.g-term-note').filter({ hasText: 'This terminal’s process ended. Restart it to continue.' }).waitFor()
     assert.deepEqual(await filledButtons(page), ['#terminal-recover Restart Terminal'])
+    await evenCard(page)
+    await pictures(page, 'exited')
     await page.getByRole('button', { name: 'Restart Terminal', exact: true }).click()
     await page.waitForURL('**terminal=recovered')
     assert.equal((await rpc(page, 'restart')).terminal, 'ended')
@@ -418,6 +436,10 @@ try {
     const sheet = page.locator('#lost-sheet')
     await sheet.getByRole('button', { name: 'Recover orchestrator', exact: true }).click()
     await sheet.getByRole('alert').filter({ hasText: refused }).waitFor()
+    // The note is as far from the row under it as from the sentence over it.
+    const [said, note, row] = await Promise.all(['p:not(.note)', '#lost-note', '#lost-terminals'].map(part => sheet.locator(part).boundingBox()))
+    assert.equal(Math.round(row.y - note.y - note.height), Math.round(note.y - said.y - said.height))
+    await pictures(page, 'lost-refused')
     // Opened again, it doesn't repeat the last try's sentence.
     await sheet.getByRole('button', { name: 'Close', exact: true }).click()
     await page.locator('[data-stop="lost"]').click()
@@ -483,8 +505,17 @@ try {
       await attaches(page, n + 1)
     }
     await page.evaluate(() => window.dropStream())
+    await page.getByRole('button', { name: 'Reconnect Terminal' }).waitFor()
+    // Nothing typed arrives, so the bar doesn't say where typing goes and the writer's own bar doesn't take its place.
+    await page.locator('.g-term:not([data-typing])').waitFor()
+    assert.equal(await page.getByText('Typing goes to').count(), 0)
+    assert.equal(await page.locator('.terminal-writer:visible').count(), 0)
+    await evenCard(page)
+    await pictures(page, 'dropped')
     await page.getByRole('button', { name: 'Reconnect Terminal' }).click()
     await page.getByRole('button', { name: 'Reconnect Terminal' }).waitFor({ state: 'hidden' })
+    await typing(page)
+    await page.getByText('Typing goes to the shell').waitFor()
     assert.equal(await rpc(page, 'restart'), undefined)
     await attaches(page, 5)
   }, { query: '?terminal=shell' })

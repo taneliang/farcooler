@@ -126,6 +126,8 @@ button.danger { color: var(--danger-text); }
 .terminal-choice span { overflow: hidden; text-overflow: ellipsis; }
 .terminal-choice .terminal-badge { flex: none; font-size: var(--fs-sm); padding: var(--hairline) var(--sp-2); border: var(--hairline) solid var(--border); border-radius: var(--r-md); color: var(--text-muted); }
 .lost-terminals { margin-top: var(--sp-1); }
+/* As far from the row it is about as from the sentence above it. */
+#lost-note { margin-bottom: var(--sp-4); }
 .lost-terminal { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
 .lost-terminal .terminal-choice { flex: 1 1 var(--column-name); min-width: 0; max-width: none; padding-inline-end: 0; white-space: normal; overflow-wrap: anywhere; }
 .lost-terminal button { flex: none; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-body); }

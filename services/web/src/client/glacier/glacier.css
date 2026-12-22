@@ -285,7 +285,7 @@ button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool {
 .g-said { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); }
 
 /* Who types is the bar's to say while it is this browser; the writer's own bar is for when it isn't. */
-.g-term[data-typing] .terminal-writer { display: none; }
+.g-term[data-typing] .terminal-writer, .workspace-screen[data-stopped] .terminal-writer { display: none; }
 /* The terminal: dark in both themes, the page's one inset surface. */
 .g-term { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .g-term-bar { flex: none; display: flex; align-items: center; gap: var(--sp-3); min-height: var(--row-h-list); padding: 0 var(--page-pad); color: var(--text-faint); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

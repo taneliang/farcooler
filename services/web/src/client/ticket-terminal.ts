@@ -13,7 +13,7 @@ import type { WorkError } from './work-screen'
 /// What the tab's bar says, told as it changes.
 export interface TerminalTold {
   size(columns: number, rows: number): void
-  /// This browser may type, or only watches.
+  /// What is typed here reaches the terminal: this browser may type, and the stream stands.
   typing(on: boolean): void
   /// Why the terminal can't be shown or typed in, or "" for nothing.
   note(words: string): void
@@ -58,12 +58,26 @@ export function mountTicketTerminal(host: HTMLElement, terminal: string, deps: T
   let again = 0
   let failures = 0
   let since = 0
+  let writable = false
+  let stopped = false
   let stopFeed: (() => void) | null = null
   const pane = new PaneView(inner, (message, code, what) => told.note(deps.failure({ message, code, what })), true, deps.store, deps.tickets, told.size)
   const writer = new TerminalWriter(screen, terminal, input => {
     pane.setInput(input)
-    told.typing(input === 'writable')
+    writable = input === 'writable'
+    tell()
   }, error => deps.failure(error as WorkError), runner => deps.current() === runner, reason => deps.viewing?.(reason))
+
+  function tell(): void {
+    told.typing(writable && !stopped)
+  }
+  // The stream is down and won't be asked for again: the lease may stand, but nothing typed arrives, so neither the
+  // tab's bar nor the writer's own says who types until it is attached.
+  function stop(on: boolean): void {
+    stopped = on
+    screen.toggleAttribute('data-stopped', on)
+    tell()
+  }
 
   async function attach(resuming: boolean): Promise<void> {
     const runner = deps.current()
@@ -75,11 +89,13 @@ export function mountTicketTerminal(host: HTMLElement, terminal: string, deps: T
       await pane.attach(runner, terminal, ended, resuming)
       if (gone || deps.current() !== runner) return
       told.note('')
+      stop(false)
       since = Date.now()
     } catch (error) {
       if (gone || deps.current() !== runner) return
-      if (failures >= TRIES) return told.note(deps.failure(error as WorkError))
-      later()
+      if (failures < TRIES) return later()
+      stop(true)
+      told.note(deps.failure(error as WorkError))
     }
   }
   function later(): void {
@@ -93,7 +109,10 @@ export function mountTicketTerminal(host: HTMLElement, terminal: string, deps: T
     // One that held a while starts the count again; one that ends as soon as it is attached uses it up.
     if (Date.now() - since > TRIES * AGAIN_MS) failures = 0
     if (failures < TRIES) later()
-    else deps.ended?.()
+    else {
+      stop(true)
+      deps.ended?.()
+    }
   }
   void attach(false)
   return {

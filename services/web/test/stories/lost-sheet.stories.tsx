@@ -8,7 +8,7 @@ export default { title: 'Glacier/Lost terminals sheet', sheet: 'lost-sheet' } sa
 
 type Lost = { badge?: string; title: string; state: string; recover?: string; disabled?: string }
 
-function Sheet({ lost, open = true }: { lost: Lost[]; open?: boolean }) {
+function Sheet({ lost, open = true, refused = '' }: { lost: Lost[]; open?: boolean; refused?: string }) {
   useLayoutEffect(() => {
     const list = document.getElementById('lost-terminals')!
     list.replaceChildren(...lost.map((t, i) => {
@@ -45,10 +45,13 @@ function Sheet({ lost, open = true }: { lost: Lost[]; open?: boolean }) {
       return row
     }))
     list.hidden = lost.length === 0
+    const note = document.getElementById('lost-note')!
+    note.textContent = refused
+    note.hidden = !refused
     const sheet = document.getElementById('lost-sheet') as HTMLDialogElement
     sheet.onclick = event => { if ((event.target as Element).closest('[data-close]')) sheet.close() }
     if (open && !sheet.open) sheet.showModal()
-  }, [lost, open])
+  }, [lost, open, refused])
   return <button type="button" id="opener" onClick={() => (document.getElementById('lost-sheet') as HTMLDialogElement).showModal()}>2 lost terminals</button>
 }
 
@@ -57,6 +60,7 @@ const TWO: Lost[] = [{ badge: 'ov-1731', title: 'Native-hold reaps tmux', state:
 export const Some: Story = { window: true, render: () => <Sheet lost={TWO} /> }
 export const Empty: Story = { window: true, render: () => <Sheet lost={[]} /> }
 export const Disabled: Story = { window: true, render: () => <Sheet lost={[{ ...TWO[0], disabled: 'The runner is restarting. Try again in a minute.' }]} /> }
+export const Refused: Story = { window: true, render: () => <Sheet lost={TWO} refused="This browser has read-only access to the runner. A device with control access can open the terminal and make changes." /> }
 export const LongText: Story = { window: true, render: () => <Sheet lost={[{ badge: WORD, title: LONG, state: 'Lost', recover: 'Recover' }, { title: WORD, state: 'Lost', recover: 'Recover' }]} /> }
 export const ManyItems: Story = { window: true, render: () => <Sheet lost={many(30, i => ({ badge: `ov-${1800 + i}`, title: `Terminal ${i + 1}`, state: 'Lost', recover: 'Recover' }))} /> }
 export const Focus: Story = { window: true, focus: '.lost-terminal button', render: () => <Sheet lost={TWO} /> }

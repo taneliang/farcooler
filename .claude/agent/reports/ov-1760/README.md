@@ -121,3 +121,17 @@ A link to a terminal the runner no longer has draws the terminal page's head (th
 
 - A refused passkey's toast says what the browser said (its error, its message, how long it took and what was asked), as the old banner's Details did (ov-1903). It is there for a Reconnect that failed and for a page that stopped at the passkey by itself. It is plain text after the sentence, as on the runners behind the front one, not a Details to open: the toast has no other room for it. Pictures: `services/web/test/stories/shots/toast/RefusedPasskey.*`, 390 to 1280, light and dark.
 - A read that keeps failing is said once: dismissed, its toast stays away until a read succeeds or the words change. The runner's health toast shares that rule (`saidOnce` in `notices.ts`).
+
+## After the fifth review (two gaps and a sentence)
+
+- The Restart, Recover or Reconnect card has the same space over its button as under it: `.g-seat-actions` drops its top margin when nothing comes before it. Recommended over moving the state sentence into the card, since that sentence is also shown with no card.
+- A refused Recover's note in the Lost Terminals sheet is as far from the terminal's row as from the sentence above it (16px).
+- Once a terminal's connection has ended, the bar no longer says where typing goes, and the writer's own bar stays hidden. Both return when it is attached again. An attach that failed for the last time does the same.
+
+The work part of walk-ticket checks all three, and takes these pictures with `--shots`.
+
+| | 1280 light | 1280 dark | 390 light | 390 dark |
+|---|---|---|---|---|
+| Connection ended | [png](dropped-light-1280.png) | [png](dropped-dark-1280.png) | [png](dropped-light-390.png) | [png](dropped-dark-390.png) |
+| Exited | [png](exited-light-1280.png) | [png](exited-dark-1280.png) | [png](exited-light-390.png) | [png](exited-dark-390.png) |
+| Refused Recover | [png](lost-refused-light-1280.png) | [png](lost-refused-dark-1280.png) | [png](lost-refused-light-390.png) | [png](lost-refused-dark-390.png) |
