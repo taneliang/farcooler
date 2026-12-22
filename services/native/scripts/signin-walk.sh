@@ -20,6 +20,9 @@
 #
 #   scripts/signin-walk.sh <release apk> <out dir> [--play | --apk-only]
 #
+# <apk> is a test build, the only kind with the device checks in it (ov-2044):
+# prebuilt and assembled with FC_TEST_BUILD=1 (README.md, "The test build").
+#
 # --apk-only runs steps 1 and 2 alone, with no device: what a host with no
 # emulator can check of a release build.
 #
@@ -27,7 +30,8 @@
 # a passkey sign-in is expected. A passkey for app.canary.farcooler.com also
 # needs that host's assetlinks.json to list this APK's certificate, which a
 # debug build's never is: so a full sign-in is the physical phone's test
-# with the owner's release build (reports/ov-1965, "On a phone").
+# (reports/ov-1965, "On a phone"), with a test build whose own package name and
+# certificate are listed (README.md, "The test build").
 #
 # One emulator only, headless, at low priority, and nothing else running
 # (Carson's load limit): the recipe is scripts/android-walk.sh's. Needs
@@ -37,7 +41,7 @@ apk=$1
 out=$2
 play=${3:-}
 here=$(cd "$(dirname "$0")/.." && pwd)
-pkg=dev.farcooler.spike
+pkg=dev.farcooler.spike.test # the test build (test-build.js)
 tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 mkdir -p "$out"
 
@@ -80,7 +84,7 @@ want() {
 
 adb install -r "$apk"
 adb shell settings put global hide_error_dialogs 1
-adb shell am start -W -a android.intent.action.VIEW -d 'farcooler-spike://device?run=1' $pkg >/dev/null
+adb shell am start -W -a android.intent.action.VIEW -d 'farcooler-spike-test://device?run=1' $pkg >/dev/null
 want 'device: passkey'
 adb exec-out screencap -p > "$out/android-signin.png"
 log > "$out/local-log.json"

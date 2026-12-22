@@ -1,5 +1,5 @@
 /// The app (ov-1945, ov-1963): a native stack over Needs you and the Board,
-/// the device checks, and what a call to the core costs. Needs you is the one
+/// and, in a test build, the test setup's checks (test-setup/). Needs you is the one
 /// screen the web draws too (shared/Needs.tsx, ov-2005); the Board is in React
 /// Native and as Glacier's own screen in a DOM component.
 ///
@@ -25,9 +25,7 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, us
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
-import { needLines } from '@farcooler/glacier-core/select/needs'
 import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
-import { orchestratorTerminal } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
 import type { BoardWords } from '@farcooler/web-client/glacier/screens/Board'
 import { age } from './age'
@@ -36,16 +34,20 @@ import { CoreProvider, useCore } from './core/CoreProvider'
 import GlacierBoard from './dom/GlacierBoard'
 import { boardRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
+import { linkPaths } from './links'
 import { fixtureRunner, type Projected } from './runner'
 import { addressOf, runnerSource, workspaceOf, type RunnerSource } from './runner/source'
-import { CoreCost } from './screens/CoreCost'
-import { Device, note } from './screens/Device'
 import { NativeBoard } from './screens/NativeBoard'
 import { needsKit } from './screens/needs-kit'
 import { Needs } from './shared/Needs'
 import { useTheme } from './shared/theme'
 import { NativeOrchestrator } from './screens/NativeOrchestrator'
 import { paneWidth } from './pane'
+import { testSetup } from './test-setup'
+
+/// The local test setup's log, in a test build; null in a normal one, which logs nothing.
+const note = testSetup?.note ?? null
+const SCHEME = testSetup?.scheme ?? 'farcooler-spike'
 
 type Screens = {
   Home: undefined
@@ -54,6 +56,7 @@ type Screens = {
   Board: undefined
   WebBoard: undefined
   Ticket: { key: string }
+  /// A test build's own (test-setup/): a normal build has neither.
   Device: { run?: string }
   Core: { run?: string }
   Runner: { at?: string }
@@ -61,8 +64,8 @@ type Screens = {
 const Stack = createNativeStackNavigator<Screens>()
 
 const linking: LinkingOptions<Screens> = {
-  prefixes: ['farcooler-spike://'],
-  config: { screens: { Home: '', Needs: 'needs', Orchestrator: 'orchestrator', Board: 'board', WebBoard: 'web-board', Device: 'device', Core: 'core', Runner: 'runner', Ticket: 'ticket/:key' } },
+  prefixes: [`${SCHEME}://`],
+  config: { screens: linkPaths(testSetup?.screens ?? []) },
 }
 
 function Home({ navigation, screens, orchestrator, docked, source }: NativeStackScreenProps<Screens, 'Home'> & {
@@ -82,8 +85,7 @@ function Home({ navigation, screens, orchestrator, docked, source }: NativeStack
       {!docked && link('Orchestrator', orchestrator, 'React Native primitives: the thread and the composer')}
       {link('Board', screens.board, 'React Native primitives, the first tab')}
       {link('WebBoard', `${screens.board} (Glacier)`, 'The web screen, unchanged, in a DOM component')}
-      {link('Device', 'This device', 'Session key, passkey, push, updates')}
-      {link('Core', 'The core', 'What a call to fc-web costs over the DOM bridge')}
+      {testSetup?.screens.map(s => link(s.name, s.title, s.about))}
       {link('Runner', 'The runner', source ? source.address : 'The stand-in runner (open a launch address to use a real one)')}
     </ScrollView>
   )
@@ -93,7 +95,7 @@ function Home({ navigation, screens, orchestrator, docked, source }: NativeStack
 function Runner({ source }: { source: RunnerSource | null }): ReactNode {
   const t = useTheme()
   const status = useStatus(source)
-  const said = !source ? 'The native screens read the stand-in runner. Open farcooler-spike://runner?at=<the address farcooler web printed> to read a real one.'
+  const said = !source ? `The native screens read the stand-in runner. Open ${SCHEME}://runner?at=<the address farcooler web printed> to read a real one.`
     : status?.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(w => w.name ?? w.id).join(', ') || 'none'}.`
     : status?.state === 'lost' ? `Lost (${status.why}); trying again in ${Math.round(status.retryMs / 1000)} s.`
     : status?.state === 'refused' ? `Refused: ${status.why}`
@@ -166,10 +168,10 @@ function Starting(): ReactNode {
     load(core).then(l => {
       setLoaded(l)
       // The first calls' cost, the wasm's load among it, for the report.
-      void note('core: start', { ok: true, loadMs: core.loadMs, firstMs: performance.now() - start, calls: core.costs })
+      note?.('core: start', { ok: true, loadMs: core.loadMs, firstMs: performance.now() - start, calls: core.costs })
     }, e => {
       setLoaded(String(e))
-      void note('core: start', { ok: false, text: String(e) })
+      note?.('core: start', { ok: false, text: String(e) })
     })
   }, [core])
   if (typeof loaded === 'string') return <View style={[styles.center, { backgroundColor: t.bgPanel }]}><Text style={{ color: t.dangerText }}>{loaded}</Text></View>
@@ -189,7 +191,7 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   const source = useMemo(() => address ? runnerSource(address, {
     core, host: core.runner, fetch: (url, init) => fetch(url, init),
     after: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) },
-    log: (what, detail) => void note(what, detail),
+    log: note ?? undefined,
   }) : null, [address, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
@@ -197,41 +199,16 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   const clock = useMemo(() => ({ read: () => Date.now(), subscribe: (listener: () => void) => glacier.clock.onMinute(listener) }), [glacier])
   const status = useStatus(source)
   const workspace = workspaceOf(status ?? { state: 'closed' }) ?? WORKSPACE
-  // What a real runner's Needs you holds, each time it moves, for the local test setup's log (the device walk waits on it).
-  useEffect(() => {
-    if (!source) return
-    let said = ''
-    return glacier.store.subscribe(() => {
-      const state = glacier.store.read()
-      const titles = [...state.server.need.byId.values()].map(need => need.title)
-      const now = JSON.stringify(titles)
-      if (now === said || state.topics.needs?.status !== 'live') return
-      said = now
-      void note('runner: needs', { lines: needLines(state).length, titles })
-    })
-  }, [glacier, source])
-  // The same for the orchestrator's thread: how many of its rows are read, each time that moves.
-  useEffect(() => {
-    if (!source) return
-    let said = ''
-    return glacier.store.subscribe(() => {
-      const state = glacier.store.read()
-      const terminal = orchestratorTerminal(state, workspace)
-      if (!terminal || state.topics[`thread:${terminal}`]?.status !== 'live') return
-      const rows = [...state.server.row.byId.values()].filter(row => row.thread === terminal)
-      const now = `${terminal}:${rows.length}`
-      if (now === said) return
-      said = now
-      void note('runner: thread', { terminal, rows: rows.length, last: rows.sort((a, b) => a.ord - b.ord).at(-1)?.text.slice(0, 80) ?? null })
-    })
-  }, [glacier, source, workspace])
+  // What a real runner's Needs you and thread hold, for the local test setup's log: only a test build has the code (test-setup/watch.ts).
+  useEffect(() => source ? testSetup?.watchNeeds(glacier) : undefined, [glacier, source])
+  useEffect(() => source ? testSetup?.watchThread(glacier, workspace) : undefined, [glacier, source, workspace])
   const dark = useColorScheme() === 'dark'
   const t = useTheme()
   // From 744 px the pane is docked beside the page; under it, it is the Orchestrator screen.
   const win = useWindowDimensions()
   const dock = paneWidth(win.width)
   // The pane's width each time the window turns, for the local test setup's log (the device walk waits on it).
-  useEffect(() => { if (source) void note('runner: dock', { width: win.width, height: win.height, pane: dock }) }, [source, win.width, win.height, dock])
+  useEffect(() => { if (source) note?.('runner: dock', { width: win.width, height: win.height, pane: dock }) }, [source, win.width, win.height, dock])
   const nav = useNavigationContainerRef<Screens>()
   const [page, setPage] = useState<string | undefined>(undefined)
   // Docked by turning a phone-sized window wider: the pane's own screen gives way to the page under it.
@@ -242,7 +219,7 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   const onOpenTicket = useCallback((key: string) => { if (nav.isReady()) nav.navigate('Ticket', { key }) }, [nav])
   const pane = (
     <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
-      onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} log={source ? note : undefined} />
+      onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} log={source && note ? note : undefined} />
   )
   return (
     <GlacierContext.Provider value={glacier}>
@@ -271,15 +248,14 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
                     onTicket={async key => navigation.navigate('Ticket', { key })} />}
                 </Stack.Screen>
                 <Stack.Screen name="Ticket" component={Ticket} options={({ route }) => ({ title: route.params.key })} />
-                <Stack.Screen name="Device" options={{ title: 'This device' }}>
-                  {({ route }) => <Device run={route.params?.run === '1'} />}
-                </Stack.Screen>
                 <Stack.Screen name="Runner" options={{ title: 'The runner' }}>
                   {() => <Runner source={source} />}
                 </Stack.Screen>
-                <Stack.Screen name="Core" options={{ title: 'The core' }}>
-                  {({ route }) => <CoreCost run={route.params?.run === '1'} />}
-                </Stack.Screen>
+                {testSetup?.screens.map(({ name, title, Screen }) => (
+                  <Stack.Screen key={name} name={name} options={{ title }}>
+                    {({ route }) => <Screen run={(route.params as { run?: string } | undefined)?.run === '1'} />}
+                  </Stack.Screen>
+                ))}
               </Stack.Navigator>
             </NavigationContainer>
           </View>

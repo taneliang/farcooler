@@ -7,10 +7,13 @@
 #      in the log: the wasm's load and the first four calls)
 #   3. screenshot Needs you and the Board natively, and Glacier's in DOM
 #      components, all drawn from the core's answers
-#   4. measure: farcooler-spike://core?run=1 makes each call 50 times
+#   4. measure: farcooler-spike-test://core?run=1 makes each call 50 times
 #      (`core: cost`), then screenshot the figures
 #
 #   scripts/core-walk.sh <apk> <shots dir>
+#
+# <apk> is a test build, the only kind with the device checks in it (ov-2044):
+# prebuilt and assembled with FC_TEST_BUILD=1 (README.md, "The test build").
 #
 # Each wait is on the log, not the clock: the emulator may run in software.
 # Run the emulator at the engine's own priority, not `nice`d below it: a
@@ -22,7 +25,7 @@
 set -euo pipefail
 apk=$1
 shots=$2
-pkg=dev.farcooler.spike
+pkg=dev.farcooler.spike.test # the test build (test-build.js)
 mkdir -p "$shots"
 
 log() { curl -s localhost:8787/log; }
@@ -52,19 +55,19 @@ installed() {
 adb shell settings put global hide_error_dialogs 1
 
 started=$(count 'core: start')
-open 'farcooler-spike://needs'
+open 'farcooler-spike-test://needs'
 want 'core: start' $(( started + 1 )) 900
 sleep 20
 shot android-core-native-needs
-open 'farcooler-spike://board'
+open 'farcooler-spike-test://board'
 sleep 20
 shot android-core-native-board
-open 'farcooler-spike://web-board'
+open 'farcooler-spike-test://web-board'
 sleep 60
 shot android-core-dom-board
 
 costs=$(count 'core: cost')
-open 'farcooler-spike://core?run=1'
+open 'farcooler-spike-test://core?run=1'
 want 'core: cost' $(( costs + 1 )) 900
 sleep 5
 shot android-core-cost

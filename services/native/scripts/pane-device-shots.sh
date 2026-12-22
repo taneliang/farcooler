@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ov-1981's device proof: the orchestrator pane on a real runner, on one booted
 # Android emulator or phone (adb), or one booted iOS Simulator (xcrun simctl),
-# with the app built from this branch already installed. Carson can run
+# with a test build (FC_TEST_BUILD=1, README.md) from this branch already installed. Carson can run
 # neither (no KVM for the engine's user, no macOS), so this is for the Mac
 # runner or a host with KVM:
 #
@@ -9,7 +9,7 @@
 #   scripts/pane-device-shots.sh android <runner address> <shots dir> [tablet|phone]
 #   scripts/pane-device-shots.sh ios     <runner address> <shots dir> [tablet|phone]
 #
-# <runner address> is what `farcooler-spike://runner?at=` takes (ov-1964): a
+# <runner address> is what `farcooler-spike-test://runner?at=` takes (ov-1964): a
 # `farcooler web` address the device can reach. Use a tablet (744 dp or more
 # wide: an iPad, or a Pixel Tablet AVD) for the docked shots, then a phone
 # for the pane as its own screen.
@@ -24,7 +24,7 @@ platform=$1
 address=$2
 shots=$3
 form=${4:-tablet}
-pkg=dev.farcooler.spike
+pkg=dev.farcooler.spike.test # the test build (test-build.js)
 mkdir -p "$shots"
 say="Hello from the native pane on $platform ($form)"
 
@@ -42,7 +42,7 @@ want() {
   done
 }
 count() { log | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).filter(e=>e.what===process.argv[1]).length)' "$1"; }
-link="farcooler-spike://runner?at=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$address")"
+link="farcooler-spike-test://runner?at=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$address")"
 
 case $platform in
   android)
@@ -95,7 +95,7 @@ want 'runner: thread' "$threads" 'e.rows >= 0' 900
 if [ "$form" = phone ]; then
   want 'runner: dock' "$docks" 'e.pane === null' 120
   shot needs
-  open 'farcooler-spike://orchestrator'
+  open 'farcooler-spike-test://orchestrator'
   sleep 5
   shot pane-read
   type_and_send

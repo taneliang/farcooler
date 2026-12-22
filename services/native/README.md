@@ -6,6 +6,30 @@ The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
     npm run updates:serve    the local test setup: update server and stand-in runner
     npm run updates:publish  export the JavaScript and publish it as an update
 
+## The test build (ov-2044)
+
+The device checks, the core's cost screen and the log the walks wait on talk to
+`http://127.0.0.1:8787`, which on a phone is whatever app holds that port. So
+they are only in a **test build**, made with `FC_TEST_BUILD=1`. The flag is off
+by default, and a normal build has none of that code
+(`test/test-build.test.mjs` exports the app and looks).
+
+    export FC_TEST_BUILD=1                    # for every step below
+    npx expo prebuild --platform android --clean
+    (cd android && ./gradlew assembleRelease --max-workers 2)
+
+- It is another app: package `dev.farcooler.spike.test`, links
+  `farcooler-spike-test://`, its own Keystore and its own update runtime. Its
+  checks sign with the key `fc-test-session`, which no runner enrolls.
+- The walks (`scripts/android-walk.sh`, `core-walk.sh`, `signin-walk.sh`,
+  `pane-device-shots.sh`) and `native.yml`'s iOS smoke test need one.
+- **Always prebuild with `--clean` when switching** between the two. Gradle
+  doesn't know about the flag and could reuse the other build's JavaScript.
+  Bundling with the flag stops if `android/` or `ios/` was prebuilt without it.
+- Never distribute one. For `signin-walk.sh --play`, sign it with a key of its
+  own and list `dev.farcooler.spike.test` with that certificate for canary
+  (`proto/android-apps.json`) only while you walk it.
+
 ## Over-the-air updates are signed (ov-2007)
 
 The app downloads only updates signed by the owner's key. `app.json` pins

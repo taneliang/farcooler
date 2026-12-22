@@ -1,0 +1,86 @@
+// The local test setup is in a test build and in no other (ov-2044): on a
+// phone, 127.0.0.1:8787 is any app's, and the checks sign what it hands them.
+// The app is exported both ways, as a release bundles it. The test build is
+// the control: what the normal bundle must not hold has to be found there.
+
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { after, test } from 'node:test'
+import { promisify } from 'node:util'
+
+import { getStateFromPath } from '@react-navigation/core'
+import { linkPaths } from '../src/links.ts'
+
+const app = resolve(import.meta.dirname, '..')
+const require = createRequire(import.meta.url)
+const { checkPrebuilt, on, PACKAGE, SCHEME } = require('../test-build.js')
+const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-test-build-'))
+after(() => rmSync(scratch, { recursive: true, force: true }))
+
+/// This process's environment, with the flag as given and no other setting of it.
+function env(flag) {
+  const { FC_TEST_BUILD: _, ...rest } = process.env
+  // The core's wasm needs a Rust build; the bundle around it is the same without it.
+  if (!existsSync(join(app, '.fc-web/farcooler_web.js'))) {
+    rest.FC_WEB_DIR = join(scratch, 'fc-web')
+    mkdirSync(rest.FC_WEB_DIR, { recursive: true })
+    for (const file of ['farcooler_web.js', 'bytes.js']) writeFileSync(join(rest.FC_WEB_DIR, file), "export default ''\n")
+  }
+  return { ...rest, ...(flag === undefined ? {} : { FC_TEST_BUILD: flag }) }
+}
+const run = async (args, flag) => (await promisify(execFile)('npx', ['expo', ...args], { cwd: app, env: env(flag), maxBuffer: 1 << 26 })).stdout
+
+/// Every file an export writes: each platform's Hermes bundle, and the DOM components' pages.
+async function exported(flag) {
+  const out = join(scratch, `export-${flag ?? 'default'}`)
+  await run(['export', '--platform', 'android', '--platform', 'ios', '--output-dir', out], flag)
+  const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => join(f.parentPath, f.name))
+  return { hbc: files.filter(f => f.endsWith('.hbc')), files: files.map(f => [f.slice(out.length + 1), readFileSync(f)]) }
+}
+const holding = (files, text) => files.filter(([, bytes]) => bytes.includes(text)).map(([name]) => name)
+
+test('a normal bundle has no device check, no log and no loopback address', async () => {
+  const [normal, checks] = await Promise.all([exported(), exported('1')])
+  for (const { hbc } of [normal, checks]) assert.equal(hbc.length, 2, 'a bundle for Android and one for iOS')
+  for (const text of ['127.0.0.1:8787', '/session/options', '/passkey/login', 'fc-test-session', 'runner: needs', 'runner: thread', 'device: ']) {
+    assert.deepEqual(holding(normal.files, text), [], `a normal export holds "${text}"`)
+    assert.equal(holding(checks.files, text).filter(f => f.endsWith('.hbc')).length, 2, `the test build holds "${text}" on both platforms`)
+  }
+})
+
+test('a test build is another app, and only FC_TEST_BUILD=1 makes one', async () => {
+  const config = async flag => {
+    const c = JSON.parse(await run(['config', '--json', '--type', 'public'], flag))
+    return [c.scheme, c.android.package, c.ios.bundleIdentifier]
+  }
+  const real = ['farcooler-spike', 'dev.farcooler.spike', 'dev.farcooler.spike']
+  assert.deepEqual(await Promise.all([config(), config('0'), config('1')]), [real, real, [SCHEME, PACKAGE, PACKAGE]])
+  assert.deepEqual([{}, { FC_TEST_BUILD: '' }, { FC_TEST_BUILD: 'true' }, { FC_TEST_BUILD: '1' }].map(on), [false, false, false, true])
+  // The JavaScript's own copy of the scheme.
+  assert.ok(readFileSync(join(app, 'src/test-setup/on.tsx'), 'utf8').includes(`scheme: '${SCHEME}'`))
+})
+
+test('a link to a check names no screen in a normal build', () => {
+  const at = (path, checks) => getStateFromPath(path, { screens: linkPaths(checks) })
+  for (const path of ['device?run=1', 'device', 'core?run=1']) assert.equal(at(path, []), undefined, path)
+  assert.equal(at('needs', []).routes.at(-1).name, 'Needs')
+  assert.deepEqual(at('device?run=1', [{ name: 'Device', path: 'device' }]).routes.at(-1).params, { run: '1' })
+})
+
+test("the test setup is never bundled into the real app's native project", () => {
+  const project = (name, file, text) => {
+    const dir = join(scratch, name)
+    mkdirSync(join(dir, file, '..'), { recursive: true })
+    writeFileSync(join(dir, file), text)
+    return dir
+  }
+  for (const [platform, file, line] of [['android', 'android/app/build.gradle', id => `applicationId '${id}'`], ['ios', 'ios/FarCooler.xcodeproj/project.pbxproj', id => `PRODUCT_BUNDLE_IDENTIFIER = "${id}";`]]) {
+    assert.throws(() => checkPrebuilt(project(`real-${platform}`, file, line('dev.farcooler.spike')), platform), /prebuilt as the real app/)
+    checkPrebuilt(project(`test-${platform}`, file, line(PACKAGE)), platform)
+    checkPrebuilt(join(scratch, 'none'), platform)
+  }
+})

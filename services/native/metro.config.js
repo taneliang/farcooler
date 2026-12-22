@@ -12,8 +12,12 @@
 // `fc-web` and `fc-web-bytes` are the core's wasm and its glue for the hidden DOM
 // component (src/dom/GlacierCore.tsx, ov-1963), which scripts/core-module.mjs
 // writes into .fc-web/.
+//
+// src/test-setup holds nothing in a normal build; a test build (test-build.js,
+// ov-2044) gets its on.tsx instead.
 const path = require('path')
 const { getDefaultConfig } = require('expo/metro-config')
+const testBuild = require('./test-build')
 
 const config = getDefaultConfig(__dirname)
 const core = path.resolve(__dirname, '../glacier-core/src')
@@ -27,10 +31,18 @@ config.resolver.extraNodeModules = {
 }
 config.resolver.nodeModulesPaths = [path.resolve(__dirname, 'node_modules')]
 config.resolver.disableHierarchicalLookup = true
+// Another folder than .fc-web holds them for a check with no wasm (test/test-build.test.mjs).
+const fcWebDir = path.resolve(__dirname, process.env.FC_WEB_DIR ?? '.fc-web')
+if (process.env.FC_WEB_DIR) config.watchFolders.push(fcWebDir)
+const testSetup = path.resolve(__dirname, 'src/test-setup')
+// A native build bundles with `export:embed`; its android/ or ios/ must be the test build's too.
+if (testBuild.on() && process.argv.includes('export:embed')) testBuild.checkPrebuilt(__dirname, process.argv[process.argv.indexOf('--platform') + 1])
 const fcWeb = { 'fc-web': 'farcooler_web.js', 'fc-web-bytes': 'bytes.js' }
 const resolveRequest = config.resolver.resolveRequest
 config.resolver.resolveRequest = (context, name, platform) => {
-  if (name in fcWeb) return { type: 'sourceFile', filePath: path.resolve(__dirname, '.fc-web', fcWeb[name]) }
-  return (resolveRequest ?? context.resolveRequest)(context, name, platform)
+  if (name in fcWeb) return { type: 'sourceFile', filePath: path.join(fcWebDir, fcWeb[name]) }
+  const found = (resolveRequest ?? context.resolveRequest)(context, name, platform)
+  if (testBuild.on() && found.filePath === path.join(testSetup, 'index.ts')) return { ...found, filePath: path.join(testSetup, 'on.tsx') }
+  return found
 }
 module.exports = config

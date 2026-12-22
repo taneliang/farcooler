@@ -2,8 +2,8 @@
 /// four calls the screens make, `ROUNDS` times one after another, timed from
 /// the native call to its answer, with the wasm's own part apart. Shown, and
 /// sent to the local test setup's log as `core: cost` for the report. `run`
-/// (farcooler-spike://core?run=1) measures as the screen opens, for a headless
-/// emulator.
+/// (farcooler-spike-test://core?run=1) measures as the screen opens, for a headless
+/// emulator. In a test build only (index.ts).
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -12,7 +12,7 @@ import { summarize, type Bridge, type Summary } from '../core/bridge'
 import { useCore } from '../core/CoreProvider'
 import { boardRead, needsList } from '../fixture'
 import { useTheme } from '../shared/theme'
-import { note } from './Device'
+import { note } from './note'
 
 export const ROUNDS = 50
 
