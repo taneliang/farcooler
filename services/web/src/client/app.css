@@ -185,10 +185,9 @@ button.danger { color: var(--danger-text); }
 .review-note p { white-space: pre-wrap; margin: var(--sp-1) 0 0; }
 .review-note label { display: grid; gap: var(--sp-1); }
 .review-note textarea { width: 100%; min-height: var(--min-text-h-sm); resize: vertical; background: var(--bg-panel); color: var(--text); margin-bottom: var(--sp-2); }
-@media (max-width: 680px) {
-  .review-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .review-columns .review-files { max-height: var(--max-files-h); overflow: auto; }
-}
+/* By the page's width, not the window's: beside the docked orchestrator a tablet's page is a phone's (ov-2025). */
+.g-ticket-page[data-phone] .review-columns { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.g-ticket-page[data-phone] .review-files { max-height: var(--max-files-h); overflow: auto; }
 
 /* Start Work offers one submit at a time: Create Worktree while its form is
    open, else Start Terminal. */

@@ -13,8 +13,9 @@ const destination = new URL(origin)
 destination.search = new URLSearchParams({
   runner: 'canary', workspace: fixture.workspace, view: 'board', ticket: fixture.ticket, tab: 'changes',
 })
-const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body><main id="changes" class="g-changes"></main><script type="module" src="/review.js"></script></body></html>'
-const css = styles() + '\nhtml, body { margin: 0; height: 100%; } body { display: flex; flex-direction: column; }'
+// The page's width decides the review's columns, and the frame says which it is (Shell.tsx).
+const html = width => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Far Cooler</title><link rel="stylesheet" href="/app.css"></head><body><div class="g-ticket-page"' + (width < 744 ? ' data-phone' : '') + '><main id="changes" class="g-changes"></main></div><script type="module" src="/review.js"></script></body></html>'
+const css = styles() + '\nhtml, body { margin: 0; height: 100%; } body, .g-ticket-page { display: flex; flex-direction: column; } .g-ticket-page { flex: 1; min-height: 0; }'
 const bundle = await build({ entryPoints: ['test/browser/review-harness.ts'], bundle: true, write: false, format: 'esm' })
 const output = process.argv[2]
 if (output) mkdirSync(output, { recursive: true })
@@ -45,7 +46,7 @@ async function page(width = 1280) {
         const reply = await rpc(JSON.parse(route.request().postData()))
         return route.fulfill({ status: reply.error ? 400 : 200, contentType: 'application/json', body: JSON.stringify(reply.error ? reply : reply.value) })
       }
-      default: return route.fulfill({ contentType: 'text/html', body: html })
+      default: return route.fulfill({ contentType: 'text/html', body: html(width) })
     }
   })
   const tab = await context.newPage()

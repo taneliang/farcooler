@@ -187,6 +187,26 @@ on the whole title, 10 px below its first line for a two-line title.
 |---|---|
 | ![](shots/web-1024-needs-wrapped-light.png) | ![](shots/web-390-reply-wrapped-dark.png) |
 
+## The eighth round
+
+On a ticket's Changes tab, the file list and the diff stayed side by side beside
+the docked orchestrator, which left the diff 120 px at 768. The rule that stacks
+them went by the window's width (680 px), not the page's.
+
+- The files now sit above the diff wherever the page has a phone's rows: under
+  744 px, and from 744 to 999 with the orchestrator docked. The diff then has
+  the page's full width, 316 px at 768. With the orchestrator folded, the two
+  columns stay.
+- **From 681 to 743 px the files are now above the diff too,** where they were
+  beside it before. Those widths are a phone's layout since this ticket.
+- `ticket-glacier-part.mjs` checks 390, 744, 768, 834, 951, 1024 and 1280 px,
+  light and dark, and that a short line of code stays on one line. It failed
+  before the fix, at 744. It doesn't check the folded case.
+
+| Changes, 768 | Changes, 768, dark |
+|---|---|
+| ![](shots/web-768-changes-light.png) | ![](shots/web-768-changes-dark.png) |
+
 ## Choices
 
 - **456 px starts at 1280, not 1376,** so the desktop web client is unchanged

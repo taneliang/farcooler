@@ -272,6 +272,33 @@ await test('the changes are the review, and Back steps through it', () => withPa
   await page.locator('.g-activity').waitFor()
 }))
 
+await test('the diff has the page\'s width wherever the page is a phone\'s, beside the docked orchestrator too; two columns where it isn\'t (ov-2025)', async () => {
+  const boxes = page => page.evaluate(() => {
+    const of = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, bottom: r.bottom } }
+    return { page: of('.g-page'), files: of('.review-files'), diff: of('.review-diff') }
+  })
+  for (const colorScheme of ['light', 'dark']) await withPage({ width: 744, height: 1133, colorScheme, query: at('ov-1743', 'changes') }, async page => {
+    await page.locator('.review-diff').waitFor()
+    for (const [width, stacked] of [[744, true], [768, true], [834, true], [951, true], [390, true], [1024, false], [1280, false]]) {
+      await page.setViewportSize({ width, height: 1133 })
+      await settled(page)
+      if (width >= 744) assert.equal(await paneMode(page), 'docked', `the orchestrator at ${width}`)
+      const { page: whole, files, diff } = await boxes(page)
+      if (stacked) {
+        assert.ok(diff.y >= files.bottom, `the files are over the diff at ${width}`)
+        assert.equal(diff.width, whole.width - 32, `the diff's width at ${width}`)
+      } else {
+        assert.ok(diff.x > files.x + files.width && diff.y < files.bottom, `two columns at ${width}`)
+        assert.ok(diff.width >= 300, `the diff is ${diff.width} px at ${width}`)
+      }
+      // Code breaks between words, not inside them.
+      const code = page.locator('.review-line code').nth(1)
+      assert.equal(await code.evaluate(node => { const range = document.createRange(); range.selectNodeContents(node); return new Set([...range.getClientRects()].map(r => r.y)).size }), 1, `a short line of code breaks at ${width}`)
+      if (out && [744, 768].includes(width)) await page.screenshot({ path: `${out}/changes-${width}-${colorScheme}.png` })
+    }
+  })
+})
+
 await test('a question on the ticket is answered here and is one line in the pane, with one primary on the page', () => withPage({ width: 1280 }, async page => {
   await page.evaluate(() => window.__frame.addNeed('q1', 0, {
     task: 'ov-1743', ticket: 'ov-1743', terminal: 't-a1743', who: 'ov-1743’s agent asks', text: 'Wrap the answers, or shrink them?', body: 'Wrap the answers, or shrink them?', since: 1,
