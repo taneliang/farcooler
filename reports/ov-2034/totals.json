@@ -6,8 +6,8 @@
   "typed": 1,
   "keys": 0,
   "offDevice": 0,
-  "waitS": 0.2,
-  "longestWaitS": 0.2,
+  "waitS": 0.6,
+  "longestWaitS": 0.4,
   "passkeyTouches": 0,
   "deadEnds": 0,
   "confusions": 0
@@ -19,8 +19,8 @@
   "typed": 1,
   "keys": 0,
   "offDevice": 0,
-  "waitS": 0.0,
-  "longestWaitS": 0.0,
+  "waitS": 0.2,
+  "longestWaitS": 0.2,
   "passkeyTouches": 0,
   "deadEnds": 0,
   "confusions": 0
@@ -32,8 +32,8 @@
   "typed": 1,
   "keys": 0,
   "offDevice": 0,
-  "waitS": 0.0,
-  "longestWaitS": 0.0,
+  "waitS": 0.2,
+  "longestWaitS": 0.2,
   "passkeyTouches": 0,
   "deadEnds": 0,
   "confusions": 0

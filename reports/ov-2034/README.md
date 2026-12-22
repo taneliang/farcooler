@@ -14,19 +14,24 @@ lease keeps the old refusal, with Retry.
 
 ## Acceptance, walked
 
-The canary client at `b0ea2e387` (`dist/` with the real wasm) was walked against the workday runner
+The canary client at `19b10513a` (`dist/` with the real wasm) was walked against the workday runner
 (`web_workday_runner` behind a real sshd, app-host's joining mode). The walk is ov-1923's
 (`reports/ov-1923/src/flows-part.mjs`), run as `--only orchestrator`: the three devices sign in, then walk flow 4,
 which now checks what this ticket asks for.
 
+The orchestrator is the real `claude`, started by the runner in its pane, against a stand-in model on this machine
+(`reports/ov-1923/src/claude-stand-in.mjs`). It has a scratch config and a made-up key, so nothing is paid for. The
+stand-in answers every turn "ok" and says which messages claude sent it.
+
 | Device | Size | What it did | Taps | Extra taps after Send | The device it took from |
 |---|---|---|---|---|---|
 | laptop | 1280 × 800 | Board, Start Orchestrator, typed, Send | 3 | 0 | — |
-| phone | 390 × 844, touch | Home, typed, Send | 2 | **0** | laptop: "Viewer · Another client took over this terminal.", draft kept ([shot](shots/talk-to-the-orchestrator-phone-04-the-laptop-as-viewer.png)) |
-| tablet | 820 × 1180, touch | Board, Open the orchestrator, typed, Send | 3 | **0** | phone: the same, draft kept ([shot](shots/talk-to-the-orchestrator-tablet-05-the-phone-as-viewer.png)) |
+| phone | 390 × 844, touch | Home, typed, Send | 2 | **0** | laptop: "Viewer · Another client took over this terminal.", draft kept ([shot](shots/talk-to-the-orchestrator-phone-05-the-laptop-as-viewer.png)) |
+| tablet | 820 × 1180, touch | Board, Open the orchestrator, typed, Send | 3 | **0** | phone: the same, draft kept ([shot](shots/talk-to-the-orchestrator-tablet-06-the-phone-as-viewer.png)) |
 
-- **laptop starts it, phone sends, 1 extra tap at most:** 0 extra taps. The phone's message passes the runner's
-  input lease and reaches the orchestrator's own gate, just as the laptop's did.
+- **laptop starts it, phone sends, 1 extra tap at most:** 0 extra taps. The phone's message is
+  typed into claude, shows in the thread as its own row with claude's reply under it, and is in the request claude sends
+  its model. So are the laptop's and the tablet's.
 - **The laptop shows it as viewer:** yes, with its draft "a draft on the laptop" still in the box.
 - **Walked at 390 and 820:** the phone at 390 and the tablet at 820. The tablet took the orchestrator from the phone,
   and the phone, now at 390, shows Viewer.
@@ -37,11 +42,12 @@ which now checks what this ticket asks for.
 `flows.json` and `totals.json` hold every step, and `walk-log.txt` is the run's log, with the sign-in screens'
 repeated waits left out.
 
-**Not reached: a reply.** As in ov-1923, the fixture's orchestrator is a stub, and the runner's own gate refuses to
-type into it: "The orchestrator isn't running in this pane." That is the same answer on every device, including the
-laptop that started it. So each message reached the orchestrator's pane past the lease, and the stub took no message.
-A fixture agent that the runner proves and types into (a fake `codex` or `claude` with a fake model, as
-`compose_live_tests` does with real claude) is still needed for a reply.
+**What the walk's runner needed.** `web_workday_runner` now runs its watcher when `FARCOOLER_STAND_IN_AGENT` is set. The
+runner types only into a pane its watcher has seen idle, so without one it held every message as Queued. Runs without a
+stand-in agent, which is every CI walk, are as before.
+
+**The rest of ov-1923's walk** was run once with the stand-in, on the commit before the last change to the client. Every
+flow finished, and the run ended in the `refusable` page errors that ov-1923's README explains.
 
 ## How it works
 
@@ -49,7 +55,8 @@ A fixture agent that the runner proves and types into (a fake `codex` or `claude
   `writer_busy` or `writer_taken_over`, it calls `Transport.takeOver` and sends again. `Actions.watchWriter` keeps
   `ui.viewing` for a terminal, and the Shell watches the orchestrator's terminal as long as it holds its thread.
 - **Web link** (`glacier-link.ts`): takeover is the runner's `terminal_writer(…, 'take-over')`. A pane watches the
-  lease only once it has written to the terminal, because Watch also claims an empty lease. A message refused for the
+  lease only once it has written to the terminal, because Watch also claims an empty lease. The host keeps which
+  terminals those are beside the connection, so a link made again over it still knows. A message refused for the
   agent's sake counts as written too, since farcoolerd grants the lease before the agent's checks. The runner tells
   every watcher except the device that moved the lease, so after each of its own writes a device reads its own hold
   again.
