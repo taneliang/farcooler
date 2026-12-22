@@ -153,6 +153,20 @@ off text a person needs.
 |---|---|---|
 | ![](shots/web-768-needs-light.png) | ![](shots/web-768-reply-dark.png) | ![](shots/web-820-landings-light.png) |
 
+## The sixth round
+
+The fifth round's wrap made the open item's title line 16 px too tall when the
+title fits on one line: 52 px with a mouse and 64 on a phone, which pushed every
+row under it down. That was a change to the desktop web client at 1280, and this
+report didn't say so.
+
+- The line's padding now counts inside its height. One line of title is as tall
+  as a closed row again: 36 px, 44 under a finger, 48 on a phone's rows. Only a
+  wrapped title grows it.
+- `needs-part.mjs` checks this at 390, 1024 and 1280 px, light and dark, and at
+  1024 by touch, also with Reply open. It failed before the fix.
+- The two 768 px Needs you captures above were taken again.
+
 ## Choices
 
 - **456 px starts at 1280, not 1376,** so the desktop web client is unchanged

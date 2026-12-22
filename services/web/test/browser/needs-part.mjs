@@ -26,6 +26,8 @@
 // - the second press of a double-click does nothing to the item the first one
 //   opened;
 // - an empty reply's hint is the browser's muted placeholder;
+// - an open item's title wraps where it must, and one line of it is as tall as a
+//   closed row, at 390, 1024 (also by touch) and 1280 px;
 // - at 1280 and 390 px, light and dark: no sideways scroll, no console
 //   error, no CSP violation.
 //
@@ -64,8 +66,8 @@ const failures = []
 
 const PHONE = { width: 390, height: 844 }
 
-async function open({ width, height = 800, colorScheme = 'light', view = 'needs' }) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
+async function open({ width, height = 800, colorScheme = 'light', view = 'needs', touch = false }) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce', hasTouch: touch, isMobile: touch })
   await context.route(origin + '/**', route => {
     const path = new URL(route.request().url()).pathname
     if (path === '/frame.js') return route.fulfill({ contentType: 'text/javascript', body: script })
@@ -678,6 +680,30 @@ for (const [width, colorScheme] of [[744, 'light'], [768, 'light'], [768, 'dark'
     assert((await line.boundingBox()).height > row, 'the long title takes more than one line')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   }, { width, height: 1024, colorScheme })
+}
+
+// An open item whose title fits on one line keeps the closed row's height, also with
+// Reply open: only a wrapped title grows its line (ov-2025).
+for (const [width, colorScheme, touch = false] of [[390, 'light'], [390, 'dark'], [1024, 'light'], [1024, 'dark'], [1280, 'light'], [1280, 'dark'], [1024, 'light', true]]) {
+  await test(`at ${width}, ${colorScheme}${touch ? ', by touch' : ''}, an open one-line title is as tall as a closed row, also with Reply open`, async page => {
+    const row = width < 1000 ? 48 : touch ? 44 : 36
+    const check = async () => {
+      const lines = await page.locator('.g-need[data-open] .g-title').evaluate(n => {
+        const text = document.createRange()
+        text.selectNodeContents(n)
+        return new Set([...text.getClientRects()].map(r => r.top)).size
+      })
+      assert.equal(lines, 1, 'the title is on one line here, or this checks nothing')
+      const heights = await page.$$eval('.g-need-line', rows => rows.map(r => r.getBoundingClientRect().height))
+      assert(heights.length > 1 && heights.every(h => h === row), `the open and closed rows are ${heights.join(', ')} px`)
+    }
+    await check()
+    await focusList(page)
+    await page.keyboard.press('r')
+    await page.getByRole('textbox', { name: 'Your reply' }).waitFor()
+    await check()
+    if (out) await page.screenshot({ path: join(out, `oneline-reply-${width}-${colorScheme}${touch ? '-touch' : ''}.png`) })
+  }, { width, height: 844, colorScheme, touch })
 }
 
 // An empty reply's hint is the browser's muted placeholder, as the DOM

@@ -219,8 +219,8 @@ button.g-plan-line:hover:not(:disabled) { background: none; }
 .g-shell[data-narrow] .g-need { padding: 0; }
 .g-shell[data-narrow] .g-need-line { grid-template-columns: var(--glyph) minmax(0, 1fr) auto auto; height: var(--sp-12); padding: 0 var(--sp-4); }
 .g-shell[data-narrow] .g-need-line .g-key { display: none; }
-/* The open item's title is the question being answered: it wraps, as the app's does, and its line grows (ov-2025). */
-.g-need[data-open] .g-need-line { height: auto; min-height: var(--row-h-list); padding-block: var(--sp-2); }
+/* The open item's title is the question being answered: it wraps, as the app's does, and only then does its line grow (ov-2025). */
+.g-need[data-open] .g-need-line { box-sizing: border-box; height: auto; min-height: var(--row-h-list); padding-block: var(--sp-2); }
 .g-shell[data-narrow] .g-need[data-open] .g-need-line { min-height: var(--sp-12); }
 .g-need[data-open] .g-need-line .g-title { overflow-wrap: anywhere; white-space: normal; }
 .g-shell[data-narrow] .g-need-card { border-radius: 0; }
