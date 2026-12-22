@@ -394,6 +394,8 @@ export function watch(page) {
 /// fresh click (NotAllowedError, no prompt) when the page sets
 /// `__fcRefuseOnce`. Installed before the page's own script runs.
 function refusable() {
+  // about:blank, where a walk leaves the app, has none.
+  if (!navigator.credentials) return
   const real = navigator.credentials.get.bind(navigator.credentials)
   navigator.credentials.get = options => {
     if (!globalThis.__fcRefuseOnce) return real(options)

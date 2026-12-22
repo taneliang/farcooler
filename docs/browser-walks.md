@@ -39,7 +39,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | --- | --- | --- | --- |
 | Join a runner | `walk-join.mjs` | page: `connect` | connect-capture |
 | | | daemon: `runner-choice`, `readable-link` | runner-choice-check, readable-link-check |
-| | | runner: `join` | csp-check `--join`, steps 1 and 2 |
+| | | runner: `join` | csp-check `--join`, steps 1 and 2. Also a second runner added from a terminal of the first's, and a link to a terminal that is gone, which both land on the Board (ov-2035) |
 | Start a ticket and land it | `walk-ticket.mjs` | page: `work`, `ticket-key`, `board-glacier`, `ticket-glacier`, `landings`, `plan` | work-check, ticket-check, board-glacier-check; `ticket-glacier` is the ticket's page (ov-1757), in the place of board-check, `landings` is the Landings page (ov-1759), and `plan` is the Plan (ov-1758), in the place of plan-render-check |
 | | | runner: `workday` | csp-check `--workday-runner` |
 | | | runner: `local-core` | local-workday, all but its daemon restart |
