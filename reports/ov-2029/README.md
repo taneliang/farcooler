@@ -73,8 +73,9 @@ I can't read the board from here (the same scope refusal), so the "before" comes
 
   Read from its branch on Dec 22: the design fix rounds are `bc0d70816` (a gone terminal has a page) and `69e88dd00`
   (that sentence starts `var(--sp-3)` under the head). Two more commits follow: `72db08ce9` on Dec 19 (conflict
-  markers left by a rebase) and `281986b0a` on Dec 22 at 04:10 (a palette story's words). So it was still being worked
-  on then, and had not landed.
+  markers left by a rebase) and, on Dec 22, `281986b0a` at 04:10 (a palette
+  story's words) and `fdef3b3d4` at 04:35 (what a refused passkey's toast says). So it was still being worked on this
+  morning, and had not landed.
 - **Which route it takes under this rule.** The full `design` review, not the light one. Its diff changes
   `TerminalPage.tsx`, `glacier.css` and `shell/`, which are on the list. It also changes paths that are off it:
   `app.css`, `index.html`, `tokens.css` (31 lines removed), `ui/overlay.tsx`, `components.css` and the core's
@@ -108,3 +109,7 @@ I can't read the board from here (the same scope refusal), so the "before" comes
 and passes in 5 s with the session's `cargo` shim off PATH. The shim (ov-1925) runs the next `cargo` on PATH that isn't
 itself; with two shims on PATH, the test's and the session's, each runs the other forever. This branch doesn't touch
 it. It needs a ticket of its own.
+
+`workflow_service_admitted_ci_recovers_original_bundle_after_reconfiguration` failed once in the full run (`scope
+denied: known caller required` from the test's own daemon) and passed three times alone. This branch doesn't touch how
+a caller is identified.
