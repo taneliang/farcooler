@@ -38,6 +38,7 @@ import { createServer } from 'node:http'
 import { extname, join, resolve } from 'node:path'
 
 import { makeBridge, summarize } from '../src/core/bridge.ts'
+import { pack } from '../src/dom/lock.ts'
 import { makeWires } from '../src/runner/wire.ts'
 import { runnerSource, workspaceOf } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
@@ -113,7 +114,7 @@ async function webview(names) {
     else listeners.forEach(l => l(msg))
   })
   const send = (method, params = {}) => new Promise(done => { const id = ++seq; pending.set(id, done); ws.send(JSON.stringify({ id, method, params })) })
-  const injected = { EXPO_DOM_HOST_OS: 'android', initialProps: { names, props: {} } }
+  const injected = { EXPO_DOM_HOST_OS: 'android', initialProps: { names, props: { packed: pack({}) } } } // packed, as src/dom/locked-page.tsx sends them
   await send('Runtime.addBinding', { name: '__native' })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.ReactNativeWebView = { postMessage: m => window.__native(m), injectedObjectJson: () => ${JSON.stringify(JSON.stringify(injected))} }

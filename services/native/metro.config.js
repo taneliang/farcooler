@@ -13,6 +13,11 @@
 // component (src/dom/GlacierCore.tsx, ov-1963), which scripts/core-module.mjs
 // writes into .fc-web/.
 //
+// Every web view in the app is src/dom/web-view.tsx, locked, and every DOM
+// component's page starts with src/dom/page.tsx, which sets its policy
+// (ov-2046, src/dom/lock.ts). Expo's own web view for DOM components has no
+// such locks, so it is left out: a component that asks for it fails to draw.
+//
 // src/test-setup holds nothing in a normal build; a test build (test-build.js,
 // ov-2044) gets its on.tsx instead.
 const path = require('path')
@@ -38,9 +43,20 @@ const testSetup = path.resolve(__dirname, 'src/test-setup')
 // A native build bundles with `export:embed`; its android/ or ios/ must be the test build's too.
 if (testBuild.on() && process.argv.includes('export:embed')) testBuild.checkPrebuilt(__dirname, process.argv[process.argv.indexOf('--platform') + 1])
 const fcWeb = { 'fc-web': 'farcooler_web.js', 'fc-web-bytes': 'bytes.js' }
+const locked = { native: path.resolve(__dirname, 'src/dom/web-view.tsx'), web: path.resolve(__dirname, 'src/dom/page.tsx') }
+/// The lock's file for `name`, or null. The files that lock are the ones given the real thing.
+const lock = (from, name, platform) => {
+  const web = platform === 'web'
+  if (!web && name === '@expo/dom-webview') return { type: 'empty' }
+  if (name !== (web ? 'expo/dom/internal' : 'react-native-webview')) return null
+  const filePath = web ? locked.web : locked.native
+  return from === filePath ? null : { type: 'sourceFile', filePath }
+}
 const resolveRequest = config.resolver.resolveRequest
 config.resolver.resolveRequest = (context, name, platform) => {
   if (name in fcWeb) return { type: 'sourceFile', filePath: path.join(fcWebDir, fcWeb[name]) }
+  const held = lock(context.originModulePath, name, platform)
+  if (held) return held
   const found = (resolveRequest ?? context.resolveRequest)(context, name, platform)
   if (testBuild.on() && found.filePath === path.join(testSetup, 'index.ts')) return { ...found, filePath: path.join(testSetup, 'on.tsx') }
   return found

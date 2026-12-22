@@ -7,6 +7,7 @@ import type { TestSetup } from './index'
 import { CoreCost } from './CoreCost'
 import { Device } from './Device'
 import { note } from './note'
+import { PageLock } from './PageLock'
 import { watchNeeds, watchThread } from './watch'
 
 /// `simctl launch <device> <app> -fcRun device` opens the app on that screen
@@ -25,5 +26,6 @@ export const testSetup: TestSetup | null = {
   screens: [
     { name: 'Device', path: 'device', title: 'This device', about: 'Session key, passkey, push, updates', Screen: Device },
     { name: 'Core', path: 'core', title: 'The core', about: 'What a call to fc-web costs over the DOM bridge', Screen: CoreCost },
+    { name: 'Lock', path: 'lock', title: 'The page lock', about: 'A DOM page that tries to get out', Screen: PageLock },
   ],
 }

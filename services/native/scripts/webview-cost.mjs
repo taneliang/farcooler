@@ -21,6 +21,7 @@ import { extname, join } from 'node:path'
 
 import { boardRead, needsList } from '../src/fixture.ts'
 import { summarize } from '../src/core/bridge.ts'
+import { pack } from '../src/dom/lock.ts'
 
 const flag = (name, fallback) => { const at = process.argv.indexOf(name); return at > 0 ? process.argv[at + 1] : fallback }
 const dir = process.argv[2]
@@ -72,8 +73,9 @@ try {
   })
   const send = (method, params = {}) => new Promise(resolve => { const id = ++seq; pending.set(id, resolve); ws.send(JSON.stringify({ id, method, params })) })
   // What react-native-webview and Expo set up before the page's scripts: the
-  // page reads the host's OS and its first props from the injected object.
-  const injected = { EXPO_DOM_HOST_OS: 'android', initialProps: { names: ['answer', 'ready', 'failed'], props: {} } }
+  // page reads the host's OS and its first props from the injected object. The
+  // props are packed, or the locked page draws nothing (src/dom/locked-page.tsx).
+  const injected = { EXPO_DOM_HOST_OS: 'android', initialProps: { names: ['answer', 'ready', 'failed'], props: { packed: pack({}) } } }
   await send('Runtime.addBinding', { name: '__native' })
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.ReactNativeWebView = { postMessage: m => window.__native(m), injectedObjectJson: () => ${JSON.stringify(JSON.stringify(injected))} }

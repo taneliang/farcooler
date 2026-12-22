@@ -21,15 +21,31 @@ by default, and a normal build has none of that code
 - It is another app: package `dev.farcooler.spike.test`, links
   `farcooler-spike-test://`, its own Keystore and its own update runtime. Its
   checks sign with the key `fc-test-session`, which no runner enrolls.
-- The walks (`scripts/android-walk.sh`, `core-walk.sh`, `signin-walk.sh`,
-  `pane-device-shots.sh`), and `native.yml`'s iOS smoke test and Android
-  emulator walk (ov-2043), need one.
+- The walks (`scripts/android-walk.sh`, `core-walk.sh`, `lock-walk.sh`,
+  `signin-walk.sh`, `pane-device-shots.sh`), and `native.yml`'s iOS smoke test
+  and Android emulator walk (ov-2043), need one.
 - **Always prebuild with `--clean` when switching** between the two. Gradle
   doesn't know about the flag and could reuse the other build's JavaScript.
   Bundling with the flag stops if `android/` or `ios/` was prebuilt without it.
 - Never distribute one. For `signin-walk.sh --play`, sign it with a key of its
   own and list `dev.farcooler.spike.test` with that certificate for canary
   (`proto/android-apps.json`) only while you walk it.
+
+## DOM pages are locked (ov-2046)
+
+Script in a DOM component's page can't leave the page, call out, or read the
+app's files. `src/dom/lock.ts` holds the rules and says which file applies each.
+
+- **To add a DOM component:** write it in `src/dom/`, then export
+  `lockedPage(YourComponent)` from `src/dom/pages.tsx` and draw that. It takes
+  the component's own props and a `style`; web view options aren't the caller's.
+  `test/dom-lock.test.mjs` fails on a component drawn any other way.
+- **A page has no network.** It gets data from its props and asks the native
+  side for the rest through an action. Only WebRTC works from a page.
+- **In development** (`expo start`) Metro serves the page over the network, so
+  the policy and the network block are off. The navigation lock stays on.
+- **To see it hold on a device:** `scripts/lock-walk.sh <apk> <shots dir>`, on
+  a test build.
 
 ## Over-the-air updates are signed (ov-2007)
 

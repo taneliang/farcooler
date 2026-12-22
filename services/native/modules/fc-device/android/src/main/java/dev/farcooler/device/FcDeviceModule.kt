@@ -32,6 +32,9 @@ class FcDeviceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("FcDevice")
 
+    // What a DOM component's web view sits in (ov-2046).
+    View(PageFrame::class) {}
+
     Function("sessionKey") { alias: String ->
       val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
       val made = !store.containsAlias(alias)

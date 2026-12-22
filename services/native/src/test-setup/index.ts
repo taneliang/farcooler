@@ -22,7 +22,7 @@ export interface TestSetup {
   watchNeeds(glacier: Glacier): () => void
   watchThread(glacier: Glacier, workspace: string): () => void
   /// `<scheme>://<path>?run=1` runs a screen's checks as it opens.
-  screens: { name: 'Device' | 'Core'; path: string; title: string; about: string; Screen: ComponentType<{ run: boolean }> }[]
+  screens: { name: 'Device' | 'Core' | 'Lock'; path: string; title: string; about: string; Screen: ComponentType<{ run: boolean }> }[]
 }
 
 export const testSetup = null as TestSetup | null

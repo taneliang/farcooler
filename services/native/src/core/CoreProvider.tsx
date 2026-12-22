@@ -11,7 +11,8 @@
 import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
-import GlacierCore, { type CoreHandle } from '../dom/GlacierCore'
+import type { CoreHandle } from '../dom/GlacierCore'
+import { CorePage } from '../dom/pages'
 import { makeWires, type Socket, type WireAt, type Wires } from '../runner/wire'
 import { makeBridge, type Answer, type Bridge } from './bridge'
 
@@ -65,8 +66,8 @@ export function CoreProvider({ children }: { children: ReactNode }): ReactNode {
     <CoreContext.Provider value={value}>
       {children}
       <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <GlacierCore ref={handle} answer={answer} ready={ready} failed={failed} wireOpen={wireOpen} wireSend={wireSend} wireClose={wireClose} event={event}
-          dom={{ style: styles.page, matchContents: false }} />
+        <CorePage ref={handle} answer={answer} ready={ready} failed={failed} wireOpen={wireOpen} wireSend={wireSend} wireClose={wireClose} event={event}
+          style={styles.page} />
       </View>
     </CoreContext.Provider>
   )

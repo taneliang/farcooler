@@ -17,6 +17,8 @@
 //                                 passkey login, then signing reconnects
 //   POST /session/check           a session key's signature over a challenge,
 //                                 enrolling nothing (an emulator's check)
+//   GET  /lock/...                where a locked DOM page tries to go, noted
+//                                 as `lock: reached` (ov-2046)
 //   GET  /log                     what happened, for the report
 //
 //   node local/server.mjs [--port 8787] [--rp-id app.canary.farcooler.com]
@@ -286,6 +288,8 @@ export function serve({ port = 8787, rpId = 'app.canary.farcooler.com', store = 
       if (req.method === 'POST' && url.pathname === '/session/login') return json(200, runner.sessionLogin(await bodyOf(req)))
       if (req.method === 'POST' && url.pathname === '/session/check') return json(200, runner.sessionLogin(await bodyOf(req), false))
       if (req.method === 'POST' && url.pathname === '/note') { const b = await bodyOf(req); runner.note(b.what ?? 'note', b); return json(200, { ok: true }) }
+      // Where a locked page tries to go (ov-2046, src/test-setup/HostilePage.tsx): nothing should arrive.
+      if (url.pathname.startsWith('/lock/')) { runner.note('lock: reached', { path: url.pathname }); res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<p>out</p>') }
       if (url.pathname === '/log') return json(200, runner.log)
       json(404, { error: 'not found' })
     } catch (error) {

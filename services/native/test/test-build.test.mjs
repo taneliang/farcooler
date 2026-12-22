@@ -46,13 +46,16 @@ const holding = (files, text) => files.filter(([, bytes]) => bytes.includes(text
 test('a normal bundle has no device check, no log and no loopback address', async () => {
   const [normal, checks] = await Promise.all([exported(), exported('1')])
   for (const { hbc } of [normal, checks]) assert.equal(hbc.length, 2, 'a bundle for Android and one for iOS')
-  for (const text of ['127.0.0.1:8787', '/session/options', '/passkey/login', 'fc-test-session', 'runner: needs', 'runner: thread', 'device: ']) {
+  for (const text of ['127.0.0.1:8787', '/session/options', '/passkey/login', 'fc-test-session', 'runner: needs', 'runner: thread', 'device: ', 'lock: tries']) {
     assert.deepEqual(holding(normal.files, text), [], `a normal export holds "${text}"`)
     assert.equal(holding(checks.files, text).filter(f => f.endsWith('.hbc')).length, 2, `the test build holds "${text}" on both platforms`)
   }
   // The launch argument that runs the checks is iOS's alone (ov-1972).
   assert.deepEqual(holding(normal.files, 'fcRun'), [])
   assert.equal(holding(checks.files, 'fcRun').filter(f => f.endsWith('.hbc')).length, 1)
+  // The page that tries to get out (ov-2046) is a file of its own.
+  assert.deepEqual(holding(normal.files, 'fetch the file beside it'), [])
+  assert.ok(holding(checks.files, 'fetch the file beside it').length > 0)
 })
 
 test('a test build is another app, and only FC_TEST_BUILD=1 makes one', async () => {
@@ -69,7 +72,7 @@ test('a test build is another app, and only FC_TEST_BUILD=1 makes one', async ()
 
 test('a link to a check names no screen in a normal build', () => {
   const at = (path, checks) => getStateFromPath(path, { screens: linkPaths(checks) })
-  for (const path of ['device?run=1', 'device', 'core?run=1']) assert.equal(at(path, []), undefined, path)
+  for (const path of ['device?run=1', 'device', 'core?run=1', 'lock?run=1']) assert.equal(at(path, []), undefined, path)
   assert.equal(at('needs', []).routes.at(-1).name, 'Needs')
   assert.deepEqual(at('device?run=1', [{ name: 'Device', path: 'device' }]).routes.at(-1).params, { run: '1' })
 })

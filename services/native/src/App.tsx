@@ -31,7 +31,7 @@ import type { BoardWords } from '@farcooler/web-client/glacier/screens/Board'
 import { age } from './age'
 import type { Bridge } from './core/bridge'
 import { CoreProvider, useCore } from './core/CoreProvider'
-import GlacierBoard from './dom/GlacierBoard'
+import { BoardPage } from './dom/pages'
 import { boardRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { linkPaths } from './links'
@@ -56,9 +56,10 @@ type Screens = {
   Board: undefined
   WebBoard: undefined
   Ticket: { key: string }
-  /// A test build's own (test-setup/): a normal build has neither.
+  /// A test build's own (test-setup/): a normal build has none of them.
   Device: { run?: string }
   Core: { run?: string }
+  Lock: { run?: string }
   Runner: { at?: string }
 }
 const Stack = createNativeStackNavigator<Screens>()
@@ -247,7 +248,7 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
                   {({ navigation }) => <NativeBoard workspace={workspace} words={boardWords} age={age} onOpen={key => navigation.navigate('Ticket', { key })} />}
                 </Stack.Screen>
                 <Stack.Screen name="WebBoard" options={{ title: `${words.screens.board} (Glacier)` }}>
-                  {({ navigation }) => <GlacierBoard dom={{ style: { flex: 1 } }} needs={projected.needs} board={projected.board} words={boardWordsText}
+                  {({ navigation }) => <BoardPage style={{ flex: 1 }} needs={projected.needs} board={projected.board} words={boardWordsText}
                     onTicket={async key => navigation.navigate('Ticket', { key })} />}
                 </Stack.Screen>
                 <Stack.Screen name="Ticket" component={Ticket} options={({ route }) => ({ title: route.params.key })} />
