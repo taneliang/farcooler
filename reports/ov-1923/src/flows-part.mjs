@@ -577,8 +577,8 @@ await appWalk(async stub => {
   // The laptop's connection to the runner ends under it, and it signs in again by itself: what the pane wrote to
   // must outlive the connection it wrote over (ov-2034). The relay's sockets don't say whose they are, so they end one
   // at a time until the laptop says its link did; a device before it only reconnects too.
-  const reconnect = async () => {
-    const f = new Flow('Talk to the orchestrator: the connection dropped', 'laptop', laptop)
+  const reconnect = async as => {
+    const f = new Flow(`Talk to the orchestrator: dropped as ${as}`, 'laptop', laptop)
     const lines = []
     const heard = message => { if (/far cooler: link /.test(message.text())) lines.push(message.text()) }
     laptop.on('console', heard)
@@ -591,6 +591,7 @@ await appWalk(async stub => {
     await f.wait('its connection to end', () => until(says('ended'), 1000))
     await f.wait('a new connection', () => until(says('opened'), 45_000))
     await settle(3000)
+    await f.shot('connected again')
     f.lines = lines
     laptop.off('console', heard)
     const v = await viewer(laptop)
@@ -599,12 +600,12 @@ await appWalk(async stub => {
     return { f, says: v }
   }
   {
-    const { f, says } = await reconnect()
+    const { f, says } = await reconnect('writer')
     f.note(says ? 'dead-end' : 'observe', says ? `nobody took it, yet the laptop says “${says}”` : 'the laptop is connected again, still the writer')
   }
   const atPhone = await orchestrate('phone', phone, 'Anything blocked?', true, atLaptop)
   {
-    const { f, says } = await reconnect()
+    const { f, says } = await reconnect('viewer')
     f.note(says ? 'observe' : 'dead-end', says ? `connected again, the laptop says “${says}”` : 'connected again, the laptop no longer says it only watches')
   }
   await orchestrate('tablet', tablet, 'Summarise the board', true, atPhone)
