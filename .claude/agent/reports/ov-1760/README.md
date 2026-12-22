@@ -135,3 +135,20 @@ The work part of walk-ticket checks all three, and takes these pictures with `--
 | Connection ended | [png](dropped-light-1280.png) | [png](dropped-dark-1280.png) | [png](dropped-light-390.png) | [png](dropped-dark-390.png) |
 | Exited | [png](exited-light-1280.png) | [png](exited-dark-1280.png) | [png](exited-light-390.png) | [png](exited-dark-390.png) |
 | Refused Recover | [png](lost-refused-light-1280.png) | [png](lost-refused-dark-1280.png) | [png](lost-refused-light-390.png) | [png](lost-refused-dark-390.png) |
+
+## After the sixth review (three rules removed while still used)
+
+ov-1751 does not draw Workflow Runs, so it keeps its look from before this ticket.
+
+- Workflow Runs fills the page area again. It is a dialog opened in place, and the rule that undid the sheet's width and margin was the split pane's (`.workspace-leaf > .plan-sheet`). It is now `#work > .plan-sheet`.
+- Cancel Run is outlined in `--danger-text` again, beside the filled Approve; an action of secondary weight is outlined in `--accent-text`. `workflow-view.ts` builds those class names from the action's weight, so a search for the names found no use.
+- Found by comparing every class name the branch dropped from the CSS with the source: `.sr-only` had gone too, and the reconnecting spinner's words, meant for a screen reader, were drawn beside it. It is back in `shell.css`.
+
+`layout-check.mjs page` now checks all three: Workflow Runs, on the core's golden run that awaits approval, at 390, 768, 1024 and 1280 in light and dark (shell part), and the spinner's words at 390, 834 and 1280 (frame part). Each check fails on the CSS as it was sent back. These pictures are from it, with `--shots`.
+
+| Workflow Runs | 390 | 768 | 1024 | 1280 |
+|---|---|---|---|---|
+| Light | [png](workflow-approval-light-390.png) | [png](workflow-approval-light-768.png) | [png](workflow-approval-light-1024.png) | [png](workflow-approval-light-1280.png) |
+| Dark | [png](workflow-approval-dark-390.png) | [png](workflow-approval-dark-768.png) | [png](workflow-approval-dark-1024.png) | [png](workflow-approval-dark-1280.png) |
+
+Reconnecting: [390](reconnecting-390.png), [1280](reconnecting-1280.png).

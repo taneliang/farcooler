@@ -54,6 +54,8 @@ button.danger { color: var(--danger-text); }
 .plan-sheet { width: min(var(--panel-sheet), 100vw); max-width: 100vw; height: 100%; max-height: 100%; margin: 0 0 0 auto; padding: 0; border: 0; background: var(--bg-panel); color: var(--text); flex-direction: column; }
 .plan-sheet[open] { display: flex; }
 .plan-sheet::backdrop { background: var(--scrim); }
+/* Workflow Runs is a page, not a sheet over one: opened in #work (openWorkflow), it fills it. */
+#work > .plan-sheet { position: static; flex: 1; width: 100%; height: auto; min-height: 0; }
 .plan-sheet-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-4) var(--sp-4) var(--sp-2); background: var(--bg-card); }
 .plan-sheet-bar h2 { margin: 0; font-size: var(--fs-lg); font-weight: var(--w-strong); }
 .plan-sheet-note { margin: 0; padding: var(--sp-2) var(--sp-4) 0; font-size: var(--fs-body); color: var(--text-muted); }
@@ -72,6 +74,9 @@ button.danger { color: var(--danger-text); }
 .workflow-runs button, .workflow-runs pre { overflow-wrap: anywhere; white-space: pre-wrap; }
 .workflow-runs .actions { flex-wrap: wrap; }
 .workflow-runs details p button { margin-inline-start: var(--sp-2); }
+/* workflow-view.ts builds these names from an action's weight: Approve is filled, the rest are outlined. */
+.workflow-runs .workflow-action-secondary, .workflow-runs .workflow-action-destructive { background: transparent; color: var(--accent-text); box-shadow: inset 0 0 0 var(--hairline) currentColor; }
+.workflow-runs .workflow-action-destructive { color: var(--danger-text); }
 
 /* Account-owned passkey recovery copies. */
 .saved-copies, .sign-out { width: min(var(--column-text), calc(100vw - var(--sp-8))); max-height: calc(100vh - var(--sp-8)); overflow-y: auto; padding: var(--sp-6); border: var(--hairline) solid var(--border); border-radius: var(--r-xl); background: var(--bg-panel); color: var(--text); }

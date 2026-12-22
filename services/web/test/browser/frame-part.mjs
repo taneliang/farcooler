@@ -25,6 +25,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import { build } from 'esbuild'
+import { join } from 'node:path'
 import { finish, openChromium, shots } from './journey.mjs'
 
 import { SPRITE } from '../../scripts/sprite.mjs'
@@ -662,6 +663,10 @@ for (const [width, touch, where] of [[390, true, '.g-phonetop'], [834, true, '.g
     assert.equal(await page.locator('.ui-linking').count(), 1)
     const at = await box(page, '.ui-linking')
     assert.ok(at.x >= 0 && at.x + at.w <= width && at.w <= 44, `the spinner is small and on screen, ${JSON.stringify(at)}`)
+    // Its words are for a screen reader: they take no room beside it.
+    const said = await box(page, '.ui-linking > .sr-only')
+    assert.ok(said.w <= 1 && said.h <= 1, `the spinner's words are drawn, ${JSON.stringify(said)}`)
+    if (out) await page.screenshot({ path: join(out, `reconnecting-${width}.png`) })
     await comingBack(page, '')
     await page.locator('.ui-linking').waitFor({ state: 'detached' })
   }))

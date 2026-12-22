@@ -10,7 +10,7 @@ harnessShell()
 
 const card = (golden as any[]).find(c => c.name === ((window as any).__card ?? 'cancelled')).response.card
 const view: WorkflowView = { presentation: card, selected: card.runs[0].item, ready: true, busy: false, notice: '', inspection: '' }
-// The sheet app.ts opens, built as openWorkflow builds it.
+// The page app.ts opens, built and opened in place as openWorkflow does it.
 const dialog = document.getElementById('workflow-runs') as HTMLDialogElement
 const root = document.createElement('div'); root.className = 'plan-sheet-body'
 const bar = document.createElement('div'); bar.className = 'plan-sheet-bar'
@@ -18,7 +18,7 @@ const title = document.createElement('h2'); title.textContent = 'Workflow Runs'
 const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Close'
 bar.append(title, close)
 dialog.replaceChildren(bar, root)
-dialog.showModal()
+dialog.setAttribute('open', '')
 renderWorkflow(root, view, { select() {}, refresh: async () => null, retry() {} } as unknown as WorkflowBoard)
 if ((window as any).__open) root.querySelector('details')!.open = true
 ;(window as any).done = true
