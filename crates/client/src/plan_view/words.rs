@@ -131,6 +131,8 @@ pub fn model(raw: &str) -> &str {
         "gpt-6.1-terra" => "GPT-6.1 Terra",
         "gpt-6-luna" => "GPT-6 Luna",
         "gemini-2.5-pro" => "Gemini 2.5 Pro",
+        "claude-opus-5-6" => "Claude Opus 5.6",
+        "claude-sonnet-5-6" => "Claude Sonnet 5.6",
         "claude-opus-5-5" => "Claude Opus 5.5",
         "claude-opus-5" => "Claude Opus 5",
         "claude-sonnet-5" => "Claude Sonnet 5",
@@ -194,5 +196,14 @@ impl Words {
             confirm_browser_access: "Confirm this browser\u{2019}s access to {runner}.".to_string(),
             runner_not_responding: "Runner not responding".to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod model_name_tests {
+    #[test]
+    fn the_5_6_models_are_named_like_the_5_5_ones() {
+        assert_eq!(super::model("claude-opus-5-6"), "Claude Opus 5.6");
+        assert_eq!(super::model("claude-sonnet-5-6"), "Claude Sonnet 5.6");
     }
 }

@@ -13,7 +13,7 @@
 
 /// Which price table an estimate was made from: the date its rates were
 /// read. Bump it whenever a rate changes or a model is added.
-pub const PRICE_TABLE: &str = "2026-12-05";
+pub const PRICE_TABLE: &str = "2026-12-22";
 
 /// One turn's tokens for one model, in the store's four buckets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -131,6 +131,7 @@ const TABLE: &[(&str, Rates)] = &[
     ("claude-mythos-5-1", rate(10.0, 12.5, 20.0, 0.25, 50.0)),
     ("claude-fable-5", rate(10.0, 12.5, 20.0, 1.0, 50.0)),
     ("claude-mythos-5", rate(10.0, 12.5, 20.0, 1.0, 50.0)),
+    ("claude-opus-5-6", rate(4.0, 5.0, 8.0, 0.2, 20.0)),
     ("claude-opus-5-5", rate(4.0, 5.0, 8.0, 0.2, 20.0)),
     ("claude-opus-5", rate(5.0, 6.25, 10.0, 0.5, 25.0)),
     ("claude-opus-4-8", rate(5.0, 6.25, 10.0, 0.5, 25.0)),
@@ -139,6 +140,7 @@ const TABLE: &[(&str, Rates)] = &[
     ("claude-opus-4-5", rate(5.0, 6.25, 10.0, 0.5, 25.0)),
     ("claude-opus-4-1", rate(15.0, 18.75, 30.0, 1.5, 75.0)),
     ("claude-opus-4", rate(15.0, 18.75, 30.0, 1.5, 75.0)),
+    ("claude-sonnet-5-6", rate(2.0, 2.5, 4.0, 0.1, 10.0)),
     ("claude-sonnet-5-5", rate(2.0, 2.5, 4.0, 0.1, 10.0)),
     ("claude-sonnet-5", rate(2.0, 2.5, 4.0, 0.2, 10.0)),
     ("claude-sonnet-4-6", rate(3.0, 3.75, 6.0, 0.3, 15.0)),
@@ -191,13 +193,19 @@ const RETIRED: &[(&str, Rates)] = &[
 ];
 
 /// The models that offer fast mode, at twice the rates above (the docs'
-/// fast-mode table: Opus 5.5 at $8 and $40, Opus 5 at $10 and $50). The table
+/// fast-mode table: Opus 5.6 and 5.5 at $8 and $40, Opus 5 at $10 and $50). The table
 /// dropped Opus 4.8 (ov-1643). Opus 4.6 runs at standard speed and standard rates when asked for fast.
 ///
 /// Fast mode shows in a Claude Code transcript as `usage.speed: "fast"` on
 /// each request. A harness that reports no such field (Codex) is priced as
 /// standard, which can be low.
-const FAST_MODE: &[&str] = &["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5", "claude-opus-5"];
+///
+/// Opus 5.6 offers fast mode only on Claude Models on Google Cloud, not on
+/// the Claude API (platform.claude.com/docs/en/build-with-claude/fast-mode,
+/// read 2026-12-22); the pricing page's $8 and $40 is the Anthropic-managed
+/// price, and Google sets its own where it manages the service. Sonnet 5.6
+/// has no fast mode.
+const FAST_MODE: &[&str] = &["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5"];
 
 /// The rates for `model`, if the table has them.
 ///
@@ -264,7 +272,7 @@ mod tests {
         assert_eq!(estimate(Some("claude-opus-5-5"), &short), Some(16 + 1400 + 10_280 + 149_595));
     }
 
-    /// Every row of the docs table of 2026-11-12 (Haiku 5.5 at its over-100k
+    /// Every row of the docs table of 2026-12-22 (Haiku 5.5 at its over-100k
     /// tier), as the page prints it: input, 5m write, 1h write, hit, output.
     #[test]
     fn every_model_on_the_pricing_page_has_its_listed_rates() {
@@ -275,6 +283,7 @@ mod tests {
             ("claude-mythos-5-1", [10.0, 12.5, 20.0, 0.25, 50.0]),
             ("claude-fable-5", [10.0, 12.5, 20.0, 1.0, 50.0]),
             ("claude-mythos-5", [10.0, 12.5, 20.0, 1.0, 50.0]),
+            ("claude-opus-5-6", [4.0, 5.0, 8.0, 0.2, 20.0]),
             ("claude-opus-5-5", [4.0, 5.0, 8.0, 0.2, 20.0]),
             ("claude-opus-5", [5.0, 6.25, 10.0, 0.5, 25.0]),
             ("claude-opus-4-8", [5.0, 6.25, 10.0, 0.5, 25.0]),
@@ -283,6 +292,7 @@ mod tests {
             ("claude-opus-4-5", [5.0, 6.25, 10.0, 0.5, 25.0]),
             ("claude-opus-4-1", [15.0, 18.75, 30.0, 1.5, 75.0]),
             ("claude-opus-4", [15.0, 18.75, 30.0, 1.5, 75.0]),
+            ("claude-sonnet-5-6", [2.0, 2.5, 4.0, 0.1, 10.0]),
             ("claude-sonnet-5-5", [2.0, 2.5, 4.0, 0.1, 10.0]),
             ("claude-sonnet-5", [2.0, 2.5, 4.0, 0.2, 10.0]),
             ("claude-sonnet-4-6", [3.0, 3.75, 6.0, 0.3, 15.0]),
@@ -303,10 +313,13 @@ mod tests {
     }
 
     /// Fast mode, from the docs' own table: Fable 5.2 and Mythos 5.2 at $16
-    /// and $80, Opus 5.5 at $8 and $40, Opus 5 at $10 and $50; the cache multipliers stack on top.
+    /// and $80, Opus 5.6 and 5.5 at $8 and $40, Opus 5 at $10 and $50; the cache multipliers stack on top.
     #[test]
     fn fast_mode_doubles_the_models_that_offer_it_and_no_others() {
         let million = |fast| TokenCounts { input: 1_000_000, output: 1_000_000, fast, ..Default::default() };
+        assert_eq!(estimate(Some("claude-opus-5-6"), &million(true)), Some(48_000_000));
+        assert_eq!(estimate(Some("claude-opus-5-6[1m]"), &million(false)), Some(24_000_000));
+        assert_eq!(estimate(Some("claude-sonnet-5-6"), &million(true)), Some(12_000_000));
         assert_eq!(estimate(Some("claude-opus-5-5"), &million(true)), Some(48_000_000));
         assert_eq!(estimate(Some("claude-opus-5-5"), &million(false)), Some(24_000_000));
         assert_eq!(estimate(Some("claude-fable-5-2"), &million(true)), Some(96_000_000));
