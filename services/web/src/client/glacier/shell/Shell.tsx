@@ -120,7 +120,7 @@ export function Shell(props: ShellProps): ReactNode {
   useEffect(() => props.bare || !orchestrator ? undefined : actions.watchWriter(orchestrator), [actions, orchestrator, props.bare])
   useTopic(props.bare ? null : { kind: 'landings', workspace: props.workspace })
 
-  // First run takes over the landing only (props.firstRun: the Terminals page with no orchestrator), read from the URL as it
+  // First run takes over the landing only (props.firstRun: no orchestrator and no terminals), read from the URL as it
   // moves: a terminal it names (a link, the Agents list) shows, and so does a screen it names with `view`, so the asks
   // waiting on it stay reachable with no orchestrator yet.
   // The landing is the Board (ov-1778), so `view=board` is still the landing; another screen, a ticket or a

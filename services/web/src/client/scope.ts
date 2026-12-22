@@ -8,7 +8,7 @@
 /// waits in each so the picker can say so. Nothing here touches the page or
 /// wasm, so a test runs it with lists written by hand.
 
-import { type BoardView, countOf, type Item } from './needs'
+import { type BoardView, type Item } from './needs'
 
 export interface Space {
   id: string

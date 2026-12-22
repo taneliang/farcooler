@@ -17,7 +17,6 @@ import { drawCode } from './qr'
 import { say } from './say'
 import { comparisonButtons, type Opened, waitForReply } from './sealed'
 import type { ShellScreen } from './shell/store'
-import { shell } from './shell/store'
 
 export interface EnrollingSession {
   device: Device

@@ -130,7 +130,6 @@
   --measure-row: 32ch;
   --measure-key: 7ch;
   --column-chat: 760px;
-  --column-page: 720px;
   --column-page-card: 440px;
   --column-text: 520px;
   --column-review: 1450px;
@@ -148,7 +147,6 @@
   --qr: 280px;
   --empty-top: 18vh;
   --page-top: 6vh;
-  --column-choice: min(78vw, 340px);
   --column-sign: 1ch;
   --max-changes-w: 94vw;
   --max-image-vh: 70vh;

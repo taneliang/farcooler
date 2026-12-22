@@ -15,7 +15,7 @@
 // (__WASM__); the .js is bundled into app.js, so the page loads nothing it
 // didn't name at boot.
 //
-// Vite bundles app.js (React, Base UI and React Router with the rest; ov-1510)
+// Vite bundles app.js (React and Base UI with the rest; ov-1510)
 // as ONE module: no chunk is ever loaded later, for the same reason the wasm
 // isn't, since a deploy replaces every hashed file. The stylesheets are
 // concatenated in cascade order, tokens first.

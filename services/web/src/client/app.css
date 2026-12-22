@@ -35,32 +35,15 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 .terminal-list { display: flex; flex-direction: column; gap: var(--sp-0); }
 .terminal-choice { display: block; width: 100%; text-align: left; border-radius: var(--r-md); padding: var(--sp-1) var(--sp-3); background: none; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.terminal-choice:hover:not([aria-current="true"]) { background: color-mix(in srgb, var(--bg-selected) 55%, transparent); filter: none; }
-.terminal-choice[aria-current="true"] { background: var(--bg-selected); font-weight: var(--w-strong); }
-.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--terminal); }
-.pane .note { margin: var(--sp-2); }
+.terminal-choice:hover { background: color-mix(in srgb, var(--bg-selected) 55%, transparent); filter: none; }
 .passkey-details { color: var(--text-muted); font-size: var(--fs-sm); text-align: left; }
 .passkey-details p { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.terminal { flex: 1; min-height: 0; padding: var(--sp-1) 0 0 var(--sp-2); }
 .terminal-host { height: 100%; }
 .terminal-host[hidden] { display: none; }
-
-.needs { flex: 1; min-width: 0; overflow-y: auto; padding: var(--sp-5) var(--sp-6) var(--sp-10); }
-.needs > * { max-width: var(--column-page); margin-left: auto; margin-right: auto; }
-
-.need { padding: var(--sp-3) var(--sp-4) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); min-width: 0; }
-.need[aria-busy="true"] { opacity: var(--opacity-dim); }
-.need p, .need pre { margin: 0; overflow-wrap: anywhere; }
 
 button.danger { color: var(--danger-text); }
 
 .plan-notice { margin: var(--sp-3) 0 0 !important; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--danger) 12%, transparent); font-size: var(--fs-body); color: var(--danger-text); }
-@media (max-width: 640px) {
-  .needs { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
-
-}
-
-.need[data-task] { cursor: pointer; }
 
 /* Today's sheets: the Plan's Reorder (ov-875) and the workflow runs. */
 .plan-ticket { display: grid; grid-template-columns: var(--measure-key) 1fr auto; align-items: baseline; column-gap: var(--sp-3); width: calc(100% - var(--sp-4)); margin: 0 var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-8); text-align: left; background: none; color: var(--text); border-radius: var(--r-md); }
@@ -124,7 +107,7 @@ button.danger { color: var(--danger-text); }
 .terminal-choice:focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: calc(-1 * var(--focus-w)); }
 
 .terminal-choice span { overflow: hidden; text-overflow: ellipsis; }
-.terminal-choice .terminal-badge { flex: none; font-size: var(--fs-sm); padding: var(--hairline) var(--sp-2); border: var(--hairline) solid var(--border); border-radius: var(--r-md); color: var(--text-muted); }
+.terminal-choice .terminal-badge { margin-inline-end: var(--sp-2); font-size: var(--fs-sm); padding: var(--hairline) var(--sp-2); border: var(--hairline) solid var(--border); border-radius: var(--r-md); color: var(--text-muted); }
 .lost-terminals { margin-top: var(--sp-1); }
 /* As far from the row it is about as from the sentence above it. */
 #lost-note { margin-bottom: var(--sp-4); }
@@ -144,17 +127,11 @@ button.danger { color: var(--danger-text); }
 .start-work select, .start-work input { min-width: 0; width: 100%; border: var(--hairline) solid var(--border); border-radius: var(--r-md); padding: var(--sp-1) var(--sp-2); background: var(--bg-card); color: var(--text); font: inherit; text-overflow: ellipsis; }
 .start-work form, #work-start-fields { border-top: var(--hairline) solid var(--border); margin-top: var(--sp-4); padding-top: var(--sp-1); }
 #work-note { overflow-wrap: anywhere; }
-@media (max-width: 640px) {
-  .lost-terminals { flex-direction: column; }
-  .terminal-choice { flex: 0 0 auto; max-width: var(--column-choice); }
-
-}
 
 .shortcuts { width: min(var(--select-w), calc(100vw - var(--sp-8))); max-height: var(--max-sheet-h); padding: var(--sp-4); border: var(--hairline) solid var(--border); border-radius: var(--r-xl); background: var(--bg-panel); color: var(--text); }
 .shortcuts::backdrop { background: var(--scrim); }
 .shortcuts h2 { font-size: var(--fs-lg); margin: 0 0 var(--sp-3); }
 .shortcuts button { display: flex; justify-content: space-between; gap: var(--sp-2); width: 100%; margin-top: var(--sp-1); text-align: left; color: var(--text); background: var(--bg-card); }
-.shortcuts kbd { color: var(--text-muted); }
 .shortcuts label { display: grid; grid-template-columns: 1fr auto auto; gap: var(--sp-2); align-items: center; margin: var(--sp-2) 0; }
 
 .workspace-screen { display: flex; flex-direction: column; height: 100%; min-width: 0; }
@@ -163,9 +140,8 @@ button.danger { color: var(--danger-text); }
 .terminal-writer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-1) var(--sp-2) var(--sp-1); background: var(--bg-card); font-size: var(--fs-body); }
 .terminal-writer-status { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); color: var(--text-muted); }
 .terminal-writer button { padding: var(--sp-1) var(--sp-2); font-size: inherit; }
-.terminal, .needs, .plan-sheet-body { min-height: 0; }
+.plan-sheet-body { min-height: 0; }
 .terminal-list { overflow: auto; }
-.terminal-choice { flex: none; }
 @media (max-width: 640px) {
   .terminal-list { min-height: var(--sp-8); }
 
@@ -215,9 +191,6 @@ button.danger { color: var(--danger-text); }
 /* Start Work offers one submit at a time: Create Worktree while its form is
    open, else Start Terminal. */
 #start-work:has(#work-create:not([hidden])) #work-start { background: var(--bg-selected); color: var(--text); }
-
-/* A lost connection comes first: nothing recovers until it's back, so
-   Reconnect is the filled one (ov-1490: a removed browser showed both). */
 
 /* The two doors (ov-1907) and Devices (ov-1490). */
 .doors h2, .devices h3 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }

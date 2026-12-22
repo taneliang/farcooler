@@ -4,7 +4,7 @@
 /// else follows from these. glacier.css draws the same widths with media
 /// queries.
 
-import type { PaneMode, State, UiState } from '../store/store'
+import type { PaneMode, UiState } from '../store/store'
 
 /// 1280 and up: the full sidebar. 1100 to 1279: the sidebar folds to its
 /// 72 px rail. Above 680 and below 1100: the rail, and the pane starts
