@@ -26,6 +26,9 @@
 // Commit first: a tree with changes builds the runner as `local`, which the
 // canary page won't connect to. --only orchestrator walks flow 4 alone.
 //
+// With `--only runner` it walks only adding a runner and coming back to it, on phone and laptop, and exits 1 unless
+// each lands on that runner's Board and no screen shows a UUID (ov-2035).
+//
 // It writes OUT/<flow>-<device>-<nn>-<step>.png and OUT/flows.json.
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -38,9 +41,14 @@ import { mod } from '../../../services/web/test/browser/frame-steps.mjs'
 import { claudeStandIn } from './claude-stand-in.mjs'
 import { flag } from '../../../services/web/test/browser/journey.mjs'
 
+/// What was seen that must not be (ov-2035).
+const wrong = []
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i
 if (!shots) throw new Error('--shots OUT is required')
 // `--only orchestrator`: sign the three devices in, then walk Talk to the orchestrator alone (ov-2034).
 const only = flag('--only') ?? null
+// `--only runner`: the phone and the laptop, and only adding, switching and reopening a runner (ov-2035).
+const quick = only === 'runner'
 // The orchestrator is the real claude against a stand-in model (ov-2034), so the runner types into it as it would for
 // the owner. Set before the runner starts, which hands its environment on (app-host.mjs's startRunner).
 const orchestrator = await claudeStandIn(flag('--claude') ?? undefined)
@@ -114,6 +122,8 @@ class Flow {
   async shot(label, step) {
     const file = `${slug(this.name)}-${this.device}-${String(this.steps.length).padStart(2, '0')}-${slug(label)}.png`
     await this.page.screenshot({ path: join(shots, file), timeout: 15_000 }).catch(() => {})
+    const uuid = await within(this.page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('input:not([type="checkbox"]), textarea')].filter(e => e.checkVisibility() && e.offsetWidth > 4).map(e => e.value)].join('\n')), 10_000, 'text').then(t => t.split('\n').find(line => UUID.test(line)), () => '')
+    if (uuid) { wrong.push(`${file} shows a UUID: ${uuid.slice(0, 120)}`); this.note('confusion', `a UUID is on screen: ${uuid.slice(0, 80)}`) }
     if (step) { step.shot = file; step.screen = await within(onScreen(this.page), 10_000, 'screen').catch(e => ({ error: e.message })) }
   }
   /// A point of confusion, a dead end, or a plain observation.
@@ -360,6 +370,33 @@ const needsCount = page => page.evaluate(() => {
   return el ? Number(el.textContent) || 0 : 0
 })
 
+/// The page is on `name`'s Board, with a list on it, in a workspace that has a name.
+async function onBoard(f, name, said = '') {
+  const { page } = f
+  await f.wait(`${name}’s Board`, () => page.waitForFunction(said => document.querySelector('#g-page .g-board .g-body[aria-busy="false"]')?.getClientRects().length && (!said || document.querySelector('.page-said')?.textContent === said), said, { timeout: 20_000 }), 21_000)
+  const at = await page.evaluate(() => ({
+    board: !!document.querySelector('#g-page .g-board')?.getClientRects().length, runner: document.querySelector('.runner-name')?.textContent ?? '',
+    said: document.querySelector('.page-said')?.textContent ?? '', space: [...document.querySelectorAll('.g-switch-name')].find(e => e.getClientRects().length)?.textContent ?? '', query: location.search,
+  }))
+  const ok = at.board && at.runner === name && at.said === said && at.space.includes('workday') && !/terminal=/.test(at.query)
+  f.note(ok ? 'observe' : 'dead-end', `lands on ${JSON.stringify(at)}`)
+  if (!ok) wrong.push(`${f.name} on ${f.device}: not on ${name}’s Board: ${JSON.stringify(at)}`)
+}
+
+/// Close a terminal at the runner's own CLI.
+const closeAt = (target, id) => { for (const verb of ['stop', 'remove']) cli(target, ['terminal', verb, id]) }
+
+/// Leave the page on a shell of its own on the runner in front, as the owner's was: answers its id.
+async function onTerminal(f) {
+  const { page } = f
+  await search(f, 'New Terminal')
+  const work = page.getByRole('dialog', { name: 'New Terminal' })
+  await f.act('tap', 'Terminal Type: Shell', () => work.getByLabel('Terminal Type').selectOption('shell'))
+  await tapOn(f, 'tap', 'Start Terminal', work.getByRole('button', { name: 'Start Terminal' }))
+  await f.wait('the shell', () => page.waitForFunction(() => new URLSearchParams(location.search).has('terminal') && document.getElementById('terminal-name')?.getClientRects().length, null, { timeout: 30_000 }))
+  return page.evaluate(() => new URL(history.state.exact).searchParams.get('terminal'))
+}
+
 await appWalk(async stub => {
   relay = stub
   const laptop = session.page
@@ -374,12 +411,14 @@ await appWalk(async stub => {
   // The tablet: an iPad whose passkey is the laptop's, synced (iCloud Keychain).
   const [held] = await session.passkeys.held()
   await session.passkeys.held(held.credentialId)
-  const tabletBrowser = await launch({ dir: mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'fc-tablet-')) })
-  const tablet = tabletBrowser.page
-  await asDevice(tablet, 'tablet')
-  f = new Flow('Sign in and connect', 'tablet', tablet)
-  await signIn(f, { synced: true, pick: 'studio', joinTarget: runner, approve: byCli(runner) })
-  f.end()
+  const tabletBrowser = quick ? null : await launch({ dir: mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'fc-tablet-')) })
+  const tablet = tabletBrowser?.page
+  if (tablet) {
+    await asDevice(tablet, 'tablet')
+    f = new Flow('Sign in and connect', 'tablet', tablet)
+    await signIn(f, { synced: true, pick: 'studio', joinTarget: runner, approve: byCli(runner) })
+    f.end()
+  }
 
   // ---------------------------------------------------------------- 2. Add a browser: a phone with no synced passkey, approved from the laptop
   const phoneBrowser = await freshBrowser()
@@ -433,6 +472,7 @@ await appWalk(async stub => {
     return key
   }
   const ask = (key, body, options) => cli(runner, ['task', 'ask', key, '--body', body, ...options.flatMap(o => ['--option', o])])
+  if (!quick) {
   const tReconnect = make('Fix flaky reconnect after sleep', 'in_progress')
   make('Landings page shows the wrong step after a retry', 'in_review')
   make('Write the release notes for 0.42', 'backlog')
@@ -721,10 +761,17 @@ await appWalk(async stub => {
     await tapOn(f, 'tap', 'Done (New Terminal)', work.getByRole('button', { name: 'Done' }))
     f.end()
   }
+  }
 
   // ---------------------------------------------------------------- 7. Add a runner
   {
     await startSecond()
+    // Each device is on a terminal of studio's, so its address names one build-box doesn't have.
+    for (const [device, page] of [['laptop', laptop], ['phone', phone]]) {
+      const before = new Flow('Open a terminal', device, page)
+      await onTerminal(before)
+      before.end()
+    }
     const f = new Flow('Add a runner', 'laptop', laptop)
     const foot = laptop.locator('.g-sidebar').getByRole('button', { name: /studio/ })
     if (await visible(foot).count()) {
@@ -737,6 +784,7 @@ await appWalk(async stub => {
     await screens(f, { pick: 'build-box', joinTarget: second, approve: byCli(second) })
     const side = await laptop.locator('.g-sidebar').innerText().catch(() => '')
     f.note('observe', `the sidebar's runner now reads ${/build-box/.test(side) ? 'build-box' : 'studio still'}`)
+    await onBoard(f, 'build-box')
     f.end()
 
     // The phone: the runner sheet, from More, and the switch to the new runner.
@@ -751,6 +799,7 @@ await appWalk(async stub => {
       await tapOn(pf, 'tap', 'Set Up (build-box)', setUp)
       await pf.wait('build-box’s first screen', () => phone.waitForSelector('#door:not([hidden]), #enroll:not([hidden]), #runners:not([hidden]), #status:not([hidden]), .page[data-screen="work"]', { timeout: 60_000 }))
       await screens(pf, { pick: 'build-box', joinTarget: second, approve: byCli(second) })
+      await onBoard(pf, 'build-box')
     } else if (await visible(sw).count()) {
       const options = await sw.locator('option').allInnerTexts()
       pf.note('observe', `the phone's runner switch offers ${JSON.stringify(options)}`)
@@ -762,8 +811,8 @@ await appWalk(async stub => {
   }
 
   // ---------------------------------------------------------------- 8. Come back after sleep, and after a day away
-  const devices = { phone, tablet, laptop }
-  {
+  const devices = quick ? { phone, laptop } : { phone, tablet, laptop }
+  if (!quick) {
     // Sleep, one device at a time: the others' tabs are closed meanwhile, so each one's connections and passkey touches
     // are its own. A question arrives while it sleeps.
     const urls = {}
@@ -804,8 +853,10 @@ await appWalk(async stub => {
       await settle(2000)
     }
 
+  }
+  {
     // A day away: the session key has ended (it lasts a day), and the page is opened again.
-    const kit = { phone: phoneBrowser, tablet: tabletBrowser, laptop: session }
+    const kit = { phone: phoneBrowser, ...(tabletBrowser && { tablet: tabletBrowser }), laptop: session }
     for (const [device, old] of Object.entries(devices)) {
       const url = old.url()
       const context = old.context()
@@ -845,11 +896,45 @@ await appWalk(async stub => {
       await df.shot('back at work')
       const where = await onScreen(page)
       df.note('observe', `it lands on ${where.heads.slice(0, 3).join(' / ')} (${where.url.replace(/=[0-9a-f-]{20,}/g, '=…')}); passkey touches: ${touches - t0}`)
+      if (device !== 'tablet') await onBoard(df, 'build-box')
       df.end()
     }
   }
 
+  // ---------------------------------------------------------------- 9. Switch runner from a terminal, and a terminal that is gone
+  for (const device of ['laptop', 'phone']) {
+    const page = devices[device]
+    const f = new Flow('Switch runner', device, page)
+    const id = await onTerminal(f)
+    const gone = page.url()
+    await reach(f, 'build-box')
+    // Playwright answers the picker: a CDP touch can't reach a native list.
+    await f.act('tap', 'Switch Runner: studio', async () => {
+      await visible(page.locator('#runner-picker')).click()
+      await page.getByRole('option', { name: 'studio' }).click()
+    }, { shot: false })
+    await f.wait('studio at work', () => page.waitForFunction(() => document.querySelector('.page[data-screen="work"]') && document.querySelector('.runner-name')?.textContent === 'studio', null, { timeout: 60_000 }))
+    await onBoard(f, 'studio')
+    f.end()
+
+    const g = new Flow('A terminal that is gone', device, page)
+    closeAt(second, id)
+    await g.act('tap', 'follow a link to it', () => page.goto(gone))
+    await g.wait('connected and at work', () => atWork(page))
+    await onBoard(g, 'build-box', 'That terminal is gone.')
+    await reach(g, 'Landings')
+    await g.wait('the words to go with the next move', () => page.locator('.page-said').waitFor({ state: 'detached', timeout: 5000 }))
+    // One closed from elsewhere while it is on screen, then Back to it.
+    const shown = await onTerminal(g)
+    closeAt(second, shown)
+    await onBoard(g, 'build-box', 'That terminal is gone.')
+    g.end()
+  }
+
   writeFileSync(join(shots, 'flows.json'), JSON.stringify(flows.map(({ page, ...f }) => f), null, 2))
+  for (const each of quick ? flows.filter(f => !/^(Sign in|Add a browser)/.test(f.name)) : []) for (const n of each.notes) if (n.kind === 'dead-end') wrong.push(`${each.name} on ${each.device}: ${n.text}`)
+  if (wrong.length) throw new Error(`${wrong.length} wrong:\n${[...new Set(wrong)].join('\n')}`)
+  console.log('\nevery new, switched and reopened runner landed on its Board, and no screen showed a UUID')
 }, { joining: true })
 // Nothing else ends the run (app-host leaves that to `journey`), and the devices' browsers would keep it open.
 process.exit(0)

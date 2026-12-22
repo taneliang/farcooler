@@ -11,6 +11,8 @@
 // - each wrong way (ov-1907): `runner connect` on a runner already in the
 //   account, its code typed at /connect anyway, Add a New Runner for it again,
 //   and the command run on another computer than the one chosen;
+// - a second runner added from a terminal of the first's lands on its own Board (ov-2035), and so does a page
+//   reopened on it, and one that names a terminal it no longer has, which says so;
 // - a second browser, on its own profile and passkey, is approved by the
 //   first (its code pasted there), with both screens showing one code;
 // - one passkey touch enrolls each browser's session key (ov-1899): a reload
@@ -32,7 +34,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-import { device, expireKey, freshBrowser, makePasskey, me, origin, runner, session, shoot, statusSays, touches, workdayCli } from './app-host.mjs'
+import { device, expireKey, freshBrowser, makePasskey, me, origin, runner, session, shoot, statusSays, touches, workdayCli, second as another, startSecond } from './app-host.mjs'
 import { connectIfAsked, signsInAlone } from './walk-parts.mjs'
 import { runCommand, spaceOptions } from './frame-steps.mjs'
 
@@ -86,8 +88,8 @@ function joining(stub) {
   }
 
   /// `farcooler join` in the runner's terminal, answering yes, and what it says.
-  function joinAt(joinCode, label) {
-    const run = spawn(workdayCli, ['join', joinCode, '--relay', stub.relay, '--host-key', join(runner.dir, 'host.pub'), '--label', label, '--user', me], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+  function joinAt(joinCode, label, at = runner) {
+    const run = spawn(workdayCli, ['join', joinCode, '--relay', stub.relay, '--host-key', join(at.dir, 'host.pub'), '--label', label, '--user', me], { env: { ...env, FARCOOLER_HOME: at.runtime }, stdio: ['pipe', 'pipe', 'pipe'] })
     const heard = { said: '' }
     run.stderr.on('data', d => (heard.said += d))
     run.stdout.on('data', d => (heard.said += d))
@@ -263,6 +265,44 @@ export async function joinWalk(stub) {
   assert(stub.runners.filter(r => r.name === 'studio').length === 1, 'studio is listed once')
   await open(a, 'studio')
   console.log('join: Add a New Runner for a listed runner let the browser in and added nothing twice')
+
+  // Another runner, added from a page on a terminal of studio's: nothing of studio's goes with it (ov-2035).
+  await startSecond()
+  const onBoard = (name, said) => a.waitForFunction(([name, said]) => document.querySelector('#g-page .g-board')?.getClientRects().length
+    && document.querySelector('.runner-name')?.textContent === name && (document.querySelector('.page-said')?.textContent ?? '') === said
+    && document.querySelector('.g-switch-name')?.textContent.includes('workday') && !new URLSearchParams(location.search).has('terminal'), [name, said], wait)
+    .catch(async () => { throw new Error(`not on ${name}’s Board${said && `, saying “${said}”`}: ${a.url()} ${(await a.innerText('#g-page')).slice(0, 200)}`) })
+  const newShell = async () => {
+    await runCommand(a, 'New Terminal')
+    await a.locator('#work-preset').selectOption('shell')
+    await a.click('#work-start')
+    await a.waitForFunction(() => new URLSearchParams(location.search).has('terminal') && document.getElementById('terminal-name')?.getClientRects().length, null, wait)
+    return a.evaluate(() => new URL(history.state.exact).searchParams.get('terminal'))
+  }
+  await newShell()
+  await runCommand(a, 'Add a New Runner')
+  const added = joinAt(await commandOn(a), 'build-box', another)
+  try {
+    await a.waitForSelector('#compare:not([hidden])', wait)
+    await a.click('#compare-yes')
+    const [status] = await added.exited
+    assert(status === 0, `farcooler join on build-box ended ${status}: ${added.heard.said.slice(-400)}`)
+  } finally {
+    added.stop()
+  }
+  await open(a, 'build-box')
+  await onBoard('build-box', '')
+  await shot(a, 'second-runner-board')
+  await a.reload()
+  await onBoard('build-box', '')
+  const id = await newShell()
+  const link = a.url()
+  await a.goto('about:blank')
+  for (const verb of ['stop', 'remove']) execFileSync(workdayCli, ['terminal', verb, id], { env: { ...env, FARCOOLER_HOME: another.runtime } })
+  await a.goto(link)
+  await onBoard('build-box', 'That terminal is gone.')
+  await shot(a, 'terminal-gone')
+  console.log('join: a second runner landed on its own Board, and so did a link to a terminal it no longer has, which said so')
 }
 
 /// Wait for `met` to answer something true.
