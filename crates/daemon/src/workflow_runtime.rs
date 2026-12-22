@@ -145,6 +145,7 @@ pub struct Runtime {
     /// Uncertain effects the sweep couldn't recover, looked at less and less often (ov-1301).
     recovery: recovery_backoff::RecoveryBackoff,
     restart_pacing: restart_pacing::RestartPacing,
+    limit_resume: limit_resume::LimitResume,
     scheduling: std::sync::Mutex<scheduling::Scheduler>,
     inbox: mpsc::Receiver<Inbox>,
     send: mpsc::Sender<Inbox>,
@@ -414,6 +415,7 @@ impl Runtime {
                 // Idle polling is due one second after the latest scan. A long cleanup
                 // can leave this sweep open for several scans.
                 self.next_lease = self.service_mode.then_some(scan_at.saturating_add(1_000));
+                if !stopping { count += self.resume_lifted(scan_at)?; }
                 self.launch_ready(&current, scan_at, running, futures, &mut count).await?;
                 count += self.close_landed_on_green(&current, scan_at).await?;
                 cleanup_requested |= count != before;

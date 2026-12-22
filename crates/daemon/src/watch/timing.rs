@@ -78,6 +78,9 @@ pub(crate) struct Timing {
     pub torn_cap: Duration,
     /// The count notice's window (`COUNT_NOTICE_EVERY`).
     pub count_notice_every: Duration,
+    /// How long runs started again after a usage limit have to stop at it again before the owner is told that
+    /// work resumed (`web_wake::RESUMED_AFTER`).
+    pub resumed_after: Duration,
     /// What `web_wake::RETRIES` counts in: a push that didn't reach the relay
     /// waits this many times over before it is tried again.
     pub push_retry: Duration,
@@ -108,6 +111,7 @@ impl Timing {
         held_retry: super::answer_wake::compose::held::RETRY,
         torn_cap: super::answer_wake::compose::held::TORN_FOR,
         count_notice_every: super::COUNT_NOTICE_EVERY,
+        resumed_after: super::web_wake::RESUMED_AFTER,
         push_retry: Duration::from_secs(2),
         queue_watch: super::answer_wake::queued::WATCH_FOR,
     };
@@ -187,6 +191,7 @@ mod tests {
                 held_retry: ms(500),
                 torn_cap: s(10),
                 count_notice_every: s(5),
+                resumed_after: s(2 * 60),
                 push_retry: s(2),
                 queue_watch: s(4 * 60 * 60),
             }

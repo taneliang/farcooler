@@ -8,6 +8,9 @@ pub(super) mod hold_reconcile;
 pub(super) mod repin_reply_tests;
 pub(super) mod recovery_backoff;
 pub(super) mod restart_pacing;
+pub(super) mod limit_resume;
+#[cfg(test)]
+pub(super) mod limit_resume_tests;
 #[cfg(test)]
 pub(super) mod recovery_backoff_tests;
 #[cfg(test)]

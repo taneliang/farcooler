@@ -141,6 +141,9 @@ pub struct Item {
     /// A move to another model is stopping the agent: once it has stopped, the step runs again (ov-1515).
     #[serde(default, skip_serializing_if = "is_false")]
     pub resume_after_stop: bool,
+    /// The run failed at its provider's usage limit, and when that lifts (ov-2052). Gone once the run moves on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_stop: Option<LimitStop>,
     /// The phase to restore after a ticket hold. Set before fencing any active execution.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_from: Option<Phase>,
@@ -212,6 +215,26 @@ pub struct Item {
     /// the review until a rescope (or a move to another model) clears it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub review_rounds: u8,
+}
+/// A run stopped at its provider's usage limit (ov-2052): whose, when it stopped, and when the provider said the
+/// limit lifts. `None` there is a time the runner couldn't read, and such a run waits for a person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitStop {
+    pub harness: String,
+    pub since_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifts_ms: Option<i64>,
+}
+/// How long after the stated time a stopped step starts again: a provider's clock may be a little behind.
+pub const LIMIT_MARGIN_MS: i64 = 60_000;
+/// The least a step waits at a limit. One that starts as the limit lifts can still be refused, with a time that
+/// has just passed, and must not start over and over.
+pub const LIMIT_LEAST_WAIT_MS: i64 = 4 * 60_000;
+impl LimitStop {
+    /// When the step starts again by itself.
+    pub fn restarts_ms(&self) -> Option<i64> {
+        self.lifts_ms.map(|lifts| lifts.saturating_add(LIMIT_MARGIN_MS).max(self.since_ms.saturating_add(LIMIT_LEAST_WAIT_MS)))
+    }
 }
 /// A person's pass at a review step: who gave it, at which revision, for what evidence, and, once the run has
 /// gone back to before that step, why it went back.
@@ -412,6 +435,12 @@ impl Item {
     pub fn rescope_due(&self) -> bool {
         self.review_build().is_some()
             && (self.rescope_wait().is_some() || (self.group_of.is_none() && self.review_limit_failure().is_some()))
+    }
+
+    /// A run stopped at its provider's usage limit whose time has come: the runner retries it (ov-2052).
+    pub fn limit_lifted(&self, now_ms: i64) -> bool {
+        self.phase == Phase::Failed && self.pending.is_none() && self.deciding.is_none() && self.group_of.is_none()
+            && self.limit_stop.as_ref().and_then(LimitStop::restarts_ms).is_some_and(|at| now_ms >= at)
     }
 
     /// The build a rescope sends this review's run back to: the one its rejections go to, else, as for a send-back, the
@@ -908,7 +937,8 @@ pub enum Outcome {
     /// The step's agent is at its provider's usage or rate limit (ov-1515): `harness` is the one that said so and
     /// `reason` says until when. The step moves to its fallback model, if the workflow names one on another
     /// harness; otherwise it fails at once, spending no attempt, and the Retry that follows is free.
-    UsageLimit { harness: String, reason: String },
+    /// `lifts_ms` is that time, where the runner could read it.
+    UsageLimit { harness: String, reason: String, #[serde(default, skip_serializing_if = "Option::is_none")] lifts_ms: Option<i64> },
     Interrupted, Uncertain,
     /// A fenced recovery check could not establish what happened.
     UncertainBecause(String),

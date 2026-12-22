@@ -374,8 +374,8 @@ worker can say which it was: `needs_you`, or `orchestrator_finished` for a
 notice with `web: "finished"`. Only the newest of each kind is kept for each
 runner, which is its install and not its token: one paired again replaces its
 own, and a runner's notices go when it is removed, claimed away or unpaired. `web: "needs"` on a count notice marks an item no other notice told of.
-`web: "landed"` and `web: "main_red"` (ov-1926) wake browsers only with a
-`sealed` summary, and `web: "main_green"` drops the runner's `main_red`.
+`web: "landed"`, `web: "main_red"` (ov-1926) and `web: "resumed"` (ov-2052, work
+a usage limit had stopped is going again) wake browsers only with a `sealed` summary, and `web: "main_green"` drops the runner's `main_red`.
 
 `sealed` is what the notice is about, encrypted by the runner to each browser's
 notice key (`crates/daemon/src/push/notice_seal.rs`). The relay checks its

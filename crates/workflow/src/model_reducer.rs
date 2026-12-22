@@ -48,7 +48,7 @@ pub(super) fn requeue(item: &mut Item) -> Result<(), Refusal> {
 }
 
 /// The step's agent is at its provider's limit: it moves to its fallback on another harness, or the run fails now.
-pub(super) fn usage_limit(item: &mut Item, id: &str, input: &Input, harness: &str, reason: &str,
+pub(super) fn usage_limit(item: &mut Item, id: &str, input: &Input, (harness, reason, lifts_ms): (&str, &str, Option<i64>),
     effects: &mut Vec<Effect>) -> Result<(), Refusal> {
     if item.run.starts_with("cancel:") || !starts_agent(&item.definition.stages[item.stage].kind)
         || !valid_id(harness) || !valid_rework_reason(reason) { return Err(Refusal::Invalid); }
@@ -62,12 +62,22 @@ pub(super) fn usage_limit(item: &mut Item, id: &str, input: &Input, harness: &st
         item.moved.insert(step);
         launch(item, id, input, effects)?;
     } else {
-        // The provider would refuse the next launch too, so the run waits, spending nothing.
+        // The provider would refuse the next launch too, so the run waits, spending nothing. The runner retries it
+        // once the limit lifts (ov-2052).
+        item.limit_stop = Some(LimitStop { harness: harness.to_owned(), since_ms: input.now_ms, lifts_ms });
         item.failure = Some(reason.to_owned());
         item.refused_launch = Some(item.fence);
         item.phase = Phase::Failed;
     }
     Ok(())
+}
+
+/// What a card stopped at a limit says happens next.
+pub(super) fn what_next(stop: &LimitStop) -> &'static str {
+    match stop.lifts_ms {
+        Some(_) => "It starts again by itself when the limit lifts.",
+        None => "The runner couldn't read when the limit lifts, so the run stays stopped until someone retries it.",
+    }
 }
 
 /// A ticket waiting to start has no run to move: the pick is kept on it for the run. Its own columns list no

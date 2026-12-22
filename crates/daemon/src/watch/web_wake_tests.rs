@@ -470,3 +470,106 @@ async fn push_walk() {
     watcher.announce_needs_you();
     landed("needs").await;
 }
+
+/// A run on `workspace`, for a test that stops it at Claude's limit and starts it again as the engine does.
+struct Limited { workspace: String, n: u64, state: farcooler_workflow::State }
+
+impl Limited {
+    fn new(workspace: String) -> Limited {
+        Limited { state: farcooler_workflow::State::empty(workspace.clone(), 1), workspace, n: 0 }
+    }
+    fn apply(&mut self, svc: &Service, command: farcooler_workflow::Command, grant: farcooler_workflow::Grant) -> Vec<farcooler_workflow::Effect> {
+        use farcooler_workflow::*;
+        self.n += 1;
+        let input = Input { schema: 1, id: format!("{}-{}", self.workspace, self.n), workspace: self.workspace.clone(), expected_revision: self.state.revision,
+            epoch: 1, source: "t".into(), source_sequence: self.n, now_ms: now_millis(), grant, command,
+            landing_holds: Default::default(), busy_resources: Default::default() };
+        let done = step(&self.state, &input).unwrap();
+        svc.store.workflow_apply(&input).unwrap().result.unwrap();
+        self.state = done.state;
+        done.effects
+    }
+    /// Stop `effect` at the limit.
+    fn stop(&mut self, svc: &Service, effect: farcooler_workflow::Effect) {
+        use farcooler_workflow::*;
+        // The store takes a result only from a step that was started.
+        let now = now_millis();
+        let claim = svc.store.workflow_claim_effect(&self.workspace, &effect.id, "test", self.state.revision, self.state.epoch, now, now + 60_000).unwrap().unwrap();
+        assert!(svc.store.workflow_admit_effect(&claim, now).unwrap());
+        let grant = Grant::Operation { effect: effect.id.clone(), run: effect.run.clone(), fence: effect.fence };
+        self.apply(svc, Command::Observe { item: effect.item, effect: effect.id, run: effect.run, fence: effect.fence, outcome: Outcome::UsageLimit {
+            harness: "claude".into(), reason: "usage limit until 4am (UTC) (Claude)".into(), lifts_ms: Some(now_millis()) } }, grant);
+    }
+    fn start(&mut self, svc: &Service, item: &str) -> farcooler_workflow::Effect {
+        use farcooler_workflow::*;
+        let mut definition = Definition::coding();
+        definition.stages = definition.stages[1..2].to_vec();
+        definition.max_reworks = 0;
+        definition.rework_target = None;
+        self.apply(svc, Command::Enqueue { item: item.into(), definition, policy_pin: "p".into(), resource: format!("r-{item}"),
+            dependencies: Default::default(), initial_candidate: None }, Grant::Controller).remove(0)
+    }
+    /// Start `item` again, as the runner does once the limit lifts.
+    fn resume(&mut self, svc: &Service, item: &str) -> (crate::engine_stuck::Resumed, farcooler_workflow::Effect) {
+        use farcooler_workflow::*;
+        let stopped_ms = self.state.items[item].limit_stop.as_ref().unwrap().since_ms;
+        let effect = self.apply(svc, Command::Retry { item: item.into() }, Grant::Controller).remove(0);
+        (crate::engine_stuck::Resumed { workspace: self.workspace.clone(), item: item.into(), harness: "claude".into(), stopped_ms }, effect)
+    }
+}
+
+/// ov-2052: the limit is one notice when it stops work and one when work resumes, however many tickets and boards it
+/// stopped, and a run that only meets it again is neither.
+#[tokio::test]
+async fn a_usage_limit_is_told_once_when_it_stops_work_and_once_when_work_resumes() {
+    let (_dir, svc, watcher, one, _) = a_runner().await;
+    watcher.with_timing(|t| t.resumed_after = std::time::Duration::from_millis(1));
+    let mut taps = watcher.tap_notices();
+    let (mut one, mut two) = (Limited::new(one.to_string()), Limited::new(Uuid::now_v7().to_string()));
+    let told = async || watcher.web_telling(&watcher.needs_you_read().await.unwrap());
+
+    let (a, b, c) = (one.start(&svc, "ov-1"), one.start(&svc, "ov-2"), two.start(&svc, "tw-1"));
+    one.stop(&svc, a);
+    assert_eq!(news(&watcher).await, WAKE);
+    let read = watcher.needs_you_read().await.unwrap();
+    let line = read.items.iter().find_map(|i| i.line.clone()).unwrap();
+    assert_eq!(line.line, "Claude is at its usage limit");
+    told().await;
+    one.stop(&svc, b);
+    two.stop(&svc, c);
+    assert_eq!(news(&watcher).await, NONE, "another ticket, and another board, are the same limit");
+
+    // Started again, one meets the limit at once: nothing resumed, and it isn't a new stop.
+    let (again, effect) = one.resume(&svc, "ov-1");
+    one.stop(&svc, effect);
+    watcher.web_resumed(&[again]);
+    resumes_settled(&watcher).await;
+    assert!(taps.try_recv().is_err(), "nothing resumed");
+    assert_eq!(news(&watcher).await, NONE);
+
+    // Then all of them go on.
+    let (a, first) = one.resume(&svc, "ov-1");
+    let (b, _) = one.resume(&svc, "ov-2");
+    let (c, _) = two.resume(&svc, "tw-1");
+    watcher.web_resumed(&[a, b.clone()]);
+    assert_eq!(news(&watcher).await, NONE, "the item is gone, and may yet be back");
+    watcher.web_resumed(&[c]);
+    let sent = next(&mut taps).await.expect("work resumed");
+    assert_eq!((sent.kind, sent.web), (Some("count"), Some("resumed")));
+    assert_eq!(sent.subtitle, "Work resumed / Claude's usage limit lifted. Started again: ov-1, ov-2, tw-1.");
+    resumes_settled(&watcher).await;
+    // One of the same stop that starts later is not news.
+    watcher.web_resumed(&[b]);
+    resumes_settled(&watcher).await;
+    assert!(taps.try_recv().is_err(), "told once");
+
+    // The next limit is.
+    one.stop(&svc, first);
+    assert_eq!(news(&watcher).await, WAKE);
+}
+
+async fn resumes_settled(watcher: &Watcher) {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while watcher.web_wakes.resumes.busy() { tokio::time::sleep(std::time::Duration::from_millis(2)).await }
+    }).await.expect("the sender ends");
+}

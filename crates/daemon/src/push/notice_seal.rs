@@ -105,7 +105,7 @@ pub struct Line {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Summary {
     pub v: u8,
-    /// `needs`, `finished`, `landed` or `main_red`.
+    /// `needs`, `finished`, `landed`, `main_red` or `resumed`.
     pub kind: &'static str,
     /// How many things need the owner; `lines` may hold fewer.
     pub count: u32,

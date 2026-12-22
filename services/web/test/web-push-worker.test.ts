@@ -320,6 +320,17 @@ describe('what a sealed notice is about (ov-1926)', () => {
     expect(worker.opened).toEqual([`/?runner=run-1&workspace=${space}&view=landings`])
   })
 
+  it('says work resumed after a usage limit, once, and opens the app', async () => {
+    const about = (who: string) => `${who}'s usage limit lifted. Started again: ov-1, ov-2.`
+    const lines = ['Claude', 'Codex'].map(who => ({ id: `resumed:${who}`, line: 'Work resumed', about: about(who) }))
+    const notice = { id: 'w-1', kind: 'resumed', ...generic, sealed: [{ k: FP, c: await sealTo(fixture.point, { v: 1, kind: 'resumed', count: 2, lines }) }] }
+    const worker = load(() => Response.json({ notices: [notice] }), await records())
+    await worker.push()
+    expect(worker.shown).toEqual([{ title: 'Work resumed', options: { body: `${about('Claude')}\n${about('Codex')}`, tag: 'resumed-run-1', renotify: true, data: { open: '/' } } }])
+    await worker.click(worker.shown[0])
+    expect(worker.opened).toEqual(['/'])
+  })
+
   it('shows a landing it cannot open as the one generic line, and never over what it can', async () => {
     const other = await landed('l-1', [landing(1903)], 1, FP2)
     const keyless = load(() => Response.json({ notices: [other, { ...other, id: 'r-1', kind: 'main_red' }] }))

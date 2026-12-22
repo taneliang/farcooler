@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const LIMIT: &str = "usage limit until Dec 1st, 2026 1:23 AM (Codex)";
 
-struct Log { state: State, effects: Vec<Effect> }
+struct Log { state: State, effects: Vec<Effect>, now_ms: i64 }
 impl Log {
     fn input(&self, command: Command, grant: Grant) -> Input {
         let s = &self.state;
         Input { landing_holds: Default::default(), busy_resources: BTreeSet::new(), schema: 1, id: format!("command-{}", s.revision + 1),
             workspace: s.workspace.clone(), expected_revision: s.revision, epoch: s.epoch,
-            source: "fixture".into(), source_sequence: s.revision + 1, now_ms: 1000, grant, command }
+            source: "fixture".into(), source_sequence: s.revision + 1, now_ms: self.now_ms, grant, command }
     }
     fn try_run(&mut self, command: Command, grant: Grant) -> Result<Transition, Refusal> {
         let input = self.input(command, grant);
@@ -21,8 +21,10 @@ impl Log {
         self.effects = transition.effects.clone();
         Ok(transition)
     }
+    /// The clock the next inputs carry.
+    fn at(&mut self, now_ms: i64) -> &mut Self { self.now_ms = now_ms; self }
     fn started(d: Definition) -> Self {
-        let mut log = Log { state: State::empty("workspace".into(), 1), effects: Vec::new() };
+        let mut log = Log { state: State::empty("workspace".into(), 1), effects: Vec::new(), now_ms: 1000 };
         let ticket = Definition::ticket();
         log.try_run(Command::Enqueue { item: "ov-1".into(), policy_pin: "policy-1".into(), resource: "res".into(),
             dependencies: BTreeSet::new(), initial_candidate: Some(ticket.pin()), definition: ticket }, Grant::Controller).unwrap();
@@ -58,7 +60,7 @@ fn coding() -> Definition {
         start_policy: None, limits: None, policies: Default::default(),
         stages: vec![stage("build", StageKind::Build), stage("check", StageKind::Check)] }
 }
-fn limited() -> Outcome { Outcome::UsageLimit { harness: "codex".into(), reason: LIMIT.into() } }
+fn limited() -> Outcome { Outcome::UsageLimit { harness: "codex".into(), reason: LIMIT.into(), lifts_ms: None } }
 
 #[test]
 fn a_usage_limit_fails_the_step_at_once_saying_until_when_and_the_retry_is_free() {
@@ -88,7 +90,7 @@ fn a_configured_fallback_takes_the_step_over_and_a_second_limit_there_fails_it()
     assert_eq!(log.item().attempt, 1, "no attempt was spent");
     assert!(log.item().reason.as_deref().unwrap().contains("claude:sonnet"), "{:?}", log.item().reason);
     // The fallback's own provider at its limit has nowhere further to go.
-    log.observe(Outcome::UsageLimit { harness: "claude".into(), reason: "usage limit until 1pm (UTC) (Claude)".into() });
+    log.observe(Outcome::UsageLimit { harness: "claude".into(), reason: "usage limit until 1pm (UTC) (Claude)".into(), lifts_ms: None });
     assert_eq!(log.item().phase, Phase::Failed);
 }
 
@@ -210,7 +212,7 @@ fn a_run_out_of_review_rounds_takes_a_new_model_only_after_its_rescope() {
 #[test]
 fn a_ticket_waiting_to_start_keeps_its_new_model_for_its_run() {
     let rest = || {
-        let mut log = Log { state: State::empty("workspace".into(), 1), effects: Vec::new() };
+        let mut log = Log { state: State::empty("workspace".into(), 1), effects: Vec::new(), now_ms: 1000 };
         let ticket = Definition::ticket();
         log.try_run(Command::Enqueue { item: "ov-1".into(), policy_pin: "policy-1".into(), resource: "res".into(),
             dependencies: BTreeSet::new(), initial_candidate: Some(ticket.pin()), definition: ticket }, Grant::Controller).unwrap();
@@ -236,4 +238,50 @@ fn a_ticket_waiting_to_start_keeps_its_new_model_for_its_run() {
     pick(&mut log, Some("build")).unwrap();
     start(&mut log, &[("build", "claude:sonnet")]);
     assert_eq!((log.effects[0].model.as_deref(), log.effects[0].model_chosen), (Some("claude:sonnet"), false));
+}
+
+const HOUR: i64 = 3_600_000;
+fn limited_until(lifts_ms: i64) -> Outcome {
+    Outcome::UsageLimit { harness: "codex".into(), reason: LIMIT.into(), lifts_ms: Some(lifts_ms) }
+}
+
+/// ov-2052: a stop with a time says it goes on by itself, is due soon after it and not before, and each retry is free,
+/// however often the limit is met again.
+#[test]
+fn a_stop_with_a_time_is_due_soon_after_it_and_meeting_the_limit_again_spends_nothing() {
+    let mut log = Log::started(coding());
+    let mut now = 1000;
+    for _ in 0..usize::from(MAX_RETRIES) + 2 {
+        let lifts = now + 5 * HOUR;
+        log.at(now).observe(limited_until(lifts));
+        let item = log.item();
+        assert_eq!(item.limit_stop, Some(LimitStop { harness: "codex".into(), since_ms: now, lifts_ms: Some(lifts) }));
+        assert!(item.reason.as_deref().unwrap().contains("starts again by itself when the limit lifts"), "{:?}", item.reason);
+        assert!(!item.limit_lifted(lifts) && item.limit_lifted(lifts + 5 * 60_000), "due within five minutes of the time");
+        now = item.limit_stop.as_ref().unwrap().restarts_ms().unwrap();
+        log.at(now).try_run(Command::Retry { item: "ov-1".into() }, Grant::Controller).unwrap();
+        let item = log.item();
+        assert_eq!((&item.phase, item.stage, item.retries, item.attempt), (&Phase::Running, 0, 0, 1));
+        assert_eq!((&item.limit_stop, log.effects[0].tree.as_ref()), (&None, Some(&tree())));
+        assert_eq!(item.reason.as_deref(), Some("The usage limit lifted, so the build step started again."));
+    }
+}
+
+/// Refused again with a time that has just passed, a step doesn't start over and over.
+#[test]
+fn a_time_already_passed_still_waits_a_few_minutes() {
+    let mut log = Log::started(coding());
+    log.at(HOUR).observe(limited_until(HOUR - 1000));
+    assert!(!log.item().limit_lifted(HOUR + 60_000) && log.item().limit_lifted(HOUR + LIMIT_LEAST_WAIT_MS));
+}
+
+#[test]
+fn a_stop_whose_time_is_unread_waits_for_a_person_and_says_so() {
+    let mut log = Log::started(coding());
+    log.observe(limited());
+    assert!(!log.item().limit_lifted(i64::MAX));
+    assert!(log.item().reason.as_deref().unwrap().contains("couldn't read when the limit lifts, so the run stays stopped"), "{:?}", log.item().reason);
+    // One recorded before ov-2052 has no time either, and reads back as it was.
+    let old: Outcome = serde_json::from_value(serde_json::json!({ "UsageLimit": { "harness": "codex", "reason": LIMIT } })).unwrap();
+    assert_eq!(old, limited());
 }

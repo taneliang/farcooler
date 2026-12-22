@@ -102,6 +102,21 @@ Needs You lists one item for each provider in each workspace, naming every ticke
 it stopped. Those tickets don't also ask for a decision of their own. A question
 somebody asked on one still shows.
 
+**A stopped run starts again by itself** (ov-2052). When it stops, the runner
+reads the stated time in the zone it names, or in the machine's own if it names
+none. The step is retried about a minute after that time, and at least four
+minutes after it stopped. It keeps its worktree and the reviews it had passed,
+and waits for a build slot like any other step. If it meets the limit again, it
+waits for the new time. No retry is spent. If the time can't be read, the run
+stays stopped until someone retries it, and its card and the Needs You item say
+so. A run stopped before the runner had this also waits for someone.
+
+The owner's browsers are woken once when a provider's limit stops work and once
+when work resumes, however many tickets and boards it stopped. "Work resumed" is
+sent two minutes after the restart, and only if a restarted run hasn't met the
+limit again. Like a landing, it goes only to a browser with a notice key. A
+relay older than ov-2052 doesn't send it.
+
 To move a queued, failed or running ticket to another model:
 
 ```sh

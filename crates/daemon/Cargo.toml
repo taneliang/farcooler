@@ -63,6 +63,10 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shlex = "2"
+# When a provider's usage limit lifts (ov-2052): it says "Oct 6 at 5am (America/Los_Angeles)", and turning that
+# into a moment needs the zone's rules, daylight saving included. std has none, and libc reads another zone only by
+# changing `TZ` for the whole process. Reads the machine's own zoneinfo; a zone it lacks is a time we can't read.
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # Per-launch Codex hook overrides use TOML, its --config value syntax.
 toml.workspace = true
 thiserror.workspace = true

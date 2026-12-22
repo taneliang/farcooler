@@ -63,8 +63,13 @@ impl Runtime {
             Outcome::SafeFailureBecause(reason) if reason.starts_with(crate::engine_stuck::FIRST_RUN_PREFIX) =>
                 Outcome::LaunchRefused(reason.clone()),
             // A provider at its limit refuses the next launch too: the workflow's fallback, or a failure now (ov-1515).
-            Outcome::SafeFailureBecause(reason) if let Some((harness, _)) = crate::provider_limit::parse(reason) =>
-                Outcome::UsageLimit { harness: harness.into(), reason: reason.clone() },
+            Outcome::SafeFailureBecause(reason) if let Some((harness, until)) = crate::provider_limit::parse(reason) => {
+                // "1pm" is the first 1pm after it was said. A result recovered later was said when its receipt was written.
+                let written = || std::fs::metadata(self.journal_path(effect)).and_then(|m| m.modified()).ok()?
+                    .duration_since(std::time::UNIX_EPOCH).ok().and_then(|at| i64::try_from(at.as_millis()).ok());
+                let said_ms = if resolving { written().map_or(now_ms, |at| at.min(now_ms)) } else { now_ms };
+                Outcome::UsageLimit { harness: harness.into(), reason: reason.clone(), lifts_ms: crate::provider_limit::lifts_at(until, said_ms) }
+            }
             Outcome::SafeFailure | Outcome::SafeFailureBecause(_) => {
                 let journal = self.journal_path(effect);
                 match journal.file_name().and_then(|name| name.to_str()).filter(|_| journal.is_file()) {

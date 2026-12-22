@@ -62,11 +62,12 @@ fn tickets_stopped_at_one_providers_limit_are_one_item() {
             resource: format!("r-{key}"), dependencies: Default::default(), initial_candidate: None }, Grant::Controller).remove(0);
         let reason = format!("usage limit until Dec 1st, 2026 1:23 AM ({name})");
         run(&mut state, Command::Observe { item: key.into(), effect: effect.id.clone(), run: effect.run.clone(),
-            fence: effect.fence, outcome: Outcome::UsageLimit { harness: harness.into(), reason } },
+            fence: effect.fence, outcome: Outcome::UsageLimit { harness: harness.into(), reason, lifts_ms: (key != "ov-2").then_some(9_000) } },
             Grant::Operation { effect: effect.id, run: effect.run, fence: effect.fence });
     }
     let failures: Vec<_> = state.items.iter().map(|(item, run)| farcooler_store::workflow::WorkflowFailure {
-        workspace: workspace.clone(), item: item.clone(), since_ms: run.since_ms, reason: run.failure.clone().unwrap() }).collect();
+        workspace: workspace.clone(), item: item.clone(), since_ms: run.limit_stop.as_ref().unwrap().since_ms,
+        reason: run.failure.clone().unwrap(), lifts_ms: run.limit_stop.as_ref().unwrap().lifts_ms }).collect();
     let mut inputs = Inputs { engine_stuck: crate::engine_stuck::provider_limits(&failures), ..Inputs::default() };
     inputs.workspaces.insert(Uuid::parse_str(&workspace).unwrap(), "Overnight".into());
     let items = assemble(&inputs, UNIX_EPOCH + std::time::Duration::from_secs(10));
@@ -75,5 +76,9 @@ fn tickets_stopped_at_one_providers_limit_are_one_item() {
     assert!(codex.question.contains("usage limit until Dec 1st, 2026 1:23 AM"), "{}", codex.question);
     assert!(codex.question.contains("ov-1, ov-2"), "{}", codex.question);
     assert!(codex.question.contains("farcooler workflow model"), "{}", codex.question);
+    // Each says what happens next (ov-2052): ov-2's time couldn't be read.
+    assert!(codex.question.contains("couldn't read when the limit lifts for ov-2,"), "{}", codex.question);
+    let claude = items.iter().find(|i| i.detail.as_deref() == Some("Claude")).unwrap();
+    assert!(claude.question.contains("Each starts again by itself when the limit lifts."), "{}", claude.question);
     assert_eq!(codex.workspace_name, "Overnight");
 }

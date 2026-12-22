@@ -15,7 +15,7 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
         members: Vec::new(), handed: Vec::new(), since_ms: 0, group_of: None, grouped_in: None,
-        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0,
+        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0,
     }
 }
 #[path = "model_reducer.rs"]
@@ -618,8 +618,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             item.refused_launch = Some(item.fence);
                             item.phase = Phase::Failed;
                         }
-                        Outcome::UsageLimit { harness, reason } =>
-                            model_reducer::usage_limit(&mut item, id, input, harness, reason, &mut effects)?,
+                        Outcome::UsageLimit { harness, reason, lifts_ms } =>
+                            model_reducer::usage_limit(&mut item, id, input, (harness, reason, *lifts_ms), &mut effects)?,
                         Outcome::ResourceHold(reason) => {
                             // A group's gate waits for its resources; a build waits for disk space (ov-1516);
                             // a test waits for room under the process limit (ov-1501).
@@ -685,7 +685,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 describe_failure(&mut item, &conflict_brief(evidence, files)?, Some(&evidence.receipt));
                             }
                             Outcome::LaunchRefused(_) | Outcome::UsageLimit { .. } => {
-                                let cause = item.failure.as_deref().unwrap_or("The runner refused to launch the step.").to_owned();
+                                let mut cause = item.failure.as_deref().unwrap_or("The runner refused to launch the step.").to_owned();
+                                if let Some(stop) = &item.limit_stop { cause = format!("{cause}. {}", model_reducer::what_next(stop)); }
                                 describe_failure(&mut item, &cause, Some(&input.id));
                             }
                             _ => {}
@@ -779,7 +780,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
                                 members: Vec::new(), handed: Vec::new(), since_ms: 0,
                                 group_of: Some(GroupOf { name: name.clone(), pin }),
-                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0 });
+                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0 });
                             gid
                         }
                     };
@@ -833,9 +834,13 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     if item.rescope_due() {
                         return Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
                     }
+                    let lifted = item.limit_lifted(input.now_ms);
                     if matches!(command, Command::RestartReview { .. }) { model_reducer::back_to_build(&mut item)?; }
                     else { model_reducer::spend_retry(&mut item)?; }
                     model_reducer::requeue(&mut item)?;
+                    if lifted {
+                        item.reason = Some(format!("The usage limit lifted, so the {} step started again.", item.definition.stages[item.stage].id));
+                    }
                 }
                 Command::Rescope { brief, .. } => {
                     controller(input)?;
@@ -928,6 +933,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 }
                 Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             }
+            if item.phase != Phase::Failed { item.limit_stop = None; }
             if item.phase == Phase::Failed || state.items.get(id).is_some_and(|old|
                 item.stage != old.stage || item.iteration != old.iteration) {
                 item.startup_relaunched = false;

@@ -32,6 +32,8 @@ pub struct WorkflowFailure {
     pub item: String,
     pub since_ms: i64,
     pub reason: String,
+    /// For a run stopped at a usage limit, when that lifts, if the runner could read it (ov-2052).
+    pub lifts_ms: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,14 +231,15 @@ impl Store {
     pub fn workflow_failures_with_prefix(&self, prefix: &str) -> Result<Vec<WorkflowFailure>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT s.workspace, i.key, COALESCE(json_extract(i.value, '$.since_ms'), 0),
-                    json_extract(i.value, '$.failure')
+            "SELECT s.workspace, i.key, COALESCE(json_extract(i.value, '$.limit_stop.since_ms'),
+                        json_extract(i.value, '$.since_ms'), 0),
+                    json_extract(i.value, '$.failure'), json_extract(i.value, '$.limit_stop.lifts_ms')
              FROM workflow_states s, json_each(s.state, '$.items') i
              WHERE instr(json_extract(i.value, '$.failure'), ?1) = 1
              AND json_extract(i.value, '$.phase') = 'Failed'",
         )?;
         Ok(stmt.query_map([prefix], |r| Ok(WorkflowFailure {
-            workspace: r.get(0)?, item: r.get(1)?, since_ms: r.get(2)?, reason: r.get(3)?,
+            workspace: r.get(0)?, item: r.get(1)?, since_ms: r.get(2)?, reason: r.get(3)?, lifts_ms: r.get(4)?,
         }))?
             .collect::<rusqlite::Result<_>>()?)
     }
@@ -282,7 +285,7 @@ impl Store {
                AND json_type(n.extra, '$.builder_cleanup')='text'
              ORDER BY n.at DESC LIMIT 100")?;
         Ok(stmt.query_map([since_ms], |row| Ok(WorkflowFailure {
-            workspace: row.get(0)?, item: row.get(1)?, since_ms: row.get(2)?, reason: row.get(3)?,
+            workspace: row.get(0)?, item: row.get(1)?, since_ms: row.get(2)?, reason: row.get(3)?, lifts_ms: None,
         }))?.collect::<rusqlite::Result<_>>()?)
     }
 

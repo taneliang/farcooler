@@ -104,7 +104,7 @@ function kind(error: unknown): string {
 /// What a wake is for, as the push service's `topic`: a pending wake replaces
 /// one of its own topic, so an account notice never stands in for a Needs You
 /// wake or the other way round. The worker reads notices on every wake.
-export type WakeTopic = 'needs-you' | 'account-notice' | 'orchestrator-finished' | 'landed' | 'main-red'
+export type WakeTopic = 'needs-you' | 'account-notice' | 'orchestrator-finished' | 'landed' | 'main-red' | 'resumed'
 
 /// How many of the account's browsers a wake was sent to: `taken` by their
 /// push service, or `refused` (or unanswered; see `refused` for why).
@@ -179,6 +179,8 @@ const WAKES = {
   // always has.
   landed: { topic: 'landed', title: 'Far Cooler', body: 'Something needs your attention.' },
   main_red: { topic: 'main-red', title: 'Far Cooler', body: 'Something needs your attention.' },
+  // Work a usage limit had stopped is going again (ov-2052).
+  resumed: { topic: 'resumed', title: 'Far Cooler', body: 'Something needs your attention.' },
 } as const
 export type Wake = keyof typeof WAKES
 /// The most wake notices `listNotices` hands back: one of each kind for each
@@ -188,7 +190,7 @@ const WAKES_MOST = Object.keys(WAKES).length * 16
 /// Whether a `/v1/notify` wakes browsers, and for what. The runner says so
 /// itself in `web` (ov-1904): `needs` for an item no other notice told of, and
 /// `finished` for an orchestrator's turn; and since ov-1926 `landed` and
-/// `main_red`, which only a sealed summary can explain. The rest are the notices that always
+/// `main_red`, and since ov-2052 `resumed`, which only a sealed summary can explain. The rest are the notices that always
 /// did, from a runner of any age: a blocked agent, a decision, a block or a
 /// review. `quiet` is a notice that interrupts nobody.
 export function wakeFor(
@@ -199,7 +201,7 @@ export function wakeFor(
 ): Wake | null {
   if (quiet) return null
   if (notice.web === 'finished') return 'orchestrator_finished'
-  if (notice.web === 'landed' || notice.web === 'main_red') return sealedOf(notice.sealed) ? notice.web : null
+  if (notice.web === 'landed' || notice.web === 'main_red' || notice.web === 'resumed') return sealedOf(notice.sealed) ? notice.web : null
   const needs = notice.web === 'needs' || kind === 'decision'
     || (kind === 'task' && (event === 'decision' || event === 'blocked' || event === 'review'))
     || (kind === undefined && notice.status === 'blocked')

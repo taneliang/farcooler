@@ -248,11 +248,12 @@ impl Watcher {
     pub(super) fn web_news_again(&self) {
         self.web_send_landed();
         self.web_main();
+        self.web_send_resumed();
     }
 
     /// A sender is done. If it gave up, the next beat that lands starts another:
     /// said again here, as a beat since found this one still at it.
-    fn owed(&self, sent: Sent) {
+    pub(super) fn owed(&self, sent: Sent) {
         if sent == Sent::Unreached {
             self.web_wakes.lost.store(true, Ordering::SeqCst);
         }
@@ -286,7 +287,7 @@ impl Watcher {
     /// Send `web` with `summary` sealed, for as long as `still` says it is what
     /// there is to tell. A count notice with no count, so a relay that doesn't
     /// know the word does nothing with it. With nobody to read it, it is told.
-    async fn send_news(&self, web: &'static str, summary: Option<Summary>, still: &(dyn Fn() -> bool + Send + Sync)) -> Sent {
+    pub(super) async fn send_news(&self, web: &'static str, summary: Option<Summary>, still: &(dyn Fn() -> bool + Send + Sync)) -> Sent {
         let Some(pairing) = self.audience() else { return Sent::Landed };
         let said = |s: &Summary| s.lines.iter().map(|l| format!("{} / {}", l.line, l.about)).collect::<Vec<_>>().join("\n");
         self.tap(Tapped { kind: Some("count"), web: Some(web), subtitle: summary.as_ref().map(said).unwrap_or_default(), ..Tapped::default() });

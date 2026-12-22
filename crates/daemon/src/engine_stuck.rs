@@ -336,6 +336,19 @@ pub(crate) fn process_limit(refused: Option<&farcooler_core::process_limit::Refu
 /// What an item that speaks for a provider has in place of a ticket's key.
 pub(crate) const LIMIT_ITEM: &str = "provider-limit:";
 
+/// A harness as a person reads it.
+pub(crate) fn provider_name(harness: &str) -> &'static str { if harness == "codex" { "Codex" } else { "Claude" } }
+
+/// A run the runner started again because its provider's limit lifted (ov-2052).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Resumed { pub workspace: String, pub item: String, pub harness: String, pub stopped_ms: i64 }
+
+/// Runs stopped at a limit were started again: they leave Needs You, and the owner is told once.
+pub(crate) fn announce_resumed(resumed: &[Resumed]) {
+    announce();
+    tell_watchers(|watcher| watcher.web_resumed(resumed));
+}
+
 /// One entry for each provider in each workspace whose runs stopped at its limit, however many tickets that
 /// stopped (ov-1515). It stays while any of them is failed there.
 pub(crate) fn provider_limits(failures: &[farcooler_store::workflow::WorkflowFailure]) -> Vec<Stuck> {
@@ -351,13 +364,21 @@ pub(crate) fn provider_limits(failures: &[farcooler_store::workflow::WorkflowFai
         let (_, until) = stopped[stopped.len() - 1];
         let mut keys: Vec<&str> = stopped.iter().map(|(f, _)| f.item.as_str()).collect();
         keys.sort_unstable();
-        let name = if harness == "codex" { "Codex" } else { "Claude" };
+        let name = provider_name(harness);
+        // What starts again by itself, and what waits for a person because its time couldn't be read (ov-2052).
+        let mut unread: Vec<&str> = stopped.iter().filter(|(f, _)| f.lifts_ms.is_none()).map(|(f, _)| f.item.as_str()).collect();
+        unread.sort_unstable();
+        let next = if unread.is_empty() { "Each starts again by itself when the limit lifts.".to_owned() }
+            else if unread.len() == keys.len() { "The runner couldn't read when the limit lifts, so nothing starts again by itself: \
+                retry each once it has.".to_owned() }
+            else { format!("The runner couldn't read when the limit lifts for {}, so retry that yourself. The rest start again by \
+                themselves.", unread.join(", ")) };
         Stuck {
             workspace: workspace.into(),
             item: format!("{LIMIT_ITEM}{name}"),
             since_ms: stopped[0].0.since_ms,
-            question: format!("{name} is at its usage limit until {until}. It stopped {}. To move one to another model, run \
-                `farcooler workflow model {workspace} <key> <model>`. Or retry it after the limit lifts.", keys.join(", ")),
+            question: format!("{name} is at its usage limit until {until}. It stopped {}. {next} To move one to another model, run \
+                `farcooler workflow model {workspace} <key> <model>`.", keys.join(", ")),
         }
     }).collect()
 }

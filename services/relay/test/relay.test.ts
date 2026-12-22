@@ -7820,7 +7820,7 @@ describe('what a wake is about, sealed by the runner (ov-1926)', () => {
     const calls = watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
     const sealed = [{ k: fp, c: noticeSeal.sealed }]
     // Nobody could be told which, so nobody is woken.
-    for (const web of ['landed', 'main_red']) expect(await notify({ kind: 'count', web, sealed: [{ k: fp, c: 'ov-1903 landed' }] })).not.toHaveProperty('web')
+    for (const web of ['landed', 'main_red', 'resumed']) expect(await notify({ kind: 'count', web, sealed: [{ k: fp, c: 'ov-1903 landed' }] })).not.toHaveProperty('web')
     expect(await notices()).toEqual([])
     expect(calls.filter(call => call.url === endpoint)).toEqual([])
 
@@ -7838,6 +7838,16 @@ describe('what a wake is about, sealed by the runner (ov-1926)', () => {
     await notify({ kind: 'count', web: 'main_green' })
     expect((await notices()).map((n: { kind: string }) => n.kind)).toEqual(['landed'])
     expect(calls.filter(call => call.url === endpoint)).toHaveLength(2)
+  })
+
+  it('wakes once for work that resumed after a usage limit, in words it cannot read', async () => {
+    const { notify, notices } = await subscribed()
+    const calls = watchFetch(call => call.url === endpoint ? new Response(null, { status: 201 }) : ok())
+    const sealed = [{ k: fp, c: noticeSeal.sealed }]
+    await notify({ kind: 'count', web: 'resumed', sealed })
+    await notify({ kind: 'count', needsYou: 0 })
+    expect(await notices()).toEqual([{ id: expect.any(String), kind: 'resumed', title: 'Far Cooler', body: 'Something needs your attention.', sealed, createdAt: expect.any(Number) }])
+    expect(calls.filter(call => call.url === endpoint)).toHaveLength(1)
   })
 
   it("never lets runners' wakes crowd a runner that just connected out of the list", async () => {

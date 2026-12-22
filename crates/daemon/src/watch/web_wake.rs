@@ -22,6 +22,10 @@
 //! **A landing and a red main** wake them too (ov-1926, `news`), but only
 //! browsers that can read which: neither is an item in the list.
 //!
+//! **A usage limit** is one item for each provider, however many tickets and
+//! boards it stopped, and wakes them once until work has resumed (ov-2052,
+//! `resumed`), which is told once too.
+//!
 //! **What it is about goes sealed** (ov-1926, `push::notice_seal`): the
 //! needs-you list's first few items, or the orchestrator that finished, in
 //! words only the owner's browsers can read.
@@ -43,6 +47,9 @@ use crate::push::{Outgoing, Pairing, Sent};
 
 /// Landings, and main going red (ov-1926).
 mod news;
+/// Work that resumed after a usage limit (ov-2052).
+mod resumed;
+pub(super) use resumed::RESUMED_AFTER;
 
 /// How soon an item that left the list and came back may wake anyone again:
 /// the relay's own limit on a member's needs-you push.
@@ -63,6 +70,7 @@ pub(super) struct Wakes {
     /// Whether a push was given up since the relay was last reached.
     lost: AtomicBool,
     untold: news::Untold,
+    resumes: resumed::Resumes,
 }
 
 #[derive(Default)]
@@ -87,7 +95,7 @@ impl Entry {
 
 impl Default for Wakes {
     fn default() -> Self {
-        Wakes { started_ms: now_millis().into(), told: Default::default(), lost: AtomicBool::new(false), untold: Default::default() }
+        Wakes { started_ms: now_millis().into(), told: Default::default(), lost: AtomicBool::new(false), untold: Default::default(), resumes: Default::default() }
     }
 }
 
@@ -137,6 +145,7 @@ fn line_of(item: &farcooler_protocol::v1::NeedsYouItem, task: Option<Uuid>, term
     let title = item.task.as_ref().map(|t| t.title.clone()).unwrap_or_default();
     let either = |a: &String, b: &String| if a.trim().is_empty() { b.clone() } else { a.clone() };
     let (line, about) = match item.kind() {
+        K::Blocked if let Some(provider) = resumed::limited(&item.id) => (format!("{provider} is at its usage limit"), item.question.clone()),
         K::Ask => (format!("{who} asks your permission"), either(&item.question, &title)),
         K::Blocked => (format!("{who} is waiting for you"), either(&item.question, &title)),
         K::Decision => (format!("{who} needs your decision"), either(&title, &item.question)),
@@ -196,7 +205,8 @@ impl Watcher {
             .map(|i| {
                 let (task, terminal) = (i.task.as_ref().and_then(|t| id(&t.id)), i.terminal.as_ref().and_then(|t| id(&t.id)));
                 Item {
-                    key: i.id.clone(),
+                    // A provider's limit is one item, on however many boards.
+                    key: resumed::limited(&i.id).map_or_else(|| i.id.clone(), resumed::limit_key),
                     since_ms: i.since.as_ref().map(|t| t.seconds * 1000 + i64::from(t.nanos) / 1_000_000),
                     task,
                     terminal,
@@ -225,6 +235,11 @@ impl Watcher {
         let mut told = self.web_wakes.told.lock().unwrap_or_else(|e| e.into_inner());
         let first = !std::mem::replace(&mut told.read, true);
         told.items.retain(|key, entry| {
+            // Runs started again after a limit may stop at it again: the same stop, until work has really resumed.
+            if resumed::limited(key).is_some_and(|provider| present.contains(key.as_str()) || self.web_wakes.resumes.unsure(provider)) {
+                entry.gone = !present.contains(key.as_str());
+                return true;
+            }
             entry.gone |= !present.contains(key.as_str());
             !entry.gone || now - entry.at_ms < AGAIN_AFTER_MS
         });

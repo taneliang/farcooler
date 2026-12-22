@@ -24,8 +24,9 @@
 /// ids so the page can take it down once they are handled
 /// (client/notice-withdraw.ts). What landed is one notification too: a new
 /// landing joins the one still showing ("3 landed"). "Main is red" is its own
-/// and opens Landings. A finished turn carries its pane, so the page can take
-/// it down once that is read. Without the key, or with one that doesn't
+/// and opens Landings. "Work resumed" after a usage limit (ov-2052) opens the
+/// app. A finished turn carries its pane, so the page can take it down once
+/// that is read. Without the key, or with one that doesn't
 /// open it, the relay's words stand, as before.
 ///
 /// A notice is shown once per browser: its id is kept in the worker's own
@@ -43,7 +44,7 @@ const UUID = /^[0-9a-fA-F-]{36}$/;
 // each are written.
 const OPEN = /^\\/\\?runner=[A-Za-z0-9-]{1,64}(&workspace=[0-9a-fA-F-]{36})?&(view=landings|(view=board&ticket|terminal)=[0-9a-fA-F-]{36})$/;
 // A summary's kind, and the notice it comes with.
-const KINDS = Object.freeze({ needs: 'needs_you', finished: 'orchestrator_finished', landed: 'landed', main_red: 'main_red' });
+const KINDS = Object.freeze({ needs: 'needs_you', finished: 'orchestrator_finished', landed: 'landed', main_red: 'main_red', resumed: 'resumed' });
 async function accountNotices() {
   try {
     const response = await fetch('/api/relay/account/notices', {
@@ -204,6 +205,9 @@ function saidOf(notice, group, landed) {
     if (!about) return null;
     const line = { ...about, runner: notice.opened.runner };
     return { title: about.line, body: about.about, tag: 'main-red-' + line.runner, data: { open: landingsOf([line]), red: { runner: line.runner, workspace: line.workspace } } };
+  }
+  if (notice.kind === 'resumed') {
+    return about ? { title: about.line, body: notice.opened.lines.map(l => l.about).join('\\n'), tag: 'resumed-' + notice.opened.runner, data: { open: '/' } } : null;
   }
   return { title: notice.title, body: notice.body, tag: 'notice-' + notice.id, data: { open: '/' }, once: true };
 }

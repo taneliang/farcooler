@@ -2,6 +2,10 @@
 //! turn with `StopFailure`. Either way the step fails at once, saying until when, and the reason's shape is what
 //! the engine reads back to pick a fallback model and to list one Needs You item per provider.
 
+/// The moment a reason's words name (ov-2052).
+mod lifts;
+pub(crate) use lifts::lifts_at;
+
 /// What every such reason starts with.
 pub(crate) const PREFIX: &str = "usage limit until ";
 /// The state report Codex writes to its terminal (OSC 7501). tmux keeps it out of the screen, so it is read from
