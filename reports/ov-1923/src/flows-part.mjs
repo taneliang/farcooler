@@ -31,7 +31,7 @@
 //
 // It writes OUT/<flow>-<device>-<nn>-<step>.png and OUT/flows.json.
 //
-// FLOWS=review walks only the devices' sign-in and Review a change (ov-2032's
+// --only review walks only the devices' sign-in and Review a change (ov-2032's
 // acceptance), and writes OUT/review.json: per device, the taps from Needs you
 // to the diff and to Approve, and whether anything was stacked over the diff;
 // then Request changes on each, one with an agent, and what became of it.
@@ -53,10 +53,12 @@ import { flag } from '../../../services/web/test/browser/journey.mjs'
 const wrong = []
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i
 if (!shots) throw new Error('--shots OUT is required')
-// `--only orchestrator`: sign the three devices in, then walk Talk to the orchestrator alone (ov-2034).
+// Which flow to walk after the three devices' sign-in; all of them without it. `orchestrator` is Talk to the
+// orchestrator alone (ov-2034), `review` is Review a change alone (ov-2032).
 const only = flag('--only') ?? null
 // `--only runner`: the phone and the laptop, and only adding, switching and reopening a runner (ov-2035).
 const quick = only === 'runner'
+if (only && !['orchestrator', 'review', 'runner'].includes(only)) throw new Error(`--only takes orchestrator, review or runner, not ${only}`)
 // The orchestrator is the real claude against a stand-in model (ov-2034), so the runner types into it as it would for
 // the owner. Set before the runner starts, which hands its environment on (app-host.mjs's startRunner).
 const orchestrator = await claudeStandIn(flag('--claude') ?? undefined)
@@ -71,12 +73,9 @@ const settle = ms => new Promise(r => setTimeout(r, ms))
 const within = (p, ms, what) => Promise.race([p, settle(ms).then(() => { throw new Error(`${what}: no answer in ${ms / 1000} s`) })])
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('FARCOOLER_') || k === 'FARCOOLER_CHANNEL'))
 const flows = []
-/// Which of the flows after the devices' sign-in to walk: all, or `review` alone (ov-2032).
-const only = process.env.FLOWS ?? ''
 /// The runner's board has a published workflow (web_workday_runner), so its engine moves the tickets.
 const engine = !!process.env.WORKDAY_WORKFLOW
-if (engine && only !== 'review') throw new Error('WORKDAY_WORKFLOW walks FLOWS=review alone')
-const walks = name => !only || only.split(',').includes(name)
+if (engine && only !== 'review') throw new Error('WORKDAY_WORKFLOW walks --only review alone')
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
 
 const cli = (target, args, input) => {
@@ -523,7 +522,7 @@ await appWalk(async stub => {
   if (tCopy) ask(tCopy, 'Call them Browsers or Devices?', ['Browsers', 'Devices'])
   await settle(5000)
 
-  if (walks('answer')) {
+  if (only !== 'review') {
   // ---------------------------------------------------------------- 3. See what needs me and answer it
   const answer = async (device, page, question, choice) => {
     const f = new Flow('See what needs me and answer it', device, page)
@@ -860,7 +859,7 @@ await appWalk(async stub => {
     f.end()
   }
   writeFileSync(join(shots, 'review.json'), JSON.stringify(reviewed, null, 2))
-  if (!walks('runner')) return
+  if (only === 'review') return
   }
 
   // ---------------------------------------------------------------- 7. Add a runner
