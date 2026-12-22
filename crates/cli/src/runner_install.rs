@@ -154,48 +154,12 @@ WantedBy=default.target
 
 /// The running daemon's own account of itself on `target`, or `None` if it
 /// can't be had in reasonable time.
-async fn running_host(target: &str) -> Running {
+async fn running_host(target: &str) -> Option<farcooler_protocol::v1::Host> {
     let ask = async {
-        let mut link = match crate::daemon_link::connect_to(Some(target)).await {
-            Ok(link) => link,
-            Err(e) => return if is_cutover_held(e.as_ref()) { Running::Held } else { Running::Unknown },
-        };
-        match crate::host_get(&mut link).await {
-            Ok(host) => Running::Host(Box::new(host)),
-            Err(e) if is_cutover_held(e.as_ref()) => Running::Held,
-            Err(_) => Running::Unknown,
-        }
+        let mut link = crate::daemon_link::connect_to(Some(target)).await.ok()?;
+        crate::host_get(&mut link).await.ok()
     };
-    tokio::time::timeout(std::time::Duration::from_secs(20), ask).await.unwrap_or(Running::Unknown)
-}
-
-/// What the daemon on a runner said when asked.
-enum Running {
-    Host(Box<farcooler_protocol::v1::Host>),
-    /// It refused with `cutover_held`: an engine cutover is in flight there.
-    Held,
-    /// Unreachable, or too old to say.
-    Unknown,
-}
-
-/// Whether `error` is a runner saying its data is mid-upgrade.
-fn is_cutover_held(error: &(dyn std::error::Error + 'static)) -> bool {
-    matches!(
-        error.downcast_ref::<farcooler_transport::ClientError>(),
-        Some(farcooler_transport::ClientError::Daemon { what, .. }) if what == farcooler_core::DomainError::CutoverHeld.what()
-    )
-}
-
-/// Why installing on `target` must wait for its upgrade to finish, if it must
-/// (ov-963 M3). Restarting the service onto another build can leave the
-/// runner unable to finish the upgrade or undo it.
-fn held_refusal(target: &str, running: &Running) -> Option<String> {
-    matches!(running, Running::Held).then(|| {
-        format!(
-            "{target} is in the middle of an upgrade, and installing now could leave it unable to finish or undo it.\n\
-             Finish the upgrade on the runner, then install again."
-        )
-    })
+    tokio::time::timeout(std::time::Duration::from_secs(20), ask).await.ok().flatten()
 }
 
 /// Why installing this build on `target` would be a downgrade, if it would.
@@ -228,15 +192,8 @@ pub async fn install(target: &str, from: Option<&Path>) -> Fallible {
     // device until somebody reinstalled from a newer Mac. Asked of the
     // running daemon; one that can't be reached, or is too old to say, is
     // installed over as before.
-    let running = running_host(target).await;
-    if let Some(refusal) = held_refusal(target, &running) {
-        return Err(refusal.into());
-    }
-    let host = match &running {
-        Running::Host(host) => Some(host.as_ref()),
-        _ => None,
-    };
-    if let Some(refusal) = downgrade_refusal(target, host) {
+    let host = running_host(target).await;
+    if let Some(refusal) = downgrade_refusal(target, host.as_ref()) {
         return Err(refusal.into());
     }
 

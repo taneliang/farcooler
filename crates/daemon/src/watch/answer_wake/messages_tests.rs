@@ -355,47 +355,6 @@ async fn no_message_is_tagged_as_the_owners() {
     assert_eq!(si.submitted(), ["[from the terminal] Hello"], "{}", si.log());
 }
 
-/// End to end across a cutover: a message queued before it stays inert history,
-/// and a fresh manual message sent after restart is told exactly once.
-///
-/// The released phase is set by SQL on the frozen file, standing in for the
-/// store's commit and release (covered by the store's own cutover tests); the
-/// join, the atomic transfer, the gate and the delivery pump are the real ones.
-#[tokio::test]
-async fn a_manual_message_after_cutover_is_told_once_and_the_old_queue_stays_inert() {
-    let b = board().await;
-    let orchestrator = b.orchestrator().await;
-    let si = b.stand_in(&orchestrator, "claude", "claude").await;
-    let agent = b.agent("Agent 2", "claude").await;
-    // The send's own pump finds the lock taken and gives up, so the message is
-    // still queued at the cutover.
-    let old_pump = b.watcher.wake_pump.try_lock().unwrap();
-    b.send(&agent_actor(&agent), "orchestrator", "queued before cutover").await.unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    drop(old_pump);
-    assert_eq!(b.messages().len(), 1);
-    let Board { dir, svc, watcher, lane, task } = b;
-    drop(watcher);
-    let root = svc.root_dir().to_path_buf();
-    let db = root.join("farcooler.db");
-    svc.drain_writers().await.unwrap();
-    drop(svc);
-    farcooler_store::testing::released_transfer_for_tests(&db, "e2e");
-    let svc = Arc::new(Service::open_in(root).await.expect("released engine is admitted by the gate"));
-    let b = Board { dir, watcher: Watcher::new(svc.clone()), svc, lane, task };
-    b.relearn_bracketing(&orchestrator, &si).await;
-    b.doing(orchestrator.id, AgentActivity::Idle).await;
-    assert!(b.messages().is_empty(), "the pre-cutover message is not pending");
-    b.pump().await;
-    assert!(si.submitted().is_empty(), "and is never told: {}", si.log());
-    b.send(&agent_actor(&agent), "orchestrator", "fresh manual").await.unwrap();
-    b.pump_until_submits(&si, 1).await;
-    b.pump().await;
-    assert_eq!(si.submitted(), [format!("[from {}] fresh manual", b.task.key)], "{}", si.log());
-    let rows: i64 = farcooler_store::testing::count_rows_for_tests(&b.svc.store, "message_wakes");
-    assert_eq!(rows, 2, "the old row is retained beside the fresh one");
-}
-
 /// ov-1188: the native host publishes its private pane, outside the daemon inventory.
 #[tokio::test]
 async fn an_engine_agent_is_addressed_by_its_ticket() {

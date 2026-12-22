@@ -849,7 +849,5 @@
         super::migration_check_in_enabler(&tx).unwrap();
         let row: (Option<String>, String) = tx.query_row("SELECT authorizer_handle, authorizer_role FROM check_in_schedules", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(row, (None, "owner".into()));
-        let sql: String = tx.query_row("SELECT sql FROM sqlite_schema WHERE name = 'check_in_schedules'", [], |r| r.get(0)).unwrap();
-        assert_eq!(sql, super::schedules_sql_with_enabler(), "the catalog holds exactly the text the cutover pins");
         assert!(tx.execute("UPDATE check_in_schedules SET authorizer_role = 'viewer'", []).is_err(), "only the three roles");
     }

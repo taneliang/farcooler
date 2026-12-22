@@ -30,7 +30,6 @@ struct Candidate {
 impl Exec {
     /// One sweep as the runner makes it, keeping every folder a pending record names.
     pub(in crate::workflow_runtime) async fn sweep_scratch(&self) -> Result<usize> {
-        if !self.store.workflow_cleanup_has_authority()? { return Ok(0); }
         self.sweep_unowned_scratch(&self.recorded_paths()?, SystemTime::now()).await
     }
 
@@ -92,7 +91,6 @@ impl Exec {
                 continue;
             }
             // The checks take a while: a step may have recorded this name since.
-            if !self.store.workflow_cleanup_has_authority()? { break; }
             if self.recorded_paths()?.contains(&candidate.path) { continue; }
             let path = candidate.path.clone();
             match tokio::task::spawn_blocking(move || remove(&candidate, at)).await.map_err(std::io::Error::other)? {

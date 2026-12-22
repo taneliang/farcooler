@@ -89,10 +89,6 @@
    "caller_person",
    "caller_seat",
    "code_identity",
-   "cutover_admin",
-   "cutover_delegate",
-   "cutover_gate",
-   "cutover_grant",
    "enrollment",
    "first_key",
    "member_removal",
@@ -109,9 +105,7 @@
    "step_up_rpc",
    "teammate_bind",
    "terminal_writers",
-   "tunnel_gate",
-   "writer_gate",
-   "writer_join"
+   "tunnel_gate"
   ],
   "agents": [
    "activity_source",

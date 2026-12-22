@@ -12,10 +12,23 @@ use crate::models::uuid_blob;
 mod board;
 pub use board::{Board, seed_board};
 
-/// An explicit legacy-fixture open: normalizes an old-schema file the way the
-/// pre-cutover build did. Behind the `testing` feature only; production has no
-/// flag, environment variable or argument that reaches this.
-pub fn open_legacy_fixture(path: &Path) -> farcooler_core::Result<crate::Store> { crate::Store::open_fixture(path) }
+/// `Store::open` for a file at an old schema, which it refuses (`Store::open_fixture`).
+pub fn open_old_fixture(path: &Path) -> farcooler_core::Result<crate::Store> { crate::Store::open_fixture(path) }
+
+/// Run `seed` on `tables` as if their triggers weren't there, and put each back word for word: how a test writes
+/// the rows from before the engine, which nothing may write now.
+pub fn behind_fences<T>(store: &crate::Store, tables: &[&str], seed: impl FnOnce(&Connection) -> T) -> T {
+    let conn = store.conn();
+    let mut fences: Vec<(String, String)> = Vec::new();
+    for table in tables {
+        let mut found = conn.prepare("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name=?1").unwrap();
+        fences.extend(found.query_map([table], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()));
+    }
+    for (name, _) in &fences { conn.execute_batch(&format!("DROP TRIGGER \"{name}\"")).unwrap(); }
+    let seeded = seed(&conn);
+    for (_, sql) in &fences { conn.execute_batch(sql).unwrap(); }
+    seeded
+}
 
 /// Writes a database file at `path` exactly as a schema-11 runner left it:
 /// one repository, `repository`, named `overnight`, registered before the
@@ -142,105 +155,6 @@ pub fn break_revoked_marks(store: &crate::Store) {
 /// Fixture-only: run one statement on the store's connection (no params).
 pub fn exec_for_tests(store: &crate::Store, sql: &str) { store.conn().execute(sql, []).unwrap(); }
 
-/// Fixture-only: the database at `db` as a pre-cutover build left it, at
-/// `legacy` (ov-1024). Creates it when absent; puts a file born released back
-/// to `legacy`; changes nothing on a file that was cut over. For a test of the
-/// cutover, before the service opens the file.
-pub fn legacy_database_for_tests(db: &Path) {
-    if db.exists() {
-        Connection::open(db).unwrap().execute("UPDATE engine_cutover_authority SET phase='legacy' WHERE singleton=1 AND phase='released' AND incarnation=0 AND manifest IS NULL", []).unwrap();
-    } else {
-        if let Some(dir) = db.parent() { std::fs::create_dir_all(dir).unwrap(); }
-        drop(crate::Store::open_fixture(db).unwrap());
-    }
-}
-
-/// Fixture-only: a transfer driven to a released engine, for a daemon fixture
-/// whose background tasks outlive its Service and so keep the owner lock. A
-/// test of what follows a cutover, not of who may start one.
-pub fn released_transfer_for_tests(db: &std::path::Path, attempt: &str) {
-    use crate::engine_cutover::{JoinedOwners, transfer};
-    legacy_database_for_tests(db);
-    let (store, _plan) = transfer::begin(db, JoinedOwners::unit(attempt)).unwrap();
-    exec_for_tests(&store, "UPDATE engine_cutover_authority SET phase='released', incarnation=1");
-    transfer::finish(db, &store, JoinedOwners::unit(attempt)).unwrap();
-}
-
-fn source60_put(conn: &Connection, table: &str, given: &[(&str, rusqlite::types::Value)]) {
-    use rusqlite::types::Value;
-    let mut columns: Vec<String> = given.iter().map(|(c, _)| (*c).to_owned()).collect();
-    let mut values: Vec<Value> = given.iter().map(|(_, v)| v.clone()).collect();
-    let info: Vec<(String, String, bool, bool)> = conn.prepare(&format!("PRAGMA table_info({table})")).unwrap()
-        .query_map([], |r| Ok((r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? == 1, r.get::<_, Option<String>>(4)?.is_some()))).unwrap().map(|r| r.unwrap()).collect();
-    for (name, kind, required, defaulted) in info {
-        if !required || defaulted || columns.contains(&name) { continue; }
-        values.push(match kind.as_str() { "INTEGER" => Value::Integer(0), "TEXT" => Value::Text(String::new()), _ => Value::Blob(vec![0; 16]) });
-        columns.push(name);
-    }
-    let marks = vec!["?"; columns.len()].join(",");
-    conn.execute(&format!("INSERT INTO \"{table}\"({}) VALUES({marks})", columns.join(",")), rusqlite::params_from_iter(values)).unwrap();
-}
-fn source60_id(n: u8) -> rusqlite::types::Value { rusqlite::types::Value::Blob(vec![n; 16]) }
-fn source60_text(s: &str) -> rusqlite::types::Value { rusqlite::types::Value::Text(s.into()) }
-fn source60_int(n: i64) -> rusqlite::types::Value { rusqlite::types::Value::Integer(n) }
-
-/// Registry prefix 60 with invalid wait bytes, value-type distinctions, equal-time
-/// notes, a deleted high allocator id, edges, policy, budget and check-in history.
-pub fn write_source60(path: &Path) {
-    let mut conn = Connection::open(path).unwrap();
-    conn.execute_batch("PRAGMA foreign_keys=OFF; PRAGMA recursive_triggers=ON; CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);").unwrap();
-    crate::migrate::migrate_only_to(&mut conn, 60);
-    crate::compat::stamp_compatible_down_to(&conn).unwrap();
-    conn.execute("UPDATE meta SET value='60' WHERE key='compatible_down_to'", []).unwrap();
-    source60_put(&conn, "repository_roots", &[("id", source60_id(1)), ("path", source60_text("resources/repo"))]);
-    source60_put(&conn, "repositories", &[("id", source60_id(2)), ("repository_root_id", source60_id(1)), ("canonical_git_dir", source60_text("resources/repo/.git"))]);
-    source60_put(&conn, "workspaces", &[("id", source60_id(3)), ("repository_id", source60_id(2)), ("name", source60_text("Main")), ("is_main", source60_int(1))]);
-    for (n, key, status) in [(4u8, "ov-1", "in_progress"), (5, "ov-2", "done"), (6, "ov-3", "not-a-status")] {
-        source60_put(&conn, "tasks", &[("id", source60_id(n)), ("workspace_id", source60_id(3)), ("repository_id", source60_id(2)), ("key", source60_text(key)), ("title", source60_text("空\nmultiline")), ("status", source60_text(status)), ("status_since", source60_int(n as i64))]);
-    }
-    conn.execute("UPDATE tasks SET wait_kind='\u{1}bad', wait_rank=x'00ff' WHERE key='ov-3'", []).unwrap();
-    use rusqlite::types::Value;
-    for (n, at, extra) in [(7u8, source60_int(1000), Value::Text("{}".into())), (8, source60_int(1000), Value::Blob(vec![0, 255])), (9, Value::Real(1.5), Value::Text(String::new()))] {
-        source60_put(&conn, "task_notes", &[("id", source60_id(n)), ("task_id", source60_id(4)), ("kind", source60_text("decision")), ("actor", source60_text("user")), ("at", at), ("body", source60_text("")), ("extra", extra)]);
-    }
-    source60_put(&conn, "task_blocks", &[("task_id", source60_id(4)), ("blocked_by", source60_id(5)), ("reason", source60_text("edge"))]);
-    source60_put(&conn, "task_reads", &[("task_id", source60_id(4))]);
-    source60_put(&conn, "task_reads", &[("task_id", source60_id(5))]);
-    source60_put(&conn, "ticket_lines", &[("task_id", source60_id(4)), ("stage", source60_text("waiting")), ("stack_parent", source60_id(5)), ("same_branch", source60_id(5))]);
-    source60_put(&conn, "ticket_lines", &[("task_id", source60_id(5)), ("stage", source60_text("landed"))]);
-    source60_put(&conn, "plan_budgets", &[("id", source60_id(10)), ("workspace_id", source60_id(3)), ("task_id", source60_id(4)), ("tokens", source60_int(5))]);
-    source60_put(&conn, "check_in_schedules", &[("workspace_id", source60_id(3)), ("task_id", source60_id(4)), ("authorizer_source", source60_text("local_person")), ("state", source60_text("enabled"))]);
-    source60_put(&conn, "check_in_occurrences", &[("id", source60_id(11)), ("workspace_id", source60_id(3)), ("task_id", source60_id(4)), ("authorizer_source", source60_text("local_person")), ("state", source60_text("uncertain"))]);
-    source60_put(&conn, "check_in_enter_fences", &[("workspace_id", source60_id(3)), ("task_id", source60_id(4)), ("occurrence_id", source60_id(11)), ("attempt_id", source60_id(12))]);
-    source60_put(&conn, "people_events", &[("id", source60_int(900)), ("actor", source60_text("user"))]);
-    conn.execute("DELETE FROM people_events", []).unwrap();
-}
-
-/// A raw database exactly as a build that stopped at `registry` (below 60)
-/// left it: that prefix of the migration history, then rows in whichever
-/// tables exist there, so a lift to 60 has real data to carry.
-pub fn write_source_below_60(path: &Path, registry: u32) {
-    assert!(registry < 60, "use write_source60 for 60");
-    let mut conn = Connection::open(path).unwrap();
-    conn.execute_batch("PRAGMA foreign_keys=OFF; PRAGMA recursive_triggers=ON; CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);").unwrap();
-    crate::migrate::migrate_only_to(&mut conn, registry);
-    let has = |t: &str| conn.query_row("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1", [t], |_| Ok(())).is_ok();
-    source60_put(&conn, "repository_roots", &[("id", source60_id(1)), ("path", source60_text("resources/repo"))]);
-    source60_put(&conn, "repositories", &[("id", source60_id(2)), ("repository_root_id", source60_id(1)), ("canonical_git_dir", source60_text("resources/repo/.git"))]);
-    if has("workspaces") {
-        source60_put(&conn, "workspaces", &[("id", source60_id(3)), ("repository_id", source60_id(2)), ("name", source60_text("Main")), ("is_main", source60_int(1))]);
-    }
-    if has("tasks") {
-        for (n, key) in [(4u8, "ov-1"), (5, "ov-2")] {
-            let mut row = vec![("id", source60_id(n)), ("key", source60_text(key)), ("title", source60_text("空\nmultiline")), ("status", source60_text("in_progress")), ("status_since", source60_int(n as i64))];
-            let columns: Vec<String> = conn.prepare("PRAGMA table_info(tasks)").unwrap().query_map([], |r| r.get::<_, String>(1)).unwrap().map(|r| r.unwrap()).collect();
-            if columns.iter().any(|c| c == "workspace_id") { row.push(("workspace_id", source60_id(3))); }
-            if columns.iter().any(|c| c == "repository_id") { row.push(("repository_id", source60_id(2))); }
-            source60_put(&conn, "tasks", &row);
-        }
-    }
-}
-
 /// Fixture-only: the row count of `table`.
 pub fn count_rows_for_tests(store: &crate::Store, table: &str) -> i64 {
     store.conn().query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()
@@ -250,7 +164,7 @@ pub fn count_rows_for_tests(store: &crate::Store, table: &str) -> i64 {
 /// word) since `state_since`, with `sha` pushed and `tickets` on it. Nothing
 /// writes landings any more, so a test seeds the history it reads.
 pub fn old_landing(store: &crate::Store, workspace: Uuid, number: u32, state: &str, sha: Option<&str>, tickets: &[Uuid], state_since: i64) -> Uuid {
-    old_landing_in(&store.conn(), workspace, number, state, sha, tickets, state_since)
+    behind_fences(store, &["landings", "landing_tickets"], |conn| old_landing_in(conn, workspace, number, state, sha, tickets, state_since))
 }
 
 fn old_landing_in(conn: &Connection, workspace: Uuid, number: u32, state: &str, sha: Option<&str>, tickets: &[Uuid], state_since: i64) -> Uuid {

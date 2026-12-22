@@ -246,16 +246,6 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
         }
     };
 
-    // Re-checked under the exclusive lock, before any helper or owner starts.
-    if let Err(e) = farcooler_daemon::cutover_gate::admit(selected.root()) {
-        eprintln!("engine cutover gate refused ordinary startup: {e}");
-        return match farcooler_daemon::rpc::recovery::serve(&socket, selected.root().to_path_buf()).await {
-            Ok(false) => Ok(()),
-            Ok(true) => Err(farcooler_daemon::rpc::recovery::RESTART_EXIT),
-            Err(e) => { eprintln!("cannot serve recovery: {e}"); Err(1) }
-        };
-    }
-
     // Whether a browser's passkey can log in here (ov-765): `passkey_keys`
     // is withheld until this has read the sshd's version, before any hello.
     farcooler_daemon::sshd_version::offer_passkey_keys().await;
@@ -268,7 +258,7 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // never sets: if it is set, the log says so from the first line.
     let _ = farcooler_daemon::service::test_stub_agents();
 
-    let database = selected.root().join(farcooler_daemon::cutover_gate::DATABASE);
+    let database = selected.root().join(farcooler_daemon::service::DATABASE);
     let service = match Service::open_selected(selected).await {
         Ok(service) => Arc::new(service),
         // Up, but refusing: see `refusal` for why this doesn't exit. The lock
@@ -355,12 +345,10 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     // up the lock as usual: `main` exits the process rather than dropping
     // the runtime, which would wait for that read to return (ov-1674).
     let homes = service.clone();
-    let homes_ticket = homes.admit_writer("delivery").ok();
     tokio::spawn(async move {
         if let Err(e) = tokio::task::spawn_blocking(move || homes.prepare_workspace_homes()).await {
             tracing::error!(error = %e, "making workspace homes failed");
         }
-        if let Some(t) = homes_ticket { t.finish(); }
     });
 
     // Web sessions over WebRTC (ov-1535): an outbound socket to the relay, and
@@ -407,9 +395,7 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     let sweeping = service.clone();
     tokio::spawn(async move {
         loop {
-            let Ok(ticket) = sweeping.admit_writer("delivery") else { return };
             farcooler_daemon::pastes::sweep(sweeping.root_dir()).await;
-            ticket.finish();
             tokio::time::sleep(farcooler_daemon::pastes::SWEEP_EVERY).await;
         }
     });
@@ -492,9 +478,6 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
     match stop.overran() {
         Some(step) => tracing::warn!(step, "stopped at the limit"),
         None => tracing::info!("stopped"),
-    }
-    if result.is_ok() && farcooler_daemon::cutover_admin::STOPPED_FOR_PREPARE.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err(farcooler_daemon::rpc::recovery::RESTART_EXIT);
     }
     result
 }
@@ -694,7 +677,7 @@ async fn serve_stdio_session(selected: &paths::RuntimeSelection) -> Result<(), i
             if !status.success() {
                 let refusal = match status.code() {
                     Some(STDIO_RUNNER_NEWER_DATA) => Some(farcooler_core::DomainError::NewerData),
-                    Some(STDIO_RUNNER_CUTOVER_HELD) => Some(farcooler_core::DomainError::CutoverHeld),
+                    Some(STDIO_RUNNER_PRE_ENGINE_DATA) => Some(farcooler_core::DomainError::PreEngineData),
                     _ => None,
                 };
                 if let Some(reason) = refusal {
@@ -771,10 +754,9 @@ fn start_stdio_runner() -> std::io::Result<tokio::process::Child> {
     runner.spawn()
 }
 
-// Startup refusals travel back to the relay as exit codes. A runner with
-// held data leaves the socket free for the ordinary daemon's recovery listener.
+// Startup refusals travel back to the relay as exit codes.
 const STDIO_RUNNER_NEWER_DATA: i32 = 20;
-const STDIO_RUNNER_CUTOVER_HELD: i32 = 21;
+const STDIO_RUNNER_PRE_ENGINE_DATA: i32 = 21;
 
 /// The lightweight runner used when nobody has started the local daemon.
 /// The idle period covers quick reconnects. Accepted connections, including
@@ -803,7 +785,7 @@ async fn serve_stdio_runner(selected: &paths::RuntimeSelection) -> Result<(), i3
     let service = match Service::open().await {
         Ok(service) => Arc::new(service),
         Err(farcooler_core::DomainError::NewerData) => return Err(STDIO_RUNNER_NEWER_DATA),
-        Err(farcooler_core::DomainError::CutoverHeld) => return Err(STDIO_RUNNER_CUTOVER_HELD),
+        Err(farcooler_core::DomainError::PreEngineData) => return Err(STDIO_RUNNER_PRE_ENGINE_DATA),
         Err(e) => {
             tracing::error!(error = %e, "cannot open the service");
             return Err(1);

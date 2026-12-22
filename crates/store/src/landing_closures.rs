@@ -30,10 +30,8 @@ use crate::store::Store;
 use crate::tasks::now_millis;
 use crate::ticket_lines::{LINE_MAX, LineEvent};
 
-pub(crate) const TABLE: &str = "landing_closures";
 /// `landing_id` has no foreign key: an engine group's landing has no row of
-/// its own. `since` is when the failure it closed began. The engine cutover
-/// pins this text (registry 74).
+/// its own. `since` is when the failure it closed began.
 pub(crate) const SCHEMA: &str = "CREATE TABLE landing_closures (
     id BLOB PRIMARY KEY NOT NULL,
     workspace_id BLOB NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

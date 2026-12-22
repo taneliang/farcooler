@@ -789,7 +789,7 @@ fn workflow_join_checks_the_published_landing_resource_in_other_workspaces() {
 }
 
 /// ov-1220: a Start refused for its resource says which resource and what holds it: another item's run in this
-/// workspace or another, or the engine cutover's quarantine with its reason. ov-1187 read only `Resource`.
+/// workspace or another. ov-1187 read only `Resource`.
 #[test]
 fn a_start_refused_for_its_resource_names_it_and_what_holds_it() {
     let path = temp();
@@ -817,10 +817,7 @@ fn a_start_refused_for_its_resource_names_it_and_what_holds_it() {
     assert!(why.contains("`farcooler workflow get workspace`"), "{why}");
     let Err(Refusal::Held(why)) = start("other", "start-2", "shared") else { panic!("another workspace's holder is named") };
     assert!(why.contains("ticket's resource shared is held by item's run in the workspace workspace"), "{why}");
-    store.conn().execute("INSERT INTO engine_cutover_quarantine VALUES('fenced','held for the test')", []).unwrap();
-    let Err(Refusal::Held(why)) = start("other", "start-3", "fenced") else { panic!("a quarantine is named") };
-    assert!(why.contains("ticket's resource fenced is quarantined since the engine's cutover (held for the test)"), "{why}");
-    assert!(start("other", "start-4", "free").is_ok(), "a free resource starts");
+    assert!(start("other", "start-3", "free").is_ok(), "a free resource starts");
     drop(store);
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }

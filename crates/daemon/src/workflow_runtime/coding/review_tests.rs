@@ -212,8 +212,7 @@ async fn workflow_a_member_never_settles_a_push() {
 }
 
 /// Untested refusal 3: what stays the owner's (setting a workflow, settling) is refused a member's device at the
-/// people gate, a Maintainer's included, before dispatch is asked. (A cutover needs a scope no Control device has,
-/// so scope refuses it before the gate; `rpc.rs` asks for the owner as well.)
+/// people gate, a Maintainer's included, before dispatch is asked.
 #[tokio::test]
 async fn workflow_owners_methods_are_refused_a_members_device_at_the_gate() {
     let (_dir, svc, repo) = crate::test_support::fixture().await;

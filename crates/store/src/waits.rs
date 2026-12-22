@@ -8,9 +8,8 @@
 //!
 //! **Each wait fits some statuses and no others** (`Wait::fits`). A status
 //! move clears a wait that doesn't fit both sides of the move, in the move's
-//! own transaction (`after_move`); a read shows only a wait that fits
-//! (`read_wait`); and opening the store clears any an older build left
-//! behind by moving a task without knowing about waits (`sweep_unfitting`).
+//! own transaction (`after_move`), and a read shows only a wait that fits
+//! (`read_wait`).
 //!
 //! `Store::set_line` replaces membership for manually managed waits and moves
 //! the named cards to the front of the board. The board supplies every line's
@@ -341,49 +340,6 @@ pub(crate) fn after_move(tx: &Connection, task: Uuid, from: TaskStatus, to: Task
     Ok(Moved { wait_cleared, workers_closed })
 }
 
-/// On open: clear every wait that doesn't fit its task's status, and close
-/// every open subagent on a finished task. Only an older build that moved a
-/// task leaves either behind; it never knew to clear them.
-///
-/// Read first, so the ordinary open, which every `--stdio` and `--stream`
-/// process does, takes no write lock.
-pub(crate) fn sweep_unfitting(conn: &Connection) -> Result<()> {
-    let stale: bool = conn
-        .query_row(
-            &format!(
-                "SELECT EXISTS (SELECT 1 FROM tasks WHERE wait_kind IS NOT NULL AND NOT {FITS_SQL})
-                     OR EXISTS (SELECT 1 FROM ticket_work w JOIN agents a ON a.id = w.agent_id
-                                  JOIN tasks t ON t.id = w.task_id
-                                 WHERE a.kind = 'subagent' AND w.ended_at IS NULL AND t.status IN ('done', 'cancelled'))"
-            ),
-            [],
-            |r| r.get(0),
-        )
-        .map_err(map_err)?;
-    if !stale {
-        return Ok(());
-    }
-    conn.execute(&format!("UPDATE tasks SET {CLEARED} WHERE wait_kind IS NOT NULL AND NOT {FITS_SQL}"), [])
-        .map_err(map_err)?;
-    let finished: Vec<Uuid> = {
-        let mut stmt = conn
-            .prepare(
-                "SELECT DISTINCT w.task_id FROM ticket_work w JOIN agents a ON a.id = w.agent_id
-                   JOIN tasks t ON t.id = w.task_id
-                  WHERE a.kind = 'subagent' AND w.ended_at IS NULL AND t.status IN ('done', 'cancelled')",
-            )
-            .map_err(map_err)?;
-        stmt.query_map([], |r| crate::models::get_uuid(r, 0))
-            .map_err(map_err)?
-            .collect::<rusqlite::Result<_>>()
-            .map_err(map_err)?
-    };
-    for task in finished {
-        crate::workers::close_open(conn, task, crate::workers::EndReason::TaskClosed)?;
-    }
-    Ok(())
-}
-
 /// Inside a caller's transaction: take `task` out of its line, if it's in
 /// one, with the `wait` note every other clear writes. For a task leaving
 /// its board, since a line is one board's.
@@ -630,21 +586,20 @@ impl Store {
                 mine
             };
             let mut released = Vec::with_capacity(due.len());
-            // After release the hold still lets go (a board fact), and the
-            // orchestrator is told through the engine's binding (ov-949).
+            // The hold lets go (a board fact), and the orchestrator is told
+            // through the engine's binding (ov-949).
             for (id, until) in due {
                 write_wait(&tx, id, None, now)?;
                 let body =
                     format!("Held until {}. That time has come.", farcooler_core::local_time::moment(until));
                 let extra = json!({ "wait": "none", "was": "until", "until": until });
                 let note = insert_note(&tx, id, NoteKind::Wait, Actor::Runner, &body, &extra, None)?;
-                if crate::engine_manual::admit(&tx, self.engine_incarnation, note.id, id)? != crate::engine_manual::Admission::Closed {
-                    tx.execute(
-                        "INSERT OR IGNORE INTO hold_wakes (note_id, task_id, enqueued_at) VALUES (?1, ?2, ?3)",
-                        params![uuid_blob(note.id), uuid_blob(id), now],
-                    )
-                    .map_err(map_err)?;
-                }
+                crate::engine_manual::bind(&tx, note.id, id)?;
+                tx.execute(
+                    "INSERT OR IGNORE INTO hold_wakes (note_id, task_id, enqueued_at) VALUES (?1, ?2, ?3)",
+                    params![uuid_blob(note.id), uuid_blob(id), now],
+                )
+                .map_err(map_err)?;
                 released.push((id, note));
             }
             tx.commit().map_err(map_err)?;

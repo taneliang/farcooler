@@ -165,7 +165,7 @@ impl Store {
         if target.len()>8192 || attempt.len()>100 { return Err(WorkflowError::Oversized); }
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if !crate::engine_cutover::engine_allowed(&tx,self.engine_incarnation)? || !crate::engine_manual::notice_eligible(&tx,&notice.id)? { return Ok(false); }
+        if !crate::engine_manual::notice_eligible(&tx,&notice.id)? { return Ok(false); }
         let changed = tx.execute("UPDATE workflow_notice_outbox SET state='prepared',attempt_id=?3,target=?4,evidence='prepared_before_native_spawn' WHERE id=?1 AND payload_hash=?2 AND state='pending'",params![notice.id,digest(notice),attempt,target])?;
         if changed == 1 {
             tx.execute("INSERT INTO workflow_notice_attempts(id,notice_id,target) VALUES(?1,?2,?3)",params![attempt,notice.id,target])?;
@@ -223,7 +223,7 @@ impl Store {
         proof:&NativeTarget, spawn:impl FnOnce()->T) -> Result<Option<T>> {
         let mut conn=self.conn();
         let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if !crate::engine_cutover::engine_allowed(&tx,self.engine_incarnation)? || !crate::engine_manual::notice_eligible(&tx,&notice.id)? { return Ok(None); }
+        if !crate::engine_manual::notice_eligible(&tx,&notice.id)? { return Ok(None); }
         let prepared:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM workflow_notice_outbox WHERE id=?1 AND payload_hash=?2 AND state='prepared' AND attempt_id=?3 AND target=?4)",
             params![notice.id,digest(notice),attempt,target],|r|r.get(0))?;
         if !prepared || notice.workspace != proof.workspace.to_string()

@@ -20,22 +20,15 @@ pub(crate) fn select(tx: &Transaction<'_>, before: &State, after: &State) -> Res
     Ok(())
 }
 impl Store {
-    pub fn workflow_cleanup_has_authority(&self) -> Result<bool> {
-        Ok(crate::engine_cutover::engine_allowed(&self.conn(), self.engine_incarnation)?)
-    }
-
     /// The dispatch state of a directory's creating effect once the engine no longer runs it:
     /// `settled` or `suppressed` once inactive, or `uncertain` (the runner lost track of it, active
-    /// or not). `None` while it runs or is pending, or when it is missing or quarantined. A missing
+    /// or not). `None` while it runs or is pending, or when it is missing. A missing
     /// or replaced owner is never evidence of quiescence; the runtime decides what an `uncertain`
     /// owner's run means (ov-1516).
     pub fn workflow_cleanup_owner_state(&self, effect: &CleanupEffect, owner: &str) -> Result<Option<String>> {
         let conn = self.conn();
-        if !crate::engine_cutover::engine_allowed(&conn, self.engine_incarnation)? { return Ok(None); }
-        Ok(conn.query_row("SELECT dispatch_state FROM workflow_outbox o
-            WHERE workspace=?1 AND id=?2 AND (active=0 OR dispatch_state='uncertain')
-            AND NOT EXISTS(SELECT 1 FROM engine_cutover_quarantine WHERE resource='workspace:'||?1
-            OR resource=json_extract(o.payload,'$.resource'))",
+        Ok(conn.query_row("SELECT dispatch_state FROM workflow_outbox
+            WHERE workspace=?1 AND id=?2 AND (active=0 OR dispatch_state='uncertain')",
             params![effect.workspace, owner], |r| r.get(0)).optional()?)
     }
 
@@ -56,17 +49,9 @@ impl Store {
         Ok(())
     }
 
-    /// A stale cleanup must not consume a later build's output, or bypass cutover quarantine.
+    /// A stale cleanup must not consume a later build's output.
     pub fn workflow_cleanup_skip(&self, effect: &CleanupEffect) -> Result<Option<String>> {
         let conn = self.conn();
-        if !crate::engine_cutover::engine_allowed(&conn, self.engine_incarnation)? {
-            return Ok(Some("engine authority unavailable".into()));
-        }
-        let blocked: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM engine_cutover_quarantine
-            WHERE resource='workspace:'||?1 OR resource IN
-                (SELECT json_extract(state,'$.items.'||json_quote(?2)||'.resource') FROM workflow_states WHERE workspace=?1))",
-            params![effect.workspace, effect.item], |r| r.get(0))?;
-        if blocked { return Ok(Some("resource quarantined".into())); }
         let newer: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM workflow_outbox WHERE workspace=?1
             AND revision>=?2 AND json_extract(payload,'$.item')=?3
             AND json_extract(payload,'$.kind.Execute') IN ('Provision','Build'))",

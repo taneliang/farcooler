@@ -16,8 +16,8 @@
 //! rewrite it (`refuse_on_card`). It publishes through the ordinary `Publish` command, admitted as that
 //! person, so every check `workspace set-workflow` makes is made here too.
 //!
-//! Drafts live in one JSON file each under the runtime root. A new table would change the schema the engine
-//! cutover pins exactly, and a draft isn't engine state: it is a request waiting on a person.
+//! Drafts live in one JSON file each under the runtime root. A draft isn't engine state: it is a
+//! request waiting on a person.
 use crate::service::Service;
 use crate::workflow_summary;
 use farcooler_core::{DomainError, Result};

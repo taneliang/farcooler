@@ -1196,16 +1196,14 @@ mod tests {
         // landings (ov-872): one line net.
         // 352 once it can draft a landing definition for the owner to publish
         // (ov-959): eight lines.
-        // 354 once agents were told never to run the cutover commands, which
-        // an unplanned Commit cannot undo (ov-963): two lines.
-        // 355 once a gate could be an agent the engine starts or the
+        // 353 once a gate could be an agent the engine starts or the
         // orchestrator, each holding the ticket for its verdict (ov-969): one line.
-        // 367 once the orchestrator drives the engine (ov-1012): the five steps
+        // 365 once the orchestrator drives the engine (ov-1012): the five steps
         // a ticket takes, which fields of `workflow get` each write names, and
         // drafting through `workflow-draft`, for the dispatch and hand landing
-        // they replace: twelve lines net. 373 once the pressure test added the queue, track and move commands, --adopt and ask (ov-1012).
-        // 375 once the orchestrator publishes its own workflow and re-pins (ov-1267): two lines.
-        assert!(lines <= 375, "{lines} lines");
+        // they replace: twelve lines net. 371 once the pressure test added the queue, track and move commands, --adopt and ask (ov-1012).
+        // 373 once the orchestrator publishes its own workflow and re-pins (ov-1267): two lines.
+        assert!(lines <= 373, "{lines} lines");
     }
 
     #[test]

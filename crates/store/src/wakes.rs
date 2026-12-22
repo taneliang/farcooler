@@ -94,19 +94,6 @@ pub(crate) fn migration_0038_wake_pasted(tx: &rusqlite::Transaction) -> rusqlite
 }
 
 impl Store {
-    /// Queue `note`, an answer on `task`, to be told. False when it was
-    /// already queued, told or not: an answer is told at most once.
-    pub fn enqueue_answer_wake(&self, note: Uuid, task: Uuid) -> Result<bool> {
-        let inserted = self
-            .conn()
-            .execute(
-                "INSERT OR IGNORE INTO answer_wakes (note_id, task_id, enqueued_at) VALUES (?1, ?2, ?3)",
-                params![uuid_blob(note), uuid_blob(task), now_millis()],
-            )
-            .map_err(map_err)?;
-        Ok(inserted == 1)
-    }
-
     /// Every answer not yet told, oldest first.
     pub fn pending_answer_wakes(&self) -> Result<Vec<PendingWake>> {
         self.pending_wakes(WakeKind::Answer)
@@ -207,11 +194,9 @@ impl Store {
         };
         let Some(wakes) = wakes else { return Err(farcooler_core::DomainError::NotFound) };
         let note = insert_note(&tx, task, kind, actor, body, &extra, supersedes)?;
-        // After release the answer is queued through the engine's binding
-        // (ov-949); in the cutover window it lands as a note and nothing is queued.
-        let wakes = wakes
-            && crate::engine_manual::admit(&tx, self.engine_incarnation, note.id, task)? != crate::engine_manual::Admission::Closed;
+        // The answer is queued through the engine's binding (ov-949).
         if wakes {
+            crate::engine_manual::bind(&tx, note.id, task)?;
             tx.execute(
                 "INSERT OR IGNORE INTO answer_wakes (note_id, task_id, enqueued_at) VALUES (?1, ?2, ?3)",
                 params![uuid_blob(note.id), uuid_blob(task), now_millis()],
@@ -340,7 +325,7 @@ mod tests {
     use crate::models::TaskStatus;
 
     fn board() -> (Store, Uuid) {
-        let store = Store::open_in_memory().unwrap().legacy_for_tests();
+        let store = Store::open_in_memory().unwrap();
         let repo = store.register_repository_for_test("Far Cooler");
         let main = store.ensure_main_workspace(repo).unwrap().id;
         let task = store.create_task(main, "Drill-in layout", Actor::Manager).unwrap().id;
@@ -348,17 +333,14 @@ mod tests {
     }
 
     /// An answer is queued once, listed with its words until it's told, and
-    /// told once: a second enqueue of the same note, or a second finish,
-    /// changes nothing.
+    /// told once: a second finish changes nothing.
     #[test]
     fn an_answer_is_queued_and_told_exactly_once() {
         let (store, task) = board();
         store.set_task_status(task, TaskStatus::NeedsDecision, Actor::Manager).unwrap();
-        let answer = store.add_note(task, NoteKind::Answer, Actor::User, "Drill in", serde_json::json!({})).unwrap();
-
         assert!(!store.any_pending_answer_wake().unwrap());
-        assert!(store.enqueue_answer_wake(answer.id, task).unwrap());
-        assert!(!store.enqueue_answer_wake(answer.id, task).unwrap(), "queued twice");
+        let (answer, queued) = store.add_note_waking(task, NoteKind::Answer, Actor::User, "Drill in", serde_json::json!({}), None, false).unwrap();
+        assert!(queued);
         let pending = store.pending_answer_wakes().unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!((pending[0].note, pending[0].task, pending[0].body.as_str()), (answer.id, task, "Drill in"));
@@ -372,7 +354,6 @@ mod tests {
         assert!(!store.any_pending_answer_wake().unwrap());
 
         assert_eq!(store.finish_answer_wake(answer.id, Some("again")).unwrap(), None, "finished twice");
-        assert!(!store.enqueue_answer_wake(answer.id, task).unwrap(), "a told answer queued again");
         let progress = store.notes_for(task, Some(NoteKind::Progress)).unwrap();
         assert_eq!(progress.len(), 1, "{progress:?}");
     }
@@ -456,8 +437,7 @@ mod tests {
     #[test]
     fn a_silent_finish_writes_no_note() {
         let (store, task) = board();
-        let answer = store.add_note(task, NoteKind::Answer, Actor::User, "Yes", serde_json::json!({})).unwrap();
-        store.enqueue_answer_wake(answer.id, task).unwrap();
+        let (answer, _) = store.add_note_waking(task, NoteKind::Answer, Actor::User, "Yes", serde_json::json!({}), None, false).unwrap();
         assert_eq!(store.finish_answer_wake(answer.id, None).unwrap(), Some(None));
         assert!(store.notes_for(task, Some(NoteKind::Progress)).unwrap().is_empty());
         assert!(store.pending_answer_wakes().unwrap().is_empty());

@@ -13,7 +13,6 @@
 //!    reaching a phone as a generic failure at the moment the user needs to
 //!    know what actually went wrong.
 
-pub mod recovery;
 mod engine_caller;
 mod enroll;
 mod watch;
@@ -431,7 +430,6 @@ pub(crate) fn required_scope(method: &str) -> Option<Scope> {
 /// rather than defaulting it.
 fn scope_of(method: Method) -> Scope {
     match method {
-        Method::WorkflowCutover => Scope::HostAdmin,
         Method::WorkspaceSetWorkflow | Method::WorkflowEnqueue | Method::WorkflowGet | Method::WorkflowApprove | Method::WorkflowResolveCancellation | Method::WorkflowCancel | Method::WorkflowResolve | Method::WorkflowRetry | Method::WorkflowHold | Method::WorkflowResumeTicket | Method::WorkflowSetRedMainFix | Method::WorkflowQueue | Method::WorkflowLeave | Method::WorkflowSettle | Method::WorkflowTrack | Method::WorkflowMove | Method::WorkflowStart | Method::WorkflowSendBack | Method::WorkflowSetModel | Method::WorkflowClose | Method::WorkflowLanded | Method::WorkflowReopen | Method::WorkflowPropose | Method::WorkflowDrafts | Method::WorkflowReview | Method::WorkflowWatch | Method::WorkflowPause | Method::WorkflowResume | Method::WorkflowAnswer => Scope::Control,
         // Themes are what a client paints with. Read, not Control: naming a
         // color changes nothing on the runner, and a phone connected in a
@@ -1061,10 +1059,10 @@ impl Rpc {
             // The arms live in `rpc_board`; every route is named here.
             "task.list" | "task.get" | "task.get_by_key" | "task.search" | "task.notes" | "task.update"
             | "task.set_status" | "task.reorder" | "task.block" | "task.set_wait" | "task.set_line"
-            | "task.worker" | "workspace.mark_read" => crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane, self.stepped.get()), req).await,
+            | "task.worker" | "workspace.mark_read" => crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane), req).await,
             "task.create" => task_create::dispatch(svc, &self.watcher, req).await,
             // A note is a board route; a person's answer on a workflow draft's card is also its approval (ov-971).
-            "task.note" => crate::workflow_drafts::note(self, crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane, self.stepped.get()), req).await?).await,
+            "task.note" => crate::workflow_drafts::note(self, crate::rpc_board::dispatch(svc, &self.watcher, &self.peer, (self.caller_pid, &self.caller_pane), req).await?).await,
             // The plan layer (ov-268); the arms live in `rpc_plan`.
             "plan.get" | "plan.sections" | "plan.events" | "landing.list" | "board_theme.list" | "board_theme.create" | "board_theme.update" | "board_theme.move"
             | "board_theme.cards" | "line.set" | "line.order" | "agent.record" | "agent.work" | "agent.end"

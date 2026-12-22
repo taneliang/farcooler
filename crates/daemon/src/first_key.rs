@@ -21,7 +21,7 @@
 //!   here, while no key of the owner's is trusted. A used code is renamed to
 //!   `first-key-code.used`, and a kept hash is never replaced, so the code
 //!   can't be made again on the runner. The key is vouched for (the owner
-//!   was there, `cutover_grant`), as the Mac app's Touch ID vouches.
+//!   was there, `step_up_rpc::vouch_of`), as the Mac app's Touch ID vouches.
 //!
 //! 125 random bits: the runner holds the hash, which anyone on it can read,
 //! and guessing the code from it is hopeless.

@@ -19,13 +19,12 @@ use crate::watch::Watcher;
 /// `peer` says whose read state a board read carries and a mark raises
 /// (ov-740, `people::reader_of`); on the local socket, a read from a pane
 /// carries its person's, a rep's its member's (`caller_person`, ov-744,
-/// ov-747), walked once per connection (`caller_pane`). `stepped` is the
-/// request's verified step-up, if it carried one (`step_up::OPTIONAL`).
+/// ov-747), walked once per connection (`caller_pane`).
 pub(crate) async fn dispatch(
     svc: &Service,
     watcher: &Watcher,
     peer: &farcooler_transport::Peer,
-    (caller_pid, caller_pane, stepped): (Option<i32>, &std::sync::OnceLock<uuid::Uuid>, Option<&crate::step_up::Stepped>),
+    (caller_pid, caller_pane): (Option<i32>, &std::sync::OnceLock<uuid::Uuid>),
     req: Request,
 ) -> Result<result::Value> {
     match req.method.as_str() {
@@ -124,21 +123,12 @@ pub(crate) async fn dispatch(
                 return Err(DomainError::InvalidArgument { what: "payload" });
             };
             // Only an answer claiming `user` needs its caller's seat (ov-630).
-            // And where a person's was said, which only the app or the owner's phone grants with (ov-974).
-            let (seat, said_from) = if p.kind == pb::TaskNoteKind::Answer as i32 && matches!(crate::task_ops::actor_from_wire(&p.actor), Ok(Actor::User)) {
-                (crate::caller_seat::caller_seat(svc, caller_pid).await, crate::cutover_grant::said_from(svc, peer, caller_pid, stepped))
+            let seat = if p.kind == pb::TaskNoteKind::Answer as i32 && matches!(crate::task_ops::actor_from_wire(&p.actor), Ok(Actor::User)) {
+                crate::caller_seat::caller_seat(svc, caller_pid).await
             } else {
-                (crate::caller_seat::Seat::Person, "cli")
+                crate::caller_seat::Seat::Person
             };
-            // A grant signed with a key that can't say the owner was there (a
-            // phone trusted on the walk alone, or the app's key from something
-            // that isn't the app) is refused outright, so the phone says what
-            // to do rather than sending an answer that grants nothing (B1).
-            if stepped.is_some() && said_from == "cli" && crate::cutover_grant::is_grant(&p.body) {
-                tracing::warn!("refused: a signed cutover grant from a key nobody vouched for");
-                return Err(DomainError::Conflict { what: "key_unvouched" });
-            }
-            Ok(result::Value::TaskNote(crate::task_ops::note_from(svc, watcher, &p, seat, said_from)?))
+            Ok(result::Value::TaskNote(crate::task_ops::note_from(svc, watcher, &p, seat)?))
         }
 
         "task.block" => {
@@ -237,7 +227,7 @@ mod refusal_tests {
         let req = Request { method:"task.set_status".into(), payload:Some(request::Payload::TaskSetStatus(pb::TaskSetStatus {
             task_id:card.id.as_bytes().to_vec().into(), status:pb::TaskStatus::Done as i32, actor:"manager".into() })), ..Default::default() };
         let result = tokio::time::timeout(std::time::Duration::from_millis(250), dispatch(&svc, &watcher, &peer,
-            (Some(std::process::id() as i32), &std::sync::OnceLock::new(), None), req)).await.expect("refusal never waits on tmux");
+            (Some(std::process::id() as i32), &std::sync::OnceLock::new()), req)).await.expect("refusal never waits on tmux");
         assert!(matches!(result, Err(DomainError::Conflict { what:"engine_owned" })), "{result:?}");
         assert_eq!(svc.tmux.calls_total(), before, "no caller-seat lookup for an impossible write");
     }

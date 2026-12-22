@@ -96,9 +96,8 @@ pub const METHODS: [&str; 9] = [
 pub const SIGNED_BY_LINE: [&str; 1] = ["client.enroll_session"];
 
 /// The methods that may carry a step-up and never need one (ov-974): a
-/// person's answer signed on their phone is said by that phone's key, which
-/// is what grants a cutover (`cutover_grant`). Unsigned, it is an answer as
-/// before.
+/// person's answer may be signed on their phone. Unsigned, it is the same
+/// answer.
 pub const OPTIONAL: [&str; 1] = ["task.note"];
 
 /// The Mac app's own key on the runner's socket (ov-974): a Secure Enclave
@@ -683,8 +682,7 @@ fn ssh_login_session(data: &[u8], point: &[u8], app_host: &str) -> Option<Vec<u8
 
 /// A request on the runner's socket signed with the Mac app's key
 /// ([`LOCAL_APP`]): its challenge spent once, the request run the one signed.
-/// Whether the caller is the app is `cutover_grant::said_from`'s to ask, by
-/// its code signature; this says only that the key signed it.
+/// This says only that the key signed it, not that the caller is the app.
 fn admit_local(svc: &Service, session: &Session, req: Request, now_ms: i64) -> Result<(Request, Option<Stepped>)> {
     let step_up = req.step_up.as_ref().expect("the caller saw a step_up");
     let key = svc.store.step_up_key(LOCAL_APP)?.filter(|k| k.trusted && k.alg == ALG_DEVICE).ok_or(DomainError::Conflict { what: "key_untrusted" })?;

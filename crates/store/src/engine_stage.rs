@@ -1,6 +1,6 @@
 //! Registry 68 (ov-965): the engine owns only a ticket's stage. A card the engine holds as a ticket with no run
 //! (a tracker-only definition at rest) is fenced on its column alone: its line, plan rank and hold, its wait, its
-//! blocks and its subagent records stay the orchestrator's, at every cutover phase. A card with a run, and a
+//! blocks and its subagent records stay the orchestrator's. A card with a run, and a
 //! closed ticket, keep every fence they had.
 //!
 //! The guards can't read the engine's state, so `engine_stage_tickets` names the cards at rest. `workflow_apply`
@@ -9,9 +9,8 @@
 use farcooler_workflow::{Phase, State};
 use rusqlite::{Transaction, params};
 
-/// The `workflow_excludes_*` guards whose rule changes. They are outside the engine's namespace, so the
-/// cutover's conservation check names them as the one delta a source below 68 takes (`verify`).
-pub(crate) const EXCLUDES: [(&str, &str, &str); 4] =
+/// The `workflow_excludes_*` guards whose rule changes.
+const EXCLUDES: [(&str, &str, &str); 4] =
     [("ticket_lines", "insert", "INSERT"), ("ticket_lines", "update", "UPDATE"), ("ticket_work", "insert", "INSERT"), ("ticket_work", "update", "UPDATE")];
 
 /// A `workflow_excludes_*` guard as `sqlite_master` keeps it: before 68 (`at_rest` false, the text
@@ -52,29 +51,5 @@ pub(crate) fn migration(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     for (table, suffix, event) in EXCLUDES {
         tx.execute_batch(&format!("DROP TRIGGER workflow_excludes_{table}_{suffix}; {};", excludes(table, suffix, event, true)))?;
     }
-    let phase = "(SELECT phase FROM engine_cutover_authority WHERE singleton=1)!='legacy'";
-    let fenced = |task: &str| format!("(EXISTS(SELECT 1 FROM workflow_owned_items WHERE task_id={task})
-        AND NOT EXISTS(SELECT 1 FROM engine_stage_tickets WHERE task_id={task}))");
-    let (old, new, old_id) = (fenced("OLD.task_id"), fenced("NEW.task_id"), fenced("OLD.id"));
-    for table in ["ticket_lines", "ticket_work", "task_blocks"] {
-        tx.execute_batch(&format!("DROP TRIGGER engine_fence_{table}_d;
-            CREATE TRIGGER engine_fence_{table}_d BEFORE DELETE ON {table}
-            WHEN {old} AND {phase}
-            BEGIN SELECT RAISE(ABORT,'task owned by workflow engine'); END;"))?;
-    }
-    // The column is the engine's on every card it holds; the wait is the card's own on a ticket at rest.
-    tx.execute_batch(&format!("DROP TRIGGER engine_fence_task_blocks_i; DROP TRIGGER engine_fence_task_blocks_u; DROP TRIGGER engine_task_execution_fence;
-        CREATE TRIGGER engine_fence_task_blocks_i BEFORE INSERT ON task_blocks
-        WHEN {new} AND {phase}
-        BEGIN SELECT RAISE(ABORT,'task owned by workflow engine'); END;
-        CREATE TRIGGER engine_fence_task_blocks_u BEFORE UPDATE ON task_blocks
-        WHEN ({old} OR {new}) AND {phase}
-        BEGIN SELECT RAISE(ABORT,'task owned by workflow engine'); END;
-        CREATE TRIGGER engine_task_execution_fence BEFORE UPDATE OF status,status_since ON tasks
-        WHEN EXISTS(SELECT 1 FROM workflow_owned_items WHERE task_id=OLD.id) AND {phase}
-        BEGIN SELECT RAISE(ABORT,'legacy task execution authority retired'); END;
-        CREATE TRIGGER engine_task_wait_fence BEFORE UPDATE OF wait_kind,wait_line,wait_rank,wait_until,wait_event,wait_since ON tasks
-        WHEN {old_id} AND {phase}
-        BEGIN SELECT RAISE(ABORT,'legacy task execution authority retired'); END;"))?;
     Ok(())
 }

@@ -140,8 +140,6 @@ pub struct HookIngress {
     followups: Arc<Mutex<Option<followup::Followups>>>,
     /// Subagents asked to stop (`stopping`, ov-872).
     stopping: Arc<stopping::Stopping>,
-    /// Admission for connection tasks and transcript tails (cutover join).
-    gate: Option<Arc<crate::writer_gate::WriterGate>>,
     /// Held while a frame that names a launch acts on its pane, and while a
     /// relaunch cancels what the pane's previous launch left (ov-886). One per
     /// stripe of panes rather than one for the runner, so a pane whose hook is
@@ -204,7 +202,6 @@ impl HookIngress {
             registry: Arc::new(std::sync::RwLock::new(crate::claude_registry::global())),
             followups: Arc::default(),
             stopping: Arc::default(),
-            gate: None,
             launch_gates: Arc::new((0..LAUNCH_GATES).map(|_| Mutex::new(())).collect()),
         }
     }
@@ -735,7 +732,6 @@ impl HookIngress {
             "tailing this session's own transcript for its prose"
         );
 
-        let Ok(ticket) = self.admit() else { release_tail_slot(&self.tails, terminal, &alive); return };
         let this = self.clone();
         let loop_alive = alive.clone();
         // Kept back so a start that fails below can also stop whatever it
@@ -761,8 +757,6 @@ impl HookIngress {
                 )
             })
             .await;
-            let clean = started.is_ok();
-
             match started {
                 Ok(true) => {}
                 Ok(false) => {
@@ -782,7 +776,6 @@ impl HookIngress {
                     release_tail_slot(&this.tails, terminal, &stop);
                 }
             }
-            if let (true, Some(t)) = (clean, ticket) { t.finish(); }
         });
     }
 
@@ -854,7 +847,6 @@ impl HookIngress {
                     return Err(e);
                 }
             };
-            let Ok(ticket) = self.admit() else { continue };
             let this = self.clone();
             let on_events = on_events.clone();
             // One task per connection: a hook that is waiting on a decision
@@ -863,7 +855,6 @@ impl HookIngress {
                 if let Err(e) = this.serve(stream, on_events.as_ref()).await {
                     tracing::debug!(error = %e, "a hook connection ended");
                 }
-                if let Some(t) = ticket { t.finish(); }
             });
         }
     }
@@ -1219,7 +1210,6 @@ mod fence;
 pub(crate) mod followup;
 mod refusals;
 pub(crate) mod stopping;
-mod writer;
 use refusals::{Refusals, transient};
 #[cfg(test)]
 use refusals::REFUSAL_REPORT_EVERY;

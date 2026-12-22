@@ -38,7 +38,7 @@ fn holding(s: &pb::PlanSections) -> pb::PlanSectionsRequest {
 
 #[tokio::test]
 async fn a_section_comes_again_only_when_it_moved() {
-    let h = start_legacy(Scope::Read).await;
+    let h = start(Scope::Read).await;
     let repo = a_repository(&h);
     let store = &h.service.store;
     let cards: Vec<_> = (0..4).map(|i| store.create_task(repo.workspace, &format!("card {i}"), Actor::Manager).unwrap()).collect();
@@ -79,7 +79,7 @@ async fn a_section_comes_again_only_when_it_moved() {
 /// With no engine running, a landing the store left mid-gate isn't running: its ticket waits, and says it is landing.
 #[tokio::test]
 async fn nothing_runs_while_no_engine_does() {
-    let h = start_legacy(Scope::Read).await;
+    let h = start(Scope::Read).await;
     let repo = a_repository(&h);
     let cards = seed_landing_groups(&h.service.store, repo.workspace, 1);
     let mut link = connect(&h).await;

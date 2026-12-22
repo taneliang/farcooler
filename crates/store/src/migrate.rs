@@ -108,15 +108,16 @@ pub(crate) const MIGRATIONS: &[(Migration, Older)] = &[
     (crate::workflow_publication::migration_bundles, Older::Refused), // ov-931: immutable adapter bundles
     (crate::workflow_ownership::migration, Older::Refused), // ov-931: single task execution owner
     (crate::workflow_notices::migration, Older::Refused), // ov-933: durable finite informational notices
-    (crate::engine_cutover::migration, Older::Refused), // ov-936: all-workspace authority fences
+    (crate::engine_fences::migration_former_cutover, Older::Refused), // ov-936: the cutover's fences, now 75's
     (crate::engine_manual::migration, Older::Refused), // ov-940: manual delivery binding and notice eligibility floor
     (crate::engine_stage::migration, Older::Refused), // ov-965: a ticket at rest is fenced on its column alone
     (crate::workflow_cleanup::migration, Older::Refused), // ov-1126: pinned deletion policy older engines cannot honor
-    (crate::workflow::migration_read_indexes, Older::Refused), // ov-1429: explicit cutover recognizes the pinned index catalog
+    (crate::workflow::migration_read_indexes, Older::Refused), // ov-1429: derived read indexes
     (crate::tasks::migration_board_order, Older::Refused), // older engines would ignore the board's order
     (crate::check_ins::migration_check_in_enabler, Older::Refused), // ov-1875: two columns on check_in_schedules; an older runner would enable without them
     (crate::former_prefixes::migration, Older::Refused), // ov-1885: one new table; the engine's stamp holds the floor at the current registry
     (crate::landing_closures::migration, Older::Refused), // ov-1891: one new table; refused with the rest of the engine's registry
+    (crate::engine_fences::migration, Older::Refused), // ov-2027: the cutover's tables go and its fences always apply
 ];
 pub(crate) const CURRENT_SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 pub(crate) fn read_schema_version(conn: &Connection) -> farcooler_core::Result<u32> {
@@ -125,8 +126,29 @@ pub(crate) fn read_schema_version(conn: &Connection) -> farcooler_core::Result<u
 
 pub(crate) use crate::compat::{Older, read_compatible_down_to, read_meta_u32, stamp_compatible_down_to};
 
-/// Apply every migration from `from_version` up to `CURRENT_SCHEMA_VERSION` in
-/// one transaction, then advance the watermark. A no-op when already current.
+/// Bring the database to `CURRENT_SCHEMA_VERSION` in one transaction, after backing up `backup_source` if it holds
+/// anything. Returns the version it found: the current one, or above, if another process got here first.
+///
+/// The write lock comes first and the version is read under it, so of two processes opening an old file one migrates
+/// and the other waits, and the backup can't catch the file half written.
+pub(crate) fn upgrade(conn: &mut Connection, backup_source: Option<&std::path::Path>) -> farcooler_core::Result<u32> {
+    // Longer than the other process's backup and migration take.
+    conn.busy_timeout(std::time::Duration::from_secs(60)).map_err(map_err)?;
+    let _source; // Dropped after the transaction: see `write_checksummed_backup`.
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(map_err)?;
+    let found = read_schema_version(&tx)?;
+    if found >= CURRENT_SCHEMA_VERSION { return Ok(found); }
+    // Version zero is a new file, with nothing a migration could destroy.
+    if found > 0 && let Some(path) = backup_source {
+        _source = crate::backup::write_checksummed_backup(path, found)?;
+    }
+    apply_remaining(&tx, found)?;
+    tx.commit().map_err(map_err)?;
+    Ok(found)
+}
+
+/// `upgrade` for a test that says where it starts.
+#[cfg(test)]
 pub(crate) fn migrate(conn: &mut Connection, from_version: u32) -> farcooler_core::Result<()> {
     if from_version >= CURRENT_SCHEMA_VERSION {
         return Ok(());
@@ -134,20 +156,12 @@ pub(crate) fn migrate(conn: &mut Connection, from_version: u32) -> farcooler_cor
 
     let tx = conn.transaction().map_err(map_err)?;
     apply_remaining(&tx, from_version)?;
-    if from_version == 0 {
-        // A database created here has no pre-cutover history to protect, so
-        // it starts with the engine in charge (ov-1024). A file from before
-        // the cutover arrives with a version above zero and stays `legacy`
-        // until the cutover releases it.
-        crate::engine_cutover::born_released(&tx).map_err(map_err)?;
-    }
     tx.commit().map_err(map_err)?;
     Ok(())
 }
 
 /// Every remaining migration plus the version row, inside the caller's
-/// transaction. The cutover entry adds the refusing floor and frozen authority
-/// to the SAME transaction so no upgraded-but-permissive state is ever visible.
+/// transaction.
 pub(crate) fn apply_remaining(tx: &Transaction, from_version: u32) -> farcooler_core::Result<()> {
     for (m, _) in &MIGRATIONS[from_version as usize..] {
         m(tx).map_err(map_err)?;
@@ -156,22 +170,6 @@ pub(crate) fn apply_remaining(tx: &Transaction, from_version: u32) -> farcooler_
         "INSERT INTO meta (key, value) VALUES ('schema_version', ?1)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         [CURRENT_SCHEMA_VERSION.to_string()],
-    )
-    .map_err(map_err)?;
-    Ok(())
-}
-
-/// The migrations `from..to` and the version row, inside the caller's
-/// transaction, and no further. The cutover lifts a runner below registry 60
-/// to exactly 60 this way, so the pinned registry-60 catalog check can judge it.
-pub(crate) fn apply_between(tx: &Transaction, from: u32, to: u32) -> farcooler_core::Result<()> {
-    for (m, _) in &MIGRATIONS[from as usize..to as usize] {
-        m(tx).map_err(map_err)?;
-    }
-    tx.execute(
-        "INSERT INTO meta (key, value) VALUES ('schema_version', ?1)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        [to.to_string()],
     )
     .map_err(map_err)?;
     Ok(())

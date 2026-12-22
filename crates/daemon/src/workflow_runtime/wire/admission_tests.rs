@@ -242,7 +242,7 @@ pub(in crate::workflow_runtime) fn refused(response: &pb::Response) -> String {
 
 /// ov-999: the orchestrator a member leads enqueues, starts and reviews its
 /// own workspace's tickets through `workflow.*` dispatch, as the
-/// `orchestrator` principal; a cutover stays the owner's.
+/// `orchestrator` principal.
 #[tokio::test]
 async fn workflow_a_member_led_orchestrator_drives_its_own_workspace() {
     use farcooler_protocol::workflow_config::AdapterConfiguration;
@@ -294,10 +294,6 @@ async fn workflow_a_member_led_orchestrator_drives_its_own_workspace() {
     let (reply, _) = sent(&mut runtime, &rpc, workspace, &Action::Start { mutation: mutation("s", state.revision, 1), item: "ov-7".into(),
         run: item.run.clone(), pin: item.pin.clone(), start_pin, models: Default::default(), worktree: None, with: vec![] }).await;
     ok(&reply);
-
-    // Admitted to the engine is not admitted to a cutover.
-    let cutover = crate::cutover_delegate::admit(&svc, peer, svc.sessions().open(None), Some(pid), Arc::new(OnceLock::new()), "a-1").await;
-    assert!(matches!(cutover, Err(farcooler_core::DomainError::ScopeDenied { needed: "owner" })), "{:?}", cutover.err());
 }
 
 /// ov-999: the same pane is refused on any other workspace: one nobody leads

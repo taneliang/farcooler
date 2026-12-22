@@ -6,7 +6,8 @@
 //! destructive. Fresh, never-migrated databases skip this: there is nothing
 //! yet that migrating could destroy.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use farcooler_core::{DomainError, Result};
@@ -28,20 +29,35 @@ fn checksum_sidecar(backup_path: &Path) -> PathBuf {
 
 /// Copies `path` to `<path>.bak-v<from_schema_version>` and writes a
 /// `<...>.checksum` sidecar holding the hex FNV-1a digest, so a restore can be
-/// verified byte for byte before anyone trusts it.
-pub(crate) fn write_checksummed_backup(path: &Path, from_schema_version: u32) -> Result<PathBuf> {
-    let bytes = fs::read(path).map_err(|_| DomainError::OperationFailed)?;
+/// verified byte for byte before anyone trusts it. The backup gets its name
+/// only once it is whole, so one cut short never stands where a good one did.
+///
+/// Also returns `path`, still open: closing any handle on a database drops
+/// every POSIX lock this process holds on it, SQLite's own included, so a
+/// caller inside a transaction keeps it until the transaction is over.
+pub(crate) fn write_checksummed_backup(path: &Path, from_schema_version: u32) -> Result<(PathBuf, File)> {
+    let mut source = File::open(path).map_err(|_| DomainError::OperationFailed)?;
+    let mut bytes = Vec::new();
+    source.read_to_end(&mut bytes).map_err(|_| DomainError::OperationFailed)?;
     let checksum = fnv1a64(&bytes);
 
     let mut backup_path = path.as_os_str().to_owned();
     backup_path.push(format!(".bak-v{from_schema_version}"));
     let backup_path = PathBuf::from(backup_path);
 
-    fs::write(&backup_path, &bytes).map_err(|_| DomainError::OperationFailed)?;
+    let mut partial = backup_path.as_os_str().to_owned();
+    partial.push(".partial");
+    let written = File::create(&partial)
+        .and_then(|mut file| file.write_all(&bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| fs::rename(&partial, &backup_path));
+    if written.is_err() {
+        let _ = fs::remove_file(&partial);
+        return Err(DomainError::OperationFailed);
+    }
     fs::write(checksum_sidecar(&backup_path), format!("{checksum:016x}"))
         .map_err(|_| DomainError::OperationFailed)?;
 
-    Ok(backup_path)
+    Ok((backup_path, source))
 }
 
 #[cfg(test)]
@@ -60,7 +76,7 @@ mod tests {
         let db_path = dir.join("db.sqlite3");
         fs::write(&db_path, b"pretend sqlite file contents").unwrap();
 
-        let backup_path = write_checksummed_backup(&db_path, 1).unwrap();
+        let (backup_path, _) = write_checksummed_backup(&db_path, 1).unwrap();
         let original = fs::read(&db_path).unwrap();
         let copy = fs::read(&backup_path).unwrap();
         assert_eq!(original, copy, "backup must be byte identical to the source");
@@ -68,6 +84,19 @@ mod tests {
         let recorded = fs::read_to_string(checksum_sidecar(&backup_path)).unwrap();
         assert_eq!(recorded, format!("{:016x}", fnv1a64(&original)));
 
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_backup_that_fails_leaves_the_good_one_and_nothing_partial() {
+        let dir = scratch_dir();
+        let db_path = dir.join("db.sqlite3");
+        fs::write(&db_path, b"contents").unwrap();
+        // A folder in the backup's place: the last step, the rename, can't happen.
+        fs::create_dir_all(dir.join("db.sqlite3.bak-v1").join("kept")).unwrap();
+        assert!(write_checksummed_backup(&db_path, 1).is_err());
+        assert!(dir.join("db.sqlite3.bak-v1").join("kept").exists());
+        assert!(!dir.join("db.sqlite3.bak-v1.partial").exists());
         fs::remove_dir_all(&dir).ok();
     }
 

@@ -223,10 +223,10 @@ async fn enroll_held(
     });
     let owner_binds = by_member.is_none() && !request.for_teammate;
     // And vouched for (ov-974, B1) when the owner's own vouched device stepped
-    // up for this enroll: the owner was there, so the new key may sign a
-    // cutover grant.
+    // up for this enroll: the owner was there, so the new key may
+    // vouch for others.
     let vouched_by = caller.as_ref().and_then(|c| c.stepped_up.as_ref())
-        .filter(|s| owner_binds && s.method == "client.enroll" && !s.browser && crate::cutover_grant::owners_vouched_device(&store, &s.device))
+        .filter(|s| owner_binds && s.method == "client.enroll" && !s.browser && crate::step_up_rpc::owners_vouched_device(&store, &s.device))
         .map(|s| s.device.clone());
     blocking(move || {
         held();

@@ -11,7 +11,7 @@
 use farcooler_core::DomainError;
 use rusqlite::ErrorCode;
 
-/// What the triggers that keep an owned card to the engine raise (`engine_cutover`, `workflow_ownership`).
+/// What the triggers that keep an owned card to the engine raise (`engine_fences`, `workflow_ownership`).
 const ENGINE_FENCES: [&str; 4] = ["owned by workflow engine", "legacy task execution authority retired", "legacy task-bound terminal",
     "retain migrated"];
 

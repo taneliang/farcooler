@@ -72,10 +72,11 @@ pub(crate) async fn reserve(
     let mut reported = false;
     loop {
         if let Some(landing) = landing_update::try_update(runtime)? {
-            if daemon_link::cutover_held_here(database) {
-                return Err("Finish the runner's workflow engine cutover before changing the installed build.".into());
+            let schema = farcooler_store::read_schema(database)?;
+            if schema.is_some_and(|schema| schema.before_engine) {
+                return Err(farcooler_core::DomainError::PreEngineData.to_string().into());
             }
-            if farcooler_store::read_schema(database)?.is_some_and(|schema| schema.newer_than_here()) {
+            if schema.is_some_and(|schema| schema.newer_than_here()) {
                 return Err("The runner database is from a newer build.".into());
             }
             let link = match tokio::time::timeout(Duration::from_secs(5), daemon_link::dial(socket)).await? {

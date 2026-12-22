@@ -101,7 +101,6 @@ impl Watcher {
                 }
                 _ = ticker.tick() => {}
             }
-            let Ok(ticket) = self.service.writers.admit("legacy-scheduler") else { break };
             self.retry_check_in_arm(daemon);
             let now = super::now_millis();
             match self.service.store.submitted_check_ins() {
@@ -135,7 +134,6 @@ impl Watcher {
                 },
                 Err(error) => tracing::warn!(error = %error, "could not read pending check-ins"),
             }
-            ticket.finish();
         }
         let _gate = self.check_in_cleanup_gate.lock().await;
         if self.check_in_arm.swap(ARM_STOPPED, std::sync::atomic::Ordering::SeqCst) == ARMED

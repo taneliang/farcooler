@@ -5,15 +5,9 @@ mod test_binary;
 
 pub(crate) mod activity_source;
 pub(crate) mod clock;
-pub mod cutover_gate;
-pub mod cutover_admin;
-pub mod cutover_delegate;
-pub mod cutover_grant;
 pub mod code_identity;
 mod compose_log;
 mod terminal_writers;
-pub mod writer_gate;
-pub mod writer_join;
 pub mod answered_for;
 pub mod agent_supervisor;
 pub mod chat_migration;

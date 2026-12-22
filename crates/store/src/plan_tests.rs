@@ -11,8 +11,7 @@ use crate::ticket_work::{LinkedBy as WorkLinkedBy, WorkRole};
 use crate::workers::{LinkedBy, WorkerRecord};
 
 fn board(n: usize) -> (Store, Uuid, Vec<Task>) {
-    // Legacy: `populated` writes old landing rows, which release fences.
-    let store = Store::open_in_memory().unwrap().legacy_for_tests();
+    let store = Store::open_in_memory().unwrap();
     let repo = store.register_repository_for_test("overnight");
     let main = store.ensure_main_workspace(repo).unwrap().id;
     let tasks = (0..n).map(|i| store.create_task(main, &format!("task {i}"), Actor::Manager).unwrap()).collect();
@@ -146,7 +145,7 @@ fn progress_is_derived_from_the_board() {
 #[test]
 fn no_existing_table_gained_a_column() {
     // This invariant belongs to the removable plan/line layer through entry58.
-    // Later ownership and cutover migrations deliberately fence those tables;
+    // Later ownership and fence migrations deliberately fence those tables;
     // testing them here would prohibit the production single-authority guards.
     let mut conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)").unwrap();

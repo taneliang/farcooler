@@ -286,7 +286,6 @@ impl Exec {
                 pending.insert(tree.clone(), self.due_in(CLEANUP_RETRY));
                 continue;
             };
-            if !self.store.workflow_cleanup_has_authority()? { break; }
             if tree.canonicalize().ok().as_deref() != Some(tree.as_path())
                 || !tree.join(".git").symlink_metadata().is_ok_and(|m| m.is_file()) {
                 continue;
@@ -580,9 +579,6 @@ impl Exec {
         // A completed git add can leave both the artifact inode and the
         // open-file check unchanged. Recheck the index before unlinking.
         check_output_index(tree, relative, check_whole_checkout).await?;
-        if check_whole_checkout && !self.store.workflow_cleanup_has_authority().map_err(|e| e.to_string())? {
-            return Err("engine authority unavailable".into());
-        }
         let tree = tree.to_path_buf();
         let relative = relative.to_string_lossy().into_owned();
         let path = path.to_path_buf();

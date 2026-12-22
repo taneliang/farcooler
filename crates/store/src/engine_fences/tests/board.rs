@@ -1,18 +1,29 @@
-//! ov-946: after release the fences guard only what the engine owns. Every
-//! ordinary board, pane and check-in command still works on every other card.
-use super::*;
+//! ov-946: the fences guard only what the engine owns. Every ordinary board,
+//! pane and check-in command still works on every other card.
+use crate::Store;
 use crate::models::Actor;
 use crate::ticket_lines::{LineUpdate, NewTicketLine};
 use crate::waits::{Wait, WaitEvent};
 use crate::workers::WorkerRecord;
 use crate::models::{TaskStatus, NoteKind};
 
+/// Landing `number` of `workspace`, its id all `id`, as the old landing code left it.
+fn old_landing(store: &Store, workspace: uuid::Uuid, id: u8, number: u32, state: &str, ticket: Option<uuid::Uuid>) {
+    crate::testing::behind_fences(store, &["landings", "landing_tickets"], |c| {
+        c.execute(&format!("INSERT INTO landings(id,workspace_id,number,route,base,pushed_sha,state,state_since,title,collecting,actor,created_at,resource_version) VALUES(?1,?2,?3,'push','main','exact-sha',{state},2,'t',{state}='open','user',1,7)"),
+            rusqlite::params![[id; 16].as_slice(), workspace.as_bytes().as_slice(), number]).unwrap();
+        if let Some(t) = ticket {
+            c.execute("INSERT INTO landing_tickets(landing_id,task_id,added_at) VALUES(?1,?2,1)", rusqlite::params![[id; 16].as_slice(), t.as_bytes().as_slice()]).unwrap();
+        }
+    });
+}
+
 struct Released { _tmp: tempfile::TempDir, store: Store, ws: uuid::Uuid, free: uuid::Uuid, other: uuid::Uuid, owned: uuid::Uuid, intent: uuid::Uuid, terminal: uuid::Uuid, tree: uuid::Uuid }
 
 fn released() -> Released {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("db.sqlite");
-    let store = Store::open(&path).unwrap().legacy_for_tests();
+    let store = Store::open(&path).unwrap();
     let repo = store.register_repository_for_test("Board");
     let ws = store.ensure_main_workspace(repo).unwrap();
     let free = store.create_task(ws.id, "free", Actor::User).unwrap().id;
@@ -26,15 +37,8 @@ fn released() -> Released {
     c.unwrap();
     store.conn().execute("INSERT INTO check_in_occurrences (id, workspace_id, task_id, generation, eligibility_epoch, authorizer_source, authorized_at, template_version, due_at, state, reason)
         SELECT x'01010101010101010101010101010101', workspace_id, task_id, generation, eligibility_epoch, authorizer_source, authorized_at, template_version, next_due, 'claimed', 'fixture' FROM check_in_schedules", []).unwrap();
-    store.conn().execute("INSERT INTO landings(id,workspace_id,number,route,base,pushed_sha,state,state_since,title,collecting,actor,created_at,resource_version) VALUES(x'02020202020202020202020202020202',?1,2,'push','main','exact-sha','pushed',2,'t',0,'user',1,7)", [ws.id.as_bytes().as_slice()]).unwrap();
-    drop(store);
-    let store = Store::open(&path).unwrap().legacy_for_tests();
-    let plan = preflight(&store.conn()).unwrap();
-    store.engine_quiesce(joined(&store)).unwrap();
-    store.engine_commit_for_test(&plan, &proof(&store), "board").unwrap();
-    store.engine_release(&plan, joined(&store)).unwrap();
-    drop(store);
-    let store = Store::open(&path).unwrap().legacy_for_tests();
+    // Pushed before the engine took over (ov-960).
+    old_landing(&store, ws.id, 2, 2, "'pushed'", None);
     let definition = farcooler_workflow::Definition::tracker("owner");
     let input = farcooler_workflow::Input { schema: 1, id: "e".into(), workspace: ws.id.to_string(), expected_revision: 0, epoch: 1,
         source: "controller".into(), source_sequence: 1, now_ms: 0, grant: farcooler_workflow::Grant::Controller, landing_holds: Default::default(), busy_resources: Default::default(),
@@ -45,7 +49,7 @@ fn released() -> Released {
 }
 
 #[test]
-fn released_board_commands_all_work_on_a_card_the_engine_does_not_own() {
+fn board_commands_all_work_on_a_card_the_engine_does_not_own() {
     let r = released();
     let s = &r.store;
     let user = Actor::User;
@@ -78,7 +82,7 @@ fn released_board_commands_all_work_on_a_card_the_engine_does_not_own() {
 }
 
 #[test]
-fn released_board_still_fences_the_card_the_engine_owns() {
+fn board_still_fences_the_card_the_engine_owns() {
     let r = released();
     let s = &r.store;
     let engine_owned = |e: farcooler_core::DomainError| matches!(e, farcooler_core::DomainError::Conflict { what: "engine_owned" });
@@ -96,7 +100,6 @@ fn released_holds_still_let_go_and_ci_chips_no_longer_move_landings() {
     use crate::board_ci::{CiRead, CiStatus};
     let r = released();
     let s = &r.store;
-    assert!(!s.legacy_authority(), "the daemon can tell the loops to stop");
     // A hold whose time came: the free card lets go and is told once. A card the
     // engine owns is left alone (its fence is lifted here only to seed the hold).
     let past = crate::tasks::now_millis() - 1;
@@ -123,23 +126,21 @@ fn enqueue(r: &Released, id: &str, key: &str) -> farcooler_workflow::Input {
 }
 
 #[test]
-fn a_migrated_card_with_a_hand_agent_refuses_the_engine() {
+fn a_card_with_a_hand_agent_refuses_the_engine() {
     let r = released();
     let s = &r.store;
     let key = s.get_task(r.intent).unwrap().key;
-    let disposition: String = s.conn().query_row("SELECT disposition FROM engine_cutover_items WHERE task=?1", [r.intent.as_bytes().as_slice()], |x| x.get(0)).unwrap();
-    assert_eq!(disposition, "retained-intent", "the fixture card is a migrated retained-intent card");
     s.create_terminal_for_task(r.tree, "hand", "claude", farcooler_protocol::v1::TerminalIntent::Running, 80, 24, Some(r.intent)).unwrap();
     assert_eq!(s.workflow_apply(&enqueue(&r, "e2", &key)).unwrap().result, Err(farcooler_workflow::Refusal::Resource),
         "a hand agent and the engine must never run one card");
     // And the other side: once a hand agent has left, the same card is free to enqueue.
     let r2 = released();
     let key2 = r2.store.get_task(r2.intent).unwrap().key;
-    assert!(r2.store.workflow_apply(&enqueue(&r2, "e3", &key2)).unwrap().result.is_ok(), "an idle migrated card is takeable");
+    assert!(r2.store.workflow_apply(&enqueue(&r2, "e3", &key2)).unwrap().result.is_ok(), "an idle card is takeable");
 }
 
 #[test]
-fn a_stage_move_into_or_out_of_landing_works_after_release() {
+fn a_stage_move_into_or_out_of_landing_works() {
     use crate::ticket_lines::Stage;
     let r = released();
     let s = &r.store;
@@ -152,35 +153,12 @@ fn a_stage_move_into_or_out_of_landing_works_after_release() {
     let joined: i64 = s.conn().query_row("SELECT count(*) FROM landing_tickets WHERE task_id=?1", [r.free.as_bytes().as_slice()], |x| x.get(0)).unwrap();
     assert_eq!(joined, 0, "no legacy landing is joined after release");
     // A card stranded on an open landing at cutover can still be moved back by hand.
-    s.conn().execute_batch("DROP TRIGGER engine_fence_landings_i; DROP TRIGGER engine_fence_landing_tickets_i").unwrap();
-    s.conn().execute("INSERT INTO landings(id,workspace_id,number,route,base,state,state_since,title,collecting,actor,created_at,resource_version) VALUES(x'03030303030303030303030303030303',?1,3,'push','main','open',2,'t',1,'user',1,1)", [r.ws.as_bytes().as_slice()]).unwrap();
-    s.conn().execute("INSERT INTO landing_tickets(landing_id,task_id,added_at) SELECT x'03030303030303030303030303030303',?1,1", [r.free.as_bytes().as_slice()]).unwrap();
+    old_landing(s, r.ws, 3, 3, "'open'", Some(r.free));
     assert!(s.update_line(r.free, &up(Stage::Building), user).is_ok(), "out of landing");
 }
 
 #[test]
-fn a_main_ci_read_after_release_does_not_send_the_collecting_landing_off() {
-    use crate::board_ci::{CiRead, CiStatus};
-    let r = released();
-    let s = &r.store;
-    // Lift the landing fences so only the legacy gate, not the fence, can keep depart out.
-    for table in ["landings", "landing_tickets"] {
-        for suffix in ["i", "u", "d"] { s.conn().execute_batch(&format!("DROP TRIGGER engine_fence_{table}_{suffix}")).unwrap(); }
-    }
-    s.conn().execute("INSERT INTO landings(id,workspace_id,number,route,base,state,state_since,title,collecting,actor,created_at,resource_version) VALUES(x'04040404040404040404040404040404',?1,4,'push','main','open',2,'',1,'user',1,1)", [r.ws.as_bytes().as_slice()]).unwrap();
-    s.conn().execute("INSERT INTO landing_tickets(landing_id,task_id,added_at) VALUES(x'04040404040404040404040404040404',?1,1)", [r.other.as_bytes().as_slice()]).unwrap();
-    // Make depart eligible: no landing ahead, and a ready ticket on the collecting one.
-    s.conn().execute("UPDATE landings SET state='landed' WHERE number=2", []).unwrap();
-    s.put_on_line(r.other, &NewTicketLine { reason: "p".into(), branch: "o".into(), worktree_id: None, worktree_path: "/p".into(), stack_parent: None }, Actor::User).unwrap();
-    s.conn().execute("UPDATE ticket_lines SET stage='landing' WHERE task_id=?1", [r.other.as_bytes().as_slice()]).unwrap();
-    let read = CiRead { subject: "main".into(), sha: "abc".into(), status: CiStatus::Passed, url: String::new(),
-        jobs: Vec::new(), fetched_at: 5, changed_at: 5, asked_at: 5 };
-    s.record_ci(r.ws, &read).unwrap();
-    assert_eq!(s.conn().query_row("SELECT state||collecting FROM landings WHERE number=4", [], |x| x.get::<_, String>(0)).unwrap(), "open1", "the collecting landing stays");
-}
-
-#[test]
-fn hourly_check_ins_still_fire_after_release() {
+fn hourly_check_ins_still_fire() {
     use rusqlite::params;
     let r = released();
     let s = &r.store;
@@ -257,9 +235,7 @@ fn released_empty_workspace_with_old_landing_rows_is_deleted_and_the_fences_stan
     let repo = s.get_workspace(r.ws).unwrap().repository_id;
     let gone = s.create_workspace(repo, "Gone", "GO").unwrap().id;
     // A landing whose ticket has since moved off the board: both fenced tables cascade.
-    s.conn().execute_batch("DROP TRIGGER engine_fence_landings_i; DROP TRIGGER engine_fence_landing_tickets_i").unwrap();
-    s.conn().execute("INSERT INTO landings(id,workspace_id,number,route,base,state,state_since,title,collecting,actor,created_at,resource_version) VALUES(x'03030303030303030303030303030303',?1,1,'push','main','landed',2,'t',0,'user',1,1)", [gone.as_bytes().as_slice()]).unwrap();
-    s.conn().execute("INSERT INTO landing_tickets(landing_id,task_id,added_at) VALUES(x'03030303030303030303030303030303',?1,1)", [r.free.as_bytes().as_slice()]).unwrap();
+    old_landing(s, gone, 3, 1, "'landed'", Some(r.free));
     let fences = || -> Vec<String> { s.conn().prepare("SELECT sql FROM sqlite_schema WHERE type='trigger' ORDER BY name").unwrap()
         .query_map([], |x| x.get(0)).unwrap().map(|x| x.unwrap()).collect() };
     let before = fences();
@@ -286,7 +262,7 @@ fn tracked_ticket(r: &Released) -> crate::models::Task {
 
 /// ov-962 M-g: a coordinator's subagent is recorded on a tracked ticket, and still refused on a card with a run.
 #[test]
-fn a_subagent_is_recorded_on_a_tracked_ticket_after_release() {
+fn a_subagent_is_recorded_on_a_tracked_ticket() {
     let r = released();
     let s = &r.store;
     let card = tracked_ticket(&r);
@@ -302,7 +278,7 @@ fn a_subagent_is_recorded_on_a_tracked_ticket_after_release() {
 /// ov-962 B4: a ticket the engine holds with no run keeps its wait and its blocks after release, and a timed
 /// hold lets go. The fences stay for a card with a run, and are back, byte for byte, after each write.
 #[test]
-fn a_tracked_ticket_keeps_its_wait_and_blocks_after_release() {
+fn a_tracked_ticket_keeps_its_wait_and_blocks() {
     let r = released();
     let s = &r.store;
     let card = tracked_ticket(&r);

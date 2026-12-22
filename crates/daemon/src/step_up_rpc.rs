@@ -22,8 +22,7 @@
 //!   installer showed on another computer (`first_key`).
 //! - **A vouch says the owner was there** (ov-974): an approval by the Mac
 //!   app with Touch ID, or by a device of the owner's already vouched for,
-//!   also vouches for the key ([`vouch_of`]). Only a vouched key signs a
-//!   cutover grant.
+//!   also vouches for the key ([`vouch_of`]).
 
 use farcooler_core::{DomainError, Result};
 use farcooler_protocol::v1::{self as pb, request, result};
@@ -156,8 +155,17 @@ pub async fn approve(svc: &Service, peer: &Peer, caller_pid: Option<i32>, steppe
     Ok(state(target, &row))
 }
 
+/// Whether `device` is the owner's by the positive binding, and its key is
+/// one the owner vouched for with presence: a key trusted from the socket on
+/// the process walk alone never vouches for another, and nor does a device
+/// nobody bound ("unknown, so the owner's").
+pub(crate) fn owners_vouched_device(store: &farcooler_store::Store, device: &str) -> bool {
+    let owners = crate::people::person_of_device(store, Some(device)).is_ok_and(|p| p == crate::people::Person::Owner);
+    owners && store.is_confirmed_owner_device(device).unwrap_or(false) && store.step_up_vouched_by(device).ok().flatten().is_some()
+}
+
 /// Who vouches, with the owner present, for the key an approval trusts
-/// (ov-974, B1): only such a key signs a cutover grant (`cutover_grant`).
+/// (ov-974, B1).
 ///
 /// - On the socket, the Mac app, by its code signature and its own key's
 ///   step-up over this approval, which asks for Touch ID or the login
@@ -173,7 +181,7 @@ pub(crate) fn vouch_of(
     Ok(match peer.client_id.as_deref() {
         None => (stepped.device == step_up::LOCAL_APP && caller_pid.is_some_and(is_app)).then(|| step_up::LOCAL_APP.to_string()),
         Some(approver) => {
-            (stepped.device == approver && crate::cutover_grant::owners_vouched_device(store, approver)).then(|| approver.to_string())
+            (stepped.device == approver && owners_vouched_device(store, approver)).then(|| approver.to_string())
         }
     })
 }

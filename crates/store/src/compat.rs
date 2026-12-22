@@ -100,14 +100,17 @@ pub struct DatabaseSchema {
     /// stamped it. `None` from a build older than the marker, which vouches
     /// for no older build.
     pub compatible_down_to: Option<u32>,
+    /// It was never moved to the workflow engine, so no build from registry 75
+    /// on opens it (`engine_fences::refuse_unfinished_cutover`).
+    pub before_engine: bool,
 }
 
 impl DatabaseSchema {
-    /// Whether THIS build opens it: anything at or below its own schema, and
-    /// a newer one only where the newer build vouched for this one.
+    /// Whether THIS build opens it: anything at or below its own schema that
+    /// the engine runs, and a newer one only where the newer build vouched for this one.
     pub fn opens_here(&self) -> bool {
         let ours = CURRENT_SCHEMA_VERSION;
-        self.version <= ours || self.compatible_down_to.is_some_and(|floor| floor <= ours)
+        !self.before_engine && (self.version <= ours || self.compatible_down_to.is_some_and(|floor| floor <= ours))
     }
 
     /// Whether it was written by a build newer than this one, whether or not
@@ -152,11 +155,12 @@ pub fn read_schema(path: impl AsRef<Path>) -> Result<Option<DatabaseSchema>> {
         )
         .map_err(map_err)?;
     if !has_meta {
-        return Ok(Some(DatabaseSchema { version: 0, compatible_down_to: None }));
+        return Ok(Some(DatabaseSchema { version: 0, compatible_down_to: None, before_engine: false }));
     }
     Ok(Some(DatabaseSchema {
         version: read_schema_version(&conn)?,
         compatible_down_to: read_compatible_down_to(&conn)?,
+        before_engine: !crate::engine_fences::finished_cutover(&conn).map_err(map_err)?,
     }))
 }
 
@@ -172,6 +176,7 @@ pub(crate) fn open_newer(conn: &Connection, current: u32) -> Result<()> {
     let schema = DatabaseSchema {
         version: current,
         compatible_down_to: read_compatible_down_to(conn)?,
+        before_engine: false,
     };
     if schema.opens_here() {
         return Ok(());
@@ -403,12 +408,12 @@ mod tests {
 
         let path = database_left_by_a_newer_build(current + 1, None);
         let schema = read_schema(&path).unwrap().unwrap();
-        assert_eq!(schema, DatabaseSchema { version: current + 1, compatible_down_to: None });
+        assert_eq!(schema, DatabaseSchema { version: current + 1, compatible_down_to: None, before_engine: false });
         assert!(!schema.opens_here() && schema.newer_than_here());
 
-        let vouched = DatabaseSchema { version: current + 1, compatible_down_to: Some(current) };
+        let vouched = DatabaseSchema { version: current + 1, compatible_down_to: Some(current), before_engine: false };
         assert!(vouched.opens_here() && vouched.newer_than_here());
-        let ours = DatabaseSchema { version: current, compatible_down_to: None };
+        let ours = DatabaseSchema { version: current, compatible_down_to: None, before_engine: false };
         assert!(ours.opens_here() && !ours.newer_than_here());
 
         let conn = Connection::open(&path).unwrap();

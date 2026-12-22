@@ -14,9 +14,7 @@
 //! by definition, so there's no list of retired launches to keep or collect.
 //!
 //! The rows live in `meta`, keyed `pane_launch/<terminal id>`, rather than in a
-//! table or column of their own. A migration would move the schema version,
-//! and `engine_cutover::preflight` accepts only the exact versions it pins, so
-//! a runner that hasn't cut over yet would be refused. `meta` already holds
+//! table or column of their own, which needs no migration. `meta` already holds
 //! per-device rows (`device_added_by.rs`). An older build never reads these
 //! keys: it launches without exporting a launch id, so its hooks carry none
 //! and are routed as they always were.

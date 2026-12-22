@@ -231,33 +231,6 @@ fn each_platform_looks_for_its_own_binaries() {
     assert_eq!(Platform::Linux.dist_slug("riscv64"), None);
 }
 
-/// An install over a runner mid-upgrade is refused before anything is
-/// uploaded (ov-963 M3); one that is merely unreachable goes ahead.
-#[test]
-fn installing_over_a_runner_mid_upgrade_is_refused() {
-    let held = farcooler_transport::ClientError::Daemon {
-        code: 0,
-        retryable: false,
-        message: farcooler_core::DomainError::CutoverHeld.to_string(),
-        what: farcooler_core::DomainError::CutoverHeld.what().to_string(),
-    };
-    assert!(is_cutover_held(&held));
-    let newer = farcooler_transport::ClientError::Daemon {
-        code: 0,
-        retryable: false,
-        message: String::new(),
-        what: farcooler_core::DomainError::NewerData.what().to_string(),
-    };
-    assert!(!is_cutover_held(&newer), "a newer runner is a different refusal");
-    assert!(!is_cutover_held(&std::io::Error::other("ssh: no route")));
-
-    let refusal = held_refusal("box", &Running::Held).expect("refused");
-    assert!(refusal.starts_with("box is in the middle of an upgrade"), "{refusal}");
-    assert!(refusal.contains("Finish the upgrade"), "{refusal}");
-    assert_eq!(held_refusal("box", &Running::Unknown), None);
-    assert_eq!(held_refusal("box", &Running::Host(Box::default())), None);
-}
-
 /// An install over a newer runner is refused before anything is uploaded
 /// (ov-143); an equal or older one, or one too old to say, goes ahead.
 #[test]

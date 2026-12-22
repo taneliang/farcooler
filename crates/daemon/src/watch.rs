@@ -4551,12 +4551,9 @@ impl Watcher {
                     // A held task whose time came (ov-212): an indexed probe.
                     // Before the pump, so its orchestrator is told on this
                     // tick and not the next.
-                    if let Ok(ticket) = self.service.writers.admit("line-jobs") {
-                        self.release_due_holds(now_millis());
-                        // The subagents recorded on tasks (ov-213).
-                        self.follow_workers(now_millis()).await;
-                        ticket.finish();
-                    }
+                    self.release_due_holds(now_millis());
+                    // The subagents recorded on tasks (ov-213).
+                    self.follow_workers(now_millis()).await;
                     // The answers, after the sample, so an agent that just
                     // went idle is told on the tick that saw it; then, in the
                     // same task, the drafts held behind a dialog (ov-385).

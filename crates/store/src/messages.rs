@@ -92,9 +92,7 @@ impl Store {
         }
         let kind = if actor == Actor::Runner { NoteKind::Progress } else { NoteKind::Comment };
         let note = insert_note(&tx, task, kind, actor, body, &extra, None)?;
-        if crate::engine_manual::admit(&tx, self.engine_incarnation, note.id, task)? == crate::engine_manual::Admission::Closed {
-            return Err(DomainError::Conflict { what: "engine_not_released" });
-        }
+        crate::engine_manual::bind(&tx, note.id, task)?;
         tx.execute(
             "INSERT INTO message_wakes (note_id, task_id, to_terminal, enqueued_at) VALUES (?1, ?2, ?3, ?4)",
             params![uuid_blob(note.id), uuid_blob(task), to.map(uuid_blob), now_millis()],

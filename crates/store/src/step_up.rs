@@ -175,8 +175,8 @@ impl Store {
     }
 
     /// Who vouched for `device`'s key as it is now, if anyone did and it is
-    /// still trusted. Kept in `meta` rather than a column, so no migration
-    /// lands this close to the engine cutover.
+    /// still trusted. Kept in `meta` rather than a column, which needs no
+    /// migration.
     pub fn step_up_vouched_by(&self, device: &str) -> Result<Option<String>> {
         let Some(key) = self.step_up_key(device)?.filter(|k| k.trusted) else { return Ok(None) };
         let said: Option<String> =

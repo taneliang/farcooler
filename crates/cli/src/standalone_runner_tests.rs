@@ -189,7 +189,7 @@ fn standalone_first_move_prints_its_one_recovery_command() {
 #[test]
 fn standalone_first_move_refuses_an_upgrade_the_app_could_not_read() {
     let here = farcooler_store::DatabaseSchema::here();
-    let at = |version| farcooler_store::DatabaseSchema { version, compatible_down_to: None };
+    let at = |version| farcooler_store::DatabaseSchema { version, compatible_down_to: None, before_engine: false };
     assert_eq!(one_way_refusal(at(here)), None);
     let refusal = one_way_refusal(at(here - 1)).unwrap();
     assert_eq!(refusal, format!(

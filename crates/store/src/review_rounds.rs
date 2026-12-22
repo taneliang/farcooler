@@ -63,7 +63,7 @@ mod tests {
 
     fn store() -> (tempfile::TempDir, Store, Task) {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open_fixture(dir.path().join("s.db")).unwrap();
+        let store = Store::open(dir.path().join("s.db")).unwrap();
         let repo = store.register_repository_for_test("Rounds");
         let ws = store.ensure_main_workspace(repo).unwrap();
         let task = store.create_task(ws.id, "Looping ticket", Actor::User).unwrap();

@@ -1922,12 +1922,13 @@ pub(crate) struct StarterObservation {
     pub(crate) result: Option<(tokio::time::Instant, Suggestion)>,
 }
 
+/// The database's file name in a daemon's directory.
+pub const DATABASE: &str = "farcooler.db";
+
 pub struct Service {
     pub(crate) starter_settings: StarterSettings,
     pub(crate) workflow_notice_wake: Arc<tokio::sync::Notify>,
     pub(crate) workflow_owner: std::sync::Mutex<Option<crate::workflow_service::Owner>>,
-    /// Admission and join for every legacy-era writer (see `writer_gate`).
-    pub(crate) writers: Arc<crate::writer_gate::WriterGate>,
     /// Behind an `Arc` so `hooks` can read the same database through the same
     /// connection. `Store` is not `Clone` — it owns a `Connection` behind a
     /// mutex — so the alternative is a second connection to the same file:
@@ -2136,23 +2137,15 @@ impl Service {
     ///
     /// The environment is read once, at the edge, so nothing below this point
     /// depends on a process-global that another thread can change.
-    pub async fn open_in(root: PathBuf) -> Result<Self> {
-        // Before the install ID, Store, inventory or any helper: read-only.
-        crate::cutover_gate::admit(&root)?;
-        Self::open_in_admitted(root, false).await
-    }
+    pub async fn open_in(root: PathBuf) -> Result<Self> { Self::open_with(root, |database| Store::open(database)).await }
 
-    /// Test-only: a service over a deliberately old-schema fixture.
+    /// Test-only: a service over a file at an old schema, which `open_in` refuses.
     #[cfg(test)]
-    pub(crate) async fn open_in_legacy_fixture(root: PathBuf) -> Result<Self> { Self::open_in_admitted(root, true).await }
+    pub(crate) async fn open_in_old_fixture(root: PathBuf) -> Result<Self> { Self::open_with(root, farcooler_store::testing::open_old_fixture).await }
 
-    async fn open_in_admitted(root: PathBuf, legacy_fixture: bool) -> Result<Self> {
+    async fn open_with(root: PathBuf, open: fn(&Path) -> Result<Store>) -> Result<Self> {
         let install_id = paths::load_or_create_install_id_in(&root)?;
-        let database = root.join("farcooler.db");
-        #[cfg(test)]
-        let store = Arc::new(if legacy_fixture { farcooler_store::testing::open_legacy_fixture(&database)? } else { Store::open(database)? });
-        #[cfg(not(test))]
-        let store = { let _ = legacy_fixture; Arc::new(Store::open(database)?) };
+        let store = Arc::new(open(&root.join(DATABASE))?);
 
         // The daemon identity is stable per install, so tags written by a prior
         // run of this same daemon remain provable after a restart.
@@ -2163,12 +2156,10 @@ impl Service {
 
         let registry = std::sync::RwLock::new(Arc::new(farcooler_core::config::load_registry()));
         let claims = Arc::new(crate::claims::Ledger::default());
-        let writers = crate::writer_gate::WriterGate::new();
 
         let service = Self {
             workflow_owner: Default::default(),
             starter_settings: Default::default(),
-            writers: writers.clone(),
             workflow_notice_wake: Default::default(),
             store: store.clone(),
             tmux,
@@ -2189,7 +2180,7 @@ impl Service {
             registry,
             read_only_folders: Vec::new(),
             agents: agent_supervisor::AgentSupervisor::new(),
-            hooks: hook_ingress::HookIngress::new(store.clone(), Arc::new(inventory.clone()), claims.clone()).with_writer_gate(writers),
+            hooks: hook_ingress::HookIngress::new(store.clone(), Arc::new(inventory.clone()), claims.clone()),
             claims,
             review_cache: crate::review::ReviewCache::new(),
             pr_cache: std::sync::Mutex::new(std::collections::HashMap::new()),

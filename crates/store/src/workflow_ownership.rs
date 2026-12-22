@@ -1,4 +1,4 @@
-//! Atomic engine/legacy task ownership. Standalone items have an explicit NULL
+//! Atomic task ownership. Standalone items have an explicit NULL
 //! task mapping; a board item resolves only on its own workspace by key or UUID.
 use crate::workflow::Result;
 use farcooler_workflow::{Input, Command, owns_resource};
@@ -44,8 +44,7 @@ pub(crate) fn start_held(tx: &Transaction<'_>, input: &Input) -> Result<Option<S
     Ok(Some(format!("A run would hold these for good, so it waits until they're settled: {}. Then start it again.", held.join("; "))))
 }
 /// A Start refused as `Resource`, said as a sentence: each resource the run would take (the lead's and its
-/// followers') that something holds, and what: the engine cutover's quarantine with its reason, or another item's
-/// run, in this workspace or another (ov-1220). `None` when nothing is found to name, so the bare refusal stands.
+/// followers') that another item's run holds, in this workspace or another (ov-1220). `None` when nothing is found to name, so the bare refusal stands.
 pub(crate) fn resource_held(tx: &Transaction<'_>, input: &Input, state: &farcooler_workflow::State) -> Result<Option<String>> {
     let Command::Start { item, resource, with, .. } = &input.command else { return Ok(None) };
     let run: Vec<&String> = std::iter::once(item).chain(with).collect();
@@ -53,11 +52,6 @@ pub(crate) fn resource_held(tx: &Transaction<'_>, input: &Input, state: &farcool
         .chain(with.iter().filter_map(|f| state.items.get(f).map(|i| (f, i.resource.as_str()))));
     let mut held = Vec::new();
     for (ticket, resource) in taken {
-        let reason: Option<String> = tx.query_row("SELECT reason FROM engine_cutover_quarantine WHERE resource=?1", [resource], |r| r.get(0)).optional()?;
-        if let Some(reason) = reason {
-            held.push(format!("{ticket}'s resource {resource} is quarantined since the engine's cutover ({reason})"));
-            continue;
-        }
         let elsewhere: Option<(String, String)> = tx.query_row("SELECT workspace, item FROM workflow_resources WHERE resource=?1",
             [resource], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         if let Some((workspace, holder)) = elsewhere.filter(|(w, i)| w != &input.workspace || !run.contains(&i)) {
@@ -80,24 +74,14 @@ pub(crate) fn available(tx: &Transaction<'_>, input: &Input) -> Result<bool> {
     if matches!(input.command, Command::Start { .. }) { return Ok(start_held(tx, input)?.is_none()); }
     let Command::Enqueue { item, definition, .. } = &input.command else { return Ok(true) };
     let Some(task) = task(tx,input,item)? else { return Ok(true) };
-    // A migrated card must be retained-intent. Its history stays inert (a landed line, an old
-    // landing in any state since ov-960, a dead pane), but anything live after release is a hand worker the engine must
-    // not run beside: the same facts `preflight` quarantines at cutover, plus live panes and
-    // open work, which only a post-release hand agent can have (ov-946).
-    let migrated: Option<String> = tx.query_row("SELECT disposition FROM engine_cutover_items WHERE task=?1", [&task], |r|r.get(0)).optional()?;
-    let live = match migrated {
-        Some(d) if d != "retained-intent" => return Ok(false),
-        Some(_) => "OR EXISTS(SELECT 1 FROM terminals WHERE task_id=?1 AND exit_code IS NULL AND exit_signal IS NULL)
-            OR EXISTS(SELECT 1 FROM ticket_lines WHERE task_id=?1 AND stage NOT IN ('landed','dropped'))
-            OR EXISTS(SELECT 1 FROM task_blocks WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND wait_kind IS NOT NULL)
-            OR EXISTS(SELECT 1 FROM check_in_schedules WHERE task_id=?1 AND state='enabled')",
-        // A ticket tracked with no run takes over an existing card and its line; only a live worker blocks it.
-        // The old landings are history whatever state they were left in, so none holds a ticket (ov-960).
-        None if definition.is_ticket() => "OR EXISTS(SELECT 1 FROM terminals WHERE task_id=?1 AND exit_code IS NULL AND exit_signal IS NULL)",
-        None => "OR EXISTS(SELECT 1 FROM terminals WHERE task_id=?1)
+    // A ticket tracked with no run takes over an existing card and its line; only a live worker blocks it.
+    // The old landings are history whatever state they were left in, so none holds a ticket (ov-960).
+    let live = if definition.is_ticket() {
+        "OR EXISTS(SELECT 1 FROM terminals WHERE task_id=?1 AND exit_code IS NULL AND exit_signal IS NULL)"
+    } else {
+        "OR EXISTS(SELECT 1 FROM terminals WHERE task_id=?1)
             OR EXISTS(SELECT 1 FROM ticket_lines WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM landing_tickets WHERE task_id=?1)",
+            OR EXISTS(SELECT 1 FROM landing_tickets WHERE task_id=?1)"
     };
     Ok(!tx.query_row(&format!("SELECT EXISTS(SELECT 1 FROM workflow_owned_items WHERE task_id=?1)
         OR EXISTS(SELECT 1 FROM ticket_work WHERE task_id=?1 AND ended_at IS NULL) {live}"), [task], |r| r.get::<_,bool>(0))?)

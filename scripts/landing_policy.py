@@ -92,7 +92,6 @@ SCRIPT_USERS = {
     'scripts/dependency-seed.py': {'wire'},  # ci.yml wire runs its self-test on fixture names; the seed build runs only from the engine's dependency_seed command.
     'scripts/device-keys-readiness.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/doc-comment-check.py': {'doc-comments', 'wire'},  # doc-comments executes checker; wire landing-gate-test exercises it against scratch commits.
-    'scripts/engine-old-reader.py': None,  # Full: transitive gate users not established; retain conservative fallback.
     'scripts/file-size-budget.py': {'wire'},  # ci.yml wire runs self-test/check; script calls are checks or release automation, not platform builds.
     'scripts/file-size-budget.txt': {'wire'},  # wire file-size-budget reads grandfathered size ceilings.
     'scripts/fixtures/ci-flake-tally/annotation-not-acquired.txt': {'wire'},  # wire ci-flake-tally-test.sh passes saved fixtures through the tally parser.

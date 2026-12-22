@@ -25,7 +25,7 @@ async fn page(link: &mut Link, workspace: Uuid, before: Option<String>, limit: u
 
 #[tokio::test]
 async fn landings_page_newest_first_with_steps_commits_and_version() {
-    let h = start_legacy(Scope::Read).await;
+    let h = start(Scope::Read).await;
     let repo = a_repository(&h);
     let tasks = seed_landing_groups(&h.service.store, repo.workspace, 5);
     let mut link = connect(&h).await;

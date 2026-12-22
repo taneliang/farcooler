@@ -38,9 +38,6 @@ pub struct Store {
     /// cross threads. A mutex is also the honest model of the thing underneath:
     /// SQLite serializes writes regardless, and every call here is short.
     db: std::sync::Mutex<Connection>,
-    pub(crate) engine_incarnation: u64,
-    /// Held for this Store's life: see `engine_cutover::owners`.
-    _owner: Option<std::fs::File>,
     pub(crate) workflow_notice_waker: std::sync::Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
     pub(crate) workflow_board_listener: std::sync::Mutex<Option<crate::workflow_projection::BoardListener>>,
     pub(crate) workflow_commit_listener: std::sync::Mutex<Option<crate::workflow_projection::CommitListener>>,
@@ -51,11 +48,6 @@ pub struct Store {
 }
 
 impl Store {
-    pub(crate) fn from_engine_cutover_connection(conn: Connection, owner: Option<std::fs::File>) -> Result<Self> {
-        let engine_incarnation = crate::engine_cutover::authority(&conn).map_err(|_|DomainError::OperationFailed)?.incarnation;
-        Ok(Self { db:std::sync::Mutex::new(conn),engine_incarnation,workflow_notice_waker:Default::default(),workflow_board_listener:Default::default(),workflow_commit_listener:Default::default(),board_ledger:Default::default(),landing_versions:Default::default(),_owner:owner })
-    }
-
     /// The connection, locked.
     ///
     /// A poisoned lock means a previous caller panicked mid-query. The
@@ -75,39 +67,31 @@ impl Store {
     /// Open (creating if absent) a database file, migrating it forward if
     /// needed. A pre-existing database that is behind the current schema gets
     /// a checksummed backup written next to it before anything is touched.
+    ///
+    /// A database that was never moved to the workflow engine is refused with
+    /// its bytes untouched (`engine_fences::refuse_unfinished_cutover`).
     pub fn open(path: impl AsRef<Path>) -> Result<Store> {
-        let path = path.as_ref();
-        let owner = crate::engine_cutover::startup::admit_or_refuse(path)?;
-        Self::open_normalizing(path).map(|store| Store { _owner: Some(owner), ..store })
+        Self::open_checked(path.as_ref(), true)
     }
 
-    /// Test-only: the pre-gate open, for fixtures that deliberately start from
-    /// legacy, frozen or committed state. A file it creates starts `legacy`.
-    /// Production has no such entry.
+    /// Test-only: `open` for a file at an old schema, which `open` refuses, so
+    /// that a test can run the migrations over rows it seeded there.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn open_fixture(path: impl AsRef<Path>) -> Result<Store> {
-        let fresh = !path.as_ref().exists();
-        Self::open_normalizing(path.as_ref()).map(|s| if fresh { s.legacy_for_tests() } else { s })
+        Self::open_checked(path.as_ref(), false)
     }
 
-    /// Test-only: a store created fresh, put back to `legacy` as every
-    /// database was before new installs were born released (ov-1024), for a
-    /// test of pre-cutover behavior or of the cutover itself. Changes nothing
-    /// on a file that was cut over or is already legacy, so a fixture may call
-    /// it on every open.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn legacy_for_tests(self) -> Store {
-        self.conn().execute("UPDATE engine_cutover_authority SET phase='legacy' WHERE singleton=1 AND phase='released' AND incarnation=0 AND manifest IS NULL", []).unwrap();
-        self
-    }
-
-    pub(crate) fn open_normalizing(path: &Path) -> Result<Store> {
+    fn open_checked(path: &Path, refuse_unfinished: bool) -> Result<Store> {
         let existed = path.exists();
         let mut conn = Connection::open(path).map_err(map_err)?;
+        if refuse_unfinished { crate::engine_fences::refuse_unfinished_cutover(&conn)?; }
         Self::init(&mut conn, existed.then_some(path))?;
         conn.execute_batch(Self::PAGE_CACHE).map_err(map_err)?;
-        let engine_incarnation = crate::engine_cutover::authority(&conn).map_err(|e| { tracing::warn!(error=%e,"cutover authority read failed"); DomainError::OperationFailed })?.incarnation;
-        Ok(Store { db: std::sync::Mutex::new(conn), engine_incarnation, workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default(), _owner: None })
+        Ok(Self::on(conn))
+    }
+
+    fn on(conn: Connection) -> Store {
+        Store { db: std::sync::Mutex::new(conn), workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default() }
     }
 
     /// This database's schema, as `read_schema` reads a file's: what
@@ -118,6 +102,7 @@ impl Store {
         Ok(DatabaseSchema {
             version: migrate::read_schema_version(&conn)?,
             compatible_down_to: migrate::read_compatible_down_to(&conn)?,
+            before_engine: false,
         })
     }
 
@@ -125,9 +110,11 @@ impl Store {
     pub fn open_in_memory() -> Result<Store> {
         let mut conn = Connection::open_in_memory().map_err(map_err)?;
         Self::init(&mut conn, None)?;
-        let engine_incarnation = crate::engine_cutover::authority(&conn).map_err(|e| { tracing::warn!(error=%e,"cutover authority read failed"); DomainError::OperationFailed })?.incarnation;
-        Ok(Store { db: std::sync::Mutex::new(conn), engine_incarnation, workflow_notice_waker: Default::default(), workflow_board_listener: Default::default(), workflow_commit_listener: Default::default(), board_ledger: Default::default(), landing_versions: Default::default(), _owner: None })
+        Ok(Self::on(conn))
     }
+
+    /// rusqlite's own default, put back after a migration waits longer.
+    const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
     fn init(conn: &mut Connection, backup_source: Option<&Path>) -> Result<()> {
         // `recursive_triggers` is not decoration: without it, task_notes's
@@ -152,25 +139,14 @@ impl Store {
             // running it is exactly what must stay safe if it does happen.
             // Stamped here too, so a database migrated before the marker
             // existed carries it from its next open.
-            if crate::engine_cutover::authority(conn).map_err(|e| { tracing::warn!(error=%e,"cutover authority read failed"); DomainError::OperationFailed })?.phase == "legacy" {
-                crate::waits::sweep_unfitting(conn)?;
-            }
             return migrate::stamp_compatible_down_to(conn);
         }
 
-        // A version above zero means real prior schema state worth
-        // preserving. A brand-new database has nothing yet that a migration
-        // could destroy, so there is nothing to back up.
-        if current > 0
-            && let Some(path) = backup_source
-        {
-            crate::backup::write_checksummed_backup(path, current)?;
+        let found = migrate::upgrade(conn, backup_source)?;
+        conn.busy_timeout(Self::BUSY_TIMEOUT).map_err(map_err)?;
+        if found > migrate::CURRENT_SCHEMA_VERSION {
+            return crate::compat::open_newer(conn, found);
         }
-
-        migrate::migrate(conn, current)?;
-        if crate::engine_cutover::authority(conn).map_err(|e| { tracing::warn!(error=%e,"cutover authority read failed"); DomainError::OperationFailed })?.phase == "legacy" {
-                crate::waits::sweep_unfitting(conn)?;
-            }
         migrate::stamp_compatible_down_to(conn)
     }
 

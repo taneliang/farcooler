@@ -233,47 +233,6 @@ pub fn walk_seat(svc: &crate::service::Service, pid: i32) -> Seat {
     view.seat(pid, own_app().as_deref(), &agent)
 }
 
-/// `caller_seat` for a recovery daemon, which has no Store, inventory or
-/// registry to read panes and logins from. Without them it cannot tell whose
-/// pane a caller is in, so it takes none: every tmux server ends the walk, which
-/// leaves `Unreadable` for anything in a pane, and an agent is an agent by its
-/// process. Only a person outside every pane comes back `Person`.
-pub fn recovery_seat(pid: i32) -> Seat {
-    if pid <= 0 {
-        return Seat::Unreadable;
-    }
-    let Some(table) = crate::proc_table::topology() else { return Seat::Unreadable };
-    let procs = procs(&table);
-    let servers = tmux_servers(&procs);
-    let agent = |pid: i32| crate::proc_table::command_of(pid).map(|(exe, args)| {
-        crate::watch::answer_wake::agent_of_process(if exe.is_empty() { args.split_whitespace().next().unwrap_or_default() } else { &exe }, &args).is_some()
-    });
-    let app = own_app();
-    recovery_seat_in(pid, &procs, &servers, &agent, &|pid| vouches_for_a_person(pid, app.as_deref()))
-}
-
-/// The tmux servers in `procs`, by their program's name: a recovery daemon
-/// has no inventory to know its own server by.
-pub(crate) fn tmux_servers(procs: &HashMap<i32, Proc>) -> HashSet<i32> {
-    procs.keys().copied().filter(|&p| crate::proc_table::name_of(p).is_some_and(|name| name.contains("tmux"))).collect()
-}
-
-/// `recovery_seat` on a table already read. A pane's terminal is the one its
-/// tmux server's children hold; a caller on it that no walk ties to a pane
-/// (an orphan its parent left to pid 1) is `Unreadable`, as in `seat_in`.
-pub(crate) fn recovery_seat_in(
-    pid: i32,
-    procs: &HashMap<i32, Proc>,
-    servers: &HashSet<i32>,
-    agent: &dyn Fn(i32) -> Option<bool>,
-    vouches: &dyn Fn(i32) -> bool,
-) -> Seat {
-    let panes = Panes::default();
-    let ttys: HashSet<String> = procs.values().filter(|row| servers.contains(&row.ppid) && row.tty != "??").map(|row| row.tty.clone()).collect();
-    let runner = Runner { panes: &panes, servers, ttys: &ttys };
-    seat_in(pid, procs, &runner, agent, vouches)
-}
-
 /// What the walk reads of the runner and the host, at one moment.
 struct View {
     panes: Panes,

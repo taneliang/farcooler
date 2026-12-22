@@ -79,7 +79,7 @@ impl Store {
 }
 
 fn board() -> (Store, Uuid, Uuid) {
-    let store = Store::open_in_memory().unwrap().legacy_for_tests();
+    let store = Store::open_in_memory().unwrap();
     let repo = store.register_repository_for_test("overnight");
     let main = store.ensure_main_workspace(repo).unwrap().id;
     let task = store.create_task(main, "Bring the CI chip back", Actor::Manager).unwrap().id;
@@ -102,7 +102,7 @@ fn old_landings_do_not_enter_the_plan() {
     assert_eq!(store.landings(main).unwrap().len(), LandingState::WORDS.len());
 }
 
-/// Review B2: on a board that never cut over, a ticket left on an open old
+/// Review B2: a ticket left on an open old
 /// landing read as Dropped but stayed the landing's: the engine refused it and
 /// left it untracked, and no writer was left to take it off. History holds no
 /// ticket, so the engine takes it like any other card.
@@ -110,7 +110,6 @@ fn old_landings_do_not_enter_the_plan() {
 fn a_ticket_on_an_old_open_landing_is_free_for_the_engine() {
     use farcooler_workflow::{Command, Definition, Grant, Input};
     let (store, main, task) = board();
-    assert!(store.legacy_authority(), "a board that never cut over");
     let now = crate::tasks::now_millis();
     old_landing(&store, main, 13, "open", None, &[task], now);
     let plan = store.plan(main, 0).unwrap();

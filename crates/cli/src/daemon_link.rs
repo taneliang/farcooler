@@ -96,14 +96,7 @@ pub async fn connect_to(target: Option<&str>) -> Result<Link, Box<dyn std::error
 /// Connect to the local daemon, starting it if nothing answers.
 pub async fn connect() -> Result<Link, Box<dyn std::error::Error>> {
     let socket = farcooler_daemon_contracts::paths::socket_path()?;
-    let database = farcooler_daemon_contracts::paths::database_path()?;
-    connect_in(&socket, &database).await
-}
-
-/// `connect` against an explicit socket and database, so a test can point it
-/// at a runner of its own.
-async fn connect_in(socket: &std::path::Path, database: &std::path::Path) -> Result<Link, Box<dyn std::error::Error>> {
-    match dial(socket).await {
+    match dial(&socket).await {
         Ok(link) => return Ok(link),
         Err(ClientError::Connect(_)) => {}
         // A failure for any reason OTHER than not reaching the socket is a real
@@ -112,12 +105,8 @@ async fn connect_in(socket: &std::path::Path, database: &std::path::Path) -> Res
         Err(other) => return Err(Box::new(other)),
     }
 
-    // Nothing answers, and a cutover is frozen at a schema this build cannot
-    // finish or undo: a daemon started here would refuse every call, and the
-    // runner would look broken rather than held (ov-963 M3).
-    if cutover_stranded_here(database) { return Err(CUTOVER_STRANDED.into()); }
     spawn_daemon()?;
-    wait_for(socket).await
+    wait_for(&socket).await
 }
 
 pub(crate) async fn dial(socket: &std::path::Path) -> Result<Link, ClientError> {
@@ -204,10 +193,10 @@ pub enum Ensured {
     /// newer daemon, and `status --json`'s `runnerIsNewer` says why the
     /// builds differ.
     KeptNewer,
-    /// One was running from different source, and left running: a cutover
-    /// is unfinished on this runner and this build can neither finish nor
-    /// recover it. Only the build that froze the database can (ov-963 M3).
-    KeptHeld,
+    /// One was running from different source, and left running: this
+    /// runner's data was never moved to the workflow engine, and this build
+    /// can't open it (ov-2027). The build that is running can.
+    KeptPreEngine,
 }
 
 impl Ensured {
@@ -217,7 +206,7 @@ impl Ensured {
             Ensured::Started => "started",
             Ensured::Replaced => "replaced",
             Ensured::KeptNewer => "kept_newer",
-            Ensured::KeptHeld => "kept_held",
+            Ensured::KeptPreEngine => "kept_pre_engine",
         }
     }
 }
@@ -267,7 +256,6 @@ pub(crate) async fn ensure_in_with_start(
     let link = match dial(socket).await {
         Ok(link) => link,
         Err(ClientError::Connect(_)) => {
-            if cutover_stranded_here(database) { return Err(CUTOVER_STRANDED.into()); }
             start()?;
             let started = wait_for(socket).await?;
             return Ok((Ensured::Started, started.daemon_build().to_string()));
@@ -280,7 +268,7 @@ pub(crate) async fn ensure_in_with_start(
         // it either, a replacement would only refuse again, and the refusal
         // is passed on as it is.
         Err(refused @ ClientError::Daemon { .. }) => {
-            if !schema_of(database).is_none_or(|s| s.opens_here()) || cutover_stranded_here(database) {
+            if !schema_of(database).is_none_or(|s| s.opens_here()) {
                 return Err(Box::new(refused));
             }
             let Some(pid) = peer_of(socket).await else {
@@ -348,13 +336,13 @@ pub(crate) async fn ensure_in_with_start(
     Ok((Ensured::Replaced, build))
 }
 
-/// Leave the runner in place if it matches, owns an unfinished cutover, or
-/// has written data this build cannot open.
+/// Leave the runner in place if it matches, or if this
+/// build cannot open its data.
 fn keep_running(build: &str, database: &Path) -> Option<Ensured> {
     if farcooler_protocol::build_identity::same_build(build, farcooler_protocol::BUILD) {
         Some(Ensured::Unchanged)
-    } else if cutover_stranded_here(database) {
-        Some(Ensured::KeptHeld)
+    } else if schema_of(database).is_some_and(|schema| schema.before_engine) {
+        Some(Ensured::KeptPreEngine)
     } else if schema_of(database).is_some_and(|schema| schema.newer_than_here()) {
         Some(Ensured::KeptNewer)
     } else {
@@ -364,33 +352,6 @@ fn keep_running(build: &str, database: &Path) -> Option<Ensured> {
 
 pub(crate) fn has_landing_update_lock(link: &Link) -> bool {
     link.daemon_capabilities().iter().any(|cap| cap == farcooler_protocol::capability::LANDING_UPDATE_LOCK)
-}
-
-/// An engine cutover is in flight in `database`: an attempt's baseline is on
-/// disk and the authority has left `legacy`. While it is, nothing may replace
-/// the build on this runner, because only this one can finish or recover it
-/// (ov-963 M3). Read only; a file this cannot read is not called held.
-pub fn cutover_held_here(database: &std::path::Path) -> bool {
-    use farcooler_store::engine_cutover::startup;
-    startup::artifact_dir(database).join("baseline.json").exists()
-        && startup::read_authority(database).ok().flatten().is_some_and(|a| a.phase != "legacy")
-}
-
-/// [`cutover_held_here`] for this runner's own database.
-pub fn cutover_held_local() -> bool {
-    farcooler_daemon_contracts::paths::database_path().is_ok_and(|db| cutover_held_here(&db))
-}
-
-const CUTOVER_STRANDED: &str = "A cutover started on this runner by another build is unfinished, and this build can't finish or undo it. Reinstall the build that started it, then finish or recover there.";
-
-/// A cutover is frozen in `database` at a schema this build does not write:
-/// recovery opens only the current schema, and replaying the upgrade would run
-/// this build's registry, so neither Finish nor Recover can work here (ov-963 M3).
-/// Read only; a file this cannot read is not called stranded.
-fn cutover_stranded_here(database: &std::path::Path) -> bool {
-    if !cutover_held_here(database) { return false; }
-    let Some(schema) = schema_of(database) else { return false };
-    schema.version != farcooler_store::DatabaseSchema::here()
 }
 
 /// What `database` says about who may open it, or `None` where there's no
@@ -821,85 +782,15 @@ mod tests {
         serving.abort();
     }
 
-    /// A database frozen mid-cutover by a build whose schema this one does not
-    /// share: the attempt's artifacts, an authority past legacy, and a version
-    /// one behind this build's.
-    fn frozen_by_another_build(dir: &std::path::Path) -> PathBuf {
-        let path = dir.join("farcooler.db");
-        drop(farcooler_store::Store::open(&path).expect("store"));
-        let conn = rusqlite::Connection::open(&path).expect("open");
-        conn.execute_batch(
-            "UPDATE engine_cutover_authority SET phase = 'quiesced';
-             UPDATE meta SET value = CAST(value AS INTEGER) - 1 WHERE key = 'schema_version';",
-        )
-        .expect("freeze");
-        let artifacts = farcooler_store::engine_cutover::startup::artifact_dir(&path);
-        std::fs::create_dir(&artifacts).expect("artifacts");
-        std::fs::write(artifacts.join("baseline.json"), b"{}").expect("baseline");
-        path
-    }
-
-    /// M3 (ov-963): an update lands mid-attempt. This build cannot finish the
-    /// attempt or Recover it, so the recovery daemon that can is left running.
-    #[tokio::test]
-    async fn a_cutover_this_build_cannot_finish_keeps_the_daemon_that_can() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let socket = dir.path().join("farcooler.sock");
-        let database = frozen_by_another_build(dir.path());
-        let daemon = OtherBuild::default();
-        let server = farcooler_transport::UnixListenerServer::bind(&socket).expect("bind");
-        let serving = {
-            let daemon = daemon.clone();
-            tokio::spawn(async move {
-                server
-                    .serve(move |_| {
-                        Some((farcooler_transport::HandshakeConfig { daemon_version: "the-build-that-froze-it".into() }, daemon.clone()))
-                    })
-                    .await
-            })
-        };
-        let (ensured, build) = ensure_in(&socket, &database, || panic!("unexpected wait")).await.expect("ensured");
-        assert_eq!(ensured, Ensured::KeptHeld);
-        assert_eq!(build, "the-build-that-froze-it");
-        assert_eq!(daemon.shutdowns.load(std::sync::atomic::Ordering::SeqCst), 0, "asked to stop");
-        serving.abort();
-    }
-
-    /// `connect`, which every other command goes through, is the same.
-    #[tokio::test]
-    async fn connect_starts_no_daemon_for_a_cutover_this_build_cannot_finish() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let socket = dir.path().join("farcooler.sock");
-        let database = frozen_by_another_build(dir.path());
-        let err = connect_in(&socket, &database).await.err().expect("refused");
-        assert_eq!(err.to_string(), CUTOVER_STRANDED);
-        assert!(!socket.exists(), "nothing was started");
-    }
-
-    /// The gate the Mac updater and `runner install` ask about: held while an
-    /// attempt's baseline is on disk past `legacy`, and not otherwise.
+    /// A runner whose data was never moved to the workflow engine keeps the
+    /// daemon that can serve it: this build would refuse the file.
     #[test]
-    fn a_cutover_in_flight_is_held_and_nothing_else_is() {
+    fn a_runner_with_data_from_before_the_engine_keeps_its_daemon() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let held = frozen_by_another_build(dir.path());
-        assert!(cutover_held_here(&held));
-        std::fs::remove_file(farcooler_store::engine_cutover::startup::artifact_dir(&held).join("baseline.json")).expect("rm");
-        assert!(!cutover_held_here(&held), "no baseline, no attempt");
-        assert!(!cutover_held_here(&dir.path().join("absent.db")));
-    }
-
-    /// With nothing listening, starting this build would only refuse everyone.
-    #[tokio::test]
-    async fn no_daemon_is_started_for_a_cutover_this_build_cannot_finish() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let socket = dir.path().join("farcooler.sock");
-        let database = frozen_by_another_build(dir.path());
-        let err = ensure_in(&socket, &database, || panic!("unexpected wait")).await.expect_err("refused");
-        assert_eq!(
-            err.to_string(),
-            "A cutover started on this runner by another build is unfinished, and this build can't finish or undo it. Reinstall the build that started it, then finish or recover there."
-        );
-        assert!(!socket.exists(), "nothing was started");
+        let path = dir.path().join("farcooler.db");
+        let conn = rusqlite::Connection::open(&path).expect("open");
+        conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('schema_version', '60');").expect("seed");
+        assert_eq!(keep_running("an-older-build", &path), Some(Ensured::KeptPreEngine));
     }
 
     /// And a refusing daemon on a database this build can't open either is

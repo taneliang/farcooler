@@ -117,7 +117,6 @@ pub struct EffectClaim {
     pub resource_generation: u64,
     pub revision: u64,
     pub epoch: u64,
-    pub authority_incarnation: u64,
 }
 
 pub(crate) fn reserve(tx: &Transaction<'_>, state: &State) -> rusqlite::Result<()> {
@@ -185,9 +184,7 @@ impl Store {
             || lease_until.saturating_sub(now_ms) > 300_000 { return Ok(None); }
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !crate::engine_cutover::engine_allowed(&tx, self.engine_incarnation)? { return Ok(None); }
-        let blocked: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM engine_cutover_quarantine q JOIN workflow_outbox o ON q.resource=json_extract(o.payload,'$.resource') WHERE o.workspace=?1 AND o.id=?2) OR EXISTS(SELECT 1 FROM engine_cutover_quarantine WHERE resource='workspace:'||?1)",params![workspace,effect],|r|r.get(0))?;
-        if blocked || !executable_payload(&tx,workspace,effect)? { return Ok(None); }
+        if !executable_payload(&tx,workspace,effect)? { return Ok(None); }
         let state: Option<String> = tx.query_row("SELECT state FROM workflow_states WHERE workspace = ?1",
             [workspace], |r| r.get(0)).optional()?;
         let Some(state) = state else { return Ok(None); };
@@ -215,7 +212,7 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(Some(EffectClaim { workspace: workspace.into(), effect: effect.into(), owner: lease_owner.into(),
-            lease_generation, resource_generation: generation, revision, epoch, authority_incarnation:self.engine_incarnation }))
+            lease_generation, resource_generation: generation, revision, epoch }))
     }
 
     /// Persists the uncertain-effect boundary before any adapter call. Expiry after
@@ -233,10 +230,7 @@ impl Store {
     fn admit_effect(&self, claim: &EffectClaim, now_ms: i64, check_publication: bool) -> Result<bool> {
         let mut conn=self.conn();
         let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if claim.authority_incarnation!=self.engine_incarnation || !crate::engine_cutover::engine_allowed(&tx,self.engine_incarnation)? { return Ok(false); }
         if !executable_payload(&tx,&claim.workspace,&claim.effect)? {return Ok(false);}
-        let blocked: bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM engine_cutover_quarantine WHERE resource='workspace:'||?1 OR resource=(SELECT json_extract(payload,'$.resource') FROM workflow_outbox WHERE workspace=?1 AND id=?2))",params![claim.workspace,claim.effect],|r|r.get(0))?;
-        if blocked {return Ok(false);}
         let n = tx.execute(
             "UPDATE workflow_outbox SET dispatch_state = 'admitted'
              WHERE workspace = ?1 AND id = ?2 AND active = 1 AND dispatch_state = 'claimed'

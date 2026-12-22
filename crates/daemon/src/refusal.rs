@@ -2,7 +2,8 @@
 //!
 //! Two reasons today. The database was written by a newer Far Cooler than this
 //! one (`DomainError::NewerData`), which is what a rollback to an older build
-//! leaves behind; or the engine cutover holds it (`DomainError::CutoverHeld`).
+//! leaves behind; or it was never moved to the workflow engine
+//! (`DomainError::PreEngineData`).
 //! The store refuses to open either, so there is no `Service`.
 //!
 //! Exiting is the obvious answer and the wrong one. The LaunchAgent and the
@@ -32,7 +33,7 @@ use farcooler_transport::UnixListenerServer;
 /// that was busy or a directory not there yet, and exiting into the
 /// supervisor's restart is still the right way to retry it.
 pub fn stays_up_for(err: &DomainError) -> bool {
-    matches!(err, DomainError::NewerData | DomainError::CutoverHeld)
+    matches!(err, DomainError::NewerData | DomainError::PreEngineData)
 }
 
 /// Hold `socket` and refuse every session on it with `err` until `shutdown`

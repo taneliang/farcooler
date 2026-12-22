@@ -100,7 +100,6 @@ mod names;
 pub(crate) use names::{find_worktree, resolve_worktree_id};
 mod workflow;
 mod landing_templates;
-mod workflow_cutover;
 mod repo_landing;
 mod repo_survey;
 mod worktree_lfs;
@@ -198,9 +197,6 @@ enum Command {
     /// Control an explicitly configured workflow.
     #[command(subcommand)]
     Workflow(workflow::WorkflowCmd),
-    /// Engine authority cutover steps (owner only; see `workflow-cutover --help`).
-    #[command(subcommand)]
-    WorkflowCutover(workflow_cutover::CutoverCmd),
     /// What a worktree changed.
     #[command(subcommand)]
     Changes(changes::ChangesCmd),
@@ -395,8 +391,6 @@ enum DaemonCmd {
     Ensure,
     /// Stop the local daemon. Terminals keep running — they belong to tmux.
     Stop,
-    /// Say whether an engine cutover is in flight here. While it is, this runner must not be updated.
-    Held,
 }
 
 /// Tiling, in tmux's vocabulary — because it IS tmux.
@@ -1176,7 +1170,6 @@ async fn run() -> Fallible {
         Command::Settings(c) => settings(runner, c, cli.json).await,
         Command::Terminal(c) => terminal(runner, c, cli.json).await,
         Command::Workflow(c) => workflow::workflow(runner, c, cli.json).await,
-        Command::WorkflowCutover(cmd) => workflow_cutover::run(runner, cmd, cli.json).await,
         Command::Workspace(c) => workspaces::workspace(runner, c, cli.json).await,
         Command::Changes(c) => changes::changes(runner, c, cli.json).await,
         Command::Files(c) => files::files(runner, c, cli.json).await,
@@ -1312,15 +1305,6 @@ async fn daemon(runner: Option<&str>, cmd: DaemonCmd, json: bool) -> Fallible {
                 );
             } else {
                 println!("{} {build}", action.as_str());
-            }
-            Ok(())
-        }
-        DaemonCmd::Held => {
-            let held = daemon_link::cutover_held_local();
-            if json {
-                println!("{}", serde_json::json!({ "held": held }));
-            } else {
-                println!("{}", if held { "held" } else { "not held" });
             }
             Ok(())
         }

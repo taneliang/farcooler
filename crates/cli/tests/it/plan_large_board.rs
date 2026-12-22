@@ -60,7 +60,7 @@ async fn scoped_theme_commands_accept_a_full_uuid() {
 async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
     use farcooler_store::models::TaskStatus;
 
-    let h = start_legacy(Scope::Control).await;
+    let h = start(Scope::Control).await;
     let repo = a_repository(&h);
     let store = &h.service.store;
     let tasks = seed_board(store, repo.workspace, Actor::Manager, |board| {
@@ -199,7 +199,7 @@ async fn a_large_board_loads_in_plan_overview_and_detail_commands() {
 
 #[tokio::test]
 async fn a_large_live_board_keeps_its_lines_cards_and_active_landings() {
-    let h = start_legacy(Scope::Control).await;
+    let h = start(Scope::Control).await;
     let repo = a_repository(&h);
     let store = &h.service.store;
     let now = farcooler_store::testing::now_millis();

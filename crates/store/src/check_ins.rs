@@ -40,7 +40,7 @@ macro_rules! authorizer_still_valid {
 }
 
 /// The schedules table as migration `check_ins` created it, byte for byte: SQLite keeps this
-/// text in its catalog, and the engine cutover pins it (`engine_cutover::composed_catalog_matches`).
+/// text in its catalog.
 pub(crate) const CHECK_IN_SCHEDULES_SQL: &str = r#"CREATE TABLE check_in_schedules (
             workspace_id BLOB PRIMARY KEY NOT NULL,
             task_id BLOB NOT NULL,
@@ -54,17 +54,6 @@ pub(crate) const CHECK_IN_SCHEDULES_SQL: &str = r#"CREATE TABLE check_in_schedul
             eligibility_epoch INTEGER NOT NULL DEFAULT 0,
             reason TEXT
         )"#;
-
-/// What migration `check_in_enabler` appends (ov-1875): who turned the schedule on, and as what,
-/// written in the same statement that enables it. SQLite stores an added column as text spliced in
-/// before the table's closing parenthesis, so the catalog after it is exactly `schedules_sql_with_enabler`.
-const ENABLER_COLUMNS: &str = ", authorizer_handle TEXT, authorizer_role TEXT NOT NULL DEFAULT 'owner' CHECK (authorizer_role IN ('owner', 'lead', 'maintainer'))";
-
-/// `CHECK_IN_SCHEDULES_SQL` as the catalog holds it once the enabler columns are added.
-pub(crate) fn schedules_sql_with_enabler() -> String {
-    let head = CHECK_IN_SCHEDULES_SQL.strip_suffix(')').expect("the table text ends in its parenthesis");
-    format!("{head}{ENABLER_COLUMNS})")
-}
 
 fn valid_pane_id(pane: &str) -> bool {
     pane.strip_prefix('%').is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))

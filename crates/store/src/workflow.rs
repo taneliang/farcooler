@@ -20,8 +20,6 @@ pub enum WorkflowError {
     IdentityConflict,
     #[error("workflow item matches multiple tasks in its workspace")]
     AmbiguousTask,
-    #[error("workflow authority is frozen or this Store incarnation is stale")]
-    Authority,
     #[error("workflow input exceeds the admission bound")]
     Oversized,
     #[error("the board could not follow the run: {0}")]
@@ -135,7 +133,6 @@ impl Store {
 
         let mut conn = self.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !crate::engine_cutover::engine_allowed(&tx, self.engine_incarnation)? { return Err(WorkflowError::Authority); }
         let mut moved = Vec::new();
         let applied = apply_in_snapshot(&tx, input, &payload, by, &mut moved)?;
         tx.commit()?;
@@ -403,8 +400,7 @@ impl Store {
     }
 }
 
-/// Registry 70's derived read indexes. The cutover catalog recognizes
-/// exactly these declarations without changing the retained row manifest.
+/// Registry 70's derived read indexes.
 pub(crate) const READ_INDEXES: [(&str, &str, &str); 3] = [
     ("workflow_outbox_active", "workflow_outbox",
         "CREATE INDEX workflow_outbox_active ON workflow_outbox(workspace, revision, id) WHERE active = 1"),
@@ -490,8 +486,6 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
             if original != payload { return Err(WorkflowError::IdentityConflict); }
             return Ok((serde_json::from_str(&receipt)?, None));
         }
-        let workspace_frozen:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM engine_cutover_quarantine WHERE resource=?1)",[format!("workspace:{}",input.workspace)],|r|r.get(0))?;
-        if workspace_frozen {return Err(WorkflowError::Authority);}
         let raw: Option<String> = tx.query_row(
             "SELECT state FROM workflow_states WHERE workspace = ?1", [&input.workspace], |r| r.get(0),
         ).optional()?;
@@ -543,20 +537,7 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
                 }
             }
         }
-        let blocked:std::collections::BTreeSet<String>=tx.prepare("SELECT resource FROM engine_cutover_quarantine")?
-            .query_map([],|r|r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        let target=match &input.command {
-            Command::Enqueue {resource,..} | Command::Start {resource,..} | Command::Reopen {resource,..} => Some(resource.as_str()),
-            Command::Approve {item,..}|Command::Review {item,..}|Command::Observe {item,..}|Command::Cancel {item,..}|Command::Hold {item}|Command::ResumeTicket {item}|Command::SetRedMainFix {item,..}|Command::MainGreen {item,..}|Command::Retry {item}|Command::RestartReview {item}|Command::Rescope {item,..}|Command::Queue {item}|Command::Leave {item}|Command::Move {item,..}|Command::Resolve {item,..}
-                |Command::Decide {item,..}|Command::SendBack {item,..}|Command::SetModel {item,..}|Command::Close {item,..}|Command::Land {item,..}
-                |Command::RefreshJoin {item,..}|Command::RepinPending {item,..}|Command::CarryPass {item,..} => state.items.get(item).map(|i|i.resource.as_str()),
-            Command::HoldQueue { .. } | Command::Advance | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } => None,
-        };
-        // A Start takes its followers with it (ov-970), so their quarantine holds it back as the lead's does.
-        let followers:Vec<&str>=match &input.command { Command::Start {with,..} => with.iter().filter_map(|f|state.items.get(f)).map(|i|i.resource.as_str()).collect(), _ => Vec::new() };
-        let quarantined=target.into_iter().chain(followers).any(|resource|blocked.contains(resource));
-        admitted.busy_resources.extend(blocked.iter().filter(|resource|relevant.contains(*resource)).cloned());
-        let mut result = if quarantined { Err(Refusal::Resource) } else if raw.is_none() && input.grant != Grant::Controller {
+        let mut result = if raw.is_none() && input.grant != Grant::Controller {
             Err(Refusal::Unauthorized)
         } else { step(&state, &admitted) };
         // The same immediate transaction owns the check and the committed mark across boards.
@@ -566,7 +547,6 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
         {
             result = Err(Refusal::TicketControl("A ticket on another board is already marked as the red-main fix.".into()));
         }
-        if result.as_ref().is_ok_and(|transition|transition.effects.iter().any(|effect|blocked.contains(&effect.resource))) { result=Err(Refusal::Resource); }
         if result.is_ok() {
             if let Some(why) = crate::workflow_ownership::start_held(tx, input)? { result = Err(Refusal::Held(why)); }
             else if !crate::workflow_ownership::available(tx, input)? { result = Err(Refusal::Resource); }
@@ -621,10 +601,6 @@ fn apply_in_snapshot(tx: &Transaction<'_>, input: &Input, payload: &str, by: Opt
             } else {
                 for id in items.keys() {
                     let item = &state.items[id];
-                    if blocked.contains(&item.resource) {
-                        result = Err(Refusal::Resource);
-                        break;
-                    }
                     // Admission and publication migration race under this same writer lock.
                     if let Some(effect) = &item.pending {
                         let status: Option<String> = tx.query_row(

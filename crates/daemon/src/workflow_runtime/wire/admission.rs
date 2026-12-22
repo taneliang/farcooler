@@ -29,10 +29,6 @@ pub(crate) struct Admission {
 pub(in crate::workflow_runtime) fn person_only(action: &Action) -> bool { matches!(action, Action::PublicationGrant { .. } | Action::Rollback { .. } | Action::Settle { .. } | Action::ResolveCancellation { .. }) }
 
 impl Admission {
-    /// The workspace of a command about the whole host, such as a cutover. No
-    /// orchestrator matches it, so only a person can be admitted to one.
-    pub(crate) const HOST_WIDE: Uuid = Uuid::nil();
-
     pub(crate) async fn capture(
         service: Arc<Service>, peer: Peer, session: Arc<Session>, caller_pid: Option<i32>,
         caller_pane: Arc<OnceLock<Uuid>>, workspace: Uuid,
@@ -129,14 +125,13 @@ impl Admission {
         if self.seat != Seat::Person { return Err(DomainError::ScopeDenied { needed: "person" }); }
         Ok(())
     }
-    /// For what stays the owner's when a member's orchestrator drives the engine (ov-999): a cutover.
+    /// For what stays the owner's when a member's orchestrator drives the engine (ov-999).
     pub(crate) fn require_owner(&self) -> Result<()> {
         if crate::caller_person::caller_person(&self.service, &self.peer, self.caller_pid, &self.caller_pane)? != Person::Owner {
             return Err(DomainError::ScopeDenied { needed: "owner" });
         }
         Ok(())
     }
-    pub(crate) fn recheck_now(&self) -> Result<()> { self.recheck() }
     /// The orchestrator pane this admitted, if it admitted one rather than a person.
     pub(crate) fn orchestrator(&self) -> Option<&Terminal> { self.terminal.as_ref().map(|(term, _, _)| term) }
     pub(crate) fn permits(&self, action: &Action) -> Result<()> {
@@ -254,7 +249,7 @@ impl Admission {
         {
             return Err(DomainError::AuthRequired);
         }
-        if self.workspace != Self::HOST_WIDE { svc.store.get_workspace(self.workspace)?; }
+        svc.store.get_workspace(self.workspace)?;
         let seat = match self.caller_pid {
             None => Seat::Person,
             Some(pid) => {

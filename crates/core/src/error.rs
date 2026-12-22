@@ -161,12 +161,12 @@ pub enum DomainError {
     #[error("This runner's data was written by a newer Far Cooler. Update Far Cooler to use it.")]
     NewerData,
 
-    /// The engine cutover holds this runner's database: an upgrade has begun
-    /// and not finished, or has not begun on data that needs it. `NewerData`'s
+    /// This runner's database was never moved to the workflow engine, and this
+    /// build no longer carries the tool that does it (ov-2027). `NewerData`'s
     /// sibling, for the same audience: a sentence for whoever is looking, sent
     /// to a device even by a process that then exits.
-    #[error("This runner's data is being upgraded. Finish the upgrade on the runner to use it.")]
-    CutoverHeld,
+    #[error("This runner's data is from before the workflow engine, and this Far Cooler can't upgrade it. Install the previous version, run `farcooler workflow-cutover` on the runner, then update.")]
+    PreEngineData,
 
     /// A refusal carrying the runner's sentence. Its wire discriminator
     /// remains `page` for compatibility with callers of `refused`.
@@ -242,7 +242,7 @@ impl DomainError {
             // The handshake's own code, naming which in `what`, the way
             // `Conflict` shares `ResourceConflict`'s: the two sides disagree
             // about versions, and only installing something fixes it.
-            DomainError::NewerData | DomainError::CutoverHeld => (ErrorCode::VersionIncompatible, false),
+            DomainError::NewerData | DomainError::PreEngineData => (ErrorCode::VersionIncompatible, false),
             DomainError::Refused { .. } => (ErrorCode::InvalidArgument, false),
         }
     }
@@ -271,7 +271,7 @@ impl DomainError {
         match self {
             DomainError::InvalidArgument { what } | DomainError::Conflict { what } | DomainError::NotYours { what } => what,
             DomainError::NewerData => "newer_data",
-            DomainError::CutoverHeld => "cutover_held",
+            DomainError::PreEngineData => "pre_engine_data",
             DomainError::Refused { .. } => "page",
             DomainError::AuthRequired
             | DomainError::ScopeDenied { .. }
@@ -585,7 +585,7 @@ mod tests {
             DomainError::Conflict { what: "not_held" },
             DomainError::NotYours { what: "not_lead" },
             DomainError::NewerData,
-            DomainError::CutoverHeld,
+            DomainError::PreEngineData,
             DomainError::Refused { said: "The requested step was refused.".into() },
         ]
     }
@@ -622,7 +622,7 @@ mod tests {
         // `Refused` is `InvalidArgument`'s.
         for e in all_variants()
             .into_iter()
-            .filter(|e| !matches!(e, DomainError::Conflict { .. } | DomainError::NewerData | DomainError::CutoverHeld | DomainError::Refused { .. }))
+            .filter(|e| !matches!(e, DomainError::Conflict { .. } | DomainError::NewerData | DomainError::PreEngineData | DomainError::Refused { .. }))
         {
             assert!(seen.insert(e.code() as i32), "{e:?} reuses a wire code");
         }
@@ -652,7 +652,7 @@ mod tests {
             assert_ne!(w, UNRECOGNIZED_WORD, "{e:?} has no word");
             // `Conflict` shares `resource-conflict` by design, and `NewerData`
             // `version-incompatible`; see above.
-            if matches!(e, DomainError::Conflict { .. } | DomainError::NewerData | DomainError::CutoverHeld | DomainError::Refused { .. }) {
+            if matches!(e, DomainError::Conflict { .. } | DomainError::NewerData | DomainError::PreEngineData | DomainError::Refused { .. }) {
                 continue;
             }
             assert!(seen.insert(w), "{e:?} reuses the word {w}");
@@ -714,7 +714,7 @@ mod tests {
                     | DomainError::Conflict { .. }
                     | DomainError::NotYours { .. }
                     | DomainError::NewerData
-                    | DomainError::CutoverHeld
+                    | DomainError::PreEngineData
                     | DomainError::Refused { .. }
             ) {
                 continue;

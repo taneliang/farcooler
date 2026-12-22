@@ -70,8 +70,7 @@ fn ci_on_the_pushed_commit_moves_the_phase_and_the_stored_state_word() {
 }
 
 fn board_with_group(item: Item, members: &[&str]) -> (Store, Uuid, Vec<crate::models::Task>) {
-    // Legacy: the last case moves a card the engine's group holds by hand.
-    let store = Store::open_in_memory().unwrap().legacy_for_tests();
+    let store = Store::open_in_memory().unwrap();
     let repo = store.register_repository_for_test("Overlay");
     let ws = store.ensure_main_workspace(repo).unwrap().id;
     let tasks: Vec<_> = members.iter().map(|m| store.create_task(ws, m, Actor::User).unwrap()).collect();
@@ -317,7 +316,8 @@ fn a_landed_group_leaves_the_plan_when_its_tickets_leave_the_board() {
     assert!(store.workflow_ci_subjects().unwrap().is_empty(), "nobody watches CI for a landing that landed");
     let repo: Uuid = store.conn().query_row("SELECT repository_id FROM workspaces WHERE id = ?1", params![ws.as_bytes().as_slice()], |r| get_uuid(r, 0)).unwrap();
     let elsewhere = store.create_workspace(repo, "Elsewhere", "el").unwrap();
-    store.move_tasks(&[tasks[0].id], elsewhere.id, Actor::User).unwrap();
+    crate::testing::behind_fences(&store, &["tasks"], |conn| conn.execute("UPDATE tasks SET workspace_id = ?2 WHERE id = ?1",
+        params![tasks[0].id.as_bytes().as_slice(), elsewhere.id.as_bytes().as_slice()]).unwrap());
     assert!(store.plan(ws, i64::MIN).unwrap().landings.is_empty(), "its ticket left the board");
 }
 
@@ -407,7 +407,7 @@ fn plan_shows_one_red_main_at_the_breaking_commit_and_keeps_inherited_tickets_la
 
 /// A board holding `n` live groups, each with a real ticket, the ith entered at time 100 + i.
 fn board_with_groups(n: usize) -> (Store, Uuid, Vec<crate::models::Task>) {
-    let store = Store::open_in_memory().unwrap().legacy_for_tests();
+    let store = Store::open_in_memory().unwrap();
     let repo = store.register_repository_for_test("Overlay");
     let ws = store.ensure_main_workspace(repo).unwrap().id;
     let tasks: Vec<_> = (0..n).map(|i| store.create_task(ws, &format!("t{i}"), Actor::User).unwrap()).collect();
@@ -603,7 +603,7 @@ fn a_pass_over_hundreds_of_failed_groups_and_a_long_history_stays_cheap() {
 // ov-1891: a Red or Stalled record that is over stops reading as one.
 
 fn set_status(store: &Store, task: Uuid, status: &str) {
-    store.conn().execute("UPDATE tasks SET status = ?2 WHERE id = ?1", params![task.as_bytes().as_slice(), status]).unwrap();
+    crate::testing::behind_fences(store, &["tasks"], |conn| conn.execute("UPDATE tasks SET status = ?2 WHERE id = ?1", params![task.as_bytes().as_slice(), status]).unwrap());
 }
 
 fn stored_state(store: &Store, ws: Uuid) -> String {
@@ -668,7 +668,7 @@ fn a_group_whose_tickets_a_later_one_took_is_over() {
 
 #[test]
 fn a_done_card_left_at_the_landing_stage_is_not_stuck_landing() {
-    let store = Store::open_in_memory().unwrap().legacy_for_tests();
+    let store = Store::open_in_memory().unwrap();
     let repo = store.register_repository_for_test("Line");
     let ws = store.ensure_main_workspace(repo).unwrap().id;
     let task = store.create_task(ws, "old", Actor::User).unwrap();

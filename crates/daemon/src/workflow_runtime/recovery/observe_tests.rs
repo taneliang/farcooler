@@ -30,14 +30,3 @@ async fn a_label_the_step_does_not_declare_makes_the_item_uncertain() {
     assert!(runtime.observe("w", &effect, Outcome::Labeled("nonsense".into(), evidence(&policy)), false, 5).unwrap());
     assert_eq!(runtime.state("w").unwrap().unwrap().items["one"].phase, Phase::Uncertain);
 }
-#[tokio::test]
-async fn a_quarantined_item_is_left_alone_and_the_service_goes_on() {
-    let (_dir, mut runtime, effect) = running().await;
-    farcooler_store::testing::exec_for_tests(&runtime.store, &format!(
-        "INSERT INTO engine_cutover_quarantine VALUES('{}','test')", effect.resource));
-    let before = runtime.state("w").unwrap().unwrap();
-    let applied = runtime.observe("w", &effect, Outcome::Uncertain, false, 5).expect("a quarantined item is not a service error");
-    assert!(!applied, "nothing could be written");
-    assert_eq!(runtime.state("w").unwrap().unwrap(), before);
-    runtime.pump(6).await.unwrap();
-}

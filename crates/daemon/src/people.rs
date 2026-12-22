@@ -132,7 +132,7 @@ pub fn maintains(store: &Store, person: &Person) -> Result<bool> {
 /// Whether `person` may act on `workspace`'s engine runs, beyond reading them
 /// (ruling R-107, ov-1000): the owner; a Maintainer, on any workspace; the
 /// workspace's lead, on theirs. Never a released device. What only the owner
-/// does (`workspace.set_workflow`, settling a push, a cutover) is ruled
+/// does (`workspace.set_workflow`, settling a push) is ruled
 /// `Owners` and never asked here; a Maintainer also approves a workflow draft
 /// (`workflow_drafts`).
 pub fn acts_on_runs(store: &Store, person: &Person, workspace: Uuid) -> Result<bool> {

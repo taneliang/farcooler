@@ -1,6 +1,5 @@
 use super::*;
 
-pub(crate) const BOARD_ORDER_TABLE: &str = "task_board_positions";
 pub(crate) const BOARD_ORDER_SCHEMA: &str = "CREATE TABLE task_board_positions (
     task_id BLOB PRIMARY KEY NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     position INTEGER NOT NULL CHECK(position >= 0)

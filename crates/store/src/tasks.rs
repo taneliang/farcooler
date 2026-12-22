@@ -37,8 +37,7 @@ use crate::models::{
 use crate::store::Store;
 
 mod order;
-pub(crate) use order::{BOARD_ORDER, BOARD_ORDER_JOIN, BOARD_ORDER_SCHEMA, BOARD_ORDER_TABLE,
-    LEGACY_BOARD_ORDER, migration_board_order, prioritize_board_tasks};
+pub(crate) use order::{BOARD_ORDER, BOARD_ORDER_JOIN, migration_board_order, prioritize_board_tasks};
 
 /// A repository's task key prefix, from its name: what its Main starts with.
 ///

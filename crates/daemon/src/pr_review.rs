@@ -391,9 +391,7 @@ pub fn kick() {
 pub async fn run(svc: Arc<Service>, watcher: Arc<Watcher>) {
     let mut misses = 0;
     loop {
-        let Ok(ticket) = svc.writers.admit("landing-jobs") else { return };
         let wait = tick(&svc, &watcher, &mut misses).await;
-        ticket.finish();
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}
             _ = kicked().notified() => {}

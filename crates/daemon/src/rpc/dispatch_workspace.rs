@@ -35,33 +35,6 @@ impl Rpc {
                 Ok(result::Value::WorkflowReply(farcooler_protocol::v1::WorkflowReply { schema:1,
                     json:serde_json::json!({"item":item,"paused":paused}).to_string() }))
             }
-            "workflow.cutover" => {
-                use farcooler_protocol::workflow_cutover::{self, Cutover};
-                if self.caller()? != crate::people::Person::Owner { return Err(DomainError::ScopeDenied { needed: "owner" }); }
-                let Some(request::Payload::WorkflowCommand(p)) = req.payload else { return Err(DomainError::NotFound) };
-                if p.schema != 1 { return Err(DomainError::NotFound); }
-                let op = workflow_cutover::parse(&p.json).map_err(|_| DomainError::NotFound)?;
-                // A live daemon has writers of its own: it may only inspect, or
-                // drain and stop so that the next start can do the rest.
-                let value = match &op {
-                    Cutover::Prepare { attempt } => {
-                        // A person, or the owner's orchestrator, pinned for recovery (ov-974).
-                        let (admission, pinned) = crate::cutover_delegate::admit(svc, self.peer.clone(), self.session.clone(),
-                            self.caller_pid, self.caller_pane.clone(), attempt).await?;
-                        let held = crate::cutover_delegate::pin_and_hold(svc, &admission, pinned.as_ref(), attempt).await?;
-                        let stop = self.stop.clone();
-                        crate::cutover_admin::STOPPED_FOR_PREPARE.store(true, std::sync::atomic::Ordering::SeqCst);
-                        tokio::spawn(async move {
-                            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                            stop.notify_one();
-                        });
-                        held
-                    }
-                    Cutover::Inspect => Ok(crate::cutover_admin::inspect(svc.root_dir())),
-                    _ => Err(crate::cutover_admin::Refused("run this op in the recovery daemon after restart".into())),
-                }.map_err(|error| { tracing::warn!(%error, "workflow.cutover refused"); DomainError::OperationFailed })?;
-                Ok(result::Value::WorkflowReply(farcooler_protocol::v1::WorkflowReply { schema: 1, json: value.to_string() }))
-            }
             // Answer the question a running engine agent waits on in its terminal (ov-1580): the same people
             // who may pause it, and only claude's question box, never a trust or permission prompt.
             "workflow.answer" => {

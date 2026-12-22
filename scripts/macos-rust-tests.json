@@ -9,7 +9,6 @@
   },
   "modules": {
     "farcooler-store": {
-      "engine_cutover": "Darwin proc_listpidspath, flock ownership and recovery."
     },
     "farcooler-daemon": {
       "fs_watch": "FSEvents registration, delivery, shutdown and process incarnation.",
@@ -89,7 +88,6 @@
       "one_daemon_per_home": "Daemon startup, paths and log redirection.",
       "the_daemon_keeps_its_log": "Daemon startup, paths and log redirection.",
       "the_daemon_log_holds_stderr": "Daemon startup, paths and log redirection.",
-      "the_owners_orchestrator_runs_a_cutover": "Kernel ownership and crash/restart recovery on Darwin.",
       "a_tab_waits_out_an_update": "Ends the on-demand runner by its peer pid (LOCAL_PEERPID) on Darwin."
     }
   },

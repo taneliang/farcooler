@@ -11,7 +11,6 @@ use uuid::Uuid;
 
 use crate::models::uuid_blob;
 
-pub(crate) const TABLE: &str = "workspace_former_prefixes";
 pub(crate) const SCHEMA: &str = "CREATE TABLE workspace_former_prefixes (
     prefix TEXT PRIMARY KEY NOT NULL COLLATE NOCASE,
     workspace_id BLOB NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

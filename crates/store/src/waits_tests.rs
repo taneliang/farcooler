@@ -221,46 +221,6 @@ fn a_hold_whose_time_came_is_let_go() {
     assert_eq!(typed, 0, "no answer pump, old or new, can type a hold");
 }
 
-/// (7) Opening the store clears a wait an older build left on a task it
-/// moved, and closes a subagent it left open on a task it finished.
-#[test]
-fn opening_sweeps_what_an_older_build_left() {
-    let dir = farcooler_core::scratch::dir("sweep");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("store.db");
-    let (task, kept) = {
-        let store = Store::open(&path).unwrap().legacy_for_tests();
-        let repo = store.register_repository_for_test("overnight");
-        let main = store.ensure_main_workspace(repo).unwrap().id;
-        let task = store.create_task(main, "held", Actor::Manager).unwrap();
-        let kept = store.create_task(main, "kept", Actor::Manager).unwrap();
-        store.set_wait(task.id, Some(Wait::Parked), Actor::Manager).unwrap();
-        store.set_wait(kept.id, Some(Wait::Parked), Actor::Manager).unwrap();
-        let record = crate::workers::WorkerRecord {
-            harness: "claude".into(),
-            agent_id: "a1".into(),
-            session_id: None,
-            session_cwd: None,
-            orchestrator_terminal: None,
-            label: None,
-            model: None,
-            linked_by: crate::workers::LinkedBy::Orchestrator,
-        };
-        store.record_worker(task.id, &record, Actor::Manager).unwrap();
-        // An older build moves it to done, knowing nothing of either.
-        store.conn().execute("UPDATE tasks SET status = 'done' WHERE id = ?1", [uuid_blob(task.id)]).unwrap();
-        (task, kept)
-    };
-
-    let store = Store::open(&path).unwrap();
-    assert_eq!(raw_kind(&store, &task), None, "the column, not only the read's status gate");
-    assert_eq!(raw_kind(&store, &kept).as_deref(), Some("parked"), "a wait that fits stays");
-    let worker = store.workers_for(task.id).unwrap().remove(0);
-    assert_eq!(worker.end_reason, Some(crate::workers::EndReason::TaskClosed));
-    drop(store);
-    std::fs::remove_dir_all(&dir).ok();
-}
-
 /// `Wait::fits` and `FITS_SQL` are one rule written twice; every kind in
 /// every status, each way.
 #[test]
