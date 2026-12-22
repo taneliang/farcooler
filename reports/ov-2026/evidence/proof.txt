@@ -1,0 +1,8 @@
+1 oracle: listener holds a valid signature over an SSH userauth request it chose: true 209 bytes
+2 blind sign: [ 'android' ] 2099-01-01T00:00:00.000Z
+runner: thread {"last":"secret row"}
+3 bind: :: log over non-loopback address: true
+4 link: http://127.0.0.1:4444/#launch=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa {
+  origin: 'http://127.0.0.1:4444',
+  launch: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+} null null
