@@ -178,9 +178,16 @@ impl Session {
             }
             Edit::Request { body } => {
                 let message = web_review::request_message(key, body);
-                // What the agent was told is what the note on the ticket says.
+                // What the agent is told is what the note on the ticket says. A lost link ends the verdict here, before
+                // anything moves; any other refusal still leaves the note.
                 let told = match agent {
-                    Some(terminal) => Some(self.compose(terminal, &message, &[]).await.map(|_| ()).map_err(|e| e.to_string())),
+                    Some(terminal) => match self.compose(terminal, &message, &[]).await {
+                        Ok(_) => Some(Ok(())),
+                        Err(SessionError::Refused { what, .. }) => Some(Err(what)),
+                        Err(SessionError::TimedOut { .. }) => Some(Err("timed_out".to_string())),
+                        Err(e) if e.is_disconnect() => return Err(e),
+                        Err(_) => Some(Err(String::new())),
+                    },
                     None => None,
                 };
                 (format!("{message} (at {head})"), pb::TaskStatus::InProgress, told)
@@ -192,7 +199,7 @@ impl Session {
             self.web_review_move(ticket, to).await?;
         }
         let note = self.task_note_record(task_note_append(ticket, pb::TaskNoteKind::Decision, &body)).await?;
-        Ok((note, web_review::verdict_said(verdict, key, moved, told), moved))
+        Ok((note, web_review::verdict_said(verdict, key, moved, told.as_ref().map(|t| t.as_ref().map(|_| ()).map_err(String::as_str))), moved))
     }
 
     /// The owner's verdict moves the card, as the owner: `task.set_status`.

@@ -83,7 +83,9 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
   status.setAttribute('role', 'status')
   status.hidden = true
 
-  function report(words: string): void {
+  /// `done`: a verdict that was taken, which isn't a warning.
+  function report(words: string, done = false): void {
+    status.className = done ? 'note' : 'plan-notice'
     status.textContent = words
     status.hidden = !words
   }
@@ -124,7 +126,7 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
         keep(marksKey, view.marks)
         resolved = { view: 'changes', position: view.position }
         renderChanges(view, ticket)
-        report(outcome || view.said || view.notice || '')
+        report(outcome || view.said || view.notice || '', !outcome && !!view.said)
       } else {
         const view = JSON.parse(raw) as FileView
         resolved = { view: request.view, path: view.path }
@@ -266,7 +268,8 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
   /// Approve and Request changes, first on the page so the verdict is one tap from the diff on every width. Request
   /// changes opens its field in place: nothing is stacked over the ticket.
   function verdictBar(view: ChangeView): HTMLElement {
-    const bar = el('div', undefined, 'board-actions review-verdict')
+    const bar = el('div', undefined, 'board-actions')
+    bar.classList.add('review-verdict')
     const { verdict, approval } = view
     if (approval) bar.append(button(approval.action.label, () => void read(undefined, approval), ''))
     else if (verdict?.approve) bar.append(button(verdict.approve, () => void read({ action: 'approve' }), ''))

@@ -61,7 +61,12 @@ pub fn destinations(task: &pb::Task, terminals: &[pb::Terminal], trees: &[pb::Wo
         .max_by_key(|t| &t.id);
     let tree = task.worktree_id.as_ref().or_else(|| agent.map(|t| &t.worktree_id))
         .and_then(|id| trees.iter().find(|tree| tree.id == id))
-        .filter(|tree| matches!(WorktreeState::try_from(tree.state), Ok(WorktreeState::Ready | WorktreeState::Active)));
+        .filter(|tree| match WorktreeState::try_from(tree.state) {
+            Ok(WorktreeState::Ready | WorktreeState::Active) => true,
+            // A lost pane reads as an error, as New Terminal has it (`work_view::inventory`): its files are still there.
+            Ok(WorktreeState::Error) => terminals.iter().any(|t| t.worktree_id == tree.id && t.state == TerminalState::Lost as i32),
+            _ => false,
+        });
     (agent.and_then(|t| Uuid::from_slice(&t.id).ok()), tree.and_then(|t| Uuid::from_slice(&t.id).ok()))
 }
 
@@ -156,6 +161,12 @@ mod tests {
             state: TerminalState::Running as i32, ..Default::default() };
         let unrelated = pb::Terminal { task_id: Some(bytes(other)), id: bytes(Uuid::now_v7()), ..agent.clone() };
         let tree = pb::Worktree { id: bytes(checkout), state: WorktreeState::Ready as i32, ..Default::default() };
+        // An agent lost on the checkout leaves its commits to review (ov-2032); one never made has none.
+        let placed = pb::Task { worktree_id: Some(bytes(checkout)), ..task.clone() };
+        let broken = pb::Worktree { state: WorktreeState::Error as i32, ..tree.clone() };
+        let lost = pb::Terminal { state: TerminalState::Lost as i32, ..agent.clone() };
+        assert_eq!(destinations(&placed, &[lost], std::slice::from_ref(&broken)), (None, Some(checkout)));
+        assert_eq!(destinations(&placed, &[], &[broken]), (None, None));
         let links = destinations(&task, &[agent, unrelated], &[tree]);
         assert_eq!(links, (Some(terminal), Some(checkout)));
         let raw = crate::tasks_json::task_json(&task, 100);

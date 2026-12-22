@@ -1,6 +1,6 @@
 //! Web worktree presentation. A comparison is identified by Git objects, with
 //! the worktree digest added only for the mutable, uncommitted comparison.
-use crate::{changes_json, web_board, workflow_presentation::Action};
+use crate::{changes_json, conversation_words, web_board, workflow_presentation::Action};
 use farcooler_protocol::v1 as pb;
 use farcooler_workflow::digest;
 use serde::{Deserialize, Serialize};
@@ -92,14 +92,16 @@ pub fn verdict(approve: bool, agent: bool) -> Value {
     })
 }
 
-/// What the Changes view says once a verdict is taken. `refused`: the agent's
-/// compose gate's words when it didn't take the message.
-pub fn verdict_said(edit: &Edit, key: &str, moved: bool, agent: Option<Result<(), String>>) -> String {
+/// What the Changes view says once a verdict is taken. `agent`: what became of
+/// the message to the ticket's agent, `Err` with the word it was refused with.
+pub fn verdict_said(edit: &Edit, key: &str, moved: bool, agent: Option<Result<(), &str>>) -> String {
     match (edit, agent) {
         (Edit::Approve, _) if moved => format!("Approved. {key} is done."),
         (Edit::Approve, _) => format!("Approved {key}."),
         (Edit::Request { .. }, Some(Ok(()))) => format!("Sent to {key}’s agent."),
-        (Edit::Request { .. }, Some(Err(why))) => format!("Added to {key}. Its agent didn’t take it: {why}"),
+        (Edit::Request { .. }, Some(Err(why))) => {
+            format!("Added to {key}. {}", conversation_words::unsent("the agent", why))
+        }
         (Edit::Request { .. }, None) => format!("Added to {key}. No agent is working on it."),
         _ => String::new(),
     }
@@ -459,6 +461,21 @@ pub fn approval_result(raw: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Request changes says where it went, and when the agent didn't take it, why in words a person reads (ov-2032).
+    #[test]
+    fn request_changes_says_what_became_of_it() {
+        let request = Edit::Request { body: "Keep it.".into() };
+        let said = |agent| verdict_said(&request, "wo-3", true, agent);
+        assert_eq!(said(Some(Ok(()))), "Sent to wo-3’s agent.");
+        assert_eq!(said(None), "Added to wo-3. No agent is working on it.");
+        assert_eq!(said(Some(Err("busy"))), "Added to wo-3. The agent takes messages only between turns, so this one wasn’t sent. Send it again when the turn ends.");
+        assert_eq!(said(Some(Err("draft"))), "Added to wo-3. The terminal’s box already holds a draft. Send or clear it there first.");
+        assert_eq!(said(Some(Err("dialog"))), "Added to wo-3. The agent is showing something only the terminal can.");
+        assert_eq!(said(Some(Err("not_running"))), "Added to wo-3. The agent isn’t running, so the message wasn’t sent.");
+        assert!(said(Some(Err("timed_out"))).contains("may have been sent"));
+        assert_eq!(said(Some(Err("a word from a newer runner"))), "Added to wo-3. The message wasn’t sent.");
+    }
 
     #[test]
     fn anchors_survive_recomputation_and_do_not_follow_a_replacement_candidate() {

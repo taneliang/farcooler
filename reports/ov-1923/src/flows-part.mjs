@@ -33,7 +33,8 @@
 //
 // FLOWS=review walks only the devices' sign-in and Review a change (ov-2032's
 // acceptance), and writes OUT/review.json: per device, the taps from Needs you
-// to the diff and to Approve, and whether anything was stacked over the diff.
+// to the diff and to Approve, and whether anything was stacked over the diff;
+// then Request changes on each, one with an agent, and what became of it.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -490,6 +491,14 @@ await appWalk(async stub => {
     phone: 'Name the landing row by its ticket',
   }
   for (const title of Object.values(reviews)) make(title, 'in_review', 'Review checkout')
+  // And sends its own back: the laptop's has an agent on it, the others' have none.
+  const sendBacks = {
+    laptop: 'Say which checkout a landing came from',
+    tablet: 'Keep the diff in place after a comment',
+    phone: 'Show the branch above the files',
+  }
+  const sentBack = Object.fromEntries(Object.entries(sendBacks).map(([device, title]) => [device, make(title, 'in_review', 'Review checkout')]))
+  if (walks('review')) cli(runner, ['terminal', 'create', 'Review checkout', '--preset', 'codex', '--task', sentBack.laptop])
   make('Write the release notes for 0.42', 'backlog')
   const tPane = make('Decide whether the pane keeps its width at 1100 px', 'todo')
   const tCopy = make('Pick the words for the runner sheet', 'todo')
@@ -787,6 +796,35 @@ await appWalk(async stub => {
     }
     await settle(1500)
     r.offNeeds = !(await page.locator('.g-needs .g-need').filter({ hasText: `Ready for review: ${title}` }).count())
+    f.end()
+  }
+  // The other verdict: Request changes opens its field in the page, and the words go to the ticket's agent, or stay
+  // on the ticket when it has none. Either way the ticket goes back to In progress.
+  for (const [device, page] of [['laptop', laptop], ['tablet', tablet], ['phone', phone]]) {
+    const f = new Flow('Request changes', device, page)
+    const title = sendBacks[device]
+    const r = (reviewed[device].request = { ticket: title, stacked: null, said: '', status: '' })
+    await reach(f, 'Needs you')
+    const item = page.locator('.g-needs .g-need').filter({ hasText: `Ready for review: ${title}` })
+    await f.wait('the ticket in review', () => item.first().waitFor({ timeout: 20_000 }))
+    await tapOn(f, 'tap', `open “Ready for review: ${title.slice(0, 24)}…”`, item.locator('.g-need-line'))
+    await tapOn(f, 'tap', 'Review Changes', item.getByRole('button', { name: 'Review Changes', exact: true }))
+    const changes = page.locator('.g-changes')
+    if (!(await f.wait('the diff', () => changes.locator('.review-diff .review-line').first().waitFor({ timeout: 30_000 })))) { f.end(); continue }
+    await tapOn(f, 'tap', 'Request changes', changes.getByRole('button', { name: 'Request changes', exact: true }))
+    r.stacked = await page.locator('dialog[open], [role="dialog"], [aria-modal="true"]').locator('visible=true').count()
+    const words = `Name the ${device} in the plan.`
+    await f.act('type', `“${words}”`, async () => {
+      await changes.getByLabel('What should change').and(page.locator(':focus')).waitFor({ timeout: 5000 })
+      await page.keyboard.type(words)
+    })
+    await tapOn(f, 'tap', 'send it', changes.getByRole('button', { name: device === 'laptop' ? 'Send to the agent' : 'Add to the ticket', exact: true }))
+    const said = changes.locator('[role="status"]').filter({ hasText: /^(Sent to|Added to) / })
+    if (await f.wait('what became of it', () => said.waitFor({ timeout: 60_000 }))) r.said = (await said.innerText()).trim()
+    const shown = JSON.parse(cli(runner, ['task', 'show', sentBack[device], '--json']).stdout || '{}')
+    r.status = shown.task?.status ?? shown.status ?? ''
+    r.noted = JSON.stringify(shown).includes(`Changes requested on ${sentBack[device]}: ${words}`)
+    f.note('observe', `it says “${r.said}”; the ticket is ${r.status}, ${r.noted ? 'with' : 'WITHOUT'} the words on it`)
     f.end()
   }
   // New Terminal's Review Changes is gone: its dialog offers no way to a diff.

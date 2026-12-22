@@ -72,6 +72,20 @@ pub fn words(agent: &str) -> Words {
     Words { refused, phrases }
 }
 
+/// Why a message an app sent `agent` outside its composer didn't arrive, in one
+/// sentence, by the refusal's word: `timed_out` when the runner didn't answer.
+pub(crate) fn unsent(agent: &str, word: &str) -> String {
+    let why = match word {
+        "timed_out" => "The runner didn’t answer in time. The message may have been sent, so check the terminal before sending it again.".into(),
+        // No pane is on screen for the composer's sentence to point at.
+        "not_running" | "not_an_agent" => format!("{agent} isn’t running, so the message wasn’t sent."),
+        "draft" => "The terminal’s box already holds a draft. Send or clear it there first.".into(),
+        "prompt" | "dialog" | "handoff" => format!("{agent} is showing something only the terminal can."),
+        _ => words(agent).refused.remove(word).unwrap_or_else(|| "The message wasn’t sent.".into()),
+    };
+    crate::plan_view::words::capitalize(&why)
+}
+
 #[cfg(test)]
 #[path = "conversation_words/tests.rs"]
 mod tests;

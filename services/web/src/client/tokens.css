@@ -139,7 +139,6 @@
   --column-image: 360px;
   --column-label: 12rem;
   --column-name: 11rem;
-  --column-changes: 60rem;
   --column-enroll-steps: 240px;
   --panel-card: 22rem;
   --panel-list: 30rem;
@@ -148,7 +147,6 @@
   --empty-top: 18vh;
   --page-top: 6vh;
   --column-sign: 1ch;
-  --max-changes-w: 94vw;
   --max-image-vh: 70vh;
 
   /* Heights that cap a box that scrolls. */
@@ -159,7 +157,6 @@
   --min-image-h: 180px;
   --max-detail-h: 9em;
   --max-command-h: 6.5em;
-  --max-changes-h: 65vh;
   --max-files-h: 220px;
   --max-sheet-h: 85dvh;
   --min-text-h-sm: 70px;
