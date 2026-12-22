@@ -15,8 +15,12 @@
 #
 #   scripts/lock-walk.sh <apk> <shots dir>
 #
-# Not on Carson: it has no KVM, and an emulator there starves (ov-2043 runs one
-# in CI). SKIP_INSTALL=1 uses the build already there. Each wait is on the log, not
+# <shots dir> gets, for each go (lock-embedded, lock-updated): .txt, what became
+# of each try; .png, the screen; .log.json, the local test setup's log, where a
+# request that got out would be. A go that fails also leaves .logcat.txt.
+#
+# native.yml's Android job runs it, both ways (ov-2043). Not on Carson: no
+# emulator runs there. SKIP_INSTALL=1 uses the build already there. Each wait is on the log, not
 # the clock: the emulator may run in software.
 set -euo pipefail
 apk=$1
@@ -38,12 +42,19 @@ open() { adb shell am start -W -a android.intent.action.VIEW -d "$1" $pkg >/dev/
 
 # One go at getting out, from a fresh start. $1 names it; $2 is where its page must be.
 try() {
+  go "$@" 2>&1 | tee "$shots/$1.txt" && return # pipefail: go's own failure counts
+  adb exec-out screencap -p > "$shots/$1.png" || true
+  log > "$shots/$1.log.json" || true
+  adb logcat -d -t 3000 > "$shots/$1.logcat.txt" || true
+  return 1
+}
+go() ( # called where set -e doesn't reach, so what may fail says so itself
   local from pages
   from=$(log | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).length)')
   pages=$(count 'lock: page')
   adb shell am force-stop $pkg
   open 'farcooler-spike-test://lock?run=1'
-  want 'lock: page' $(( pages + 2 ))
+  want 'lock: page' $(( pages + 2 )) || exit 1
   sleep 5
   adb exec-out screencap -p > "$shots/$1.png"
   log > "$shots/$1.log.json"
@@ -52,6 +63,7 @@ const [file, from, where] = process.argv.slice(1)
 const log = JSON.parse(require("fs").readFileSync(file, "utf8")).slice(Number(from))
 const pages = log.filter(e => e.what === "lock: page"), tries = log.filter(e => e.what === "lock: tries").at(-1)?.tries ?? []
 const wrong = []
+if (pages.length !== 2) wrong.push(`${pages.length} pages, not the first and the one that replaced it`)
 if (tries.length !== 14) wrong.push(`${tries.length} tries of 14`)
 for (const t of tries) {
   console.log(`${t.stopped ? "stopped" : "GOT OUT"}  ${t.what}: ${t.detail}`)
@@ -62,11 +74,15 @@ for (const e of log.filter(e => e.what === "lock: reached")) wrong.push(`reached
 for (const p of pages) { console.log(`page ${p.n}: ${p.page}`); if (!p.page.startsWith(where)) wrong.push(`the page is not under ${where}`); if (!p.intact) wrong.push("its text was changed on the way in") }
 if (wrong.length) { console.error(wrong.join("\n")); process.exit(1) }
 ' "$shots/$1.log.json" "$from" "$2"
-}
+)
 
+server= update=
+# The update goes too: a walk after this one would download it.
+done_with() { [ -z "$server" ] || kill "$server" 2>/dev/null || true; [ -z "$update" ] || rm -rf "$update"; }
+trap done_with EXIT
 if ! curl -s -o /dev/null localhost:8787/log; then
   node "$here/local/server.mjs" --port 8787 > "$shots/server.log" 2>&1 &
-  trap "kill $!" EXIT
+  server=$!
   for _ in $(seq 20); do curl -s -o /dev/null localhost:8787/log && break; sleep 0.5; done
 fi
 # The checks reach the local test setup at 127.0.0.1 (src/test-setup/note.ts).
@@ -81,10 +97,11 @@ try lock-embedded file:///android_asset/
 if [ "${FC_UPDATE_SIGNING_KEY:-}" ]; then
   echo "== an update's pages"
   (cd "$here" && FC_TEST_BUILD=1 node local/publish.mjs --platform android --message 'the page lock' > "$shots/publish.log")
+  update=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").at(-1)).dir' "$shots/publish.log")
   launched=$(count launched)
   assets=$(count asset)
   adb shell am force-stop $pkg
-  open 'farcooler-spike-test://needs'   # downloads it
+  open 'farcooler-spike-test://device'  # the screen that logs `launched`; opening the app downloads the update
   want launched $(( launched + 1 ))
   want asset $(( assets + 1 ))
   sleep "${UPDATE_SETTLE:-30}"          # its other files, and its row in the app's database
