@@ -64,13 +64,32 @@ const frame = page => page.evaluate(() => {
   return { page: at(document.querySelector('[data-testid="g-page"]')), pane: pane && at(pane), sideways: document.documentElement.scrollWidth > innerWidth }
 })
 
-const SIZES = [[390, 844, null], [744, 1133, 340], [1024, 1366, 360], [1280, 800, 456]]
-for (const colorScheme of ['light', 'dark']) {
-  for (const [width, height, dock] of SIZES) {
+/// Whether any of the navigation's words are cut off.
+const cut = page => page.evaluate(() => [...document.querySelectorAll('[data-testid^="nav-"] *')].some(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight + 1))
+/// Where the orchestrator's head ends, and whether the page's ends there too.
+const heads = page => page.evaluate(() => {
+  // The nearest line under the title: its own box's, or (the page's header) that of a background beside it.
+  const end = (box, title) => {
+    const words = [...document.querySelectorAll(`[data-testid="${box}"] [role="heading"], [data-testid="${box}"] h1`)].find(n => n.textContent === title)
+    for (let n = words; n; n = n.parentElement) {
+      const lined = [n, ...n.querySelectorAll('*')].find(m => parseFloat(getComputedStyle(m).borderBottomWidth) > 0)
+      if (lined) return Math.round(lined.getBoundingClientRect().bottom)
+    }
+    return null
+  }
+  const bottom = end('g-pane', 'Orchestrator')
+  return { bottom, level: bottom !== null && end('g-page', 'Needs you') === bottom }
+})
+
+// Width, height, the navigation's width, the docked orchestrator's.
+const SIZES = [[390, 844, 0, null], [744, 1133, 72, 340], [1024, 1366, 72, 360], [1280, 800, 232, 456]]
+const sizes = async colorScheme => {
+  for (const [width, height, side, dock] of SIZES) {
     await test(`${width} x ${height}, ${colorScheme}`, async () => {
       const { context, page, errors } = await open(width, height, colorScheme)
       const nav = await boxOf(page.getByTestId('nav-Needs'))
       assert.ok(nav.height >= 44 && nav.width >= 44, `a tab is ${nav.width} x ${nav.height}`)
+      assert.match(await page.getByTestId('nav-Needs').textContent(), /^Needs you\d+$/, 'Needs you says how many wait')
       const now = await frame(page)
       assert.equal(now.sideways, false)
       if (dock === null) {
@@ -86,8 +105,12 @@ for (const colorScheme of ['light', 'dark']) {
         await page.waitForTimeout(300)
         assert.deepEqual((await frame(page)).pane, null, 'a page is not left covered')
       } else {
-        assert.deepEqual([now.page, now.pane], [{ left: 72, width: width - 72 - dock }, { left: width - dock, width: dock }])
+        assert.deepEqual([now.page, now.pane], [{ left: side, width: width - side - dock }, { left: width - dock, width: dock }])
         assert.equal(await page.getByTestId('nav-orchestrator').count(), 0)
+        // From 1280 px each item is a row as wide as the sidebar; on the rail, a square with its words whole.
+        assert.ok(side === 232 ? nav.width > 200 && nav.height === 44 : nav.width < 72, `Needs you's item: ${JSON.stringify(nav)}`)
+        assert.equal(await cut(page), false, "the navigation's words are cut off")
+        assert.deepEqual(await heads(page), { bottom: 64, level: true }, "the page's head and the orchestrator's end at one line")
         await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
         await page.getByTestId('nav-Board').tap()
         await page.waitForTimeout(400)
@@ -102,7 +125,7 @@ for (const colorScheme of ['light', 'dark']) {
   }
 }
 
-await test('a phone on its side has the rail, with the orchestrator in it', async () => {
+const onItsSide = () => test('a phone on its side has the rail, with the orchestrator in it', async () => {
   const { context, page } = await open(594, 368)
   const nav = await boxOf(page.getByTestId('nav-Needs'))
   assert.ok(nav.x < 72 && nav.height >= 44 && nav.y < 120)
@@ -111,7 +134,7 @@ await test('a phone on its side has the rail, with the orchestrator in it', asyn
   await context.close()
 })
 
-await test('turning the window keeps the conversation, what is typed and the line being read', async () => {
+const turning = () => test('turning the window keeps the conversation, what is typed and the line being read', async () => {
   const { context, page, errors } = await open(744, 1133)
   await pane(page).fill('half a thought')
   /// The pane's list, and the text at its top edge.
@@ -123,8 +146,9 @@ await test('turning the window keeps the conversation, what is typed and the lin
     const rows = lines(list).map(n => ({ r: n.getBoundingClientRect(), n })).filter(({ r }) => r.height && r.bottom > top + 1).sort((a, b) => a.r.top - b.r.top)
     const same = list === (window.__list ??= list)
     const { r, n } = rows[0]
-    return { from: Math.round(list.scrollTop), text: n.textContent.slice(0, 40), through: (top - r.top) / r.height, same }
+    return { from: Math.round(list.scrollTop), text: n.textContent.slice(0, 40), through: (top - r.top) / r.height, height: r.height, same }
   })
+  const toHalf = async () => { const { through, height } = await read(); return (0.5 - through) * height }
   const turn = async (width, height) => { await page.setViewportSize({ width, height }); await page.waitForTimeout(900) }
   assert.equal((await read()).from, 0)
   await turn(1133, 744)
@@ -133,6 +157,9 @@ await test('turning the window keeps the conversation, what is typed and the lin
   await page.evaluate(() => { window.__list.scrollTop = 900 })
   await page.waitForTimeout(400)
   await page.evaluate(() => { window.__list.scrollTop = 1500 })
+  await page.waitForTimeout(400)
+  // Halfway down a line, so a pixel's rounding can't make the next one the top.
+  await page.evaluate(by => { window.__list.scrollTop += by }, await toHalf())
   await page.waitForTimeout(400)
   const was = await read()
   const same = async what => {
@@ -154,6 +181,8 @@ await test('turning the window keeps the conversation, what is typed and the lin
   await context.close()
 })
 
+// Side by side: each has its own browser context.
+await Promise.all([sizes('light'), sizes('dark'), onItsSide(), turning()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

@@ -545,7 +545,7 @@ const make = (t: Theme) => StyleSheet.create({
   head: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 6 },
   headText: { color: t.textMuted, fontSize: 13, fontWeight: '600' },
   headCount: { color: t.textFaint, fontSize: 13 },
-  line: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  line: { minHeight: 48, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
   pending: { opacity: 0.6 },
   pressed: { backgroundColor: t.bgSelected },
   title: { flex: 1, color: t.text, fontSize: 16 },

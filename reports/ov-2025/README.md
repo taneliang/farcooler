@@ -5,10 +5,10 @@ The frame is now one React Native component,
 client draws it through react-native-web. Both take their widths from one table,
 `services/glacier-core/src/select/layout.ts`.
 
-**One part of the acceptance is not met: the iOS Simulator screenshots.** This
-machine has no macOS, no Mac was online, and there was no GitHub login to start
-CI's. The script and an opt-in CI step are here but have never run on a Mac (see
-"Not shown").
+**Two parts of the acceptance are not met.** There are no iOS Simulator
+screenshots, and the project's visual review has not passed. An engine agent is
+given no GitHub login on purpose (ov-1943) and no Mac was online, so someone
+with a login has to start the Simulator run (see "Not shown").
 
 ## The bands
 
@@ -19,7 +19,7 @@ CI's. The script and an opt-in CI step are here but have never run on a Mac (see
 | 744 to 951 | rail | docked, 340 px |
 | 952 to 1099 | rail | docked, 360 px |
 | 1100 to 1279 | rail | docked, 400 px |
-| 1280 and up | the full 232 px sidebar | docked, 456 px |
+| 1280 and up | the full 232 px sidebar, in the app too | docked, 456 px |
 
 Rows are 48 px where the page itself is under 560 px, 44 under a finger, and 36
 with a mouse. On a tablet the web's Board rows used to be 44 px in 36 px slots,
@@ -32,7 +32,7 @@ so they overlapped; they no longer do.
 | 1. Bands, height rule and 44 px rows in one component | Met |
 | 2. Docked from 744 on every screen, full screen under it; rotation keeps the conversation and its scroll | Met on the web and in the app's React Native tree in Chromium. Not seen on a device |
 | 3. Captures at 390, 744, 1024 and 1280, light and dark | Web: met. App: taken through react-native-web. **iOS Simulator: not taken** |
-| 3. The visual review passes | I looked at the captures and fixed what I found (below). The project's own visual review has not run |
+| 3. The visual review passes | **Not met.** The engine's `design` step runs after the code review passes, so it has not run. A separate reviewer used its brief on these captures: the web passed, the app failed on one point, since fixed (below). The fix was not reviewed again |
 | 4. ov-1959 and ov-1976 closed as replaced | The manager had closed both, and ov-2038, before this work |
 
 ## What was checked
@@ -71,6 +71,33 @@ so they overlapped; they no longer do.
 - The app's web export drew Needs you half in the web's style, without its
   stylesheet. It now draws as the app does.
 
+## The second round
+
+The review sent this back because the app drew the rail at 1280 px. It now draws
+the 232 px sidebar, and `shell-shots.mjs` asserts it. Also fixed:
+
+- "Needs you" in bold filled the rail from edge to edge. The lit item is no
+  longer bold, and larger text wraps.
+- The orchestrator's head was 8 px shorter than the page's. It now takes the
+  height the platform's header reports.
+- The page's header was off the palette in dark.
+- `ios-shell-shots.sh` would have failed on its first line on a Mac. It now runs
+  through with stand-ins for `xcrun`, `sips` and `PlistBuddy`, which shows its
+  logic but not that a Simulator does what it asks.
+
+A separate reviewer then worked from `reports/ov-1921/design-brief.txt`:
+
+| Finding | State |
+|---|---|
+| App: Needs you had no count in the navigation (the one failure) | Fixed, asserted at every width |
+| App: the rail's label had 3 px each side | Fixed: 5 px |
+| App: a two-line title sat close to its card's top | Fixed: 8 px |
+| App: the page's title and "Orchestrator" are in different fonts, 2 px apart | Open. It may be the web export only; look on the Simulator, and at whether iOS centers the page's title |
+| Web: the frame check's page has a bare text box, not the real composer | Not a product fault; the web captures don't show the composer |
+| Web: "Landed today" checks are teal in some captures, green in others | Not traced; perhaps caught mid-fade |
+
+It did not open the `web-594` and `runner` captures.
+
 ## Choices
 
 - **456 px starts at 1280, not 1376,** so the desktop web client is unchanged
@@ -90,11 +117,14 @@ so they overlapped; they no longer do.
 
 ## Not shown
 
-- **iOS Simulator.** On a Mac:
-  `services/native/scripts/ios-shell-shots.sh <test build's .app> <folder>`. Or
-  run the Native workflow by hand with `shell_shots` on, about 10 more minutes.
-  It covers an iPhone, an iPad mini (744) and a 13-inch iPad, upright, light and
-  dark. It doesn't turn them.
+- **iOS Simulator.** Once this branch is on GitHub, with a login that can start
+  workflows: `gh workflow run native.yml --ref <branch> -f shell_shots=true`,
+  then take `shell-shots` from the run's `ios-simulator` artifact. Or on a Mac:
+  `services/native/scripts/ios-shell-shots.sh <test build's .app> <folder>`.
+  It takes 24 pictures, light and dark: an iPhone, an iPad mini (744), and a
+  13-inch iPad upright (1024) and on its side (1366 or 1376, the sidebar's band).
+  `simctl` can't turn a device, so the last is a copy of the app that allows only
+  landscape. That trick is untried: check those pictures show the sidebar.
 - **Android,** and the pane on a device: ov-2031.
 
 ## Captures
@@ -110,6 +140,7 @@ so they overlapped; they no longer do.
 | App 744 | ![](shots/app-744-needs-light.png) | ![](shots/app-744-needs-dark.png) |
 | App 1024 | ![](shots/app-1024-needs-light.png) | ![](shots/app-1024-needs-dark.png) |
 | App 1280 | ![](shots/app-1280-needs-light.png) | ![](shots/app-1280-needs-dark.png) |
+| App 1280, Board | ![](shots/app-1280-board-light.png) | ![](shots/app-1280-board-dark.png) |
 
 "App" is the app's React Native tree through react-native-web in Chromium, not a
 device.

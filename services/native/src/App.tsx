@@ -20,13 +20,15 @@
 /// each is its own JavaScript world, and gets the fixture's answers as props.
 
 import { DefaultTheme, DarkTheme, NavigationContainer, useNavigationContainerRef, type LinkingOptions } from '@react-navigation/native'
+import { useHeaderHeight } from '@react-navigation/elements'
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { GlacierContext } from '@farcooler/glacier-core/select/hooks'
+import { needCount } from '@farcooler/glacier-core/select/agents'
+import { GlacierContext, useSelector } from '@farcooler/glacier-core/select/hooks'
 import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
 import type { BoardWords } from '@farcooler/web-client/glacier/screens/Board'
@@ -222,6 +224,12 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   useEffect(() => source ? testSetup?.watchThread(glacier, workspace) : undefined, [glacier, source, workspace])
   const dark = useColorScheme() === 'dark'
   const t = useTheme()
+  // The page's header by the tokens, like the pane's head beside it.
+  const theme = useMemo(() => {
+    const base = dark ? DarkTheme : DefaultTheme
+    return { ...base, colors: { ...base.colors, primary: t.accentText, background: t.bgPanel, card: t.bgPanel, text: t.text, border: t.border } }
+  }, [dark, t])
+  const [headHeight, setHeadHeight] = useState(0)
   // From 744 px the pane is docked beside the page; under it, it is full screen while `open`.
   const win = useWindowDimensions()
   const layout = useLayout()
@@ -256,14 +264,15 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
     <GlacierContext.Provider value={glacier}>
       <SafeAreaProvider>
         <Frame layout={layout} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
-          nav={<AppNav foot={layout.nav === 'tabs'} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={go} items={[
+          nav={<Nav nav={layout.nav} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={go} items={[
             ...(dock === null ? [{ id: 'orchestrator', label: words.screens.home }] : []),
             { id: 'Needs', label: words.screens.needs }, { id: 'Board', label: words.screens.board }, { id: 'Home', label: words.more },
           ]} />}
           page={
-            <NavigationContainer ref={nav} linking={address ? connected : linking} theme={dark ? DarkTheme : DefaultTheme}
+            <NavigationContainer ref={nav} linking={address ? connected : linking} theme={theme}
               onReady={() => setPage(nav.getCurrentRoute()?.name)} onStateChange={moved}>
-              <Stack.Navigator>
+              <Stack.Navigator screenOptions={{ headerTitleStyle: styles.title }}
+                screenLayout={({ children }) => <><HeadHeight onHeight={setHeadHeight} />{children}</>}>
                 <Stack.Screen name="Home" options={{ title: 'Far Cooler' }}>
                   {props => <Home {...props} screens={words.screens} source={source} />}
                 </Stack.Screen>
@@ -291,22 +300,35 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
               </Stack.Navigator>
             </NavigationContainer>
           }
-          pane={<Pane title={words.orchestrator} foot={layout.nav === 'tabs'}>{pane}</Pane>} />
+          pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'}>{pane}</Pane>} />
       </SafeAreaProvider>
       <StatusBar style="auto" />
     </GlacierContext.Provider>
   )
 }
 
+/// The navigation, with how many things wait on the person beside Needs you, as on the web.
+function Nav(props: ComponentProps<typeof AppNav>): ReactNode {
+  const count = useSelector(needCount)
+  return <AppNav {...props} items={props.items.map(item => item.id === 'Needs' ? { ...item, count } : item)} />
+}
+
+/// Says how tall the page's header is, the safe area's top included: the platform's own, so the pane's head can match it.
+function HeadHeight({ onHeight }: { onHeight(height: number): void }): null {
+  const height = useHeaderHeight()
+  useEffect(() => { if (height > 0) onHeight(height) }, [height, onHeight])
+  return null
+}
+
 /// What the pane's box holds: its own head, level with the page's, and the thread within the safe area's edges. With
 /// tabs at the foot, those have the bottom edge.
-function Pane({ title, foot, children }: { title: string; foot: boolean; children: ReactNode }): ReactNode {
+function Pane({ title, headHeight, foot, children }: { title: string; headHeight: number; foot: boolean; children: ReactNode }): ReactNode {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   return (
     <View style={[styles.pane, { backgroundColor: t.bgPanel, paddingRight: insets.right, paddingBottom: foot ? 0 : insets.bottom }]}>
-      <View style={[styles.paneHead, { paddingTop: insets.top, borderBottomColor: t.border }]}>
-        <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }} accessibilityRole="header">{title}</Text>
+      <View style={[styles.paneHead, { height: headHeight || insets.top + 56, paddingTop: insets.top, borderBottomColor: t.border }]}>
+        <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{title}</Text>
       </View>
       {children}
     </View>
@@ -330,5 +352,6 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   link: { borderRadius: 14, padding: 16, gap: 4 },
   pane: { flex: 1 },
-  paneHead: { justifyContent: 'center', paddingHorizontal: 16, minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth, boxSizing: 'content-box' },
+  paneHead: { justifyContent: 'center', paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+  title: { fontSize: 17, fontWeight: '600' },
 })

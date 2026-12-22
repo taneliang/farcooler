@@ -6,16 +6,24 @@
 // component. The pane against a real runner is scripts/runner-walk.mjs.
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import { localLine, offsetOf, paneSays, placeAt } from '../src/pane.ts'
 import { blocks, spans } from '../src/prose.ts'
 import { runnerSource } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
+import { NAV_WIDTH } from '@farcooler/glacier-core/select/layout'
 import { orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
 import { NO_DRAFT } from '@farcooler/glacier-core/store/store'
 
 const settle = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise(done => setTimeout(done, 0)) }
+
+test("the app's rail and sidebar are as wide as the web's (tokens.css)", () => {
+  const tokens = readFileSync(new URL('../../web/src/client/tokens.css', import.meta.url), 'utf8')
+  assert.ok(tokens.includes(`--sidebar-rail-w: ${NAV_WIDTH.rail}px;`))
+  assert.ok(tokens.includes(`--sidebar-w: ${NAV_WIDTH.full}px;`))
+})
 
 test('the line at the top of the view stays there when every row wraps to a new width', () => {
   const lines = ['new', 'b', 'c', 'old']

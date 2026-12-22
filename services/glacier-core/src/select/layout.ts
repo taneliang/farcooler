@@ -30,6 +30,9 @@ export const DOCK_MIN = 744
 /// A shorter window than this has no height for tabs at the foot (a phone on its side).
 export const SHORT_MAX = 479
 
+/// How wide the navigation at the side is: tokens.css's --sidebar-rail-w and --sidebar-w, which the web draws (a test holds them equal).
+export const NAV_WIDTH = Object.freeze({ rail: 72, full: 232 } as const)
+
 /// Each layout and the width it starts at. The same object for every size
 /// that draws the same, so a window being dragged draws only at an edge.
 const STEPS: readonly (readonly [from: number, layout: Layout])[] = Object.freeze([

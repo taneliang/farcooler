@@ -17,7 +17,7 @@ widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
     npx expo export --platform web --output-dir DIR
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
-    scripts/ios-shell-shots.sh <test build's .app> SHOTS                 on Simulators (a Mac)
+    scripts/ios-shell-shots.sh <test build's .app> SHOTS                 on Simulators (a Mac), the 13-inch iPad on its side too
 
 To take the Simulator screenshots in CI, run the Native workflow by hand with
 `shell_shots` on; they are in its `ios-simulator` artifact.

@@ -399,7 +399,7 @@ function Question({ id, shared }: { id: string; shared: Shared }): ReactNode {
       <Pressable onPress={() => shared.onOpenNeeds(need)} accessibilityRole="button" style={({ pressed }) => [styles.live, pressed && styles.pressed]}>
         <Glyph glyph="ask" theme={shared.theme} />
         <Text style={[styles.text, styles.flex]} numberOfLines={1}>{need.who}: {need.text}</Text>
-        <Text style={styles.time}>{shared.words.openOnNeeds}</Text>
+        <Text style={[styles.time, styles.beside]}>{shared.words.openOnNeeds}</Text>
       </Pressable>
     )
   }
@@ -499,6 +499,8 @@ const make = (t: Theme) => StyleSheet.create({
   notice: { color: t.textMuted, fontSize: 14, fontStyle: 'italic' },
   note: { color: t.textFaint, fontSize: 12, alignSelf: 'flex-end' },
   time: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  // Level with a line of `text` beside it.
+  beside: { lineHeight: 21 },
   turnRow: { paddingHorizontal: 16, paddingVertical: 6, alignItems: 'flex-end', gap: 2 },
   turn: { backgroundColor: t.bgCard, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '88%' },
   turnText: { color: t.text, fontSize: 15, lineHeight: 21 },

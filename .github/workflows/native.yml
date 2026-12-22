@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       shell_shots:
-        description: Also take the frame's screenshots on a phone and two iPads (ov-2025), about 10 minutes
+        description: Also take the frame's screenshots on a phone and two iPads, one also on its side (ov-2025), 10 to 25 minutes
         type: boolean
         default: false
 
@@ -112,8 +112,8 @@ jobs:
     env:
       FC_TEST_BUILD: '1'
     # The first run took 28 minutes, 11 of them Xcode and 8 the Simulator's
-    # boot (reports/ov-1972).
-    timeout-minutes: 45
+    # boot (reports/ov-1972). The frame's screenshots boot two iPads more.
+    timeout-minutes: ${{ inputs.shell_shots && 75 || 45 }}
     defaults:
       run:
         working-directory: services/native
@@ -196,7 +196,7 @@ jobs:
       # Only when asked for by hand: a push or a pull request leaves it out.
       - name: The frame's screenshots
         if: inputs.shell_shots
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: |
           scripts/ios-shell-shots.sh "$APP" "$RUNNER_TEMP/shell-shots"
           node scripts/lap.mjs shell-shots
