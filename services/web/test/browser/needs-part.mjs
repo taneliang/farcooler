@@ -27,7 +27,8 @@
 //   opened;
 // - an empty reply's hint is the browser's muted placeholder;
 // - an open item's title wraps where it must, and one line of it is as tall as a
-//   closed row, at 390, 1024 (also by touch) and 1280 px;
+//   closed row, at 390, 1024 (also by touch) and 1280 px; its glyph, id and age
+//   are on the title's first line, however many it has;
 // - at 1280 and 390 px, light and dark: no sideways scroll, no console
 //   error, no CSP violation.
 //
@@ -654,20 +655,36 @@ await test('a phone: 48 px rows without the id, 40 px answers', async page => {
   assert(buttons.every(h => h === 40), `answers are ${buttons.join(', ')} px`)
 }, PHONE)
 
+// How far the open item's glyph, id, note and age sit from the middle of its title's first line.
+const offFirstLine = page => page.locator('.g-need[data-open] .g-need-line').evaluate(line => {
+  const middle = box => box.top + box.height / 2
+  const text = document.createRange()
+  text.selectNodeContents(line.querySelector('.g-title'))
+  const first = middle(text.getClientRects()[0])
+  return [...line.querySelectorAll('.ui-status, .g-key, .g-need-meta, .g-age')].filter(n => n.getClientRects().length)
+    .map(n => ({ what: n.getAttribute('class'), off: middle(n.getBoundingClientRect()) - first }))
+})
+async function onFirstLine(page, id) {
+  const parts = await offFirstLine(page)
+  assert(parts.length >= 2, 'the glyph and the age are here, or this checks nothing')
+  assert(parts.every(p => Math.abs(p.off) <= 1), `${id}'s parts are off its title's first line: ${JSON.stringify(parts)}`)
+}
+
 // Beside the docked orchestrator the open item's title wraps: it is the question being answered (ov-2025).
-for (const [width, colorScheme] of [[744, 'light'], [768, 'light'], [768, 'dark'], [1024, 'light'], [390, 'light']]) {
-  await test(`at ${width}, ${colorScheme}, the open item's title is whole, also with Reply open; closed rows keep one line`, async page => {
+for (const [width, colorScheme, touch = false] of [[744, 'light'], [768, 'light'], [768, 'dark'], [1024, 'light'], [1024, 'dark'], [1024, 'light', true], [1280, 'light'], [1280, 'dark'], [390, 'light'], [390, 'dark']]) {
+  await test(`at ${width}, ${colorScheme}${touch ? ', by touch' : ''}, the open item's title is whole, also with Reply open; closed rows keep one line`, async page => {
     const cut = () => page.locator('.g-need[data-open] .g-title').evaluate(n => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight)
     const line = page.locator('.g-need[data-open] .g-need-line')
-    const row = width < 1000 ? 48 : 36
+    const row = width < 1000 ? 48 : touch ? 44 : 36
     const check = async (id, name) => {
       assert.equal(await openId(page), id)
       assert.equal(await cut(), false, `${id}'s title is cut`)
       const inside = await line.evaluate(n => { const [box, title] = [n, n.querySelector('.g-title')].map(x => x.getBoundingClientRect()); return title.top >= box.top + 7 && title.bottom <= box.bottom - 7 })
       assert.equal(inside, true, `${id}'s line grows with its title`)
+      await onFirstLine(page, id)
       const closed = await page.$$eval('.g-need:not([data-open]) .g-need-line', rows => rows.map(r => r.getBoundingClientRect().height))
       assert(closed.every(h => h === row), `closed rows are ${closed.join(', ')} px`)
-      if (out) await page.screenshot({ path: join(out, `open-${name}-${width}-${colorScheme}.png`) })
+      if (out) await page.screenshot({ path: join(out, `open-${name}-${width}-${colorScheme}${touch ? '-touch' : ''}.png`) })
     }
     await check(ALL[0], 'question')
     await focusList(page)
@@ -678,8 +695,20 @@ for (const [width, colorScheme] of [[744, 'light'], [768, 'light'], [768, 'dark'
     await check(ALL[3], 'approve')
     // The long one is over a line here, or this checks nothing.
     assert((await line.boundingBox()).height > row, 'the long title takes more than one line')
+    // A title of two lines at every width, with a note, on an item that takes a reply.
+    await page.evaluate(id => window.__frame.runner.push({ kind: 'needs' }, { need: { put: [{
+      id, v: 2, text: '', runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: 0, since: Date.now() - 6 * 60_000, counted: true, glyph: 'ask', answers: [],
+      key: 'ov-1747', about: 'Decision on', ticket: 'ov-1747', task: 't1747', meta: '+1,140 −612', body: 'It takes about 25 minutes.', reply: { task: 't1747' },
+      title: 'Run the dead-hold test 50 times on studio, or 10 times here and the rest after the landing queue is empty?',
+    }] } }), ALL[0])
+    await page.locator(`.g-need[data-need="${ALL[0]}"] .g-need-line`).click()
+    await focusList(page)
+    await page.keyboard.press('r')
+    await page.getByRole('textbox', { name: 'Your reply' }).waitFor()
+    await check(ALL[0], 'long-reply')
+    assert((await line.boundingBox()).height > row, 'the long title takes more than one line with Reply open')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-  }, { width, height: 1024, colorScheme })
+  }, { width, height: 1024, colorScheme, touch })
 }
 
 // An open item whose title fits on one line keeps the closed row's height, also with
@@ -696,6 +725,7 @@ for (const [width, colorScheme, touch = false] of [[390, 'light'], [390, 'dark']
       assert.equal(lines, 1, 'the title is on one line here, or this checks nothing')
       const heights = await page.$$eval('.g-need-line', rows => rows.map(r => r.getBoundingClientRect().height))
       assert(heights.length > 1 && heights.every(h => h === row), `the open and closed rows are ${heights.join(', ')} px`)
+      await onFirstLine(page, 'the open item')
     }
     await check()
     await focusList(page)

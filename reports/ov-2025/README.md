@@ -167,6 +167,26 @@ report didn't say so.
   1024 by touch, also with Reply open. It failed before the fix.
 - The two 768 px Needs you captures above were taken again.
 
+## The seventh round
+
+When the open item's title wrapped, its glyph, ticket id and age were centered
+on the whole title, 10 px below its first line for a two-line title.
+
+- They now sit on the first line, as does the note (`+1,140 −612`). A one-line
+  title looks as it did, at 36, 44 and 48 px.
+- `needs-part.mjs` checks each part against the title's first line at 390, 768,
+  1024 and 1280 px, light and dark, at 744 in light, and at 1024 by touch, also
+  with Reply open. It failed before the fix, by 10 px. ov-1760 takes no
+  reply, so the Reply check gives ov-1747 a longer title.
+- The 768 px captures above were taken again.
+- The app centers these parts the same way in its own styles
+  (`services/native/src/shared/Needs.tsx`, `line`). The review was about the web
+  and found no problem in the app, so that is unchanged.
+
+| ov-1760, 1024 | Reply open on a long title, 390 |
+|---|---|
+| ![](shots/web-1024-needs-wrapped-light.png) | ![](shots/web-390-reply-wrapped-dark.png) |
+
 ## Choices
 
 - **456 px starts at 1280, not 1376,** so the desktop web client is unchanged
