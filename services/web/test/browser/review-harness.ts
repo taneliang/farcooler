@@ -32,7 +32,6 @@ function show(): void {
   }, {
     current: () => runner,
     workflow: new WorkflowSessionPort(() => ({ account: 'fixture', host: 'canary', session: runner as never }), localStorage),
-    openWorkflow: () => {},
     approvalResult: raw => JSON.parse(raw).receipt.result.Ok !== undefined ? 'Approval accepted' : 'Approval refused',
     failure: error => error.what === 'review_stale' ? 'The candidate or diff changed. Refresh before continuing.' : error.message,
     storageKey: 'fixture-review:',

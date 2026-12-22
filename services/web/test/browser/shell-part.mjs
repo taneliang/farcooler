@@ -17,9 +17,6 @@
 //   lost terminals are one line under Agents that opens their sheet;
 // - a finished orchestrator's notification is closed once its pane shows (ov-1926);
 // - news of main and of landings is closed once Landings or its ticket shows, not when the frame reads them (ov-1926);
-// - Workflow Runs fills the page area at 390, 768, 1024 and 1280 px, and
-//   Cancel Run is outlined in the danger colour beside a filled Approve; a
-//   step that lost its receipt is resolved there;
 // - at 390, 1100 and 1280 px: no sideways scroll, no page error.
 //
 //   node test/browser/layout-check.mjs page --part shell
@@ -242,8 +239,8 @@ if (out) for (const width of [1280, 390]) await test(`Settings pictured at ${wid
   }
 }, { width })
 
-await test('the palette runs what the old footer and head did: Workflow Runs, Keyboard Shortcuts, New Terminal, Add a New Runner', async page => {
-  for (const [name, wanted] of [['Workflow Runs', ['tool', 'workflow']], ['Keyboard Shortcuts', ['tool', 'shortcuts']], ['Start Work', ['start work']], ['Add a New Runner', ['add runner']]]) {
+await test('the palette runs what the old footer and head did: Keyboard Shortcuts, New Terminal, Add a New Runner', async page => {
+  for (const [name, wanted] of [['Keyboard Shortcuts', ['tool', 'shortcuts']], ['Start Work', ['start work']], ['Add a New Runner', ['add runner']]]) {
     await page.keyboard.press('Control+k')
     const dialog = page.getByRole('dialog')
     await dialog.waitFor()
@@ -253,63 +250,6 @@ await test('the palette runs what the old footer and head did: Workflow Runs, Ke
     assert.deepEqual((await asked(page)).at(-1), wanted, name)
   }
 })
-
-// Workflow Runs is a page: its dialog is opened in place, so a sheet's width and margin must not reach it (ov-1760).
-for (const width of [390, 768, 1024, 1280]) await test(`Workflow Runs fills the page at ${width}, and Cancel Run is outlined, not filled like Approve`, async page => {
-  const cancel = page.locator('#workflow-runs').getByRole('button', { name: 'Cancel Run', exact: true })
-  await cancel.waitFor()
-  const { sheet, area } = await page.evaluate(() => {
-    const at = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }
-    return { sheet: at('#workflow-runs'), area: at('.g-page > .page') }
-  })
-  assert.deepEqual(sheet, area, 'Workflow Runs does not fill the page area')
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways')
-  for (const scheme of ['light', 'dark']) {
-    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
-    const drawn = await page.evaluate(() => {
-      const probe = document.createElement('p')
-      probe.style.color = 'var(--danger-text)'
-      document.body.append(probe)
-      const danger = getComputedStyle(probe).color
-      probe.remove()
-      const of = kind => { const s = getComputedStyle(document.querySelector(`.workflow-action-${kind}`)); return { fill: s.backgroundColor, color: s.color, ring: s.boxShadow } }
-      return { danger, approve: of('primary'), cancel: of('destructive') }
-    })
-    assert.equal(drawn.cancel.color, drawn.danger, `${scheme}: Cancel Run is not in the danger colour`)
-    assert.equal(drawn.cancel.fill, 'rgba(0, 0, 0, 0)', `${scheme}: Cancel Run is filled`)
-    assert.ok(drawn.cancel.ring.includes('inset'), `${scheme}: Cancel Run has no outline`)
-    assert.notEqual(drawn.approve.fill, drawn.cancel.fill, `${scheme}: Approve is not filled`)
-    if (out) await page.screenshot({ path: join(out, `workflow-approval-${scheme}-${width}.png`) })
-  }
-}, { width, query: '?page=workflow' })
-
-// A ticket whose step lost its receipt is in no landing, so its own run is where a person ends it (ov-1760).
-for (const width of [390, 768, 1024, 1280]) await test(`a lost step is resolved from its run at ${width}, with what each press does above it`, async page => {
-  const runs = page.locator('#workflow-runs')
-  const resolve = runs.getByRole('button', { name: 'Resolve Step', exact: true })
-  const cancellation = runs.getByRole('button', { name: 'Resolve Cancellation', exact: true })
-  await cancellation.waitFor()
-  for (const scheme of ['light', 'dark']) {
-    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' })
-    if (out) await page.screenshot({ path: join(out, `workflow-lost-${scheme}-${width}.png`), fullPage: true })
-  }
-  const laid = await page.evaluate(() => {
-    const at = n => { const r = n.getBoundingClientRect(); return { x: r.x, top: r.top, bottom: r.bottom, tag: n.tagName } }
-    return { wide: document.documentElement.scrollWidth <= innerWidth, blocks: [...document.querySelectorAll('.workflow-repair')].map(b => [...b.children].map(at)) }
-  })
-  assert.ok(laid.wide, 'the page scrolls sideways')
-  assert.deepEqual(laid.blocks.map(b => b.map(n => n.tag)), [['P', 'BUTTON'], ['P', 'LABEL', 'BUTTON']])
-  const rows = laid.blocks.flat()
-  for (const [i, row] of rows.entries()) {
-    assert.equal(row.x, rows[0].x, 'the repairs do not share an edge')
-    if (i) assert.ok(row.top >= rows[i - 1].bottom, 'a repair\u2019s sentence, box and button are not one under another')
-  }
-  await resolve.click()
-  await runs.getByRole('status').filter({ hasText: 'resolve: ' }).waitFor()
-  await runs.getByRole('textbox', { name: 'What You Checked' }).fill('Its processes have ended.')
-  await cancellation.click()
-  await runs.getByRole('status').filter({ hasText: 'resolve_cancellation: Its processes have ended.' }).waitFor()
-}, { width, query: '?page=workflow&run=lost_cancellation' })
 
 await test('the key map offers rebinding the app\'s own commands', async page => {
   await page.keyboard.press('Shift+?')

@@ -1,5 +1,5 @@
 import type { WorkError } from './work-screen'
-import type { WorkflowAction, WorkflowPort } from './workflow'
+import type { WorkflowAction, WorkflowPort } from './workflow-session'
 
 type Position = {
   comparison: 'branch' | 'local'
@@ -19,7 +19,7 @@ type Line = {
   oldNumber?: number; newNumber?: number; position: Position; comments: { actor: string; body: string }[]
 }
 type ChangeView = {
-  title: string; branch: string; summary: string; notice?: string; baseWarning?: string; empty: string; refresh: string; workflow: string
+  title: string; branch: string; summary: string; notice?: string; baseWarning?: string; empty: string; refresh: string
   position: Position; marks: unknown
   comparisons: { label: string; position: Position; selected: boolean }[]
   files: { path: string; oldPath?: string; stats?: string; reviewed?: string; position: Position }[]
@@ -47,7 +47,6 @@ export interface ReviewOptions {
   failure(error: WorkError): string
   approvalResult(raw: string): string
   workflow: WorkflowPort
-  openWorkflow(): void
   storageKey: string
 }
 
@@ -203,7 +202,7 @@ export function mountReview(root: HTMLElement, scroll: HTMLElement, options: Rev
       choice.setAttribute('aria-pressed', String(comparison.selected))
       actions.append(choice)
     }
-    actions.append(button(view.refresh, () => void read()), button(view.workflow, options.openWorkflow))
+    actions.append(button(view.refresh, () => void read()))
     article.append(actions)
     if (!view.files.length) {
       article.append(el('p', view.empty))

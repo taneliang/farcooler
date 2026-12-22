@@ -84,10 +84,3 @@ pub(super) fn action_label(kind: &ActionKind, style: Style) -> String {
 /// What cancelling says on a run that has already failed: the engine closes it, and nothing is running to cancel.
 pub(super) fn close_label(style: Style) -> String { style.label("Close run") }
 pub(super) fn run_label(style: Style) -> String { style.label("Workflow run") }
-pub(super) fn rework_form(max_bytes: usize, style: Style) -> ActionForm {
-    ActionForm {
-        action: ActionKind::RequestRework, label: style.label("Rework reason"),
-        help: "Explain what needs to change. This text is retained with your decision.".into(),
-        submit_label: action_label(&ActionKind::RequestRework, style), max_bytes,
-    }
-}

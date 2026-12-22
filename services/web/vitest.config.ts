@@ -20,10 +20,10 @@ export default defineWorkersConfig({
     // helpers) that workerd's module loader can't run: bundled to ESM first, as
     // @cloudflare/vitest-pool-workers advises for CommonJS dependencies.
     deps: { optimizer: { ssr: { enabled: true, include: ['react-native-web'] } } },
-    // The workflow card's two Node scripts take a compiled-modules directory
-    // as an argument, so vitest running them bare would only fail. They run
+    // The approval journal's Node script takes a compiled-modules directory
+    // as an argument, so vitest running it bare would only fail. It runs
     // through scripts/workflow-test.mjs (npm run test:workflow).
-    exclude: ['test/needs.test.ts', 'test/fleet.test.ts', 'test/scope.test.ts', 'test/web-push-worker.test.ts', 'test/shared-hub.test.ts', '**/node_modules/**', 'test/workflow.test.mjs', 'test/workflow-session.test.mjs'],
+    exclude: ['test/needs.test.ts', 'test/fleet.test.ts', 'test/scope.test.ts', 'test/web-push-worker.test.ts', 'test/shared-hub.test.ts', '**/node_modules/**', 'test/workflow-session.test.mjs'],
     poolOptions: {
       workers: {
         singleWorker: true,

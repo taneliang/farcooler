@@ -265,11 +265,6 @@ async function workstationWalk(page) {
   for (let i = 0; i < 5 && !await page.locator('.g-plan-row[data-row="bil-7"][data-active]').count(); i++) await page.keyboard.press('j')
   await page.keyboard.press('Enter')
   await page.locator('.g-ticket-page .g-activity').waitFor()
-  await runCommand(page, 'Workflow Runs')
-  await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
-  await oneFilled(page, 'workflow runs')
-  await page.goBack()
-  await page.locator('.g-ticket-page').waitFor()
   await page.goBack()
   await planned.waitFor()
   assert(await planned.evaluate(row => {
@@ -279,19 +274,16 @@ async function workstationWalk(page) {
   }), 'Back from a ticket did not return to its line of the Plan')
   await page.goForward()
   await page.locator('.g-ticket-page').waitFor()
-  await page.goForward()
-  await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
 
   // The reload is checked beside the pane again: a phone shows one of the two at a time.
   await page.setViewportSize({ width: 1280, height: 800 })
   const before = touches
   await page.reload()
   await connectIfAsked(page)
-  await page.locator('#workflow-runs[open]').getByText('No workflow runs.').waitFor()
+  await page.locator('.g-ticket-page').waitFor()
   await draft.waitFor()
   assert(await draft.inputValue() === 'Keep the invoice export draft here.', 'reload lost the orchestrator draft')
   assert(touches === before, 'restoring the page after a reload needed a passkey touch')
-  await page.keyboard.press('Escape')
   await openTerminal(page, 'billing shell')
   const billing = await pickedSpace(page)
   await pickSpace(page, (await spaceOptions(page))[0])

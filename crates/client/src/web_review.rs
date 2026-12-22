@@ -381,7 +381,6 @@ impl<'a> Candidate<'a> {
                 }),
             "editor": (web_board::can_write(scope) && !position.line.is_empty())
                 .then_some(json!({"label":"Inline comment", "submit":"Post comment"})),
-            "workflow": "Workflow Runs",
             "approval": approval.map(|(item, action)| json!({"item":item, "action":action})),
             "verdict": verdict,
         })

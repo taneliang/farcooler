@@ -15,7 +15,6 @@ enum Page {
     Landings,
     Ticket,
     Terminal,
-    Workflow,
 }
 
 #[derive(Deserialize)]
@@ -53,7 +52,6 @@ enum Command {
     Needs,
     Board,
     Plan,
-    Workflow,
     ClosePage,
     StartWork,
     RenameTerminal,
@@ -69,7 +67,6 @@ impl Command {
             Self::Needs => "Needs You",
             Self::Board => "Board",
             Self::Plan => "Plan",
-            Self::Workflow => "Workflow Runs",
             Self::ClosePage => "Close Page",
             Self::StartWork => "New Terminal",
             Self::RenameTerminal => "Rename Terminal",
@@ -126,8 +123,8 @@ struct Action<'a> {
     enabled: bool,
 }
 
-const COMMANDS: [Command; 11] = [
-    Command::Shortcuts, Command::Needs, Command::Board, Command::Plan, Command::Workflow, Command::ClosePage,
+const COMMANDS: [Command; 10] = [
+    Command::Shortcuts, Command::Needs, Command::Board, Command::Plan, Command::ClosePage,
     Command::StartWork, Command::RenameTerminal, Command::CloseTerminal, Command::RecoverTerminal, Command::Tickets,
 ];
 
@@ -145,11 +142,11 @@ impl Context {
 
     fn allowed(&self, command: Command) -> bool {
         match command {
-            Command::Board | Command::Workflow => self.workspace,
+            Command::Board => self.workspace,
             Command::Tickets => self.screen,
             Command::StartWork | Command::RenameTerminal | Command::CloseTerminal | Command::RecoverTerminal =>
                 self.work_label(command).is_some(),
-            Command::ClosePage => matches!(self.page, Page::Ticket | Page::Workflow),
+            Command::ClosePage => matches!(self.page, Page::Ticket),
             _ => true,
         }
     }
@@ -163,7 +160,6 @@ impl Context {
             Command::Needs => Effect::Navigate { page: Page::Needs },
             Command::Board => Effect::Navigate { page: Page::Board },
             Command::Plan => Effect::Navigate { page: Page::Plan },
-            Command::Workflow => Effect::Navigate { page: Page::Workflow },
             Command::ClosePage => Effect::ClosePage,
             Command::Tickets => Effect::Tickets,
             Command::StartWork | Command::RenameTerminal | Command::CloseTerminal | Command::RecoverTerminal =>
@@ -235,7 +231,7 @@ pub fn json(request: &str) -> String {
 /// Restore a page when its workspace or ticket can still be read.
 pub fn page_available(page: &str, workspace: bool, ticket: bool) -> bool {
     match page {
-        "board" | "landings" | "workflow" => workspace,
+        "board" | "landings" => workspace,
         "ticket" => ticket,
         _ => true,
     }
@@ -265,7 +261,6 @@ mod tests {
 
     #[test]
     fn pages_come_back_only_when_their_workspace_or_ticket_can_be_read() {
-        assert!(!page_available("workflow", false, true));
         assert!(!page_available("landings", false, true) && page_available("landings", true, false));
         assert!(!page_available("board", false, false) && page_available("board", true, false));
         assert!(!page_available("ticket", true, false));
@@ -285,7 +280,7 @@ mod tests {
         none["start_work"] = Value::Null;
         assert_eq!(run(&none, "start_work")["kind"], "none");
         assert_eq!(run(&context("board"), "close_page")["kind"], "none");
-        assert_eq!(run(&context("workflow"), "close_page")["kind"], "close_page");
+        assert_eq!(run(&context("ticket"), "close_page")["kind"], "close_page");
     }
 
     #[test]

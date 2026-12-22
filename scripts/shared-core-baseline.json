@@ -21,9 +21,7 @@
   "services/web/src/client/start.ts": 6,
   "services/web/src/client/terminal.ts": 1,
   "services/web/src/client/vault.ts": 2,
-  "services/web/src/client/workflow-session.ts": 33,
-  "services/web/src/client/workflow-view.ts": 5,
-  "services/web/src/client/workflow.ts": 5
+  "services/web/src/client/workflow-session.ts": 22
  },
  "exempt": {
   "services/web/src/client/app.ts": 12,

@@ -112,60 +112,6 @@
         "iteration": 1,
         "label": "Workflow Run",
         "latestEvidence": null,
-        "page": {
-          "copyLabel": "Copy",
-          "details": [
-            {
-              "title": "Run",
-              "value": "ba5b9a98",
-              "whole": "wf1:ba5b9a9883cce864560ee1747ed5217908fbcfbf7f5af4904a5956a542c9b4ad"
-            },
-            {
-              "title": "Workflow",
-              "value": "0a740686",
-              "whole": "wf1:0a740686b5ad6d54baf07ba7c6ab18182102b893a8fcb301be9e952f340234a2"
-            },
-            {
-              "title": "Operation",
-              "value": "953e6303",
-              "whole": "wf1:953e63034f7bdfd96ac93484937dfd1252069b28a4e52f2b4096f8fb2a91cf0c"
-            },
-            {
-              "title": "Attempt",
-              "value": "1"
-            }
-          ],
-          "detailsLabel": "Details",
-          "more": [
-            "This run has entered a rework iteration."
-          ],
-          "outcome": "Waiting for a slot",
-          "reason": "Waiting for a slot. The runner has not reported a live claim.",
-          "retryLabel": "Try Again",
-          "steps": [
-            {
-              "label": "Wait for base",
-              "state": "Done"
-            },
-            {
-              "label": "Combine changes",
-              "state": "Done"
-            },
-            {
-              "label": "Run gate",
-              "state": "Waiting for a slot"
-            },
-            {
-              "label": "Push changes",
-              "state": "Not started"
-            },
-            {
-              "label": "Wait for CI",
-              "state": "Not started"
-            }
-          ],
-          "ticket": "group-00000000000000000001-landing"
-        },
         "pendingEffect": "wf1:953e63034f7bdfd96ac93484937dfd1252069b28a4e52f2b4096f8fb2a91cf0c",
         "phase": "WaitingSlot",
         "phaseLabel": "Waiting for a Slot",
@@ -247,60 +193,6 @@
         "iteration": 2,
         "label": "Workflow Run",
         "latestEvidence": null,
-        "page": {
-          "copyLabel": "Copy",
-          "details": [
-            {
-              "title": "Run",
-              "value": "ba5b9a98",
-              "whole": "wf1:ba5b9a9883cce864560ee1747ed5217908fbcfbf7f5af4904a5956a542c9b4ad"
-            },
-            {
-              "title": "Workflow",
-              "value": "0a740686",
-              "whole": "wf1:0a740686b5ad6d54baf07ba7c6ab18182102b893a8fcb301be9e952f340234a2"
-            },
-            {
-              "title": "Operation",
-              "value": "953e6303",
-              "whole": "wf1:953e63034f7bdfd96ac93484937dfd1252069b28a4e52f2b4096f8fb2a91cf0c"
-            },
-            {
-              "title": "Attempt",
-              "value": "1"
-            }
-          ],
-          "detailsLabel": "Details",
-          "more": [
-            "This run has entered a rework iteration."
-          ],
-          "outcome": "Waiting",
-          "reason": "This run is waiting for prerequisites or an available resource.",
-          "retryLabel": "Try Again",
-          "steps": [
-            {
-              "label": "Wait for base",
-              "state": "Waiting"
-            },
-            {
-              "label": "Combine changes",
-              "state": "Not started"
-            },
-            {
-              "label": "Run gate",
-              "state": "Not started"
-            },
-            {
-              "label": "Push changes",
-              "state": "Not started"
-            },
-            {
-              "label": "Wait for CI",
-              "state": "Not started"
-            }
-          ],
-          "ticket": "group-00000000000000000002-landing"
-        },
         "pendingEffect": "wf1:953e63034f7bdfd96ac93484937dfd1252069b28a4e52f2b4096f8fb2a91cf0c",
         "phase": "Blocked",
         "phaseLabel": "Waiting",
@@ -382,60 +274,6 @@
         "iteration": 3,
         "label": "Workflow Run",
         "latestEvidence": null,
-        "page": {
-          "copyLabel": "Copy",
-          "details": [
-            {
-              "title": "Run",
-              "value": "ba5b9a98",
-              "whole": "wf1:ba5b9a9883cce864560ee1747ed5217908fbcfbf7f5af4904a5956a542c9b4ad"
-            },
-            {
-              "title": "Workflow",
-              "value": "0a740686",
-              "whole": "wf1:0a740686b5ad6d54baf07ba7c6ab18182102b893a8fcb301be9e952f340234a2"
-            },
-            {
-              "title": "Operation",
-              "value": "953e6303",
-              "whole": "wf1:953e63034f7bdfd96ac93484937dfd1252069b28a4e52f2b4096f8fb2a91cf0c"
-            },
-            {
-              "title": "Attempt",
-              "value": "1"
-            }
-          ],
-          "detailsLabel": "Details",
-          "more": [
-            "This run has entered a rework iteration."
-          ],
-          "outcome": "Waiting for a slot",
-          "reason": "Waiting for a slot. The runner has not reported a live claim.",
-          "retryLabel": "Try Again",
-          "steps": [
-            {
-              "label": "Wait for base",
-              "state": "Done"
-            },
-            {
-              "label": "Combine changes",
-              "state": "Done"
-            },
-            {
-              "label": "Run gate",
-              "state": "Waiting for a slot"
-            },
-            {
-              "label": "Push changes",
-              "state": "Not started"
-            },
-            {
-              "label": "Wait for CI",
-              "state": "Not started"
-            }
-          ],
-          "ticket": "group-00000000000000000003-landing"
-        },
         "pendingEffect": "wf1:953e63034f7bdfd96ac93484937dfd1252069b28a4e52f2b4096f8fb2a91cf0c",
         "phase": "WaitingSlot",
         "phaseLabel": "Waiting for a Slot",
@@ -517,60 +355,6 @@
         "iteration": 4,
         "label": "Workflow Run",
         "latestEvidence": null,
-        "page": {
-          "copyLabel": "Copy",
-          "details": [
-            {
-              "title": "Run",
-              "value": "ba5b9a98",
-              "whole": "wf1:ba5b9a9883cce864560ee1747ed5217908fbcfbf7f5af4904a5956a542c9b4ad"
-            },
-            {
-              "title": "Workflow",
-              "value": "0a740686",
-              "whole": "wf1:0a740686b5ad6d54baf07ba7c6ab18182102b893a8fcb301be9e952f340234a2"
-            },
-            {
-              "title": "Operation",
-              "value": "953e6303",
-              "whole": "wf1:953e63034f7bdfd96ac93484937dfd1252069b28a4e52f2b4096f8fb2a91cf0c"
-            },
-            {
-              "title": "Attempt",
-              "value": "1"
-            }
-          ],
-          "detailsLabel": "Details",
-          "more": [
-            "This run has entered a rework iteration."
-          ],
-          "outcome": "Failed",
-          "reason": "This run has failed.",
-          "retryLabel": "Try Again",
-          "steps": [
-            {
-              "label": "Wait for base",
-              "state": "Done"
-            },
-            {
-              "label": "Combine changes",
-              "state": "Done"
-            },
-            {
-              "label": "Run gate",
-              "state": "Failed"
-            },
-            {
-              "label": "Push changes",
-              "state": "Not started"
-            },
-            {
-              "label": "Wait for CI",
-              "state": "Not started"
-            }
-          ],
-          "ticket": "group-00000000000000000004-landing"
-        },
         "pendingEffect": "wf1:953e63034f7bdfd96ac93484937dfd1252069b28a4e52f2b4096f8fb2a91cf0c",
         "phase": "Failed",
         "phaseLabel": "Failed",

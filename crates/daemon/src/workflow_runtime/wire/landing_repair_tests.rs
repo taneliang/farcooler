@@ -1,7 +1,7 @@
 //! ov-1486: what a person may do to a stuck run, through dispatch, against real stuck runs. A landing's commands are
 //! made as the Landings page makes them (`farcooler_client::landing_repairs`, then `engine_page::command`) from the
 //! runner's own reply, so what a person's press sends and what an agent's session is refused are the same bytes. A
-//! ticket's lost step, in no landing, is resolved with what its own run's card offers in Workflow Runs (ov-1760).
+//! ticket's lost step, in no landing, is resolved with the command `farcooler workflow resolve` sends.
 //!
 //! Every refusal here was watched to go red with its check taken out (see ov-1486's commit message).
 use super::{Command, Exec, Phase, Request, Runtime, adapters::coding_definition};
@@ -13,7 +13,7 @@ use super::coding_verbs_tests::{batched_push, lander};
 use super::concurrency_tests::enqueue_item;
 use super::seat_tests::owners_pane;
 use crate::{rpc::RpcFactory, service::Service};
-use farcooler_client::{engine_page::{self, Kind}, landing_repairs::{self, Press, Repair}, workflow_presentation};
+use farcooler_client::{engine_page::{self, Kind}, landing_repairs::{self, Press, Repair}};
 use farcooler_protocol::{v1::{self as pb, request, response, Scope}, workflow_commands::{Action, Mutation}};
 use farcooler_store::models::{NoteKind, TerminalRole};
 use farcooler_transport::{Handler, Peer};
@@ -78,18 +78,6 @@ impl Board {
         (action, selection)
     }
 
-    /// The command a person's press on `kind` sends from the card of `item`'s run in Workflow Runs.
-    async fn repair(&mut self, rpc: &RpcFactory, item: &str, kind: Kind, reason: Option<&str>) -> Action {
-        let raw = self.raw(rpc).await;
-        let state = serde_json::from_value(raw["state"].clone()).unwrap();
-        let auth = serde_json::from_value(raw["context"]["capabilities"].clone()).unwrap();
-        let view = workflow_presentation::project(&state, &auth, workflow_presentation::Style::Web).unwrap();
-        let card = view.runs.into_iter().find(|r| r.item == item).expect("the run has a card");
-        let offer = card.repairs.into_iter().find(|r| r.kind == kind).unwrap_or_else(|| panic!("{kind:?} isn't offered"));
-        let selection = engine_page::Selection { item: item.into(), kind, guard: offer.guard, reason: reason.map(str::to_owned) };
-        engine_page::command(self.workspace, &raw, &selection).unwrap().expect("the run is as it was seen")
-    }
-
     /// The next command on `item`'s run from the owner, and what names that run.
     fn run_of(&self, item: &str) -> (Mutation, String, String, String) {
         let state = self.runtime.state(&self.workspace.to_string()).unwrap().unwrap();
@@ -102,6 +90,16 @@ impl Board {
     fn cancel(&self, item: &str) -> Action {
         let (mutation, item, run, pin) = self.run_of(item);
         Action::Cancel { mutation, item, run, pin }
+    }
+
+    fn resolve(&self, item: &str) -> Action {
+        let (mutation, item, run, pin) = self.run_of(item);
+        Action::Resolve { mutation, item, run, pin }
+    }
+
+    fn resolve_cancellation(&self, item: &str) -> Action {
+        let (mutation, item, run, pin) = self.run_of(item);
+        Action::ResolveCancellation { mutation, item, run, pin, reason: WHY.into() }
     }
 
     /// `action` from `rpc` is refused at dispatch or admission, and nothing is written.
@@ -220,7 +218,7 @@ async fn ov1486_a_person_cancels_a_run() {
 async fn ov1486_a_person_resolves_an_uncertain_step() {
     let mut board = Board::new(lost_provision).await;
     let browser = board.browser();
-    let resolve = board.repair(&browser, "one", Kind::Resolve, None).await;
+    let resolve = board.resolve("one");
     for (who, rpc) in &board.strangers().await {
         board.is_refused(who, rpc, &resolve).await;
     }
@@ -233,7 +231,7 @@ async fn ov1486_a_person_resolves_an_uncertain_step() {
 async fn ov1486_a_person_resolves_a_lost_cancellation_and_no_agent_or_orchestrator_does() {
     let mut board = Board::new(lost_cancellation).await;
     let browser = board.browser();
-    let resolve = board.repair(&browser, "one", Kind::ResolveCancellation, Some(WHY)).await;
+    let resolve = board.resolve_cancellation("one");
     for (who, rpc) in &board.strangers().await {
         board.is_refused(who, rpc, &resolve).await;
     }

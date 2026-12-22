@@ -1,5 +1,5 @@
 /// The pages Glacier's frame does not draw (ov-1742, ov-1760): the status and
-/// enrollment screens and the Workflow Runs sheet, hosted in its page slot, and
+/// enrollment screens, hosted in its page slot, and
 /// the runner's sheet. Each keeps its DOM and mounts through `LegacyView`: a set
 /// of parked nodes, moved into place on mount and back on dispose, so code that
 /// finds them by id finds the same nodes wherever the frame has put them.
@@ -16,7 +16,7 @@ import { createNotifier, Toasts } from '../ui'
 import { Button } from '../ui/button'
 import { Select } from '../ui/field'
 import type { Notices } from '../notices'
-import { shell as defaultStore, type ShellState, type ShellStore, type ShellTool } from './store'
+import { shell as defaultStore, type ShellState, type ShellStore } from './store'
 
 /// A view the shell does not render itself. `mount` puts it in `host`,
 /// `update` hears each new shell state while it is mounted, and `dispose`
@@ -150,15 +150,13 @@ export function RunnerSheet({ store = defaultStore, close }: { store?: ShellStor
   </div>
 }
 
-/// The app's own commands with no screen in the frame, for its palette (ov-1751 §5: Workflow Runs and Commands go to
-/// the palette; New Terminal too), each by the words the old footer and head said.
+/// The app's own commands with no screen in the frame, for its palette (ov-1751 §5: Commands goes to the
+/// palette; New Terminal too), each by the words the old footer and head said.
 export function legacyTools(state: ShellState): { id: string; label: string; disabled?: boolean; keys?: string }[] {
   if (state.screen !== 'work') return []
   const tools: { id: string; label: string; disabled?: boolean; keys?: string }[] = []
   if (state.startWork) tools.push({ id: 'start', label: state.startWork })
-  for (const tool of ['workflow', 'shortcuts'] as const satisfies readonly ShellTool[]) {
-    tools.push({ id: tool, label: state.tools[tool].label, disabled: state.tools[tool].disabled })
-  }
+  tools.push({ id: 'shortcuts', label: state.tools.shortcuts.label, disabled: state.tools.shortcuts.disabled })
   tools.push({ id: 'runner', label: state.runner.label ? `Runner: ${state.runner.label}` : 'Runner' })
   if (!state.local) tools.push({ id: 'add-runner', label: 'Add a New Runner' }, { id: 'devices', label: 'Devices' })
   if (state.lost) tools.push({ id: 'lost', label: `Lost Terminals (${state.lost})` })

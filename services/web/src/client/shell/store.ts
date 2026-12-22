@@ -10,12 +10,11 @@ import { countLabel } from '../needs'
 import { Notices } from '../notices'
 import type { TerminalShown } from '../glacier/app'
 import type { Refusal } from '../passkey-errors'
-import { RUNS_TITLE } from '../workflow-view'
 
 export type ShellScreen = 'status' | 'runners' | 'door' | 'connect' | 'enroll' | 'compare' | 'join' | 'work'
 export type ShellTab = 'needs' | 'board' | 'plan'
-export type ShellPage = ShellTab | 'landings' | 'workflow' | 'ticket' | 'terminal'
-export type ShellTool = 'workflow' | 'shortcuts'
+export type ShellPage = ShellTab | 'landings' | 'ticket' | 'terminal'
+export type ShellTool = 'shortcuts'
 
 export interface Command {
   label: string
@@ -178,7 +177,7 @@ export const INITIAL: ShellState = {
   page: 'board',
   card: null,
   nav: { needs: idle(countLabel(0)), board: { label: 'Board', disabled: true }, plan: idle('Plan') },
-  tools: { workflow: idle(RUNS_TITLE), shortcuts: idle('') },
+  tools: { shortcuts: idle('') },
   startWork: null,
   terminal: null,
   terminalLost: false,

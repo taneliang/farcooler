@@ -1,11 +1,4 @@
 {
-  "form": {
-    "action": "RequestRework",
-    "label": "Rework Reason",
-    "help": "Explain what needs to change. This text is retained with your decision.",
-    "submitLabel": "Request Rework",
-    "maxBytes": 4096
-  },
   "reason": "  请修复 <script> $(never execute)\n\tretain spaces  ",
   "errors": [
     {

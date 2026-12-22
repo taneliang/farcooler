@@ -35,7 +35,7 @@ export interface PaletteInput {
   canGoBack: boolean
   sidebar: boolean
   /// What the app offers that has no screen (ov-1778: the old footer's
-  /// Workflow Runs, Commands, Add Runner, Devices, New Terminal), by its own words.
+  /// Commands, Add Runner, Devices, New Terminal), by its own words.
   tools?: readonly Tool[]
 }
 

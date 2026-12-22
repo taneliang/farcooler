@@ -114,7 +114,7 @@ const SCREEN = '\x1b[32m✓\x1b[0m chat › question card › renders the recomm
   '⏺ One layout test fails: with four answers the row wraps\r\n  at 456 px. I\'ll let "Reply…" wrap to its own line rather\r\n  than shrink the buttons.\r\n\r\n> '
 
 const DIFF = {
-  title: '', branch: 'ov-1743-orch-pane', summary: '6 files · +214 −38', empty: 'No changes.', refresh: 'Refresh', workflow: 'Workflow Runs', marks: {},
+  title: '', branch: 'ov-1743-orch-pane', summary: '6 files · +214 −38', empty: 'No changes.', refresh: 'Refresh', marks: {},
   position: { comparison: 'branch', candidate: 'c1', file: 'src/client/chat.css', from: 0, line: '' },
   comparisons: [{ label: 'Branch', selected: true, position: { comparison: 'branch', candidate: 'c1', file: '', from: 0, line: '' } }],
   files: ['src/client/chat.css', 'src/client/chat-draw.ts', 'test/question.test.ts'].map(path => ({ path, stats: '+12 −3', position: { comparison: 'branch', candidate: 'c1', file: path, from: 0, line: '' } })),
@@ -160,7 +160,7 @@ ticketStore.handle({
   },
   mountChanges(host, at) {
     const view = mountTicketReview(host, at, {
-      current: () => wasm as never, failure: error => error.message, approvalResult: raw => raw, workflow: {} as never, openWorkflow() {}, storageKey: 'harness:review:',
+      current: () => wasm as never, failure: error => error.message, approvalResult: raw => raw, workflow: {} as never, storageKey: 'harness:review:',
     })
     return () => view.dispose()
   },

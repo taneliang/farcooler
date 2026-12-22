@@ -282,7 +282,7 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 
 | Old | Replaced by | Ticket |
 |---|---|---|
-| `shell/shell.tsx`'s sidebar, nav and `mountShell`; the sidebar's workspace picker, Runner and Terminals list | Glacier's frame (`glacier/shell/`), mounted by `app.ts` through `glacier-host.tsx`. Done: the frame's `navigate` goes through `Navigator`, and `follow` (`app.ts`, `followFrame`) asks the old pages to show what it moved to. The workspace picker is ⌘O. The old footer's Workflow Runs and Keyboard Shortcuts are in the palette | ov-1742, ov-1760 |
+| `shell/shell.tsx`'s sidebar, nav and `mountShell`; the sidebar's workspace picker, Runner and Terminals list | Glacier's frame (`glacier/shell/`), mounted by `app.ts` through `glacier-host.tsx`. Done: the frame's `navigate` goes through `Navigator`, and `follow` (`app.ts`, `followFrame`) asks the old pages to show what it moved to. The workspace picker is ⌘O. The old footer's Keyboard Shortcuts are in the palette | ov-1742, ov-1760 |
 | `shell/shell.tsx`'s `LegacyPage` and `shell/store.ts`, and the old pages they host | Removed as each screen below moves over; the last takes them with it. `LegacyPane` is gone | ov-1760 |
 | The orchestrator side pane, `chat*.ts`, `agent-pane.ts`, `panes.ts`, `workspace-panes.ts`, `workspace-layout.ts` | `screens/Orchestrator.tsx` in the pane. Done: all are deleted, with the split and the Chat / Raw switch. `shortcuts.ts` draws the key map. The banners became toasts (`notices.ts`) | ov-1743, ov-1760 |
 | `needs.ts`, `needs-view.ts`, `needs-present.ts`, Needs You's part of `app.ts` (`NEEDS_POLL_MS`, `fleet`, `drawNeeds`) | Needs you. Done: `needs-view.ts`, the Needs You poll, the Plan's Needs You section and the footer count are gone. `fleet` stays for the runners it dials behind the one in front (their notes show on the screen) | ov-1755 (ov-1760) |
@@ -300,6 +300,6 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 | `reconnect.ts`, `tunnel.ts`, `runner-dial.ts`, `connect.ts`, `session.ts` (the connection) | Stays outside the store. It produces the `Transport` that `mountGlacier` takes. Connection health becomes one `ui` field that the shell reads |
 | `terminal.ts`, `terminal-writer.ts` (xterm) | Stays imperative inside one component. xterm owns its own DOM. The Terminal tab mounts it in a `useEffect` (`glacier-ticket.tsx`, `ticket-terminal.ts`) |
 | `review-screen.ts` (Changes) | Is the ticket's Changes tab (`ticket-review.ts` mounts it) and keeps its layout. Its file list moves to `VirtualList` when it is next changed |
-| `workflow.ts`, `workflow-view.ts`, `workflow-session.ts` (Workflow runs) | Moves into the ticket's ⋯ menu as a dialog that reads a `workflow:<ticket>` topic |
+| `workflow-session.ts` (the Changes tab's Approve) | Stays as it is: a journal of unconfirmed approvals, holding no state the shell draws |
 | `account.ts`, `devices.ts`, `live-runners.ts`, `saved-copies.ts`, `vault.ts`, `enrolling.ts`, `register-screen.ts`, `add-runner.ts`, `invitations.ts` (dialogs and onboarding) | Rarely open and not on the budget's paths. They become Settings dialogs with component state when they are redesigned. They don't need the store |
 | `app.ts` | Shrinks as each screen above moves. What remains is boot: sign-in, choosing a runner, and `mountGlacier` |

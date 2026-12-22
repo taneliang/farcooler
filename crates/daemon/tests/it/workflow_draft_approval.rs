@@ -886,22 +886,6 @@ async fn ov1486_a_person_decides_a_draft_in_needs_you_and_closes_a_landing() {
     let group = after.items.get("group-7-a");
     assert!(group.is_none_or(|i| matches!(i.phase, Phase::Cancelling | Phase::Cancelled | Phase::Uncertain) && i.stopping.is_some()), "{group:?}");
 
-    // A ticket in no landing whose worktree step lost its receipt, resolved from its own run (ov-1760). The step is only
-    // in the state, so the runner's look finds no operation: its answer, not the client's, is what comes back.
-    let mut state = after;
-    let mut stuck = farcooler_workflow::step(&empty, &input).unwrap().state.items.remove("group-7-a").unwrap();
-    stuck.phase = Phase::Uncertain;
-    state.items.insert("one".into(), stuck);
-    host.service.store.workflow_state_for_tests(&state).unwrap();
-    let snapshot = session.workflow_call("workflow.snapshot", serde_json::json!({ "workspace": ws, "style": "web" })).await.unwrap();
-    let run = snapshot["presentation"]["runs"].as_array().unwrap().iter().find(|r| r["item"] == "one").unwrap();
-    let resolve = run["repairs"].as_array().unwrap_or_else(|| panic!("{run}")).iter().find(|r| r["kind"] == "resolve").unwrap();
-    let press = |guard: serde_json::Value| serde_json::json!({ "workspace": ws, "selection": { "item": "one", "kind": "resolve", "guard": guard } });
-    let answer = session.workflow_call("workflow.repair", press(resolve["guard"].clone())).await.unwrap();
-    assert_eq!((answer["ok"].clone(), answer["message"].as_str()), (false.into(), Some("The runner didn’t do it.")), "{answer}");
-    assert!(answer["detail"].as_str().is_some_and(|d| d.contains("pending effect")), "{answer}");
-    let stale = session.workflow_call("workflow.repair", press("another row's".into())).await.unwrap();
-    assert!(stale["message"].as_str().unwrap().starts_with("This changed since you looked"), "{stale}");
     drop((link, session));
     host.close().await;
 }

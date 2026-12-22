@@ -30,21 +30,6 @@ export interface Action {
 	guard: string;
 }
 
-export interface ActionForm {
-	action: ActionKind;
-	label: string;
-	help: string;
-	submitLabel: string;
-	maxBytes: number;
-}
-
-/** One line under "Details". `whole` is the whole value when `value` is a shortened id. */
-export interface DetailRow {
-	title: string;
-	value: string;
-	whole?: string | null;
-}
-
 export interface Evidence {
 	candidate: string;
 	manifest: string;
@@ -178,41 +163,6 @@ export interface ReasonCard {
 	text: string;
 }
 
-export interface StepRow {
-	label: string;
-	state: string;
-}
-
-export interface RunPage {
-	/** The ticket the run is for. */
-	ticket: string;
-	/** How the run stands or ended, as status text in sentence case: "Cancelled", "Awaiting approval". */
-	outcome: string;
-	/** Why, as a sentence; for a run that waits on a person, what it waits for, naming the viewer as "you". */
-	reason: string;
-	/** The other reasons, as sentences: a rework, stale evidence, the reworks left, a runner's stop. */
-	more: string[];
-	steps: StepRow[];
-	detailsLabel: string;
-	/** The label of the control that copies a detail's whole value. */
-	copyLabel: string;
-	/** The label of the control that retries a failed run. It is sent here, not kept in the shared label list. */
-	retryLabel: string;
-	details: DetailRow[];
-}
-
-/** Accepted borrowed text and the exact authenticated observation it describes. */
-export interface ReworkDecision {
-	id: string;
-	principal: string;
-	revision: number;
-	run: string;
-	definition_pin: string;
-	evidence: Evidence;
-	iteration: number;
-	reason: string;
-}
-
 export interface RunCard {
 	label: string;
 	phaseLabel: string;
@@ -233,16 +183,7 @@ export interface RunCard {
 	attempt: number;
 	fence: number;
 	reasons: ReasonCard[];
-	/** What the run's page shows by default; the fields above stay for the actions and the stops. */
-	page: RunPage;
 	actions: Action[];
-	forms?: ActionForm[] | null;
-	/**
-	 * How a person ends a step whose receipt was lost (ov-1760). Each is sent by `workflow.repair`, which holds it to
-	 * this run alone, so a board that moves meanwhile doesn't refuse it.
-	 */
-	repairs?: RepairOffer[] | null;
-	reworkHistory?: ReworkDecision[] | null;
 }
 
 export interface Presentation {
@@ -253,6 +194,18 @@ export interface Presentation {
 	runs: RunCard[];
 	/** Engine groups, including failed groups whose members have been handed back. */
 	landingGroups?: LandingGroup[] | null;
+}
+
+/** Accepted borrowed text and the exact authenticated observation it describes. */
+export interface ReworkDecision {
+	id: string;
+	principal: string;
+	revision: number;
+	run: string;
+	definition_pin: string;
+	evidence: Evidence;
+	iteration: number;
+	reason: string;
 }
 
 /** One harness and model's line in the breakdown. */

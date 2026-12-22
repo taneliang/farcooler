@@ -5,16 +5,16 @@
 
 import type { WorkTerminal } from './work-screen'
 
-export type Page = 'needs' | 'board' | 'plan' | 'landings' | 'ticket' | 'terminal' | 'workflow'
+export type Page = 'needs' | 'board' | 'plan' | 'landings' | 'ticket' | 'terminal'
 export type Tab = 'needs' | 'board' | 'plan'
 type TerminalCommand = 'rename_terminal' | 'close_terminal' | 'recover_terminal'
 export type WorkCommand = 'start_work' | TerminalCommand
-export type Command = WorkCommand | 'shortcuts' | 'needs' | 'board' | 'plan' | 'workflow' | 'close_page' | 'tickets'
+export type Command = WorkCommand | 'shortcuts' | 'needs' | 'board' | 'plan' | 'close_page' | 'tickets'
 type Action = { id: Command; label: string; key: string | null; enabled: boolean }
 type Intent = { kind: 'present' } | { kind: 'run'; command: Command } | { kind: 'bind'; command: Command; key: string } |
   { kind: 'key'; key: string; alt: boolean; shift: boolean; ctrl: boolean; meta: boolean; editing: boolean; terminal: boolean; modal: boolean }
 export type Effect = { kind: 'none' | 'shortcuts' | 'close_page' | 'tickets' } |
-  { kind: 'navigate'; page: Tab | 'workflow' } | { kind: 'work'; command: WorkCommand }
+  { kind: 'navigate'; page: Tab } | { kind: 'work'; command: WorkCommand }
 export type ShortcutsView = {
   bindings: unknown
   actions: Action[]

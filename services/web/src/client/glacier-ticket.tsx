@@ -66,7 +66,6 @@ export function TicketPage(props: TicketPageProps): ReactNode {
         if (action === 'copy') return copy(href(page.key))
         if (action === 'worktree' && page.worktree) store.handlers.openWorktree(page.worktree)
         else if (action === 'files') onTab('files')
-        else if (action === 'runs') store.handlers.tool('workflow')
         return true
       }}
       terminal={terminal} changes={changes} />

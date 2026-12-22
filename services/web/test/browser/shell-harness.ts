@@ -3,12 +3,9 @@
 /// in the page slot, the orchestrator pane (ov-1743) in the pane slot. What the frame
 /// asked of the old pages is in `window.asked`.
 
-import golden from '../../../../crates/client/src/testdata/workflow-presentation.json'
 import { harnessShell, runnerNamed } from './harness-shell'
 import { shell } from '../../src/client/shell/store'
 import { moveUrl } from '../../src/client/url-moves'
-import type { WorkflowPort, WorkflowPresentation } from '../../src/client/workflow'
-import { installWorkflowPort, openWorkflow } from '../../src/client/workflow-view'
 
 const asked: unknown[] = []
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -23,7 +20,7 @@ harnessShell({
     { id: 'sandbox', label: 'Sandbox · Studio' },
   ],
   space: 'delivery',
-  page: (params.get('page') ?? 'board') as 'board' | 'terminal' | 'workflow',
+  page: (params.get('page') ?? 'board') as 'board' | 'terminal',
   startWork: 'Start Work',
   runners: [{ id: 'studio', label: 'studio' }, { id: 'mini', label: 'mini' }],
   lost: Number(params.get('lost') ?? 0),
@@ -68,14 +65,6 @@ if (screen === 'work') {
   get('work').hidden = false
   show(params.get('page') ?? 'board')
 } else get('status').hidden = false
-// Workflow Runs as app.ts opens it, on the core's golden run that awaits approval, or the one `run` names.
-if (params.get('page') === 'workflow') {
-  const card = (golden as unknown as { name: string; response: { card: WorkflowPresentation } }[]).find(c => c.name === (params.get('run') ?? 'approval'))!.response.card
-  const port: WorkflowPort = { read: async () => card, dispatch: async () => '', repair: async (_workspace, _item, repair, reason) => `${repair.kind}: ${reason ?? ''}` }
-  installWorkflowPort(() => port)
-  localStorage.setItem('harness:workflow:run', card.runs[0]!.item)
-  openWorkflow(get<HTMLDialogElement>('workflow-runs'), 'studio', card.workspace, 'harness:workflow', () => {})
-}
 // As app.ts's WorkspaceHistory does on Back: the page is the URL's again.
 window.addEventListener('popstate', () => {
   if (!new URL(location.href).searchParams.has('terminal') && shell.read().page === 'terminal') shell.set({ page: 'board' })

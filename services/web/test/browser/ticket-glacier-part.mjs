@@ -455,14 +455,13 @@ await test('two stopped agents: the newest\'s words and Restart, or the chosen o
   assert.equal(await restart(), 't-a1752')
 }))
 
-await test('⋯: the worktree, the files, the runs, the link, and the terminal renamed and closed', () => withPage({ width: 1280 }, async page => {
+await test('⋯: the worktree, the files, the link, and the terminal renamed and closed', () => withPage({ width: 1280 }, async page => {
   const menu = async name => {
     await page.locator('.g-ticket-head').getByRole('button', { name: 'More' }).click()
     await page.getByRole('menuitem', { name }).click()
   }
   await menu('Open worktree')
-  await menu('Workflow runs')
-  assert.deepEqual((await told(page)).asked, ['worktree wt-1743', 'tool workflow'])
+  assert.deepEqual((await told(page)).asked, ['worktree wt-1743'])
   await menu('Copy link')
   await page.getByText('Link copied').waitFor()
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /ticket=ov-1743/)

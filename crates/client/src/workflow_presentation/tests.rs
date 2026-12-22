@@ -66,19 +66,9 @@ fn fixtures() -> Vec<(&'static str, State)> {
     let item = landed.items.get_mut("item").unwrap();
     item.phase = Phase::Done;
     item.stage = item.definition.stages.len();
-    // A worktree step whose receipt was lost on a ticket in no landing, and its cancellation, whose receipt was lost
-    // too: what a person ends from the run itself (ov-1760).
-    let lose = |state: &State| {
-        let item = &state.items["item"];
-        let effect = item.pending.clone().unwrap();
-        apply(state, Command::Observe { item: "item".into(), effect: effect.clone(), run: item.run.clone(), fence: item.fence,
-            outcome: Outcome::Uncertain }, Grant::Operation { effect, run: item.run.clone(), fence: item.fence })
-    };
-    let lost_step = lose(&automatic);
-    let lost_cancellation = lose(&apply(&lost_step, Command::Cancel { item: "item".into(), reason: None }, Grant::Controller));
     vec![("automatic", automatic), ("approval", approval), ("rework", rework),
         ("uncertain", uncertain), ("invalidated", invalidated), ("cancelled", cancelled), ("failed", failed),
-        ("landed", landed), ("lost_step", lost_step), ("lost_cancellation", lost_cancellation)]
+        ("landed", landed)]
 }
 
 #[test]
@@ -370,12 +360,10 @@ fn labels(style: Style) -> Vec<String> {
     out.push(style.label("Automatic"));
     out.extend([GateKind::Approval, GateKind::Review].map(|k| display::gate_card(k, "owner", style).label));
     out.extend(reasons.into_iter().map(|r| display::reason_card(r, style).label));
-    // "Try again" travels on the run page (`retry_label`), not in this list: the copy lint counts every
+    // "Try again" is left out of this list: the copy lint counts every
     // two-word label here as Rust's copy of the same words in native strings.
     out.extend(actions.iter().filter(|a| **a != ActionKind::Retry).map(|a| display::action_label(a, style)));
     out.push(display::close_label(style));
-    let form = display::rework_form(1, style);
-    out.extend([form.label, form.submit_label]);
     out.sort();
     out.dedup();
     out
@@ -458,7 +446,6 @@ fn execution_facts_drive_every_shared_run_slot() {
         let card = project(&state, &auth(), STYLE).unwrap().runs.remove(0);
         assert_eq!(card.phase, phase);
         assert_eq!(card.phase_label, label);
-        assert_eq!(card.page.reason, execution.text);
         assert_eq!(card.reasons[0].text, execution.text);
         assert_eq!(step(&state, &Input { schema: 1, id: "read-is-not-authority".into(), workspace: state.workspace.clone(),
             expected_revision: state.revision, epoch: state.epoch, source: "controller".into(), source_sequence: 1,
@@ -466,111 +453,17 @@ fn execution_facts_drive_every_shared_run_slot() {
     }
 }
 
-/// ov-1060: a run's page leads with the ticket, the outcome and the reason, and shows no hash, stage id or counter by default.
+/// A runner's stop is one more reason on the run it stopped, and on no later one.
 #[test]
-fn a_runs_page_reads_like_a_person_wrote_it() {
-    let state = enqueue(Definition::coding());
-    let cancelled = apply(&state, Command::Cancel { item: "item".into(), reason: Some("This run was cancelled because its board was deleted.".into()) }, Grant::Controller);
-    let page = project(&cancelled, &auth(), STYLE).unwrap().runs.remove(0).page;
-    assert_eq!((page.ticket.as_str(), page.outcome.as_str()), ("item", "Cancelling"));
-    assert!(page.reason.starts_with("This run was cancelled because its board was deleted."));
-    assert_eq!(page.steps[0].label, "Prepare workspace");
-    assert_eq!(page.steps[0].state, "Stopping");
-    assert_eq!(page.steps[1].state, "Not started");
-    // Nothing a person reads by default carries a machine id.
-    let shown: Vec<&str> = std::iter::once(page.reason.as_str()).chain(page.steps.iter().flat_map(|s| [s.label.as_str(), s.state.as_str()])).collect();
-    assert!(shown.iter().all(|t| !t.contains("wf1:") && !t.contains("stage-") && !t.contains("Fence")), "{shown:?}");
-    // The ids sit under Details, shortened, with the whole value to copy.
-    let run = page.details.iter().find(|d| d.title == "Run").unwrap();
-    let full = &cancelled.items["item"].run;
-    if full.chars().count() > 12 { assert!(run.value.chars().count() <= 8 && run.whole.as_deref() == Some(full.as_str())); }
-    assert!(page.details.iter().all(|d| !d.value.contains("wf1:")), "{:?}", page.details);
-    assert!(!page.details.iter().any(|d| d.title.contains("Fence") || d.title.contains("Iteration") || d.title.contains("Policy")));
-}
-
-/// A failed run says why in the sentence it kept (ov-1058), not the generic "This run has failed."
-#[test]
-fn a_failed_runs_page_leads_with_its_sentence() {
-    let mut state = enqueue(Definition::coding());
-    let item = state.items.get_mut("item").unwrap();
-    item.phase = Phase::Failed;
-    item.failure = Some("The landing remote could not be reached.".into());
-    let page = project(&state, &auth(), STYLE).unwrap().runs.remove(0).page;
-    assert_eq!((page.outcome.as_str(), page.reason.as_str()), ("Failed", "The landing remote could not be reached."));
-    assert_eq!(page.steps[0].state, "Failed");
-}
-
-#[test]
-fn short_ids_drop_the_scheme_and_keep_the_front() {
-    assert_eq!(page::short("wf1:0123456789abcdef0123456789abcdef"), "01234567");
-    assert_eq!(page::short("item"), "item");
-}
-
-/// ov-1060 fix round: the page carries what a person must act on, every reason, and plain words for a live run.
-#[test]
-fn a_runs_page_holds_the_gate_every_reason_and_plain_words() {
-    let fixtures = fixtures();
-    let page = |name: &str| project(&fixtures.iter().find(|(n, _)| *n == name).unwrap().1, &auth(), STYLE).unwrap().runs.remove(0).page;
-    // One plain sentence says what the run waits for and names the viewer as "you", never the raw principal.
-    let approval = page("approval");
-    assert_eq!(approval.outcome, "Awaiting approval");
-    assert_eq!(approval.reason, "Waiting for your approval to start Prepare workspace.");
-    let other = Capabilities { decision_principal: Some("someone".into()), ..auth() };
-    let waiting = project(&fixtures.iter().find(|(n, _)| *n == "approval").unwrap().1, &other, STYLE).unwrap().runs.remove(0).page;
-    assert_eq!(waiting.reason, "Waiting for owner's approval to start Prepare workspace.");
-    assert!(!approval.more.iter().any(|m| m.contains("configured approval")), "{:?}", approval.more);
-    // A running run names its stage; an uncertain one names the stage and what to do.
-    assert_eq!(page("automatic").reason, "Waiting for a slot. The runner has not reported a live claim.");
-    assert_eq!(page("uncertain").reason, "Run checks may or may not have finished. Check it before it continues.");
-    // Rework and stale evidence stay on the page, with the reworks left in words.
-    let rework = page("rework");
-    assert!(rework.more.contains(&"This run has entered a rework iteration.".to_owned()), "{:?}", rework.more);
-    assert!(rework.more.iter().any(|m| m.ends_with("reworks left.") || m.ends_with("rework left.")), "{:?}", rework.more);
-    assert!(page("invalidated").more.iter().any(|m| m.contains("no longer matches")));
-}
-
-/// A schema 2 run counts its back edges in `iteration` while `max_reworks` stays 0: the page must not
-/// subtract one from the other, and has no run-wide count to show.
-#[test]
-fn a_sent_back_run_with_no_rework_budget_has_no_reworks_left_line() {
-    let state = enqueue(Definition::coding());
-    let mut item = state.items["item"].clone();
-    item.definition.max_reworks = 0;
-    item.iteration = 1;
-    let page = page::run_page("item", &item, &[], None, None, STYLE);
-    assert!(!page.more.iter().any(|m| m.contains("left")), "{:?}", page.more);
-    item.definition.max_reworks = 3;
-    item.iteration = 3;
-    let page = page::run_page("item", &item, &[], None, None, STYLE);
-    assert!(page.more.contains(&"0 reworks left.".to_owned()), "{:?}", page.more);
-}
-
-/// A run that landed reads "Completed" with every step done.
-#[test]
-fn a_landed_runs_page_is_all_done() {
-    let mut state = enqueue(Definition::coding());
-    let item = state.items.get_mut("item").unwrap();
-    item.phase = Phase::Done;
-    item.stage = item.definition.stages.len();
-    let page = project(&state, &auth(), STYLE).unwrap().runs.remove(0).page;
-    assert_eq!((page.outcome.as_str(), page.reason.as_str()), ("Completed", "All stages have completed."));
-    assert!(page.steps.iter().all(|s| s.state == "Done"), "{:?}", page.steps);
-}
-
-/// A runner's stop explains a run that has no sentence of its own, but never overwrites a kept failure.
-#[test]
-fn a_stop_does_not_replace_a_kept_failure_sentence() {
-    let fixtures = fixtures();
-    let mut view = project(&fixtures.iter().find(|(n, _)| *n == "failed").unwrap().1, &auth(), STYLE).unwrap();
-    let kept = view.runs[0].page.reason.clone();
-    let stops = std::collections::BTreeMap::from([("item".to_owned(), Stop { run: view.runs[0].run.clone(), text: "Changes in the worktree.".into() })]);
-    add_stops(&mut view, &stops, STYLE);
-    assert_eq!(view.runs[0].page.reason, kept);
-    assert!(view.runs[0].page.more.contains(&"Changes in the worktree.".to_owned()));
-    let mut running = project(&fixtures.iter().find(|(n, _)| *n == "automatic").unwrap().1, &auth(), STYLE).unwrap();
-    let stops = std::collections::BTreeMap::from([("item".to_owned(), Stop { run: running.runs[0].run.clone(), text: "Changes in the worktree.".into() })]);
-    add_stops(&mut running, &stops, STYLE);
-    assert_eq!(running.runs[0].page.reason, "Changes in the worktree.");
+fn a_stop_is_a_reason_on_its_own_run() {
+    let mut view = project(&fixtures().into_iter().find(|(n, _)| *n == "failed").unwrap().1, &auth(), STYLE).unwrap();
+    let run = view.runs[0].run.clone();
+    let before = view.runs[0].reasons.len();
+    let stop = |run: String| std::collections::BTreeMap::from([("item".to_owned(), Stop { run, text: "Changes in the worktree.".into() })]);
+    add_stops(&mut view, &stop("another".into()), STYLE);
+    assert_eq!(view.runs[0].reasons.len(), before);
+    add_stops(&mut view, &stop(run), STYLE);
+    assert_eq!(view.runs[0].reasons.last().unwrap().text, "Changes in the worktree.");
 }
 
 /// A run's actions are the ones the engine accepts for where it stands; a failed run is retried or closed.
@@ -595,43 +488,6 @@ fn actions_follow_the_outcome() {
     assert_eq!(labels(&spent), ["Close Run"]);
     let viewer = Capabilities { controller: false, ..auth() };
     assert!(project(&failed, &viewer, STYLE).unwrap().runs[0].actions.is_empty());
-}
-
-/// Status words are sentence case on every platform; only buttons and headings follow the platform's case.
-#[test]
-fn status_words_are_sentence_case_on_every_platform() {
-    for style in Style::ALL {
-        for (name, state) in fixtures() {
-            let card = project(&state, &auth(), style).unwrap().runs.remove(0);
-            let words: Vec<&str> = std::iter::once(card.page.outcome.as_str()).chain(card.page.steps.iter().flat_map(|s| [s.label.as_str(), s.state.as_str()])).collect();
-            for word in words {
-                let rest: String = word.chars().skip(1).collect();
-                assert!(rest == rest.to_lowercase() || word.contains("CI"), "{name} {style:?}: {word}");
-            }
-            assert_eq!(card.page.copy_label, style.label("Copy"));
-            assert_eq!(card.page.retry_label, display::action_label(&ActionKind::Retry, style));
-        }
-    }
-}
-
-#[test]
-fn short_leaves_a_name_alone() {
-    assert_eq!(page::short("new-candidate"), "new-candidate");
-}
-
-#[test]
-fn stored_uncertainty_keeps_its_own_explanation() {
-    let mut state = fixtures().into_iter().find(|(name, _)| *name == "uncertain").unwrap().1;
-    for pending in [true, false] {
-        let reason = "The push may have been accepted; check the remote before continuing.";
-        let item = state.items.get_mut("item").unwrap();
-        if !pending { item.pending = None; }
-        item.failure = Some(reason.into());
-        assert!(item.execution.is_none());
-        let card = project(&state, &auth(), STYLE).unwrap().runs.remove(0);
-        assert_eq!(card.phase, Phase::Uncertain);
-        assert_eq!(card.page.reason, reason);
-    }
 }
 
 #[test]
@@ -670,54 +526,4 @@ fn a_schema_two_split_is_presented_with_its_members_and_kept_failure() {
     state.items.get_mut("item").unwrap().handed = vec!["ov-1".into()];
     state.items.get_mut("item").unwrap().members.clear();
     assert_eq!(project(&state, &auth(), STYLE).unwrap().landing_groups[0].members, ["ov-1"]);
-}
-
-/// ov-1760: a ticket whose Provision or Build lost its receipt is usually in no landing, so its own run has to offer the
-/// way out. The press is held to the run, so a board that moves meanwhile doesn't refuse it.
-#[test]
-fn a_lost_step_is_resolved_from_the_tickets_own_run() {
-    use crate::engine_page::{self, Kind, Selection};
-    use farcooler_protocol::workflow_commands::Action as Wire;
-    let workspace = uuid::Uuid::from_u128(7);
-    let found = |name: &str| {
-        let mut state = fixtures().into_iter().find(|(n, _)| *n == name).unwrap().1;
-        state.workspace = workspace.to_string();
-        state
-    };
-    let auth = Capabilities { workspace: workspace.to_string(), ..auth() };
-    let repairs = |state: &State, auth: &Capabilities| project(state, auth, STYLE).unwrap().runs.remove(0).repairs;
-    let kinds = |state: &State, auth: &Capabilities| repairs(state, auth).iter().map(|r| r.kind).collect::<Vec<_>>();
-    let press = |state: &State, kind: Kind, guard: &str| engine_page::command(workspace,
-        &serde_json::json!({ "state": state, "context": { "capabilities": auth, "binding": "b" } }),
-        &Selection { item: "item".into(), kind, guard: guard.into(), reason: Some("I checked.".into()) }).unwrap();
-
-    let lost = found("lost_step");
-    assert_eq!(kinds(&lost, &auth), [Kind::Resolve]);
-    let mut build = lost.clone();
-    build.items.get_mut("item").unwrap().stage = 1;
-    assert_eq!(build.items["item"].definition.stages[1].kind, StageKind::Build);
-    assert_eq!(kinds(&build, &auth), [Kind::Resolve]);
-    let seen = repairs(&lost, &auth).remove(0);
-    let mut moved = lost.clone();
-    moved.revision += 5;
-    assert!(matches!(press(&moved, Kind::Resolve, &seen.guard), Some(Wire::Resolve { mutation, item, .. })
-        if item == "item" && mutation.revision == moved.revision));
-    moved.items.get_mut("item").unwrap().phase = Phase::Failed;
-    assert_eq!(press(&moved, Kind::Resolve, &seen.guard), None, "the run moved on");
-
-    let cancelled = found("lost_cancellation");
-    assert_eq!(kinds(&cancelled, &auth), [Kind::Resolve, Kind::ResolveCancellation]);
-    let word = repairs(&cancelled, &auth).remove(1);
-    assert!(word.destructive && word.reason_label.is_some());
-    assert!(matches!(press(&cancelled, word.kind, &word.guard), Some(Wire::ResolveCancellation { reason, .. }) if reason == "I checked."));
-
-    // Neither is offered where the runner would refuse it, nor on a landing group, whose repairs are the Landings menu's.
-    let orchestrator = Capabilities { decision_principal: Some("orchestrator".into()), ..auth.clone() };
-    assert_eq!(kinds(&cancelled, &orchestrator), [Kind::Resolve]);
-    assert!(kinds(&cancelled, &Capabilities { controller: false, decision_principal: None, ..auth.clone() }).is_empty());
-    for name in ["automatic", "uncertain", "failed", "landed"] { assert!(kinds(&found(name), &auth).is_empty(), "{name}"); }
-    let mut group = lost.clone();
-    let item = group.items.get_mut("item").unwrap();
-    item.group_of = Some(farcooler_workflow::GroupOf { name: "main".into(), pin: item.pin.clone() });
-    assert!(engine_page::run_repairs(&group, "item", &group.items["item"], &auth).is_empty());
 }

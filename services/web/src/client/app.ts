@@ -23,7 +23,6 @@
 /// never markup: the CSP's Trusted Types (`require-trusted-types-for
 /// 'script'`) refuse an HTML string sink outright.
 
-import { openWorkflow, installWorkflowPort } from './workflow-view'
 import { WorkflowSessionPort } from './workflow-session'
 import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, recoveryView, registrationData, registrationProof, rpId, sessionKeyLine, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, ticketHits, ticketWords, webShortcuts, type WebRunner } from 'fc-web'
 
@@ -393,8 +392,6 @@ const retries = new Map<string, () => void>()
 /// The work view: the start dialog, lost terminals and the open terminal's commands.
 let workScreen: ReturnType<typeof mountWork> | null = null
 
-/// The workspace workflow sheet.
-let workflowSheet: ReturnType<typeof openWorkflow> | null = null
 /// The Plan's drag dialog, once it has been opened.
 let planList: PlanList | null = null
 
@@ -465,9 +462,6 @@ function stopNeeds(): void {
   shortcuts = null
   shell.notices.clear('health')
   shell.notices.clear('link')
-  workflowSheet?.close()
-  workflowSheet = null
-  installWorkflowPort(() => null)
   planList?.close()
   openOnPage = null
   clearInterval(boardTimer)
@@ -679,8 +673,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
         for (const each of ticketTerminals) each.disconnect()
       }
       const asks = front.show(view, target.label, steps)
-      const live = view.kind === 'up' || view.kind === 'resuming'
-      workflowSheet?.connection(live)
       // Its list is read as soon as the connection is up, and set aside once
       // the page can't bring it back by itself.
       if (view.kind === 'up') {
@@ -789,7 +781,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     $('side-unenrolled').hidden = !listed?.length
     drawUnenrolled($('side-unenrolled-list'), listed ?? [], toSetUp, Date.now())
   })
-  installWorkflowPort(id => id === target.id && reconnector.current ? workflowPort : null)
   frontRunner = target.id
   spaces = initial.workspaces
   const fallbackSpace = initial.workspace ?? linkedSpace
@@ -860,7 +851,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
         failure: e => reviewFailure(e.message, e.code ?? '', e.what ?? ''),
         approvalResult: reviewApprovalResult,
         workflow: workflowPort,
-        openWorkflow: () => commands.run('workflow'),
         storageKey: scope + ':review:',
       })
       ticketReviews.add(view)
@@ -898,17 +888,11 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     const keys = (command: { key?: string | null }) => command.key ? view.shortcut_prefix + command.key.toUpperCase() : undefined
     const board = view.actions.find(a => a.id === 'board')!
     shell.command('nav', 'board', { label: board.label, disabled: !board.enabled, keys: keys(board) })
-    for (const tool of ['workflow', 'shortcuts'] as const) {
-      const command = view.actions.find(a => a.id === tool)!
-      shell.command('tools', tool, { label: command.label, disabled: !command.enabled, keys: keys(command) })
-    }
+    const help = view.actions.find(a => a.id === 'shortcuts')!
+    shell.command('tools', 'shortcuts', { label: help.label, disabled: !help.enabled, keys: keys(help) })
   }, effect => {
-    if (effect.kind === 'navigate') {
-      if (effect.page !== 'workflow') showTab(effect.page)
-      else if (navigation && navigation.route.page !== 'workflow') {
-        navigation.navigate({ space: chosenSpace, page: 'workflow', tab: navigation.route.tab }, true)
-      }
-    } else if (effect.kind === 'tickets') shell.handlers.listTickets()
+    if (effect.kind === 'navigate') showTab(effect.page)
+    else if (effect.kind === 'tickets') shell.handlers.listTickets()
     else if (effect.kind === 'close_page') navigation?.leave()
     else if (effect.kind === 'work' && effect.command === 'start_work') shell.handlers.startWork()
     else if (effect.kind === 'work') {
@@ -984,7 +968,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
 
   // A terminal has a page of its own, or shows on its ticket's (ov-1757), which may have other agents. There is no
   // list of terminals to land on (ov-1760): an old link to one is the Board, or Needs You with no workspace to board.
-  const PAGES = ['needs', 'board', 'plan', 'landings', 'ticket', 'terminal', 'workflow']
+  const PAGES = ['needs', 'board', 'plan', 'landings', 'ticket', 'terminal']
   const TABS = ['needs', 'board', 'plan']
   const landing = (workspace: boolean): Route['tab'] => workspacePageAvailable('board', workspace, false) ? 'board' : 'needs'
   const resolve = (route: Route): Route => {
@@ -1012,8 +996,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     previous = route
     // Every route change, not only the ones that reach `show` below (ov-1808).
     screen?.moved()
-    workflowSheet?.close()
-    workflowSheet = null
     planList?.close()
     chosenSpace = route.space
     if (changedSpace) {
@@ -1036,10 +1018,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     if (changedSpace || changedTerminal || changedWorktree) void screen?.show(route.space, route.terminal, route.worktree)
     else commands.refresh()
     drawSpaces(new Map())
-    if (route.page === 'workflow' && chosenSpace) {
-      workflowSheet = openWorkflow($<HTMLDialogElement>('workflow-runs'), target.id, chosenSpace,
-        `${scope}:workflow:${JSON.stringify(chosenSpace)}`, () => commands.run('close_page'))
-    }
     if (cameFrom?.page === 'ticket' && route.page !== 'ticket') {
       const task = opener?.task ? `[data-task="${CSS.escape(opener.task)}"]` : null
       const sameCard = task ? [...document.querySelectorAll<HTMLButtonElement>('button')].find(el => el.closest(task) && el.getClientRects().length) : null

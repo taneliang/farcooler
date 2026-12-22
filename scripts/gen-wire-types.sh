@@ -1,7 +1,7 @@
 #!/bin/bash
 # Regenerate the web client's TypeScript wire types from the Rust view models (ov-1035).
 #
-# The shared views (the plan, its column, the workflow runs) are built in Rust and cross the
+# The shared views (the plan, its column, the run cards) are built in Rust and cross the
 # wasm bridge as JSON. The types the web client decodes that JSON into are generated
 # from the `#[typeshare]` types in crates/client and crates/workflow, so a field is added in
 # Rust once and the decoder cannot drift from it.

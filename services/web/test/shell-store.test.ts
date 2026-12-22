@@ -29,11 +29,10 @@ describe('the shell store', () => {
   it('changes one nav item or tool and keeps the rest', () => {
     const store = new ShellStore()
     store.command('nav', 'needs', { label: 'Needs You (3)' })
-    store.command('tools', 'workflow', { disabled: true })
+    store.command('tools', 'shortcuts', { disabled: true })
     expect(store.read().nav.needs.label).toBe('Needs You (3)')
     expect(store.read().nav.board).toEqual(INITIAL.nav.board)
-    expect(store.read().tools.workflow).toEqual({ ...INITIAL.tools.workflow, disabled: true })
-    expect(store.read().tools.shortcuts).toEqual(INITIAL.tools.shortcuts)
+    expect(store.read().tools.shortcuts).toEqual({ ...INITIAL.tools.shortcuts, disabled: true })
   })
 
   it('resets a workspace’s state and handlers, keeping the screen, the runner and whether it is this computer’s', () => {

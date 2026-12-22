@@ -1,4 +1,13 @@
-import type { WorkflowAction, WorkflowPort, WorkflowPresentation, WorkflowRepair, RetainedWorkflow } from './workflow'
+// The ticket review screen's approvals. The authenticated Rust Session owns reads, availability and latest-state
+// action validation; what is kept here is a journal, so an unconfirmed approval is resent and never prepared twice.
+import type { Action, Presentation } from './generated/wire-types'
+export type WorkflowAction = Action
+export interface WorkflowPort {
+  read(workspace: string): Promise<Presentation>
+  // Forward the complete supplied descriptor. Rust must authenticate, re-read
+  // State and validate the guard; no client-generated Grant or command.
+  dispatch(workspace: string, item: string, action: WorkflowAction): Promise<string>
+}
 
 // Preserve integer tokens BEFORE JSON.parse can round them. Strings/escapes are
 // copied as tokens, so numeric-looking text is never rewritten.
@@ -12,7 +21,7 @@ export function workflowJSON(raw: string): any {
 }
 export interface WorkflowSession { workflow_call(method: string, args: string): Promise<string> }
 interface Observation { revision: string; epoch: string; run: string }
-interface Entry extends RetainedWorkflow { phase: 'preparing' | 'prepared' | 'complete' | 'abandoned'; action: WorkflowAction; reason?: string; prepared?: unknown; attempts: number; result?: string }
+interface Entry { id: string; item: string; run: string; label: string; phase: 'preparing' | 'prepared' | 'complete' | 'abandoned'; action: WorkflowAction; prepared?: unknown; attempts: number; result?: string }
 interface Journal { entries: Entry[] }
 type Exclusive = <T>(key: string, body: () => Promise<T>) => Promise<T>
 /** The case Rust sets this page's labels in. */
@@ -61,7 +70,7 @@ export class WorkflowSessionPort implements WorkflowPort {
     const payload = JSON.stringify(journal)
     this.storage.setItem(key, JSON.stringify({ schema: 1, payload, checksum: await this.checksum(payload) }))
   }
-  async read(workspace: string): Promise<WorkflowPresentation> {
+  async read(workspace: string): Promise<Presentation> {
     const current = this.current()
     if (!current || !current.account || !current.host) throw new Error('Workflow session unavailable')
     const snapshot = workflowJSON(await current.session.workflow_call('workflow.snapshot', keyOf({ workspace, style: STYLE })))
@@ -70,28 +79,21 @@ export class WorkflowSessionPort implements WorkflowPort {
     if (typeof snapshot.host !== 'string' || !snapshot.host) throw new Error('Invalid workflow host identity')
     this.hosts.set(keyOf([current.account, current.host]), { session: current.session, host: snapshot.host })
     const scope = this.scope(workspace)
-    const view = snapshot.presentation as WorkflowPresentation
+    const view = snapshot.presentation as Presentation
     if (view.schema !== 2 || view.workspace !== workspace) throw new Error('Invalid workflow presentation')
     for (const run of view.runs) for (const action of run.actions) this.observed.set(keyOf([scope.key, run.item, action]), {
       revision: String(view.revision), epoch: String(view.epoch), run: run.run,
     })
     return view
   }
-  async pending(workspace: string): Promise<RetainedWorkflow[]> {
-    const scope = this.scope(workspace)
-    const journal = await this.load(scope.key)
-    if (this.scope(workspace).key !== scope.key) throw new Error('Workflow account changed')
-    return journal.entries.filter(e => e.phase === 'prepared' || e.phase === 'preparing')
-      .map(({ id, item, run, label, phase }) => ({ id, item, run, label, reinspect: phase === 'preparing' }))
-  }
-  async dispatch(workspace: string, item: string, action: WorkflowAction, reason?: string): Promise<string> {
+  async dispatch(workspace: string, item: string, action: WorkflowAction): Promise<string> {
     const key = this.scope(workspace).key
     return this.exclusive(key, () => {
       if (this.scope(workspace).key !== key) throw new Error('Workflow account changed')
-      return this.dispatchLocked(workspace, item, action, reason)
+      return this.dispatchLocked(workspace, item, action)
     })
   }
-  private async dispatchLocked(workspace: string, item: string, action: WorkflowAction, reason?: string): Promise<string> {
+  private async dispatchLocked(workspace: string, item: string, action: WorkflowAction): Promise<string> {
     const scope = this.scope(workspace)
     if (this.busy.has(scope.key)) throw new Error('Workflow action already in progress')
     this.busy.add(scope.key)
@@ -101,63 +103,23 @@ export class WorkflowSessionPort implements WorkflowPort {
       // Repeated press on the same observation is the same intent, even after
       // a process restart or an unconfirmed response. Never prepare it twice.
       const prior = journal.entries.find(e => e.phase !== 'abandoned' && e.item === item && keyOf(e.action) === keyOf(action))
-      if (prior && prior.reason !== reason) throw new Error('Inspect the refreshed run or retry the retained decision before changing its reason')
       if (prior?.result) return prior.result
-      if (prior) throw new Error('Use Retry Retained Action for the existing intent')
+      // Pressing again resends the retained command unchanged.
+      if (prior?.phase === 'prepared') return await this.submit(workspace, scope.key, journal, prior)
+      // Its prepare answer was lost, so nothing was ever submitted: this press starts over.
+      if (prior) prior.phase = 'abandoned'
       const observation = this.observed.get(keyOf([scope.key, item, action]))
       if (!observation) throw new Error('Refresh before selecting an action')
-      const entry: Entry = { phase: 'preparing', id: crypto.randomUUID(), item, run: observation.run, label: action.label, action, ...(reason === undefined ? {} : { reason }), attempts: 0 }
+      const entry: Entry = { phase: 'preparing', id: crypto.randomUUID(), item, run: observation.run, label: action.label, action, attempts: 0 }
       journal.entries.push(entry); await this.save(scope.key, journal)
       const current = this.scope(workspace)
       if (current.key !== scope.key) throw new Error('Workflow account changed')
       const reply = workflowJSON(await current.session.workflow_call('workflow.prepare_selection', keyOf({
-        workspace, style: STYLE, item, action, ...(reason === undefined ? {} : { reason }), revision: observation.revision, epoch: observation.epoch,
+        workspace, style: STYLE, item, action, revision: observation.revision, epoch: observation.epoch,
       })))
       if (this.scope(workspace).key !== scope.key) throw new Error('Workflow account changed')
-      if (reply.kind === 'Validation') {
-        if (typeof reply.error?.text !== 'string') throw new Error('Invalid workflow validation')
-        entry.phase = 'abandoned'; await this.save(scope.key, journal); return reply.error.text
-      }
-      if (reply.kind === 'Inspection') {
-        entry.phase = 'complete'; entry.result = keyOf(reply.intent); await this.save(scope.key, journal); return entry.result
-      }
       if (reply.kind !== 'Mutation' || !reply.prepared) throw new Error('Invalid workflow prepare result')
       entry.phase = 'prepared'; entry.prepared = reply.prepared; await this.save(scope.key, journal)
-      return await this.submit(workspace, scope.key, journal, entry)
-    } finally { this.busy.delete(scope.key) }
-  }
-  async retry(workspace: string, id: string): Promise<string> {
-    const key = this.scope(workspace).key
-    return this.exclusive(key, () => {
-      if (this.scope(workspace).key !== key) throw new Error('Workflow account changed')
-      return this.retryLocked(workspace, id)
-    })
-  }
-  // Not kept in the journal: the runner looks again on each press, so a step it refused to end can be pressed again
-  // once what was in the way is gone, though its row hasn't changed. Rust holds the press to that row.
-  async repair(workspace: string, item: string, repair: WorkflowRepair, reason?: string): Promise<string> {
-    const outcome: { message: string; detail: string | null } = JSON.parse(await this.scope(workspace).session.workflow_call('workflow.repair', keyOf({
-      workspace, selection: { item, kind: repair.kind, guard: repair.guard, ...(reason === undefined ? {} : { reason }) } })))
-    return outcome.detail ? `${outcome.message} ${outcome.detail}` : outcome.message
-  }
-  private async retryLocked(workspace: string, id: string): Promise<string> {
-    const scope = this.scope(workspace)
-    if (this.busy.has(scope.key)) throw new Error('Workflow action already in progress')
-    this.busy.add(scope.key)
-    try {
-      const journal = await this.load(scope.key)
-      if (this.scope(workspace).key !== scope.key) throw new Error('Workflow account changed')
-      const entry = journal.entries.find(e => e.id === id)
-      if (!entry) throw new Error('No retained attempt available')
-      if (entry.phase === 'preparing' && !entry.prepared && entry.attempts === 0 && entry.result === undefined) {
-        // Explicit reset is permitted only for a valid durable never-submitted
-        // marker, after a fresh authenticated inspection. It sends no mutation.
-        await this.read(workspace)
-        if (this.scope(workspace).key !== scope.key) throw new Error('Workflow account changed')
-        entry.phase = 'abandoned'; await this.save(scope.key, journal)
-        return 'No action was submitted. Inspect the refreshed run and choose an action.'
-      }
-      if (entry.phase !== 'prepared' || !entry.prepared || entry.result) throw new Error('No retained attempt available')
       return await this.submit(workspace, scope.key, journal, entry)
     } finally { this.busy.delete(scope.key) }
   }

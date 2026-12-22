@@ -1,6 +1,5 @@
 //! A person's actions on the engine's runs (ov-1486): what each row's state leaves open, and the only commands a
-//! client can send for it. A landing's are in its ⋯ menu (`landing_repairs`); a ticket's stuck step is resolved on its
-//! own run in Workflow Runs ([`run_repairs`], ov-1760), since the ticket may be in no landing.
+//! client can send for it. They are offered in a landing's ⋯ menu (`landing_repairs`).
 //!
 //! **Nothing here decides who may act.** The runner does, for every command (`engine_caller` and
 //! `Admission::permits`). What this offers only keeps a button off a row where the runner would refuse it for the
@@ -145,13 +144,6 @@ pub(crate) fn offers(state: &State, id: &str, item: &Item, auth: &Capabilities) 
     if matches!(item.phase, Phase::Done | Phase::Cancelled) { return Vec::new(); }
     let guard = guard(state, id, item, auth);
     offered(item, auth).into_iter().map(|kind| offer(kind, item, guard.clone())).collect()
-}
-
-/// What a ticket's own run offers for a step whose receipt was lost. Its Cancel is the card's own action, and a landing
-/// group's repairs are in the Landings page's menu.
-pub(crate) fn run_repairs(state: &State, id: &str, item: &Item, auth: &Capabilities) -> Vec<Offer> {
-    if item.group_of.is_some() { return Vec::new(); }
-    offers(state, id, item, auth).into_iter().filter(|o| matches!(o.kind, Kind::Resolve | Kind::ResolveCancellation)).collect()
 }
 
 /// The next command's identity, against the board as `state` has it.

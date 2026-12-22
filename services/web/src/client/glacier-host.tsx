@@ -18,7 +18,7 @@
 /// runner in the sidebar's foot opens its sheet (health, switch runner, Add
 /// Runner, Devices); Settings (⌘,) opens the account's (who, Account, Saved
 /// Copies, Web Push, Sign Out); one line under Agents opens the lost
-/// terminals; Workflow Runs, Commands and New Terminal are in the palette.
+/// terminals; Commands and New Terminal are in the palette.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -115,10 +115,10 @@ function initFor(state: ShellState): {
     runner: { label: state.runner.label, detail: [state.runner.health, state.runner.runtime].filter(Boolean).join(' · '), busy: state.linking },
     bare: state.screen !== 'work',
     // The old pages show something the URL doesn't name a screen of the frame's for (a terminal, Engine,
-    // Workflow, a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
+    // a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
     legacy: state.screen === 'work',
     ownHead: state.page === 'terminal' && !!(state.terminal || state.gone),
-    // What the sidebar lights for that page (ov-1778): none. A terminal, the Engine, Workflow Runs and
+    // What the sidebar lights for that page (ov-1778): none. A terminal, the Engine and
     // a card stand for no screen.
     current: null,
     // First run is a workspace with nothing in it yet: no orchestrator and no terminals. It takes over only the
@@ -150,7 +150,7 @@ export function openSheet(id: string): void {
 /// A palette command of the app's own (`legacyTools`).
 function runTool(store: ShellStore, id: string): void {
   if (id === 'start') store.handlers.startWork()
-  else if (id === 'workflow' || id === 'shortcuts') store.handlers.tool(id)
+  else if (id === 'shortcuts') store.handlers.tool(id)
   else if (id === 'runner') openSheet('runner-sheet')
   else if (id === 'add-runner') store.handlers.addRunner()
   else if (id === 'devices') store.handlers.devices()

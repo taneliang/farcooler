@@ -26,7 +26,7 @@ one stylesheet, both served from `/a/` under the strict CSP.
   doesn't draw: the pages before work, the runner's sheet and the page's notices.
   It shows `ShellStore` (`store.ts`), which `app.ts` and `work-screen.ts` write;
   feature logic stays in the Rust core.
-- **Parked pages.** The status and enrollment screens and the Workflow Runs sheet
+- **Parked pages.** The status and enrollment screens
   are still DOM code in `index.html`'s `#legacy` holder. `shell/shell.tsx` mounts
   them into the frame's page through a `LegacyView` (mount, update, dispose).
 - **Actions.** A plain button is secondary, `.primary` is the filled accent and
@@ -57,7 +57,7 @@ Board; a terminal opens from the Agents list, which lists live agents and one
 orchestrator. The runner at the sidebar's foot opens its sheet (health, switch
 runner, Add a New Runner, Devices), Settings opens the account's (Account, Saved
 Copies, Web Push, Sign Out), one line under Agents opens the lost terminals,
-and the palette runs Workflow Runs, Commands, New Terminal and the rest.
+and the palette runs Commands, New Terminal and the rest.
 `test/browser/shell-part.mjs` holds it at 390, 1100, 1280 and 1600 px.
 
 `test/browser/frame-part.mjs` holds Glacier's frame (ov-1742: the sidebar,

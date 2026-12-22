@@ -58,7 +58,7 @@ async fn engine_and_plan_read_every_live_run_when_the_snapshot_exceeds_the_frame
         "Plan must show every live run once");
     assert!(state.items.keys().all(|item| actual.contains(item.as_str())));
     let last = runs.iter().find(|run| run["item"].as_str() == Some(last_item)).unwrap();
-    assert_eq!(last["page"]["reason"], "The tree changed.");
+    assert_eq!(last["reasons"].as_array().unwrap().last().unwrap()["text"], "The tree changed.");
 }
 
 fn seed_state(service: &Service, state: &State) {

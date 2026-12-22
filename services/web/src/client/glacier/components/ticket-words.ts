@@ -23,7 +23,7 @@ export interface TicketWords {
   /// A terminal's own page (an agent with no ticket): its tabs, its Activity before the first read and with no rows, and its composer.
   terminalPage: { activity: string; terminal: string; loading: string; empty: string; message: string; tabs: string; log: string; typingShell: string; bar: string }
   copied: string
-  menu: { worktree: string; files: string; runs: string; rename: string; close: string; copy: string }
+  menu: { worktree: string; files: string; rename: string; close: string; copy: string }
   rename: { title: string; field: string; save: string }
   close: { title: string; save: string; body: string }
   done: string

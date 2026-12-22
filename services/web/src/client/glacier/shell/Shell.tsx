@@ -55,7 +55,7 @@ export interface ShellProps {
   /// page, with no sidebar, pane, tab bar or topics.
   bare?: boolean
   /// The old pages are showing: on a phone, a URL that names no screen of the
-  /// frame's (Terminals, Engine, Workflow, a card from Needs you or the Plan)
+  /// frame's (Terminals, Engine, a card from Needs you or the Plan)
   /// is the page, not the orchestrator's Home.
   legacy?: boolean
   /// The page on show has a head of its own, which on a phone is the top bar.

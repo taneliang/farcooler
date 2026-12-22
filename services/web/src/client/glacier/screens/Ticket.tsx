@@ -35,7 +35,7 @@ import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { Activity } from './Activity'
 import { Composer, useCompose, NotSent } from './Composer'
 
-export type MenuAction = 'worktree' | 'files' | 'runs' | 'copy'
+export type MenuAction = 'worktree' | 'files' | 'copy'
 
 export interface TicketProps {
   /// The ticket, by id, and the runner it is on when that isn't the one in front.
@@ -146,7 +146,6 @@ export function Ticket(props: TicketProps): ReactNode {
     const { menu } = words
     if (page.worktree) entries.push({ id: 'worktree', label: menu.worktree, icon: 'workflow' })
     if (review?.files) entries.push({ id: 'files', label: menu.files, icon: 'file-text' })
-    if (!runner) entries.push({ id: 'runs', label: menu.runs, icon: 'route' })
     entries.push({ id: 'copy', label: menu.copy, icon: 'link' })
     if (agent && page.control) {
       entries.push({ separator: true, id: 'line' }, { id: 'rename', label: menu.rename, icon: 'pencil' }, { id: 'close', label: menu.close, icon: 'x', danger: true })

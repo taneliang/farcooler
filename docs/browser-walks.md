@@ -85,4 +85,4 @@ vitest here runs in a Workers pool with no layout, so nothing that measures a bo
 | --- | --- |
 | `budget-check.mjs`, `perf-compare.mjs`, `board-profile.mjs` | Performance. The first two run in CI and perf.yml |
 | `review-check.mjs` | Started by a Rust test, `crates/client/src/session/workflow/tests/socket/web_review.rs` |
-| `account-capture`, `phone-capture`, `screens-capture`, `workflow-cancelled-capture` | Screenshots for a person, run by hand |
+| `account-capture`, `phone-capture`, `screens-capture` | Screenshots for a person, run by hand |

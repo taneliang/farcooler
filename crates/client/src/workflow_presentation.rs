@@ -7,8 +7,6 @@ use typeshare::typeshare;
 pub const SCHEMA: u32 = 2;
 
 mod display;
-mod page;
-pub use page::{DetailRow, RunPage, StepRow};
 use farcooler_workflow::MAX_RETRIES;
 mod style;
 pub use style::Style;
@@ -82,17 +80,6 @@ pub struct GateCard {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReasonCard { pub kind: Reason, pub label: String, pub text: String }
-#[typeshare]
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ActionForm {
-    pub action: ActionKind,
-    pub label: String,
-    pub help: String,
-    pub submit_label: String,
-    #[typeshare(serialized_as = "I54")]
-    pub max_bytes: usize,
-}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputError { pub code: String, pub text: String }
 /// Validation is shared with every port; renderers forward text without policy.
@@ -130,17 +117,7 @@ pub struct RunCard {
     #[typeshare(serialized_as = "I54")]
     pub fence: u64,
     pub reasons: Vec<ReasonCard>,
-    /// What the run's page shows by default; the fields above stay for the actions and the stops.
-    pub page: RunPage,
     pub actions: Vec<Action>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub forms: Vec<ActionForm>,
-    /// How a person ends a step whose receipt was lost (ov-1760). Each is sent by `workflow.repair`, which holds it to
-    /// this run alone, so a board that moves meanwhile doesn't refuse it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub repairs: Vec<crate::engine_page::Offer>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub rework_history: Vec<farcooler_workflow::ReworkDecision>,
 }
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,9 +175,6 @@ pub fn add_stops(view: &mut Presentation, stops: &std::collections::BTreeMap<Str
         let Some(stop) = stops.get(&card.item).filter(|s| s.run == card.run) else { continue };
         let mut reason = display::reason_card(Reason::WorktreeChanged, style);
         reason.text = stop.text.clone();
-        // A run's own kept sentence is the better answer; the stop goes under it.
-        let kept = card.phase == Phase::Failed && card.reasons.first().is_some_and(|r| r.text != card.page.reason);
-        if kept { card.page.more.push(reason.text.clone()); } else { card.page.reason = reason.text.clone(); }
         card.reasons.push(reason);
     }
 }
@@ -298,7 +272,6 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
         let primary = [ActionKind::Approve, ActionKind::AcceptReview, ActionKind::Retry,
             ActionKind::InspectUncertainty, ActionKind::InspectLatestEvidence]
             .into_iter().find(|kind| kinds.contains(kind));
-        let page = page::run_page(id, item, &reasons, gate.as_ref(), auth.decision_principal.as_deref(), style);
         runs.push(RunCard { label: display::run_label(style), phase_label: display::phase_label(&item.phase, style),
             item: id.clone(), run: item.run.clone(), definition_pin: item.pin.clone(),
             policy_pin: item.policy_pin.clone(), phase: item.phase.clone(),
@@ -307,11 +280,7 @@ pub fn project(state: &State, auth: &Capabilities, style: Style) -> Result<Prese
             latest_evidence: item.last_evidence.clone(), pending_effect: item.pending.clone(),
             iteration: item.iteration, reworks_remaining: item.definition.max_reworks.saturating_sub(item.iteration),
             attempt: item.attempt, fence: item.fence,
-            forms: if kinds.contains(&ActionKind::RequestRework) {
-                vec![display::rework_form(farcooler_workflow::MAX_REWORK_REASON_BYTES, style)] } else { Vec::new() },
-            repairs: crate::engine_page::run_repairs(state, id, original, auth),
-            rework_history: item.rework_history.clone(),
-            reasons: reasons.clone(), page,
+            reasons,
             actions: kinds.into_iter().map(|kind| Action { weight: if kind == ActionKind::Cancel || kind == ActionKind::RejectReview { ActionWeight::Destructive } else if Some(&kind) == primary.as_ref() { ActionWeight::Primary } else { ActionWeight::Secondary }, label: if kind == ActionKind::Cancel && item.phase == Phase::Failed { display::close_label(style) } else { display::action_label(&kind, style) }, kind, guard: guard.clone() }).collect() });
     }
     Ok(Presentation { schema: SCHEMA, workspace: state.workspace.clone(), epoch: state.epoch,

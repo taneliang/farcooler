@@ -176,7 +176,7 @@ pub fn words() -> Value {
         "terminalPage": { "activity": "Activity", "terminal": "Terminal", "loading": "Loading the conversation", "empty": "No messages yet. Send one below.", "message": "Message this agent", "tabs": "Views", "log": "What this agent did", "typingShell": "Typing goes to the shell", "bar": "tmux · {columns} × {rows}" },
         "copied": "Link copied",
         "menu": {
-            "worktree": "Open worktree", "files": "Browse files", "runs": "Workflow runs",
+            "worktree": "Open worktree", "files": "Browse files",
             "rename": "Rename terminal…", "close": "Close terminal…", "copy": "Copy link",
         },
         "rename": { "title": "Rename Terminal", "field": "Name", "save": "Rename" },

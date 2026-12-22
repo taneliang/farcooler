@@ -44,10 +44,6 @@
     "tunnel.ts": {
       "state": 0,
       "intervals": 1
-    },
-    "workflow-view.ts": {
-      "state": 4,
-      "intervals": 0
     }
   }
 }
