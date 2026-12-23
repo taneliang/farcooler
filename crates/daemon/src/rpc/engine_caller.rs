@@ -20,9 +20,11 @@ impl Rpc {
         let owners = matches!(method, "workspace.set_workflow" | "workflow.settle" | "workflow.resolve_cancellation");
         match &person {
             Person::Owner => Ok(()),
-            Person::Member(_) if method == "workspace.set_workflow"
-                && self.service.store.orchestrator_publishes_workflow(&workspace.to_string()).map_err(|_| DomainError::OperationFailed)?
-                && crate::people::leads(&self.service.store, &person, workspace)? => Ok(()),
+            Person::Member(_) if method == "workspace.set_workflow" && crate::people::leads(&self.service.store, &person, workspace)? =>
+                match self.service.store.orchestrator_publishes_workflow(&workspace.to_string()).map_err(|_| DomainError::OperationFailed)? {
+                    true => Ok(()),
+                    false => Err(DomainError::denied(crate::workflow_runtime::PUBLISHING_RESERVED)),
+                },
             Person::Member(_) if method == "workflow.get" => Ok(()),
             // The engine takes a decision only from whoever holds the name its gate waits on (ov-1002).
             Person::Member(_) if matches!(method, "workflow.approve" | "workflow.review") => Ok(()),
@@ -37,10 +39,8 @@ impl Rpc {
         publication: farcooler_protocol::workflow_commands::Action,
     ) -> Result<result::Value> {
         admission.permits(&publication)?;
-        let restarts = handle.preview_publication(admission, publication).await.map_err(|error| match error {
-            crate::workflow_runtime::Error::Domain(said) => said,
-            _ => DomainError::NotFound,
-        })?;
+        let restarts = handle.preview_publication(admission, publication).await
+            .map_err(crate::workflow_runtime::publication_refusal)?;
         Ok(result::Value::WorkflowReply(farcooler_protocol::v1::WorkflowReply {
             schema: 1,
             json: serde_json::json!({"schema":1,"restarts":restarts.len(),"why":restarts}).to_string(),

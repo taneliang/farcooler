@@ -23,6 +23,10 @@ under the new workflow. The code is `crates/daemon/src/workflow_runtime/wire/pub
   their builds and reviews. A group that has pushed finishes under its old definition.
 - **A run doesn't go back for a step added behind it.** To hold it to a new gate, send it back to build.
 
+A refused `workspace set-workflow` says what it refused and what to do instead: which change needs a person (the
+landing remote, a check command, an approval), which field of the file is wrong, or which argument is out of date.
+The words are in `crates/daemon/src/workflow_runtime/wire/publication_refusals.rs`, with a test for each kind.
+
 `workspace set-workflow` prints, before it publishes, how many tickets restart and why each does. Afterwards the
 reason is in the `AdoptPublication` event (`why`), in the run's `history` and in the `publication_restarted` notice.
 While a run waits for its step to end, `workflow get` says so under `places.moving`. Each step's effect in the log

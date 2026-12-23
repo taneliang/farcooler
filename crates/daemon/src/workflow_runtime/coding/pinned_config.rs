@@ -308,7 +308,7 @@ impl Pinned for CodingConfig {
                 let actual = &stage.operation.arguments;
                 let index = actual.iter().zip(&expected.arguments).position(|(a, b)| a != b)
                     .unwrap_or_else(|| actual.len().min(expected.arguments.len()));
-                let rule = if index == 0 { "must match the adapter pin" } else { "does not match the configured operation" };
+                let rule = if index == 0 { format!("must match the adapter pin, {}", self.pin()) } else { "does not match the configured operation".into() };
                 return Err(Error::Validation(format!("stage {:?} field operation.arguments[{index}]: {rule}", stage.id)));
             }
             if stage.operation.environment != expected.environment {
@@ -324,8 +324,10 @@ impl Pinned for CodingConfig {
         // Every group works on the one landing target, so they take turns for it.
         for name in definition.groups.keys() {
             let group = &definition.groups[name];
-            if self.landing_resource().as_ref() != Some(&group.exclusive) {
-                return Err(Error::Validation(format!("group {name:?} field exclusive must hold the adapter landing target")));
+            let target = self.landing_resource();
+            if target.as_ref() != Some(&group.exclusive) {
+                let target = target.map(|t| format!(", {t}")).unwrap_or_default();
+                return Err(Error::Validation(format!("group {name:?} field exclusive must hold the adapter landing target{target}")));
             }
             let child = definition.group_definition(name).expect("validated group");
             self.pinned(&child, true).map_err(|error| error.at_field(&format!("group {name:?}")))?;
@@ -430,10 +432,18 @@ pub(in crate::workflow_runtime) fn validate_landing_identity(landing: &CodingLan
         || landing.target.contains("..") {
         return Err(Error::Refused("invalid or changed local landing identity"));
     }
+    if landing_url(landing).is_none() && landing.repository.to_str().is_some_and(|r| r.contains("://")) {
+        return Err(Error::Refused("repository must be an ssh:// or https:// URL, or the absolute path of a local bare repository (a file:// URL isn't accepted)"));
+    }
     match landing_url(landing) {
         // A remote has no config file here to pin; what it is, is its URL (ov-1026).
-        Some(url) => if !sound_remote_url(url) || !landing.config_digest.is_empty() {
-            return Err(Error::Refused("invalid landing remote"));
+        Some(url) => {
+            if !sound_remote_url(url) {
+                return Err(Error::Refused("repository must be a plain ssh:// or https:// URL with a host and a path, and no sign-in, query or spaces in it"));
+            }
+            if !landing.config_digest.is_empty() {
+                return Err(Error::Refused("config_digest must be empty when repository is a URL"));
+            }
         },
         None => if landing.repository.canonicalize()? != landing.repository
             || !landing.repository.join("HEAD").is_file() || landing.repository.join(".git").exists()

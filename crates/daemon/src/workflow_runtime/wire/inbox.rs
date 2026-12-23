@@ -6,7 +6,7 @@ use farcooler_workflow::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use tokio::sync::{mpsc, oneshot};
-use super::{Admission, Error, Exec, Result, Runtime, now, wire_commands};
+use super::{Admission, Error, Exec, Result, Runtime, now, publication_refusals, wire_commands};
 
 /// Never serialized or accepted from a request body. Authority is local to one open.
 pub struct Controller { pub(in crate::workflow_runtime) instance: Uuid }
@@ -123,7 +123,7 @@ impl Runtime {
             Inbox::Wire(admission, action, reply) => {
                 let result = async {
                     admission.recheck().and_then(|()| admission.permits(&action))
-                        .map_err(|_| Error::Refused("workflow caller authority changed"))?;
+                        .map_err(|_| Error::Refused(publication_refusals::AUTHORITY_CHANGED))?;
                     self.validate_wire_publication(&admission.workspace(), &admission.principal(), &action).await?;
                     let tree = self.prepare_start(&admission.workspace(), &admission.principal(), &action).await?;
                     let close_verified = self.verify_close(&admission.workspace(), &admission.principal(), &action).await?;
@@ -146,8 +146,8 @@ impl Runtime {
                     };
                     // No await separates final retained authority recheck from receipt/transaction.
                     admission.recheck().and_then(|()| admission.permits(&action))
-                        .map_err(|_| Error::Refused("workflow caller authority changed"))?;
-                    let deciders = admission.deciders().map_err(|_| Error::Refused("workflow caller authority changed"))?;
+                        .map_err(|_| Error::Refused(publication_refusals::AUTHORITY_CHANGED))?;
+                    let deciders = admission.deciders().map_err(|_| Error::Refused(publication_refusals::AUTHORITY_CHANGED))?;
                     let queue_hold = if let farcooler_protocol::workflow_commands::Action::Queue { item, .. } = &*action {
                         self.apply_queue_check(&admission.workspace(), item, queue_check, now())?
                     } else { None };

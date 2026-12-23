@@ -15,6 +15,14 @@ pub enum DomainError {
     #[error("scope denied: {needed} required")]
     ScopeDenied { needed: &'static str },
 
+    /// `ScopeDenied`'s code with the runner's own sentence: what this caller may not do, and who or what gets it
+    /// done instead (ov-1703).
+    #[error("{said}")]
+    Denied {
+        /// The refusal, as a sentence.
+        said: String,
+    },
+
     #[error("protocol version incompatible")]
     VersionIncompatible,
 
@@ -181,6 +189,9 @@ impl DomainError {
     /// A refusal that carries its sentence over the wire, for callers outside the board.
     pub fn refused(said: String) -> DomainError { DomainError::Refused { said } }
 
+    /// `refused` for want of authority: a client reads `scope-denied`, and a person reads the sentence.
+    pub fn denied(said: impl Into<String>) -> DomainError { DomainError::Denied { said: said.into() } }
+
     /// A retired method's refusal, saying what took its place: lanes' and
     /// trains' (ov-872), or chat mode's (ov-377).
     pub fn retired(method: &str) -> DomainError {
@@ -204,7 +215,7 @@ impl DomainError {
     pub fn wire(&self) -> (ErrorCode, bool) {
         match self {
             DomainError::AuthRequired => (ErrorCode::AuthRequired, false),
-            DomainError::ScopeDenied { .. } => (ErrorCode::ScopeDenied, false),
+            DomainError::ScopeDenied { .. } | DomainError::Denied { .. } => (ErrorCode::ScopeDenied, false),
             DomainError::VersionIncompatible => (ErrorCode::VersionIncompatible, false),
             DomainError::RepositoryLocked => (ErrorCode::RepositoryLocked, true),
             DomainError::BranchExists => (ErrorCode::BranchExists, false),
@@ -275,6 +286,7 @@ impl DomainError {
             DomainError::Refused { .. } => "page",
             DomainError::AuthRequired
             | DomainError::ScopeDenied { .. }
+            | DomainError::Denied { .. }
             | DomainError::VersionIncompatible
             | DomainError::RepositoryLocked
             | DomainError::BranchExists
@@ -556,6 +568,7 @@ mod tests {
         vec![
             DomainError::AuthRequired,
             DomainError::ScopeDenied { needed: "control" },
+            DomainError::denied("A person has to do this."),
             DomainError::VersionIncompatible,
             DomainError::RepositoryLocked,
             DomainError::BranchExists,
@@ -619,10 +632,10 @@ mod tests {
         // `Conflict` is `ResourceConflict`'s code on purpose, naming which in
         // `what`; `a_named_conflict_keeps_the_conflict_code_and_says_which`.
         // `NewerData` is `VersionIncompatible`'s the same way, and
-        // `Refused` is `InvalidArgument`'s.
+        // `Refused` is `InvalidArgument`'s, and `Denied` is `ScopeDenied`'s.
         for e in all_variants()
             .into_iter()
-            .filter(|e| !matches!(e, DomainError::Conflict { .. } | DomainError::NewerData | DomainError::PreEngineData | DomainError::Refused { .. }))
+            .filter(|e| !matches!(e, DomainError::Conflict { .. } | DomainError::Denied { .. } | DomainError::NewerData | DomainError::PreEngineData | DomainError::Refused { .. }))
         {
             assert!(seen.insert(e.code() as i32), "{e:?} reuses a wire code");
         }
@@ -652,7 +665,7 @@ mod tests {
             assert_ne!(w, UNRECOGNIZED_WORD, "{e:?} has no word");
             // `Conflict` shares `resource-conflict` by design, and `NewerData`
             // `version-incompatible`; see above.
-            if matches!(e, DomainError::Conflict { .. } | DomainError::NewerData | DomainError::PreEngineData | DomainError::Refused { .. }) {
+            if matches!(e, DomainError::Conflict { .. } | DomainError::Denied { .. } | DomainError::NewerData | DomainError::PreEngineData | DomainError::Refused { .. }) {
                 continue;
             }
             assert!(seen.insert(w), "{e:?} reuses the word {w}");

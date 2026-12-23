@@ -8,7 +8,7 @@ use farcooler_protocol::{
 
 use super::Rpc;
 use uuid::Uuid;
-use crate::workflow_runtime::{Error, GetView, encode_plan_get};
+use crate::workflow_runtime::{Error, GetView, encode_plan_get, not_a_publisher, publication_refusal, unreadable_publication};
 
 fn domain_error(error: Error) -> DomainError {
     match error {
@@ -22,27 +22,33 @@ impl Rpc {
         let workspace = Self::target(&req)?;
         let svc = &self.service;
         svc.store.get_workspace(workspace)?;
-        self.engine_caller(workspace, &req.method)?;
+        // `set-workflow` says why it refuses, at every step on the way to the engine (ov-1703).
+        let sets_workflow = req.method == "workspace.set_workflow";
+        let caller = |error| if sets_workflow { not_a_publisher(error) } else { error };
+        let unread = |rule: &str| if sets_workflow { unreadable_publication(rule) } else { DomainError::NotFound };
+        self.engine_caller(workspace, &req.method).map_err(caller)?;
         let Some(request::Payload::WorkflowCommand(payload)) = req.payload else {
-            return Err(DomainError::NotFound);
+            return Err(unread("it holds no command"));
         };
-        if payload.schema != 1 || payload.json.len() > MAX_BYTES { return Err(DomainError::NotFound); }
-        let action = workflow_commands::parse(&payload.json).map_err(|_| DomainError::NotFound)?;
-        if action.method() != req.method { return Err(DomainError::NotFound); }
+        if payload.schema != 1 { return Err(unread("unknown command schema")); }
+        if payload.json.len() > MAX_BYTES { return Err(unread("oversized workflow command")); }
+        let action = workflow_commands::parse(&payload.json).map_err(unread)?;
+        if action.method() != req.method { return Err(unread("it holds another command")); }
         let handle = self.workflow.as_ref().ok_or(DomainError::CapabilityUnsupported { needed: "workflow execution service" })?;
-        let admission = self.admit(workspace).await?;
+        let admission = self.admit(workspace).await.map_err(caller)?;
         // A Maintainer can publish an approved draft through workflow_drafts.
         // Direct publication belongs to the owner or the workspace's authorized orchestrator.
         if matches!(action, Action::Publish { .. } | Action::PreviewPublication { .. })
             && !admission.is_owner() && admission.orchestrator().is_none()
         {
-            return Err(DomainError::ScopeDenied { needed: "owner" });
+            return Err(caller(DomainError::ScopeDenied { needed: "owner" }));
         }
         if let Action::PreviewPublication { publication } = action {
             return Self::workflow_publication_preview(handle, admission, *publication).await;
         }
         admission.permits(&action)?;
         let wants = |view: &str| req.accepts.iter().any(|entry| entry == view);
+        let publishes = matches!(action, Action::Publish { .. });
         // Reads bypass the effect inbox. Shipped apps use the unmarked, single-response schema.
         let json = match action {
             Action::Propose { .. } | Action::Drafts { .. } =>
@@ -84,7 +90,8 @@ impl Rpc {
                 }.map_err(|_| DomainError::OperationFailed)?
             }
             _ => {
-                let value = handle.wire_command(admission, action).await.map_err(domain_error)?;
+                let value = handle.wire_command(admission, action).await
+                    .map_err(if publishes { publication_refusal } else { domain_error })?;
                 self.announce_workflow_publication(&value);
                 value.to_string()
             }

@@ -718,6 +718,7 @@ impl Handler for Rpc {
             Err(err) => return error_response(request_id, err),
         };
         let enrolling = crate::enrollment::Attempt::of(&req, &self.peer); // logged asked and answered (ov-828)
+        let sets_workflow = req.method == "workspace.set_workflow";
         let outcome = match required_scope(&req.method) {
             // A method this daemon does not implement.
             //
@@ -748,6 +749,8 @@ impl Handler for Rpc {
                     crate::people::stamp_rep(&self.service.store, rep, req)
                 }) {
                     Ok(req) => crate::claude_logins::launching(self.peer.clone(), self.caller_pid, Box::pin(self.dispatch(req))).await,
+                    // A member's device stops here, before the engine could say who publishes (ov-1703).
+                    Err(refused) if sets_workflow => Err(crate::workflow_runtime::not_a_publisher(refused)),
                     Err(refused) => Err(refused),
                 },
             },

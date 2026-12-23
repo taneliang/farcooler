@@ -22,3 +22,6 @@ pub(super) mod landing_repair_tests;
 #[cfg(test)]
 pub(super) mod member_tests;
 pub(super) mod error;
+pub(super) mod publication_refusals;
+#[cfg(test)]
+pub(super) mod publication_refusals_tests;

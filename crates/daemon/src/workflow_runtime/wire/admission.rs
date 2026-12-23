@@ -6,6 +6,7 @@ use farcooler_core::{DomainError, Result};
 use farcooler_protocol::{v1::Scope, workflow_commands::Action};
 use farcooler_store::models::{Terminal, TerminalRole};
 use farcooler_transport::Peer;
+use super::publication_refusals;
 use crate::{caller_seat::{self, Seat}, claude_logins::Login, people::Person,
     person_access::{self, Authority}, service::Service, sessions::Session};
 
@@ -145,10 +146,10 @@ impl Admission {
             if self.seat != Seat::Person {
                 let store = &self.service.store;
                 if !store.orchestrator_publishes_workflow(&self.workspace()).map_err(|_| DomainError::OperationFailed)? {
-                    return Err(DomainError::ScopeDenied { needed: "person" });
+                    return Err(DomainError::denied(publication_refusals::RESERVED));
                 }
                 if !reason.as_ref().is_some_and(|r| farcooler_protocol::workflow_commands::valid_rework_reason(r)) {
-                    return Err(DomainError::InvalidArgument { what: "reason" });
+                    return Err(DomainError::refused(publication_refusals::NO_REASON.into()));
                 }
                 // The grant changes how the workflow routes, never what it runs or who says yes first (ov-1201): a
                 // gate command, an environment or a hook is how a definition would reach the owner's secrets, flags
@@ -157,17 +158,25 @@ impl Admission {
                 // still the workspace's (`expected_pin`), so nothing published in between slips past.
                 let previous = match expected_pin {
                     Some(pin) => Some(store.workflow_bundle(pin).map_err(|_| DomainError::OperationFailed)?
-                        .ok_or(DomainError::ScopeDenied { needed: "person" })?),
+                        .ok_or_else(|| DomainError::refused(publication_refusals::UNKNOWN_PIN.into()))?),
                     None => None,
                 };
                 // An app update's re-pin of the engine's own hooks counts as the configuration it replaces (ov-1267):
                 // this build wrote those files, so the orchestrator publishes it rather than waiting on a person.
                 let same = |previous: Option<&farcooler_store::workflow_publication::Configuration>|
                     farcooler_store::workflow_publication::runs_the_same(previous, definition, adapter.as_deref());
-                if !same(previous.as_ref())
-                    && !previous.as_ref().and_then(|p| crate::workflow_starter::engine_repinned(self.service.root_dir(), p)).is_some_and(|p| same(Some(&p)))
-                {
-                    return Err(DomainError::ScopeDenied { needed: "a person's approval of a draft that changes commands, environment, hooks or the approvals before them" });
+                if !same(previous.as_ref()) {
+                    let repinned = previous.as_ref().and_then(|p| crate::workflow_starter::engine_repinned(self.service.root_dir(), p));
+                    if !repinned.as_ref().is_some_and(|p| same(Some(p))) {
+                        // Judged against a workflow that isn't the published one, the difference named would be the
+                        // wrong one, so the pin comes first.
+                        let current = store.workflow_configuration(&self.workspace()).map_err(|_| DomainError::OperationFailed)?;
+                        return Err(match publication_refusals::wrong_pin(current.as_ref().map(|c| c.pin.as_str()), expected_pin.as_deref()) {
+                            Some(why) => DomainError::refused(why),
+                            None => DomainError::denied(publication_refusals::needs_a_person(
+                                [previous.as_ref(), repinned.as_ref()], definition, adapter.as_deref())),
+                        });
+                    }
                 }
             }
         }

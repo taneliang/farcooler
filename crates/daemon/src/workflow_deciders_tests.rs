@@ -1,5 +1,9 @@
 use super::*;
 
+fn refuse_unknown(store: &Store, definition: &Definition) -> Result<(), String> {
+    unknown_decider(store, definition).map_or(Ok(()), |(_, _, name)| Err(name.to_owned()))
+}
+
 #[test]
 fn a_decider_is_the_owner_a_member_or_the_maintainer_role() {
     for good in ["owner", "member:alice", "member:a-1", "role:maintainer"] { assert!(well_formed(good), "{good}"); }

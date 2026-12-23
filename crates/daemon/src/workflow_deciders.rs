@@ -22,13 +22,9 @@ pub(crate) use farcooler_daemon_contracts::caller::{MAINTAINER, is_decider_name 
 /// The deciders `definition` names, a group's steps included, in step order, each once.
 pub(crate) fn named(definition: &Definition) -> Vec<&str> { definition.deciders() }
 
-/// Refuse a definition that names a decider nobody could be: a malformed name, or a member who isn't one.
+/// The first decider `definition` names that nobody could be, with its step and field: a malformed name, or a member who isn't one.
 /// An approval step may also wait on `orchestrator`, as a ticket's does; an orchestrator's review gate only on
-/// `orchestrator`, so no member can be named through one (review F4, F5). The error is the name, for the person drafting it.
-pub(crate) fn refuse_unknown(store: &Store, definition: &Definition) -> Result<(), String> {
-    unknown_decider(store, definition).map_or(Ok(()), |(_, _, name)| Err(name.to_owned()))
-}
-
+/// `orchestrator`, so no member can be named through one (review F4, F5). The name comes last.
 pub(crate) fn unknown_decider<'a>(store: &Store, definition: &'a Definition) -> Option<(&'a str, &'static str, &'a str)> {
     for stage in steps(definition) {
         let ok = |name: &str| well_formed(name) && name.strip_prefix("member:").is_none_or(|h| store.member(h).is_ok());

@@ -191,10 +191,15 @@ fn operation_pins(definition: &mut Definition) -> impl Iterator<Item = &mut Stri
 }
 
 /// A draft may keep the selected adapter's pin or leave its slot empty when editing that adapter.
-fn refresh_operation_pins(definition: &mut Definition, selected: Option<&AdapterConfiguration>, config: &CodingConfig) {
+pub(crate) fn refresh_operation_pins(definition: &mut Definition, selected: Option<&AdapterConfiguration>, config: &CodingConfig) {
     let Some(AdapterConfiguration::Coding(selected)) = selected else { return };
     let (old, new) = (selected.pin(), config.pin());
     if old == new { return; }
+    // A group's lock names the landing target, so it follows a changed one too (ov-1703).
+    use farcooler_daemon_contracts::coding_pins::landing_resource;
+    if let (Some(from), Some(to)) = (landing_resource(selected), landing_resource(config)) {
+        for group in definition.groups.values_mut().filter(|group| group.exclusive == from) { group.exclusive.clone_from(&to); }
+    }
     for pin in operation_pins(definition).filter(|pin| pin.is_empty() || **pin == old) {
         pin.clone_from(&new);
     }

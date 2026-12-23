@@ -13,20 +13,23 @@ fn settled(item: &Item) -> bool {
 /// still contain: the same commit or an older one. A landing since the base was set moves the refs on,
 /// and the group's fold re-bases onto the target's head, so a moved target must not refuse a publication.
 pub(in crate::workflow_runtime) async fn publication_base_current(config: &CodingConfig) -> Result<()> {
-    adapters::git(&config.repository, &["cat-file", "-e", &format!("{}^{{commit}}", config.base)]).await?;
-    adapters::git(&config.repository, &["rev-parse", &config.landing_ref]).await?;
+    adapters::git(&config.repository, &["cat-file", "-e", &format!("{}^{{commit}}", config.base)]).await
+        .map_err(|_| Error::Refused("base isn't a commit in the runner's repository"))?;
+    adapters::git(&config.repository, &["rev-parse", "--verify", &config.landing_ref]).await
+        .map_err(|_| Error::Refused("landing_ref isn't a branch in the runner's repository"))?;
     let is_ancestor = crate::git::git(&config.repository, &["merge-base", "--is-ancestor", &config.base, &config.landing_ref]).await
         .map_err(|_| Error::Refused("git invocation failed"))?.ok;
     if !is_ancestor {
-        return Err(Error::Refused("publication landing ref differs from selected base"));
+        return Err(Error::Refused("landing_ref doesn't contain base"));
     }
     // A network remote is not read here: publishing makes no network call. The group's first step fetches the
     // target's head and folds onto it, and the push leases against exactly what it saw (ov-1026).
     if let Some(landing) = config.landing.as_ref().filter(|l| super::coding::landing_url(l).is_none()) {
-        adapters::git(&landing.repository, &["rev-parse", &landing.target]).await?;
+        adapters::git(&landing.repository, &["rev-parse", "--verify", &landing.target]).await
+            .map_err(|_| Error::Refused("landing: target isn't a branch in the landing repository"))?;
         let ancestor = crate::git::git(&landing.repository, &["merge-base", "--is-ancestor", &config.base, &landing.target]).await
             .map_err(|_| Error::Refused("git invocation failed"))?;
-        if !ancestor.ok { return Err(Error::Refused("publication remote ref differs from selected base")); }
+        if !ancestor.ok { return Err(Error::Refused("landing: target doesn't contain base")); }
     }
     Ok(())
 }
@@ -41,15 +44,15 @@ impl Runtime {
         if let Some(adapter) = adapter
             && crate::workflow_drafts::hides_a_value(adapter)
         {
-            return Err(Error::Domain(farcooler_core::error::DomainError::InvalidArgument { what: "adapter" }));
+            return Err(Error::Refused(publication_refusals::HIDDEN_VALUE));
         }
         let payload = serde_json::to_string(&(principal, action))?;
         let id = format!("wire:{principal}:{}", mutation.id);
         // A retry replays its receipt, whatever has changed since.
         if self.store.workflow_wire_receipt(workspace, &id, &payload)?.is_some() { return Ok(()); }
         // A gate names a decider who exists, whatever else the publication carries (ov-1002).
-        if crate::workflow_deciders::refuse_unknown(&self.store, definition).is_err() {
-            return Err(Error::Refused("a gate names a decider who isn't on this runner"));
+        if let Some((stage, field, _)) = crate::workflow_deciders::unknown_decider(&self.store, definition) {
+            return Err(Error::Validation(format!("stage {stage:?} field {field} names a decider who isn't on this runner")));
         }
         let Some(adapter) = adapter else { return Ok(()) };
         let AdapterConfiguration::Coding(config) = adapter.as_ref();
@@ -60,7 +63,7 @@ impl Runtime {
         self.validate_native_configuration(config)?;
         let check = publication_base_current(config);
         tokio::time::timeout(Duration::from_secs(5), check).await
-            .map_err(|_| Error::Refused("publication identity check timed out"))?
+            .map_err(|_| Error::Refused(publication_refusals::SLOW_GIT))?
     }
 
     /// Called only by the exclusive daemon bootstrap; secondary Service opens
@@ -95,7 +98,7 @@ impl Runtime {
         let board = self.store.get_workspace(workspace).map_err(|_| Error::Refused("unknown workspace"))?;
         let repository = self.store.get_repository(board.repository_id).map_err(|_| Error::Refused("unknown repository"))?;
         if Path::new(&repository.canonical_git_dir).canonicalize()? != config.repository.join(".git") {
-            return Err(Error::Refused("configuration belongs to another repository"));
+            return Err(Error::Refused(publication_refusals::OTHER_REPOSITORY));
         }
         Ok(())
     }
@@ -122,8 +125,9 @@ impl Runtime {
             },
             None if self.service_mode => {
                 if definition.stages.iter().any(|s| s.kind != StageKind::Tracker) {
-                    return Err(Error::Refused("coding definition requires versioned configuration"));
+                    return Err(Error::Refused(publication_refusals::NO_ADAPTER));
                 }
+                definition.validate_detailed().map_err(Error::Validation)?;
                 adapters::validate(definition)
             },
             None => self.validate_definition(definition),
@@ -262,9 +266,8 @@ impl Runtime {
         }
         let current = self.store.workflow_configuration(workspace)?;
         let state = self.state(workspace)?.unwrap_or_else(|| State::empty(workspace.into(), 1));
-        if state.revision != mutation.revision || state.epoch != mutation.epoch
-            || current.as_ref().map(|c| &c.pin) != expected_pin.as_ref() {
-            return Err(Error::Refused("publication preview is stale"));
+        if let Some(why) = publication_refusals::out_of_date(&state, mutation, current.as_ref().map(|c| c.pin.as_str()), expected_pin.as_deref()) {
+            return Err(Error::Domain(farcooler_core::DomainError::refused(why)));
         }
         let proposed = Configuration {
             pin: notification_configuration_pin(definition, adapter.as_deref(), notifications.as_ref()),

@@ -33,6 +33,20 @@ pub fn notification_configuration_pin(definition: &Definition, adapter: Option<&
 /// each agent its models (or the preset) select with the hooks that agent resolves to, and every one of those
 /// must be one a matching step of `previous` could launch (ov-1206).
 pub fn runs_the_same(previous: Option<&Configuration>, definition: &Definition, adapter: Option<&AdapterConfiguration>) -> bool {
+    first_difference(previous, definition, adapter).is_none()
+}
+/// What keeps a publication from running the same as the one it replaces (`runs_the_same`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Difference {
+    /// The adapter configuration changed.
+    Adapter,
+    /// This step's own `operation.environment` changed. A group's step reads `group/step`.
+    Environment(String),
+    /// This step runs something new, or runs behind fewer approvals or reviews than before.
+    Step(String),
+}
+pub fn first_difference(previous: Option<&Configuration>, definition: &Definition, adapter: Option<&AdapterConfiguration>) -> Option<Difference> {
+    fn named(group: &str, step: &str) -> String { if group.is_empty() { step.into() } else { format!("{group}/{step}") } }
     fn environments(definition: &Definition) -> std::collections::BTreeMap<(&str, &str), &std::collections::BTreeMap<String, String>> {
         definition.stages.iter().map(|s| ("", s))
             .chain(definition.groups.iter().flat_map(|(group, g)| g.steps.iter().map(move |s| (group.as_str(), s))))
@@ -41,16 +55,18 @@ pub fn runs_the_same(previous: Option<&Configuration>, definition: &Definition, 
     let before = previous.map(|c| environments(&c.definition)).unwrap_or_default();
     let earlier: Vec<_> = previous.map(|c| guarded::steps(&c.definition).into_iter()
         .map(|(group, s, had)| (s, had, launches(&c.definition, group, s, adapter))).collect()).unwrap_or_default();
-    previous.and_then(|c| c.adapter.as_ref()) == adapter
-        && environments(definition).into_iter().all(|(step, e)| e.is_empty() || before.get(&step) == Some(&e))
-        && guarded::steps(definition).into_iter().filter(|(_, s, _)| !guarded::runs_nothing(s)).all(|(group, s, guards)|
-            launches(definition, group, s, adapter).iter().all(|launch| earlier.iter().any(|(was, had, could)|
-                was.kind == s.kind && was.operation == s.operation && could.contains(launch) && match (&guards, had) {
+    if previous.and_then(|c| c.adapter.as_ref()) != adapter { return Some(Difference::Adapter); }
+    if let Some(((group, step), _)) = environments(definition).into_iter().find(|(step, e)| !e.is_empty() && before.get(step) != Some(e)) {
+        return Some(Difference::Environment(named(group, step)));
+    }
+    guarded::steps(definition).into_iter().filter(|(_, s, _)| !guarded::runs_nothing(s)).find(|(group, s, guards)|
+            !launches(definition, group, s, adapter).iter().all(|launch| earlier.iter().any(|(was, had, could)|
+                was.kind == s.kind && was.operation == s.operation && could.contains(launch) && match (guards, had) {
                     // A step no run reaches still runs nothing new.
                     (None, _) => true,
                     (Some(now), Some(had)) => guarded::keeps(had, now),
                     (Some(_), None) => false,
-                })))
+                }))).map(|(group, s, _)| Difference::Step(named(group, &s.id)))
 }
 /// What step `stage` of `definition` (in `group`, or `""`) can start under `adapter` (ov-1206): for an agent on a
 /// native harness, each agent its models select, or the preset's when it lists none, with the hooks that agent

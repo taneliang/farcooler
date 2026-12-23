@@ -41,9 +41,11 @@ pub(in crate::workflow_runtime) struct Prepared { pub tree: Option<RunTree>, pub
     /// The commit the remote was read for and found on the target, for a Failed run moved to done (ov-1958).
     pub landed: Option<String> }
 
-fn command_reply(receipt: Receipt) -> serde_json::Value {
+fn command_reply(receipt: Receipt, publishes: bool) -> serde_json::Value {
     let reason = match &receipt.result {
         Err(Refusal::TicketControl(reason)) => Some(reason.clone()),
+        // `Refuse` and `Publish` write no sentence of their own; a publication's is added here (ov-1703).
+        Err(refusal) if publishes => Some(super::publication_refusals::refused_receipt(refusal)),
         _ => receipt.send_back_reason(),
     };
     let mut reply = serde_json::json!({"schema":1,"receipt":receipt});
@@ -383,6 +385,7 @@ impl Runtime {
         }
         if let Action::Logs { item } = &action { return self.exec.item_process_logs(workspace, item); }
         if let Action::Receipt { id } = &action { return self.exec.read_receipt(workspace, id); }
+        let publishes = matches!(action, Action::Publish { .. });
         let mutation = match &action {
             Action::PublicationGrant { mutation, .. } | Action::Rollback { mutation, .. } | Action::Publish { mutation, .. } | Action::Enqueue { mutation, .. }
             | Action::Review { mutation, .. } | Action::Approve { mutation, .. } | Action::Cancel { mutation, .. } | Action::Decline { mutation, .. } | Action::Retry { mutation, .. }
@@ -403,7 +406,7 @@ impl Runtime {
             {
                 (sender.device, sender.pane) = (None, None);
             }
-            return Ok(command_reply(receipt));
+            return Ok(command_reply(receipt, publishes));
         }
         let state = self.state(workspace)?.unwrap_or_else(|| State::empty(workspace.into(), 1));
         let stale = state.epoch != mutation.epoch || state.revision != mutation.revision;
@@ -534,12 +537,12 @@ impl Runtime {
                             let reason = format!("The stalled step still owns its execution. Run `farcooler workflow hold {workspace} {item}`, then once it reads Held run `farcooler workflow resume-ticket {workspace} {item}`.");
                             let receipt = self.store.workflow_wire_write_by(workspace, &id, &payload, actor,
                                 Write::Refuse(Refusal::TicketControl(reason)))?;
-                            return Ok(command_reply(receipt));
+                            return Ok(command_reply(receipt, false));
                         }
                         if state.items[item].rescope_due() {
                             let receipt = self.store.workflow_wire_write_by(workspace, &id, &payload, actor,
                                 Write::Refuse(Refusal::TicketControl(farcooler_workflow::RESCOPE_NOT_RETRY.into())))?;
-                            return Ok(command_reply(receipt));
+                            return Ok(command_reply(receipt, false));
                         }
                         // Keep ordinary Retry events replayable with their original meaning.
                         let command = if state.items[item].review_restart_stage().is_some() {
@@ -718,7 +721,7 @@ impl Runtime {
             let _ = self.track_tickets(&mine);
         }
         if let Some(wake) = &self.notice_wake { wake.notify_one(); }
-        Ok(command_reply(receipt))
+        Ok(command_reply(receipt, publishes))
     }
 }
 

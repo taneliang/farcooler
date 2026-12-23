@@ -129,7 +129,7 @@ async fn workflow_a_publication_carrying_the_hidden_marker_is_refused() {
         Action::Publish { reason:None, notifications: None, adapter: Some(Box::new(farcooler_protocol::workflow_config::AdapterConfiguration::Coding(config))),
             mutation: mutation("p", 0, 1), expected_pin: None, definition }
     };
-    let marker = |r: &Result<()>| matches!(r, Err(Error::Domain(farcooler_core::error::DomainError::InvalidArgument { what: "adapter" })));
+    let marker = |r: &Result<()>| matches!(r, Err(Error::Refused(publication_refusals::HIDDEN_VALUE)));
     let hidden = runtime.validate_wire_publication("ws", "owner", &publish(wire_commands::HIDDEN)).await;
     assert!(marker(&hidden), "{hidden:?}");
     let real = runtime.validate_wire_publication("ws", "owner", &publish("a-real-token")).await;
@@ -223,10 +223,11 @@ async fn workflow_owners_methods_are_refused_a_members_device_at_the_gate() {
     let rpc = factory(&svc, &runtime, phone, None);
     let publish = Action::Publish { reason:None, notifications: None, adapter: None, mutation: mutation("p", 0, 1), expected_pin: None,
         definition: coding_definition(false) };
-    for action in [publish, settle(&runtime, workspace)] {
+    // A refused publication says who sets a workflow, which `not-yours` has no room for (ov-1703).
+    for (action, code) in [(publish, "scope-denied"), (settle(&runtime, workspace), "not-yours")] {
         let before = snapshot(&runtime, workspace);
         let (reply, reached) = sent(&mut runtime, &rpc, workspace, &action).await;
-        assert_eq!(refused(&reply), "not-yours", "{}", action.method());
+        assert_eq!(refused(&reply), code, "{}", action.method());
         assert!(!reached);
         assert_eq!(snapshot(&runtime, workspace), before);
     }

@@ -492,8 +492,15 @@ pub async fn send(link:&mut crate::Link, workspace:Uuid, action:Action, json:boo
         serde_json::from_str(&reply.json)?
     };
     if json { println!("{}",value); } else { println!("{}",serde_json::to_string_pretty(&value)?); }
-    if value.pointer("/receipt/result/Err").is_some() { return Err("workflow command refused; receipt shown above".into()); }
-    Ok(())
+    refused_receipt(&value).map_or(Ok(()), |said| Err(said.into()))
+}
+/// What to say of a receipt that refused its command: the runner's reason, when it gave one.
+fn refused_receipt(value: &serde_json::Value) -> Option<String> {
+    value.pointer("/receipt/result/Err")?;
+    Some(match value.pointer("/receipt/reason").and_then(|r| r.as_str()) {
+        Some(reason) => format!("workflow command refused: {reason}"),
+        None => "workflow command refused; receipt shown above".into(),
+    })
 }
 /// Preview the exact publication before the CLI sends its write: how many tickets it starts over, and why each does.
 /// A runner from before ov-1906 says only how many.
@@ -707,6 +714,14 @@ mod tests {
             read_deadline(std::future::pending::<()>())).await;
         assert!(result.is_ok(), "a read must have its own deadline");
         assert!(result.unwrap().unwrap_err().to_string().contains("timed out after 10 seconds"));
+    }
+    #[test]
+    fn a_refused_receipt_says_the_runners_reason() {
+        let refused = |receipt: serde_json::Value| refused_receipt(&serde_json::json!({ "receipt": receipt }));
+        assert_eq!(refused(serde_json::json!({ "result": { "Ok": 1 } })), None);
+        assert_eq!(refused(serde_json::json!({ "result": { "Err": "Stale" }, "reason": "The board changed." })).unwrap(),
+            "workflow command refused: The board changed.");
+        assert_eq!(refused(serde_json::json!({ "result": { "Err": "Stale" } })).unwrap(), "workflow command refused; receipt shown above");
     }
     #[test]
     fn workflow_history_selects_a_section_and_offset() {
