@@ -385,6 +385,19 @@ pub async fn stop(link: &mut Link) -> Result<(), Box<dyn std::error::Error>> {
     terminate(pid)
 }
 
+/// Stop whatever daemon answers on `socket`, or do nothing when none does. One refusing every session is signaled, as
+/// `ensure_in` does.
+pub(crate) async fn stop_on(socket: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    match tokio::time::timeout(Duration::from_secs(5), dial(socket)).await? {
+        Ok(mut link) => tokio::time::timeout(Duration::from_secs(5), stop(&mut link)).await?,
+        Err(ClientError::Connect(_)) => Ok(()),
+        Err(refused) => match peer_of(socket).await {
+            Some(pid) => terminate(pid),
+            None => Err(Box::new(refused)),
+        },
+    }
+}
+
 /// SIGTERM, which every daemon build handles as a clean shutdown: the socket
 /// is unlinked and nothing is killed.
 fn terminate(pid: i32) -> Result<(), Box<dyn std::error::Error>> {
@@ -420,6 +433,8 @@ async fn wait_until_gone(socket: &Path, legacy_fenced: bool) -> Result<(), Box<d
 }
 
 fn spawn_daemon() -> Result<(), Box<dyn std::error::Error>> {
+    // Before the service manager is asked: a retired runner, or one a move is still being copied into (ov-1701).
+    farcooler_daemon_contracts::start_hold::check(farcooler_daemon_contracts::paths::selection()?.root())?;
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if farcooler_daemon_contracts::standalone_macos::start_if_installed()? {
         return Ok(());

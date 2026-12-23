@@ -94,16 +94,20 @@ pub fn selection() -> Result<&'static RuntimeSelection> {
 /// For telling the install an app runs from apart from a scratch daemon,
 /// a demo host or a test, which all name their own home. See `codex_trust`.
 pub fn default_runtime_dir_for(channel: farcooler_protocol::Channel) -> Result<PathBuf> {
+    let dirs = directories::ProjectDirs::from("com", "farcooler", app_name(channel))
+        .ok_or(DomainError::OperationFailed)?;
+    Ok(dirs.data_dir().to_path_buf())
+}
+
+/// The application name `channel`'s runtime directory is made from.
+pub fn app_name(channel: farcooler_protocol::Channel) -> &'static str {
     use farcooler_protocol::Channel;
-    let app = match channel {
+    match channel {
         Channel::Stable => "FarCooler",
         Channel::Preview => "FarCoolerPreview",
         Channel::Canary => "FarCoolerCanary",
         Channel::Local => "FarCoolerLocal",
-    };
-    let dirs = directories::ProjectDirs::from("com", "farcooler", app)
-        .ok_or(DomainError::OperationFailed)?;
-    Ok(dirs.data_dir().to_path_buf())
+    }
 }
 
 /// Create the runtime directory with user-only permissions (0700).

@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use farcooler_daemon::runner_move::{MoveReport, MoveRequest, move_state};
+use farcooler_daemon_contracts::{paths, start_hold::StartHold};
 use farcooler_store::runner_move::Prefixes;
 
 use crate::Fallible;
@@ -11,8 +12,8 @@ use crate::Fallible;
 pub(crate) struct Args {
     /// The old runner's runtime directory, as its paths were stored: on a Mac canary runner,
     /// `/Users/<you>/Library/Application Support/com.farcooler.FarCoolerCanary`.
-    #[arg(long, value_name = "PATH")]
-    pub(crate) from_root: String,
+    #[arg(long, value_name = "PATH", required_unless_present_any = ["begin", "cancel"])]
+    pub(crate) from_root: Option<String>,
     /// The old runner's home directory, where its repository checkouts were (`/Users/<you>`).
     #[arg(long, value_name = "PATH")]
     pub(crate) from_home: Option<String>,
@@ -25,10 +26,34 @@ pub(crate) struct Args {
     /// Do everything to a private copy of the database, print what changed, and write nothing.
     #[arg(long)]
     pub(crate) dry_run: bool,
+    /// Before copying: stop this runner, and let nothing start it until the move finishes or `--cancel`.
+    #[arg(long, conflicts_with_all = ["cancel", "from_root", "from_home", "home", "maps", "dry_run"])]
+    pub(crate) begin: bool,
+    /// Give up a move that was begun, so this runner can start again on whatever is in its runtime directory.
+    #[arg(long, conflicts_with_all = ["from_root", "from_home", "home", "maps", "dry_run"])]
+    pub(crate) cancel: bool,
+}
+
+/// Mark the move first, then stop the daemon, so nothing starts one in between. The service stays on: a daemon it
+/// starts finds the mark and exits.
+async fn begin(root: &std::path::Path) -> Result<&'static str, Box<dyn std::error::Error>> {
+    StartHold::Moving.set(root).map_err(|e| format!("Couldn't mark the move in {}: {e}", root.display()))?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let socket = root.join("farcoolerd.sock");
+        crate::daemon_link::stop_on(&socket).await?;
+        crate::standalone_shared::wait_for_runtime_stop(&socket).await?;
+    }
+    Ok("begun")
+}
+
+fn cancel(root: &std::path::Path) -> std::io::Result<&'static str> {
+    Ok(if StartHold::Moving.clear(root)? { "cancelled" } else { "no_move" })
 }
 
 fn prefixes(args: &Args, root: &std::path::Path) -> Result<Prefixes, String> {
-    let mut pairs = vec![(args.from_root.clone(), root.to_string_lossy().into_owned())];
+    let from_root = args.from_root.clone().ok_or("Name the old runner's runtime directory with --from-root.")?;
+    let mut pairs = vec![(from_root, root.to_string_lossy().into_owned())];
     if let Some(old) = &args.from_home {
         let new = match &args.home {
             Some(home) => home.clone(),
@@ -47,7 +72,23 @@ pub(crate) async fn run(runner: Option<&str>, args: Args, json: bool) -> Fallibl
     if runner.is_some() {
         return Err("Run `runner move` on the new runner itself, as its Unix user, without --runner.".into());
     }
-    let root = farcooler_daemon_contracts::paths::selection()?.root().to_path_buf();
+    if args.begin || args.cancel {
+        let root = paths::ensure_runtime_dir()?;
+        let action = if args.begin { begin(&root).await? } else { cancel(&root)? };
+        if json {
+            println!("{}", serde_json::json!({ "action": action }));
+        } else {
+            println!("{}", match action {
+                "begun" => format!("The runner is stopped, and nothing starts it until the move is done. Copy the old runner's \
+                    files into {}, then run `runner move` (docs/runners.md).", root.display()),
+                "cancelled" => "The move is cancelled, and this runner can start again. A copy that wasn't finished is still \
+                    in its runtime directory.".into(),
+                _ => "No move was in progress here, so nothing was changed.".to_string(),
+            });
+        }
+        return Ok(());
+    }
+    let root = paths::selection()?.root().to_path_buf();
     let root = root.canonicalize().map_err(|e| format!("Couldn't read {}: {e}", root.display()))?;
     let prefixes = prefixes(&args, &root)?;
     let report = move_state(MoveRequest { root, prefixes, dry_run: args.dry_run }).await?;
@@ -140,7 +181,7 @@ mod tests {
     use super::{Args, prefixes};
 
     fn args(maps: &[&str]) -> Args {
-        Args { from_root: "/Users/me/Library/Application Support/com.farcooler.FarCoolerCanary".into(),
+        Args { begin: false, cancel: false, from_root: Some("/Users/me/Library/Application Support/com.farcooler.FarCoolerCanary".into()),
             from_home: Some("/Users/me".into()), home: Some("/home/me".into()), maps: maps.iter().map(|m| m.to_string()).collect(), dry_run: true }
     }
 
@@ -189,5 +230,8 @@ mod tests {
             "--map", "/a=/b", "--dry-run"]).expect("parses");
         let crate::Command::RunnerCmd(crate::runner_cmd::RunnerCmd::Move(a)) = cli.command else { panic!("not runner move") };
         assert!(a.dry_run && a.maps == ["/a=/b"] && a.from_home.as_deref() == Some("/Users/me"));
+        let parses = |args: &[&str]| crate::Cli::try_parse_from(["farcooler", "runner", "move"].iter().chain(args)).is_ok();
+        assert!(parses(&["--begin"]) && parses(&["--cancel"]));
+        assert!(!parses(&[]) && !parses(&["--begin", "--cancel"]) && !parses(&["--begin", "--from-root", "/r"]));
     }
 }

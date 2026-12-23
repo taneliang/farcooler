@@ -9,6 +9,7 @@ mod a_native_hook_follows_its_private_socket;
 mod a_remote_runner_is_reached_over_plain_ssh;
 mod a_rep_gate_reads_its_connectors;
 mod a_rep_gate_runs_the_pinned_git;
+mod a_retired_runner_stays_stopped;
 mod a_waiter_ends_with_its_builder;
 mod a_waiter_hands_over_a_message;
 mod an_agent_records_its_verdict;

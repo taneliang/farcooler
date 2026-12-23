@@ -197,6 +197,23 @@ grep -q "Previous release restored" <<< "$out" || fail "the broken build said: $
 as_user systemctl --user is-active --quiet "$unit" || fail "the rollback left $unit stopped"
 as_user "$home/.local/bin/farcooler-canary" status >/dev/null || fail "no status after the rollback"
 
+step "A retired runner stays stopped, and undo brings it back"
+cli="$home/.local/bin/farcooler-canary"
+as_user "$cli" runner retire || fail "runner retire failed"
+if as_user systemctl --user is-active --quiet "$unit"; then fail "a retired runner's unit is active"; fi
+if as_user systemctl --user is-enabled --quiet "$unit"; then fail "a retired runner's unit starts at boot"; fi
+if out="$(as_user "$cli" status 2>&1)"; then fail "a command started a retired runner"; fi
+grep -q "This runner is retired" <<< "$out" || fail "a retired runner said: $out"
+# Started by hand, the unit's daemon exits by itself and isn't restarted.
+as_user systemctl --user start "$unit" || true
+sleep 7
+if as_user systemctl --user is-active --quiet "$unit"; then fail "the unit ran a retired runner"; fi
+if out="$(as_user "$cli" runner update 2>&1)"; then fail "an update started a retired runner"; fi
+as_user "$cli" runner retire --undo || fail "runner retire --undo failed"
+as_user systemctl --user is-enabled --quiet "$unit" || fail "undo left $unit off at boot"
+as_user "$cli" status >/dev/null || fail "no status after undo"
+[[ "$(main_pid)" != 0 ]] || fail "undo did not start $unit"
+
 no_sshd
 
 # --- the installed unit's daemon pushes over ssh with the account's agent ---

@@ -1314,6 +1314,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "uuid",
 ]

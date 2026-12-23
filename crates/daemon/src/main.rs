@@ -30,6 +30,7 @@ use farcooler_daemon::{
     sessions::admit_preamble,
     watch::Watcher,
 };
+use farcooler_daemon_contracts::start_hold;
 use farcooler_protocol::v1::Scope;
 use farcooler_transport::{HandshakeConfig, UnixListenerServer};
 
@@ -245,6 +246,14 @@ async fn run(selected: &paths::RuntimeSelection) -> Result<(), i32> {
             return Err(1);
         }
     };
+
+    // A retired runner, or one a move is still being copied into, doesn't start whoever asks: launchd at login,
+    // systemd at boot, or a person (ov-1701). Looked at under the lock, so `runner retire` either sees this process
+    // or is seen by it. Exiting zero is what keeps launchd and systemd from starting it again.
+    if let Err(why) = start_hold::check(selected.root()) {
+        tracing::warn!("{why}");
+        return Ok(());
+    }
 
     // Whether a browser's passkey can log in here (ov-765): `passkey_keys`
     // is withheld until this has read the sshd's version, before any hello.
@@ -663,6 +672,14 @@ async fn serve_stdio_session(selected: &paths::RuntimeSelection) -> Result<(), i
             }
             return relay_stdio(stream).await;
         }
+        // Nothing to relay to, and nothing may be started (ov-1701): the device is told why.
+        if let Err(why) = start_hold::check(selected.root()) {
+            eprintln!("{why}");
+            if let Err(e) = farcooler_transport::refuse_stdio(farcooler_core::DomainError::refused(why)).await {
+                tracing::debug!(error = %e, "the session closed before it could be refused");
+            }
+            return Err(1);
+        }
         if tokio::time::Instant::now() >= deadline {
             eprintln!("the runner is not accepting connections");
             return Err(1);
@@ -779,6 +796,11 @@ async fn serve_stdio_runner(selected: &paths::RuntimeSelection) -> Result<(), i3
     // looked would otherwise lose the lock to this runner (ov-1674).
     if update_in_progress(selected.root())? {
         tracing::info!("an update is replacing the runner; leaving the start to it");
+        return Ok(());
+    }
+    // And a retirement or a move, which the relay reports (ov-1701).
+    if let Err(why) = start_hold::check(selected.root()) {
+        tracing::info!("{why}");
         return Ok(());
     }
 

@@ -7,11 +7,15 @@
 //! checkout. A dry run does all of that to a private copy of the database and throws the copy away, so it reports
 //! exactly what the move would do and writes nothing.
 //!
+//! While it writes, and from `runner move --begin` on, the root is marked (`StartHold::Moving`) so no daemon starts on
+//! a copy that isn't whole (ov-1701). A move that finishes clears the mark.
+//!
 //! Each step can be run again: moved paths are under no old prefix, and a moved workflow names no old path. So a
 //! move stopped part way is finished by running it again.
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
+use farcooler_daemon_contracts::start_hold::StartHold;
 use farcooler_protocol::workflow_config::{AdapterConfiguration, CodingConfig, CodingHarness, LaunchFile};
 use farcooler_store::Store;
 use farcooler_store::runner_move::{EngineRun, PathPlan, Prefixes, engine_runs_at};
@@ -270,6 +274,13 @@ pub async fn move_state(request: MoveRequest) -> Result<MoveReport, String> {
         return Err(format!("{} isn't a runner's runtime directory: it isn't there.", root.display()));
     }
     let root = root.canonicalize().map_err(|e| format!("Couldn't read {}: {e}", root.display()))?;
+    let marked = |e: std::io::Error| format!("Couldn't mark the move in {}: {e}", root.display());
+    if StartHold::Retired.is_set(&root).map_err(marked)? {
+        let cli = farcooler_protocol::CHANNEL.cli_binary_name();
+        return Err(format!("{} is marked retired. If this is the old runner, run this on the new one. If it's the new one, \
+            run `{cli} runner move --begin`, then `{cli} runner retire --undo`, which starts nothing while a move is in \
+            progress, and run this again.", root.display()));
+    }
     if prefixes.is_old(&root.to_string_lossy()) {
         return Err(format!("{} is under an old prefix: that's the runner being moved from. Run this on the new runner, over its copy.", root.display()));
     }
@@ -288,6 +299,9 @@ pub async fn move_state(request: MoveRequest) -> Result<MoveReport, String> {
         return Err(format!("The engine has runs that are running or queued: {}. Let them finish or cancel them on the old \
             runner, stop it, and copy its state again.", runs_line(&runs.busy)));
     }
+
+    // From here a stop part way leaves a half-moved copy, so the mark outlives this process unless the move finishes.
+    if !dry_run { StartHold::Moving.set(&root).map_err(marked)?; }
 
     // A dry run moves a private copy, so it reports what the move would do by doing it.
     let scratch = if dry_run {
@@ -330,6 +344,7 @@ pub async fn move_state(request: MoveRequest) -> Result<MoveReport, String> {
             }
         }
     }
+    if !dry_run { StartHold::Moving.clear(&root).map_err(marked)?; }
     Ok(MoveReport { dry_run, root, prefixes, paths, workflows, workflows_kept, parked: runs.parked, repairs })
 }
 

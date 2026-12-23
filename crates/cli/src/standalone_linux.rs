@@ -102,6 +102,7 @@ pub(crate) async fn activate(
         return Err("--migrate-app moves a Mac app's runner; there's no app on Linux.".into());
     }
     let install = Install::local(runner)?;
+    farcooler_daemon_contracts::start_hold::check(&farcooler_daemon_contracts::paths::runtime_dir()?)?;
     let current = install.root.join("current");
     let _mutex = if dry_run { None } else {
         fs::create_dir_all(&install.root)?;

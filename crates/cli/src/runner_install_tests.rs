@@ -317,3 +317,31 @@ fn the_runners_answer_is_read_and_said_in_words() {
     assert!(keep_answer(dir.path(), "not a hash").is_err());
     assert_eq!(kept_answer("bash: farcooler: command not found"), None);
 }
+
+/// ov-1701: an install starts the service, so a host whose runner is retired or being moved onto is refused.
+#[test]
+fn an_install_finds_a_retired_or_moving_runner() {
+    use farcooler_daemon_contracts::{paths, start_hold::StartHold};
+    let home = tempfile::tempdir().unwrap();
+    let ask = |data: Option<&Path>| {
+        let mut sh = std::process::Command::new("/bin/sh");
+        sh.args(["-c", &hold_probe()]).env("HOME", home.path()).env_remove("XDG_DATA_HOME");
+        if let Some(data) = data { sh.env("XDG_DATA_HOME", data); }
+        let out = sh.output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        hold_in(&String::from_utf8(out.stdout).unwrap())
+    };
+    assert_eq!(ask(None), None);
+    let app = paths::app_name(farcooler_protocol::CHANNEL);
+    let linux = home.path().join(".local/share").join(app.to_lowercase());
+    let mac = home.path().join(format!("Library/Application Support/com.farcooler.{app}"));
+    for root in [&linux, &mac] { std::fs::create_dir_all(root).unwrap(); }
+    StartHold::Moving.set(&linux).unwrap();
+    assert_eq!(ask(None), Some(StartHold::Moving));
+    assert_eq!(ask(Some(&home.path().join("elsewhere"))), None);
+    StartHold::Retired.set(&mac).unwrap();
+    assert_eq!(ask(None), Some(StartHold::Retired));
+    // The directory the probe looks in is the one the daemon uses.
+    let used = paths::default_runtime_dir_for(farcooler_protocol::CHANNEL).unwrap();
+    assert_eq!(used.file_name(), if cfg!(target_os = "macos") { &mac } else { &linux }.file_name());
+}

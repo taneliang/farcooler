@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use clap::Subcommand;
 
 use crate::{runner_connect, runner_move, runner_proof};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use crate::runner_retire;
 
 #[derive(Subcommand)]
 pub(crate) enum RunnerCmd {
@@ -43,7 +45,15 @@ pub(crate) enum RunnerCmd {
     /// runtime directory. Rewrites the paths the database stores, publishes each workflow again with its paths
     /// moved, and runs `git worktree repair`. Refuses while an engine run is running or queued, or a daemon
     /// holds the copy. Never reads or writes the old runner's files.
+    ///
+    /// Run it with `--begin` before copying: it stops this runner, and nothing starts it until the move is done.
     Move(runner_move::Args),
+    /// Stop this computer's runner for good, as after moving it to another machine.
+    ///
+    /// Turns its service off, stops its daemon, and marks it retired, so no command, login or reboot starts it
+    /// again. Changes none of its data. `--undo` turns it back on. Ends no agent: those run in tmux.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    Retire(runner_retire::Args),
     /// Report what is installed and running on a runner.
     Status { target: String },
     /// Report what a runner IS, changing nothing on it.

@@ -20,6 +20,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use farcooler_daemon_contracts::start_hold::StartHold;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
@@ -61,7 +62,7 @@ pub(crate) fn systemd_unit_name() -> &'static str {
 }
 
 /// The launchd label for this channel. Same rule as the systemd unit.
-fn launchd_label() -> &'static str {
+pub(crate) fn launchd_label() -> &'static str {
     use farcooler_protocol::Channel;
     match farcooler_protocol::CHANNEL {
         Channel::Stable => "com.farcooler.daemon.remote",
@@ -197,6 +198,11 @@ pub async fn install(target: &str, from: Option<&Path>) -> Fallible {
         return Err(refusal.into());
     }
 
+    // The install starts the service, and turns it on for every boot (ov-1701).
+    if let Some(hold) = hold_in(&remote_capture(target, &hold_probe()).await?) {
+        return Err(format!("{target}: {} Nothing was installed.", hold.reason()).into());
+    }
+
     let arch = probe.arch.as_str();
     let Some(slug) = probe.platform.dist_slug(arch) else {
         return Err(format!("{target} reports {arch}, which has no build here").into());
@@ -292,6 +298,22 @@ pub async fn install(target: &str, from: Option<&Path>) -> Fallible {
     println!();
     println!("Check it:   farcooler --runner {target} status");
     Ok(())
+}
+
+/// The shell that names each mark keeping this channel's runner on a host from starting (`start_hold`), looking in
+/// its default runtime directory on Linux and on a Mac.
+fn hold_probe() -> String {
+    let app = farcooler_daemon_contracts::paths::app_name(farcooler_protocol::CHANNEL);
+    let marks = [StartHold::Retired, StartHold::Moving].map(StartHold::file).join(" ");
+    format!(
+        "for d in \"${{XDG_DATA_HOME:-$HOME/.local/share}}/{}\" \"$HOME/Library/Application Support/com.farcooler.{app}\"; do \
+         for m in {marks}; do if [ -e \"$d/$m\" ]; then echo \"$m\"; fi; done; done",
+        app.to_lowercase()
+    )
+}
+
+fn hold_in(said: &str) -> Option<StartHold> {
+    [StartHold::Retired, StartHold::Moving].into_iter().find(|hold| said.lines().any(|line| line.trim() == hold.file()))
 }
 
 /// Make the runner's first-key code (ov-988): how its owner trusts their

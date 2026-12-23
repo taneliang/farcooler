@@ -11,4 +11,5 @@ pub mod path_routes;
 pub mod paths;
 pub mod report;
 pub mod standalone_macos;
+pub mod start_hold;
 pub mod workspace_paths;

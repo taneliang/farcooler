@@ -318,24 +318,42 @@ file is, is in `reports/ov-1661.md`.
    every lane branch. Some runs can stay; see
    [Which runs survive a move](#which-runs-survive-a-move).
 
-2. **Stop the old runner, and keep it stopped for good.** On a Mac:
+2. **Retire the old runner.** Agents in tmux outlive the daemon, so end them
+   first: a running agent can still write to its worktree. Then, on the old
+   runner, as its Unix user:
 
    ```sh
-   launchctl bootout gui/$(id -u)/com.farcooler.daemon.canary.standalone
+   farcooler-canary runner retire
    ```
 
-   Agents in tmux outlive the daemon, so end them first: a running agent can
-   still write to its worktree. Then check that nothing holds
-   `farcoolerd.lock` and that there's no `farcooler.db-journal` next to the
-   database. Never start both runners again: they share one identity.
+   This turns off its service (the LaunchAgent or the systemd unit) and stops
+   its daemon. It also marks its runtime directory as retired, so nothing
+   starts it again: not a login, a reboot, an update, an SSH connection or
+   another `farcooler-canary` command, which says why instead. It changes none
+   of the runner's data. Don't stop it with `launchctl bootout`, which lasts
+   only until the next login. Then check that there's no
+   `farcooler.db-journal` next to the database.
+
+   Never run both runners: they share one identity. If you give up the move
+   before the new runner starts, this puts the old one back:
+
+   ```sh
+   farcooler-canary runner retire --undo
+   ```
 
 3. **Install the new runner** (see
    [Standalone Linux runner](#standalone-linux-runner-canary), or `runner
-   install` over SSH). Don't connect it or add browsers yet. Stop its service:
+   install` over SSH). Don't connect it or add browsers yet. Then, on the new
+   runner, before copying anything:
 
    ```sh
-   systemctl --user stop farcooler-canary.service
+   farcooler-canary runner move --begin
    ```
+
+   This stops the runner and keeps it stopped. Until the move in step 5
+   finishes, nothing starts a daemon on the half-copied files, and
+   `farcooler-canary` commands say a move is in progress. To give up the move,
+   run `farcooler-canary runner move --cancel`.
 
 4. **Copy, as the new runner's own Unix user**, into its runtime directory
    (`~/.local/share/farcoolercanary` on Linux, mode 0700):
@@ -347,7 +365,7 @@ file is, is in `reports/ov-1661.md`.
    - to keep the runner's place in your account, `runner-key` and `push.json`
      too (see step 7).
 
-   Don't copy sockets, `*.lock` files, hook settings, `farcooler-plugin/` or
+   Don't copy sockets, `*.lock` files, `runner-retired`, hook settings, `farcooler-plugin/` or
    `tmux.conf`: the new runner writes its own. Copy
    `~/.config/farcooler/config.toml`. Clone or copy each workspace's main
    checkout. Copy worktrees without their build output
@@ -355,7 +373,7 @@ file is, is in `reports/ov-1661.md`.
    branches. Before going on, check that `farcooler.db` has the same SHA-256 on
    both machines.
 
-5. **Rewrite the paths.** On the new runner, with its service stopped, name the
+5. **Rewrite the paths.** On the new runner, still stopped by step 3, name the
    old runtime directory and the old home. First a dry run, which changes
    nothing and lists every path it would rewrite and every workflow it would
    publish again:
@@ -388,7 +406,8 @@ file is, is in `reports/ov-1661.md`.
      `git worktree repair` from it.
 
    It only reads and writes the copy. A move stopped part way is finished by
-   running it again: nothing it already moved matches an old prefix.
+   running it again: nothing it already moved matches an old prefix. Until it
+   finishes, the runner won't start. When it finishes, the runner can.
 
 6. **Start the new runner** (`systemctl --user start farcooler-canary.service`).
    It writes its hooks, plugin and `tmux.conf` again. Check
@@ -407,8 +426,8 @@ file is, is in `reports/ov-1661.md`.
    login`, and have each member with their own Claude login sign in. Start
    orchestrators and lanes again from the board: panes and agents don't move.
 
-8. **Retire the old copy.** Leave it stopped, and keep it until the new runner
-   has landed real work.
+8. **Keep the old copy.** Step 2 retired it, so it stays stopped. Delete it
+   once the new runner has landed real work.
 
 ### Which runs survive a move
 

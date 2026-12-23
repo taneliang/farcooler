@@ -14,6 +14,7 @@ use farcooler_daemon::runner_move::{MoveRequest, move_state};
 use farcooler_daemon::{rpc::RpcFactory, service::Service, watch::Watcher,
     workflow_runtime::{CodingCi, CodingCommand, CodingConfig, CodingHarness, CodingLanding}};
 use farcooler_protocol::{v1::{request, result, self as pb}, workflow_commands::{Action, Mutation, NamedTree}};
+use farcooler_daemon_contracts::start_hold::{self, StartHold};
 use farcooler_store::runner_move::Prefixes;
 use farcooler_transport::{Client, HandshakeConfig, UnixListenerServer};
 use uuid::Uuid;
@@ -326,6 +327,15 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     let refused = move_state(MoveRequest { root: queued.clone(), prefixes: p.clone(), dry_run: true }).await.unwrap_err();
     assert!(refused.contains("running or queued") && refused.contains("ov-9"), "{refused}");
 
+    // Nor does it move onto a runner that is marked retired (ov-1701).
+    StartHold::Retired.set(&new_root).unwrap();
+    let refused = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: true }).await.unwrap_err();
+    assert!(refused.contains("is marked retired"), "{refused}");
+    StartHold::Retired.clear(&new_root).unwrap();
+
+    // The copy was begun with `runner move --begin`: a dry run leaves the mark, and the move clears it.
+    StartHold::Moving.set(&new_root).unwrap();
+
     // A dry run says everything it would do and writes nothing.
     let before = snapshot(&new);
     let dry = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: true }).await.expect("a dry run");
@@ -358,7 +368,9 @@ async fn a_moved_runner_starts_reads_its_board_and_lands_a_ticket() {
     assert_eq!(parked, [waiting.key.as_str(), held.key.as_str()], "{:?}", dry.parked);
 
     // The move.
+    assert_eq!(start_hold::held(&new_root).unwrap(), Some(StartHold::Moving));
     let done = move_state(MoveRequest { root: new_root.clone(), prefixes: p.clone(), dry_run: false }).await.expect("the move");
+    assert_eq!(start_hold::held(&new_root).unwrap(), None, "a finished move lets the runner start");
     assert_eq!(done.paths.changed, dry.paths.changed, "the dry run said what the move did");
     assert_eq!(done.paths.runs, dry.paths.runs);
     assert_eq!(done.workflows[0].to_pin, workflow.to_pin);
