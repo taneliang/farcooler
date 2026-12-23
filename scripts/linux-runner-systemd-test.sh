@@ -209,6 +209,8 @@ as_user systemctl --user start "$unit" || true
 sleep 7
 if as_user systemctl --user is-active --quiet "$unit"; then fail "the unit ran a retired runner"; fi
 if out="$(as_user "$cli" runner update 2>&1)"; then fail "an update started a retired runner"; fi
+# The feed's build 4 is the broken one, so a failure alone doesn't show the update was refused.
+grep -q "This runner is retired" <<< "$out" || fail "an update of a retired runner said: $out"
 as_user "$cli" runner retire --undo || fail "runner retire --undo failed"
 as_user systemctl --user is-enabled --quiet "$unit" || fail "undo left $unit off at boot"
 as_user "$cli" status >/dev/null || fail "no status after undo"
