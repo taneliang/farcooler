@@ -842,12 +842,60 @@ QUICK_COMMANDS = {
 }
 
 
+# The lints and type checks a landing check runs in its later families, where the packages they need are
+# installed. A review runs them too (ov-2087): glacier-lint first ran in the landing check, after every review.
+REVIEW_CHECK = re.compile(r"npx tsc --noEmit(?: -p [\w.-]+)?|node scripts/[\w-]*lint[\w-]*\.mjs(?: --self-test)?|\./scripts/actionlint\.sh")
+
+
+# A step that only tests a script of the repository's own.
+SELF_TEST = re.compile(r"(?:python3 |node )?\S+(?:-test\.(?:py|sh)|\.(?:py|sh|mjs) --self-test)")
+SELF_TEST_READS = ("scripts/", ".github/", "services/web/scripts/", "services/web/test/browser/")
+
+
+def installed(folder):
+    """Whether `folder`/node_modules is already what `npm ci` would leave: npm's own record of it agrees with the lock."""
+    try:
+        lock, have, wants = (json.loads((folder / name).read_text()) for name in
+                             ("package-lock.json", "node_modules/.package-lock.json", "package.json"))
+        root, packages, have = lock["packages"][""], lock["packages"], have["packages"]
+    except (OSError, ValueError, KeyError):
+        return False
+    def same(name):
+        return all(packages.get(name, {}).get(key) == have[name].get(key) for key in ("version", "integrity", "resolved"))
+    return (all(root.get(kind, {}) == wants.get(kind, {}) for kind in ("dependencies", "devDependencies"))
+            and all(same(name) for name in have)
+            and all(name in have or entry.get("optional") or entry.get("devOptional") for name, entry in packages.items() if name))
+
+
+def review_checks(quick, plans, chosen, repo, changes):
+    """Make a review's quick checks of the landing check's: add the lints and type checks, each after the `npm ci` it
+    needs unless the builder's packages are current, and leave out the scripts' own tests unless a script changed.
+
+    Call it once the landing check's own selection has marked what the change does not reach, so the two agree."""
+    if changes and not any(_listed(path, SELF_TEST_READS) for _, path in changes):
+        for job, steps in quick.items():
+            quick[job] = [s for s in steps if not SELF_TEST.fullmatch(s.run.strip())]
+    for job in chosen:
+        checks = [s for s in plans[job] if not s.skip and REVIEW_CHECK.fullmatch(s.run.strip())]
+        installs = {s.cwd: s for s in plans[job]
+                    if not s.skip and s.run.strip() == "npm ci" and not installed(repo / s.cwd)}
+        needed = []
+        for step in checks:
+            step.after = installs.get(step.cwd)
+            if step.after and step.after not in needed:
+                step.after.done = threading.Event()
+                needed.append(step.after)
+        quick.setdefault(job, []).extend(needed + checks)
+        plans[job] = [s for s in plans[job] if s not in needed and s not in checks]
+
+
 def split_quick(plans, chosen, base, step_type, *, typeshare_ready, review):
     """Split build-free checks from the expanded local landing plan."""
     import gate_self_tests
     quick, remaining = {}, dict(plans)
-    # A landing check runs the slow self-tests side by side, with the builds (ov-1876), not here one by one.
-    beside = set() if review else gate_self_tests.commands()
+    # A landing check runs the slow self-tests side by side, with the builds (ov-1876). A review leaves them to it:
+    # they are test suites, up to 80 s each on a busy machine (ov-2087).
+    beside = gate_self_tests.commands()
     for job in chosen:
         early, later, origin_checks = [], [], []
         quick[job], remaining[job] = early, later

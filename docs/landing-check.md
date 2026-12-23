@@ -27,6 +27,26 @@ walks were most of that time.
 The gate prints the area as `Rust coverage: the changed area only (...)`. It saves the test
 binaries it ran and skipped in `rust-selection.json`, in the log folder.
 
+## The quick checks before the reviews (ov-2087)
+
+`scripts/lane-gate.py --quick-only` runs the landing check's lints, type checks and file budgets, and no build or
+test suite. The workflow's `quick-checks` step runs it on each finished build, before any review starts. A failure
+sends the ticket back to its build with the output, and spends no review round. The landing check still runs all of
+them again.
+
+- **Same rules.** Both read ci.yml, and both skip what the change doesn't reach with the same code. A review's
+  checks are the landing check's own steps, picked by `split_quick()` and `review_checks()` in
+  `scripts/landing_policy.py`.
+- **A new ci.yml step** in the wire, web, relay or site job must be a quick check or be named as left out.
+  `ReviewChecksTests` in `scripts/landing-policy-test.py` fails until it is one or the other.
+- **Every failure is reported**, not only the first. Six checks run at a time. Web, relay and site checks wait for one
+  `npm ci` in their service, unless the builder's packages already match the lock. If that can't reach the network,
+  they are left to the landing check.
+- **Left out:** Clippy and the Apple check, which compile, and the gate's own slow self-tests. The other scripts' self-tests run
+  only when a script or workflow changed.
+- **The base differs.** It compares with the commit the ticket started from, and the landing check with main as it is
+  then. So a budget that only main's newer commits push over is still found at landing.
+
 ## Web tests and the Apple check follow the change (ov-1862)
 
 Only a landing check narrows these. CI runs both in full on every push.
@@ -95,7 +115,7 @@ inside `lane-gate.py --self-test`, which is seven tests.
   `lane-gate-lifetime-test.py`, with 1 GiB of disk and a long `TMPDIR`. That run covers all four steps.
 - **A new slow self-test** goes in one of those lists with what it reads. It then runs in the group, so it
   must keep to its own temporary folder, sockets and locks.
-- A review (`--quick-only`), the plain gate and CI still run them one by one.
+- The plain gate and CI still run them one by one. The quick checks before a review leave them out (below).
 
 The Apple check still reads whole files, not changed lines: neither change that broke macOS (ov-1819, ov-1829) had a
 changed line that names a platform.

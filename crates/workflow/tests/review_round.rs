@@ -340,3 +340,27 @@ fn a_usage_limit_in_a_round_keeps_the_findings_until_it_lifts() {
     assert!(brief.contains(&finding("code")) && brief.contains(&finding("design")), "{brief}");
     assert_eq!((run.at(), run.item().review_rounds, run.item().rejections.len()), ("build", 1, 0));
 }
+
+/// ov-2087: main's workflow with reports/ov-2087/add-quick-checks.py's step. The landing check's lints and type checks
+/// run when a build ends, and a failure goes back to the build with their output: no review starts, no round is spent.
+#[test]
+fn quick_checks_send_a_build_back_before_any_review_and_spend_no_round() {
+    let bundle: serde_json::Value = serde_json::from_str(include_str!("../../../reports/ov-2087/workflow-main.json")).unwrap();
+    let mut run = Run::new(serde_json::from_value(bundle["definition"].clone()).unwrap());
+    run.pass();
+    for round in 1..=2 {
+        assert_eq!(run.at(), "build");
+        run.builds += 1;
+        let next = run.pass();
+        assert_eq!((run.at(), &next[0].kind), ("quick-checks", &EffectKind::Execute(StageKind::Check)));
+        let said = format!("Check failed: lane-gate.py --quick-only\nsrc/for-app.ts: problem {round}");
+        let evidence = run.evidence();
+        let next = run.answer(Outcome::RejectedWithBrief(evidence, said.clone()));
+        assert_eq!((&next[0].kind, next[0].brief.as_deref()), (&EffectKind::Execute(StageKind::Build), Some(said.as_str())));
+        assert_eq!((run.item().review_rounds, run.item().rejections.len(), run.item().iteration), (0, 0, round));
+    }
+    run.builds += 1;
+    run.pass();
+    run.pass();
+    assert_eq!(run.at(), "gate-0", "the reviews start once the quick checks pass");
+}

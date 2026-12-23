@@ -1,0 +1,55 @@
+--- today
++++ draft
+@@ -32,6 +32,26 @@
+         }
+       },
+       {
++        "id": "quick-checks",
++        "kind": "Check",
++        "progression": "Automatic",
++        "max_attempts": 2,
++        "operation": {
++          "adapter_version": "coding-check/v1",
++          "arguments": [
++            "wf1:944ae4c9a47901693e626d0f3246df6f985608915bbb0dd159cde29ab065046e",
++            "1"
++          ],
++          "environment": {}
++        },
++        "routes": {
++          "rejected": {
++            "Step": "build"
++          }
++        },
++        "limit": 4
++      },
++      {
+         "id": "gate-0",
+         "kind": {
+           "Review": "Agent"
+@@ -500,6 +520,25 @@
+             "TMPDIR": "/home/e-liang/.cache/fc-tmp"
+           },
+           "timeout_ms": 10800000
++        },
++        {
++          "argv": [
++            "/usr/bin/nice",
++            "-n",
++            "10",
++            "/usr/bin/env",
++            "python3",
++            "scripts/lane-gate.py",
++            "--quick-only"
++          ],
++          "environment": {
++            "CARGO_BUILD_JOBS": "4",
++            "HEAVY_LOAD_LIMIT": "20",
++            "HOME": "/home/e-liang",
++            "PATH": "/home/e-liang/.nvm/versions/node/v24.23.0/bin:/home/linuxbrew/.linuxbrew/bin:/home/e-liang/.local/bin:/home/e-liang/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin",
++            "TMPDIR": "/home/e-liang/.cache/fc-tmp"
++          },
++          "timeout_ms": 900000
+         }
+       ],
+       "reviewer": null,

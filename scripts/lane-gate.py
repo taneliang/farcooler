@@ -1186,14 +1186,15 @@ def main(argv):
     ap.add_argument("--keep-target", action="store_true", help="keep the worktree's target/ after a fully green gate (by default a lane worktree's is removed then)")
     ap.add_argument("--fail-fast", action="store_true", help="stop at the first failed step (for landing gates)")
     review = ap.add_mutually_exclusive_group()
-    review.add_argument("--quick-only", action="store_true", help="run just the build-free landing checks before review")
+    review.add_argument("--quick-only", action="store_true", help="run just the landing check's lints, type checks and file budgets, before review; reports every failure")
     review.add_argument("--clippy-only", action="store_true", help="run landing Clippy commands on changed workspace crates before review")
     ap.add_argument("--wait-for-load", action="store_true", help="wait for the machine's load to drop before heavy jobs")
     ap.add_argument("--disk-preflight", action="store_true", help="landing disk admission only; no builds or lock wait")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args(argv)
     if args.quick_only:
-        args.landing = args.fail_fast = True
+        # Every failure, not the first: each trip back to the builder costs far more than the rest of these (ov-2087).
+        args.landing, args.fail_fast = True, False
     if args.self_test:
         if not os.environ.get("LANE_GATE_TEST_FIXTURE"):
             return process_guard.run_self_test([sys.executable, __file__, "--self-test-worker"])
@@ -1295,8 +1296,14 @@ def gate(args):
         landing_policy.select_apple_check(plans["rust"], repo, inputs, args.base)
         if "web" in chosen:
             print("lane-gate: " + landing_policy.select_web_tests(plans["web"], repo, inputs, load_module))
+    if args.landing:
+        if "web" in chosen:
             landing_policy.select_web_job(plans["web"], repo, inputs, load_module)  # ov-1867
-        print("lane-gate: " + landing_policy.select_reached({j: plans[j] for j in chosen}, repo, inputs, load_module))
+        said = landing_policy.select_reached({j: plans[j] for j in chosen}, repo, inputs, load_module)
+        if args.quick_only:
+            landing_policy.review_checks(quick, plans, chosen, repo, inputs)  # ov-2087
+        else:
+            print("lane-gate: " + said)
 
     left_out = [j for j in JOBS if j in reach and j not in chosen]
     partial = bool(left_out) and bool(only or skip)
@@ -1354,7 +1361,8 @@ def gate(args):
                 rows.append(("lane-gate", "rustc --version", f"FAIL: {e}", "", ""))
                 return 1
             rows.append(("lane-gate", "rustc --version", version, "", ""))
-        failed = run_quick(quick, rows, repo, tmp, ctx, logdir, args, together=args.landing and not args.quick_only)
+        began = time.monotonic()
+        failed = run_quick(quick, rows, repo, tmp, ctx, logdir, args, together=args.landing)
         if not failed and not args.quick_only:
             try:
                 proposal = prepare_build_plan(repo, args, chosen, plans, inputs)
@@ -1387,7 +1395,10 @@ def gate(args):
                 print_summary(rows, repo, args.base, logdir, failed, left_out if partial else [], summary_path(repo),
                               expiring)
             elif not failed:
-                print("lane-gate: quick checks passed", flush=True)
+                ran = sum(1 for row in rows if not row[2].startswith("skipped"))
+                print(f"lane-gate: quick checks passed ({ran} in {time.monotonic() - began:.0f} s)", flush=True)
+                if not log_path:  # nobody reads a pass's logs, and every build step ends in one
+                    shutil.rmtree(logdir, ignore_errors=True)
         except OSError as e:  # the table is on screen; only the saved copy needs room
             print(f"lane-gate: could not save the summary file: {e.strerror or e}", flush=True)
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1494,24 +1505,26 @@ def run_quick(quick, rows, repo, tmp, ctx, logdir, args, *, together=False):
 
 
 QUICK_WORKERS = 6
+NETWORK_FAILED = "landing network:"  # run_step_safely's reason when process_guard gave up on a bounded network command
 
 
 def run_quick_together(quick, rows, repo, tmp, ctx, logdir, settings):
     """A landing check's quick checks, QUICK_WORKERS at a time: 43 small scripts took 27 s in a row (ov-1878).
 
     Each reads the tree or works in its own temporary folder. Those that fetch share git's FETCH_HEAD, so they
-    go one after another. A failure starts no more of them; the builds wait for them all, as before."""
-    import copy
+    go one after another. With fail_fast a failure starts no more of them; the builds wait for them all, as before.
+    A review's lints wait for their `npm ci` (ov-2087): the installs start first and the waiting ones last, so
+    waiting never takes the place an install needs."""
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    chains, fetching = [], []
+    installs, chains, fetching, waiting = [], [], [], []
     for job, steps in quick.items():
         for step in steps:
             if "git fetch " in step.run:
                 fetching.append((job, step))
             else:
-                chains.append([(job, step)])
-    chains += [fetching] if fetching else []
+                (waiting if step.after else installs if step.done else chains).append([(job, step)])
+    chains = installs + chains + ([fetching] if fetching else []) + waiting
     stop = threading.Event()
 
     def one(numbered):
@@ -1522,9 +1535,12 @@ def run_quick_together(quick, rows, repo, tmp, ctx, logdir, settings):
                 break
             folder = tmp / f"quick-{number}-{at}"
             folder.mkdir()
-            step = copy.copy(step)
             step.github = f"-quick-{number}"
             if run_one_job(job, {job: [step]}, own, repo, folder, ctx, logdir, settings, quick=True):
+                if getattr(settings, "quick_only", False) and step.done and NETWORK_FAILED in own[-1][2]:
+                    # The network's failure, not the candidate's: a builder can't fix it, and the landing check runs these too.
+                    print(f"lane-gate: {step.label()} in {step.cwd} had no network; its checks are left to the landing check", flush=True)
+                    continue
                 failed = True
                 if getattr(settings, "fail_fast", False):
                     stop.set()
@@ -1749,16 +1765,16 @@ def run_one_job(j, plans, rows, repo, tmp, ctx, logdir, args, *, quick=False):
         if getattr(args, "landing", False):
             landing_policy.record_timing(logdir, j, s, result, started, time.monotonic())
         if not ok:
-            if getattr(args, "quick_only", False):
-                print(f"  run  {s.label()}", flush=True)
+            # Quick checks end side by side, so a review's failure is printed whole, its step's name with it.
+            head = f"  run  {s.label()}\n" if getattr(args, "quick_only", False) else ""
             failed = True
             if stop_event:
                 stop_event.set()
             if log is None:
-                print(f"  FAILED before it ran: {output}")
+                print(f"{head}  FAILED before it ran: {output}\n", end="", flush=True)
             else:
                 tail = "\n".join(output.splitlines()[-15:])
-                print(f"  FAILED, log {log}\n" + "\n".join("    " + l for l in tail.splitlines()))
+                print(f"{head}  FAILED, log {log}\n" + "".join(f"    {l}\n" for l in tail.splitlines()), end="", flush=True)
             if getattr(args, "fail_fast", False):
                 break
     exported = getattr(args, "export_env", None)

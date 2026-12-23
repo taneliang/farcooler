@@ -1595,9 +1595,9 @@ class ParallelSelfTests(unittest.TestCase):
         self.assertEqual(list(jobs), ["self-test-lane-gate"])
         self.assertEqual([s.run for s in plan["wire"]], [gate_self_tests.LIFETIME + "\n", "true\n"])
 
-    def test_a_review_still_runs_the_quick_ones_in_order(self):
+    def test_a_review_leaves_the_slow_self_tests_to_the_landing_check(self):
         quick, _ = policy.split_quick(self.full_plan(), ["wire", "rust"], "HEAD", lane.Step, typeshare_ready=True, review=True)
-        self.assertLessEqual(set(policy.LANDING_SELF_TESTS), {s.run.strip() for s in quick["rust"]})
+        self.assertFalse({s.run.strip() for steps in quick.values() for s in steps} & gate_self_tests.commands())
 
     def test_nested_tests_share_one_limit(self):
         with tempfile.TemporaryDirectory() as t:
@@ -2320,6 +2320,128 @@ class LandingReachTests(unittest.TestCase):
             again.mkdir()
             self.assertTrue(lane.run_quick({"wire": [lane.Step("wire", "no", "exit 3\n")]}, [], ROOT, again,
                                            ctx, again, args, together=True))
+
+
+class ReviewChecksTests(unittest.TestCase):
+    """ov-2087: what runs between a build and its reviews is the landing check's own plan, less its builds and suites."""
+
+    # What a review leaves to the landing check. A new ci.yml step is in neither this list nor the quick checks until
+    # someone says which: a lint left out here is one a ticket meets only after all its reviews.
+    LEFT = re.compile(r"cargo |npm (?:ci|test|run test:)|npx wrangler |rustup |\S*crates/web/|python3 \.\./\.\./scripts/gate-flaky\.py vitest "
+                      r"|(?:TMPDIR=\S+ |WEB_WASM_DIR=\S+ )?(?:node test/(?:browser|e2e)/|\./build\.sh)|envs=\$\(sed ")
+    JOBS = ["wire", "doc-comments", "relay", "site", "web"]
+
+    def quick(self, *paths):
+        changes = [("M", path) for path in paths]
+        plans = self.plans()
+        reach_ = lane.jobs_for(list(paths), {j: "\n".join(s.run for s in plans[j] if not s.skip) for j in lane.JOBS},
+                               lane.load_module("review_ci_changes", ROOT / "scripts/ci-changes.py").families)
+        chosen = [j for j in lane.JOBS if j in reach_]
+        policy.workflow_checks(plans, list(paths), lane.Step, True, ROOT, changes)
+        quick, plans = policy.split_quick(plans, chosen, "HEAD", lane.Step, typeshare_ready=True, review=True)
+        if "web" in chosen:
+            policy.select_web_job(plans["web"], ROOT, changes, lane.load_module)
+        policy.select_reached({j: plans[j] for j in chosen}, ROOT, changes, lane.load_module)
+        policy.review_checks(quick, plans, chosen, ROOT, changes)
+        return quick, plans
+
+    def plans(self):
+        ctx = lane.make_ctx(ROOT, Path("/tmp/ov-2087-plan"), "HEAD")
+        workflows = {"ci": (ROOT / ".github/workflows/ci.yml").read_text()}
+        return {job: lane.steps_for(job, workflows, ctx) for job in lane.JOBS}
+
+    def test_every_step_is_a_quick_check_or_named_as_left_to_the_landing_check(self):
+        plans = self.plans()
+        plans["wire"].append(lane.Step("wire", "Workflow lint", "./scripts/actionlint.sh\n"))
+        quick, left = policy.split_quick(plans, self.JOBS, "HEAD", lane.Step, typeshare_ready=True, review=True)
+        policy.review_checks(quick, left, self.JOBS, ROOT, [])
+        unnamed = [f"{job}: {s.label()}" for job in self.JOBS for s in left[job]
+                   if not s.skip and s.run.strip() not in policy.DEFERRED_WIRE | gate_self_tests.commands()
+                   and not self.LEFT.match(s.run.strip())]
+        self.assertEqual(unnamed, [], "add it to landing_policy.REVIEW_CHECK or QUICK_COMMANDS, or to LEFT here")
+        self.assertIn("./scripts/actionlint.sh", [s.run.strip() for s in quick["wire"]])
+
+    def test_a_web_change_runs_its_lints_and_type_checks_after_one_install(self):
+        # The file ov-2039's landing check failed on, after every review had passed.
+        quick, left = self.quick("services/glacier-core/src/select/board.ts")
+        runs = [s.run.strip() for s in quick["web"]]
+        self.assertEqual(runs.count("npm ci"), 1)
+        for command in ("node scripts/glacier-lint.mjs", "npx tsc --noEmit -p tsconfig.json", "npx tsc --noEmit -p tsconfig.client.json"):
+            [step] = [s for s in quick["web"] if s.run.strip() == command]
+            self.assertEqual((step.after.run.strip(), step.after.cwd), ("npm ci", step.cwd))
+            self.assertNotIn(step, left["web"])
+        self.assertFalse([r for r in runs if "test/browser" in r and "--self-test" not in r or "npm test" in r or "cargo" in r])
+
+    def test_a_change_the_landing_check_skips_a_job_for_installs_nothing(self):
+        for path in ("docs/landing-check.md", "crates/daemon/src/yielding.rs"):
+            with self.subTest(path=path):
+                quick, _ = self.quick(path)
+                self.assertFalse([s.run for steps in quick.values() for s in steps if s.run.strip().startswith(("npm", "npx"))])
+
+    def test_a_scripts_own_tests_run_only_when_a_script_changed(self):
+        named = lambda quick: {s.run.strip() for steps in quick.values() for s in steps}
+        ticket, script = named(self.quick("crates/daemon/src/yielding.rs")[0]), named(self.quick("scripts/version.sh")[0])
+        self.assertIn("./scripts/version-test.sh", script - ticket)
+        self.assertFalse([run for run in ticket if policy.SELF_TEST.fullmatch(run)])
+        self.assertLessEqual({"./scripts/test-leak-check.py --lint", "python3 scripts/macos-rust-tests.py --self-test --check",
+                              "./scripts/proto-lint.py --channel canary --since-baseline"}, ticket)
+        for check in ("./scripts/daemon-layers.py", "./scripts/file-size-budget.py"):
+            self.assertTrue([run for run in ticket if f"\n{check}" in run], check)
+
+    def test_an_install_is_left_out_only_while_it_matches_the_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            a, b = {"version": "1.0.0", "integrity": "x"}, {"version": "2.0.0", "integrity": "y", "optional": True}
+            def write(have, lock=None, wants=None):
+                (folder / "node_modules").mkdir(exist_ok=True)
+                (folder / "node_modules/.package-lock.json").write_text(json.dumps({"packages": have}))
+                (folder / "package-lock.json").write_text(json.dumps(
+                    {"packages": lock or {"": {"dependencies": {"a": "^1"}}, "node_modules/a": a, "node_modules/b": b}}))
+                (folder / "package.json").write_text(json.dumps({"dependencies": wants or {"a": "^1"}}))
+                return policy.installed(folder)
+            self.assertFalse(policy.installed(folder))
+            self.assertTrue(write({"node_modules/a": a}), "an optional package may be another platform's")
+            self.assertFalse(write({"node_modules/a": {**a, "version": "1.0.1", "integrity": "z"}}))
+            self.assertFalse(write({}))
+            self.assertFalse(write({"node_modules/a": a, "node_modules/gone": a}))
+            self.assertFalse(write({"node_modules/a": a}, wants={"a": "^1", "new": "^3"}), "npm ci refuses it")
+
+    def run_quick(self, steps):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as said:
+            rows = []
+            args = argparse.Namespace(landing=True, quick_only=True, strict_leaks=False, workers=1, fail_fast=False, no_load_wait=False)
+            failed = lane.run_quick({"web": steps}, rows, ROOT, Path(tmp), lane.make_ctx(ROOT, Path("/tmp/ov-2087-plan"), "HEAD"),
+                                    Path(tmp), args, together=True)
+        return failed, {r[1]: r[2] for r in rows}, said.getvalue()
+
+    def lints(self, install, *lints):
+        first = lane.Step("web", "install", install, "services/web")
+        first.done = threading.Event()
+        steps = [lane.Step("web", run, run, "services/web") for run in lints]
+        for step in steps:
+            step.after = first
+        return [*steps, first]
+
+    def test_every_failure_is_reported_and_no_waiting_lint_takes_the_installs_place(self):
+        lints = [f"echo problem-{n}; exit 1\n" for n in range(lane.QUICK_WORKERS + 2)]
+        failed, rows, said = self.run_quick(self.lints("sleep 0.3\n", *lints))
+        self.assertTrue(failed)
+        self.assertEqual(len(rows), len(lints) + 1)
+        for n, run in enumerate(lints):
+            self.assertIn(f"  run  {run.strip()}\n  FAILED, log ", said)
+            self.assertIn(f"    problem-{n}\n", said)
+
+    def test_a_failed_install_is_the_failure_and_its_lints_do_not_run(self):
+        failed, rows, said = self.run_quick(self.lints("exit 1\n", "echo ran\n"))
+        self.assertTrue(failed)
+        self.assertEqual(rows["echo ran"], "skipped: exit 1 did not pass")
+
+    def test_no_network_leaves_the_lints_to_the_landing_check(self):
+        gone = "echo 'landing network: npm ci timed out, giving up' >&2; exit 124\n"
+        failed, rows, said = self.run_quick(self.lints(gone, "echo ran\n"))
+        self.assertFalse(failed, said)
+        self.assertIn("left to the landing check", said)
+        self.assertTrue(rows["echo ran"].startswith("skipped"))
 
 
 class LandingWalkTests(unittest.TestCase):
