@@ -415,6 +415,18 @@ await test('a phone: a finished turn\'s notification stays while the Board shows
   await again()
   await page.waitForFunction(() => window.takenDown.length > 2)
   assert.deepEqual(await page.evaluate(() => window.up), [['mini', 'seat']])
+  // Home seen once, then the Board: the pane is kept, unseen, so a turn finished since stays until Home shows again (ov-2025).
+  await page.getByRole('link', { name: /Board/ }).click()
+  await page.locator('.g-pane').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.g-pane').count(), 1, 'the Board no longer holds the pane: this checks nothing')
+  await page.waitForTimeout(300)
+  await page.evaluate(() => { window.takenDown = []; window.up.push(['studio', 'seat']) })
+  await again()
+  await page.waitForTimeout(300)
+  assert.deepEqual(await closed(), [], 'taken down behind the Board')
+  await page.getByRole('link', { name: /Home/ }).click()
+  await page.waitForFunction(() => window.takenDown.length > 0)
+  assert.deepEqual(await closed(), ['studio seat'])
 }, { width: 390, query: '?page=board&view=board' })
 
 // What `up` names is on the lock screen: `window.up` holds what still is.

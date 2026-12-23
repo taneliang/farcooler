@@ -102,6 +102,8 @@ export interface PaneAt {
   route: Route
   /// The workspace on show: whose orchestrator the pane is.
   workspace: string
+  /// It is on screen, not kept unseen behind a phone's page (the Frame keeps it once made).
+  shown: boolean
   open(route: Route): void
   /// What an agent's row in Agents does, for the pane's lines about agents.
   openAgent(agent: Entity<'agent'>): void
@@ -199,12 +201,13 @@ export function Shell(props: ShellProps): ReactNode {
   const paneAt = useMemo((): PaneAt => ({
     route: { ...route, screen },
     workspace: props.workspace,
+    shown: !paneHidden,
     open: next => {
       nav.go(next)
       actions.setSidebarOver(false)
     },
     openAgent,
-  }), [route, screen, props.workspace, nav, actions, openAgent])
+  }), [route, screen, props.workspace, paneHidden, nav, actions, openAgent])
   /// ⌘\\: at 1280 px and up fold the sidebar or unfold it; below, open the
   /// full one over the page, or close it.
   const toggleSidebar = (): void => {

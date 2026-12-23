@@ -60,7 +60,7 @@ export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents:
     changes: { need: { put: Array.from({ length: needs }, (_, i) => ({
       id: `n${i}`, v: 1, runner: '', group: 'yours', groupTitle: 'Yours', groupOrder: 0, rank: i, key: `ov-${i}`, title: `Question ${i}`,
       about: 'Decision on', body: `Question ${i}`, since: 0, counted: true, glyph: 'ask', answers: [],
-      ...(asks ? { text: `Question ${i}`, who: 'An agent asks', workspace: state.space, answers: [{ id: 'yes', title: 'Yes', press: { how: 'decide', task: `t${i}`, body: 'yes' } }] } : {}),
+      ...(asks ? { text: `Question ${i}`, who: 'An agent asks', workspace: state.space, answers: [{ id: 'yes', title: 'Yes', marked: true, press: { how: 'decide', task: `t${i}`, body: 'yes' } }] } : {}),
     })).filter((_, i) => !answered.has(`t${i}`)) } },
   })
   const listed = () => JSON.stringify({ changes: { agent: { put: agents.map(agent => ({ v: '1', ...agent })) } } })

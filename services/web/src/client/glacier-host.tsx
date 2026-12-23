@@ -393,7 +393,7 @@ function FramePane({ at, store, words, choose, chooseLanding, thread }: {
   const pagePrimary = useSyncExternalStore(store.subscribe, () => store.read().pagePrimary)
   // A terminal page's Recover is the filled action while it shows, ahead of any question.
   const recovering = useSyncExternalStore(store.subscribe, () => store.read().page === 'terminal' && store.read().terminalLost)
-  const { route, open } = at
+  const { route, open, shown } = at
   // Needs you lists every question, so while it is on screen each card here is one line.
   const onPage = useCallback((need: Entity<'need'>) => !!pageAsks && need.task === pageAsks, [pageAsks])
   const openOnNeeds = useCallback((need: Entity<'need'>) => route.screen === 'needs' || onPage(need), [route, onPage])
@@ -410,8 +410,8 @@ function FramePane({ at, store, words, choose, chooseLanding, thread }: {
   const ago = useCallback((ms: number) => age(ms, Date.now()), [])
   const notTaken = useNotTaken(store)
   const notStopped = useNotStopped(store)
-  // This is mounted only while the pane is drawn, so its thread is on screen once read (ov-1926).
-  const reading = useSyncExternalStore(thread.subscribe, () => thread.read(at.workspace))
+  // Once made it stays mounted behind a phone's page (ov-2025), so its thread is on screen only while `shown`, once read (ov-1926).
+  const reading = useSyncExternalStore(thread.subscribe, () => (shown ? thread.read(at.workspace) : null))
   useEffect(() => (reading === null ? undefined : thread.show(reading)), [thread, reading])
   return <Orchestrator workspace={at.workspace} words={words.thread} label={words.orchestrator} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={pagePrimary || recovering} onOpenNeeds={onOpenNeeds}
     onOpenLanding={onOpenLanding} onOpenAgent={at.openAgent} age={ago} notTaken={notTaken} notStopped={notStopped} />
