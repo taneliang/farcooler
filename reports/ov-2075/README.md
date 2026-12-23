@@ -224,8 +224,8 @@ ov-2048 changed, each gain the three notice-key calls.
 
 ## Checks
 
-After the token fix, the branch was rebased onto main again (`6b5ef6a20`). These were
-run again on that code: the native app's types and all its tests, main's own copies
+After the token fix, the branch was rebased onto main again (`6b5ef6a20`, then `b45925bde`, which changes nothing in the native app or the relay). These were
+run again on the first of those: the native app's types and all its tests, main's own copies
 of the two ov-2022 test files this ticket adds to (31 passed), and `expo export` for
 iOS. The other rows are from the code before it. The fix changes only
 `src/notices/native.ts` and `register.ts`, which the walks don't load, and the relay's
