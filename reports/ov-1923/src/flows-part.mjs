@@ -48,7 +48,7 @@
 // has an agent, which the runner refuses to put on such a ticket by hand.
 //
 // --only devices walks only the three devices' sign-in, the phone approved from the laptop (ov-2037's acceptance), and
-// writes OUT/devices.json. It exits 1 unless the phone took 8 taps, the laptop reached Devices in 1 tap from Settings,
+// writes OUT/devices.json. It exits 1 unless the phone took 7 taps, the laptop reached Devices in 1 tap from Settings,
 // its sheet said the phone was added and listed it by name, and no two session keys read the same.
 
 import { spawn, spawnSync } from 'node:child_process'
@@ -616,7 +616,8 @@ await appWalk(async stub => {
   if (only === 'devices') {
     writeFileSync(join(shots, 'devices.json'), JSON.stringify(devicesWalk, null, 2))
     const { phoneTaps, fromSettings, said, listed, keys } = devicesWalk
-    if (phoneTaps !== 8) wrong.push(`the phone took ${phoneTaps} taps, not 8`)
+    // Eight in ov-2037's report: They Match now goes on to connect, with no Connect to tap (ov-2036).
+    if (phoneTaps !== 7) wrong.push(`the phone took ${phoneTaps} taps, not 7`)
     if (fromSettings !== 1) wrong.push(`the laptop reached Devices in ${fromSettings} taps from Settings, not 1`)
     if (said !== 'Chrome on Android was added, and it opens studio now.') wrong.push(`the approving sheet said “${said}”`)
     if (!listed.includes('Chrome on Android')) wrong.push(`the list doesn’t name the phone: ${JSON.stringify(listed)}`)
