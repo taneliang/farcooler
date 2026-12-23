@@ -76,7 +76,8 @@ export function keepTold(): () => void {
   follow()
   const stopAccount = relay.onAccount(follow)
   const front = AppState.addEventListener('change', state => { if (state === 'active') tell() })
-  const token = Notifications.addPushTokenListener(tell)
+  // Not `tell`: it asks for the token, which calls this listener, without end.
+  const token = Notifications.addPushTokenListener(({ data }) => void registration.heard(String(data)))
   return () => {
     stopKeys()
     stopAccount()

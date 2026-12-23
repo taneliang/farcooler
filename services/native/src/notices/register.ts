@@ -5,7 +5,8 @@
 ///
 /// It is told at each launch, when the app comes back to the front, and
 /// whenever the keys change; the same thing is sent once. One telling at a
-/// time, and the last asked for is the one that stands.
+/// time, and the last asked for is the one that stands. A token Apple gives by
+/// itself is told as it came (`heard`), and never asked for again.
 ///
 /// No React Native here: the Node tests run this.
 
@@ -21,6 +22,8 @@ const serviceOf = async (profile: PushDeps['profile']): Promise<Environment> =>
 export interface PushDeps {
   /// Whether iOS lets the app notify. `ask`: show its prompt, if it hasn't been.
   permission(ask: boolean): Promise<'granted' | 'denied' | 'undetermined'>
+  /// Asks Apple. iOS announces the answer to every token listener too, even when
+  /// it is the token it was, so nothing a listener calls may ask.
   token(): Promise<string>
   /// Whether this is a Simulator, which Apple can't reach.
   simulator: boolean
@@ -50,6 +53,7 @@ export class PushRegistration {
   /// has dropped this phone by then, so the next one tells it again, even for
   /// the same account and keys.
   private told: { account: Holder['account']; said: string } | null = null
+  /// The token last had from Apple.
   private last: string | null = null
   /// Counts sign-outs, so a telling one overtook changes nothing.
   private left = 0
@@ -71,23 +75,34 @@ export class PushRegistration {
 
   /// Tell the relay how things stand now. `ask` is the person's press.
   tell(ask = false): Promise<void> {
+    return this.next(ask, null)
+  }
+
+  /// iOS announced `token`: one that changed while the app runs, or only the
+  /// answer to `deps.token()`, which the telling that asked has already dealt with.
+  heard(token: string): Promise<void> {
+    return this.next(false, token.toLowerCase())
+  }
+
+  private next(ask: boolean, given: string | null): Promise<void> {
     const next = this.queue.then(async () => {
+      if (given !== null && given === this.last) return
       const { left } = this
-      const now = await this.telling(ask).catch((): Standing => 'failed')
+      const now = await this.telling(ask, given).catch((): Standing => 'failed')
       if (left === this.left) this.stand(now)
     })
     this.queue = next
     return next
   }
 
-  private async telling(ask: boolean): Promise<Standing> {
+  private async telling(ask: boolean, given: string | null): Promise<Standing> {
     const { left } = this
     if (!this.holder()) return 'unknown'
     if (this.deps.simulator) return 'none'
     const environment = await serviceOf(this.deps.profile)
     const allowed = await this.deps.permission(ask)
     if (allowed !== 'granted') return allowed === 'denied' ? 'denied' : 'ask'
-    const token = (await this.deps.token()).toLowerCase()
+    const token = given ?? (await this.deps.token()).toLowerCase()
     // As it is once all that has answered: a sign-out in the meantime has the last word.
     const holder = this.holder()
     if (!holder || left !== this.left) return 'unknown'

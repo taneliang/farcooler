@@ -197,7 +197,8 @@ only this phone holds, and the phone opens it.
 
 Android has none yet. A Simulator can't register with Apple. On a real iPhone, a
 build with no provisioning profile to read is a TestFlight or App Store one, so
-its token is Apple's production service's (`register.ts`).
+its token is Apple's production service's (`register.ts`). iOS announces every token
+it is asked for to the app's token listener, so that listener must never ask for one.
 
 ## Over-the-air updates are signed (ov-2007)
 

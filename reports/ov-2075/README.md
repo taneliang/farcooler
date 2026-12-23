@@ -143,6 +143,14 @@ again on the phone said "Notifications are on" though the relay had forgotten it
 so none came until the app was next started afresh. The app now registers again at
 every new sign-in.
 
+A later review found one more. **Fixed: on a real iPhone the app asked Apple for
+its token without end, for as long as it ran.** iOS announces each answer to the
+app's token listener, even when the token is the one it had, and that listener asked
+again. It now takes the token it is handed and never asks, so Apple is asked once
+at each start, return to the front, sign-in or new notice key. A new test runs the
+app's own wiring against a stand-in that announces every answer, as the library's
+iOS code does. It fails on the old wiring. The fix sends the relay nothing new.
+
 The branch was then rebased onto main, which has ov-2022 as it landed and ov-2048.
 The agent that did it checked by hand where they meet: a key ov-2048 finds is a
 software one is deleted, and its notice key goes with it. A phone that can't make a
@@ -210,6 +218,8 @@ ov-2048 changed, each gain the three notice-key calls.
   that were wrong, "Notifications are on" would still show, no notification would
   come, and the relay's refusals would say `BadDeviceToken`.
 - That Apple takes the relay's key and this app's token.
+- That the app asks for the token once each time and then rests. The test's stand-in
+  follows the library's Swift, but no iPhone has run it.
 - That a tap opens the item from a closed app, and that handled ones go.
 
 ## Checks
