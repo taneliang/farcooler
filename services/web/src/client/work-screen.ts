@@ -95,7 +95,6 @@ interface Options {
   started: () => void
   /** The runner was asked and doesn't have `terminal`, which this screen was showing. */
   gone?: (terminal: string) => void
-  note: (words: string) => void
   prefer: () => string | null
   inventory?: string
   /// A lost terminal's row was pressed: show its page.
@@ -193,10 +192,8 @@ export function mountWork(options: Options) {
   const notify = (words: string) => {
     workNote.textContent = words
     workNote.hidden = !noteShows(words)
-    options.note(words)
   }
-  // `#work-status` is behind the Glacier screen whenever one is drawn, so a failure is also said where it was asked:
-  // the start dialog (`notify`), the lost terminals' sheet, or the terminal page (which gets the sentence back).
+  // A failure is said where it was asked: the start dialog (`notify`), the lost terminals' sheet, or the terminal page (which gets the sentence back).
   // A failed read has no such place, and is a toast until a read succeeds.
   const lostNote = get('lost-note')
   const lostSays = (words: string) => {
@@ -228,7 +225,6 @@ export function mountWork(options: Options) {
     busy = on
     for (const control of mutationControls) control.disabled = on || off(control)
     for (const button of lostList.querySelectorAll('button')) button.disabled = on || off(button)
-    shell.set({ busy: on })
     dialog.setAttribute('aria-busy', String(on))
   }
 
@@ -277,7 +273,6 @@ export function mountWork(options: Options) {
     get('work-title').textContent = view.labels.open
     get('work-repository-label').textContent = view.labels.repository
     get('work-worktree-label').textContent = view.labels.worktree
-    // The page header's filled action (shell.tsx).
     shell.set({ startWork: view.labels.open, places: view.places ?? {} })
     shell.handle({
       startWork: () => {
@@ -567,7 +562,7 @@ export function mountWork(options: Options) {
       readFailed('')
       shell.notices.clear('lost')
       lock(false)
-      shell.set({ startWork: null, terminal: null, terminalLost: false, busy: false, lost: 0 })
+      shell.set({ startWork: null, terminal: null, terminalLost: false, lost: 0 })
       shell.handle({ startWork: () => {} })
     },
   }

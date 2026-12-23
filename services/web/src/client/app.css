@@ -30,8 +30,6 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .camera video { width: 100%; max-width: var(--column-file); border-radius: var(--r-xl); background: var(--media-bg); }
 .camera p { margin: 0; color: var(--text-muted); }
 
-.work { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#work-status { margin: var(--page-pad) var(--page-pad) 0; }
 
 .terminal-list { display: flex; flex-direction: column; gap: var(--sp-0); }
 .terminal-choice { display: block; width: 100%; text-align: left; border-radius: var(--r-md); padding: var(--sp-1) var(--sp-3); background: none; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

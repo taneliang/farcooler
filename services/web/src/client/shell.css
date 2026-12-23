@@ -1,5 +1,5 @@
-/* The React shell (shell/shell.tsx) on the tokens (tokens.css): the page it
-   draws into Glacier's frame, and the sheets that open over it. */
+/* What the app draws in Glacier's frame (glacier-host.tsx, shell/shell.tsx) on the tokens (tokens.css): the page's
+   slot, the screens before a runner is connected, and the sheets that open over them. */
 
 html, body { height: 100%; }
 /* iOS Safari enlarges a short block's text on its own ("autosizing"): an agent's one line between tool calls drew
@@ -11,7 +11,6 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 
 .page { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .page-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-.page[data-screen="work"] .page-body { overflow: hidden; }
 
 .meta { margin: 0 0 var(--sp-2); font: var(--w-strong) var(--fs-sm) / var(--lh-body) var(--font-ui); color: var(--text-muted); }
 
@@ -32,8 +31,7 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
   .account .who, .account .note-line { flex: 0 1 auto; }
 }
 
-/* The old pages in Glacier's frame (glacier-host.tsx, ov-1742): the page fills
-   the slot the frame gives it. */
+/* The page fills the slot the frame gives it (ov-1742). */
 #shell > .g-shell { flex: 1; min-width: 0; min-height: 0; }
 .g-page > .page { flex: 1; }
 .g-page > .page > .g-screen { flex: 1; min-height: 0; }
@@ -46,7 +44,3 @@ body { margin: 0; background: var(--bg-panel); color: var(--text); font: var(--f
 .runner-sheet .runner-tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .sheet-account { margin-top: var(--sp-3); }
 .g-page > .page > .bare-foot { flex: none; display: flex; justify-content: flex-end; padding: var(--sp-2) var(--sp-4); }
-
-/* Needs you is Glacier's screen (ov-1755): the old page stays mounted after it, holding the terminals' DOM, unshown. */
-.g-page > .g-needs { flex: 1; height: auto; }
-.g-page > .g-needs ~ .page { display: none; }

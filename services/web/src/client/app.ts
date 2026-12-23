@@ -56,7 +56,7 @@ import { say } from './say'
 import { AccountSheet, type AccountView } from './account'
 import { DevicesSheet } from './devices'
 import { liveRunners } from './live-runners'
-import { readLocal, Shortcuts, writeLocal, type Tab } from './shortcuts'
+import { readLocal, Shortcuts, writeLocal } from './shortcuts'
 import { TicketBook, type Hit } from './ticket-book'
 import type { TicketPort } from './ticket-cards'
 import { mountTicketReview } from './ticket-review'
@@ -117,9 +117,9 @@ async function checkVersion(): Promise<void> {
   })
 }
 
-const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work'] as const
+const SCREENS = ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join'] as const
 
-function show(screen: typeof SCREENS[number]): void {
+function show(screen: typeof SCREENS[number] | 'work'): void {
   for (const id of SCREENS) $(id).toggleAttribute('hidden', id !== screen)
   if (screen !== 'status') choice.close()
   // The connection's toast is about the work screen's runner, and leaves with it.
@@ -448,12 +448,8 @@ let workScreen: ReturnType<typeof mountWork> | null = null
 /// The Plan's drag dialog, once it has been opened.
 let planList: PlanList | null = null
 
-function showTab(tab: Tab): void {
-  navigation?.navigate({ space: chosenSpace, page: tab, tab })
-}
-
-/// The frame moved to `screen` (glacier/shell): put the old page that stands
-/// for it in the page slot. The frame's navigator already wrote the history
+/// The frame moved to `screen` (glacier/shell): show the page that stands
+/// for it. The frame's navigator already wrote the history
 /// entry, so this replaces it (`WorkspaceHistory.navigate`, `replace`). Landings
 /// is Glacier's own page (ov-1759), routed so that Back and a reload return to it.
 /// A terminal has no screen: the page the history restored keeps it.
@@ -461,7 +457,7 @@ function followFrame(screen: string, ticket: string | null, tab: string | null, 
   if (!navigation) return
   // The workspace the frame's URL names: on Back or Forward across a workspace switch the frame moves before the
   // page has picked that workspace, and the one still picked would overwrite the entry (ov-1778).
-  // Moving, even where no old route changes (the phone's home screen): a command started before opens nothing.
+  // Moving, even where no route here changes (the phone's home screen): a command started before opens nothing.
   workScreen?.moved()
   const space = links.here().searchParams.get('workspace') ?? chosenSpace
   if (screen === 'landings') return navigation.navigate({ space, page: 'landings', tab: 'board' }, false, true)
@@ -474,7 +470,7 @@ function followFrame(screen: string, ticket: string | null, tab: string | null, 
 let spaces: Space[] = []
 let chosenSpace: string | null = null
 
-/// The sidebar's workspace picker (shell.tsx): each workspace by name.
+/// The frame's workspace switcher: each workspace by name.
 function drawSpaces(): void {
   shell.set({ spaces: spaces.map(space => ({ id: space.id, label: space.label })), space: chosenSpace })
 }
@@ -817,7 +813,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   $('side-unenrolled').hidden = true
   void nameRunners(session)
   if (!session.local) void listUnenrolled(session).then(listed => {
-    if ($('work').hidden) return
+    if (shell.read().screen !== 'work') return
     $('side-unenrolled').hidden = !listed?.length
     drawUnenrolled($('side-unenrolled-list'), listed ?? [], toSetUp, Date.now())
   })
@@ -919,13 +915,10 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       screen: ticketTerminals.size > 0, terminal: open ? { rename: open.rename, close: open.close, recover: open.recover } : null,
     }
   }, view => {
-    const keys = (command: { key?: string | null }) => command.key ? view.shortcut_prefix + command.key.toUpperCase() : undefined
-    const board = view.actions.find(a => a.id === 'board')!
-    shell.command('nav', 'board', { label: board.label, disabled: !board.enabled, keys: keys(board) })
     const help = view.actions.find(a => a.id === 'shortcuts')!
-    shell.command('tools', 'shortcuts', { label: help.label, disabled: !help.enabled, keys: keys(help) })
+    shell.set({ tools: { shortcuts: { label: help.label, disabled: !help.enabled } } })
   }, effect => {
-    if (effect.kind === 'navigate') showTab(effect.page)
+    if (effect.kind === 'navigate') navigation?.navigate({ space: chosenSpace, page: effect.page, tab: effect.page })
     else if (effect.kind === 'tickets') shell.handlers.listTickets()
     else if (effect.kind === 'close_page') navigation?.leave()
     else if (effect.kind === 'work' && effect.command === 'start_work') shell.handlers.startWork()
@@ -952,12 +945,9 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     },
   })
 
-  /// The page header's breadcrumb names the workspace's repository.
-  const presentRepository = () => {
-    const repository = currentWork.repositories.find(r => r.id === currentWork.repository)
-    shell.set({ repository: currentWork.workspace === chosenSpace ? repository?.label ?? '' : '' })
-    // No orchestrator and no terminals in the workspace is the frame's first run (ov-1751); while the workspace loads,
-    // the last answer stands.
+  /// No orchestrator and no terminals in the workspace is the frame's first run (ov-1751); while the workspace loads,
+  /// the last answer stands.
+  const presentFirstRun = () => {
     if (currentWork.workspace === chosenSpace) shell.set({ orchestrator: currentWork.orchestrator != null, hasTerminals: currentWork.terminals.length > 0 })
   }
 
@@ -977,11 +967,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       navigation?.navigate({ space, page: 'board', tab: 'board' }, false, true)
       shell.set({ said: currentWork.labels.gone })
     },
-    note: words => {
-      const note = $('work-status')
-      note.textContent = words
-      note.hidden = !words
-    },
     select: (view, terminal, open, replace, historyMode) => {
       const route = navigation?.route
       if (!route) return
@@ -992,7 +977,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
         navigation?.navigate({ space: view.workspace, page: id ? 'terminal' : route.tab, tab: route.tab, terminal: id }, false, historyMode === 'replaceState')
         return
       }
-      presentRepository()
+      presentFirstRun()
       commands.refresh()
       drawSpaces()
     },
@@ -1044,10 +1029,8 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       gone: shell.read().gone?.id === route.terminal ? shell.read().gone : null,
       card: route.page === 'ticket' && route.ticket
         ? { runner: route.ticket.runner === target.id ? '' : route.ticket.runner, id: route.ticket.id, from: route.tab } : null,
-      hrefs: Object.fromEntries((['needs', 'board', 'plan'] as const).map(tab =>
-        [tab, workspaceHref(target.id, { space: chosenSpace, page: tab, tab }).href])),
     })
-    presentRepository()
+    presentFirstRun()
     if (changedSpace || changedTerminal || changedWorktree) void screen?.show(route.space, route.terminal, route.worktree)
     else commands.refresh()
     drawSpaces()
@@ -1203,7 +1186,7 @@ const loadWeb = () => webLoading ??= init({ module_or_path: __WASM__.web })
 /// What the shell's controls do before a runner is connected and after one
 /// goes: show a view, nothing else.
 function installShellHandlers(): void {
-  shell.handle({ showTab, follow: followFrame, openTerminal: terminal => navigation?.navigate({ space: chosenSpace, page: 'terminal', tab: 'board', terminal }) })
+  shell.handle({ follow: followFrame, openTerminal: terminal => navigation?.navigate({ space: chosenSpace, page: 'terminal', tab: 'board', terminal }) })
 }
 
 async function boot(): Promise<void> {
@@ -1218,7 +1201,7 @@ async function boot(): Promise<void> {
   installShellHandlers()
   window.addEventListener('focus', () => void checkVersion())
   document.addEventListener('keydown', event => {
-    if ($('work').hidden || event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal') ||
+    if (shell.read().screen !== 'work' || event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog:modal') ||
         event.target instanceof Element && event.target.closest('.xterm, .select-popup, .picker')) return
     shortcuts?.run('close_page')
   })

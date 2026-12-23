@@ -17,10 +17,10 @@
 <body>
 <!-- The one icon sprite (scripts/sprite.mjs), drawn from with <use>. -->
 {{sprite}}
-<!-- The React shell (shell/shell.tsx) renders here, and mounts the parked
-     nodes below into itself by id: they are the views not rewritten yet. -->
+<!-- Glacier's frame (glacier-host.tsx) renders here, and shows the parked
+     nodes below in itself by id: the screens before a runner is connected. -->
 <div id="shell"></div>
-<div id="legacy" hidden>
+<div id="parked" hidden>
   <section class="empty" id="status">
     <h1 id="status-title">Starting Far Cooler…</h1>
     <p id="status-detail"></p>
@@ -205,9 +205,6 @@
     </div>
   </section>
 
-  <section class="work" id="work" hidden>
-    <p class="note" id="work-status" role="status" hidden></p>
-  </section>
 <div class="side-unenrolled" id="side-unenrolled" hidden>
   <p class="meta">Not in This Browser</p>
   <ul class="unenrolled-list" id="side-unenrolled-list"></ul>

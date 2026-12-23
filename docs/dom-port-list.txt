@@ -23,5 +23,5 @@ services/web/src/client/glacier/*.css             # their stylesheets: glacier.c
 services/web/src/client/glacier/app.tsx           # the screens' root
 services/web/src/client/glacier-*.ts              # the DOM links that feed those screens
 services/web/src/client/glacier-*.tsx             # the DOM host that mounts them
-services/web/src/client/shell/**                  # the old frame's host of the old pages, which ov-1760 retires
+services/web/src/client/shell/**                  # the app's own state for the frame, its toasts and the runner's sheet
 services/web/src/client/shell.css                 # its stylesheet

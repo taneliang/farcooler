@@ -1,11 +1,9 @@
 /// Mounts Glacier's frame as the app's shell (ov-1742): the sidebar with the
 /// Agents list, the keyboard map, the palette and navigation without a
-/// reload, in the Electron window and the browser alike. The old pages that
-/// Glacier does not draw yet (status and enrollment, Terminals, Needs You,
-/// the Board, the old orchestrator pane) are hosted in the frame's
-/// page and pane slots (shell/shell.tsx) until each moves over (ov-1760).
+/// reload, in the Electron window and the browser alike. Before a runner is
+/// connected the page is the sign-in and enrollment screens (shell/shell.tsx).
 ///
-/// The old `ShellStore` is still what app.ts writes. This reads it to tell the
+/// `ShellStore` is what app.ts writes. This reads it to tell the
 /// frame what it needs (the workspaces, the runner, whether there is a
 /// workspace to show at all), and the frame's moves are handed back through
 /// its handlers (`follow`, `pickSpace`, `openTerminal`).
@@ -23,14 +21,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-import { TerminalGone, TerminalPage, Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, orchestratorTerminal, Plan, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type PlanWords, type Refusal, type Route, type Screen, type ShellWords, type ThreadWords } from './glacier/app'
+import { TerminalGone, TerminalPage, Board, Landings, mountGlacierShell, needCount, Needs, Orchestrator, orchestratorTerminal, Plan, PushTransport, routeUrl, type BoardWords, type CanOpen, type Clock, type Entity, type LandingsWords, type MountedShell, type Navigator, type NeedsNote, type NeedsWords, type PaneAt, type PlanWords, type Refusal, type Route, type ShellWords, type ThreadWords } from './glacier/app'
 import { runnerLinks, type LinkedRunner, type Projections } from './glacier-link'
-import { LegacyPage, legacyTools, RunnerSheet } from './shell/shell'
-import { shell as legacy, type ShellState, type ShellStore } from './shell/store'
+import { appTools, NoticeToasts, Parked, RunnerSheet } from './shell/shell'
+import { shell, type ShellState, type ShellStore } from './shell/store'
 import { TerminalHost, TicketPage, type TicketDeps } from './glacier-ticket'
 import { links } from './readable-links'
 import { onShow, type Seen } from './notice-withdraw'
 import { age } from './needs'
+import { Button } from './ui/button'
 import { answerRefusal } from './needs-present'
 import { stopFailure } from './chat-copy'
 import { planRefusal } from './copy'
@@ -56,7 +55,7 @@ export interface FrameDeps {
   /// The core's words for the frame, as JSON text (wasm must be loaded).
   words(): string
   /// The Board's (ov-1756): its words as JSON text, and a row's age. Without
-  /// them (a browser check's harness of the old pages) the old Board shows.
+  /// them (a browser check's harness) there is no Board.
   board?: { words(): string; age(at: number, now: number): string }
   /// The ticket page's words, as JSON text (ov-1757). Without them a ticket has no page.
   ticket?: { words(): string }
@@ -104,29 +103,26 @@ export function wordsFrom(json: string): ShellWords {
   return { ...spoken, thread: spoken.thread ?? silent().thread, count: fill(spoken.count), lost: fill(spoken.lost) }
 }
 
-/// What a legacy state says to the frame.
+/// What the app's state says to the frame.
 function initFor(state: ShellState): {
   workspaces: { id: string; label: string }[]; workspace: string; runner: { label: string; detail: string; busy: string }; bare: boolean
-  legacy: boolean; ownHead: boolean; current: Screen | null; firstRun: boolean; lost: number; tools: ReturnType<typeof legacyTools>
+  viewless: boolean; ownHead: boolean; firstRun: boolean; lost: number; tools: ReturnType<typeof appTools>
 } {
   return {
     workspaces: state.spaces.map(space => ({ id: space.id, label: space.label })),
     workspace: state.space ?? '',
     runner: { label: state.runner.label, detail: [state.runner.health, state.runner.runtime].filter(Boolean).join(' · '), busy: state.linking },
     bare: state.screen !== 'work',
-    // The old pages show something the URL doesn't name a screen of the frame's for (a terminal, Engine,
-    // a card) whenever it has no `view`; the frame then draws the page, not the orchestrator.
-    legacy: state.screen === 'work',
+    // A URL with no `view` is a page the frame has no screen for (a terminal, a card): it draws that, not the
+    // orchestrator.
+    viewless: state.screen === 'work',
     ownHead: state.page === 'terminal' && !!(state.terminal || state.gone),
-    // What the sidebar lights for that page (ov-1778): none. A terminal, the Engine and
-    // a card stand for no screen.
-    current: null,
     // First run is a workspace with nothing in it yet: no orchestrator and no terminals. It takes over only the
     // landing, which is the Board (app.ts, ov-1778). Shell.tsx reads the rest from the URL as it moves (`terminal`,
     // `view`, `ticket`), so a terminal opened from a link or Back shows at once, and so does another screen.
     firstRun: state.screen === 'work' && !state.orchestrator && !state.hasTerminals && state.page === 'board',
     lost: state.lost,
-    tools: legacyTools(state),
+    tools: appTools(state),
   }
 }
 
@@ -147,7 +143,7 @@ export function openSheet(id: string): void {
   sheet.showModal()
 }
 
-/// A palette command of the app's own (`legacyTools`).
+/// A palette command of the app's own (`appTools`).
 function runTool(store: ShellStore, id: string): void {
   if (id === 'start') store.handlers.startWork()
   else if (id === 'shortcuts') store.handlers.tool(id)
@@ -195,8 +191,8 @@ function besideStore(first: Beside) {
   }
 }
 
-/// Why the runner didn't take an answer, for Needs you and the pane's card alike: in the words the old Needs You
-/// said it in (needs-present.ts, the core's).
+/// Why the runner didn't take an answer, for Needs you and the pane's card alike: in
+/// the core's words (needs-present.ts).
 function useNotTaken(store: ShellStore): (refusal: Refusal) => string {
   return useCallback((r: Refusal) => answerRefusal({ word: r.error, code: r.code, what: r.what }, store.read().runner.label, ''), [store])
 }
@@ -246,20 +242,18 @@ function NeedsPage({ beside, clock, store }: { beside: ReturnType<typeof besideS
   return <Needs words={words} notes={notes} clock={clock} notTaken={useNotTaken(store)} onTicket={onTicket} ticketHref={ticketHref} onTerminal={onTerminal} onChanges={onChanges} canOpen={canOpen} />
 }
 
-/// The page slot: the old pages, which move to follow the frame's route.
-/// The Board's list is Glacier's own (ov-1756), and so is a ticket opened on
-/// it, from a runner behind the one in front too (ov-1757). Needs you is Glacier's own; the old pages
-/// stay mounted behind it, hidden, so what they hold (the terminals' DOM) is
-/// there when you go back. Landings (ov-1759) and the Plan (ov-1758) take the old page's place the way the Board does.
+/// The page slot: the screen for app.ts's page, which follows the frame's route. Before a runner is connected the frame
+/// is bare, with no sidebar and so no Settings in it: a Settings button at the foot keeps the account's controls and
+/// Sign Out in reach (ov-1778).
 function FramePage({ route, store, narrow, phone, shown, news, board, landings, plan, ticketDeps, nav, needs, words, holdPane, choose }: {
   route: Route; store: ShellStore; narrow: boolean; phone: boolean; shown: boolean; news: News; board(): BoardDeps | null; landings(): PageDeps<LandingsWords> | null; plan(): PageDeps<PlanWords> | null; ticketDeps(): TicketDeps | null; nav(): Navigator; needs: ReactNode
   words(): ShellWords; holdPane(hold: boolean): void; choose(need: string): void
 }): ReactNode {
   const first = useRef(true)
   const { screen, ticket, tab, agent } = route
-  // A URL that names no view is a page the frame has no screen for (a terminal): the old pages are already showing it.
+  // A URL that names no view is a page the frame has no screen for (a terminal): app.ts is already showing it.
   // Its route still reads as the landing's screen, so leaving it for that screen (Board, from a terminal) changes
-  // only whether a view is named, and that must move the old pages too (ov-1778).
+  // only whether a view is named, and app.ts must hear that too (ov-1778).
   const named = new URL(location.href).searchParams.get('view') !== null
   useEffect(() => {
     // The first draw is the page the history restored, not a move.
@@ -339,7 +333,7 @@ function FramePage({ route, store, narrow, phone, shown, news, board, landings, 
     }
     if (state.page === 'landings') {
       const said = landings()
-      // The old page follows the route a moment late, and not at all to a phone's Home, so the route says too.
+      // `page` follows the route a moment late, and not at all to a phone's Home, so the route says too.
       return said && state.space ? <><NewsShown news={news} of={{ runner: '', workspace: state.space }} shown={shown && screen === 'landings'} />
         <Landings workspace={state.space} {...said} narrow={narrow} onChanges={onChanges} /></> : null
     }
@@ -351,16 +345,18 @@ function FramePage({ route, store, narrow, phone, shown, news, board, landings, 
   // The runner's sheet is a dialog outside the frame (index.html); its body follows the store from here.
   const body = document.getElementById('runner-sheet-body')
   const close = (): void => (document.getElementById('runner-sheet') as HTMLDialogElement | null)?.close()
-  // Only on the work screen: before a runner is connected the old page holds the status and enrollment screens
-  // (Connect, sign-in), which must not be hidden behind Needs you on a reload.
-  const working = useSyncExternalStore(store.subscribe, () => store.read().screen === 'work')
-  const own = working && screen === 'needs' && new URL(location.href).searchParams.get('view') === 'needs'
-  const page = <LegacyPage store={store} screen={state => glacierTicket(state) ?? glacierTerminal(state) ?? glacierScreen(state)} onSettings={() => openSheet('settings')} />
+  const state = useSyncExternalStore(store.subscribe, store.read)
+  const work = state.screen === 'work'
+  const onNeeds = screen === 'needs' && new URL(location.href).searchParams.get('view') === 'needs'
   return <>
-    {/* The old page keeps its place whatever the screen, so it is never remounted: Needs you hides it (shell.css),
-        holding the terminals' DOM for when you go back. */}
-    {own ? needs : null}
-    {page}
+    <div className="page" data-screen={state.screen}>
+      <NoticeToasts notices={store.notices} />
+      {work && (onNeeds ? needs : glacierTicket(state) ?? glacierTerminal(state) ?? glacierScreen(state))}
+      <Parked ids="status runners door connect enroll compare join" className="page-body" hidden={work} />
+      {!work && !state.local && <footer className="bare-foot">
+        <Button variant="ghost" id="open-settings" aria-haspopup="dialog" onClick={() => openSheet('settings')}>Settings</Button>
+      </footer>}
+    </div>
     {body && createPortal(<RunnerSheet store={store} close={close} />, body)}
   </>
 }
@@ -428,7 +424,7 @@ interface PaneThread {
 }
 
 export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
-  const store = deps.store ?? legacy
+  const store = deps.store ?? shell
   const transport = new PushTransport({
     after: (run, ms) => {
       const timer = window.setTimeout(run, ms)
@@ -550,7 +546,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
   // ov-1751 §4: a terminal wants its columns, so the pane folds to its rail while one is on screen (`holdPane`).
   const hold = (): void => mounted.actions.holdPane(terminalTab)
   hold()
-  // The old pages moved the URL (opening a terminal names it with `terminal=`, which the store may not see): the frame looks again.
+  // app.ts moved the URL (opening a terminal names it with `terminal=`, which the store may not see): the frame looks again.
   const moved = (): void => mounted.nav.sync()
   window.addEventListener(URL_MOVED, moved)
   // A terminal's own page shows a pane too (ov-1926): a finished orchestrator's notification opens it there.
@@ -589,7 +585,7 @@ export function mountFrame(host: HTMLElement, deps: FrameDeps): Frame {
       }
       mounted.update({ ...next, ...say })
     }
-    // The old pages moved the URL themselves (Back, opening a terminal): the frame looks again.
+    // app.ts moved the URL itself (Back, opening a terminal): the frame looks again.
     if (state.page !== page) {
       page = state.page
       mounted.nav.sync()

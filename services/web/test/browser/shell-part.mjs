@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // Glacier's frame as the app mounts it (ov-1742), in Chromium, over index.html's
-// parked pages (shell-harness.ts): the app's real boot path (`mountFrame`
-// from glacier-host.tsx) with the old pages hosted in the frame.
+// parked setup screens (shell-harness.ts): the app's real boot path (`mountFrame`
+// from glacier-host.tsx).
 //
-// - the old pages and the account's controls sit in the frame's page slot, and
-//   the sidebar is the frame's;
+// - the page sits in the frame's page slot, and the sidebar is the frame's;
 // - a click on Needs you, ⌘K's palette and G then P move the frame by
 //   `history.pushState`, with no reload (a mark on `window` survives), and
-//   each asks the old pages to follow, once, with the route's screen;
+//   each tells app.ts, once, with the route's screen;
 // - before a workspace is shown (the sign-in and status screens) there is
 //   only the page: no sidebar, no pane, no tab bar;
 // - only Glacier (ov-1778): at 390, 1100, 1280 and 1600 px no old footer, nav
@@ -95,19 +94,19 @@ await test('a toast that stays has no Dismiss, and a newer one waits behind it',
   await page.locator('.ui-toast[data-notice="update"]').waitFor()
 })
 
-await test('the old pages sit in the frame\'s slots', async page => {
-  assert.equal(await page.locator('.g-page #work').count(), 1)
+await test('the page and the pane sit in the frame\'s slots', async page => {
+  assert.equal(await page.locator('.g-page .page[data-screen="work"]').count(), 1)
   // The pane is the orchestrator's (ov-1743), and only its.
   assert.equal(await page.locator('.g-pane .g-orch').count(), 1)
   assert.equal(await page.locator('.g-shell [data-region="sidebar"]').count(), 1)
   assert.equal(await page.locator('.sidebar').count(), 0, 'the old sidebar is still drawn')
   // ov-1760: no Terminals page, split pane, Chat/Raw switch or Engine sheet.
-  for (const gone of ['#terminal-list', '#workspace-side', '#view-conversation', '#engine', '#pane', '#link-note', '#update']) {
+  for (const gone of ['#terminal-list', '#workspace-side', '#view-conversation', '#engine', '#pane', '#link-note', '#update', '#work']) {
     assert.equal(await page.locator(gone).count(), 0, `${gone} is still in the page`)
   }
 })
 
-await test('the frame moves without a reload and the old pages follow once', async page => {
+await test('the frame moves without a reload and app.ts is told once', async page => {
   await page.evaluate(() => { window.mark = 'kept' })
   await page.keyboard.press('Control+k')
   await page.getByRole('dialog').waitFor()
@@ -289,11 +288,10 @@ await test('before a workspace, a URL naming Needs you still shows the status sc
   assert.equal(await page.locator('.g-needs').count(), 0)
 }, { query: '?screen=status&view=needs' })
 
-await test('on Needs you the old page is held unshown, and Needs you has the page', async page => {
+await test('on Needs you it has the page, with no setup screen behind it', async page => {
   await page.getByRole('link', { name: /^Needs you/ }).first().click()
-  await page.waitForSelector('.g-page > .g-needs')
-  assert.equal(await page.locator('.g-page #work').isVisible(), false, 'the old page shows behind Needs you')
-  assert.equal(await page.locator('.g-page > .page #work').count(), 1, 'the old page was taken down')
+  await page.waitForSelector('.g-page .g-needs')
+  assert.equal(await page.locator('.g-page .page-body').isVisible(), false, 'a setup screen shows behind Needs you')
   const needs = await page.locator('.g-needs').boundingBox()
   assert.ok(needs.height > 300, `Needs you is ${JSON.stringify(needs)}`)
 })
@@ -314,7 +312,7 @@ await test('a question is the pane\'s card beside the Board, and one line while 
 }, { query: '?asks=1' })
 
 await test('a page the frame has no screen for (a terminal) shows on a phone, and Home still reaches the orchestrator', async page => {
-  assert.equal(await page.locator('.g-page').isVisible(), true, 'the old page is hidden behind the orchestrator')
+  assert.equal(await page.locator('.g-page').isVisible(), true, 'the page is hidden behind the orchestrator')
   assert.equal(await page.locator('.g-pane').count(), 0)
   await page.getByRole('link', { name: /Home/ }).click()
   await page.waitForFunction(() => location.search.includes('view=home'))

@@ -147,7 +147,6 @@ const views = new Map<string, TicketTerminal>()
 harnessShell({ runner: runnerNamed('Production macOS runner for Continuous Delivery and release verification', runner), page: 'terminal' },
   0, [], false, glacierTicketWords, params.has('agent') ? () => agentRows : undefined)
 document.getElementById('status')!.hidden = true
-document.getElementById('work')!.hidden = false
 const address = (terminal: string | null, push: boolean, workspace?: string | null): void => {
   const url = new URL(location.href)
   if (workspace) url.searchParams.set('workspace', workspace)
@@ -172,11 +171,6 @@ const screen = mountWork({
   },
   openTerminal: open,
   started: () => {},
-  note: (words: string) => {
-    const note = document.getElementById('work-status')!
-    note.hidden = !words
-    note.textContent = words
-  },
   prefer: () => null,
   failure: explain,
 })

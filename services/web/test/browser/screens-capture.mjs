@@ -29,7 +29,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 function arrange(name) {
   const $ = id => document.getElementById(id)
   const say = (id, words) => { const el = $(id); el.textContent = words; el.hidden = false }
-  const show = id => { for (const s of ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work']) $(s).hidden = s !== id }
+  const show = id => { for (const s of ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join']) $(s).hidden = s !== id }
   const open = id => $(id).showModal()
   const row = (list, title, detail, action) => {
     const li = document.createElement('li')

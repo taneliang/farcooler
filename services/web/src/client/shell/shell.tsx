@@ -1,10 +1,6 @@
-/// The pages Glacier's frame does not draw (ov-1742, ov-1760): the status and
-/// enrollment screens, hosted in its page slot, and
-/// the runner's sheet. Each keeps its DOM and mounts through `LegacyView`: a set
-/// of parked nodes, moved into place on mount and back on dispose, so code that
-/// finds them by id finds the same nodes wherever the frame has put them.
+/// What the app draws in Glacier's frame that Glacier doesn't: the sign-in and
+/// enrollment screens (`Parked`), the page's toasts and the runner's sheet.
 /// `ShellStore` is what app.ts writes; this renders it and calls its handlers.
-/// `notices` is said as toasts, one at a time.
 ///
 /// Base UI's styles are ours (components.css), never injected:
 /// `CSPProvider disableStyleElements` (set by the frame) keeps the strict
@@ -18,44 +14,15 @@ import { Select } from '../ui/field'
 import type { Notices } from '../notices'
 import { shell as defaultStore, type ShellState, type ShellStore } from './store'
 
-/// A view the shell does not render itself. `mount` puts it in `host`,
-/// `update` hears each new shell state while it is mounted, and `dispose`
-/// takes it back out, leaving it as it was found.
-export interface LegacyView {
-  mount(host: HTMLElement): void
-  update(state: ShellState): void
-  dispose(): void
-}
-
-/// The nodes with these ids, parked in `#legacy` until the shell mounts them.
-export function parked(...ids: string[]): LegacyView {
-  let nodes: HTMLElement[] = []
-  return {
-    mount(host) {
-      nodes = ids.map(id => document.getElementById(id)).filter((n): n is HTMLElement => !!n)
-      host.append(...nodes)
-    },
-    update() {},
-    dispose() {
-      const park = document.getElementById('legacy')
-      if (park) park.append(...nodes)
-      nodes = []
-    },
-  }
-}
-
-const VIEWS = {
-  screens: parked('status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work'),
-  unenrolled: parked('side-unenrolled'),
-}
-
-function Legacy({ view, state, className, hidden }: { view: LegacyView; state: ShellState; className?: string; hidden?: boolean }) {
+/// The nodes with these ids (space-separated), drawn here and put back in index.html's `#parked` after: code that finds them by id finds
+/// the same nodes in either place.
+export function Parked({ ids, className, hidden }: { ids: string; className?: string; hidden?: boolean }): ReactNode {
   const host = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    view.mount(host.current!)
-    return () => view.dispose()
-  }, [view])
-  useLayoutEffect(() => view.update(state), [view, state])
+    const nodes = ids.split(' ').map(id => document.getElementById(id)).filter(n => n !== null)
+    host.current!.append(...nodes)
+    return () => document.getElementById('parked')?.append(...nodes)
+  }, [ids])
   return <div className={className} ref={host} hidden={hidden} />
 }
 
@@ -104,30 +71,9 @@ export function NoticeToasts({ notices }: { notices: Notices }): ReactNode {
   return <Toasts notifier={notifier} />
 }
 
-/// What fills the frame's page slot: the old screens. Before work (Connect, enrolling, the runner screens) the frame is bare,
-/// with no sidebar and so no Settings in it: a Settings button at the foot keeps the account's controls and Sign Out
-/// in reach there, as the old footer did (ov-1778).
-///
-/// `screen` is a Glacier screen that stands in for the old page showing (the Board, ov-1756, Landings, ov-1759, the
-/// Plan, ov-1758, a ticket, ov-1757, a terminal, ov-1760): it takes the body's place, and the old nodes stay mounted,
-/// hidden, for the code that finds them by id.
-export function LegacyPage({ store = defaultStore, onSettings, screen }: { store?: ShellStore; onSettings?: () => void; screen?: (state: ShellState) => ReactNode }): ReactNode {
-  const state = useSyncExternalStore(store.subscribe, store.read)
-  const work = state.screen === 'work'
-  const glacier = work ? screen?.(state) : null
-  return <div className="page" data-screen={state.screen} data-page={work ? state.page : undefined}>
-    <NoticeToasts notices={store.notices} />
-    {glacier}
-    <Legacy view={VIEWS.screens} state={state} className="page-body" hidden={!!glacier} />
-    {!work && !state.local && onSettings && <footer className="bare-foot">
-      <Button variant="ghost" id="open-settings" aria-haspopup="dialog" onClick={onSettings}>Settings</Button>
-    </footer>}
-  </div>
-}
-
 /// The runner's sheet, opened from the runner in the sidebar's foot (ov-1751 §5: "Switching runner, adding one and
 /// Devices go in its menu"): its health, the switch between runners, Add a New Runner, Devices, and the runners not set up
-/// in this browser. What the old footer showed under every page.
+/// in this browser.
 export function RunnerSheet({ store = defaultStore, close }: { store?: ShellStore; close(): void }): ReactNode {
   const state = useSyncExternalStore(store.subscribe, store.read)
   const work = state.screen === 'work'
@@ -141,7 +87,7 @@ export function RunnerSheet({ store = defaultStore, close }: { store?: ShellStor
         <span id="runner-health" role="status">{state.runner.health}</span>
         {state.runner.runtime && <span id="runtime-health">{state.runner.runtime}</span>}
       </p>
-      {work && <Legacy view={VIEWS.unenrolled} state={state} />}
+      {work && <Parked ids="side-unenrolled" />}
     </div>
     {work && !state.local && <div className="runner-tools">
       <Button variant="ghost" id="add-runner" onClick={() => { close(); store.handlers.addRunner() }}>Add a New Runner</Button>
@@ -151,10 +97,10 @@ export function RunnerSheet({ store = defaultStore, close }: { store?: ShellStor
 }
 
 /// The app's own commands with no screen in the frame, for its palette (ov-1751 §5: Commands goes to the
-/// palette; New Terminal too), each by the words the old footer and head said.
-export function legacyTools(state: ShellState): { id: string; label: string; disabled?: boolean; keys?: string }[] {
+/// palette; New Terminal too).
+export function appTools(state: ShellState): { id: string; label: string; disabled?: boolean }[] {
   if (state.screen !== 'work') return []
-  const tools: { id: string; label: string; disabled?: boolean; keys?: string }[] = []
+  const tools: { id: string; label: string; disabled?: boolean }[] = []
   if (state.startWork) tools.push({ id: 'start', label: state.startWork })
   tools.push({ id: 'shortcuts', label: state.tools.shortcuts.label, disabled: state.tools.shortcuts.disabled })
   tools.push({ id: 'runner', label: state.runner.label ? `Runner: ${state.runner.label}` : 'Runner' })

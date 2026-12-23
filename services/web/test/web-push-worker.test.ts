@@ -353,7 +353,7 @@ describe('what a sealed notice is about (ov-1926)', () => {
 
   // The bug this caught: the link named the ticket and no view, so a phone read it as Home and the old pages as
   // their own landing. Followed here the way the app reads it; frame-part.mjs follows it in a phone-sized Chromium.
-  it("a tap on one lands on that ticket's page on the Board, on a phone and on the old pages", async () => {
+  it("a tap on one lands on that ticket's page on the Board, on a phone and in the app's history", async () => {
     const ticket = '6f1c0d1e-0000-4000-8000-000000001899'
     const one = { v: 1, kind: 'needs', count: 1, lines: [{ id: `decision:${ticket}`, line: 'ov-1899 needs your decision', about: '7-day session keys', ticket, workspace: space }] }
     const notices = [{ id: 'q-1', kind: 'needs_you', ...generic, sealed: [{ k: FP, c: await sealTo(fixture.point, one) }] }]
@@ -363,7 +363,7 @@ describe('what a sealed notice is about (ov-1926)', () => {
     const tapped = new URL(worker.opened[0], 'https://app.test')
     // The frame, phone-sized: a URL that names no view is Home.
     expect(parseRoute(tapped, 'home')).toEqual({ workspace: space, screen: 'board', ticket, tab: null, agent: null })
-    // The old pages' history (glacier-host's Board route).
+    // The app's history (glacier-host's Board route).
     const location = { href: tapped.href }
     const history = { state: null, pushState() {}, replaceState() {} }
     vi.stubGlobal('location', location)

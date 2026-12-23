@@ -8,7 +8,7 @@
 //   on the frame.
 // - Needs you, Board and Plan are the frame's screens: the sidebar's items at
 //   desktop widths, the tab bar's on a phone. The Needs you count is the
-//   item's own, and the old pages follow the route.
+//   item's own.
 // - Plan and Board are the page slot's: `showPlan` and `showBoard` go there
 //   through the route, as a person does.
 
@@ -70,9 +70,7 @@ export const pickedSpace = page => page.getAttribute('.g-shell', 'data-workspace
 /// The label the frame's sidebar shows for it.
 export const pickedLabel = page => page.locator('.g-switch-name').innerText()
 
-/// Wait until the page is at work (connected, past Connect). Not `#work` shown:
-/// on the Board, Glacier's list stands in for the old page and the old nodes,
-/// `#work` among them, stay mounted but hidden (ov-1756).
+/// Wait until the page is at work (connected, past Connect).
 export const atWork = (page, options) => page.locator('.page[data-screen="work"]').waitFor(options)
 
 /// Wait for the frame to show the workspace with this id.

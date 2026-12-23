@@ -54,16 +54,12 @@ export interface ShellProps {
   /// No workspace to show yet (signing in, enrolling, connecting): just the
   /// page, with no sidebar, pane, tab bar or topics.
   bare?: boolean
-  /// The old pages are showing: on a phone, a URL that names no screen of the
-  /// frame's (Terminals, Engine, a card from Needs you or the Plan)
-  /// is the page, not the orchestrator's Home.
-  legacy?: boolean
+  /// A URL that names no screen of the frame's is a page the app shows (a terminal, a card from Needs you or the
+  /// Plan): on a phone it is the page, not the orchestrator's Home, and the sidebar lights no screen for it (ov-1778).
+  viewless?: boolean
   /// The page on show has a head of its own, which on a phone is the top bar.
   ownHead?: boolean
-  /// The screen the old page on show stands for while the URL names no view (ov-1778): the sidebar lights it,
-  /// not the Board the route falls back to. Null, or left out, lights none (a terminal opened from Agents).
-  current?: Screen | null
-  /// What the app offers that has no screen of its own, for the palette (the old footer's tools).
+  /// What the app offers that has no screen of its own, for the palette (Keyboard Shortcuts, Devices).
   tools?: readonly Tool[]
   onTool?(id: string): void
   /// The workspace's lost terminals: one line under Agents offers them, out of the way (ov-1778).
@@ -145,11 +141,11 @@ export function Shell(props: ShellProps): ReactNode {
   const urgent = useSelector(useMemo(() => orchestratorUrgent(props.workspace), [props.workspace]))
   const side = props.bare ? 'none' : sidebarMode(layout, folded)
   // On a phone the pane is the home tab; on the others it takes over only at first run.
-  const legacy = !!props.legacy && !params.has('view')
-  // What the sidebar lights: the frame's screen, or while an old page shows, the screen it stands for (none for a terminal).
-  const lit: Screen | null = firstRun ? null : legacy ? props.current ?? null : screen
-  const terminal = legacy ? params.get('terminal') : null
-  const paneHidden = props.bare || (mode === 'takeover' && phone && (screen !== 'home' || legacy) && !firstRun)
+  const viewless = !!props.viewless && !params.has('view')
+  // What the sidebar lights: the frame's screen, or none for a page it has no screen for.
+  const lit: Screen | null = firstRun ? null : viewless ? null : screen
+  const terminal = viewless ? params.get('terminal') : null
+  const paneHidden = props.bare || (mode === 'takeover' && phone && (screen !== 'home' || viewless) && !firstRun)
   const pageHidden = !props.bare && mode === 'takeover' && !paneHidden
 
   const [palette, setPalette] = useState<null | 'all' | 'workspaces'>(null)
@@ -371,7 +367,7 @@ export function Shell(props: ShellProps): ReactNode {
   const desktop = props.desktop ? props.desktop.platform : undefined
   /// Rebinding the app's own commands, offered beside the key map (ov-1751 §5).
   const shortcuts = props.tools?.find(tool => tool.id === 'shortcuts' && !tool.disabled)
-  const ownHead = (screen === 'board' && !!route.ticket && !legacy) || (!!props.ownHead && legacy)
+  const ownHead = (screen === 'board' && !!route.ticket && !viewless) || (!!props.ownHead && viewless)
   const sidebarEl = (over: boolean): ReactNode => side !== 'none' && (
     <Sidebar
       words={words} mode={over ? 'full' : side} route={route} href={hrefOf} screen={lit} terminal={terminal} firstRun={firstRun} workspace={workspaceName}
@@ -406,7 +402,7 @@ export function Shell(props: ShellProps): ReactNode {
       </>}
       nav={props.bare ? null : tabs ? (
         <TabBar busy={ownHead ? props.runner.busy : undefined} words={words} workspace={props.workspace} runner={props.runner}
-          onOpenAgent={openAgent} onRunner={props.onRunner ?? props.onSettings} onSettings={props.onSettings} screen={legacy ? props.current ?? null : screen} href={hrefOf} onGo={go} />
+          onOpenAgent={openAgent} onRunner={props.onRunner ?? props.onSettings} onSettings={props.onSettings} screen={viewless ? null : screen} href={hrefOf} onGo={go} />
       ) : (
         <>
           {sidebarEl(false)}

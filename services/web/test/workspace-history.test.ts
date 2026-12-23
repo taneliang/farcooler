@@ -1,4 +1,4 @@
-// The old pages' history (workspace-history.ts) over a fake window: what the
+// The app's history (workspace-history.ts) over a fake window: what the
 // address holds of an open ticket survives a write, a reload and the frame's
 // own move.
 

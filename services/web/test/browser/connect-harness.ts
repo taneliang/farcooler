@@ -19,7 +19,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const stage: string = w.stage
 const screen = stage === 'runners' ? 'runners' : 'connect'
 harnessShell({ screen: screen as any })
-for (const id of ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join', 'work']) $(id)?.toggleAttribute('hidden', id !== screen)
+for (const id of ['status', 'runners', 'door', 'connect', 'enroll', 'compare', 'join']) $(id)?.toggleAttribute('hidden', id !== screen)
 
 if (stage === 'runners') {
   $('unenrolled').hidden = false

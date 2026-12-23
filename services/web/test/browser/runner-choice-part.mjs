@@ -140,7 +140,7 @@ try {
 
     await page.click('#runner-choice-list [aria-label="Connect to carson"]')
     if (sshd) {
-      await page.waitForSelector('#work:not([hidden])', { state: 'attached', timeout: 60_000 })
+      await page.waitForSelector('.page[data-screen="work"]', { state: 'attached', timeout: 60_000 })
       check((await touches()) === 1, `${size.name}: connecting to carson cost one touch`)
     } else await says('Can’t connect to carson')
     // The account's names are read beside connecting: until then the address has carson's ID.

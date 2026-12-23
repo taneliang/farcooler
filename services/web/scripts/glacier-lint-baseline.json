@@ -25,10 +25,6 @@
       "state": 4,
       "intervals": 0
     },
-    "shell/shell.tsx": {
-      "state": 1,
-      "intervals": 0
-    },
     "shell/store.ts": {
       "state": 3,
       "intervals": 0

@@ -67,7 +67,7 @@ async function test(name, run, { query = '', width = 1280, sharedWriter = false 
   } catch (e) {
     failures.push(name)
     console.error('FAIL', name, e.message)
-    if (process.env.WALK_LOG) console.log('STATE', await page.evaluate(() => JSON.stringify({ url: location.href,  t: window.shell?.read().terminal, p: window.shell?.read().page, s: window.shell?.read().screen, calls: window.calls, note: document.getElementById('work-status')?.textContent })))
+    if (process.env.WALK_LOG) console.log('STATE', await page.evaluate(() => JSON.stringify({ url: location.href,  t: window.shell?.read().terminal, p: window.shell?.read().page, s: window.shell?.read().screen, calls: window.calls })))
   } finally {
     await context.close()
   }
@@ -404,8 +404,7 @@ try {
     assert.equal(await page.evaluate(() => window.calls.filter(c => c.action === 'rename' || c.action === 'close').length), sent)
   })
 
-  // Every work page is a Glacier screen, which hides the old page's status line: a Recover that fails says so where
-  // it was pressed, and a failed read is a toast.
+  // A Recover that fails says so where it was pressed, and a failed read is a toast.
   const refused = /This browser has read-only access/
   await test('a refused Recover says why on the terminal page', async page => {
     await open(page, 'lost-agent')

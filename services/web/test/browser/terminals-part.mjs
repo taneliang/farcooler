@@ -405,7 +405,7 @@ async function lostLinkWalk(page) {
   await link.waitFor({ timeout: 150_000 })
   if (await link.locator('[aria-label="Dismiss"]').count()) failures.push('the link toast can be dismissed, which loses its Reconnect')
   await runCommand(page, 'Add a New Runner')
-  await page.locator('#work').waitFor({ state: 'hidden', timeout: 30_000 })
+  await page.locator('.page[data-screen="work"]').waitFor({ state: 'hidden', timeout: 30_000 })
   await link.waitFor({ state: 'detached', timeout: 10_000 }).then(
     () => console.log('a lost link raised a toast, which left with the work screen for Add Runner'),
     () => failures.push('the link toast outlived the work screen'),

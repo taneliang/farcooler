@@ -4,6 +4,7 @@
 import { Terminal } from '@xterm/xterm'
 import init, { terminalInputChange, terminalKeyAction, ticketHits, ticketWords, webShortcuts } from 'fc-web'
 import { TicketBook } from '../../src/client/ticket-book'
+import { shell } from '../../src/client/shell/store'
 import { Shortcuts } from '../../src/client/shortcuts'
 import { mountTicketTerminal } from '../../src/client/ticket-terminal'
 
@@ -59,7 +60,7 @@ const host = document.createElement('div')
 host.id = 'terminal'
 host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--terminal)'
 document.body.append(host)
-document.getElementById('work')!.hidden = false
+shell.set({ screen: 'work' })
 const book = new TicketBook(() => runner, (held, lines) => ticketHits(held, JSON.stringify(lines), 'delivery'))
 const view = mountTicketTerminal(host, 'build', {
   current: () => runner as any,

@@ -290,7 +290,7 @@ describe('navigation without a reload', () => {
     expect(win.log).toEqual(['push', 'push'])
   })
 
-  it('a tab opens its screen: the terminal an old page showed is dropped', () => {
+  it('a tab opens its screen: the terminal the page showed is dropped', () => {
     const nav = new Navigator(fakeWindow('https://app.test/?workspace=w&terminal=shell'))
     nav.screen(route({ screen: 'home' }), 'board')
     expect(nav.read()).toBe('https://app.test/?workspace=w&view=board')

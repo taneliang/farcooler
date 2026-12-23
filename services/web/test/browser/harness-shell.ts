@@ -1,5 +1,5 @@
 /// Glacier's frame for a browser check's harness page (ov-1510, ov-1742): the
-/// page's views are parked until the frame mounts them in its page slot, so
+/// page's setup screens are parked until the frame mounts them in its page slot, so
 /// every harness built on index.html mounts it first, then sets what the
 /// sidebar and header say. No runner is connected: the Agents list is empty.
 
@@ -87,7 +87,7 @@ export function harnessShell(state: Partial<ShellState> = {}, needs = 0, agents:
   shell.set({ screen: 'work', ...state })
   // As app.ts's show() does: the chosen screen, and no other, is showing.
   const screen = shell.read().screen
-  for (const id of ['status', 'enroll', 'compare', 'join', 'work']) document.getElementById(id)?.toggleAttribute('hidden', id !== screen)
+  for (const id of ['status', 'enroll', 'compare', 'join']) document.getElementById(id)?.toggleAttribute('hidden', id !== screen)
   return shell
 }
 

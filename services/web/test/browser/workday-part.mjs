@@ -46,8 +46,7 @@ await appWalk(async () => {
   async function connectRunner(tab, label) {
     // Straight in when this browser still has the login (ov-1898).
     await connectIfAsked(tab, wait.timeout)
-    // Attached, not visible: a runner just added lands on Needs you, whose screen holds the old page unshown (ov-1755).
-    await atWork(tab, { ...wait, state: 'attached' })
+    await atWork(tab, wait)
     await tab.locator('#runner-health').filter({ hasText: CONNECTED }).waitFor({ ...wait, state: 'attached' })
     await tab.locator('#runtime-health').filter({ hasText: /^Runner healthy$/ }).waitFor({ ...wait, state: 'attached' })
   }

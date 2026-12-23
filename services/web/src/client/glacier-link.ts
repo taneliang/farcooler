@@ -80,7 +80,7 @@ export interface LinkedRunner extends BoardRunner, LandingsRunner {
   /// Whether this browser may restart and start (ov-1896), and the call that does it (work_view's `Intent`).
   may_operate?(): boolean
   work_intent?(intent: string): Promise<string | undefined>
-  /// A terminal's input lease (`terminal-writer.ts` draws the same for the old pages): read, watch or take it, and
+  /// A terminal's input lease (`terminal-writer.ts` draws the same): read, watch or take it, and
   /// hear when it moves.
   terminal_writer?(terminal: string, action: 'status' | 'watch' | 'take-over'): Promise<string>
   on_terminal_writer_change?(listener?: (terminal: string | null) => void): void

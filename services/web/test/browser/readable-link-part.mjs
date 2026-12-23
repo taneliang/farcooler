@@ -106,7 +106,7 @@ try {
     await page.goto('about:blank')
     await page.goto(`${origin}/${link}`)
     await connectIfAsked(page)
-    await page.waitForSelector('#work:not([hidden])', { state: 'attached', timeout: 60_000 })
+    await page.waitForSelector('.page[data-screen="work"]', { state: 'attached', timeout: 60_000 })
   }
   const readable = { runner: 'tower', workspace: 'bil', ticket: 'bil-7' }
 

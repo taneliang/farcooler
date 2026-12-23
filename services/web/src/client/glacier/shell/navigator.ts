@@ -83,7 +83,7 @@ export class Navigator {
     return false
   }
 
-  /// Go to `screen`, dropping the open ticket and the terminal an old page was showing: a tab opens its screen,
+  /// Go to `screen`, dropping the open ticket and the terminal the page was showing: a tab opens its screen,
   /// not the page it was tapped over (ov-1760).
   screen(route: Route, screen: Screen): void {
     const url = routeUrl(new URL(this.win.location.href), { ...route, screen, ticket: null, tab: null, agent: null })
@@ -93,7 +93,7 @@ export class Navigator {
     this.tell()
   }
 
-  /// The URL changed under us (the old pages move it with `replaceState` and
+  /// The URL changed under us (app.ts moves it with `replaceState` and
   /// `pushState` of their own): tell the readers to look again.
   sync(): void {
     this.tell()

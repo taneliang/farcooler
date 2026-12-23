@@ -9,17 +9,14 @@
 import { Notices } from '../notices'
 import type { TerminalShown } from '../glacier/app'
 import type { Refusal } from '../passkey-errors'
+import type { Page, Tab } from '../shortcuts'
 
 export type ShellScreen = 'status' | 'runners' | 'door' | 'connect' | 'enroll' | 'compare' | 'join' | 'work'
-export type ShellTab = 'needs' | 'board' | 'plan'
-export type ShellPage = ShellTab | 'landings' | 'ticket' | 'terminal'
 export type ShellTool = 'shortcuts'
 
 export interface Command {
   label: string
   disabled: boolean
-  /// `aria-keyshortcuts`, when the command has one.
-  keys?: string
 }
 
 export interface Choice {
@@ -43,7 +40,7 @@ export interface TicketAt {
 /// A ticket open with no board of this page's behind it (`TicketAt`): on a
 /// runner behind the one in front, or in no workspace. `from` is the view it
 /// was opened over.
-export interface ShellCard { runner: string; id: string; from: ShellTab }
+export interface ShellCard { runner: string; id: string; from: Tab }
 
 /// What the open terminal's page shows of it (glacier/screens/TerminalPage).
 export type { TerminalShown } from '../glacier/app'
@@ -81,17 +78,12 @@ export interface ShellState {
   /// The workspaces on the runner, each labeled with what waits in it.
   spaces: Choice[]
   space: string | null
-  /// The workspace's repository, for the page header's breadcrumb.
-  repository: string
   /// The workspace has an orchestrator; without one the frame is on its first run.
   orchestrator: boolean
   /// The workspace has terminals: with them it is past its first run, orchestrator or not.
   hasTerminals: boolean
-  /// A change is being sent to the runner: the picker waits.
-  busy: boolean
-  page: ShellPage
+  page: Page
   card: ShellCard | null
-  nav: Record<ShellTab, Command>
   tools: Record<ShellTool, Command>
   /// The start dialog's command, New Terminal. Null where it isn't offered.
   startWork: string | null
@@ -119,8 +111,6 @@ export interface ShellState {
   lost: number
   /// Every terminal the runner in front lists, with the workspace it is in: where an Open can go.
   places: Record<string, string | null>
-  /// Where each view lives, for links that open in a new tab.
-  hrefs: Partial<Record<ShellTab, string>>
   /// The passkey prompts the browser refused since one was answered (passkey-errors.ts), and which of passkey-ask.ts's
   /// ASKS the next sign-in starts from, null until one was tried (ov-1903). The browser's, so `reset` keeps both.
   passkeyRefusals: readonly Refusal[]
@@ -128,9 +118,8 @@ export interface ShellState {
 }
 
 export interface ShellHandlers {
-  showTab(tab: ShellTab): void
   /// The frame went to `screen` (and opened `ticket` on the Board): show the
-  /// old page that stands for it, without a history entry of its own, since
+  /// page that stands for it, without a history entry of its own, since
   /// the frame's navigator wrote one. `tab` is the Board's, or the ticket's.
   follow(screen: string, ticket: string | null, tab: string | null, agent: string | null): void
   pickSpace(id: string): void
@@ -161,8 +150,6 @@ export interface ShellHandlers {
   startWork(): void
 }
 
-const idle = (label: string): Command => ({ label, disabled: false })
-
 export const INITIAL: ShellState = {
   screen: 'status',
   runner: { id: '', label: '', health: '', runtime: '' },
@@ -170,14 +157,11 @@ export const INITIAL: ShellState = {
   local: false,
   spaces: [],
   space: null,
-  repository: '',
   orchestrator: true,
   hasTerminals: true,
-  busy: false,
   page: 'board',
   card: null,
-  nav: { needs: idle(''), board: { label: 'Board', disabled: true }, plan: idle('Plan') },
-  tools: { shortcuts: idle('') },
+  tools: { shortcuts: { label: '', disabled: false } },
   startWork: null,
   terminal: null,
   terminalLost: false,
@@ -191,13 +175,11 @@ export const INITIAL: ShellState = {
   said: '',
   lost: 0,
   places: {},
-  hrefs: {},
   passkeyRefusals: [],
   passkeyStep: null,
 }
 
 const NOTHING: ShellHandlers = {
-  showTab() {},
   follow() {},
   pickSpace() {},
   openTicket() {},
@@ -243,14 +225,6 @@ export class ShellStore {
     if (!changed) return
     this.state = { ...this.state, ...change }
     for (const listener of [...this.listeners]) listener()
-  }
-
-  /// Change one nav item or tool, keeping the rest.
-  command(kind: 'nav', id: ShellTab, change: Partial<Command>): void
-  command(kind: 'tools', id: ShellTool, change: Partial<Command>): void
-  command(kind: 'nav' | 'tools', id: string, change: Partial<Command>): void {
-    const group = this.state[kind] as Record<string, Command>
-    this.set({ [kind]: { ...group, [id]: { ...group[id], ...change } } })
   }
 
   /// Install the handlers for the shell's controls; any not given do nothing.

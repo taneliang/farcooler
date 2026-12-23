@@ -1,7 +1,5 @@
-/// shell-part.mjs's page: Glacier's frame (ov-1742) over index.html's parked
-/// pages, as app.ts mounts it: the old Needs You, Board, Plan and Terminals
-/// in the page slot, the orchestrator pane (ov-1743) in the pane slot. What the frame
-/// asked of the old pages is in `window.asked`.
+/// shell-part.mjs's page: Glacier's frame (ov-1742) over index.html, as app.ts mounts
+/// it, with the orchestrator pane (ov-1743) in the pane slot. What the frame asked of app.ts is in `window.asked`.
 
 import { harnessShell, runnerNamed } from './harness-shell'
 import { shell } from '../../src/client/shell/store'
@@ -31,10 +29,8 @@ harnessShell({
 if (params.get('orchestrator') === 'none') shell.set({ orchestrator: false })
 if (params.get('terminals') === 'none') shell.set({ hasTerminals: false })
 // The app names this one from the core's commands.
-shell.command('tools', 'shortcuts', { label: 'Keyboard Shortcuts', disabled: false })
-shell.command('nav', 'board', { label: 'Board', disabled: false })
+shell.set({ tools: { shortcuts: { label: 'Keyboard Shortcuts', disabled: false } } })
 shell.handle({
-  showTab: tab => { asked.push(['tab', tab]); shell.set({ page: tab }) },
   follow: (name, ticket) => { asked.push(['follow', name, ticket]); show(name) },
   pickSpace: id => { asked.push(['space', id]); shell.set({ space: id }) },
   // As app.ts does (WorkspaceHistory.navigate): a new entry naming the terminal, then its page.
@@ -62,7 +58,6 @@ function show(name: string): void {
 get('who').textContent = 'owner.with.a.long.address@example.com'
 if (screen === 'work') {
   get('status').hidden = true
-  get('work').hidden = false
   show(params.get('page') ?? 'board')
 } else get('status').hidden = false
 // As app.ts's WorkspaceHistory does on Back: the page is the URL's again.

@@ -57,9 +57,10 @@ async function forgedHost(page, credential, keyA, honest) {
     await page.reload()
     await statusSays(page, 'can’t tell whether this browser already has your passkey')
     await page.evaluate(() => {
-      const work = document.getElementById('work')
-      window.__workShown = !work.hidden
-      new MutationObserver(() => (window.__workShown ||= !work.hidden)).observe(work, { attributes: true })
+      const page = document.querySelector('.page')
+      const atWork = () => page.dataset.screen === 'work'
+      window.__workShown = atWork()
+      new MutationObserver(() => (window.__workShown ||= atWork())).observe(page, { attributes: true })
     })
     await page.click('#status-cancel')
     const deadline = Date.now() + 60_000
@@ -176,9 +177,9 @@ async function waitForPinRefusal(page) {
     const status = document.getElementById('status')
     const title = document.getElementById('status-title')
     const detail = document.getElementById('status-detail')
-    const work = document.getElementById('work')
+    const page = document.querySelector('.page')
     const inspect = () => {
-      if (!work.hidden) return finish('a terminal opened with the pin altered')
+      if (page.dataset.screen === 'work') return finish('a terminal opened with the pin altered')
       if (status.hidden) return
       if (title.textContent === 'Sign in to studio') return finish('the altered pin reached Use Passkey')
       if (title.textContent !== 'Can’t connect to studio') return
@@ -194,7 +195,7 @@ async function waitForPinRefusal(page) {
       else resolve()
     }
     observer.observe(status, { attributeFilter: ['hidden'], childList: true, subtree: true })
-    observer.observe(work, { attributeFilter: ['hidden'] })
+    observer.observe(page, { attributeFilter: ['data-screen'] })
     inspect()
   }))
 }

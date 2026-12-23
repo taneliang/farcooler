@@ -61,7 +61,7 @@ Every new screen is a React function component.
 - So when the runner changes one ticket, the store replaces that ticket's object and keeps every other one. One row renders. The list doesn't render, and neither do the other screens.
 - Every list of rows (Board, Needs you, Plan, Landings, a thread, a ticket's Activity) is a `VirtualList`. No screen puts an unbounded number of rows into the DOM.
 - No component touches the DOM directly, except `VirtualList` for its own scroll position and measurements.
-- The old `ShellStore` (`shell/store.ts`) is the same `useSyncExternalStore` pattern without the selector step. `app.ts` still writes it, but only the old pages read it now: Glacier's frame (`shell/`, ov-1742) is mounted by `app.ts` and is built on Glacier's store.
+- The old `ShellStore` (`shell/store.ts`) is the same `useSyncExternalStore` pattern without the selector step. `app.ts` writes it, and `glacier-host.tsx` reads it to say which page the frame (`shell/`, ov-1742) shows. The frame itself is built on Glacier's store.
 
 ## Where state lives
 
@@ -285,8 +285,8 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 
 | Old | Replaced by | Ticket |
 |---|---|---|
-| `shell/shell.tsx`'s sidebar, nav and `mountShell`; the sidebar's workspace picker, Runner and Terminals list | Glacier's frame (`glacier/shell/`), mounted by `app.ts` through `glacier-host.tsx`. Done: the frame's `navigate` goes through `Navigator`, and `follow` (`app.ts`, `followFrame`) asks the old pages to show what it moved to. The workspace picker is ⌘O. The old footer's Keyboard Shortcuts are in the palette | ov-1742, ov-1760 |
-| `shell/shell.tsx`'s `LegacyPage` and `shell/store.ts`, and the old pages they host | Removed as each screen below moves over; the last takes them with it. `LegacyPane` is gone | ov-1760 |
+| `shell/shell.tsx`'s sidebar, nav and `mountShell`; the sidebar's workspace picker, Runner and Terminals list | Glacier's frame (`glacier/shell/`), mounted by `app.ts` through `glacier-host.tsx`. Done: the frame's `navigate` goes through `Navigator`, and `follow` (`app.ts`, `followFrame`) tells `app.ts` what it moved to. The workspace picker is ⌘O. The old footer's Keyboard Shortcuts are in the palette | ov-1742, ov-1760 |
+| The host in `shell/shell.tsx` for the old pages, and the pages | `glacier-host.tsx`'s page slot. Done: all are deleted. `shell/shell.tsx` keeps the sign-in and enrollment screens, the toasts and the runner's sheet | ov-1760, ov-1993 |
 | The orchestrator side pane, `chat*.ts`, `agent-pane.ts`, `panes.ts`, `workspace-panes.ts`, `workspace-layout.ts` | `screens/Orchestrator.tsx` in the pane. Done: all are deleted, with the split and the Chat / Raw switch. `shortcuts.ts` draws the key map. The banners became toasts (`notices.ts`) | ov-1743, ov-1760 |
 | The old Needs You list, its poll, the Plan's Needs You section and the footer count | Needs you. Done: all are deleted. `fleet.ts` keeps the notes about runners that can't be reached, and `needs-present.ts` a refused answer's words and `needs.ts` an item's age | ov-1755 (ov-1760, ov-1992) |
 | `ticket-book.ts`, `ticket-cards.ts` (the Board's part) | Board (`services/native/src/shared/Board.tsx`) | ov-1756 |

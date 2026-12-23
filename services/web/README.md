@@ -27,8 +27,8 @@ one stylesheet, both served from `/a/` under the strict CSP.
   It shows `ShellStore` (`store.ts`), which `app.ts` and `work-screen.ts` write;
   feature logic stays in the Rust core.
 - **Parked pages.** The status and enrollment screens
-  are still DOM code in `index.html`'s `#legacy` holder. `shell/shell.tsx` mounts
-  them into the frame's page through a `LegacyView` (mount, update, dispose).
+  are still DOM code in `index.html`'s `#parked` holder. `shell/shell.tsx`'s `Parked`
+  puts them in the frame's page and back.
 - **Actions.** A plain button is secondary, `.primary` is the filled accent and
   `aria-busy` is loading, the same looks as the `ui` buttons. Each view has at
   most one filled button; lists use `.prominent`.

@@ -3,6 +3,7 @@
 /// when it is offered is the core's (`crates/client/src/shortcuts.rs`); this
 /// keeps the bindings, reads the keys and does the effect.
 
+import { shell } from './shell/store'
 import type { WorkTerminal } from './work-screen'
 
 export type Page = 'needs' | 'board' | 'plan' | 'landings' | 'ticket' | 'terminal'
@@ -81,7 +82,7 @@ export class Shortcuts {
 
   private pressed(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.isComposing || event.repeat || !event.altKey || !event.shiftKey) return
-    if (document.getElementById('work')?.hidden) return
+    if (shell.read().screen !== 'work') return
     const target = event.target instanceof Element ? event.target : null
     const key = /^(?:Key|Digit)([A-Z0-9])$/.exec(event.code)?.[1] ?? event.key
     this.dispatch({
