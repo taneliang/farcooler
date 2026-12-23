@@ -283,7 +283,7 @@ async fn a_hook_named_in_the_shared_config_after_the_guard_listing_runs_on_neith
     let private = r.runtime.landing_repository().await.unwrap();
     plain_git(&private, &["-c", "maintenance.auto=false", "fetch", "-q", shared.to_str().unwrap(), &format!("{head}:refs/heads/staged")]);
     assert!(!marker.exists(), "set-up ran it");
-    assert!(r.runtime.import(&head, &environment, &program).await.unwrap());
+    r.runtime.import_said(&head, &environment, &program).await.unwrap().unwrap();
     assert!(!marker.exists(), "the import ran it");
     // Into the private one: the shared repository only serves objects.
     r.runtime.stage(&head, "refs/farcooler/push/raced").await.unwrap();

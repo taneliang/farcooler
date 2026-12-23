@@ -288,8 +288,8 @@ impl Exec {
     /// leaves out what the shared repository holds of what was staged from it or imported before. The private
     /// repository's record of that is only where to look: one moved to another machine, or beside a new checkout,
     /// names commits the shared repository never had, and leaving those out sends an empty pack (ov-1712).
-    /// A commit that didn't arrive is what stopped it.
-    async fn import_said(&self, head: &str, environment: &std::collections::BTreeMap<String, String>, program: &str)
+    /// When the commit didn't arrive, the inner error is the sentence that says why.
+    pub(in crate::workflow_runtime) async fn import_said(&self, head: &str, environment: &std::collections::BTreeMap<String, String>, program: &str)
         -> Result<std::result::Result<(), String>>
     {
         if !super::coding::sha(head) { return Ok(Err("the downloaded head isn’t a commit hash".into())); }
