@@ -384,6 +384,38 @@ shape, keeps it and hands it back; it holds no key that opens it. The answer's
 sent … browsers=1 refused=0`. `browsers=0 refused=0` means no browser on the
 account has Web Push on; no `browsers` at all means the relay has no key.
 
+## Notices in the iPhone app
+
+The same wakes go to the iPhone app through APNs (`src/app-push.ts`, ov-2075).
+Unlike a Web Push, the push carries what it says: the relay's fixed words
+(`WAKES`), and this phone's own entry of the runner's `sealed`, as it came. The
+app's notification extension opens that on the phone and puts the real words in
+place of the fixed ones (`services/native/modules/fc-device/notify/`). Apple sees
+only the fixed words, and nothing in `src/app-push.ts` reads any others. The
+runner still sends `/v1/notify` the retired apps' plain `title` and `subtitle`
+beside `sealed`, which is older than this and goes only to `devices`; registering
+a phone here deletes its row there. A push without a `sealed` entry for that
+phone says the fixed words, and `landed`, `main_red` and `resumed`, which would
+then say nothing, aren't sent to it.
+
+- **`/v1/account/apns/add`** takes `{token, environment, keys}`: Apple's device
+  token, which of its two services made it, and the fingerprints of the phone's
+  session keys, which say whose entry is this phone's. It is kept in `app_push`
+  (migration 0043), apart from the retired apps' `devices`. 503 means the relay
+  has no APNs key. **`/v1/account/apns/remove`** forgets it, and so do signing
+  out (`pushToken` on `/v1/auth/logout`) and `signout-all`.
+- **Apple's refusals** are kept in `web_push_refusals` too, under Apple's host
+  (see "Refused Web Pushes"). 410, and `BadDeviceToken`, remove the phone, and it
+  registers again when the app next opens. `DeviceTokenNotForTopic` means
+  `APNS_TOPIC` isn't the app's bundle ID. 403 points at `APNS_KEY_P8`,
+  `APNS_KEY_ID` or `APNS_TEAM_ID`. Status 0 with Apple's host and "couldn't read
+  its APNs key" means `APNS_KEY_P8` isn't a private key.
+- **`web: {taken, refused}`** in the answer to `/v1/notify` counts the phones with
+  the browsers.
+
+The secrets are `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_TOPIC`.
+Only the owner sets them: `reports/ov-2075/README.md` has the steps from a phone.
+
 ## Live Activities
 
 A `/v1/notify` that carries a `status` also drives the lock-screen card, on top

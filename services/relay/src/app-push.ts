@@ -58,7 +58,10 @@ export async function configureAppPush(request: Request, env: Env, action: strin
     SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM app_push WHERE account_id = ?2 AND token != ?1) < ${MOST}
     ON CONFLICT (token) DO UPDATE SET account_id = excluded.account_id, environment = excluded.environment, keys = excluded.keys, updated_at = excluded.updated_at
   `).bind(token, account, environment, JSON.stringify(keys), Date.now()).run()
-  return kept.meta.changes ? json({ ok: true }) : json({ error: 'full' }, 409)
+  if (!kept.meta.changes) return json({ error: 'full' }, 409)
+  // The retired app had this bundle ID. A row it left for this phone would have it sent the runner's own words, unsealed.
+  await env.DB.prepare("DELETE FROM devices WHERE platform = 'apns' AND lower(push_token) = ?").bind(token).run()
+  return json({ ok: true })
 }
 
 /// One notice for the account's phones. `title` and `body` are the relay's.
@@ -146,12 +149,14 @@ function payloadOf({ kind, title, body }: Notice, mine?: { k: string; c: string 
 
 /// Wake everything of the owner's for `wake`: each browser (`wakeBrowsers`) and
 /// each iPhone. Together, so neither waits on the other's push service or
-/// fails with it. `null` from a relay that can do neither.
+/// fails with it. `null` where there is nothing to say: a relay with no Web
+/// Push key, and no iPhone it sent to.
 export async function wakeOwner(env: Env, account: string, wake: Wake, sealed: string | null, source: string | null, send = fetch): Promise<Woken | null> {
   const { title, body, sealedOnly } = WAKES[wake]
   const [web, app] = await Promise.all([
     wakeBrowsers(env, account, wake, send, sealed, source).catch(() => null),
     ready(env) ? pushToApps(env, account, { kind: wake, title, body, sealed, source, sealedOnly, replaces: wake !== 'landed' }, send).catch(() => null) : null,
   ])
-  return web && app ? { taken: web.taken + app.taken, refused: web.refused + app.refused } : web ?? app
+  if (!app || !(app.taken + app.refused)) return web
+  return { taken: (web?.taken ?? 0) + app.taken, refused: (web?.refused ?? 0) + app.refused }
 }

@@ -218,3 +218,17 @@ describe('/v1/account/apns', () => {
     expect(await rows()).toEqual([])
   })
 })
+
+describe('a phone the retired app was on', () => {
+  it('is sent the sealed notice alone, never that app’s plain words as well', async () => {
+    // Both have signed in here before.
+    for (const user of [BOB, ALICE]) await add(user)
+    for (const [token, account] of [[PHONE.toUpperCase(), BOB], [IPAD, ALICE]]) {
+      await env.DB.prepare("INSERT INTO devices (id, account_id, platform, push_token, label, updated_at) VALUES (?, ?, 'apns', ?, 'Phone', ?)")
+        .bind(crypto.randomUUID(), account, token, Date.now()).run()
+    }
+    expect((await add(ALICE)).status).toBe(200)
+    // This phone's row is gone, whoever's it was; another phone keeps its own.
+    expect((await env.DB.prepare('SELECT push_token FROM devices').all()).results).toEqual([{ push_token: IPAD }])
+  })
+})
