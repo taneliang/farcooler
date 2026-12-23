@@ -599,6 +599,8 @@ const repairs = () => test('Landings: Retry and a repair say what came of them, 
   await page.getByTestId('nav-Board').tap()
   await page.getByTestId('nav-Landings').tap()
   await row.waitFor()
+  // The jump there takes a few tries, longer on a busy host: in view, and still so once it has settled.
+  for (let i = 0; i < 50; i++) { const now = await row.boundingBox(); if (now && now.y > 60 && now.y < 700) break; await page.waitForTimeout(100) }
   await page.waitForTimeout(400)
   const at = await row.boundingBox()
   assert.ok(at.y > 60 && at.y < 700, `ov-1915 is at ${at.y}`)
@@ -612,6 +614,10 @@ const repairs = () => test('Landings: Retry and a repair say what came of them, 
   }
   await line.tap()
   await list.getByRole('button', { name: /^Landed · ov-1939/, expanded: true }).waitFor()
+  // Its commit's changes are on its ticket's own page.
+  await list.locator('[aria-label^="Landed · ov-1939"]').locator('xpath=../..').getByText('Open changes').tap()
+  await page.getByTestId('ticket-tab-activity').waitFor()
+  assert.match(page.url(), /ticket\/t-1939\?tab=changes$/)
   assert.deepEqual(errors, [])
   await context.close()
 })
