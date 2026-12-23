@@ -111,6 +111,11 @@ waits for the new time. No retry is spent. If the time can't be read, the run
 stays stopped until someone retries it, and its card and the Needs You item say
 so. A run stopped before the runner had this also waits for someone.
 
+A landing group whose agent review meets the limit waits at that step with its
+tickets still in it, and goes on from there in the same way. Other groups can
+land while it waits. If the time can't be read, `workflow retry` with the
+group's id starts it again.
+
 The owner's browsers are woken once when a provider's limit stops work and once
 when work resumes, however many tickets and boards it stopped. "Work resumed" is
 sent two minutes after the restart, and only if a restarted run hasn't met the

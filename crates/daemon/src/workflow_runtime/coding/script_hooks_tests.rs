@@ -6,7 +6,7 @@ const ANSWERS_MS: u64 = 60_000;
 /// For the tests about expiry.
 const EXPIRES_MS: u64 = 200;
 
-fn script(dir: &Path, body: &str, timeout_ms: u64) -> ScriptPolicy {
+pub(in crate::workflow_runtime) fn script(dir: &Path, body: &str, timeout_ms: u64) -> ScriptPolicy {
     let path = dir.join("rule.sh");
     let bytes = format!("#!/bin/sh\n{body}\n").into_bytes();
     std::fs::write(&path, &bytes).unwrap();

@@ -46,6 +46,8 @@ pub struct GroupLanding {
     pub since: i64,
     pub reason: Option<String>,
     phase: Phase,
+    /// It waits at its provider's usage limit (ov-2052).
+    at_limit: bool,
     verb: Option<StageKind>,
     after_push: bool,
     /// The group's steps, as its definition lists them, each with where the group is in it.
@@ -81,6 +83,7 @@ impl GroupLanding {
             (Phase::Cancelled, _) => LandingPhase::Dropped,
             (Phase::Failed, _) if self.after_push && ci.is_some_and(|c| c.status == CiStatus::Failed) => LandingPhase::CiFailed,
             (Phase::Failed | Phase::Uncertain, _) => LandingPhase::Stalled,
+            (Phase::Blocked, _) if self.at_limit => LandingPhase::Stalled,
             (Phase::Blocked, _) => LandingPhase::WaitingForPreviousLanding,
             (Phase::WaitingApproval | Phase::WaitingReview, _) => LandingPhase::ReadyToLand,
             (_, Some(StageKind::AwaitBase)) => LandingPhase::WaitingForMain,
@@ -169,7 +172,7 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
             tickets: item.members.iter().map(|m| &m.item).chain(&item.handed).filter_map(|i| task_of(i)).collect(),
             after_push: sha.is_some(), pushed_sha: sha, since: if item.since_ms > 0 { item.since_ms } else { since(id) },
             reason: item.failed_reason().or_else(|| item.landing_hold().map(str::to_owned))
-                .or_else(|| item.landing_ci.as_ref().and_then(LandingCi::note)), phase: item.phase.clone(), verb: item.definition.stages.get(item.stage).map(|s| s.kind.clone()),
+                .or_else(|| item.landing_ci.as_ref().and_then(LandingCi::note)), phase: item.phase.clone(), at_limit: item.at_limit(), verb: item.definition.stages.get(item.stage).map(|s| s.kind.clone()),
         }
     }).collect();
     // A group that landed has left live state; its archive entry keeps what the board draws.
@@ -182,7 +185,7 @@ pub fn groups_in(state: &State, task_of: &dyn Fn(&str) -> Option<Uuid>, since: &
             tickets: group.tickets.iter().filter_map(|i| task_of(i)).collect(),
             pushed_sha: group.pushed.clone(), after_push: group.pushed.is_some(),
             since: if group.since_ms > 0 { group.since_ms } else { since(id) },
-            reason: group.landing_ci.as_ref().and_then(LandingCi::note), phase: Phase::Done, verb: None,
+            reason: group.landing_ci.as_ref().and_then(LandingCi::note), phase: Phase::Done, at_limit: false, verb: None,
         });
     }
     let finished = GroupLanding::is_finished;

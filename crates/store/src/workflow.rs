@@ -34,6 +34,8 @@ pub struct WorkflowFailure {
     pub reason: String,
     /// For a run stopped at a usage limit, when that lifts, if the runner could read it (ov-2052).
     pub lifts_ms: Option<i64>,
+    /// It is a landing group, not a ticket's run.
+    pub group: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,17 +231,29 @@ impl Store {
     }
     /// Failed runs whose last failure starts with `prefix`.
     pub fn workflow_failures_with_prefix(&self, prefix: &str) -> Result<Vec<WorkflowFailure>> {
+        self.workflow_failures_where(prefix, "instr(json_extract(i.value, '$.failure'), ?1) = 1
+             AND json_extract(i.value, '$.phase') = 'Failed'")
+    }
+    /// Runs and landing groups stopped at a usage limit (`Item::at_limit`), whatever their last failure says, and
+    /// runs stopped before `limit_stop` was recorded, whose failure starts with `prefix` (ov-2052).
+    pub fn workflow_limit_stops(&self, prefix: &str) -> Result<Vec<WorkflowFailure>> {
+        self.workflow_failures_where(prefix, "(json_extract(i.value, '$.phase') = 'Failed'
+                AND (json_extract(i.value, '$.limit_stop') IS NOT NULL OR instr(json_extract(i.value, '$.failure'), ?1) = 1)
+             OR json_extract(i.value, '$.phase') = 'Blocked' AND json_extract(i.value, '$.limit_stop') IS NOT NULL
+                AND json_extract(i.value, '$.group_of') IS NOT NULL)")
+    }
+    fn workflow_failures_where(&self, prefix: &str, matches: &str) -> Result<Vec<WorkflowFailure>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT s.workspace, i.key, COALESCE(json_extract(i.value, '$.limit_stop.since_ms'),
                         json_extract(i.value, '$.since_ms'), 0),
-                    json_extract(i.value, '$.failure'), json_extract(i.value, '$.limit_stop.lifts_ms')
+                    COALESCE(json_extract(i.value, '$.failure'), ''), json_extract(i.value, '$.limit_stop.lifts_ms'),
+                    json_extract(i.value, '$.group_of') IS NOT NULL
              FROM workflow_states s, json_each(s.state, '$.items') i
-             WHERE instr(json_extract(i.value, '$.failure'), ?1) = 1
-             AND json_extract(i.value, '$.phase') = 'Failed'",
-        )?;
+             WHERE {matches}",
+        ))?;
         Ok(stmt.query_map([prefix], |r| Ok(WorkflowFailure {
-            workspace: r.get(0)?, item: r.get(1)?, since_ms: r.get(2)?, reason: r.get(3)?, lifts_ms: r.get(4)?,
+            workspace: r.get(0)?, item: r.get(1)?, since_ms: r.get(2)?, reason: r.get(3)?, lifts_ms: r.get(4)?, group: r.get(5)?,
         }))?
             .collect::<rusqlite::Result<_>>()?)
     }
@@ -285,7 +299,7 @@ impl Store {
                AND json_type(n.extra, '$.builder_cleanup')='text'
              ORDER BY n.at DESC LIMIT 100")?;
         Ok(stmt.query_map([since_ms], |row| Ok(WorkflowFailure {
-            workspace: row.get(0)?, item: row.get(1)?, since_ms: row.get(2)?, reason: row.get(3)?, lifts_ms: None,
+            workspace: row.get(0)?, item: row.get(1)?, since_ms: row.get(2)?, reason: row.get(3)?, lifts_ms: None, group: false,
         }))?.collect::<rusqlite::Result<_>>()?)
     }
 

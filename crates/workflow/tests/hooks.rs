@@ -200,3 +200,38 @@ fn an_exhausted_review_requires_a_controller_to_rebuild() {
         assert_eq!(still_failed.failure.as_deref(), Some(failure.as_str()));
     }
 }
+
+/// ov-2052: a rule on `run.fails` that gives no legal answer leaves a run stopped at a usage limit as it was, still
+/// saying which limit and still due to start again. A rule that does answer has its say.
+#[test]
+fn a_rule_that_does_not_answer_leaves_a_stop_at_a_usage_limit_to_start_again() {
+    let limit = "usage limit until Dec 22, 4am (Claude)";
+    let mut definition = Definition::coding();
+    definition.stages.retain(|s| s.kind == StageKind::Build);
+    definition.max_reworks = 0; definition.rework_target = None;
+    definition.script_policies.insert("failure".into(), policy(HookPoint::RunFails));
+    let s = State::empty("w".into(), 1);
+    let s = step(&s, &input(&s, Command::Enqueue { item: "a".into(), definition, policy_pin: "p".into(), resource: "r".into(),
+        dependencies: BTreeSet::new(), initial_candidate: None }, Grant::Controller)).unwrap().state;
+    let stopped = step(&s, &observe(&s, Outcome::UsageLimit { harness: "claude".into(), reason: limit.into(), lifts_ms: Some(1_000) })).unwrap().state;
+    assert!(stopped.items["a"].deciding.is_some() && !stopped.items["a"].limit_lifted(i64::MAX), "the rule decides first");
+    let result = |s: &State, given: HookResult| {
+        let mut said = answer(s, serde_json::json!({"decision":"leave"}));
+        let Command::Decide { result, .. } = &mut said.command else { unreachable!() };
+        *result = given;
+        step(s, &said).unwrap().state
+    };
+    let twice = |given: HookResult| result(&result(&stopped, given.clone()), given);
+    let illegal = step(&stopped, &answer(&stopped, serde_json::json!({"decision":"accept"}))).unwrap().state;
+    for left in [twice(HookResult::Timeout), twice(HookResult::Missing), illegal] {
+        let item = &left.items["a"];
+        assert!(item.hook_refused.is_some() && item.deciding.is_none());
+        assert_eq!((&item.phase, item.failure.as_deref()), (&Phase::Failed, Some(limit)));
+        assert!(item.reason.as_deref().unwrap().contains("starts again by itself"), "{:?}", item.reason);
+        assert!(item.limit_lifted(i64::MAX));
+        let again = step(&left, &input(&left, Command::Retry { item: "a".into() }, Grant::Controller)).unwrap().state;
+        assert_eq!((&again.items["a"].phase, again.items["a"].retries), (&Phase::Running, 0));
+    }
+    let cancelled = step(&stopped, &answer(&stopped, serde_json::json!({"decision":"cancel","reason":"Not now."}))).unwrap().state;
+    assert_eq!((&cancelled.items["a"].phase, &cancelled.items["a"].limit_stop), (&Phase::Cancelled, &None));
+}

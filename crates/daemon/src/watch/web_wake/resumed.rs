@@ -15,8 +15,6 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use farcooler_workflow::Phase;
-
 use super::*;
 use crate::engine_stuck::{LIMIT_ITEM, Resumed, provider_name};
 
@@ -139,7 +137,7 @@ impl Watcher {
     /// Whether `run` hasn't stopped at a limit again since it was started.
     fn still_going(&self, run: &Resumed) -> bool {
         let state = self.service.store.workflow_state(&run.workspace).ok().flatten();
-        !state.is_some_and(|s| s.items.get(&run.item).is_some_and(|i| i.phase == Phase::Failed && i.limit_stop.is_some()))
+        !state.is_some_and(|s| s.items.get(&run.item).is_some_and(|i| i.at_limit()))
     }
 }
 

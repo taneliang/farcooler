@@ -156,3 +156,104 @@ async fn a_run_whose_time_cannot_be_read_stays_stopped_and_its_card_says_so() {
     crate::engine_stuck::include_limits(&runtime.store, &mut stuck);
     assert!(stuck[0].question.contains("nothing starts again by itself") && stuck[0].since_ms >= STOPPED, "{stuck:?}");
 }
+
+/// Settle `item`'s pending effect with `outcome` at `now`, as its operation would.
+fn answer(runtime: &Runtime, item: &str, outcome: Outcome, now: i64) {
+    let state = runtime.state("w").unwrap().unwrap();
+    let pending = state.items[item].pending.clone().unwrap();
+    let effect = runtime.store.workflow_outbox("w").unwrap().into_iter().find(|row| row.effect.id == pending).unwrap().effect;
+    let claim = runtime.store.workflow_claim_effect("w", &effect.id, "fixture", state.revision, state.epoch, now, now + 1_000).unwrap().unwrap();
+    assert!(runtime.store.workflow_admit_effect(&claim, now).unwrap());
+    assert!(runtime.observe("w", &effect, outcome, false, now).unwrap());
+}
+fn passed(runtime: &Runtime, item: &str, now: i64) {
+    let evidence = { let state = runtime.state("w").unwrap().unwrap(); let i = &state.items[item];
+        Evidence { candidate: i.candidate.clone().unwrap_or("c".repeat(40)), manifest: "m".into(), receipt: "r".into(), policy_pin: i.policy_pin.clone() } };
+    answer(runtime, item, Outcome::Passed(evidence), now);
+}
+fn claude_limit() -> Outcome {
+    Outcome::UsageLimit { harness: "claude".into(), reason: format!("usage limit until {UNTIL} (Claude)"), lifts_ms: Some(LIFTS) }
+}
+/// The one Needs You entry for the limit names `item`.
+fn asks_for(runtime: &Runtime, item: &str) {
+    let mut stuck = Vec::new();
+    crate::engine_stuck::include_limits(&runtime.store, &mut stuck);
+    assert!(stuck.len() == 1 && stuck[0].question.contains(item) && stuck[0].question.contains("starts again by itself"), "{stuck:?}");
+}
+
+/// A rule that times out twice, or answers illegally, once wrote its own failure over the limit's, and the run was lost.
+#[tokio::test]
+async fn a_stop_whose_failure_rule_never_answers_still_starts_again() {
+    for (body, timeout_ms) in [("/bin/sleep 2", 200), ("printf 'broken' > \"$FARCOOLER_RECEIPT\"", 60_000)] {
+        let dir = farcooler_core::scratch::short("t");
+        let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+        let mut definition = coding_definition(false);
+        definition.stages.truncate(2);
+        definition.script_policies.insert("triage".into(), super::script_hooks_tests::script(dir.path(), body, timeout_ms));
+        enqueue(&mut runtime, "w", "one", definition);
+        while runtime.state("w").unwrap().unwrap().items["one"].stage == 0 { passed(&runtime, "one", STOPPED); }
+        answer(&runtime, "one", claude_limit(), STOPPED);
+        assert!(runtime.state("w").unwrap().unwrap().items["one"].deciding.is_some());
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while runtime.state("w").unwrap().unwrap().items["one"].deciding.is_some() {
+            assert!(std::time::Instant::now() < deadline, "the rule never settled");
+            runtime.pump(STOPPED + 1_000).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let stopped = runtime.state("w").unwrap().unwrap().items["one"].clone();
+        assert!(stopped.phase == Phase::Failed && stopped.hook_refused.is_some(), "{stopped:?}");
+        asks_for(&runtime, "one");
+        assert_eq!(runtime.resume_lifted(LIFTS).unwrap(), 0, "not before its time");
+        assert_eq!(runtime.resume_lifted(LIFTS + 5 * MINUTE).unwrap(), 1);
+        let item = runtime.state("w").unwrap().unwrap().items["one"].clone();
+        assert_eq!((&item.phase, item.stage, item.retries), (&Phase::Running, stopped.stage, 0));
+    }
+}
+
+/// The recorded stop finds a run, not the words of its last failure, which something else may write over.
+#[tokio::test]
+async fn a_stop_is_found_whatever_its_failure_says() {
+    let dir = farcooler_core::scratch::short("t");
+    let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+    let mut definition = coding_definition(false);
+    definition.stages.truncate(2);
+    enqueue(&mut runtime, "w", "one", definition);
+    while runtime.state("w").unwrap().unwrap().items["one"].stage == 0 { passed(&runtime, "one", STOPPED); }
+    answer(&runtime, "one", claude_limit(), STOPPED);
+    assert_eq!(runtime.store.workflow_limit_stops("some other words").unwrap().len(), 1);
+    assert!(runtime.store.workflow_failures_with_prefix("some other words").unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_landing_group_stopped_at_the_limit_goes_on_with_its_ticket_when_it_lifts() {
+    let dir = farcooler_core::scratch::short("t");
+    let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+    let mut definition = coding_definition(false);
+    definition.schema = 2; definition.max_reworks = 0; definition.rework_target = None;
+    definition.stages.truncate(definition.stages.iter().position(|s| s.kind == StageKind::Check).unwrap() + 1);
+    let like = |id: &str, kind| Stage { id: id.into(), kind, routes: Default::default(), limit: 0, ..definition.stages[0].clone() };
+    let join = like("join", StageKind::Join { group: "landing".into(), adopt: true });
+    let steps = vec![like("base", StageKind::AwaitBase), like("fold", StageKind::Fold), like("review", StageKind::Review(Reviewer::Agent))];
+    definition.stages.push(join);
+    definition.groups.insert("landing".into(), GroupDef { limit: Some(4), exclusive: "ref:origin:main".into(), steps });
+    definition.validate_detailed().unwrap();
+    // The engine takes a group with an agent's review, though neither adapter here publishes one yet: so past them.
+    enqueue(&mut runtime, "w", "first", coding_definition(false));
+    let request = Command::Enqueue { item: "one".into(), definition, policy_pin: "policy/v1".into(), resource: "res-one".into(),
+        dependencies: Default::default(), initial_candidate: None };
+    assert!(runtime.internal("w", request, Grant::Controller, STOPPED).unwrap().result.is_ok());
+    while runtime.state("w").unwrap().unwrap().items["one"].phase == Phase::Running { passed(&runtime, "one", STOPPED); }
+    assert!(runtime.internal("w", Command::Queue { item: "one".into() }, Grant::Controller, STOPPED).unwrap().result.is_ok());
+    let group = runtime.state("w").unwrap().unwrap().items["one"].grouped_in.clone().unwrap();
+    for _ in 0..2 { passed(&runtime, &group, STOPPED); }
+    answer(&runtime, &group, claude_limit(), STOPPED);
+    let stopped = runtime.state("w").unwrap().unwrap();
+    assert!(stopped.items[&group].at_limit() && stopped.items["one"].phase == Phase::Joined, "{stopped:?}");
+    asks_for(&runtime, &group);
+    assert_eq!(runtime.resume_lifted(LIFTS).unwrap(), 0, "not before its time");
+    assert_eq!(runtime.resume_lifted(LIFTS + 5 * MINUTE).unwrap(), 1);
+    let state = runtime.state("w").unwrap().unwrap();
+    let item = &state.items[&group];
+    assert_eq!((&item.phase, item.stage, &item.candidate, item.retries), (&Phase::Running, 2, &stopped.items[&group].candidate, 0));
+    assert_eq!(state.items["one"].phase, Phase::Joined);
+}

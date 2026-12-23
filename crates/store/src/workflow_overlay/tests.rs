@@ -49,6 +49,12 @@ fn each_verb_maps_to_the_phase_a_person_would_name() {
     assert_eq!(at(2, Phase::Failed), LandingPhase::Stalled);
     assert_eq!(at(3, Phase::Uncertain), LandingPhase::Stalled, "an unknown push is not claimed as landed or not");
     assert_eq!(at(2, Phase::WaitingApproval), LandingPhase::ReadyToLand);
+    // ov-2052: at a usage limit it waits for no other landing, and says what it waits for.
+    let mut limited = group(2, Phase::Blocked, Some("abc1234"), &[]);
+    limited.limit_stop = Some(farcooler_workflow::LimitStop { harness: "claude".into(), since_ms: 1, lifts_ms: Some(2) });
+    limited.reason = Some("review: usage limit until 9am (Claude).".into());
+    let limited = view(limited);
+    assert_eq!((limited.phase(None), limited.reason.as_deref()), (LandingPhase::Stalled, Some("review: usage limit until 9am (Claude).")));
 }
 
 #[test]

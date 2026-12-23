@@ -350,7 +350,7 @@ pub(crate) fn announce_resumed(resumed: &[Resumed]) {
 }
 
 /// One entry for each provider in each workspace whose runs stopped at its limit, however many tickets that
-/// stopped (ov-1515). It stays while any of them is failed there.
+/// stopped (ov-1515). It stays while any of them is stopped there.
 pub(crate) fn provider_limits(failures: &[farcooler_store::workflow::WorkflowFailure]) -> Vec<Stuck> {
     let mut grouped: std::collections::BTreeMap<(&str, &str), Vec<(&farcooler_store::workflow::WorkflowFailure, &str)>> = Default::default();
     for failure in failures {
@@ -373,12 +373,14 @@ pub(crate) fn provider_limits(failures: &[farcooler_store::workflow::WorkflowFai
                 retry each once it has.".to_owned() }
             else { format!("The runner couldn't read when the limit lifts for {}, so retry that yourself. The rest start again by \
                 themselves.", unread.join(", ")) };
+        // A landing group's steps list no models.
+        let other = if stopped.iter().all(|(f, _)| f.group) { String::new() }
+            else { format!(" To move a ticket to another model, run `farcooler workflow model {workspace} <key> <model>`.") };
         Stuck {
             workspace: workspace.into(),
             item: format!("{LIMIT_ITEM}{name}"),
             since_ms: stopped[0].0.since_ms,
-            question: format!("{name} is at its usage limit until {until}. It stopped {}. {next} To move one to another model, run \
-                `farcooler workflow model {workspace} <key> <model>`.", keys.join(", ")),
+            question: format!("{name} is at its usage limit until {until}. It stopped {}. {next}{other}", keys.join(", ")),
         }
     }).collect()
 }
@@ -387,7 +389,7 @@ pub(crate) fn provider_limits(failures: &[farcooler_store::workflow::WorkflowFai
 /// that follow it.
 pub(crate) fn include_limits(store: &farcooler_store::Store, stuck: &mut Vec<Stuck>) -> std::collections::HashSet<uuid::Uuid> {
     let mut cards = std::collections::HashSet::new();
-    let failures = match store.workflow_failures_with_prefix(crate::provider_limit::PREFIX) {
+    let failures = match store.workflow_limit_stops(crate::provider_limit::PREFIX) {
         Ok(failures) => failures,
         Err(error) => { tracing::warn!(%error, "could not read runs stopped at a usage limit"); return cards; }
     };

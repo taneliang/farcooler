@@ -42,6 +42,7 @@ pub(super) fn requeue(item: &mut Item) -> Result<(), Refusal> {
     item.attempt = 1;
     item.failure = None;
     item.reason = None;
+    item.limit_stop = None;
     item.fence = item.fence.checked_add(1).ok_or(Refusal::Limit)?;
     item.phase = Phase::Blocked;
     Ok(())
@@ -67,17 +68,26 @@ pub(super) fn usage_limit(item: &mut Item, id: &str, input: &Input, (harness, re
         item.limit_stop = Some(LimitStop { harness: harness.to_owned(), since_ms: input.now_ms, lifts_ms });
         item.failure = Some(reason.to_owned());
         item.refused_launch = Some(item.fence);
-        item.phase = Phase::Failed;
+        // A landing group that failed would send its tickets back as rejected, and they would lose their reviews. It
+        // waits at its step instead, still holding them. It leaves the target free for other groups meanwhile.
+        item.phase = if item.group_of.is_some() { Phase::Blocked } else { Phase::Failed };
     }
     Ok(())
 }
 
 /// What a card stopped at a limit says happens next.
-pub(super) fn what_next(stop: &LimitStop) -> &'static str {
+fn what_next(stop: &LimitStop) -> &'static str {
     match stop.lifts_ms {
         Some(_) => "It starts again by itself when the limit lifts.",
         None => "The runner couldn't read when the limit lifts, so the run stays stopped until someone retries it.",
     }
+}
+
+/// Say on the card that the step stopped at a limit, and what happens next.
+pub(super) fn describe_limit(item: &mut Item, receipt: &str) {
+    let Some(stop) = &item.limit_stop else { return };
+    let cause = format!("{}. {}", item.failure.as_deref().unwrap_or("The provider is at its usage limit"), what_next(stop));
+    describe_failure(item, &cause, Some(receipt));
 }
 
 /// A ticket waiting to start has no run to move: the pick is kept on it for the run. Its own columns list no

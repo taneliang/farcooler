@@ -618,8 +618,10 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             item.refused_launch = Some(item.fence);
                             item.phase = Phase::Failed;
                         }
-                        Outcome::UsageLimit { harness, reason, lifts_ms } =>
-                            model_reducer::usage_limit(&mut item, id, input, (harness, reason, *lifts_ms), &mut effects)?,
+                        Outcome::UsageLimit { harness, reason, lifts_ms } => {
+                            model_reducer::usage_limit(&mut item, id, input, (harness, reason, *lifts_ms), &mut effects)?;
+                            model_reducer::describe_limit(&mut item, &input.id);
+                        }
                         Outcome::ResourceHold(reason) => {
                             // A group's gate waits for its resources; a build waits for disk space (ov-1516);
                             // a test waits for room under the process limit (ov-1501).
@@ -684,9 +686,8 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             Outcome::FoldConflict { evidence, files, .. } => {
                                 describe_failure(&mut item, &conflict_brief(evidence, files)?, Some(&evidence.receipt));
                             }
-                            Outcome::LaunchRefused(_) | Outcome::UsageLimit { .. } => {
-                                let mut cause = item.failure.as_deref().unwrap_or("The runner refused to launch the step.").to_owned();
-                                if let Some(stop) = &item.limit_stop { cause = format!("{cause}. {}", model_reducer::what_next(stop)); }
+                            Outcome::LaunchRefused(_) => {
+                                let cause = item.failure.as_deref().unwrap_or("The runner refused to launch the step.").to_owned();
                                 describe_failure(&mut item, &cause, Some(&input.id));
                             }
                             _ => {}
@@ -830,7 +831,9 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 Command::Retry { .. } | Command::RestartReview { .. } => {
                     controller(input)?;
                     // A failed run does not own its resource, so a retry queues like new work.
-                    if item.phase != Phase::Failed || item.group_of.is_some() { return Err(Refusal::Phase); }
+                    // A landing group has no retry of its own, but one stopped at a usage limit goes on from its step.
+                    let group_at_limit = item.group_of.is_some() && item.at_limit() && matches!(command, Command::Retry { .. });
+                    if !group_at_limit && (item.phase != Phase::Failed || item.group_of.is_some()) { return Err(Refusal::Phase); }
                     if item.rescope_due() {
                         return Err(Refusal::TicketControl(RESCOPE_NOT_RETRY.into()));
                     }
@@ -933,7 +936,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 }
                 Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             }
-            if item.phase != Phase::Failed { item.limit_stop = None; }
+            if !item.at_limit() { item.limit_stop = None; }
             if item.phase == Phase::Failed || state.items.get(id).is_some_and(|old|
                 item.stage != old.stage || item.iteration != old.iteration) {
                 item.startup_relaunched = false;
@@ -1156,11 +1159,15 @@ fn detach(next: &mut State, id: &str, item: &mut Item) -> Result<(), Refusal> {
     if item.phase != Phase::Joined { return Err(Refusal::Phase); }
     let gid = item.grouped_in.clone().ok_or(Refusal::Invalid)?;
     let group = next.items.get_mut(&gid).ok_or(Refusal::Missing)?;
-    if group.phase != Phase::Blocked { return Err(Refusal::Phase); }
+    // A group can wait at a usage limit after it pushed: its tickets' commits are on the target, so none can leave it.
+    if group.phase != Phase::Blocked || group.pushed.is_some()
+        || group.at_limit() && group.definition.stages[..group.stage].iter().any(|s| lands(&s.kind)) { return Err(Refusal::Phase); }
     let before = group.members.len();
     group.members.retain(|m| m.item != id);
     if group.members.len() == before { return Err(Refusal::Invalid); }
     if group.members.is_empty() { group.phase = Phase::Cancelled; }
+    // One waiting at a usage limit has already folded the ticket's commits, so it starts over without them.
+    else if group.at_limit() { group_fold::restart_group(group)?; }
     item.grouped_in = None;
     item.phase = Phase::WaitingJoin;
     Ok(())

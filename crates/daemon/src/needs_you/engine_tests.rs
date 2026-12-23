@@ -67,7 +67,7 @@ fn tickets_stopped_at_one_providers_limit_are_one_item() {
     }
     let failures: Vec<_> = state.items.iter().map(|(item, run)| farcooler_store::workflow::WorkflowFailure {
         workspace: workspace.clone(), item: item.clone(), since_ms: run.limit_stop.as_ref().unwrap().since_ms,
-        reason: run.failure.clone().unwrap(), lifts_ms: run.limit_stop.as_ref().unwrap().lifts_ms }).collect();
+        reason: run.failure.clone().unwrap(), lifts_ms: run.limit_stop.as_ref().unwrap().lifts_ms, group: false }).collect();
     let mut inputs = Inputs { engine_stuck: crate::engine_stuck::provider_limits(&failures), ..Inputs::default() };
     inputs.workspaces.insert(Uuid::parse_str(&workspace).unwrap(), "Overnight".into());
     let items = assemble(&inputs, UNIX_EPOCH + std::time::Duration::from_secs(10));
@@ -81,4 +81,9 @@ fn tickets_stopped_at_one_providers_limit_are_one_item() {
     let claude = items.iter().find(|i| i.detail.as_deref() == Some("Claude")).unwrap();
     assert!(claude.question.contains("Each starts again by itself when the limit lifts."), "{}", claude.question);
     assert_eq!(codex.workspace_name, "Overnight");
+    // A landing group has no model to move to, so it isn't told to.
+    let landing = farcooler_store::workflow::WorkflowFailure { workspace, item: "group-1-landing".into(), since_ms: 1,
+        reason: "usage limit until 9am (Claude)".into(), lifts_ms: Some(2), group: true };
+    let said = &crate::engine_stuck::provider_limits(&[landing])[0].question;
+    assert!(said.contains("group-1-landing") && !said.contains("workflow model"), "{said}");
 }

@@ -31,8 +31,9 @@ impl Log {
         let operation = self.state.items[item].stopping.clone().unwrap();
         self.outcome(item, Outcome::Stopped { operation, receipt: "quiet".into() })
     }
-    fn join(&mut self, item: &str) {
-        self.run(Command::Enqueue { item: item.into(), definition: ticket(), policy_pin: "policy-1".into(),
+    fn join(&mut self, item: &str) { self.join_with(item, ticket()); }
+    fn join_with(&mut self, item: &str, definition: Definition) {
+        self.run(Command::Enqueue { item: item.into(), definition, policy_pin: "policy-1".into(),
             resource: format!("res-{item}"), dependencies: BTreeSet::new(), initial_candidate: None });
         while self.state.items[item].phase != Phase::WaitingJoin { self.pass(item); }
     }
@@ -176,4 +177,79 @@ fn nothing_is_pulled_while_the_push_may_be_in_flight_or_has_landed() {
         assert!(matches!(&refused, Refusal::TicketControl(why) if why.contains("push")), "{refused:?}");
     }
     assert_eq!(log.members(&group), ["a"]);
+}
+
+/// `ticket`'s group with an agent's review after its gate, and another after its push.
+fn reviewed() -> Definition {
+    let mut d = ticket();
+    let steps = &mut d.groups.get_mut("landing").unwrap().steps;
+    steps.insert(3, stage("review", StageKind::Review(Reviewer::Agent)));
+    steps.push(stage("after", StageKind::Review(Reviewer::Agent)));
+    assert_eq!(d.validate(), Ok(()));
+    d
+}
+/// Tickets a and b in a group stopped at a usage limit at `step`.
+fn at_limit(step: &str, lifts_ms: Option<i64>) -> (Log, String) {
+    let mut log = Log::new();
+    log.join_with("a", reviewed()); log.join_with("b", reviewed());
+    log.run(Command::Queue { item: "a".into() });
+    let group = log.state.items["a"].grouped_in.clone().unwrap();
+    // The first ticket leaves at once, so the second is put beside it by hand.
+    let candidate = log.state.items["b"].candidate.clone().unwrap();
+    log.state.items.get_mut(&group).unwrap().members.push(Member { item: "b".into(), candidate });
+    let b = log.state.items.get_mut("b").unwrap();
+    b.phase = Phase::Joined; b.grouped_in = Some(group.clone());
+    while log.stage(&group) != step { log.pass(&group); }
+    log.outcome(&group, Outcome::UsageLimit { harness: "claude".into(), reason: "usage limit until 4am (Claude)".into(), lifts_ms });
+    (log, group)
+}
+
+/// ov-2052: a landing group stopped at a usage limit keeps its tickets and goes on from the same step once it lifts.
+#[test]
+fn a_group_at_a_usage_limit_waits_with_its_tickets_and_goes_on_from_its_step() {
+    let (mut log, group) = at_limit("review", Some(2_000));
+    let stopped = log.state.items[&group].clone();
+    assert!(stopped.at_limit() && stopped.pending.is_none() && !stopped.limit_lifted(2_000) && stopped.limit_lifted(2_000 + 5 * 60_000));
+    assert!(stopped.failed_reason().unwrap().contains("starts again by itself"), "{:?}", stopped.failed_reason());
+    assert_eq!((log.phase("a"), log.phase("b"), log.members(&group)), (Phase::Joined, Phase::Joined, vec!["a", "b"]));
+    // Nothing starts it early, and its target is free for another group.
+    assert!(log.run(Command::Advance).effects.is_empty());
+    log.join("c");
+    log.run(Command::Queue { item: "c".into() });
+    let other = log.state.items["c"].grouped_in.clone().unwrap();
+    assert_ne!(other, group);
+    assert_eq!(log.phase(&other), Phase::Running);
+    assert!(log.state.items[&group].at_limit());
+    // The other group holds the target, so this one takes its turn.
+    log.run(Command::Retry { item: group.clone() });
+    assert_eq!((log.phase(&group), log.state.items[&group].at_limit()), (Phase::Blocked, false));
+    while log.phase(&other) == Phase::Running { log.pass(&other); }
+    let item = &log.state.items[&group];
+    assert_eq!((log.stage(&group), &item.phase, &item.candidate, item.retries), ("review".into(), &Phase::Running, &stopped.candidate, 0));
+    while log.phase(&group) == Phase::Running { log.pass(&group); }
+    assert_eq!((log.phase(&group), log.phase("a"), log.phase("b")), (Phase::Done, Phase::Done, Phase::Done));
+}
+
+#[test]
+fn a_group_whose_limit_has_no_time_says_so_and_a_retry_starts_it() {
+    let (mut log, group) = at_limit("review", None);
+    let item = &log.state.items[&group];
+    assert!(item.at_limit() && !item.limit_lifted(i64::MAX));
+    assert!(item.failed_reason().unwrap().contains("stays stopped until someone retries it"), "{:?}", item.failed_reason());
+    log.run(Command::Retry { item: group.clone() });
+    assert_eq!((log.stage(&group), log.phase(&group)), ("review".into(), Phase::Running));
+}
+
+/// Its candidate holds every ticket's commits, so without one of them it is folded again. After its push none can leave.
+#[test]
+fn a_ticket_leaving_a_group_at_a_usage_limit_starts_it_over_unless_it_has_pushed() {
+    for command in [Command::Cancel { item: "a".into(), reason: None }, Command::Leave { item: "a".into() }, Command::Hold { item: "a".into() }] {
+        let (mut log, group) = at_limit("review", Some(2_000));
+        log.run(command.clone());
+        assert_eq!((log.stage(&group), log.phase(&group), log.members(&group)), ("base".into(), Phase::Running, vec!["b"]), "{command:?}");
+        assert!(log.state.items[&group].limit_stop.is_none() && log.state.items[&group].candidate.is_none());
+        let (mut log, group) = at_limit("after", Some(2_000));
+        assert!(log.try_run(command.clone(), Grant::Controller).is_err(), "{command:?} after the push");
+        assert_eq!(log.members(&group), ["a", "b"]);
+    }
 }

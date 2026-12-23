@@ -437,9 +437,15 @@ impl Item {
             && (self.rescope_wait().is_some() || (self.group_of.is_none() && self.review_limit_failure().is_some()))
     }
 
-    /// A run stopped at its provider's usage limit whose time has come: the runner retries it (ov-2052).
+    /// Stopped at its provider's usage limit (ov-2052): a run is Failed, and a landing group waits, Blocked, with its
+    /// tickets still in it. Neither goes on until it is retried.
+    pub fn at_limit(&self) -> bool {
+        self.limit_stop.is_some() && (self.phase == Phase::Failed || self.phase == Phase::Blocked && self.group_of.is_some())
+    }
+
+    /// One stopped at its provider's usage limit whose time has come: the runner retries it (ov-2052).
     pub fn limit_lifted(&self, now_ms: i64) -> bool {
-        self.phase == Phase::Failed && self.pending.is_none() && self.deciding.is_none() && self.group_of.is_none()
+        self.at_limit() && self.pending.is_none() && self.deciding.is_none()
             && self.limit_stop.as_ref().and_then(LimitStop::restarts_ms).is_some_and(|at| now_ms >= at)
     }
 
@@ -539,7 +545,7 @@ impl Item {
     }
 
     pub fn failed_reason(&self) -> Option<String> {
-        (self.phase == Phase::Failed).then(|| self.reason.clone().unwrap_or_else(|| {
+        (self.phase == Phase::Failed || self.at_limit()).then(|| self.reason.clone().unwrap_or_else(|| {
             let step = &self.definition.stages[self.stage].id;
             let cause = self.failure.clone().or_else(|| self.group_failure.as_ref()
                 .map(|detail| format!("{}: {}", detail.job, detail.first_line)))
