@@ -73,8 +73,9 @@ app's files. `src/dom/lock.ts` holds the rules and says which file applies each.
   side for the rest through an action. Only WebRTC works from a page.
 - **A ticket's Terminal and Changes** (ov-2072) are the web client's own, in two
   such pages. `src/runner/pages.ts` says what each may ask of the runner, and
-  only about the terminal or ticket it was opened on. The terminal's page has no
-  wasm: it gets the core's decisions on each key as a table
+  only about the terminal or ticket it was opened on. Changes can take one
+  approval: the one the runner's review offers on its ticket. The terminal's
+  page has no wasm: it gets the core's decisions on each key as a table
   (`src/core/terminal-rules.ts`). A page that goes takes its script with it, so
   the native side lets go of its terminal for it.
 - **In development** (`expo start`) Metro serves the page over the network, so

@@ -46,7 +46,8 @@ export interface ReviewOptions {
   onPrimary?(held: boolean): void
   failure(error: WorkError): string
   approvalResult(raw: string): string
-  workflow: WorkflowPort
+  /// `read` runs before an approval, for a port that must see the runs first; its answer isn't used.
+  workflow: Pick<WorkflowPort, 'dispatch'> & { read(workspace: string): Promise<unknown> }
   storageKey: string
   /// Where the reading place and the review's marks are kept: this tab's sessionStorage, unless the host has its own.
   store?: Pick<Storage, 'getItem' | 'setItem'>

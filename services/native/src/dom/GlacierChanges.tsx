@@ -73,8 +73,9 @@ export default function GlacierChanges(props: ChangesPageProps) {
       onPrimary: held => void latest.current.primary(held),
       approvalResult: words => words,
       workflow: {
-        read: async () => JSON.parse(await ask('pageApprovals', {})),
-        dispatch: (_workspace, item, approval) => ask('pageApprove', { item, approval }),
+        // The session's half reads the runs as it approves, and takes only the approval its review offered.
+        read: async () => {},
+        dispatch: (_workspace, _item, { guard }) => ask('pageApprove', { guard }),
       },
       storageKey: 'review:',
       store: {

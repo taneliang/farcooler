@@ -158,3 +158,65 @@ test('the writer is let go only when the orchestrator\'s composer doesn\'t use i
   assert.deepEqual(log.at(-1), ['release', 'a'])
   await settle()
 })
+
+/// A Changes page on ticket `mine`, over the real port, session half and journal: a runner whose workspace also runs
+/// `other`, and whose review of `mine` offers its Approve.
+function changes() {
+  const action = (kind, guard) => ({ weight: 'Primary', kind, label: kind, guard })
+  const approve = action('Approve', 'mine-approve')
+  const runs = [
+    { item: 'mine', run: 'r1', actions: [approve, action('Cancel', 'mine-cancel')] },
+    { item: 'other', run: 'r2', actions: [action('Approve', 'other-approve')] },
+  ]
+  const sent = []
+  const review = { approval: { item: 'mine', action: approve } }
+  const runner = {
+    web_review: async (workspace, ticket, request) => {
+      assert.deepEqual([workspace, ticket], ['w', 't-mine'])
+      const { view } = JSON.parse(request)
+      return JSON.stringify(view === 'changes' ? review : view === 'verify' ? null : { title: 'a file' })
+    },
+    workflow_call: async (method, args) => {
+      if (method === 'workflow.snapshot') return JSON.stringify({ host: 'h', presentation: { schema: 2, workspace: 'w', epoch: 1, revision: 1, runs } })
+      sent.push([method, JSON.parse(args)])
+      return method === 'workflow.prepare_selection' ? '{"kind":"Mutation","prepared":{"p":1}}' : 'approved'
+    },
+  }
+  const pages = pageSession(runner, () => {}, { terminal: e => e.message, review: e => e.what ?? e.message, approved: raw => raw }, { getItem: () => null, setItem() {} })
+  const port = pagePort({ link: 1, onLink: () => () => {}, listen: () => () => {}, ask: (call, body) => pages.ask(call, body) }, '1', CHANGES_CALLS, { workspace: 'w', ticket: 't-mine' })
+  return { review, sent, ask: (call, body) => port.ask(call, JSON.stringify(body)) }
+}
+
+test('Changes takes the approval its own ticket\'s review offers', async () => {
+  const { ask, sent } = changes()
+  await ask('pageReview', { request: '{"view":"changes"}' })
+  // The review screen checks the candidate before it approves, and a file may be read meanwhile: neither withdraws it.
+  await ask('pageReview', { request: '{"view":"verify"}' })
+  await ask('pageReview', { request: '{"view":"file"}' })
+  assert.deepEqual(await ask('pageApprove', { guard: 'mine-approve' }), { out: 'approved' })
+  assert.deepEqual(sent.map(([method]) => method), ['workflow.prepare_selection', 'workflow.submit_action'])
+  assert.deepEqual([sent[0][1].item, sent[0][1].action.kind], ['mine', 'Approve'])
+})
+
+test('Changes can\'t act on another ticket, take another action, or read the workspace\'s runs', async () => {
+  const { ask, sent, review } = changes()
+  const stale = { said: 'review_stale' }
+  assert.deepEqual(await ask('pageApprove', { guard: 'mine-approve' }), stale, 'nothing is offered before the review is read')
+  await ask('pageReview', { request: '{"view":"changes"}' })
+  assert.deepEqual(await ask('pageApprove', { item: 'other', guard: 'other-approve', approval: { kind: 'Approve', guard: 'other-approve' } }), stale)
+  assert.deepEqual(await ask('pageApprove', { ticket: 't-other', workspace: 'x', guard: 'other-approve' }), stale)
+  assert.deepEqual(await ask('pageApprove', { item: 'mine', guard: 'mine-cancel' }), stale)
+  assert.deepEqual(await ask('pageApprove', {}), stale)
+  await assert.rejects(ask('pageApprovals', {}), /not this page's call/)
+  review.approval = null
+  await ask('pageReview', { request: '{"view":"changes"}' })
+  assert.deepEqual(await ask('pageApprove', { guard: 'mine-approve' }), stale, 'an offer the review withdrew is gone')
+  assert.deepEqual(sent, [], 'nothing reached the workflow')
+})
+
+test('what the page says of the item doesn\'t move its approval to another', async () => {
+  const { ask, sent } = changes()
+  await ask('pageReview', { request: '{"view":"changes"}' })
+  await ask('pageApprove', { item: 'other', guard: 'mine-approve' })
+  assert.equal(sent[0][1].item, 'mine')
+})

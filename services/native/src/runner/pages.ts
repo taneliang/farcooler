@@ -3,7 +3,8 @@
 /// asks the native side, which asks the session in the hidden component
 /// (dom/GlacierCore). Each page gets only its own calls, and only for the
 /// terminal or the ticket it was opened on: the native side writes those over
-/// whatever the page said (`pagePort`).
+/// whatever the page said (`pagePort`). The one approval it may take is the one
+/// the runner's review offers on that ticket (dom/page-sessions.ts).
 ///
 /// Only type imports: the Node tests load this file as it is.
 
@@ -11,7 +12,7 @@ import type { CoreCall } from '../core/bridge'
 
 export type PageCall = Extract<CoreCall, `page${string}`>
 export const TERMINAL_CALLS: readonly PageCall[] = ['pageTerminals', 'pageAttach', 'pageWrite', 'pageResize', 'pageDetach', 'pageWriter']
-export const CHANGES_CALLS: readonly PageCall[] = ['pageReview', 'pageApprovals', 'pageApprove']
+export const CHANGES_CALLS: readonly PageCall[] = ['pageReview', 'pageApprove']
 
 /// What a call came to: its answer, or why not, in the core's words.
 export type Said = { out: string } | { said: string }

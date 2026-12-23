@@ -5,16 +5,17 @@
 /// Only type imports, bar the web client's own: the Node tests load this file.
 
 import { writerFeed } from '@farcooler/web-client/runner-events'
-import { WorkflowSessionPort } from '@farcooler/web-client/workflow-session'
+import { WorkflowSessionPort, type WorkflowAction } from '@farcooler/web-client/workflow-session'
 import type { WebPane, WebRunner } from 'fc-web'
 import type { Heard, PageCall, Said } from '../runner/pages'
 import { fromBase64, toBase64 } from '../runner/wire'
 
 interface Size { columns: number; rows: number }
 interface Stream { terminal: string; pane: WebPane | null; over: boolean; before: Size | null; fitted: Size | null }
+interface Offer { item: string; action: WorkflowAction }
 interface Asked {
   terminal: string; stream: string; page: string; data: string; columns: number; rows: number; action: string
-  workspace: string; ticket: string; request: string; item: string; approval: never
+  workspace: string; ticket: string; request: string; guard: string
 }
 
 export interface PageWords {
@@ -29,6 +30,10 @@ export function pageSession(runner: WebRunner, tell: (heard: Heard) => void, wor
   /// The terminals a page uses the writer lease of. The orchestrator's composer uses this session's leases too, so one
   /// is given up only when neither does (`writerFeed`).
   const holds = new Map<string, () => void>()
+  /// The approval the runner's last reading of each ticket's changes offered: the only one its page may take, since a
+  /// page draws what agents wrote. Which item it is on is the runner's word, never the page's.
+  const offers = new Map<string, Offer | null>()
+  const offerOf = (workspace: string, ticket: string): string => JSON.stringify([workspace, ticket])
   let deaf: (() => void) | null = null
   let open = true
   // This page is the only one at this journal, so its turns are a queue; the web's are a lock between tabs.
@@ -114,12 +119,19 @@ export function pageSession(runner: WebRunner, tell: (heard: Heard) => void, wor
       if (holds.has(terminal)) await release(terminal)
       return ''
     },
-    pageReview: ({ workspace, ticket, request }) => runner.web_review(workspace, ticket, request),
-    async pageApprovals({ workspace }) {
-      return JSON.stringify(await approvals.read(workspace))
+    async pageReview({ workspace, ticket, request }) {
+      const raw = await runner.web_review(workspace, ticket, request)
+      // Only a reading of the changes says; a file's, a folder's and a check's have no word on it.
+      const view = JSON.parse(raw) as { approval?: Offer | null } | null
+      if (view && 'approval' in view) offers.set(offerOf(workspace, ticket), view.approval ?? null)
+      return raw
     },
-    async pageApprove({ workspace, item, approval }) {
-      return words.approved(await approvals.dispatch(workspace, item, approval))
+    async pageApprove({ workspace, ticket, guard }) {
+      const offer = offers.get(offerOf(workspace, ticket))
+      if (!offer || offer.action.guard !== guard) throw Object.assign(new Error('refused'), { what: 'review_stale' })
+      // The journal takes only an action it has just read. What it reads is every run's, so none of it goes to the page.
+      await approvals.read(workspace)
+      return words.approved(await approvals.dispatch(workspace, offer.item, offer.action))
     },
   }
   return {
@@ -127,7 +139,7 @@ export function pageSession(runner: WebRunner, tell: (heard: Heard) => void, wor
       try {
         return { out: await calls[call](asked) }
       } catch (error) {
-        return { said: (call === 'pageReview' || call === 'pageApprovals' || call === 'pageApprove' ? words.review : words.terminal)(error) }
+        return { said: (call === 'pageReview' || call === 'pageApprove' ? words.review : words.terminal)(error) }
       }
     },
     close() {
