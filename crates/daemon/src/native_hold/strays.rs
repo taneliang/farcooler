@@ -56,7 +56,7 @@ pub(super) fn resume(held: &mut Held) {
 }
 
 /// Whether some process holds cargo's download lock now.
-fn cargo_downloading() -> bool {
+pub(crate) fn cargo_downloading() -> bool {
     use std::os::fd::AsRawFd;
     let home = std::env::var_os("CARGO_HOME").map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".cargo")));
@@ -74,7 +74,7 @@ pub(super) fn signal_stray(pid: i32, id: u64, signal: i32) -> bool {
 /// is read. (A hold is a child subreaper, so a descendant's parents lead back to it.) macOS: its 64-bit unique id, never
 /// reused.
 #[cfg(target_os = "linux")]
-pub(super) fn is_below(hold: i32, mut pid: i32, _id: u64) -> bool {
+pub(crate) fn is_below(hold: i32, mut pid: i32, _id: u64) -> bool {
     // A bound, in case reused numbers ever made the chain a loop.
     for _ in 0..256 {
         let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
@@ -88,9 +88,9 @@ pub(super) fn is_below(hold: i32, mut pid: i32, _id: u64) -> bool {
     false
 }
 #[cfg(target_os = "macos")]
-pub(super) fn is_below(_hold: i32, pid: i32, id: u64) -> bool { super::unique_ids(pid).map(|ids| ids.id) == Some(id) }
+pub(crate) fn is_below(_hold: i32, pid: i32, id: u64) -> bool { super::unique_ids(pid).map(|ids| ids.id) == Some(id) }
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(super) fn is_below(_hold: i32, _pid: i32, _id: u64) -> bool { false }
+pub(crate) fn is_below(_hold: i32, _pid: i32, _id: u64) -> bool { false }
 
 /// Signal `pid` if `proof` still holds of it. Linux: a pidfd pins the process, `proof` is asked once it is pinned, and
 /// the signal goes to the descriptor, not the number. macOS has no such handle, so `proof` is asked just before.

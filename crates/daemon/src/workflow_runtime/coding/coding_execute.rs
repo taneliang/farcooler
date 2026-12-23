@@ -469,13 +469,14 @@ impl Exec {
         // Settle the pause before writing launch evidence or starting a landing gate.
         let landing_gate = matches!(binding.effect.kind, EffectKind::Execute(StageKind::Run)) && self.state(&binding.workspace)?
             .is_some_and(|s| s.items.get(&binding.effect.item).is_some_and(|i| i.group_of.is_some()));
-        let _gate = if landing_gate {
+        let gate = if landing_gate {
             let gate = self.yielding.admit_gate().await.inspect_err(|error| {
                 tracing::warn!(effect = %binding.effect.id, %error, "landing gate could not pause its builders");
             })?;
             if *cancel.borrow() {
                 return Err(Error::Io(std::io::Error::new(std::io::ErrorKind::Interrupted, "landing gate cancelled before launch")));
             }
+            super::execution::show_gate_notes(gate.notes());
             Some(gate)
         } else { None };
         let log = self.process_log(binding);
@@ -585,6 +586,14 @@ impl Exec {
                 let pinned = self.bound_command(binding, false, true)?;
                 (pinned.argv, pinned.environment)
             } else { (command.argv, pinned_environment) };
+            // In the log before its digest is taken, so the landing's record keeps them.
+            let notes = gate.as_ref().map(|gate| gate.notes().read()).unwrap_or_default();
+            if !notes.is_empty() {
+                let mut kept = self.bytes(&log)?;
+                if !kept.is_empty() && !kept.ends_with(b"\n") { kept.push(b'\n'); }
+                kept.extend(notes.iter().flat_map(|note| [note.as_bytes(), b"\n"].concat()));
+                crate::effect_runner::save_tail(&log, &kept)?;
+            }
             self.write_process_fact(binding, argv, environment, exit.code, interrupted, timed_out)?;
         }
         if let Some(ledger) = &ledger { named_tree::end_gate(ledger)?; }

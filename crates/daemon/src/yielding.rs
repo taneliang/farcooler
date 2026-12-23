@@ -8,10 +8,13 @@
 //! which the gate may not see as stopped, keeps its builder running.
 //! A step's own scripts/heavy runs no longer take that lock (ov-1845): it is for people's terminals and lane-gate.py.
 //! The marked red-main fix keeps running, in its build and in its review.
+//! A builder that holds Cargo's package-cache lock, or any lock a running process waits for, runs on until it lets
+//! go (`held_locks`, ov-2068), and the landing's record names it. The next sweep pauses it.
 //! A review compiles and tests as a build does, so it is recorded here as one: below, a builder is either.
 //! When the last gate ends every automatically paused builder is continued. A pause is written to disk, so
 //! a daemon that died mid-gate continues what it had stopped when it starts again.
 mod heavy_queue;
+mod held_locks;
 #[cfg(test)]
 pub(crate) use heavy_queue::NAME as TEST_QUEUE_NAME;
 
@@ -56,6 +59,11 @@ struct Builder {
 }
 
 impl Builder {
+    /// As the landing's record names it. Only the engine's own dependency seed has no ticket.
+    fn name(&self) -> String {
+        self.ticket.as_ref().map_or_else(|| "the engine's dependency seed".into(), |(_, item)| format!("{item}'s step"))
+    }
+
     fn yields_to_gate(&self, marked: Option<&(String, String)>) -> bool {
         self.ticket.as_ref().is_none_or(|ticket| Some(ticket) != marked)
     }
@@ -74,9 +82,13 @@ impl Builder {
     }
 }
 
+/// A builder a gate let run on for a lock, and the sentence for the gate's record.
+struct RanOn { builder: u64, lock: String, note: String }
+
 #[derive(Default)]
 struct State {
-    gates: BTreeMap<u64, ()>,
+    /// Each running gate, with what it let run on.
+    gates: BTreeMap<u64, Vec<RanOn>>,
     builders: BTreeMap<u64, Builder>,
     red_main_fix: Option<(String, String)>,
     next: u64,
@@ -119,6 +131,18 @@ pub(crate) struct BuilderRegistration<'a> {
 impl BuilderRegistration<'_> {
     pub(crate) fn register(self, target: Target) -> BuilderGuard {
         self.yielding.register_builder(target, self.ticket.map(|(workspace, item)| (workspace.into(), item.into())))
+    }
+}
+impl GateGuard {
+    pub(crate) fn notes(&self) -> GateNotes { GateNotes(self.0.clone(), self.1) }
+}
+/// Reads which builders a gate let run on because they held a lock (ov-2068), one sentence each. Empty once it ends.
+#[derive(Clone)]
+pub(crate) struct GateNotes(Yielding, u64);
+impl GateNotes {
+    pub(crate) fn read(&self) -> Vec<String> {
+        let state = self.0.0.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.gates.get(&self.1).into_iter().flatten().map(|ran| ran.note.clone()).collect()
     }
 }
 impl Drop for GateGuard {
@@ -194,7 +218,8 @@ fn stop_builders(state: &mut State, inner: &Inner) -> bool {
 
 fn stop_builders_with_snapshot(state: &mut State, inner: &Inner, snapshot: impl FnOnce() -> Option<String>) -> bool {
     let (queue, clock) = (inner.queue.as_path(), &*inner.clock);
-    let marked = state.red_main_fix.as_ref();
+    let marked = state.red_main_fix.clone();
+    let marked = marked.as_ref();
     for b in state.builders.values_mut().filter(|b| !b.manual && !b.yields_to_gate(marked)) {
         b.continue_from_gate(clock);
     }
@@ -203,6 +228,11 @@ fn stop_builders_with_snapshot(state: &mut State, inner: &Inner, snapshot: impl 
         state.queue_latch = None;
         return true;
     }
+    // One at a time: a hold too busy to name its group must not keep another builder frozen with a lock.
+    let groups: Vec<_> = state.builders.iter().filter(|(_, b)| pausable(b))
+        .flat_map(|builder| builder_groups(std::iter::once(builder)).unwrap_or_default()).collect();
+    // Before any stop, so a builder that runs on isn't stopped for a moment at every sweep.
+    let runs_on = let_lock_holders_run(state, clock, &groups);
     if state.queue_latch.is_none() {
         let Ok(enter) = heavy_queue::try_enter(queue) else { return false };
         state.queue_latch = Some(enter);
@@ -212,7 +242,7 @@ fn stop_builders_with_snapshot(state: &mut State, inner: &Inner, snapshot: impl 
         state.builders.iter().filter(|(_, b)| pausable(b)))
         else { return false };
     let mut settled = true;
-    for (id, b) in state.builders.iter_mut().filter(|(_, b)| pausable(b)) {
+    for (id, b) in state.builders.iter_mut().filter(|(id, b)| pausable(b) && !runs_on.contains(id)) {
         if ticketed.contains(id) {
             // An older wrapper's ticket: leave the whole builder runnable so it can
             // reap its children and remove it. Any queued ticket may become head.
@@ -222,6 +252,8 @@ fn stop_builders_with_snapshot(state: &mut State, inner: &Inner, snapshot: impl 
         settled &= signal(&b.target, libc::SIGSTOP);
         b.count_hold(true, clock);
     }
+    // One may have taken a lock between the look and its stop. Stopped, it can take no more.
+    let_lock_holders_run(state, clock, &groups);
     // A legacy wrapper can fork or create its private queue after the first
     // snapshot. Check again while the canonical and known legacy latches are
     // still held. Audit partial stops too: a gate may already be running.
@@ -242,19 +274,42 @@ fn stop_builders_with_snapshot(state: &mut State, inner: &Inner, snapshot: impl 
     settled
 }
 
-fn ticketed_builders<'a>(latches: &mut heavy_queue::LegacyLatches, queue: &Path, snapshot: impl FnOnce() -> Option<String>,
-    builders: impl Iterator<Item = (&'a u64, &'a Builder)>) -> std::io::Result<std::collections::HashSet<u64>> {
+/// The process group of each builder that has one, and whether a native hold leads it.
+fn builder_groups<'a>(builders: impl Iterator<Item = (&'a u64, &'a Builder)>) -> std::io::Result<Vec<held_locks::Group>> {
     let mut groups = Vec::new();
     for (&id, builder) in builders {
-        let group = match &builder.target {
-            Target::Group { pid, .. } => Some(*pid as i32),
-            Target::Hold(hold) => crate::native_hold::group(hold)?,
-            Target::Tty(_) | Target::Native { .. } => None,
+        let (group, native) = match &builder.target {
+            Target::Group { pid, .. } => (Some(*pid as i32), false),
+            Target::Hold(hold) => (crate::native_hold::group(hold)?, true),
+            Target::Tty(_) | Target::Native { .. } => (None, false),
         };
-        if let Some(group) = group { groups.push((id, group)); }
+        if let Some(group) = group { groups.push(held_locks::Group { builder: id, group, native }); }
     }
-    let ticket_groups = latches.ticket_groups(queue, snapshot, groups.iter().map(|&(_, group)| group), false)?;
-    Ok(groups.into_iter().filter_map(|(id, group)| ticket_groups.contains(&group).then_some(id)).collect())
+    Ok(groups)
+}
+
+/// Continue each of these builders that holds a lock a gate needs, and note it for every running gate. Returns them.
+fn let_lock_holders_run(state: &mut State, clock: &dyn Clock, groups: &[held_locks::Group]) -> std::collections::HashSet<u64> {
+    let found = held_locks::needed(groups);
+    for need in &found {
+        let Some(b) = state.builders.get_mut(&need.builder) else { continue };
+        b.continue_from_gate(clock);
+        for notes in state.gates.values_mut() {
+            if notes.iter().any(|ran| ran.builder == need.builder && ran.lock == need.lock) { continue; }
+            let waiter = need.waiter.map_or_else(String::new, |pid| format!(", which process {pid} was waiting for"));
+            let note = format!("The engine let {} run on during this check: its process {} held {}{waiter}.", b.name(), need.pid, need.lock);
+            tracing::info!("{note}");
+            notes.push(RanOn { builder: need.builder, lock: need.lock.clone(), note });
+        }
+    }
+    found.into_iter().map(|need| need.builder).collect()
+}
+
+fn ticketed_builders<'a>(latches: &mut heavy_queue::LegacyLatches, queue: &Path, snapshot: impl FnOnce() -> Option<String>,
+    builders: impl Iterator<Item = (&'a u64, &'a Builder)>) -> std::io::Result<std::collections::HashSet<u64>> {
+    let groups = builder_groups(builders)?;
+    let ticket_groups = latches.ticket_groups(queue, snapshot, groups.iter().map(|g| g.group), false)?;
+    Ok(groups.into_iter().filter_map(|g| ticket_groups.contains(&g.group).then_some(g.builder)).collect())
 }
 
 /// Hand pauses must obey the same admission rule, including before a gate starts.
@@ -270,6 +325,10 @@ impl ManualPauseLatch {
         // A hand pause has no gate to pass the lock to, so a builder with any ticket is refused.
         if self.legacy_latches.ticket_groups(&self.queue, heavy_queue::snapshot, std::iter::once(group), true)?.contains(&group) {
             return Err(std::io::Error::other("builder has a ticket in the machine-wide heavy-job queue"));
+        }
+        // No gate's end resumes a hand pause, so a landing's cargo could wait on this one for hours (ov-2068).
+        if let Some(need) = held_locks::needed(&[held_locks::Group { builder: 0, group, native: true }]).first() {
+            return Err(std::io::Error::other(format!("builder's process {} holds {}", need.pid, need.lock)));
         }
         Ok(())
     }
@@ -323,7 +382,7 @@ impl Yielding {
     /// A landing gate started. Ordinary builders yield until every gate has ended.
     pub(crate) fn gate(&self) -> GateGuard {
         let mut id = 0;
-        self.change(|s| { s.next += 1; id = s.next; s.gates.insert(id, ()); });
+        self.change(|s| { s.next += 1; id = s.next; s.gates.insert(id, Vec::new()); });
         GateGuard(self.clone(), id)
     }
     /// Hold builders and confirm the stops took effect before admitting gate work.
@@ -459,3 +518,5 @@ impl Inner {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, target_os = "linux"))]
+mod held_locks_tests;

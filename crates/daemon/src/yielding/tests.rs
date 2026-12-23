@@ -5,7 +5,7 @@ use std::os::unix::process::CommandExt;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 /// A builder's shell, killed with its group when dropped, so a failed test leaves nothing stopped behind.
-struct Build(std::process::Child);
+pub(super) struct Build(pub(super) std::process::Child);
 impl std::ops::Deref for Build {
     type Target = std::process::Child;
     fn deref(&self) -> &std::process::Child { &self.0 }
@@ -22,18 +22,18 @@ fn builder() -> Build {
     child
 }
 /// A hang guard around something a real process does in its own time. It says nothing about how long that may take.
-fn wait_for(mut done: impl FnMut() -> bool) {
+pub(super) fn wait_for(mut done: impl FnMut() -> bool) {
     for _ in 0..2000 {
         if done() { return; }
         std::thread::sleep(Duration::from_millis(5));
     }
     panic!("the processes never got there");
 }
-fn group(child: &std::process::Child) -> Target {
+pub(super) fn group(child: &std::process::Child) -> Target {
     Target::Group { pid: child.id(), started: crate::effect_runner::Owner::started_at(child.id()).unwrap() }
 }
 /// The state letters of every process in the group.
-fn states(child: &std::process::Child) -> Vec<String> {
+pub(super) fn states(child: &std::process::Child) -> Vec<String> {
     let out = Command::new("/bin/ps").args(["-axo", "pgid=,stat="]).output().unwrap();
     String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| {
         let (g, s) = l.trim().split_once(char::is_whitespace)?;
@@ -396,7 +396,7 @@ async fn a_builder_paused_by_gate_and_hand_resumes_only_after_both_are_lifted_in
 /// Wait until the queue's latch can be taken again. A test running beside this one may have forked while this
 /// instance held it: the child keeps the lock until it execs, so the next stop would miss. A stop that has not settled
 /// yet keeps the latch for its retry, and then there is nothing to wait for.
-fn latch_free(y: &Yielding) {
+pub(super) fn latch_free(y: &Yielding) {
     wait_for(|| y.0.state.lock().unwrap().queue_latch.is_some() || heavy_queue::try_enter(&y.0.queue).is_ok());
 }
 
@@ -452,7 +452,7 @@ async fn a_builder_counts_the_time_a_gate_held_it_and_not_its_hand_pause() {
 }
 
 /// One turn of a running gate's sweep, done when it has gone back to sleep.
-async fn sweep(clock: &TestClock) {
+pub(super) async fn sweep(clock: &TestClock) {
     clock.asleep(Duration::from_millis(500)).await;
     clock.advance(Duration::from_millis(500));
     clock.asleep(Duration::from_millis(500)).await;
@@ -518,7 +518,7 @@ async fn next_retry(clock: &TestClock) {
 
 /// Admission, with the clock moved along its retries. A stop that has not taken effect at the first look (a slow hold,
 /// a busy latch) is looked at again only when the clock moves.
-async fn admitted(y: &Yielding, clock: &TestClock) -> std::io::Result<GateGuard> {
+pub(super) async fn admitted(y: &Yielding, clock: &TestClock) -> std::io::Result<GateGuard> {
     let admission = y.admit_gate();
     tokio::pin!(admission);
     loop {

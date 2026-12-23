@@ -18,6 +18,8 @@ pub(crate) struct Activity {
     /// Whether a landing gate holds the live agent stopped (ov-1829).
     pub(crate) paused: AtomicBool,
     landing_logs: OnceLock<PathBuf>,
+    /// The builders this landing gate let run on, and why (ov-2068).
+    gate_notes: OnceLock<crate::yielding::GateNotes>,
     pub(in crate::workflow_runtime) session: AtomicBool,
     pub(in crate::workflow_runtime) lost: AtomicBool,
 }
@@ -68,6 +70,10 @@ impl Drop for Process {
     fn drop(&mut self) {
         if let Some(activity) = &self.0 { activity.process.store(0, Ordering::SeqCst); }
     }
+}
+
+pub(in crate::workflow_runtime) fn show_gate_notes(notes: crate::yielding::GateNotes) {
+    let _ = ACTIVITY.try_with(|activity| activity.gate_notes.set(notes));
 }
 
 pub(in crate::workflow_runtime) async fn watch_landing_progress(workspace: &str, logs: Option<&Path>) -> std::convert::Infallible {
@@ -318,6 +324,9 @@ impl Exec {
                 if group > 1 {
                     landing_groups.insert(group);
                     landing_processes.push((id.clone(), group));
+                    for note in activity.gate_notes.get().map(crate::yielding::GateNotes::read).unwrap_or_default() {
+                        view.text = format!("{} {note}", view.text);
+                    }
                     view.landing_check = activity.landing_logs.get().and_then(|path| landing_check(path));
                 }
             }

@@ -83,3 +83,26 @@ async fn workflow_get_names_paused_heavy_holder(legacy: bool) {
     assert!(message.contains(&format!("PID {pid}")) && message.contains("/fixture/paused-builder")
         && message.contains("paused"), "expected the paused holder, got {message:?}");
 }
+
+/// ov-2068: a landing whose check ran beside a builder let run on for its lock keeps that in its log.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_landings_log_names_the_builder_the_engine_let_run_on() {
+    let (dir, mut runtime) = lander("pass").await;
+    let (lock, ready) = (dir.path().join(".package-cache"), dir.path().join("seed-ready"));
+    let mut seed = dies_with_the_test(&mut tokio::process::Command::new("perl"))
+        .args(["-e", "open my $f, '>>', $ARGV[0] or die; flock($f, 2) or die; open my $t, '>', $ARGV[1] or die; sleep 60"])
+        .arg(&lock).arg(&ready).process_group(0).spawn().unwrap();
+    let pid = seed.id().unwrap();
+    assert!(wait_until(tokio::time::Instant::now() + Duration::from_secs(10), Duration::from_millis(10), || ready.exists()).await);
+    let _seed = runtime.exec.yielding.unassigned().register(crate::yielding::Target::Group { pid,
+        started: crate::effect_runner::Owner::started_at(pid).unwrap() });
+    let definition = batched_push(&runtime, "any", 5000);
+    at_join(&mut runtime, "one", &definition).await;
+    command(&runtime, Command::Queue { item: "one".into() });
+    until(&mut runtime, |s| phase_of(s, "one") == Some(Phase::Done)).await;
+    seed.kill().await.unwrap();
+    let logs = runtime.exec.retained_process_logs("w", runtime.state("w").unwrap().as_ref(), None).unwrap();
+    let said = format!("its process {pid} held Cargo's package-cache lock.");
+    assert!(logs.iter().any(|log| log["tail"].as_str().unwrap().trim_end().ends_with(&said)), "{logs:#?}");
+}

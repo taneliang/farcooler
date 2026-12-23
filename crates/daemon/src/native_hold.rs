@@ -48,6 +48,10 @@ pub(crate) mod census;
 mod leftovers;
 pub(crate) mod record;
 mod strays;
+#[cfg(not(target_os = "linux"))]
+pub(crate) use strays::cargo_downloading;
+#[cfg(target_os = "linux")]
+pub(crate) use strays::is_below;
 
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
