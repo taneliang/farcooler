@@ -108,6 +108,8 @@ export interface TicketWords {
   terminalPage: { activity: string; terminal: string; loading: string; empty: string; message: string; tabs: string; log: string; typingShell: string; bar: string }
   copied: string
   menu: { worktree: string; files: string; rename: string; close: string; copy: string }
+  /// The ways out of Rename and Close: the button beside the primary, and the ✕.
+  dialog: { cancel: string; dismiss: string }
   rename: { title: string; field: string; save: string }
   close: { title: string; save: string; body: string }
   done: string

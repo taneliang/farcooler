@@ -179,6 +179,7 @@ pub fn words() -> Value {
             "worktree": "Open worktree", "files": "Browse files",
             "rename": "Rename terminal…", "close": "Close terminal…", "copy": "Copy link",
         },
+        "dialog": { "cancel": "Cancel", "dismiss": "Close" },
         "rename": { "title": "Rename Terminal", "field": "Name", "save": "Rename" },
         "close": {
             "title": "Close Terminal", "save": "Close Terminal",

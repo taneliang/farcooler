@@ -12,7 +12,9 @@
 // - a ticket's page (ov-2072) at each size, light and dark: its Activity and
 //   what the agent asks, its Brief, the message box, its terminal and its
 //   changes with Approve or Request changes, each inside the page and beside
-//   the docked orchestrator, with one filled button in the window;
+//   the docked orchestrator, with one filled button in the window; every tab's
+//   content starts and ends where the title does, 16 px in; Rename and Close
+//   each show a Cancel and a ✕, which change nothing;
 // - the Board has a phone's rows where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list.
 //
@@ -162,7 +164,18 @@ const ticketPages = async colorScheme => {
         })
         assert.deepEqual(past, [])
       }
-      await ticket.getByText('Board: keep the tab across a reload').waitFor()
+      const title = ticket.getByText('Board: keep the tab across a reload')
+      await title.waitFor()
+      const { x: edge } = await boxOf(title)
+      const { x: from, width: across } = await boxOf(ticket)
+      assert.equal(edge, from + 16)
+      /// The content's own edges, by its first and last thing across, against the page's.
+      const edges = async (first, last, what) => {
+        const [a, b] = [await boxOf(first), await boxOf(last)]
+        assert.deepEqual([a.x, b.x + b.width], [edge, from + across - 16], `${what} keeps the page's edges`)
+      }
+      const strip = () => page.evaluate(() => [...document.querySelectorAll('[data-testid^="ticket-tab-"]')].map(n => Math.round(n.getBoundingClientRect().left)))
+      const tabsAt = await strip()
       await ticket.getByText('Asks to run a command').waitFor()
       await ticket.getByText('One test fails: a link to a tab loses to the kept one.', { exact: false }).waitFor()
       await ticket.getByText('✗ 1 failed', { exact: false }).waitFor()
@@ -185,8 +198,26 @@ const ticketPages = async colorScheme => {
       assert.ok(at.y + at.height <= y + tall && at.y > y + tall / 2, `the message box: ${JSON.stringify(at)}`)
       assert.equal(await box.getAttribute('placeholder'), 'Message ov-1951’s agent')
       await box.fill('Read the address first')
+      // Rename and Close: named, labeled, and two marked ways out that change nothing.
+      for (const [entry, name, out] of [[/Rename/, 'Rename Terminal', 'Cancel'], [/Close/, 'Close Terminal', 'Close']]) {
+        await page.getByTestId('ticket-more').tap()
+        await page.getByRole('menuitem', { name: entry }).tap()
+        await page.getByRole('heading', { name }).waitFor()
+        await page.waitForTimeout(400)
+        assert.equal(await page.getByText('Name', { exact: true }).count(), out === 'Cancel' ? 1 : 0, "the field's label")
+        for (const way of ['Cancel', 'Close']) {
+          const { width: w, height: h } = await boxOf(page.getByRole('button', { name: way, exact: true }))
+          assert.ok(w >= 44 && h >= 44, `${way} is ${w} x ${h}`)
+        }
+        await shot(out === 'Cancel' ? 'rename' : 'close')
+        await page.getByRole('button', { name: out, exact: true }).tap()
+        await page.getByRole('heading', { name }).waitFor({ state: 'detached' })
+      }
+      await ticket.getByText('Claude · Opus').first().waitFor()
       await tab('brief')
       await ticket.getByText('A link to a tab still wins').waitFor()
+      assert.deepEqual(await strip(), tabsAt, 'the tabs hold still as one is picked')
+      assert.equal((await boxOf(ticket.getByText('Intent'))).x, edge)
       await whole()
       await shot('brief')
       await tab('activity')
@@ -197,6 +228,7 @@ const ticketPages = async colorScheme => {
       await tab('terminal')
       await page.waitForFunction(() => /tmux · ov-1951 · \d+ × \d+/.test(document.querySelector('.g-term-bar')?.textContent))
       await page.getByText('Typing goes to the agent').waitFor()
+      await edges(page.locator('.g-term-bar > span').first(), page.locator('.g-term-bar > span').last(), 'the terminal')
       const screen = await boxOf(page.locator('.g-term-host'))
       assert.ok(screen.height > 200 && screen.y + screen.height <= y + tall, `the terminal: ${JSON.stringify(screen)}`)
       await whole()
@@ -205,6 +237,7 @@ const ticketPages = async colorScheme => {
       assert.equal(await page.locator('.xterm').count(), 0)
       await page.getByRole('button', { name: 'Request changes' }).waitFor()
       await page.waitForFunction(() => document.querySelector('.review-columns'))
+      await edges(ticket.getByRole('button', { name: 'Approve' }), page.locator('.review-columns'), 'the review')
       assert.deepEqual(await filled(), ['Approve'], "the review's Approve has it now")
       await whole()
       await shot('changes')
@@ -247,7 +280,6 @@ const menus = () => test('⋯ opens the files and renames the terminal', async (
   await page.screenshot({ path: join(out, 'native-390-ticket-menu-light.png') })
   await page.getByRole('menuitem', { name: /Rename/ }).tap()
   await page.waitForTimeout(400)
-  await page.screenshot({ path: join(out, 'native-390-ticket-rename-light.png') })
   const field = page.getByRole('textbox', { name: 'Name' })
   assert.equal(await field.inputValue(), 'Claude · Opus')
   await field.fill('Board builder')

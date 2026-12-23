@@ -180,8 +180,8 @@ export function Question({ id, shared }: { id: string; shared: Asking }): ReactN
     <View style={styles.card} accessibilityLabel={need.who ?? `${need.about} ${need.key}`}>
       <View style={styles.cardHead}>
         <Glyph glyph="ask" theme={shared.theme} />
-        <Text style={[styles.muted, styles.flex]} numberOfLines={1}>{need.who ?? `${need.about} ${need.key}`}</Text>
-        <Text style={styles.time}>{shared.age(need.since)}</Text>
+        <Text style={[styles.muted, styles.beside, styles.flex]} numberOfLines={1}>{need.who ?? `${need.about} ${need.key}`}</Text>
+        <Text style={[styles.time, styles.beside]}>{shared.age(need.since)}</Text>
       </View>
       <Text style={styles.text}>{need.text}</Text>
       {need.detail && <Text style={styles.muted}>{need.detail}</Text>}
@@ -280,7 +280,7 @@ const make = (t: Theme) => StyleSheet.create({
   doing: { color: t.textFaint, fontSize: 13, paddingHorizontal: 16, paddingBottom: 6 },
   notSent: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 6 },
   notSentText: { flex: 1, color: t.dangerText, fontSize: 14 },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
   box: { flex: 1, minHeight: 44, maxHeight: 160, borderRadius: 12, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, fontSize: 16, color: t.text, backgroundColor: t.bgCard },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent },
   sendMark: { color: t.onAccent, fontSize: 20, fontWeight: '700' },

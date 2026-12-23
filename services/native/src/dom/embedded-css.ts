@@ -5,3 +5,7 @@ import '@farcooler/web-client/tokens.css'
 import '@farcooler/web-client/components.css'
 import '@farcooler/web-client/app.css'
 import '@farcooler/web-client/glacier/glacier.css'
+import type { CSSProperties } from 'react'
+
+/// The page's box. Its content starts where the native page's does around it (shared/Ticket.tsx), 16 px in at every width.
+export const pageBox = { '--page-pad': 'var(--sp-4)', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1 } as CSSProperties

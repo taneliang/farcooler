@@ -9,7 +9,7 @@
 import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from 'expo/dom'
 import { useCallback, useEffect, useMemo, useRef, type Ref } from 'react'
 
-import './embedded-css'
+import { pageBox } from './embedded-css'
 import { TerminalScreen } from '@farcooler/web-client/terminal-screen'
 import { mountTicketTerminal, type TerminalTold, type TicketTerminal } from '@farcooler/web-client/ticket-terminal'
 import type { WebPane, WebRunner } from 'fc-web'
@@ -111,7 +111,7 @@ export default function GlacierTerminal(props: TerminalPageProps) {
   }, [over])
 
   return (
-    <div className="g-ticket-page" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1 }}>
+    <div className="g-ticket-page" style={pageBox}>
       <TerminalScreen bar={({ columns, rows }) => props.bar.replace('{columns}', String(columns)).replace('{rows}', String(rows))} typing={props.typing} mount={mount} />
     </div>
   )

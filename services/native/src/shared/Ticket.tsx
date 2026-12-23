@@ -88,6 +88,9 @@ export type MenuEntry =
 export interface TicketDialogProps {
   title: string
   primary: string
+  /// The ways out: the button beside the primary, and the ✕'s name.
+  dismiss: string
+  close: string
   busy: boolean
   disabled: boolean
   /// One field, or a sentence; `failed` is why the last try didn't do it.
@@ -334,8 +337,8 @@ function StateLine({ page, agent, age, kit, s }: { page: Page; agent?: Agent; ag
     <View {...look(s.meta, { c: 'g-ticket-meta' })}>
       {box(s.state, { className: 'g-ticket-state' },
         <kit.Glyph key="glyph" status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} label={state} tip={false} />, say(s.stateText, undefined, state))}
-      {agent && say(s.muted, undefined, agent.harness ?? agent.label)}
-      {page.branch && say(s.muted, { className: 'g-ticket-branch' }, page.branch)}
+      {agent && say(s.metaText, undefined, agent.harness ?? agent.label)}
+      {page.branch && say(s.metaText, { className: 'g-ticket-branch' }, page.branch)}
       {page.since && <Since since={page.since} age={age} s={s} />}
     </View>
   )
@@ -344,7 +347,7 @@ function StateLine({ page, agent, age, kit, s }: { page: Page; agent?: Agent; ag
 function Since({ since, age, s }: { since: NonNullable<Page['since']>; age(ms: number): string; s: Styles }): ReactNode {
   const old = useAge(age, since.at)
   // The core's word for under a minute has no number in it, and no place in "… ago".
-  return say(s.muted, undefined, /^\d/.test(old) ? fill(since.ago, { age: old }) : since.now)
+  return say(s.metaText, undefined, /^\d/.test(old) ? fill(since.ago, { age: old }) : since.now)
 }
 
 function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
@@ -449,7 +452,7 @@ export function TerminalDialog(props: { what: 'rename' | 'close'; agent: Agent; 
     else setFailed(why)
   }
   return (
-    <kit.Dialog title={words[what].title} primary={words[what].save} busy={busy} disabled={what === 'rename' && !name.trim()} failed={failed} onClose={onClose} onSubmit={() => void submit()}
+    <kit.Dialog title={words[what].title} primary={words[what].save} dismiss={words.dialog.cancel} close={words.dialog.dismiss} busy={busy} disabled={what === 'rename' && !name.trim()} failed={failed} onClose={onClose} onSubmit={() => void submit()}
       {...(what === 'rename' ? { field: { label: words.rename.field, value: name, onChange: setName } } : { body: words.close.body })} />
   )
 }
@@ -595,6 +598,8 @@ const make = (t: Theme) => StyleSheet.create({
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, paddingHorizontal: 16 },
   state: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   stateText: { flexShrink: 1, color: t.text, fontSize: 15, lineHeight: 21 },
+  // As tall as the state beside it, so their words sit level.
+  metaText: { color: t.textMuted, fontSize: 14, lineHeight: 21 },
   tabs: { paddingHorizontal: 12, paddingVertical: 10 },
   body: { flex: 1, minHeight: 0 },
   fill: { flex: 1, minWidth: 0 },

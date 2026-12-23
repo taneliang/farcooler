@@ -106,7 +106,7 @@ function Menu({ label, entries, onSelect }: Props<'Menu'>): ReactNode {
   )
 }
 
-function Dialog({ title, primary, busy, disabled, field, body, failed, onClose, onSubmit }: TicketDialogProps): ReactNode {
+function Dialog({ title, primary, dismiss, close, busy, disabled, field, body, failed, onClose, onSubmit }: TicketDialogProps): ReactNode {
   const theme = useTheme()
   const s = stylesFor(theme)
   const off = disabled || busy
@@ -115,12 +115,24 @@ function Dialog({ title, primary, busy, disabled, field, body, failed, onClose, 
       <KeyboardAvoidingView behavior="padding" style={s.over}>
         <Pressable style={s.scrim} onPress={onClose} accessibilityElementsHidden importantForAccessibility="no" />
         <View style={s.dialog} accessibilityViewIsModal onAccessibilityEscape={onClose}>
-          <Text style={s.dialogTitle} accessibilityRole="header">{title}</Text>
-          {field && <TextInput style={s.field} value={field.value} onChangeText={field.onChange} accessibilityLabel={field.label} autoFocus selectTextOnFocus
-            returnKeyType="done" onSubmitEditing={() => { if (!off) onSubmit() }} placeholderTextColor={theme.textFaint} />}
+          <View style={s.dialogHead}>
+            <Text style={s.dialogTitle} accessibilityRole="header">{title}</Text>
+            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={close} style={({ pressed }) => [s.more, pressed && s.pressed]}>
+              <Text style={s.closeText}>✕</Text>
+            </Pressable>
+          </View>
+          {field && <View style={s.labeled}>
+            {/* The field says it itself to a screen reader. */}
+            <Text style={s.label} accessibilityElementsHidden importantForAccessibility="no" aria-hidden>{field.label}</Text>
+            <TextInput style={s.field} value={field.value} onChangeText={field.onChange} accessibilityLabel={field.label} autoFocus selectTextOnFocus
+            returnKeyType="done" onSubmitEditing={() => { if (!off) onSubmit() }} placeholderTextColor={theme.textFaint} />
+          </View>}
           {body && <Text style={s.text}>{body}</Text>}
           {failed && <Text style={s.danger} accessibilityRole="alert">{failed}</Text>}
           <View style={s.dialogActions}>
+            <Pressable onPress={onClose} accessibilityRole="button" style={({ pressed }) => [s.button, pressed && s.pressed]}>
+              <Text style={s.buttonText}>{dismiss}</Text>
+            </Pressable>
             <Pressable onPress={onSubmit} disabled={off} accessibilityRole="button" aria-disabled={off} aria-busy={busy} style={[s.button, s.primary, off && s.off]}>
               {busy ? <ActivityIndicator color={theme.onAccent} /> : <Text style={[s.buttonText, s.primaryText]}>{primary}</Text>}
             </Pressable>
@@ -196,7 +208,8 @@ const make = (t: Theme) => StyleSheet.create({
   tab: { flexGrow: 1, minHeight: 44, paddingHorizontal: 4, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   tabOn: { backgroundColor: t.bgSelected },
   tabText: { color: t.textMuted, fontSize: 14 },
-  tabTextOn: { color: t.text, fontWeight: '600' },
+  // The same weight, so the tabs hold still as one is picked.
+  tabTextOn: { color: t.text },
   count: { color: t.textFaint, fontWeight: '400', fontVariant: ['tabular-nums'] },
   pressed: { backgroundColor: t.bgPressed },
   more: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
@@ -208,8 +221,13 @@ const make = (t: Theme) => StyleSheet.create({
   rule: { height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 16, backgroundColor: t.border },
   over: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   dialog: { width: '100%', maxWidth: 420, padding: 20, gap: 14, borderRadius: 16, backgroundColor: t.bgRaised },
-  dialogTitle: { color: t.text, fontSize: 18, fontWeight: '600' },
-  dialogActions: { flexDirection: 'row', justifyContent: 'flex-end' },
+  // The ✕'s mark ends at the content's edge, inside its 44 px.
+  dialogHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: -8, marginRight: -14 },
+  closeText: { color: t.textMuted, fontSize: 16, lineHeight: 20 },
+  labeled: { gap: 6 },
+  label: { color: t.textMuted, fontSize: 14, lineHeight: 20 },
+  dialogTitle: { flex: 1, paddingVertical: 10, lineHeight: 24, color: t.text, fontSize: 18, fontWeight: '600' },
+  dialogActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 },
   field: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, fontSize: 16, color: t.text, backgroundColor: t.bgCard, borderWidth: StyleSheet.hairlineWidth, borderColor: t.controlEdge },
   text: { color: t.text, fontSize: 15, lineHeight: 21 },
   danger: { color: t.dangerText },

@@ -10,7 +10,7 @@
 import type { DOMProps } from 'expo/dom'
 import { useEffect, useRef } from 'react'
 
-import './embedded-css'
+import { pageBox } from './embedded-css'
 import { mountReview, type ReviewLinks, type ReviewRoute } from '@farcooler/web-client/review-screen'
 import type { Said } from '../runner/pages'
 
@@ -112,7 +112,7 @@ export default function GlacierChanges(props: ChangesPageProps) {
   useEffect(() => { again.current?.() }, [link])
 
   return (
-    <div className="g-ticket-page" data-phone={narrow || undefined} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, flex: 1 }}>
+    <div className="g-ticket-page" data-phone={narrow || undefined} style={pageBox}>
       <div className="g-changes" ref={host} />
     </div>
   )

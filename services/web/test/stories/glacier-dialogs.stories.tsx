@@ -24,6 +24,7 @@ function Runner({ answer, children }: { answer: string | null | 'never'; childre
 }
 
 const WORDS = {
+  dialog: { cancel: 'Cancel', dismiss: 'Close' },
   rename: { title: 'Rename Terminal', field: 'Name', save: 'Rename' },
   close: { title: 'Close Terminal', save: 'Close Terminal', body: 'Its process ends. What it printed stays in the ticket’s activity.' },
 } as TicketWords
