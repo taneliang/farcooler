@@ -135,7 +135,7 @@ NO_READER = (
     "services/common/", "services/native/", "services/relay/", "services/site/", "services/web/",
     "scripts/fixtures/", "scripts/site-proof-fixtures/", "scripts/actionlint/",
     # Deleted trees, still named by diffs against an older green commit.
-    "apps/", "scripts/macos-entitlements-test.sh",
+    "apps/", "scripts/macos-entitlements-test.sh", "scripts/mac-runner-first-move-rehearsal.py",
 ) + tuple("scripts/" + name for name in """
     actionlint.sh canary-baseline-test.sh canary-baseline.sh canary-gate.py canary-plan.py
     canary-shipped.py ci-concurrency-test.py ci-flake-tally-test.sh ci-flake-tally.py
@@ -149,7 +149,7 @@ NO_READER = (
     gh-download-test.sh landing-gate landing-gate-test.py
     landing-policy-test.py landing-tree-test.py landing-timing.py landing_policy.py lane-gate-lifetime-test.py
     lane-gate.py lint-gate.sh linux-runner-package-test.py linux-runner-push-test.sh linux-runner-systemd-test.sh
-    mac-runner-first-move-rehearsal.py mac-runner-handoff-test.py mac-runner-package-test.py
+    mac-runner-handoff-test.py mac-runner-package-test.py
     cargo-budget-test.py cargo_budget.py
     machine-budget-test.py mac-runner-panes.sh mac-runner-public-keys.txt macos-rust-soak-test.py macos-rust-soak.py
     macos-rust-tests.json macos-rust-tests.py merge-runner-manifest.sh migration-lint.py

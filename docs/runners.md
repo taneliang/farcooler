@@ -148,10 +148,8 @@ that doesn't answer within 30 seconds, the installer removes the standalone
 LaunchAgents, puts the CLI links back, asks the app to register its agent
 again, and waits for the app's runner to answer. Keep the printed command. Run
 it if the runner still doesn't answer, or if the installer was killed before it
-finished. Terminals stay in tmux throughout. The rehearsal for this is
-`scripts/mac-runner-first-move-rehearsal.py`. It stands in for macOS's
-ServiceManagement, so it doesn't show that macOS accepts the app's second
-registration without asking for approval.
+finished. Terminals stay in tmux throughout. macOS may ask you to approve the
+app's second registration. That hasn't been tested.
 
 The install reuses the app runner's home at
 `~/Library/Application Support/com.farcooler.FarCoolerCanary`, the existing

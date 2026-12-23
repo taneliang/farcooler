@@ -24,15 +24,8 @@ use crate::standalone_shared::{
 #[cfg(test)]
 use crate::standalone_shared::{still_holding, wait_for_runtime_stop_within};
 
-// Rehearsal overrides, as for `LABEL`.
-const LOGIN_LABEL: &str = match option_env!("FARCOOLER_REHEARSAL_LOGIN_LABEL") {
-    Some(label) => label,
-    None => "com.farcooler.daemon.canary.bootstrap",
-};
-const APP_LABEL: &str = match option_env!("FARCOOLER_REHEARSAL_APP_LABEL") {
-    Some(label) => label,
-    None => "com.farcooler.daemon.canary",
-};
+const LOGIN_LABEL: &str = "com.farcooler.daemon.canary.bootstrap";
+const APP_LABEL: &str = "com.farcooler.daemon.canary";
 const APP_ID: &str = "com.farcooler.FarCooler.canary";
 const CLI: &str = "farcooler-canary";
 const DAEMON: &str = "farcoolerd-canary";
