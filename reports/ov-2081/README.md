@@ -10,10 +10,12 @@
 | Feels like | Part of your phone | Its own brand | A professional tool |
 | Best at | Reading and answering, anywhere | Seeing what needs you from across a room | Watching many tickets at once |
 | Weak at | Fewer rows on a screen | A long Board is a wall of colour | Least friendly on a phone |
-| Tickets to build | 9 | 10 | 9 |
+| Tickets to build | 9 | 10 | 10 |
 
 Every image is in this folder. Each direction has an overview (one screen on every platform), a sheet for iPhone, a sheet
 for Android, and each screen on its own in `floe/`, `signal/` and `instrument/`.
+
+Sizes below are in px, phone first. "Laptop" is the web at 1280.
 
 ## What is wrong today
 
@@ -74,6 +76,10 @@ phone screen, so the main surface is always one tap away.
 Android's tone is Material's own way to lift a bar, so it looks chosen and not like missing glass. With Reduce
 Transparency on, glass and frost become that same solid tone.
 
+**Mac and Windows, in all three.** Our plan (ov-1945) runs the iPad app on Macs first, so a Mac gets each direction's iPad screens before any Mac work.
+Windows comes later, as its own app sharing our React Native code. Expo's packages don't run there, so fonts and Floe's Mica need a Windows
+version, and any other package needs a check first. Neither has haptics; an answer shows its result on screen.
+
 **What it costs**
 
 - **Shared React Native code:** all five screens, and the kit: surface, row, state mark, button, segments, message bar.
@@ -94,12 +100,37 @@ Transparency on, glass and frost become that same solid tone.
 **What makes it modern.** Colour fills the shape and isn't a dot. The screen turns yellow when something needs you, and that one
 question takes the top half with big answers. The orchestrator is a character, our own bear.
 
-**The same everywhere:** nearly everything. One typeface (Figtree, 20 KB), five state colours, 22 to 36 round shapes, filled Material
-icons, and one ink bar that opens to name the chosen tab. Chosen things change shape as well as colour. Each tile also names its
-state in words, so it never relies on colour alone.
+**The same everywhere**
+
+- **Type:** Figtree on every platform (20 KB).
+
+  | | Page title | Ticket title | Section | Body | Detail |
+  |---|---|---|---|---|---|
+  | Phone and tablet | 40 | 31 | 21 | 17 | 14.5 |
+  | Laptop | 34 | 27 | 18 | 15 | 13 |
+
+- **Colour:** the fill is the state. Yellow asks, blue works, green landed, coral stopped, grey hasn't started. Pale blue is
+  the orchestrator and ink is the bar. Each tile also names its state in words, so it never relies on colour alone.
+- **Spacing:** 6 between tiles. A tile's padding is 14 by 18, and 10 by 16 on a laptop. Tiles start 14 from a phone's edge and
+  the top block's words 22. On wide screens, 10 between panels. Answers are 60 tall, 44 on a laptop.
+- **Shape:** tiles 22 round, 16 on a laptop. The top block is 36 round at its foot on a phone, and every panel is 28 on wide screens.
+- **Icons:** one Material set, filled where it has a filled form. The orchestrator is our bear.
+- **Layout:** today's five width bands change at the same widths. Under 744, the ink bar with four tabs, the orchestrator being one. From
+  744, an ink rail with the orchestrator docked. From 1280, the full ink sidebar. The parts float, so their widths change: the rail is
+  88 (72 today), the sidebar 206 (232), and the pane 320 to 420 (340 to 456). On the smallest iPad, upright, that leaves the page 292, 40 less
+  than today. A phone on its side has the rail and no pane, so the bear joins the rail there.
+- **Motion:** a chosen thing changes shape as well as colour, in 200 ms. The tab's pill opens to show its name. With Reduce Motion on, both change at once.
 
 **What each platform supplies:** sheets, scrolling, back gestures and haptics, as in Floe. The web gets hover, the focus ring and
 the keys. **No material is used**, so nothing needs an equivalent: ink is ink on all of them.
+
+**Later, on Mac and Windows.** It fits with little change, because it borrows nothing from the system.
+
+- **Window:** the ink sidebar and the panels float in it as they do on the laptop, with no vibrancy or Mica. The top needs a strip to drag the
+  window by: the Mac's three buttons sit at the left above the sidebar, and Windows' at the right above the pane. The mockups don't draw that strip.
+- **Sidebar or rail:** the same widths decide, so a narrow window gets the rail, then the ink bar.
+- **Keyboard and pointer:** the web's keys, listed in the Mac's menu bar. A tile darkens under the pointer, and its focus ring is ink, 2 px outside
+  the fill, because a coloured ring would be lost on a coloured tile. Right-click opens a tile's actions.
 
 **What it costs**
 
@@ -119,15 +150,42 @@ the keys. **No material is used**, so nothing needs an equivalent: ink is ink on
 **What makes it modern.** Flat planes that differ only by tone, exact type, and a four-part track (Build, Checks, Review,
 Land) on every ticket, so progress reads without opening anything. On a phone the message field and the tabs are one bar.
 
-**The same everywhere:** all of it. IBM Plex Sans with Plex Mono for ids (60 KB for both), one blue, 7 px corners, thin Lucide icons, 2 px gaps in place
-of lines, and almost no motion.
+**The same everywhere**
 
-**What each platform supplies:** the same short list as Signal. **No material is used.** The laptop gains most: 38 px
-rows, a number key shown on each answer, and a narrow rail in place of the sidebar, which gives the list 160 px more.
+- **Type:** IBM Plex Sans, with Plex Mono for ids (60 KB for both).
+
+  | | Page title | Ticket title | Question | Body | Detail |
+  |---|---|---|---|---|---|
+  | Phone and tablet | 22 | 23 | 21 | 16 | 14 |
+  | Laptop | 18 | 23 | 21 | 14 | 13 |
+
+- **Colour:** three cool planes, white to grey, and one blue, for what you can press and what is being worked on. Amber asks, green landed, red stopped.
+- **Spacing:** 16 at every edge, and 2 between rows in place of lines. A row is two lines on a phone (66 tall, more when a title wraps), and one line on
+  wide screens: 46 on an iPad, 38 on a laptop. Answers are 48 tall, 34 on a laptop.
+- **Shape:** planes are square. Buttons and cards are 7 round, and message fields 9.
+- **Icons:** Lucide, drawn thin (1.6), on every platform.
+- **Layout:** four of today's five width bands stay as they are. Under 744, one bar holds the message field and three tabs. From 744, the 72 rail and
+  the docked orchestrator, 340 to 400 wide. **The fifth, from 1280, changes:** it keeps the 72 rail where today has the 232 sidebar, so the list
+  gains 160. The pane stays 456. Full screen, the orchestrator has a 308 list of agents at work beside it. A phone on its side has the rail and no
+  pane, so the message field stays at the foot of the page there.
+- **Motion:** almost none. A part of the track changes colour in 120 ms, and nothing slides.
+
+**What each platform supplies:** sheets, scrolling, back gestures and haptics, as in Floe. The web gets hover, the focus ring and
+the keys, with a number shown on each answer. **No material is used**, so nothing needs an equivalent.
+
+**Later, on Mac and Windows.** This is where it fits best: dense rows, the keys on show, and room for the list.
+
+- **Window:** flat planes from edge to edge, with no vibrancy or Mica. The page's and the pane's 52 px headers become the part you drag. The Mac's three
+  buttons are about as wide as the 72 rail, so the rail's first icon starts below them. Windows' buttons sit at the right of the pane's header, so its own
+  button moves left. The mockups don't draw either.
+- **Sidebar or rail:** the rail at every width from 744, and the phone's joined bar in a narrower window.
+- **Keyboard and pointer:** the web's keys, listed in the Mac's menu bar. The row under the pointer takes the darker plane, the focus ring is blue and inside the
+  row, and right-click opens a row's actions. Rows of 38 suit a pointer; a Windows touch screen gets the iPad's 46.
 
 **What it costs**
 
 - **Shared:** everything but haptics, sheets and safe edges. **Packages:** `react-native-svg`, `expo-font`, `expo-haptics`.
+- **Per platform:** those three only. We own the joined bar's accessibility and large-text behaviour, as in Signal.
 - **Watch:** the track needs each ticket's stage in the Board's data, which its rows don't carry today. The rail at 1280 px
   changes `select/layout.ts`. It is the closest to today's look, so it answers "hella ugly" least.
 - **Web limits:** the safest. The track adds up to five elements a row; draw it as one gradient if the 16 ms switch moves.
@@ -164,7 +222,19 @@ Each is one review. Finished screens change together because they already draw f
 
 Only your phone can show how the glass, the haptics and the scrolling feel. TestFlight after 5 is the first good moment to look.
 
-Signal would swap 2 and 5 for its own icons and bar, and add the one-question flow. Instrument would drop 7 and add stages to the Board's data.
+## What changes in the plan for Signal or Instrument
+
+Tickets 1, 3, 4, 8 and 9 keep their scope, with that direction's values. The rest change:
+
+| Floe's ticket | Signal (10 tickets) | Instrument (10 tickets) |
+|---|---|---|
+| 2. Icons, three sources | **Icons and typeface.** One source, Material, drawn with `react-native-svg`; Figtree | **Icons and typeface.** One source, Lucide, drawn with `react-native-svg`; both Plex fonts |
+| 5. System tab bar | **The ink bar.** Ours on every platform, with the bear as its fourth tab. The check that the orchestrator keeps its place still comes first | **The joined bar.** Ours on every platform: message field and three tabs in one. Same check first. The ticket page and the orchestrator show the field alone |
+| 6. Message bar and thread | **The thread only.** The bear's tab replaces the message bar | **The thread only.** The bar is already built in 5 |
+| 7. Wide screens in glass, tone and frost | **Ink rail, sidebar and panels**, with their new widths in `select/layout.ts` and `tokens.css`. No materials | **The rail from 744 up, 1280 included**, in `select/layout.ts`; flat planes; the list of agents at work. No materials |
+| Added | **One question at a time** on Needs you, after 3 | **Each ticket's stage in the Board's data**, before 3, because the kit's row draws the track |
+
+In Instrument, 8 also draws the count of tickets at each stage, from that same data.
 
 ## What is real in these pictures
 
