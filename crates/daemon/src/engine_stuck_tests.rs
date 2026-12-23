@@ -432,3 +432,30 @@ fn a_stall_note_keeps_enough_of_the_screen_to_read_a_dialogs_question() {
     }
     assert!(!report.contains("output line 0\n"), "older output is still dropped");
 }
+
+/// ov-2083: a wait on what an agent left is on its ticket at once, and in Needs you only when the engine has had its time
+/// to stop it. It then joins the list with nothing about it changed.
+#[tokio::test]
+async fn a_wait_for_leftovers_asks_only_once_the_engine_should_have_stopped_them() {
+    use farcooler_protocol::v1::event::Payload;
+    let (_dir, svc, _repo) = crate::test_support::fixture().await;
+    let watcher = crate::watch::Watcher::new(svc);
+    let mut events = watcher.subscribe();
+    let key = ("ws-wait".to_string(), "e1".to_string());
+    let waiting = Leftovers { key: key.clone(), item: "ov-w1".into(), listed: AtomicBool::new(false) };
+    let reason = || Some("Waiting for processes left by the agent to exit: sleep (PID 7). To stop it, run: kill 7".to_string());
+    waiting.report(reason());
+    assert!(listed("ov-w1").is_empty(), "the engine is still stopping it");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    while events.try_recv().is_ok() {}
+
+    leftovers().lock().unwrap().get_mut(&key).unwrap().since_ms -= STOPS_WITHIN_MS;
+    waiting.report(reason());
+    assert_eq!(listed("ov-w1").len(), 1);
+    let said = tokio::time::timeout(Duration::from_secs(5), async {
+        while !matches!(events.recv().await.unwrap().payload, Some(Payload::NeedsYouChanged(_))) {}
+    }).await;
+    assert!(said.is_ok(), "clients are told it joined the list");
+    drop(waiting);
+    assert!(listed("ov-w1").is_empty());
+}

@@ -231,6 +231,19 @@ pub fn seed_landing_groups(store: &crate::Store, workspace: Uuid, n: usize) -> V
     })
 }
 
+/// The rows of a query of ours over the database file `path`, read only.
+pub fn rows4(path: &std::path::Path, query: &str, bound: i64) -> Vec<(String, String, i64, String)> {
+    let conn = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mut stmt = conn.prepare(query).unwrap();
+    stmt.query_map([bound], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap().map(|row| row.unwrap()).collect()
+}
+
+/// Make the engine the owner of `task`'s run, as an enqueue does.
+pub fn own_by_engine(store: &crate::Store, task: &crate::models::Task) {
+    store.conn().execute("INSERT INTO workflow_owned_items(workspace,item,task_id) VALUES(?1,?2,?3)",
+        params![task.workspace_id.to_string(), task.key, task.id.as_bytes().as_slice()]).unwrap();
+}
+
 /// CI's verdict on the landing group `group` of `seed_landing_groups`, which pushed `sha` to the shared target: the
 /// group's own record, and the settled Push that orders verdicts (`workflow_landing_ci`).
 pub fn seed_landing_verdict(store: &crate::Store, workspace: Uuid, group: &str, sha: &str, ci: farcooler_workflow::LandingCi) {

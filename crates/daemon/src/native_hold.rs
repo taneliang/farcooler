@@ -833,14 +833,24 @@ pub(crate) fn cleanup_reason(socket: &Path) -> Option<String> {
 }
 
 /// What the hold stopped, and what it left, outside its agent's group (ov-1816).
-pub(crate) fn leftovers_reason(socket: &Path) -> Option<String> { leftovers::reason(socket) }
+pub(crate) fn leftovers_outcome(socket: &Path) -> leftovers::Outcome { leftovers::outcome(socket) }
 
-pub(crate) fn detached_reason(leftovers: &[Leftover]) -> String {
-    let commands: Vec<_> = leftovers.iter().take(12).map(|p| Leftover {
-        pid: p.pid, command: command_line(p),
-    }).collect();
-    format!("These processes were still running outside the builder's group when the engine released the build: {}.{}",
-        process_list(&commands), stops(leftovers))
+/// What is still running once the engine is done with a build, and how to stop it.
+pub(crate) fn detached(leftovers: &[Leftover]) -> farcooler_store::process_cleanups::CleanupLeft {
+    let commands: Vec<_> = leftovers.iter().map(|p| Leftover { pid: p.pid, command: command_line(p) }).collect();
+    let text = format!("These processes were still running outside the builder's group when the engine released the build: {}.{}",
+        process_list(&commands[..commands.len().min(12)]), stops(leftovers));
+    farcooler_store::process_cleanups::CleanupLeft { text, processes: commands.into_iter().map(|p| (p.pid, p.command)).collect() }
+}
+
+/// Whether `pid` still is the process whose command line was recorded as `command`. One whose command line can't be
+/// read is taken to be.
+pub(crate) fn still_runs(pid: i32, command: &str) -> bool {
+    let there = pid > 0 && !crate::process_reads::probe_pid(pid).is_err_and(|error| error.raw_os_error() == Some(libc::ESRCH));
+    there && crate::process_reads::command_of(pid).is_none_or(|(program, args)| {
+        // The name alone was recorded when its command line couldn't be read.
+        command_line_of(&args) == command || Path::new(&program).file_name().is_some_and(|name| name == command)
+    })
 }
 
 /// End the strays in `look` that are test fixtures the agent's tests leaked (ov-1583): a tmux server or scratch daemon
@@ -910,9 +920,12 @@ fn names_fixture(args: &str, temps: &[String]) -> bool {
 /// Full commands distinguish, for example, one Python test script from another.
 fn command_line(process: &Leftover) -> String {
     crate::process_reads::command_of(process.pid)
-        .map(|(_, args)| args.trim().chars().filter(|c| !c.is_control()).take(240).collect::<String>())
+        .map(|(_, args)| command_line_of(&args))
         .filter(|command| !command.is_empty()).unwrap_or_else(|| process.command.clone())
 }
+
+/// A command line as a ticket shows it.
+fn command_line_of(args: &str) -> String { args.trim().chars().filter(|c| !c.is_control()).take(240).collect() }
 
 pub(crate) async fn status(socket: &Path) -> Option<HoldStatus> {
     match ask(socket, "status", Duration::from_millis(500)).await {

@@ -13,12 +13,15 @@
 //! - a VM (ov-1604): killing one can damage its disk, and the engine stops the ones in the step's own homes itself;
 //! - a compile cache's server, which other builds use.
 //!
-//! The hold exits without waiting for what it spares. What it stopped and what it left is written beside its socket,
-//! so the runner can put it on the ticket ([`reason`]).
+//! The hold exits without waiting for what it spares. What it stopped, what it left and what it kept on purpose is
+//! written beside its socket, so the runner can put it on the ticket ([`outcome`]). Only what it left asks for anyone:
+//! the runner, its tmux servers and a compile cache are meant to go on running (ov-2083).
 
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
+
+use farcooler_store::process_cleanups::CleanupLeft;
 
 use super::{Leftover, Look, command_line, process_list, strays};
 
@@ -43,7 +46,13 @@ pub(super) struct Stopping {
 
 /// What a hold did with its agent's leftovers, in `<socket>.leftovers`.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
-struct Record { stopped: Vec<Leftover>, left: Vec<Leftover> }
+struct Record {
+    stopped: Vec<Leftover>,
+    left: Vec<Leftover>,
+    /// Running on purpose, for the runner or for other builds. A hold from before ov-2083 has these in `left`.
+    #[serde(default)]
+    kept: Vec<Leftover>,
+}
 
 impl Stopping {
     pub(super) fn release(&mut self) { self.released = true; }
@@ -63,9 +72,11 @@ impl Stopping {
         };
         let over = due.is_empty() || spent >= GIVE_UP;
         if over {
-            let left: Vec<_> = look.stray_ids.iter().copied().take(12).collect();
-            self.record.left = named(&left);
-            self.record.stopped.retain(|s| self.record.left.iter().all(|left| left.pid != s.pid));
+            let kept = kept(look, socket);
+            let (kept, left): (Vec<_>, Vec<_>) = look.stray_ids.iter().copied().partition(|(_, id)| kept.contains(id));
+            self.record.left = named(&left[..left.len().min(12)]);
+            self.record.kept = named(&kept[..kept.len().min(12)]);
+            self.record.stopped.retain(|s| look.strays.iter().all(|left| left.pid != s.pid));
             self.write(socket);
             return true;
         }
@@ -100,19 +111,31 @@ pub(super) fn spared(look: &Look, socket: &Path) -> HashSet<u64> {
         && runner(socket).is_some_and(|runner| look.stray_ids.iter().any(|&(pid, _)| pid == runner)) {
         return all();
     }
-    let mut spared: HashSet<u64> = look.strays.iter().filter(|s| keeps(s, socket))
-        .filter_map(|s| look.stray_ids.iter().find(|&&(pid, _)| pid == s.pid).map(|&(_, id)| id)).collect();
-    while !spared.is_empty() {
-        let before = spared.len();
-        for &(id, parent) in &look.stray_parents { if spared.contains(&parent) { spared.insert(id); } }
-        if spared.len() == before { break; }
-    }
-    spared
+    with_children(look, |s| ours(s, socket) || super::vm_stop(s.pid).is_some())
 }
 
-fn keeps(stray: &Leftover, socket: &Path) -> bool {
+/// The strays that are meant to go on running, by identity: the runner, what it configured and a compile cache, with
+/// everything below them.
+fn kept(look: &Look, socket: &Path) -> HashSet<u64> {
+    let runner = look.strays.iter().any(|s| s.command.starts_with("farcoolerd")).then(|| runner(socket)).flatten();
+    with_children(look, |s| Some(s.pid) == runner || ours(s, socket))
+}
+
+/// The strays `of` picks, by identity, with everything below them.
+fn with_children(look: &Look, of: impl Fn(&Leftover) -> bool) -> HashSet<u64> {
+    let mut found: HashSet<u64> = look.strays.iter().filter(|s| of(s))
+        .filter_map(|s| look.stray_ids.iter().find(|&&(pid, _)| pid == s.pid).map(|&(_, id)| id)).collect();
+    while !found.is_empty() {
+        let before = found.len();
+        for &(id, parent) in &look.stray_parents { if found.contains(&parent) { found.insert(id); } }
+        if found.len() == before { break; }
+    }
+    found
+}
+
+/// Whether other builds or the runner use it.
+fn ours(stray: &Leftover, socket: &Path) -> bool {
     if strays::SHARED.contains(&stray.command.as_str()) { return true; }
-    if super::vm_stop(stray.pid).is_some() { return true; }
     stray.command.starts_with("tmux")
         && crate::process_reads::command_of(stray.pid).is_some_and(|(_, args)| configured_by_runner(&args, socket))
 }
@@ -134,13 +157,29 @@ pub(super) fn runner(socket: &Path) -> Option<i32> {
     super::peer(&std::os::unix::net::UnixStream::connect(socket).ok()?)
 }
 
-/// What the hold at `socket` stopped and what it left when its agent was gone, as a sentence for the ticket.
-pub(super) fn reason(socket: &Path) -> Option<String> {
-    let record: Record = serde_json::from_slice(&std::fs::read(socket.with_extension("leftovers")).ok()?).ok()?;
-    let mut said = Vec::new();
+/// What a hold did with what its agent left.
+#[derive(Default)]
+pub(crate) struct Outcome {
+    /// What it stopped and what it kept on purpose, as sentences for the ticket. Nobody has to do anything about it.
+    pub(crate) done: Vec<String>,
+    /// What it could not stop.
+    pub(crate) left: Option<CleanupLeft>,
+}
+
+/// What the hold at `socket` did when its agent was gone.
+pub(super) fn outcome(socket: &Path) -> Outcome {
+    let record: Record = std::fs::read(socket.with_extension("leftovers")).ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let mut said = Outcome::default();
     if !record.stopped.is_empty() {
-        said.push(format!("The engine stopped processes the agent left running: {}.", process_list(&record.stopped)));
+        said.done.push(format!("The engine stopped processes the agent left running: {}.", process_list(&record.stopped)));
     }
-    if !record.left.is_empty() { said.push(super::detached_reason(&record.left)); }
-    (!said.is_empty()).then(|| said.join(" "))
+    if !record.kept.is_empty() {
+        said.done.push(format!("The engine kept these running, since the runner or other builds use them: {}.", process_list(&record.kept)));
+    }
+    said.left = (!record.left.is_empty()).then(|| super::detached(&record.left));
+    if record.kept.iter().any(|kept| kept.command.contains("farcoolerd")) && let Some(left) = &mut said.left {
+        left.text.insert_str(0, "The agent also started the runner, so check that each of these is the agent's before you stop it. ");
+    }
+    said
 }

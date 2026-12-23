@@ -388,3 +388,6 @@ impl Watcher {
 #[cfg(test)]
 #[path = "web_wake_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "cleanup_count_tests.rs"]
+mod cleanup_count_tests;

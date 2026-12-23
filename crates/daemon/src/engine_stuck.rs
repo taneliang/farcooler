@@ -200,8 +200,9 @@ fn table() -> &'static Table { &STUCK }
 pub fn list() -> Vec<Stuck> {
     let mut all: Vec<Stuck> = table().lock().map(|m| m.values().cloned().collect()).unwrap_or_default();
     if let Ok(waiting) = leftovers().lock() {
-        all.retain(|s| !waiting.values().any(|w| w.workspace == s.workspace && w.item == s.item));
-        all.extend(waiting.values().cloned());
+        let waiting: Vec<_> = waiting.values().filter(|w| overdue(w, now_ms())).collect();
+        all.retain(|s| !waiting.iter().any(|w| w.workspace == s.workspace && w.item == s.item));
+        all.extend(waiting.into_iter().cloned());
     }
     all.sort_by(|a, b| (a.since_ms, &a.item).cmp(&(b.since_ms, &b.item)));
     all
@@ -215,7 +216,8 @@ pub(crate) fn persisted_blocks(store: &farcooler_store::Store) -> Vec<Stuck> {
         let Ok(Some(mut state)) = store.workflow_state(&workspace) else { continue };
         let _ = store.workflow_project_disk_waits(&mut state);
         for (item, run) in state.items {
-            let question = if run.phase == Phase::Uncertain && leftover_wait(&workspace, &run).is_none() {
+            let waits = leftover_wait(&workspace, &run).is_some_and(|wait| overdue(&wait, now_ms()));
+            let question = if run.phase == Phase::Uncertain && !waits {
                 run.failure
             } else {
                 run.start_wait().map(str::to_owned)
@@ -241,10 +243,16 @@ fn leftovers() -> &'static LeftoverTable {
     { LEFTOVERS.with(|t| *t) }
 }
 
-pub(crate) struct Leftovers { key: Key, item: String }
+/// How long the engine has to stop what an agent left before anyone is asked about it (ov-2083). A hold is done within
+/// 10 seconds of its agent, and nearly every wait ends there. The ticket says it is waiting from the start.
+const STOPS_WITHIN_MS: i64 = 12_000;
+
+fn overdue(wait: &Stuck, now_ms: i64) -> bool { now_ms.saturating_sub(wait.since_ms) >= STOPS_WITHIN_MS }
+
+pub(crate) struct Leftovers { key: Key, item: String, listed: AtomicBool }
 impl Leftovers {
     pub(crate) fn new(workspace: &str, effect: &farcooler_workflow::Effect) -> Self {
-        Self { key: (workspace.into(), effect.id.clone()), item: effect.item.clone() }
+        Self { key: (workspace.into(), effect.id.clone()), item: effect.item.clone(), listed: AtomicBool::new(false) }
     }
 
     pub(crate) fn report(&self, reason: Option<String>) {
@@ -252,7 +260,9 @@ impl Leftovers {
             let Some(question) = reason else { return table.remove(&self.key).is_some() };
             let since_ms = table.get(&self.key).map_or_else(now_ms, |s| s.since_ms);
             let new = Stuck { workspace: self.key.0.clone(), item: self.item.clone(), since_ms, question };
-            table.insert(self.key.clone(), new.clone()).as_ref() != Some(&new)
+            // It joins Needs you with no change to what it says.
+            let joins = overdue(&new, now_ms()) && !self.listed.swap(true, Ordering::SeqCst);
+            table.insert(self.key.clone(), new.clone()).as_ref() != Some(&new) || joins
         });
         if changed { announce_change(uuid::Uuid::parse_str(&self.key.0).ok()); }
     }
@@ -261,14 +271,14 @@ impl Drop for Leftovers {
     fn drop(&mut self) { self.report(None); }
 }
 
-fn leftover_wait(workspace: &str, item: &farcooler_workflow::Item) -> Option<String> {
+fn leftover_wait(workspace: &str, item: &farcooler_workflow::Item) -> Option<Stuck> {
     let table = leftovers().lock().ok()?;
     [item.pending.as_ref(), item.stopping.as_ref()].into_iter().flatten()
-        .find_map(|effect| table.get(&(workspace.into(), effect.clone())).map(|s| s.question.clone()))
+        .find_map(|effect| table.get(&(workspace.into(), effect.clone())).cloned())
 }
 
 pub(crate) fn project_leftover_wait(workspace: &str, item: &mut farcooler_workflow::Item) -> bool {
-    let Some(reason) = leftover_wait(workspace, item) else { return false };
+    let Some(Stuck { question: reason, .. }) = leftover_wait(workspace, item) else { return false };
     item.execution = Some(farcooler_workflow::ExecutionView {
         phase: item.phase.clone(), position: None, holders: Vec::new(), text: reason.clone(),
         heavy_lock_wait: None, landing_check: None, landing_wait: None,
@@ -308,19 +318,50 @@ fn include_failures(store: &farcooler_store::Store, prefix: &str, stuck: &mut Ve
     }
 }
 
-/// Keep yesterday's cleanup reports in Needs You while the ticket retains its note.
+/// What the engine could not stop when a step ended, while it still runs. A cleanup it finished is on the ticket's
+/// Activity and never here (ov-2083). What isn't known by its processes is listed for a day.
 pub(crate) fn include_process_cleanups(store: &farcooler_store::Store, stuck: &mut Vec<Stuck>) {
     let since = now_ms().saturating_sub(24 * 60 * 60 * 1_000);
-    match store.workflow_recent_process_cleanups(since) {
-        Ok(reports) => for report in reports {
-            if !stuck.iter().any(|s| s.workspace == report.workspace && s.item == report.item) {
-                stuck.push(Stuck {
-                    workspace: report.workspace, item: report.item, since_ms: report.since_ms, question: report.reason,
-                });
-            }
-        },
-        Err(error) => tracing::warn!(%error, "could not read builder cleanup reports"),
+    let mut cleanups = match store.workflow_unfinished_cleanups(since) {
+        Ok(cleanups) => cleanups,
+        Err(error) => return tracing::warn!(%error, "could not read what builds left running"),
+    };
+    let running = |left: &farcooler_store::process_cleanups::CleanupLeft| left.processes.is_empty()
+        || left.processes.iter().any(|(pid, command)| native_hold::still_runs(*pid, command));
+    for cleanup in &mut cleanups { cleanup.left.retain(running); }
+    cleanups.retain(|cleanup| !cleanup.left.is_empty());
+    announce_when_gone(cleanups.iter().flat_map(|cleanup| &cleanup.left).filter(|left| !left.processes.is_empty()).cloned().collect());
+    for cleanup in cleanups {
+        if stuck.iter().any(|s| s.workspace == cleanup.workspace && s.item == cleanup.item) { continue; }
+        stuck.push(Stuck {
+            workspace: cleanup.workspace, item: cleanup.item, since_ms: cleanup.at_ms,
+            question: cleanup.left.iter().map(|left| left.text.as_str()).collect::<Vec<_>>().join(" "),
+        });
     }
+}
+
+/// How often what a build left running is looked for, while it is listed.
+#[cfg(not(test))]
+const GONE_EVERY: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const GONE_EVERY: Duration = Duration::from_millis(50);
+
+/// Have every list and count read again once one of `listed` has stopped running: someone ran the command, and nothing
+/// else says so. One look-out at a time; the read it causes starts the next.
+fn announce_when_gone(listed: Vec<farcooler_store::process_cleanups::CleanupLeft>) {
+    static LOOKING: AtomicBool = AtomicBool::new(false);
+    struct Done;
+    impl Drop for Done { fn drop(&mut self) { LOOKING.store(false, Ordering::SeqCst); } }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    if listed.is_empty() || LOOKING.swap(true, Ordering::SeqCst) { return; }
+    let done = Done;
+    runtime.spawn(async move {
+        while listed.iter().all(|left| left.processes.iter().any(|(pid, command)| native_hold::still_runs(*pid, command))) {
+            tokio::time::sleep(GONE_EVERY).await;
+        }
+        drop(done);
+        announce();
+    });
 }
 
 /// What the runner-wide process-limit item has in place of a ticket's key (ov-1501).

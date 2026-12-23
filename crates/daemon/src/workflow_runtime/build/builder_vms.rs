@@ -6,6 +6,8 @@
 //! a Docker container that mounts the scratch, or the worktree for a Build in a tree of the engine's own.
 //! What it can't stop, it names on the ticket with the command. A VM the agent put somewhere else is only
 //! named (`native_hold::leftover_reason`): the engine can't tell it from one the owner means to keep.
+use farcooler_store::process_cleanups::CleanupLeft;
+
 use super::{Binding, EffectKind, Exec, StageKind};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -32,8 +34,9 @@ impl Exec {
     }
 
     /// What the engine couldn't stop for this step, as a sentence for its ticket.
-    pub(in crate::workflow_runtime) fn unstopped_machines(&self, binding: &Binding) -> Option<String> {
-        std::fs::read_to_string(self.unstopped_path(binding)).ok()
+    pub(in crate::workflow_runtime) fn unstopped_machines(&self, binding: &Binding) -> Option<CleanupLeft> {
+        let text = std::fs::read_to_string(self.unstopped_path(binding)).ok()?;
+        Some(CleanupLeft { text, processes: Vec::new() })
     }
 
     /// Stop the VMs and containers a Build or Review left running. Call only once its agent has ended.
@@ -81,12 +84,7 @@ impl Exec {
 
     /// Put what couldn't be stopped on the ticket, for a step with no other cleanup note to carry it.
     pub(in crate::workflow_runtime) fn record_unstopped_machines(&self, binding: &Binding) {
-        let Some(reason) = self.unstopped_machines(binding) else { return };
-        match self.store.workflow_record_process_cleanup(&binding.workspace, &binding.effect, &reason) {
-            Ok(true) => crate::engine_stuck::announce_change(uuid::Uuid::parse_str(&binding.workspace).ok()),
-            Ok(false) => {}
-            Err(error) => tracing::warn!(effect = %binding.effect.id, %error, "could not record a step's running VM"),
-        }
+        self.record_cleanup(binding, Vec::new(), self.unstopped_machines(binding).into_iter().collect());
     }
 }
 

@@ -578,7 +578,8 @@ async fn ov_1475_resolve_settles_an_uncertain_build_while_a_leftover_is_alive() 
     };
     let pid = std::fs::read_to_string(dir.path().join("leftover")).unwrap();
     assert!(reason.contains(&format!("sh (PID {pid})")), "{reason}");
-    assert!(crate::engine_stuck::list().iter().any(|stuck| stuck.item == "one" && stuck.question == reason));
+    // The engine is still stopping it, so nobody is asked yet (ov-2083).
+    assert!(!crate::engine_stuck::list().iter().any(|stuck| stuck.item == "one"));
     let turn = runtime.saved_native_turn(&binding).unwrap().expect("the turn is durable while the hold is still waiting");
     assert_eq!(turn.completion(&binding).unwrap(), Some(true));
     let NativeSettlement::Launched { hooks, .. } = turn else { panic!("the agent ran") };
@@ -639,7 +640,7 @@ async fn ov_1475_resolve_can_release_a_build_waiting_for_leftovers() {
 }
 
 #[tokio::test]
-async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_in_needs_you() {
+async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_not_in_needs_you() {
     use farcooler_store::models::{Actor, NoteKind};
     let (dir, mut runtime, _fake) = tests::native("leftover-group").await;
     let svc = crate::service::Service::open_in(dir.path().join("state")).await.unwrap();
@@ -660,7 +661,7 @@ async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_in_needs_you
     assert!(note.body.contains(&format!("sleep 60 (PID {pid})")), "{note:?}");
     let mut needs_you = Vec::new();
     crate::engine_stuck::include_process_cleanups(&svc.store, &mut needs_you);
-    assert!(needs_you.iter().any(|entry| entry.item == task.key && entry.question == note.body));
+    assert_eq!(needs_you, [], "the engine finished it, so nobody has to do anything (ov-2083)");
 }
 
 /// What a finished builder left running gets 2 seconds to finish by itself, then the hold stops it and the slot is free

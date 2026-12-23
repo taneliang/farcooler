@@ -1,4 +1,4 @@
-use super::{Answer, BLIND, FLAG, Held, Leader, Leftover, Lineage, ask_blocking, detached_reason, leftover_reason, signal_group};
+use super::{Answer, BLIND, FLAG, Held, Leader, Leftover, Lineage, ask_blocking, detached, leftover_reason, signal_group};
 #[cfg(target_os = "macos")]
 use super::responsibility;
 use std::io::{BufRead, BufReader, Write};
@@ -432,7 +432,9 @@ fn ends_the_stray(mut h: Hold) {
     assert!(!working(h.dir.path()), "`ended` was said of work that went on");
     assert_eq!(h.child.wait().unwrap().code(), Some(128 + libc::SIGTERM));
     assert!(job_exited(stray.0), "the stray outlived its hold");
-    let said = super::leftovers_reason(&h.socket).expect("the ticket is told what was stopped");
+    let outcome = super::leftovers_outcome(&h.socket);
+    assert_eq!(outcome.left, None, "a finished cleanup asks for nothing (ov-2083)");
+    let said = outcome.done.first().expect("the ticket is told what was stopped");
     assert!(said.starts_with("The engine stopped processes the agent left running: ") && said.contains(&format!("(PID {})", stray.0)), "{said}");
 }
 
@@ -788,7 +790,7 @@ fn ov_1604_a_leftover_lima_vm_is_named_with_the_command_that_stops_it() {
         .stdin(std::process::Stdio::piped()).spawn().unwrap();
     settled(child.id() as i32);
     let left = [Leftover { pid: child.id() as i32, command: "limactl".into() }];
-    let (waiting, released) = (leftover_reason(&left).unwrap(), detached_reason(&left));
+    let (waiting, released) = (leftover_reason(&left).unwrap(), detached(&left).text);
     let _ = child.kill();
     let _ = child.wait();
     let stop = r#"LIMA_HOME='/Users/o'\''neil/My Files/.lima' limactl stop --force fcdiag"#;
@@ -811,12 +813,29 @@ fn ov_1608_a_leftover_process_is_named_with_the_command_that_stops_it() {
     let alone = leftover_reason(&left(&[a])).unwrap();
     let both = leftover_reason(&left(&[a, b])).unwrap();
     let mixed = leftover_reason(&left(&[v, a])).unwrap();
-    let released = detached_reason(&left(&[a, b]));
+    let released = detached(&left(&[a, b])).text;
     for child in [&mut one, &mut two, &mut vm] { let _ = child.kill(); let _ = child.wait(); }
     assert!(alone.ends_with(&format!("sh (PID {a}). To stop it, run: kill {a}")), "{alone}");
     assert!(both.ends_with(&format!(". To stop them, run: kill {a} {b}")), "{both}");
     assert!(released.ends_with(&format!(". To stop them, run: kill {a} {b}")), "{released}");
     assert!(mixed.ends_with(&format!(". To stop the VM, run: LIMA_HOME='/Users/me/.lima' limactl stop --force fcdiag To stop the rest, run: kill {a}")), "{mixed}");
+}
+
+/// ov-2083: a process recorded as left is told from another that has its number since, and from none.
+#[test]
+fn ov_2083_a_left_process_is_known_by_its_pid_and_command_line() {
+    let mut child = std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap();
+    let pid = child.id() as i32;
+    let recorded = || detached(&[Leftover { pid, command: "sleep".into() }]).processes.remove(0).1;
+    // Until it has exec'd, its command line is this test's (see `settled`).
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while recorded() != "/bin/sleep 600" && std::time::Instant::now() < until { std::thread::sleep(Duration::from_millis(5)); }
+    let command = recorded();
+    let (same, named, other) = (super::still_runs(pid, &command), super::still_runs(pid, "sleep"), super::still_runs(pid, "sshd: x"));
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(same && named && !other, "{command}: {same} {named} {other}");
+    assert!(!super::still_runs(pid, &command), "it is gone");
 }
 
 /// ov-1732: agents run each command in a session of its own. A gate's stop must reach it, and its cont must continue
@@ -999,8 +1018,15 @@ fn ov_1816_a_hold_leaves_the_runner_its_agent_started() {
         record[list].as_array().unwrap().iter().map(|left| left["pid"].as_i64().unwrap()).collect()
     };
     assert!(pids("stopped").is_empty(), "the hold stopped the runner, or what might be the runner's: {record}");
-    assert_eq!(pids("left"), [runner.0, beside.0].map(i64::from).into(), "{record}");
-    assert!(super::leftovers_reason(&socket).unwrap().contains("still running outside the builder's group"));
+    assert_eq!(pids("kept"), [i64::from(runner.0)].into(), "{record}");
+    assert_eq!(pids("left"), [i64::from(beside.0)].into(), "{record}");
+    // Nobody is told to stop the runner (ov-2083).
+    let outcome = super::leftovers_outcome(&socket);
+    assert!(outcome.done[0].contains(&format!("(PID {})", runner.0)), "{:?}", outcome.done);
+    let left = outcome.left.expect("what could be the agent's is asked about");
+    assert!(left.text.starts_with("The agent also started the runner, so check that each")
+        && left.text.ends_with(&format!("To stop it, run: kill {}", beside.0)), "{}", left.text);
+    assert_eq!(left.processes.iter().map(|(pid, _)| *pid).collect::<Vec<_>>(), [beside.0]);
 }
 
 /// ov-1770: once the runner has settled a step it has no use for what is left, so a released hold stops it at once

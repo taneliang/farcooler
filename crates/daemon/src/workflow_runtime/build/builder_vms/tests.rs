@@ -115,6 +115,9 @@ async fn ov_1604_a_vm_the_engine_cant_stop_is_named_on_the_ticket_with_its_stop_
     let note = notes.iter().find(|n| n.kind == NoteKind::Finding && n.actor == Actor::Runner)
         .unwrap_or_else(|| panic!("no finding: {notes:?}"));
     assert!(note.body.contains(&command), "{}", note.body);
+    let mut asked = Vec::new();
+    crate::engine_stuck::include_process_cleanups(&svc.store, &mut asked);
+    assert!(asked.iter().any(|entry| entry.item == key && entry.question.contains(&command)), "Needs you says what to do: {asked:?}");
 }
 
 /// Lima refuses a home whose instance sockets pass the 104-byte limit of a macOS socket path (ov-1604).

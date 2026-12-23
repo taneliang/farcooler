@@ -1,5 +1,6 @@
 //! Quiescence for a retained native session.
 use super::*;
+use farcooler_store::process_cleanups::CleanupLeft;
 
 /// A completed build gives detached commands a final chance to shut down.
 const DETACHED_GRACE: Duration = Duration::from_secs(8);
@@ -328,25 +329,30 @@ impl Exec {
         }
         // As with Resolve, retain the handoff before releasing the build. The hold
         // continues to account for these descendants without signalling them.
-        self.record_native_cleanup(binding, Some(native_hold::detached_reason(leftovers)));
+        self.record_native_cleanup(binding, Some(native_hold::detached(leftovers)));
         let release = self.native_path(binding, "resolve-leftovers");
         if !release.try_exists()? { durable(&release, b"")?; }
         Ok(true)
     }
 
-    fn record_native_cleanup(&self, binding: &Binding, detached: Option<String>) {
+    fn record_native_cleanup(&self, binding: &Binding, detached: Option<CleanupLeft>) {
         if binding.effect.kind != EffectKind::Execute(StageKind::Build) { return self.record_unstopped_machines(binding); }
         let socket = self.native_hold_socket(binding);
-        let reason = native_hold::cleanup_reason(&socket).into_iter().chain(native_hold::leftovers_reason(&socket)).chain(detached)
-            .chain(self.unstopped_machines(binding)).collect::<Vec<_>>().join(" ");
-        if reason.is_empty() { return; }
-        match self.store.workflow_record_process_cleanup(&binding.workspace, &binding.effect, &reason) {
-            Ok(true) => crate::engine_stuck::announce_change(Uuid::parse_str(&binding.workspace).ok()),
-            Ok(false) => {}
-            Err(error) => tracing::warn!(effect = %binding.effect.id, %error, "could not record builder process cleanup"),
-        }
+        let hold = native_hold::leftovers_outcome(&socket);
+        let done = native_hold::cleanup_reason(&socket).into_iter().chain(hold.done).collect();
+        self.record_cleanup(binding, done, hold.left.into_iter().chain(detached).chain(self.unstopped_machines(binding)).collect());
     }
 
+    /// Put a cleanup on the step's ticket: what is `done` is only recorded, and what is `left` also goes to Needs you.
+    pub(in crate::workflow_runtime) fn record_cleanup(&self, binding: &Binding, done: Vec<String>, left: Vec<CleanupLeft>) {
+        let said = done.iter().map(String::as_str).chain(left.iter().map(|left| left.text.as_str())).collect::<Vec<_>>().join(" ");
+        if said.is_empty() { return; }
+        match self.store.workflow_record_process_cleanup(&binding.workspace, &binding.effect.item, &binding.effect.id, &said, &left) {
+            Ok(true) => crate::engine_stuck::announce_change(Uuid::parse_str(&binding.workspace).ok()),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(effect = %binding.effect.id, %error, "could not record a step's process cleanup"),
+        }
+    }
 }
 
 /// Whether a look at a pane that hasn't settled nudges tmux first: every tenth, starting with the tenth. A nudge is a

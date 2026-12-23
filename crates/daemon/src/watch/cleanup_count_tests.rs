@@ -1,0 +1,117 @@
+//! What the engine did about processes a build left (ov-2083), in everything that says what needs the owner: the list the
+//! web, the app and the CLI read, and the count and wake a push carries.
+
+use std::sync::Arc;
+
+use farcooler_protocol::v1::{Request, Scope, response, result};
+use farcooler_store::models::{Actor, NoteKind};
+use farcooler_store::process_cleanups::CleanupLeft;
+use farcooler_transport::{Handler as _, Peer};
+
+use super::*;
+use crate::rpc::RpcFactory;
+use crate::service::Service;
+
+const STOPPED: &str = "The engine stopped processes the agent left running: sleep 60 (PID 7).";
+
+/// The questions on the list a client reads.
+async fn asked(svc: &Arc<Service>, watcher: &Arc<Watcher>) -> Vec<String> {
+    let peer = Peer { client_id: None, scope: Scope::HostAdmin };
+    let rpc = RpcFactory::new(svc.clone(), watcher.clone(), Arc::new(tokio::sync::Notify::new()), peer);
+    let answer = rpc.handle(Request { method: "needs_you.list".into(), ..Default::default() }).await;
+    match answer.outcome {
+        Some(response::Outcome::Result(farcooler_protocol::v1::Result { value: Some(result::Value::NeedsYouList(list)) })) =>
+            list.items.into_iter().map(|item| item.question).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn only_a_cleanup_the_engine_could_not_finish_is_listed_counted_and_pushed_until_it_is_done() {
+    let (_dir, svc, repo) = crate::test_support::fixture().await;
+    let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+    let watcher = Watcher::new(svc.clone());
+    watcher.web_wakes.started_at(now_millis() - 60 * 60 * 1000);
+    let mut taps = watcher.tap_notices();
+    let card = |title: &str| {
+        let task = svc.store.create_task(workspace, title, Actor::Runner).unwrap();
+        farcooler_store::testing::own_by_engine(&svc.store, &task);
+        task
+    };
+    let board = workspace.to_string();
+    let (finished, unfinished) = (card("Cleaned up"), card("Still running"));
+
+    assert!(svc.store.workflow_record_process_cleanup(&board, &finished.key, "e1", STOPPED, &[]).unwrap());
+    assert_eq!(asked(&svc, &watcher).await, [""; 0]);
+    let read = watcher.needs_you_read().await.unwrap();
+    assert_eq!((read.count, watcher.web_news(&read)), (0, News::default()), "nobody is woken for it");
+    let notes = svc.store.notes_for(finished.id, Some(NoteKind::Finding)).unwrap();
+    assert_eq!(notes.iter().map(|note| note.body.as_str()).collect::<Vec<_>>(), [STOPPED], "the ticket's Activity has it");
+
+    let mut child = std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap();
+    let pid = child.id() as i32;
+    let left = CleanupLeft { text: format!("Still running: sleep 600 (PID {pid}). To stop it, run: kill {pid}"),
+        processes: vec![(pid, "/bin/sleep 600".into())] };
+    let said = format!("{STOPPED} {}", left.text);
+    assert!(svc.store.workflow_record_process_cleanup(&board, &unfinished.key, "e2", &said, std::slice::from_ref(&left)).unwrap());
+    watcher.announce_needs_you();
+    let listed = asked(&svc, &watcher).await;
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), taps.recv()).await;
+
+    // Someone runs the command. Nothing else tells the runner.
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(listed, [left.text], "only what to do, without what was finished");
+    let sent = sent.unwrap().unwrap();
+    assert_eq!((sent.needs_you, sent.web), (Some(1), Some("needs")));
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), taps.recv()).await.unwrap().unwrap();
+    assert_eq!((sent.needs_you, sent.web), (Some(0), None), "the badge goes by itself");
+    assert_eq!(asked(&svc, &watcher).await, [""; 0]);
+}
+
+/// A copy of a real runner's database, before and after ov-2083. `FARCOOLER_DB_COPY` is a folder with nothing in it but
+/// that copy, as `farcooler.db`: a service is opened there, and no engine or watch loop is started.
+#[tokio::test]
+#[ignore = "reads a copy of a live database, named by FARCOOLER_DB_COPY"]
+async fn on_a_copy_of_a_live_database_only_finished_cleanups_leave() {
+    let folder = std::path::PathBuf::from(std::env::var_os("FARCOOLER_DB_COPY").expect("FARCOOLER_DB_COPY names a folder"));
+    let database = folder.join("farcooler.db");
+    let svc = Service::open_in(folder).await.unwrap();
+    let watcher = Watcher::new(svc.into());
+    let svc = &watcher.service;
+    let inputs = crate::needs_you::gather(svc, &watcher).await.unwrap();
+
+    // What the list held before: each note of the last day, unless the ticket was listed for something else.
+    let since = now_millis() - 24 * 60 * 60 * 1000;
+    let before_query = "SELECT i.workspace, t.key, n.at, n.body FROM workflow_owned_items i JOIN tasks t ON t.id=i.task_id
+        JOIN task_notes n ON n.task_id=t.id WHERE n.kind='finding' AND n.actor='runner' AND n.at>=?1
+        AND json_type(n.extra, '$.builder_cleanup')='text' ORDER BY n.at DESC LIMIT 100";
+    let mut before = inputs.clone();
+    let left = svc.store.workflow_unfinished_cleanups(since).unwrap();
+    before.engine_stuck.retain(|s| !left.iter().any(|l| l.workspace == s.workspace && l.item == s.item));
+    for (workspace, item, since_ms, question) in farcooler_store::testing::rows4(&database, before_query, since) {
+        if before.engine_stuck.iter().any(|s| s.workspace == workspace && s.item == item) { continue; }
+        before.engine_stuck.push(crate::engine_stuck::Stuck { workspace, item, since_ms, question });
+    }
+
+    // Each item's ticket and question, by id.
+    let list = |inputs: &crate::needs_you::Inputs| -> std::collections::BTreeMap<String, (String, String)> {
+        crate::needs_you::assemble(inputs, std::time::SystemTime::now()).into_iter()
+            .map(|item| (item.id, (item.task.map(|t| t.key).or(item.detail).unwrap_or_default(), item.question))).collect()
+    };
+    let (before, after) = (list(&before), list(&inputs));
+    let gone: Vec<_> = before.iter().filter(|(id, _)| !after.contains_key(*id)).map(|(_, said)| said).collect();
+    println!("before: {}, after: {}, left the list: {}", before.len(), after.len(), gone.len());
+    for (ticket, said) in &gone { println!("  gone: {ticket} {}", said.chars().take(100).collect::<String>()); }
+    for (id, (ticket, said)) in &after {
+        let joined = if before.contains_key(id) { "kept" } else { "shown again" };
+        println!("  {joined}: {ticket} {}", said.chars().take(100).collect::<String>());
+    }
+    assert!(!gone.is_empty(), "the copy has no finished cleanup from the last day");
+    assert!(gone.iter().all(|(_, said)| said.contains("The engine stopped processes the agent left running: ")
+        || said.contains("The engine ended builder processes still running after SIGTERM: ")));
+    assert!(gone.iter().all(|(_, said)| !said.contains("To stop")));
+    // A ticket has one item, and a cleanup outranked its review: what it hid is shown again, and nothing else joins.
+    assert!(after.iter().filter(|(id, _)| !before.contains_key(*id)).all(|(_, (ticket, _))| gone.iter().any(|(left, _)| left == ticket)));
+    assert_eq!(watcher.needs_you_read().await.unwrap().count, after.len() as u32 + svc.store.theme_asks().unwrap().values().sum::<u32>());
+}
