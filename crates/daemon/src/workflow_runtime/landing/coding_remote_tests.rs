@@ -1001,7 +1001,7 @@ async fn a_review_gate_passes_when_the_remote_fails_twice_then_answers() {
     let started = crate::clock::Clock::now(&clock);
     let state = until(&mut r.runtime, |s| s.items["one"].phase == Phase::WaitingJoin || s.items["one"].phase == Phase::Failed).await;
     let item = &state.items["one"];
-    assert_eq!((item.phase, item.failed_reason()), (Phase::WaitingJoin, None));
+    assert_eq!((item.phase.clone(), item.failed_reason()), (Phase::WaitingJoin, None));
     assert_eq!(outbox(&r.runtime, StageKind::Review(Reviewer::Dispatch)), 1, "one step, with no attempt spent");
     assert_eq!(calls(&r).lines().count() - asked, 3, "two reads that failed, and the one that answered");
     assert!(crate::clock::Clock::now(&clock).duration_since(started) >= Duration::from_secs(6), "it waited 2 seconds, then 4");

@@ -288,11 +288,7 @@ impl Exec {
     /// leaves out what the shared repository holds of what was staged from it or imported before. The private
     /// repository's record of that is only where to look: one moved to another machine, or beside a new checkout,
     /// names commits the shared repository never had, and leaving those out sends an empty pack (ov-1712).
-    /// True when the commit arrived.
-    pub(in crate::workflow_runtime) async fn import(&self, head: &str, environment: &std::collections::BTreeMap<String, String>, program: &str) -> Result<bool> {
-        Ok(self.import_said(head, environment, program).await?.is_ok())
-    }
-    /// `import`, saying what stopped the commit arriving.
+    /// A commit that didn't arrive is what stopped it.
     async fn import_said(&self, head: &str, environment: &std::collections::BTreeMap<String, String>, program: &str)
         -> Result<std::result::Result<(), String>>
     {

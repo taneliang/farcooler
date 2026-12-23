@@ -79,7 +79,8 @@ mod tests {
                 binding.effect.kind = EffectKind::Execute(StageKind::Review(Reviewer::Agent));
                 // This test renders the brief without launching tmux. Pin the base from the fixture's Git history.
                 binding.effect.candidate = Some(runtime.coding.as_ref().unwrap().base.clone());
-                runtime.pin_review_base(&binding).await.unwrap();
+                let (_hold, cancel) = tokio::sync::watch::channel(false);
+                assert_eq!(runtime.pin_review_base(&binding, &cancel).await.unwrap(), super::review_agent::BasePin::Pinned);
             }
             let brief = runtime.ticket_prompt(&binding, "Run tests and commit.").unwrap();
             for text in std::iter::once(update.title.as_str()).chain(std::iter::once(update.intent.as_str()))
