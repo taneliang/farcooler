@@ -127,6 +127,25 @@ impl Bed {
         })
     }
 
+    /// Real tmux with a relay for its panes' process and the hold as that one's child, as macOS has it by itself.
+    fn relayed() -> Self {
+        let mut bed = Self::tmux();
+        if cfg!(target_os = "linux") && let On::Tmux(runner) = &mut bed.on {
+            let hold = crate::test_binary::daemon_binary().expect("build farcoolerd before this test");
+            let relay = stand_in_hold(bed.dir.path(), &format!(
+                r#"exec perl -e '$p = fork; if (!$p) {{ exec @ARGV }} waitpid $p, 0; exit($? >> 8)' '{}' "$@""#, hold.display()));
+            runner.hold = Some(relay);
+        }
+        bed
+    }
+
+    /// The process that holds `pane`'s agent. On macOS the pane's own process only relays to it (`native_hold::relay`).
+    async fn hold_pid(&self, pane: &Pane) -> i32 {
+        if matches!(self.on, On::Fake(_)) { return self.pid(pane).await; }
+        let holds = crate::native_hold::census::holds(self.dir.path()).expect("the process table");
+        holds.iter().find(|hold| Some(&hold.socket) == pane.hold.as_ref()).expect("the pane's hold").pid
+    }
+
     fn on(make: impl FnOnce(&std::path::Path) -> On) -> Self {
         let dir = farcooler_core::scratch::short("rc");
         Self { on: make(dir.path()), dir, opened: Mutex::default() }
@@ -779,7 +798,11 @@ async fn every_freeze_of_a_shell_starting_commands_settles(bed: Bed) {
     for _ in 0..8 {
         let at = bed.number(&pane, "tick").await;
         bed.freeze(&pane).await;
-        for pid in bed.members(group).await { assert_eq!(bed.runner().process_state(pid).await, ProcessState::Stopped, "{pid}"); }
+        for pid in bed.members(group).await {
+            // A command that was already exiting may finish doing so: it runs nothing more.
+            let state = bed.runner().process_state(pid).await;
+            assert!(matches!(state, ProcessState::Stopped | ProcessState::Gone), "{pid} {state:?}");
+        }
         assert!(bed.runner().thaw(&pane).await);
         bed.until("it ticks on", async || bed.number(&pane, "tick").await > at).await;
     }
@@ -865,19 +888,39 @@ async fn a_killed_hold_is_cleared_only_once_what_it_left_has_gone(bed: Bed) {
     let bed = bed.with_holds();
     let pane = bed.hold(Act::has_a_stray()).await;
     let stray = bed.number(&pane, "stray").await;
-    let hold = bed.pid(&pane).await;
+    let hold = bed.hold_pid(&pane).await;
     let socket = pane.hold.clone().expect("a held pane");
     // A real hold writes down what it has seen under it on a clock of its own.
     if matches!(bed.on, On::Tmux(_)) { tokio::time::sleep(Duration::from_secs(2)).await; }
     bed.kill(hold);
     bed.until("its socket refuses", async || std::os::unix::net::UnixStream::connect(&socket).is_err()).await;
     let look = || bed.runner().dead_hold(&socket).unwrap_or_else(|| crate::native_hold::record::clear_dead(&socket)).unwrap();
-    let Dead::Waiting(why) = look() else { panic!("the stray is still running") };
+    let why = match look() {
+        Dead::Waiting(why) => why,
+        Dead::Cleared => panic!("cleared, with the stray still to wait for"),
+        Dead::Unproved => panic!("unproved: the socket is there: {}", socket.exists()),
+    };
     assert!(why.contains(&format!("(PID {stray})")), "{why}");
     assert!(socket.exists());
     bed.kill(stray);
     bed.until("the dead hold is cleared", async || matches!(look(), Dead::Cleared)).await;
     assert!(!socket.exists());
+}
+
+/// ov-2085: on macOS a pane's own process only relays to the hold. When it is killed the hold lives on, so nothing is
+/// left for recovery to find: the terminal's hangup ends the agent, and the hold ends what that left and then itself.
+#[tokio::test]
+async fn a_killed_relay_leaves_its_hold_to_end_everything() {
+    let bed = Bed::relayed();
+    let pane = bed.hold(Act::has_a_stray()).await;
+    let stray = bed.number(&pane, "stray").await;
+    let (relay, hold) = (bed.pid(&pane).await, bed.hold_pid(&pane).await);
+    assert_ne!(relay, hold);
+    let socket = pane.hold.clone().expect("a held pane");
+    bed.kill(relay);
+    bed.until("the hold removes its socket", async || !socket.exists()).await;
+    for pid in [stray, hold] { bed.is(pid, ProcessState::Gone).await; }
+    assert!(matches!(crate::native_hold::record::clear_dead(&socket).unwrap(), Dead::Unproved), "no dead hold to clear");
 }
 
 // ---- A native step's runner (ov-1858) ----
@@ -913,8 +956,8 @@ async fn only_what_a_panes_agent_started_was_started_under_it() {
     let runner = TmuxRunner::for_step(tmux, Some(hold), dir.clone());
     let pid = |name: &str| -> i32 { std::fs::read_to_string(dir.join(name)).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0) };
     let open = |terminal, command| Open { worktree: terminal, terminal, title: "step", dir: &dir, command, held: true };
-    // The first launch's agent leaves a process behind as a daemon does, and goes on.
-    let first = runner.open(open(Uuid::now_v7(), "read -r go; ( setsid sh -c 'echo $$ > left; exec sleep 600' & ); exec sleep 600")).await.unwrap();
+    // The first launch's agent leaves a process behind as a daemon does, and goes on. By perl: macOS has no `setsid(1)`.
+    let first = runner.open(open(Uuid::now_v7(), "read -r go; ( perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sh -c 'echo $$ > left; exec sleep 600' & ); exec sleep 600")).await.unwrap();
     runner.send_text(&first, "\n").await.unwrap();
     // The second launch's agent starts a child, as claude starts a hook.
     let second = runner.open(open(Uuid::now_v7(), "read -r go; echo $$ > agent; sh -c 'echo $$ > hook; exec sleep 600' & wait")).await.unwrap();

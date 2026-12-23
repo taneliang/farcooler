@@ -292,6 +292,9 @@ async fn builds_dispatched_together_with_room_for_one_run_one_at_a_time() {
             None
         }
     }));
+    // A build takes its second and then two git commands: the fixture's 5 s leaves a busy Mac too little (ov-2085).
+    let super::super::CodingHarness::Command(build) = &mut runtime.exec.coding.as_mut().unwrap().harness else { unreachable!() };
+    build.timeout_ms = 60_000;
     let mut definition = runtime.configured_definition().unwrap();
     // Up to the build: four tickets on one base would collide at landing.
     definition.stages.truncate(2);
@@ -302,7 +305,8 @@ async fn builds_dispatched_together_with_room_for_one_run_one_at_a_time() {
         runtime.pump(2 + look * 70_000).await.unwrap();
         let state = runtime.state("w").unwrap().unwrap();
         if state.items.values().all(|i| matches!(i.phase, Phase::Done | Phase::Failed | Phase::Cancelled)) {
-            assert!(state.items.values().all(|i| i.phase == Phase::Done), "{:?}", state.items);
+            let ended: Vec<_> = state.items.iter().map(|(id, i)| (id, &i.phase, &i.reason)).collect();
+            assert!(state.items.values().all(|i| i.phase == Phase::Done), "{ended:?}");
             done = true;
             break;
         }
@@ -344,7 +348,8 @@ fn a_target_in_use_with_its_lock_free_is_not_cleared() {
     std::fs::set_permissions(&runner, std::fs::Permissions::from_mode(0o755)).unwrap();
     let cargo = || {
         let mut cargo = Command::new(env!("CARGO"));
-        cargo.current_dir(&krate).env("CARGO_TARGET_DIR", dir.join("target"));
+        // No incremental sessions: removing them alone can bring this small target back under the cap (ov-2011).
+        cargo.current_dir(&krate).env("CARGO_TARGET_DIR", dir.join("target")).env("CARGO_INCREMENTAL", "0");
         // The gate's leak check names a runner for the host's triple, which Cargo takes over the one set below.
         for (name, _) in std::env::vars_os() {
             if name.to_str().is_some_and(|n| n.starts_with("CARGO_TARGET_") && n.ends_with("_RUNNER")) { cargo.env_remove(name); }

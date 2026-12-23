@@ -666,14 +666,29 @@ const LOOKS_PER_STOP: u32 = 5;
 /// itself and the group never settles (ov-1504). Only continuing the group lets the child exec, so continue it and
 /// stop it again, at another instant.
 fn stop(held: &Held) -> bool {
+    settle(STILL_LOOKS, |signal| { signal_group(held, signal); }, || group_stopped(held), || std::thread::sleep(Duration::from_millis(10)))
+}
+
+/// How many looks in a row must find the whole group stopped, each after a stop of its own.
+///
+/// Linux says a process is stopped once it has stopped, and a fork with a stop pending starts again after it, so one
+/// look is enough. macOS says so before it suspends the process, and lets a system call already in the kernel finish
+/// (ov-2085). A fork then adds a child the stop never reached, and an exec puts a new, running process in place of
+/// the one that took the stop. One look answered `stopped` with that process still to come.
+const STILL_LOOKS: u32 = if cfg!(target_os = "macos") { 3 } else { 1 };
+
+/// [`stop`], on whatever `signal` reaches and `stopped` looks at; `pause` waits between looks.
+fn settle(still_looks: u32, mut signal: impl FnMut(i32), mut stopped: impl FnMut() -> bool, pause: impl Fn()) -> bool {
+    let mut still = 0;
     for look in 1..=100 {
-        signal_group(held, libc::SIGSTOP);
-        if group_stopped(held) { return true; }
-        std::thread::sleep(Duration::from_millis(10));
+        signal(libc::SIGSTOP);
+        still = if stopped() { still + 1 } else { 0 };
+        if still == still_looks { return true; }
+        pause();
         // Never after the last look: an `unsettled` answer leaves the group as stopped as it got.
-        if look % LOOKS_PER_STOP == 0 && look < 100 {
-            signal_group(held, libc::SIGCONT);
-            std::thread::sleep(Duration::from_millis(10));
+        if still == 0 && look % LOOKS_PER_STOP == 0 && look < 100 {
+            signal(libc::SIGCONT);
+            pause();
         }
     }
     false

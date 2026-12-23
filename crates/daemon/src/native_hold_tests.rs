@@ -270,6 +270,29 @@ fn a_hangup_ends_the_agent_and_exits_the_hold() {
 #[cfg(target_os = "linux")]
 const WEDGE: &str = "FARCOOLER_TEST_VFORK_WEDGE";
 
+/// What macOS does to a stop (ov-2085), on a scripted kernel: the group reads as stopped, and then a fork or an exec
+/// that was under way puts a running process in it. Only another look finds that one, and only another stop stops it.
+#[test]
+fn a_stop_is_not_settled_until_what_was_under_way_has_landed() {
+    use std::cell::Cell;
+    // The newcomer lands after look `lands`. Says whether the group settled, and whether the newcomer was then stopped.
+    let stop = |still_looks: u32, lands: u32| {
+        let (looks, newcomer_runs, landed) = (Cell::new(0), Cell::new(false), Cell::new(false));
+        let settled = super::settle(still_looks, |signal| newcomer_runs.set(landed.get() && signal == libc::SIGCONT), || {
+            looks.set(looks.get() + 1);
+            !newcomer_runs.get()
+        }, || if looks.get() == lands && !landed.replace(true) { newcomer_runs.set(true); });
+        // An answer given before it landed never stopped it.
+        (settled, landed.get() && !newcomer_runs.get())
+    };
+    assert_eq!(stop(1, 1), (true, false), "one look answers before it lands");
+    assert_eq!(stop(3, 1), (true, true));
+    assert_eq!(stop(3, 2), (true, true));
+    assert!(!super::settle(3, |_| {}, || false, || {}), "a group that never stops is unsettled");
+    let turn = Cell::new(false);
+    assert!(!super::settle(3, |_| {}, || turn.replace(!turn.get()), || {}), "nor is one that is stopped every other look");
+}
+
 /// Runs only as a hold's program. Forks a single-threaded child that `vfork`s a grandchild which stops itself before
 /// it could exec: the state a SIGSTOP leaves a shell in when it lands while the shell is starting a command.
 #[cfg(target_os = "linux")]
