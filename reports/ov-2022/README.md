@@ -22,11 +22,12 @@ before you install anything.
    `https://app.canary.farcooler.com/app` on the iPhone and sign in. Opening your runners in Safari isn't enough by
    itself: Safari can open them from its own storage, which the app can't read. This page checks what the app will find:
    - **"Your runners are ready for the app"**: go to step 4.
-   - **"Reconnect with your passkey"**: press **Use Passkey**. One of the others follows.
+   - **"Make a passkey for this browser"**, with a **Use a Passkey From Another Device** button: press that button, not
+     **Make Passkey**. Your account has saved runners, and one of the others follows (ov-2037).
    - **"Save your runners for the app"**: press **Use Passkey** and accept once. It then says they're ready. This needs
      no terminal and no other device. It is what you'll see if Safari was let in before December 2, or if you
      refused the extra passkey prompt when it was.
-   - **"No runners to save yet"** or **"Make a passkey for this browser"**: Safari can't open any runner. Go on to Far
+   - **"No runners to save yet"**, or **"Make a passkey for this browser"** without that button: Safari can't open any runner. Go on to Far
      Cooler and add a runner there. A browser that already opens it, on any device, can let Safari in. **If you have no
      such browser, someone must run the command Safari shows in the runner's own terminal.** An SSH app on the phone
      would do. Then open `app.canary.farcooler.com/app` again.
