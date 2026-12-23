@@ -6,8 +6,8 @@
 ///   `push::notice_seal`), as it came. The app's notification extension opens
 ///   it on the phone and puts the real words in place of the fixed ones
 ///   (services/native modules/fc-device/notify/). Neither this relay nor Apple holds a
-///   key. Nothing a runner says in the clear is ever sent from here: this file
-///   is given no such words.
+///   key. No name, place or word of a runner's is sent in the clear: every
+///   `title` and `body` here is `WAKES`' or `CONNECTED`'s.
 /// - **The ciphertext is in the push,** where a browser's worker comes back for
 ///   it. An extension has seconds and no sign-in, and giving it one would put
 ///   the account's token within reach of every push.
@@ -76,6 +76,15 @@ interface Notice {
   sealedOnly?: boolean
   /// A newer one takes its place on the lock screen.
   replaces?: boolean
+}
+
+/// A runner joined the account (`tellConnected`). A browser is told its name and
+/// where it connected from, which it fetches from the relay itself. Here they
+/// would pass through Apple in the clear, so the phone hears only that it happened.
+export const CONNECTED: Notice = {
+  kind: 'runner_connected',
+  title: 'A runner was connected to your account',
+  body: 'If that wasn’t you, open Far Cooler and remove it.',
 }
 
 export async function pushToApps(env: Env, account: string, notice: Notice, send = fetch): Promise<Woken> {

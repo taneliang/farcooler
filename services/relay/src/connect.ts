@@ -43,7 +43,7 @@ import { tellAccount } from './directory/notices'
 import { claim, proveRunner, register, runnerKey, type Proven } from './directory/runners'
 import { readLimited } from './heartbeat-body'
 import { parsePublicKey } from './sshsig'
-import { pushToApps } from './app-push'
+import { CONNECTED, pushToApps } from './app-push'
 import { tellBrowsers } from './web-push'
 
 export const CONNECT_PREFIX = '/v1/connect/'
@@ -377,14 +377,15 @@ async function finish(body: Record<string, unknown>, request: Request, env: Env,
 
 /// Every device on the account hears that a runner joined it, by `runner
 /// connect` or, for a new runner, by `join` (ov-1907): each retired app's
-/// install, the iPhone app (`pushToApps`), and each browser by a Web Push wake whose worker reads this
-/// notice back from the relay (`tellBrowsers`), in the same words.
+/// install, and each browser by a Web Push wake whose worker reads this notice
+/// back from the relay (`tellBrowsers`), in the same words. The iPhone app
+/// hears only that it happened (`CONNECTED`): Apple would see the name and place.
 export async function tellConnected(env: Env, account: string, name: string, place: string | null, ctx?: ExecutionContext): Promise<void> {
   const notice = connectNotice(name, place)
   const telling = Promise.allSettled([
     tellAccount(env, account, notice, { kind: 'runner_connected' }),
     tellBrowsers(env, account, 'runner_connected', notice),
-    pushToApps(env, account, { kind: 'runner_connected', title: notice.title, body: notice.subtitle }),
+    pushToApps(env, account, CONNECTED),
   ])
   if (ctx) ctx.waitUntil(telling)
   else await telling

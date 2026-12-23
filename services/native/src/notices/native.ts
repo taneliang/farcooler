@@ -10,6 +10,7 @@ import * as Application from 'expo-application'
 import * as Notifications from 'expo-notifications'
 import { AppState, Platform } from 'react-native'
 
+import { FcDevice } from '../../modules/fc-device'
 import { phoneNow, relay } from '../account/native'
 import { PushRegistration, type Standing } from './register'
 import { goes, noticeOf, needsRead, type Goes, type Notice, type Tray } from './shown'
@@ -43,7 +44,8 @@ const registration = new PushRegistration({
     return granted ? 'granted' : status === 'undetermined' ? 'undetermined' : 'denied'
   },
   token: async () => String((await Notifications.getDevicePushTokenAsync()).data),
-  environment: () => Application.getIosPushNotificationServiceEnvironmentAsync(),
+  simulator: FcDevice.simulator === true,
+  profile: () => Application.getIosPushNotificationServiceEnvironmentAsync(),
   unregister: () => Notifications.unregisterForNotificationsAsync(),
   call: relay.call,
 }, phoneNow)

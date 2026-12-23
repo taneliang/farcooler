@@ -13,12 +13,21 @@ import type { Answer } from '../account/relay'
 
 export type Environment = 'development' | 'production'
 
+/// Which of Apple's services made a real iPhone's token. Only a build put on by
+/// Xcode says `development`; one with no profile came from Apple, so `production`.
+const serviceOf = async (profile: PushDeps['profile']): Promise<Environment> =>
+  (await profile().catch(() => null)) === 'development' ? 'development' : 'production'
+
 export interface PushDeps {
   /// Whether iOS lets the app notify. `ask`: show its prompt, if it hasn't been.
   permission(ask: boolean): Promise<'granted' | 'denied' | 'undetermined'>
   token(): Promise<string>
-  /// Null where Apple can't reach the app at all (a Simulator).
-  environment(): Promise<Environment | null>
+  /// Whether this is a Simulator, which Apple can't reach.
+  simulator: boolean
+  /// The `aps-environment` of the provisioning profile inside the app. Null, or
+  /// a failure, means there is no profile to read, and says nothing of a
+  /// Simulator: Apple takes the file out of every TestFlight and App Store build.
+  profile(): Promise<string | null>
   /// Apple drops the token: what is still sent to it reaches nothing.
   unregister(): Promise<void>
   call(route: string, body: unknown): Promise<Answer>
@@ -71,8 +80,8 @@ export class PushRegistration {
   private async telling(ask: boolean): Promise<Standing> {
     const { left } = this
     if (!this.holder()) return 'unknown'
-    const environment = await this.deps.environment()
-    if (!environment) return 'none'
+    if (this.deps.simulator) return 'none'
+    const environment = await serviceOf(this.deps.profile)
     const allowed = await this.deps.permission(ask)
     if (allowed !== 'granted') return allowed === 'denied' ? 'denied' : 'ask'
     const token = (await this.deps.token()).toLowerCase()

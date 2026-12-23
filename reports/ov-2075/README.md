@@ -3,6 +3,7 @@
 A runner already seals each notice for the web. The relay now sends the same
 sealed notice to the iPhone app through Apple, and the phone opens it. What Apple
 gets is the sealed text and fixed words, such as "Something needs your attention."
+It gets no runner's name or place, even when a runner joins your account.
 The relay can't open the sealed text either.
 
 **The relay still gets some of the words another way, as before this ticket.** The
@@ -79,6 +80,7 @@ there and not in the app: "Notifications are on" means only that all four are se
 |---|---|
 | What needs you, or an orchestrator that finished | A notification |
 | Landed, main went red, work resumed | A notification, only when the phone can open it |
+| A runner joined your account | A notification in fixed words. The web's also says which runner and where from |
 | Tap one item that needs you | Opens it in Needs you |
 | Tap one that names several | Opens Needs you |
 | Tap landed or main red | Opens the Board |
@@ -117,11 +119,16 @@ exploitable was found.** It read the code and ran nothing.
 | Checked | Result |
 |---|---|
 | Registering and removing a phone | Needs a signed-in session. Taking over or removing a phone needs Apple's token for it, which no answer or log shows |
-| What Apple is sent | The relay's fixed words and the sealed text |
+| What Apple is sent | The relay's fixed words, the sealed text, the kind of notice, the fingerprint of the phone's session key, and a hash that stands for the runner |
 | A forged push from the relay | Can show any words, repeat an old notice or replace one. A tap on one can only open a screen, of a runner this phone already trusts. It approves nothing and opens no link |
 | The notice keys | Deleted at sign-out, at a change of account, at expiry and after a failed enrollment. They never leave the phone |
 | The sealing | The phone's and runner's halves match, and both check the other's point |
 | The signing job | Takes exactly one extension, with the right name and build, and makes its entitlements from the repository's own code |
+
+A later review of the ticket found one thing this one missed. **Fixed: a runner
+joining your account was told to Apple by name and place,** such as "studio
+connected from Oakland, US". The phone now says only that a runner was connected,
+and to remove it if that wasn't you.
 
 It raised two smaller points:
 
@@ -135,6 +142,10 @@ It raised two smaller points:
 - That the extension compiles in Xcode. CI's Simulator job does this after landing.
 - That Apple's signing accepts the extension and its Keychain group.
 - That the extension runs, and reads the key while the phone is locked.
+- That a TestFlight build registers. It can't read which of Apple's services it
+  belongs to, because Apple removes that file, so the app takes production. If
+  that were wrong, "Notifications are on" would still show, no notification would
+  come, and the relay's refusals would say `BadDeviceToken`.
 - That Apple takes the relay's key and this app's token.
 - That a tap opens the item from a closed app, and that handled ones go.
 
@@ -143,14 +154,17 @@ It raised two smaller points:
 | Check | Result |
 |---|---|
 | Relay: types and all tests | 971 passed |
-| Native app: types and all tests, with the real core | 180 passed, 2 skipped |
+| Native app: types and all tests | 177 passed, 6 skipped. An earlier run with the real core passed four of those six |
 | `expo prebuild` for iOS, on Linux | The Xcode project has the extension and its Swift. Both entitlement files match what the signing job expects |
 | `expo export` for iOS, then `remote-walk.mjs` and `runner-walk.mjs` on it | Pass. A real runner kept the notice key the stand-in phone made, and signing out deleted it |
 | Workflow lint, and CI's own script checks | Pass |
 
-The two skipped tests need a Mac's Swift and Java. The Swift one opens a notice the
+Two of the skipped tests need a Mac's Swift and Java, the other four the core's
+wasm module, which this ticket doesn't change. The Swift one opens a notice the
 runner's Rust sealed, so **the extension's Swift has not been compiled or run yet**.
 CI's Simulator job does both.
 
-No Rust changed, so its tests weren't run. The fix for the leftover row was made
-after the security review, and has its own test.
+No Rust changed, so its tests weren't run. The fixes for the leftover row, for
+TestFlight builds and for the runner's name were made after the security review,
+and each has its own test. The prebuild and the walks weren't run again after
+the last two.

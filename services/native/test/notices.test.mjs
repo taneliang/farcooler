@@ -105,11 +105,12 @@ test('a phone that can\'t list its notifications stops nothing', async () => {
 
 const TOKEN = 'AB'.repeat(32)
 function registration(over = {}) {
-  const state = { allowed: 'granted', holder: { account: { id: 'u1' }, noticeKeys: ['SHA256:a'] }, status: 200, sent: [], asks: 0, unregistered: 0, environment: 'production' }
+  const state = { allowed: 'granted', holder: { account: { id: 'u1' }, noticeKeys: ['SHA256:a'] }, status: 200, sent: [], asks: 0, unregistered: 0, profile: null }
   const deps = {
     async permission(ask) { if (ask && state.allowed === 'undetermined') { state.asks += 1; state.allowed = state.answer } return state.allowed },
     token: async () => TOKEN,
-    environment: async () => state.environment,
+    simulator: false,
+    profile: async () => state.profile,
     unregister: async () => { state.unregistered += 1 },
     async call(route, body) { state.sent.push([route, body]); await state.wait; return { status: state.status, body: null } },
     ...over,
@@ -136,6 +137,18 @@ test('the relay is told the token, its service and the keys, once until they cha
   assert.equal(state.sent[3][1].keys.length, 16, 'as many as the relay takes')
 })
 
+test('an iPhone whose build has no profile to read, as from TestFlight, registers with Apple\'s production service', async () => {
+  const failing = { profile: async () => { throw new Error('unreadable') } }
+  for (const [profile, over, environment] of [[null, {}, 'production'], ['production', {}, 'production'], ['development', {}, 'development'], ['other', {}, 'production'], [null, failing, 'production']]) {
+    const { state, push } = registration(over)
+    Object.assign(state, { profile, allowed: 'undetermined', answer: 'granted' })
+    await push.tell()
+    assert.equal(push.standing, 'ask', 'Account offers Turn On Notifications')
+    await push.tell(true)
+    assert.deepEqual([push.standing, state.sent.map(([, body]) => body.environment)], ['on', [environment]], String(profile))
+  }
+})
+
 test('iOS asks only on a press, and nothing is sent until the person agrees', async () => {
   const { state, push } = registration()
   Object.assign(state, { allowed: 'undetermined', answer: 'denied' })
@@ -160,10 +173,9 @@ test('a relay with no Apple key, one out of reach, a Simulator and nobody signed
   await push.tell()
   assert.equal(push.standing, 'on', 'tried again, since the relay never took it')
   assert.equal(state.sent.length, 3)
-  const simulator = registration()
-  simulator.state.environment = null
-  await simulator.push.tell()
-  assert.equal(simulator.push.standing, 'none')
+  const simulator = registration({ simulator: true, permission: async () => { throw new Error('asked') } })
+  await simulator.push.tell(true)
+  assert.deepEqual([simulator.push.standing, simulator.state.sent.length], ['none', 0])
   const nobody = registration({ permission: async () => { throw new Error('asked') } })
   nobody.state.holder = null
   await nobody.push.tell()

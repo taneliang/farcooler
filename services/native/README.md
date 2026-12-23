@@ -195,7 +195,9 @@ only this phone holds, and the phone opens it.
 - **To check its Swift:** `node --test test/notice-swift.test.mjs` on a Mac, which
   native.yml's Simulator job does. It opens the fixture the runner's Rust sealed.
 
-Android has none yet. A Simulator can't register with Apple.
+Android has none yet. A Simulator can't register with Apple. On a real iPhone, a
+build with no provisioning profile to read is a TestFlight or App Store one, so
+its token is Apple's production service's (`register.ts`).
 
 ## Over-the-air updates are signed (ov-2007)
 

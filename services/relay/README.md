@@ -390,8 +390,12 @@ The same wakes go to the iPhone app through APNs (`src/app-push.ts`, ov-2075).
 Unlike a Web Push, the push carries what it says: the relay's fixed words
 (`WAKES`), and this phone's own entry of the runner's `sealed`, as it came. The
 app's notification extension opens that on the phone and puts the real words in
-place of the fixed ones (`services/native/modules/fc-device/notify/`). Apple sees
-only the fixed words, and nothing in `src/app-push.ts` reads any others. The
+place of the fixed ones (`services/native/modules/fc-device/notify/`). Of what
+is said, Apple sees only the fixed words, and nothing in `src/app-push.ts` reads
+any others. A runner that joined the account is told of in fixed words too
+(`CONNECTED`), without the name and place a browser is told. Beside the words
+Apple gets the wake's kind, the fingerprint of the phone's session key, and a
+hash that stands for the runner (`apns-collapse-id`). The
 runner still sends `/v1/notify` the retired apps' plain `title` and `subtitle`
 beside `sealed`, which is older than this and goes only to `devices`; registering
 a phone here deletes its row there. A push without a `sealed` entry for that
