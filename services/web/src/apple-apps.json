@@ -2,6 +2,6 @@
   "about": "The Apple apps each app host's passkeys work in (ov-2053), by bundle identifier. The owner's Team ID is TEAM in apple-association.ts. The app host serves these as /.well-known/apple-app-site-association. A runner can't tell an iPhone app from the host's own page, so this list is the only thing that says which apps may ask. Empty: no iPhone app signs in, and the host serves no file.",
   "hosts": {
     "app.farcooler.com": [],
-    "app.canary.farcooler.com": []
+    "app.canary.farcooler.com": ["com.farcooler.ios.canary"]
   }
 }

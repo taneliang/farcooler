@@ -18,7 +18,7 @@ import apps from './apple-apps.json'
 
 /// The owner's Apple Team ID, public once served. Null until the owner gives
 /// it, and then no file is served whatever the list says.
-export const TEAM: string | null = null
+export const TEAM: string | null = 'H6A2TRW47J'
 
 /// One of our bundle identifiers: the app's is `com.farcooler.ios.canary`
 /// (ov-2067) and its test build's `dev.farcooler.spike.test`. No wildcard.

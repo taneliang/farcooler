@@ -50,6 +50,13 @@ describe('apple-app-site-association', () => {
     const hosts: Record<string, string[]> = list.hosts
     expect(Object.keys(hosts).sort()).toEqual(['app.canary.farcooler.com', 'app.farcooler.com'])
     for (const app of Object.values(hosts).flat()) expect(appleAssociation('x', { hosts: { x: [app] } }, MINE)).not.toBeNull()
-    if (TEAM !== null) expect(TEAM).toMatch(/^[A-Z0-9]{10}$/)
+    expect(TEAM).toMatch(/^[A-Z0-9]{10}$/)
+  })
+
+  // Spelled out, not read from app.json: a change to who may use the owner's
+  // passkeys has to change this too (ov-2076).
+  it("canary names the owner's iPhone app and nothing else, and production names none", () => {
+    expect(appleAssociation('app.canary.farcooler.com')).toEqual({ webcredentials: { apps: ['H6A2TRW47J.com.farcooler.ios.canary'] } })
+    expect(appleAssociation('app.farcooler.com')).toBeNull()
   })
 })
