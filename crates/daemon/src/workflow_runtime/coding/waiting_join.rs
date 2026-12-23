@@ -1,5 +1,6 @@
 //! Check whether the landing fold can apply a waiting candidate to the current target.
 use super::{adapters, coding, Error, Exec, Result, Runtime};
+use super::coding_landing::{git_said, named, Unread};
 use super::coding_verbs::PickConflict;
 use farcooler_protocol::workflow_commands::{Action, MAX_BYTES};
 use farcooler_protocol::workflow_config::AdapterConfiguration;
@@ -184,35 +185,45 @@ fn queue_publication_is_current(state: &State, item: &Item, pin: &str) -> bool {
 impl Exec {
     /// Read the authoritative landing head and ensure its commit is available to compare locally.
     pub(in crate::workflow_runtime) async fn landing_head_in_repository(&self, log_key: &str) -> Result<String> {
+        let (_keep, cancel) = tokio::sync::watch::channel(false);
+        self.landing_head_said(log_key, TARGET_WAIT, cancel).await.map_err(|unread| unread.error)
+    }
+
+    /// `landing_head_in_repository`, each call to the remote within `wait` and ended by `cancel`, keeping what git
+    /// said when the head couldn't be read.
+    pub(in crate::workflow_runtime) async fn landing_head_said(&self, log_key: &str, wait: Duration,
+        cancel: tokio::sync::watch::Receiver<bool>) -> std::result::Result<String, Unread>
+    {
         let repository = self.repository();
         let Some(landing) = self.coding.as_ref().and_then(|c| c.landing.as_ref()) else {
-            return queue_git(&repository, &["rev-parse", "--verify", self.landing_ref()], "local landing ref could not be resolved").await;
+            return git_said(&repository, &["rev-parse", "--verify", self.landing_ref()], "local landing ref could not be resolved").await;
         };
-        coding::validate_landing_identity(landing)?;
+        // A pinned identity that isn't valid stays so.
+        coding::validate_landing_identity(landing).map_err(|error| Unread { again: false, ..error.into() })?;
         let log = |op| self.root.join("receipts").join(format!("{}.landing-head-{op}.output", adapters::folder_name(log_key)));
         let head = if coding::landing_url(landing).is_some() {
             let log = log("read");
             let _ = std::fs::remove_file(&log);
-            self.start_head_within(&log, TARGET_WAIT).await?.ok_or(Error::Refused("missing network landing head"))?
+            self.start_head_said(&log, wait, cancel.clone()).await?.ok_or(Error::Refused("missing network landing head"))?
         } else {
-            queue_git(&landing.repository, &["rev-parse", "--verify", &landing.target], "local landing target could not be resolved").await?
+            git_said(&landing.repository, &["rev-parse", "--verify", &landing.target], "local landing target could not be resolved").await?
         };
         if coding::sha(&head) && adapters::git(&repository, &["cat-file", "-e", &format!("{head}^{{commit}}")]).await.is_ok() {
             return Ok(head);
         }
         let log = log("fetch");
         let _ = std::fs::remove_file(&log);
-        let (_keep, cancel) = tokio::sync::watch::channel(false);
-        let fetched = if let Some(url) = coding::landing_url(landing) {
-            self.fetch_target_within(landing, url, &log, TARGET_WAIT).await?
-        } else {
-            let config = adapters::git(&repository, &["config", "--list"]).await?;
-            if super::coding_landing::redirects_transport(&config) {
-                return Err(Error::Refused("local landing config redirects transport"));
-            }
-            self.fetch_local_target(landing, &log, TARGET_WAIT, &cancel).await?
-        };
-        fetched.ok_or(Error::Refused("landing head could not be fetched"))
+        let unfetched = |why| Unread { why, error: Error::Refused("landing head could not be fetched"), again: true };
+        if let Some(url) = coding::landing_url(landing) {
+            return self.fetch_target_said(landing, url, &log, wait, cancel).await?.map_err(unfetched);
+        }
+        let config = git_said(&repository, &["config", "--list"], "the repository's config could not be read").await?;
+        if super::coding_landing::redirects_transport(&config) {
+            return Err(Unread { again: false, ..Error::Refused("local landing config redirects transport").into() });
+        }
+        let fetch = named(&["fetch", &landing.repository.to_string_lossy(), &landing.target]);
+        self.fetch_local_target(landing, &log, wait, &cancel).await
+            .map_err(|error| Unread { why: format!("{fetch} didn’t finish ({error})"), error, again: true })?.map_err(unfetched)
     }
 
     /// Run the same picks as a landing fold in a detached worktree with its own index and HEAD.
@@ -247,12 +258,5 @@ impl Exec {
 }
 
 async fn queue_git(repository: &std::path::Path, args: &[&str], refused: &'static str) -> Result<String> {
-    match crate::git::git(repository, args).await {
-        Ok(output) if output.ok => Ok(output.stdout.trim().into()),
-        Ok(output) => {
-            tracing::debug!(operation = args[0], stderr = %output.stderr, "landing preflight Git refused");
-            Err(Error::Refused(refused))
-        }
-        Err(_) => Err(Error::Refused("Git invocation failed or timed out")),
-    }
+    git_said(repository, args, refused).await.map_err(|unread| unread.error)
 }

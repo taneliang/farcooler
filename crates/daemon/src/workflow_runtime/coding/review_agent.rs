@@ -1,7 +1,27 @@
 //! The range a review sees, plus the agent's brief and changed-path model selection (ov-1071).
 use super::*;
 use super::coding::sha;
+use super::coding_landing::{refusal, unanswered, Unread};
 use crate::review_agent::ReviewOptions;
+
+/// How long a review keeps trying to read its base before the step fails.
+const BASE_PATIENCE: Duration = Duration::from_secs(120);
+/// The wait after the first failed read. Each one after is twice as long, up to `BASE_LONGEST_WAIT`.
+const BASE_FIRST_WAIT: Duration = Duration::from_secs(2);
+const BASE_LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// How long one call to the landing remote may take here. The queue's check allows 5 seconds, which a machine under
+/// load can spend starting ssh.
+const BASE_READ: Duration = Duration::from_secs(30);
+
+/// What came of reading a review's base.
+#[derive(Debug, PartialEq)]
+pub(in crate::workflow_runtime) enum BasePin {
+    Pinned,
+    /// The step was stopped, or the runner is stopping. Nothing has launched.
+    Cancelled,
+    /// It couldn't be read: the sentence for the ticket.
+    Unread(String),
+}
 
 /// The model a review chose by its paths, written once before the reviewer starts, so every later read of the
 /// launch (a settlement, a recovery) names the same one.
@@ -33,15 +53,59 @@ impl Exec {
 
     /// Pin the common ancestor of the candidate and the landing target before launch. The target may
     /// have advanced again after the rebase, so its tip is only an input to this calculation.
-    pub(in crate::workflow_runtime) async fn pin_review_base(&self, binding: &Binding) -> Result<()> {
-        if self.review_base(binding)?.is_some() { return Ok(()); }
+    ///
+    /// A read that fails is tried again, waiting longer each time, until `BASE_PATIENCE` has passed: on a busy
+    /// machine the remote didn't answer in time for four attempts running, and a person had to retry (ov-1787).
+    pub(in crate::workflow_runtime) async fn pin_review_base(&self, binding: &Binding, cancel: &tokio::sync::watch::Receiver<bool>) -> Result<BasePin> {
+        if self.review_base(binding)?.is_some() { return Ok(BasePin::Pinned); }
         let candidate = binding.effect.candidate.as_deref().filter(|c| sha(c))
             .ok_or(Error::Refused("missing review candidate"))?;
-        let head = self.landing_head_in_repository(&binding.effect.id).await?;
-        let base = self.git_recorded(binding, &self.repository(),
-            &["--no-replace-objects", "merge-base", "--all", &head, candidate]).await?;
-        if !sha(&base) { return Err(Error::Refused("review needs a single common ancestor")); }
-        self.write_review_base(binding, base)
+        let (started, patience) = (self.clock.now(), self.due_in(BASE_PATIENCE));
+        let mut wait = BASE_FIRST_WAIT;
+        for tries in 1u32.. {
+            let unread = match self.read_review_base(binding, candidate, cancel).await {
+                Ok(base) => {
+                    self.write_review_base(binding, base)?;
+                    return Ok(BasePin::Pinned);
+                }
+                Err(unread) => unread,
+            };
+            if *cancel.borrow() { return Ok(BasePin::Cancelled); }
+            let last = !unread.again || self.is_due(patience);
+            tracing::warn!(effect = %binding.effect.id, tries, last, error = %unread.error, why = %unread.why, "review base could not be read");
+            if last {
+                let tried = if tries == 1 { String::new() } else {
+                    format!(" after {tries} tries in {} seconds", self.clock.now().duration_since(started).as_secs())
+                };
+                return Ok(BasePin::Unread(format!("Could not determine the review base from the landing target{tried}. {}", unread.why)));
+            }
+            if super::coding_verbs::pause(wait.as_millis() as u64, cancel).await { return Ok(BasePin::Cancelled); }
+            wait = (wait * 2).min(BASE_LONGEST_WAIT);
+        }
+        unreachable!("the loop ends by returning")
+    }
+
+    /// One try at the review base: the landing target's head, and its common ancestor with the candidate.
+    async fn read_review_base(&self, binding: &Binding, candidate: &str, cancel: &tokio::sync::watch::Receiver<bool>)
+        -> std::result::Result<String, Unread>
+    {
+        let head = self.landing_head_said(&binding.effect.id, BASE_READ, cancel.clone()).await?;
+        let args = ["--no-replace-objects", "merge-base", "--all", &head, candidate];
+        let output = self.try_git_output(binding, &self.repository(), &args).await
+            .map_err(|error| Unread { why: unanswered(&args), error, again: true })?;
+        if !output.ok {
+            return Err(Unread { why: refusal(&args, &output), error: Error::Refused("the review's common ancestor could not be read"), again: false });
+        }
+        let base = output.stdout.trim();
+        if !sha(base) { return Err(Unread { again: false, ..Error::Refused("review needs a single common ancestor").into() }); }
+        Ok(base.into())
+    }
+
+    /// Whether a configured reviewer's step ended before anything ran: its base is pinned, then its log made, before
+    /// its process starts. A runner that stopped while the base was being read leaves neither.
+    pub(in crate::workflow_runtime) fn review_never_launched(&self, binding: &Binding) -> Result<bool> {
+        Ok(matches!(binding.effect.kind, EffectKind::Execute(StageKind::Review(Reviewer::Dispatch))) && self.review_base(binding)?.is_none()
+            && !self.process_log(binding).try_exists()? && !self.process_fact_recorded(binding)? && !self.owner_path(binding).try_exists()?)
     }
 
     /// Record the same base for the child before launch so its process fact can be verified on recovery.

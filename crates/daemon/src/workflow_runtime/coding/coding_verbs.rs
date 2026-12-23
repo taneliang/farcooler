@@ -482,11 +482,12 @@ impl Exec {
         self.refuse_redirected_transport(binding).await?;
         let log = self.poll_log(binding, poll);
         if let Some(url) = super::coding::landing_url(identity) { return self.fetch_target(identity, url, &log).await; }
-        self.fetch_local_target(identity, &log, Duration::from_secs(60), cancel).await
+        self.fetch_local_target(identity, &log, Duration::from_secs(60), cancel).await.map(std::result::Result::ok)
     }
 
+    /// Fetch the head of a landing target on this machine. A fetch git refused is what it said.
     pub(in crate::workflow_runtime) async fn fetch_local_target(&self, identity: &CodingLanding, log: &Path, wait: Duration,
-        cancel: &tokio::sync::watch::Receiver<bool>) -> Result<Option<String>>
+        cancel: &tokio::sync::watch::Receiver<bool>) -> Result<std::result::Result<String, String>>
     {
         let local = Self::base_ref(identity);
         let (program, environment) = self.git_environment().await?;
@@ -494,9 +495,11 @@ impl Exec {
             identity.repository.to_string_lossy().into_owned(), format!("+{}:{local}", identity.target)];
         durable(log, b"")?;
         let exit = crate::effect_runner::configured(&self.repository(), &argv, &environment, log, wait, cancel.clone()).await?;
-        if exit != Some(0) { return Ok(None); }
+        if exit != Some(0) {
+            return Ok(Err(super::coding_landing::how_ended(&argv[1..], wait, &Ok(exit), &self.bytes(log).unwrap_or_default())));
+        }
         let head = adapters::git(&self.repository(), &["rev-parse", &local]).await?;
-        Ok(sha(&head).then_some(head))
+        Ok(if sha(&head) { Ok(head) } else { Err("Git fetched the landing target and left no head to read".into()) })
     }
 
     /// Wait for CI on the pushed commit. One effect that looks again and again: a passing run is

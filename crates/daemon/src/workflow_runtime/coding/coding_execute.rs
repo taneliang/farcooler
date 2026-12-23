@@ -3,6 +3,7 @@ use super::*;
 use crate::effect_runner::ProcessExit;
 use super::coding::FileValidation;
 use super::coding::sha;
+use super::review_agent::BasePin;
 use farcooler_store::board_ci::CiStatus;
 use farcooler_protocol::workflow_config::AgentHooks;
 
@@ -758,9 +759,16 @@ impl Exec {
             StageKind::PushBranch | StageKind::OpenPr | StageKind::PrReady | StageKind::AwaitPr =>
                 return self.execute_pr_verb(binding, kind, cancel).await,
             StageKind::Build | StageKind::Check | StageKind::Run | StageKind::Review(_) | StageKind::Ci => {
-                if matches!(kind, StageKind::Review(_)) && let Err(error) = self.pin_review_base(binding).await {
-                    tracing::warn!(effect = %binding.effect.id, %error, "review base could not be pinned");
-                    return self.refuse_unstarted(binding, "Could not determine the review base from the landing target.".into());
+                if matches!(kind, StageKind::Review(_)) {
+                    match self.pin_review_base(binding, &cancel).await {
+                        Ok(BasePin::Pinned) => {}
+                        Ok(BasePin::Cancelled) => return Ok(Outcome::Interrupted),
+                        Ok(BasePin::Unread(why)) => return self.refuse_unstarted(binding, why),
+                        Err(error) => {
+                            tracing::warn!(effect = %binding.effect.id, %error, "review base could not be pinned");
+                            return self.refuse_unstarted(binding, format!("Could not determine the review base from the landing target: {error}."));
+                        }
+                    }
                 }
                 // A repeated Run may still have a writer. Check before touching its tree:
                 // even a preparation failure cannot authorize a retry of that invocation.
@@ -1055,6 +1063,8 @@ impl Exec {
             if unstarted.binding != *binding { return Err(Error::Refused("foreign unstarted refusal")); }
             return Ok(Outcome::SafeFailureBecause(unstarted.why));
         }
+        // The runner stopped, or the step was cancelled, while the review's base was being read (ov-1787).
+        if self.review_never_launched(binding)? { return Ok(Outcome::Interrupted); }
         if matches!(kind, StageKind::Provision) && !self.git_settlement(binding).try_exists()? {
             if let Some(tree) = &binding.effect.tree {
                 // Older daemons refused this before touching the tree, but left no Unstarted receipt (ov-1122).

@@ -942,3 +942,108 @@ async fn a_review_base_read_the_remote_answered_is_kept_when_a_helper_outlives_g
     let read = r.runtime.landing_head_in_repository("wf1:security-review").await;
     assert_eq!(read.unwrap(), expected, "the review's base is read from the head the remote gave");
 }
+
+/// A remote runtime whose ticket has reached its Review step, with the step admitted. The review passes, and leaves
+/// `reviewed` beside the runtime when it runs. The clock stands still until the test drives it.
+async fn at_review() -> (Remote, Definition, crate::clock::TestClock) {
+    use super::scripted_adapter::{self as scripted, Adapter};
+    let mut r = remote("pass").await;
+    let mut config = r.runtime.coding.clone().unwrap();
+    let mut review = config.checks[0].clone();
+    review.argv[2] = "review".into();
+    config.reviewer = Some(CodingReviewer { identity: "reviewer".into(), command: review });
+    let (root, home) = (r.runtime.root.clone(), r.runtime.seams.user_home.clone());
+    std::fs::write(root.join("coding.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+    let mut runtime = Runtime::open(&root).unwrap();
+    runtime.seams.user_home = home;
+    let clock = crate::clock::TestClock::new();
+    runtime.on_clock(&clock);
+    r.runtime = runtime;
+    let mut definition = batched_push(&r.runtime, "any", 5000);
+    let mut review = config.stage("review", StageKind::Review(Reviewer::Dispatch), "coding-review/v1", "reviewer");
+    review.max_attempts = 1;
+    definition.stages.insert(3, review);
+    let reviewed = r._dir.path().join("reviewed");
+    Adapter::of(r._dir.path()).before("review", scripted::step(move |call| {
+        let reviewed = reviewed.clone();
+        async move {
+            let var = |key: &str| call.var(key).unwrap();
+            std::fs::write(reviewed, var("FARCOOLER_BASE")).unwrap();
+            std::fs::write(var("FARCOOLER_RECEIPT"), serde_json::json!({"binding": var("FARCOOLER_OPERATION_BINDING"),
+                "identity": "reviewer", "candidate": var("FARCOOLER_CANDIDATE"), "passed": true, "summary": null}).to_string()).unwrap();
+            Some(0)
+        }
+    }));
+    (r, definition, clock)
+}
+/// Pump until the ticket's next step is its Review, not yet started.
+async fn until_review(runtime: &mut Runtime, definition: &Definition) {
+    super::tests::enqueue(runtime, "w", "one", definition.clone());
+    until(runtime, |s| s.items["one"].stage == 3).await;
+}
+/// Make the stand-in ssh fail its next `times` calls as a dropped connection does.
+fn drop_next(r: &Remote, times: u32) {
+    let (ssh, left) = (r._dir.path().join("ssh"), r._dir.path().join("drops"));
+    std::fs::write(&left, times.to_string()).unwrap();
+    let script = std::fs::read_to_string(&ssh).unwrap().replace("exec /usr/bin/env", &format!(
+        "left=$(cat '{0}')\nif [ \"$left\" -gt 0 ]; then echo $((left - 1)) > '{0}'; echo 'kex_exchange_identification: Connection reset by peer' >&2; exit 255; fi\nexec /usr/bin/env", left.display()));
+    std::fs::write(&ssh, script).unwrap();
+}
+
+/// ov-1787: ov-1776's and ov-1786's review gates failed because the remote didn't answer for a moment.
+#[tokio::test]
+async fn a_review_gate_passes_when_the_remote_fails_twice_then_answers() {
+    let (mut r, definition, clock) = at_review().await;
+    until_review(&mut r.runtime, &definition).await;
+    drop_next(&r, 2);
+    let asked = calls(&r).lines().count();
+    r.runtime.drive_by(Duration::from_secs(4));
+    let started = crate::clock::Clock::now(&clock);
+    let state = until(&mut r.runtime, |s| s.items["one"].phase == Phase::WaitingJoin || s.items["one"].phase == Phase::Failed).await;
+    let item = &state.items["one"];
+    assert_eq!((item.phase, item.failed_reason()), (Phase::WaitingJoin, None));
+    assert_eq!(outbox(&r.runtime, StageKind::Review(Reviewer::Dispatch)), 1, "one step, with no attempt spent");
+    assert_eq!(calls(&r).lines().count() - asked, 3, "two reads that failed, and the one that answered");
+    assert!(crate::clock::Clock::now(&clock).duration_since(started) >= Duration::from_secs(6), "it waited 2 seconds, then 4");
+    assert_eq!(std::fs::read_to_string(r._dir.path().join("reviewed")).unwrap(), head(&r.bare).await);
+}
+
+#[tokio::test]
+async fn a_review_gate_tries_for_two_minutes_then_names_the_git_command_its_exit_and_stderr() {
+    let (mut r, definition, clock) = at_review().await;
+    until_review(&mut r.runtime, &definition).await;
+    let binding = admitted(&r.runtime).await;
+    std::fs::write(r._dir.path().join("refuse-all"), "").unwrap();
+    let (_hold, cancel) = tokio::sync::watch::channel(false);
+    let asked = calls(&r).lines().count();
+    let started = crate::clock::Clock::now(&clock);
+    let run = super::execution::WAIT_CLOCK.scope(std::sync::Arc::new(clock.clone()), r.runtime.execute_coding("w", &binding, cancel));
+    let outcome = tokio::select! { biased; done = run => done.unwrap(), never = clock.drive(Duration::from_secs(2)) => match never {},
+        _ = async { loop { clock.asleep(Duration::from_secs(30)).await; clock.advance(Duration::from_secs(1)); tokio::task::yield_now().await; } } => unreachable!() };
+    let Outcome::SafeFailureBecause(why) = outcome else { panic!("{outcome:?}") };
+    let waited = crate::clock::Clock::now(&clock).duration_since(started);
+    assert!(waited >= Duration::from_secs(120), "it gave up after {waited:?}");
+    // Waits of 2, 4, 8, 16, 30, 30 and 30 seconds pass the two minutes at the eighth read.
+    assert_eq!(calls(&r).lines().count() - asked, 8, "{why}");
+    let url = r.runtime.coding.as_ref().unwrap().landing.as_ref().unwrap().repository.display().to_string();
+    assert!(why.contains(&format!("`git ls-remote --refs {url} refs/heads/main` exited with 128: ")), "{why}");
+    assert!(why.contains("Permission denied (publickey)"), "{why}");
+    assert!(why.contains("after 8 tries"), "{why}");
+    assert!(farcooler_workflow::valid_rework_reason(&why), "it can go on the ticket: {why}");
+    assert_eq!(r.runtime.reconcile_coding(&binding).await.unwrap(), Outcome::SafeFailureBecause(why), "a restart reads the same");
+}
+
+/// The wait can be two minutes long, so a runner that stops during it, cleanly or not, resumes the step.
+#[tokio::test]
+async fn a_review_stopped_while_its_base_is_unread_is_interrupted_not_uncertain() {
+    let (mut r, definition, clock) = at_review().await;
+    until_review(&mut r.runtime, &definition).await;
+    let binding = admitted(&r.runtime).await;
+    std::fs::write(r._dir.path().join("refuse-all"), "").unwrap();
+    let (stop, cancel) = tokio::sync::watch::channel(false);
+    let run = super::execution::WAIT_CLOCK.scope(std::sync::Arc::new(clock.clone()), r.runtime.execute_coding("w", &binding, cancel));
+    let (outcome, ()) = tokio::join!(run, async { clock.asleep(Duration::from_secs(2)).await; stop.send_replace(true); });
+    assert_eq!(outcome.unwrap(), Outcome::Interrupted);
+    assert_eq!(r.runtime.reconcile_coding(&binding).await.unwrap(), Outcome::Interrupted, "a crash leaves the same evidence");
+    assert!(!r._dir.path().join("reviewed").exists(), "nothing was launched");
+}
