@@ -19,7 +19,7 @@ use crate::paths;
 use crate::tmux_runner::TmuxRunner;
 
 mod fanout;
-mod typed;
+pub(crate) mod typed;
 
 pub use fanout::fanout_binary;
 

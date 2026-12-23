@@ -290,7 +290,11 @@ impl Rpc {
                     return Err(DomainError::InvalidArgument { what: "payload" });
                 };
                 svc.runtime().live_pane(id)?;
-                let writer = self.terminal_write_admission(id, req.expected_lease_generation).await?;
+                // A page's focus and mouse reports come this way too, and aren't typing (ov-1718).
+                let typed = crate::runtime::typed::typed(&p.payload);
+                svc.store.get_terminal(id)?;
+                let writer = svc.sessions().terminal_writers
+                    .write(id, &self.session, &self.push, req.expected_lease_generation, typed).await?;
                 svc.send_bytes(id, &p.payload).await?;
                 drop(writer);
                 if req.expected_lease_generation.is_some() {

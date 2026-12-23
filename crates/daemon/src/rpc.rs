@@ -802,7 +802,7 @@ impl Rpc {
     ) -> Result<crate::terminal_writers::WriteGuard> {
         self.service.store.get_terminal(id)?;
         self.service.sessions().terminal_writers
-            .write(id, &self.session, &self.push, generation).await
+            .write(id, &self.session, &self.push, generation, true).await
     }
 
     /// The family links, tried one after another (ov-2012). A link that awaited

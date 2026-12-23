@@ -166,6 +166,10 @@ pub(crate) fn said_about(what: &str) -> Option<&'static str> {
         "prompt" => "the agent is showing a question, a menu or a panel. answer it in the terminal first",
         "draft" => "there's a draft in the agent's box. send or clear it first, or bring it here",
         "typing" => "someone typed in the agent's pane in the last 3 seconds, so nothing was sent. try again once they stop",
+        // Only a client that typed or sent something there is in the way: one that just shows it isn't (ov-1718).
+        "writer_busy" => "another client has typed or sent a message in this terminal and still holds its input, so nothing was sent. \
+             close the terminal there to release it, or choose Take Over on its page and send from there",
+        "writer_taken_over" => "another client took over this terminal, so nothing was sent. close the terminal there to release it",
         other => return tell::said_about(other),
     })
 }
@@ -191,6 +195,7 @@ mod tests {
             "busy", "prompt", "draft", "typing", "not_an_agent", "process_unreadable", "unfamiliar", "unproven", "too_long", "command",
             "not_running", "paste_left", "left_at_shell", "dialog", "unconfirmed", "handoff", "unsupported", "unconfirmable",
             "images_too_large", "image_too_large", "images", "image", "files", "file", "backslash", "picker", "too_tall",
+            "writer_busy", "writer_taken_over",
         ] {
             let said = said_about(what).unwrap_or_else(|| panic!("no line for {what}"));
             assert!(!said.ends_with('.') && said.chars().next().is_some_and(char::is_lowercase), "{said}");

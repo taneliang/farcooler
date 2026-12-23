@@ -12,7 +12,9 @@
 //! The stand-in writes down what it was started with, which is what a real
 //! harness would have been started with: its directory, its arguments and
 //! the variables the orchestrator recipe exports. Then it waits, like the
-//! unit tests' stub.
+//! unit tests' stub. Started as `claude:opus`, it goes on as the unit tests'
+//! `stand_in.pl` instead: a claude to talk to, which draws its box and keeps
+//! its session registry as the real one does (ov-1718).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -37,6 +39,7 @@ static STAND_IN: LazyLock<PathBuf> = LazyLock::new(|| {
     std::fs::create_dir_all(dir).unwrap();
     let script = dir.join("an-orchestrator-stand-in");
     let private = dir.join(format!("an-orchestrator-stand-in.{}", std::process::id()));
+    a_claude_to_talk_to(dir);
     std::fs::write(
         &private,
         "#!/bin/sh\n\
@@ -48,6 +51,12 @@ static STAND_IN: LazyLock<PathBuf> = LazyLock::new(|| {
            echo \"actor=$FARCOOLER_ACTOR\"\n\
            echo \"claude_md=$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD\"\n\
          } > \"$out.tmp\" && mv \"$out.tmp\" \"$out\"\n\
+         case \" $* \" in *\" --model opus \"*)\n\
+           home=\"$(dirname \"$FARCOOLER_CHARTER\")\"\n\
+           mkdir -p \"$home/claude-config\"\n\
+           export CLAUDE_CONFIG_DIR=\"$home/claude-config\"\n\
+           exec \"$(dirname \"$0\")/talks/claude\" \"$(dirname \"$0\")/talks/stand_in.pl\" claude \"$home/claude-control\" \"$home/claude-log\";;\n\
+         esac\n\
          exec /bin/sleep 600\n",
     )
     .unwrap();
@@ -63,6 +72,23 @@ static STAND_IN: LazyLock<PathBuf> = LazyLock::new(|| {
     unsafe { std::env::set_var("FARCOOLER_STAND_IN_AGENT", program) };
     script
 });
+
+/// `talks/claude`, a copy of perl under claude's name, which is how the daemon
+/// knows the agent in front, and the `stand_in.pl` it runs. Copied by `cp`
+/// and renamed, so no process here ever holds the program open to write
+/// (ETXTBSY) and another test process never runs half of it.
+fn a_claude_to_talk_to(dir: &Path) {
+    let talks = dir.join("talks");
+    std::fs::create_dir_all(&talks).unwrap();
+    let private = |name: &str| talks.join(format!("{name}.{}", std::process::id()));
+    let (program, script) = (private("claude"), private("stand_in.pl"));
+    let perl = farcooler_core::programs::find("perl").expect("perl");
+    let copied = std::process::Command::new("cp").arg(perl).arg(&program).status().expect("cp");
+    assert!(copied.success(), "{copied}");
+    std::fs::write(&script, include_str!("../../src/watch/answer_wake/stand_in.pl")).unwrap();
+    std::fs::rename(&program, talks.join("claude")).unwrap();
+    std::fs::rename(&script, talks.join("stand_in.pl")).unwrap();
+}
 
 /// Whether the daemon takes `path` as a stand-in: letters, digits and
 /// `/._-` only (`stand_in_program`).
@@ -128,6 +154,8 @@ struct Harness {
     /// The daemon's service, for the board writes this client's scope
     /// doesn't reach.
     service: Arc<Service>,
+    /// Its loop runs only in a test that starts it (`Watcher::run`).
+    watcher: Arc<farcooler_daemon::watch::Watcher>,
 }
 
 impl Drop for Harness {
@@ -165,6 +193,7 @@ async fn start() -> Harness {
     let held = service.clone();
     let server = UnixListenerServer::bind(&socket).expect("bind");
     let watcher = farcooler_daemon::watch::Watcher::new(service.clone());
+    let watching = watcher.clone();
     tokio::spawn(async move {
         let _ = server
             .serve(move |_| {
@@ -181,7 +210,7 @@ async fn start() -> Harness {
             .await;
     });
     tokio::task::yield_now().await;
-    Harness { dir, socket, tmux_socket, repo, repository, service: held }
+    Harness { dir, socket, tmux_socket, repo, repository, service: held, watcher: watching }
 }
 
 /// The repository's Main workspace, as a client lists it.
@@ -350,6 +379,90 @@ async fn a_claude_orchestrator_is_started_from_its_home_with_the_recipe() {
     assert_eq!(value(&record, "claude_md"), ["1"]);
     // Its first turn runs the manager skill: the prompt is the last argument.
     assert_eq!(args.last(), Some(&"/farcooler:manager"), "{args:?}");
+}
+
+/// `terminal.tell` or `terminal.compose`, as the CLI sends it, asked again
+/// while the orchestrator isn't idle yet by the watcher's own reading.
+async fn say(client: &mut SocketClient, method: &str, terminal: &bytes::Bytes, text: &str) {
+    use farcooler_protocol::v1::{AgentPrompt, AgentPromptBlock, agent_prompt_block::Content};
+    let mut last = None;
+    for _ in 0..300 {
+        let mut ask = request(method);
+        ask.target_resource_id = Some(terminal.clone());
+        ask.payload = Some(request::Payload::AgentPrompt(AgentPrompt {
+            terminal_id: terminal.clone(),
+            blocks: vec![AgentPromptBlock { content: Some(Content::Text(text.into())) }],
+            ..Default::default()
+        }));
+        match client.call(ask).await {
+            Ok(_) => return,
+            // Still coming up: its box isn't drawn, or the watcher hasn't read it.
+            Err(ClientError::Daemon { what, .. })
+                if ["busy", "not_an_agent", "unfamiliar", "unproven", "prompt"].contains(&what.as_str()) => last = Some(what),
+            Err(e) => panic!("{method} was refused: {e:?}"),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    panic!("{method} was never taken: {last:?}");
+}
+
+/// ov-1718: an orchestrator just started, idle at its box, no hook ever heard
+/// from it, takes a tell and a composed message, while a browser that has
+/// only shown its terminal holds that terminal's input. On Linux its registry
+/// says when it started in clock ticks (`stand_in.pl`), which once read as no
+/// session at all. The browser still has its input after; once someone types
+/// there, a tell is refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tell_reaches_an_orchestrator_just_started_with_a_browser_on_it() {
+    use farcooler_protocol::v1::{TerminalWrite, TerminalWriterRequest, terminal_writer_request::Action};
+    let h = start().await;
+    let running = tokio::spawn(h.watcher.clone().run());
+    let mut browser = Client::connect(&h.socket, "test-browser", "0.0.0").await.expect("connect");
+    let main = main_workspace(&h, &mut browser).await;
+    let orchestrator = start_orchestrator(&mut browser, main.id.clone(), "claude:opus", false).await.expect("started");
+    let home = home(&h, &workspace_id(&main));
+
+    let watch = |action: Action| {
+        let mut ask = request("terminal.writer");
+        ask.target_resource_id = Some(orchestrator.id.clone());
+        ask.payload = Some(request::Payload::TerminalWriter(TerminalWriterRequest { action: action as i32 }));
+        ask
+    };
+    let lease = |reply: farcooler_protocol::v1::Result| match reply.value {
+        Some(result::Value::TerminalWriter(state)) => state.generation,
+        other => panic!("wrong result: {other:?}"),
+    };
+    let held = lease(browser.call(watch(Action::Watch)).await.expect("watched"));
+    assert!(held.is_some(), "the browser can type at once");
+    let mut types = request("terminal.write");
+    types.target_resource_id = Some(orchestrator.id.clone());
+    types.expected_lease_generation = held;
+    let bytes = |b: &'static [u8]| Some(request::Payload::TerminalWrite(TerminalWrite { payload: bytes::Bytes::from_static(b) }));
+
+    for (method, text) in [("terminal.tell", "what is next?"), ("terminal.compose", "and after that?")] {
+        // As `farcooler terminal` does it: a connection for one call.
+        let mut cli = Client::connect(&h.socket, "farcooler-cli", "0.0.0").await.expect("connect");
+        say(&mut cli, method, &orchestrator.id, text).await;
+        // The browser's page takes focus, which its terminal reports by itself.
+        types.payload = bytes(b"\x1b[I");
+        browser.call(types.clone()).await.expect("the browser still has its input");
+    }
+    let log = std::fs::read_to_string(home.join("claude-log")).unwrap();
+    let submitted: Vec<&str> = log.lines().filter_map(|l| l.strip_prefix("SUBMIT ")).collect();
+    assert_eq!(submitted, ["what is next?", "and after that?"], "{log}");
+    assert_eq!(lease(browser.call(watch(Action::Status)).await.unwrap()), held);
+
+    types.payload = bytes(b"x");
+    browser.call(types).await.expect("typed");
+    let mut cli = Client::connect(&h.socket, "farcooler-cli", "0.0.0").await.expect("connect");
+    let mut write = request("terminal.write");
+    write.target_resource_id = Some(orchestrator.id.clone());
+    write.payload = bytes(b"y");
+    match cli.call(write).await {
+        Err(ClientError::Daemon { what, .. }) => assert_eq!(what, "writer_busy"),
+        other => panic!("someone typed in the browser: {other:?}"),
+    }
+    running.abort();
 }
 
 /// Every harness starts on its own spelling of the manager skill, as its

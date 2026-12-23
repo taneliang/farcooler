@@ -2520,7 +2520,9 @@ message TerminalWriterRequest {
     CLAIM = 1;
     TAKE_OVER = 2;
     RELEASE = 3;
-    // Claim and receive invalidations on this connection until RELEASE.
+    // Claim and receive invalidations on this connection until RELEASE. Until
+    // something is typed, a lease taken this way blocks no other client's
+    // message.
     WATCH = 4;
   }
   Action action = 1;

@@ -744,6 +744,7 @@ The MVP guarantee is precise:
 - A daemon restart reattaches to the host session and to panes proven by exact tags to belong to the same daemon identity and tmux socket. Host reboot or tmux-server loss derives them **lost**. Identity is never adopted from names, indexes, or PID values alone.
 - A daemon upgrade may proceed only after an acceptance test proves reattachment across the exact old and new version pair; otherwise the user can defer or explicitly accept termination.
 - One protocol client holds the writer lease for a terminal; all other attached protocol clients are read-only. The lease binds clients speaking the Far Cooler protocol. It does not bind `farcooler attach` or raw tmux, which are same-user shells outside enforcement.
+- Showing a terminal isn't writing to it. A client that watches an empty lease holds it so a person can type at once, but until something is typed there it blocks no other client's message (ov-1718).
 - A writer can release the lease or another client can explicitly take over. The old writer is revoked before the new lease becomes active.
 - A disconnected writer lease expires after 30 seconds. Clients display writer ownership at all times.
 - Terminal sizing follows tmux's “latest active viewer” model and is independent of the writer lease. The most recently active control-scoped client displaying that terminal controls its canonical columns and rows; other viewers adapt until they become active.

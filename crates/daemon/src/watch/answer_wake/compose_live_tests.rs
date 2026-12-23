@@ -134,6 +134,29 @@ fn compose(pane: &Terminal, text: &str, pasted: &[&str]) -> pb::Request {
 /// The real claude in `pane`, idle at an empty box, its hooks heard as the
 /// daemon would hear them.
 async fn start(b: &Board, pane: &Terminal, port: u16) {
+    let (session, heard) = launch(b, pane, port).await;
+    let asks = b.svc.hooks().asks().clone();
+    asks.heard(&session, false);
+    asks.turn_bounded(&session);
+    tokio::spawn(async move {
+        let mut seen = 0;
+        loop {
+            let said = std::fs::read_to_string(&heard).unwrap_or_default();
+            let lines: Vec<&str> = said.lines().filter(|l| !l.is_empty()).collect();
+            for (n, line) in lines.iter().enumerate().skip(seen) {
+                let Ok(payload) = serde_json::from_str::<serde_json::Value>(line) else { break };
+                asks.prompted(&session, payload["prompt"].as_str().unwrap_or_default(), Some(&format!("turn-{n}")));
+                seen = n + 1;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    idle(b, pane).await;
+}
+
+/// The real claude in `pane`, up: its session, and the file its
+/// `UserPromptSubmit` hook writes, which the daemon hears nothing of.
+async fn launch(b: &Board, pane: &Terminal, port: u16) -> (String, PathBuf) {
     let claude = live::installed("claude");
     let config = b.dir.path().join("claude-config");
     let home = b.dir.path().join("claude-home");
@@ -179,23 +202,7 @@ async fn start(b: &Board, pane: &Terminal, port: u16) {
     }
     let screen = b.svc.screen(pane.id).await.unwrap().0;
     let session = session.unwrap_or_else(|| panic!("claude registered no session: {screen}"));
-    let asks = b.svc.hooks().asks().clone();
-    asks.heard(&session, false);
-    asks.turn_bounded(&session);
-    tokio::spawn(async move {
-        let mut seen = 0;
-        loop {
-            let said = std::fs::read_to_string(&heard).unwrap_or_default();
-            let lines: Vec<&str> = said.lines().filter(|l| !l.is_empty()).collect();
-            for (n, line) in lines.iter().enumerate().skip(seen) {
-                let Ok(payload) = serde_json::from_str::<serde_json::Value>(line) else { break };
-                asks.prompted(&session, payload["prompt"].as_str().unwrap_or_default(), Some(&format!("turn-{n}")));
-                seen = n + 1;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    });
-    idle(b, pane).await;
+    (session, heard)
 }
 
 /// Wait for claude to be between turns at an empty box, as the watcher reads.
@@ -264,4 +271,28 @@ async fn compose_live_typed_arrives_as_typed_and_a_paste_as_a_paste() {
     assert!(inside.contains(&log), "{inside}");
     assert!(before.contains("MIXED look at this:") && !before.contains("PASTEDLOG"), "{before}");
     assert!(after.contains("and tell me why.") && !after.contains("PASTEDLOG"), "{after}");
+}
+
+/// ov-1718: the real claude as a workspace's orchestrator, at its first empty
+/// box and never heard from by a hook, takes a tell.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "starts the real claude against a stand-in model; run with FARCOOLER_LIVE_AGENTS=1 and --ignored"]
+async fn compose_live_a_tell_reaches_a_fresh_orchestrator() {
+    if !live::enabled("compose_live_a_tell_reaches_a_fresh_orchestrator") {
+        return;
+    }
+    let b = board().await;
+    let (port, asked) = model().await;
+    let pane = b.orchestrator().await;
+    launch(&b, &pane, port).await;
+    idle(&b, &pane).await;
+    let told = b.watcher.tell_into(pane.id, "FRESH what is next?", super::route::Author::Person).await;
+    assert_eq!(told.expect("told"), Turn::Between, "{}", b.svc.screen(pane.id).await.unwrap().0);
+    for _ in 0..300 {
+        if received(&asked, "FRESH").is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("it never reached the model: {}", b.svc.screen(pane.id).await.unwrap().0);
 }

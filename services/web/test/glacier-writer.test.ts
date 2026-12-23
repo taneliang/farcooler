@@ -20,11 +20,12 @@ const BUSY = 'Another client is writing to this terminal.'
 const FREE = 'This terminal is available for input.'
 
 /// One runner's lease on terminal `orch`, as farcoolerd keeps it (terminal_writers.rs): a write with no writer takes
-/// it, Watch registers and claims an empty one, Take Over moves it and tells the other watchers,
+/// it, Watch registers and claims an empty one, Take Over moves it and tells the other watchers. A lease Watch gave
+/// blocks no message until its device writes, and a device that sent past it takes it by watching (ov-1718);
 /// and Release drops the connection from the watchers and empties a lease it holds. Each connection is its own `me`;
 /// `drop` ends one, with its watch, its lease and what it was displaced from.
 function runnerWithLease() {
-  const lease = { writer: null as string | null, watching: new Set<string>(), displaced: new Set<string>(), agentDown: false, failing: false }
+  const lease = { writer: null as string | null, viewing: false, passed: new Set<string>(), watching: new Set<string>(), displaced: new Set<string>(), agentDown: false, failing: false }
   const told = new Map<string, (terminal: string | null) => void>()
   const sent: [string, string][] = []
   const calls: [string, string][] = []
@@ -35,6 +36,8 @@ function runnerWithLease() {
   const take = (me: string) => {
     if (lease.writer && lease.writer !== me) lease.displaced.add(lease.writer)
     lease.writer = me
+    lease.viewing = false
+    lease.passed.delete(me)
     lease.displaced.delete(me)
     for (const other of lease.watching) if (other !== me) told.get(other)?.('orch')
   }
@@ -46,6 +49,7 @@ function runnerWithLease() {
   }
   const drop = (me: string) => {
     lease.displaced.delete(me)
+    lease.passed.delete(me)
     empty(me)
     told.delete(me)
   }
@@ -55,10 +59,12 @@ function runnerWithLease() {
     needsYou: async () => '{"items":[]}',
     boardSummary: async () => '{}',
     compose: async (_terminal, text) => {
-      if (lease.writer && lease.writer !== me) {
+      if (lease.writer && lease.writer !== me && lease.viewing) lease.passed.add(me)
+      else if (lease.writer && lease.writer !== me) {
         throw Object.assign(new Error('refused'), { what: lease.displaced.has(me) ? 'writer_taken_over' : 'writer_busy' })
       }
       if (!lease.writer) take(me)
+      if (lease.writer === me) lease.viewing = false
       // farcoolerd admits the write to the lease before the agent's checks.
       if (lease.agentDown) throw Object.assign(new Error('refused'), { what: 'not_running' })
       sent.push([me, text])
@@ -70,7 +76,10 @@ function runnerWithLease() {
       if (action === 'take-over' && lease.writer !== me) take(me)
       if (action === 'watch') {
         lease.watching.add(me)
-        if (!lease.writer) take(me)
+        if (!lease.writer) {
+          take(me)
+          lease.viewing = true
+        } else if (lease.writer !== me && lease.viewing && lease.passed.has(me)) take(me)
       }
       if (action === 'release') empty(me)
       return view(me)
@@ -300,6 +309,21 @@ describe('the orchestrator from any device', () => {
     await on(fake.device('phone')).actions.say('orch', 'two')
     await settle()
     expect(laptop.viewing()).toBe(`Viewer · ${TOOK}`)
+  })
+
+  it('sends past a laptop that only shows the orchestrator, and is the writer after', async () => {
+    const fake = runnerWithLease()
+    const opened = split(fake.device('laptop'))
+    await settle()
+    expect([fake.lease.writer, opened.input()]).toEqual(['laptop', 'writable'])
+    const phone = on(fake.device('phone'))
+    phone.actions.watchWriter('orch')
+    expect(await phone.actions.say('orch', 'Anything blocked?')).toBe(null)
+    await settle()
+    expect(fake.calls).not.toContainEqual(['phone', 'take-over'])
+    expect(fake.lease.writer).toBe('phone')
+    expect(phone.viewing()).toBeUndefined()
+    expect(opened.input()).toBe('viewing')
   })
 
   it('gives the lease up when a split closes over a pane that never wrote', async () => {

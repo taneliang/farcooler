@@ -277,7 +277,7 @@ async fn ov_1499_an_abandoned_compose_is_logged() {
     let sessions = svc.sessions();
     let other = sessions.open(None);
     let (push, _events) = farcooler_transport::push_queue(1024);
-    let _held = sessions.terminal_writers.write(terminal, &other, &push, None).await.unwrap();
+    let _held = sessions.terminal_writers.write(terminal, &other, &push, None, true).await.unwrap();
 
     let factory = RpcFactory::new(svc.clone(), crate::watch::Watcher::new(svc.clone()),
         Arc::new(tokio::sync::Notify::new()), Peer { client_id: None, scope: Scope::HostAdmin });

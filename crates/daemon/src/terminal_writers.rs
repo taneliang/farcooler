@@ -1,6 +1,16 @@
 //! Terminal input leases shared by connections from one app instance.
 //! The same per-pane lock covers the lease check and delivery, so a takeover
 //! cannot overtake an admitted write.
+//!
+//! **Viewing isn't writing** (ov-1718). `Watch` gives a viewer an empty lease,
+//! so a browser can type the moment its page is up. Until it does, that lease
+//! keeps nobody out: another client's write with no generation of its own (a
+//! `terminal tell`, a composed message, `terminal send`) passes it, under the
+//! same lock, and the viewer still holds it after. Typing makes it the
+//! viewer's own; what its terminal sends by itself (focus and mouse reports,
+//! `runtime::typed`) doesn't. A client that wrote past a viewer and then
+//! watches is a page a person sends from, and takes the lease from the viewer
+//! as the first writer would.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,11 +40,14 @@ pub(crate) struct WriteGuard {
 struct Slot {
     writer: Option<Writer>,
     watching: Vec<WriterConnection>,
+    /// Connections that wrote past a viewer's lease and hold none.
+    passed: Vec<Weak<Session>>,
 }
 
 impl Slot {
     fn prune(&mut self, id: Uuid) {
         self.watching.retain(|watcher| watcher.live_session().is_some());
+        self.passed.retain(|session| session.upgrade().is_some_and(|session| !session.is_closed()));
         if self.writer.as_mut().is_some_and(|writer| !writer.keep_live_connections()) {
             self.writer = None;
             self.changed(id, None);
@@ -61,6 +74,8 @@ impl Slot {
 struct Writer {
     connections: Vec<WriterConnection>,
     generation: u64,
+    /// Given by `Watch`, and nothing typed under it since.
+    viewing: bool,
 }
 
 struct WriterConnection {
@@ -122,6 +137,7 @@ impl TerminalWriters {
         let mut writer = Writer {
             connections: Vec::new(),
             generation: self.next_generation.fetch_add(1, Ordering::Relaxed) + 1,
+            viewing: false,
         };
         writer.join(id, session, push);
         writer
@@ -145,12 +161,24 @@ impl TerminalWriters {
             }
         }
         let ours = lease.writer.as_ref().is_some_and(|w| w.is_ours(session));
+        if ours
+            && matches!(action, Action::Claim | Action::TakeOver)
+            && let Some(writer) = lease.writer.as_mut()
+        {
+            writer.viewing = false;
+        }
+        let over_a_viewer = action == Action::Watch
+            && !ours
+            && lease.writer.as_ref().is_some_and(|writer| writer.viewing)
+            && lease.passed.iter().any(|passed| passed.ptr_eq(&Arc::downgrade(session)));
         let changed = match action {
             Action::Claim | Action::Watch if lease.writer.is_none() => {
-                lease.writer = Some(self.grant(id, session, push));
+                let mut writer = self.grant(id, session, push);
+                writer.viewing = action == Action::Watch;
+                lease.writer = Some(writer);
                 true
             }
-            Action::TakeOver if !ours => {
+            Action::TakeOver | Action::Watch if over_a_viewer || (action == Action::TakeOver && !ours) => {
                 if let Some(previous) = lease.writer.replace(self.grant(id, session, push)) {
                     previous.displace(id);
                 }
@@ -163,6 +191,8 @@ impl TerminalWriters {
             _ => false,
         };
         if changed {
+            let weak = Arc::downgrade(session);
+            lease.passed.retain(|passed| !passed.ptr_eq(&weak));
             lease.changed(id, Some(session));
         }
         let generation = lease.writer.as_mut().filter(|w| w.is_ours(session)).map(|w| {
@@ -185,15 +215,28 @@ impl TerminalWriters {
         })
     }
 
+    /// Admit a write, and claim an empty lease for it. `typed` is false for
+    /// bytes a terminal sent by itself, which leave a viewer a viewer.
     pub(crate) async fn write(
         &self,
         id: Uuid,
         session: &Arc<Session>,
         push: &PushSender,
         generation: Option<u64>,
+        typed: bool,
     ) -> Result<WriteGuard> {
-        let mut guard = self.check(id, session, generation).await?;
+        let mut lease = self.current(id, session).await?;
+        if generation.is_none() && lease.writer.as_ref().is_some_and(|w| w.viewing && !w.is_ours(session)) {
+            let weak = Arc::downgrade(session);
+            if !lease.passed.iter().any(|passed| passed.ptr_eq(&weak)) {
+                session.track_terminal_writer(id);
+                lease.passed.push(weak);
+            }
+            return Ok(WriteGuard { lease });
+        }
+        let mut guard = Self::admit(id, session, generation, lease)?;
         if let Some(writer) = guard.lease.writer.as_mut() {
+            writer.viewing &= !typed;
             writer.join(id, session, push);
         } else {
             guard.lease.writer = Some(self.grant(id, session, push));
@@ -211,6 +254,15 @@ impl TerminalWriters {
         generation: Option<u64>,
     ) -> Result<WriteGuard> {
         let lease = self.current(id, session).await?;
+        Self::admit(id, session, generation, lease)
+    }
+
+    fn admit(
+        id: Uuid,
+        session: &Arc<Session>,
+        generation: Option<u64>,
+        lease: OwnedMutexGuard<Slot>,
+    ) -> Result<WriteGuard> {
         match lease.writer.as_ref() {
             Some(w) if w.is_ours(session) => {
                 if let Some(generation) = generation {
@@ -332,7 +384,7 @@ mod tests {
         let idle = leases.access(id, &viewer, &viewer_push, Action::Status, None).await.unwrap();
         assert_eq!((idle.generation, idle.occupied), (None, false), "status stays read-only");
 
-        drop(leases.write(id, &owner, &owner_push, None).await.unwrap());
+        drop(leases.write(id, &owner, &owner_push, None, true).await.unwrap());
         changed(&mut viewer_events, id).await;
         leases.access(id, &next, &next_push, Action::TakeOver, None).await.unwrap();
         changed(&mut viewer_events, id).await;
@@ -344,5 +396,73 @@ mod tests {
         leases.access(id, &owner, &owner_push, Action::Claim, None).await.unwrap();
         assert!(tokio::time::timeout(Duration::from_millis(20), viewer_events.recv()).await.is_err(),
             "a hidden pane no longer watches this lease");
+    }
+
+    /// A page that only shows a terminal doesn't keep another client's message
+    /// out, and keeps its lease; once someone types in it, it does (ov-1718).
+    #[tokio::test]
+    async fn ov_1718_a_viewer_that_never_typed_blocks_no_message() {
+        let sessions = Sessions::new();
+        let leases = &sessions.terminal_writers;
+        let (viewer, teller) = (sessions.open(None), sessions.open(None));
+        let (viewer_push, mut viewer_events) = push_queue(1024);
+        let (teller_push, _teller_events) = push_queue(1024);
+        let id = Uuid::now_v7();
+        let held = leases.access(id, &viewer, &viewer_push, Action::Watch, None).await.unwrap().generation;
+        assert!(held.is_some(), "a viewer can type at once");
+
+        for _ in 0..2 {
+            drop(leases.write(id, &teller, &teller_push, None, true).await.expect("past a viewer"));
+            // Focus and mouse reports go out with the page's generation.
+            drop(leases.write(id, &viewer, &viewer_push, held, false).await.unwrap());
+        }
+        // A stale generation is still refused.
+        assert!(leases.write(id, &teller, &teller_push, Some(99), true).await.is_err());
+        let after = leases.access(id, &viewer, &viewer_push, Action::Status, None).await.unwrap();
+        assert_eq!(after.generation, held, "the viewer's lease is untouched");
+        assert!(tokio::time::timeout(Duration::from_millis(20), viewer_events.recv()).await.is_err(), "and it's told nothing");
+
+        drop(leases.write(id, &viewer, &viewer_push, held, true).await.unwrap());
+        let refused = leases.write(id, &teller, &teller_push, None, true).await.err().expect("someone typed there");
+        assert_eq!(refused.what(), "writer_busy");
+    }
+
+    /// Asking for input is as good as typing.
+    #[tokio::test]
+    async fn ov_1718_a_claimed_lease_is_kept_from_others() {
+        let sessions = Sessions::new();
+        let leases = &sessions.terminal_writers;
+        let (viewer, teller) = (sessions.open(None), sessions.open(None));
+        let (push, _events) = push_queue(1024);
+        for action in [Action::Claim, Action::TakeOver] {
+            let id = Uuid::now_v7();
+            leases.access(id, &viewer, &push, Action::Watch, None).await.unwrap();
+            leases.access(id, &viewer, &push, action, None).await.unwrap();
+            assert!(leases.write(id, &teller, &push, None, true).await.is_err(), "{action:?}");
+        }
+    }
+
+    /// A page that sent a message past a viewer, and then watches, is the
+    /// writer, not a viewer of a page nobody typed in. One that only watches
+    /// takes nothing.
+    #[tokio::test]
+    async fn ov_1718_a_page_that_wrote_past_a_viewer_takes_its_lease_by_watching() {
+        let sessions = Sessions::new();
+        let leases = &sessions.terminal_writers;
+        let (viewer, phone) = (sessions.open(None), sessions.open(None));
+        let (viewer_push, mut viewer_events) = push_queue(1024);
+        let (phone_push, _phone_events) = push_queue(1024);
+        let id = Uuid::now_v7();
+        leases.access(id, &viewer, &viewer_push, Action::Watch, None).await.unwrap();
+        let only_watching = leases.access(id, &phone, &phone_push, Action::Watch, None).await.unwrap();
+        assert_eq!((only_watching.generation, only_watching.reason.as_str()), (None, "writer_busy"));
+
+        drop(leases.write(id, &phone, &phone_push, None, true).await.unwrap());
+        let writer = leases.access(id, &phone, &phone_push, Action::Watch, None).await.unwrap();
+        assert!(writer.generation.is_some());
+        let lost = viewer_events.recv().await.unwrap();
+        assert!(matches!(lost.payload, Some(event::Payload::TerminalWriterLost(_))), "{lost:?}");
+        let state = leases.access(id, &viewer, &viewer_push, Action::Status, None).await.unwrap();
+        assert_eq!((state.generation, state.reason.as_str()), (None, "writer_taken_over"));
     }
 }
