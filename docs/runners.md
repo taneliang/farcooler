@@ -326,6 +326,8 @@ file is, is in `reports/ov-1661.md`.
    farcooler-canary runner retire
    ```
 
+   If it doesn't know the command, run `farcooler-canary runner update` first.
+
    This turns off its service (the LaunchAgent or the systemd unit) and stops
    its daemon. It also marks its runtime directory as retired, so nothing
    starts it again: not a login, a reboot, an update, an SSH connection or

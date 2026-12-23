@@ -153,7 +153,6 @@ pub(crate) async fn activate(
     runner: Option<&str>, build: u64, payload: &Path, app: Option<&Path>, wait: bool, dry_run: bool,
 ) -> Fallible {
     let install = Install::local(runner)?;
-    farcooler_daemon_contracts::start_hold::check(&farcooler_daemon_contracts::paths::runtime_dir()?)?;
     let current = install.root.join("current");
     // A dry run writes nothing, so it neither takes nor waits for the lock.
     let _mutex = if dry_run { None } else {
@@ -164,6 +163,8 @@ pub(crate) async fn activate(
         }
         Some(mutex)
     };
+    // Under the lock `runner retire` takes too, so an update never turns the service back on after it (ov-1701).
+    farcooler_daemon_contracts::start_hold::check(&farcooler_daemon_contracts::paths::runtime_dir()?)?;
     let previous = match fs::read_link(&current) {
         Ok(path) => Some(path),
         Err(err) if err.kind() == ErrorKind::NotFound => None,

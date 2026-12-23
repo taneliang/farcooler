@@ -102,7 +102,6 @@ pub(crate) async fn activate(
         return Err("--migrate-app moves a Mac app's runner; there's no app on Linux.".into());
     }
     let install = Install::local(runner)?;
-    farcooler_daemon_contracts::start_hold::check(&farcooler_daemon_contracts::paths::runtime_dir()?)?;
     let current = install.root.join("current");
     let _mutex = if dry_run { None } else {
         fs::create_dir_all(&install.root)?;
@@ -113,6 +112,8 @@ pub(crate) async fn activate(
         }
         Some(mutex)
     };
+    // Under the lock `runner retire` takes too, so an update never turns the service back on after it (ov-1701).
+    farcooler_daemon_contracts::start_hold::check(&farcooler_daemon_contracts::paths::runtime_dir()?)?;
     let previous = match fs::read_link(&current) {
         Ok(path) => Some(path),
         Err(err) if err.kind() == ErrorKind::NotFound => None,
