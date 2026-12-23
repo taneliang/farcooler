@@ -17,9 +17,31 @@ set -euo pipefail
 archive_tar=$1 build=$2
 here=$(cd "$(dirname "$0")" && pwd)
 : "${RUNNER_TEMP:?for a CI runner only}" "${APP_STORE_KEY_ID:?}" "${APP_STORE_ISSUER_ID:?}" "${APP_STORE_KEY_P8:?}" "${APPLE_TEAM_ID:?}"
+# As testflight.mjs reads them: a secret pasted on a phone can end in a newline.
+APP_STORE_KEY_ID=$(printf %s "$APP_STORE_KEY_ID" | tr -d '[:space:]')
+APP_STORE_ISSUER_ID=$(printf %s "$APP_STORE_ISSUER_ID" | tr -d '[:space:]')
 work=$(mktemp -d "$RUNNER_TEMP/testflight.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 fail() { echo "::error::$1"; exit 1; }
+# What a log of Apple's tools says went wrong, in this script's words. The run's
+# log is public and Apple's own lines can name a person, a team or a certificate,
+# so none of them is printed: only what is matched here, and Apple's number for it.
+why() {
+  local log=$1 said='' code
+  known() { if grep -qiE "$1" "$log"; then echo "Apple's tool: $2"; said=1; fi; }
+  known 'agreement|PLA Update' "an agreement has to be signed at developer.apple.com/account"
+  known 'unauthenticated|not authenticated|authentication (failed|credentials)|unable to authenticate|No Accounts' "the App Store Connect key was not accepted"
+  known 'No profiles? for|requires a provisioning profile' "there is no profile for $bundle, and none was made"
+  known "profile .*doesn[^ ]*t (support|include)" "the profile lacks something the app claims or is signed with"
+  known 'No signing certificate|No certificate for team' "there is no distribution certificate to sign with"
+  known 'maximum number of (allowed )?certificates|certificate limit' "the account can hold no more certificates"
+  known 'network connection|timed out|could not connect|appears to be offline' "the network failed"
+  known 'bundle version must be higher|already been (used|uploaded)|redundant binary' "a build with this number or a higher one is already there"
+  for code in $({ grep -oE 'ITMS-[0-9]{4,5}|\(9[0-9]{4}\)' "$log" || true; } | tr -cd '0-9\n' | sort -u | head -5); do
+    echo "Apple's error number: $code"; said=1
+  done
+  [ -n "$said" ] || echo "Apple's tool gave a reason this script doesn't know. Its words are kept out of this public log"
+}
 plist() { plutil -extract "$2" raw -o - -- "$1"; }
 
 bundle=$(node -p "require('$here/../app.json').expo.ios.bundleIdentifier")
@@ -68,8 +90,8 @@ for attempt in 1 2 3; do
   if xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$work/ExportOptions.plist" -exportPath "$work/out" \
     -allowProvisioningUpdates -authenticationKeyID "$APP_STORE_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_ISSUER_ID" \
     -authenticationKeyPath "$API_PRIVATE_KEYS_DIR/AuthKey_$APP_STORE_KEY_ID.p8" > "$work/export.log" 2>&1; then break; fi
-  grep -E 'error:|EXPORT FAILED' "$work/export.log" | sort -u | head -20 || true
   if grep -q 'Cloud signing permission error' "$work/export.log"; then fail "The App Store Connect key is not an Admin key. Make a new one with the Admin role"; fi
+  why "$work/export.log"
   [ "$attempt" -lt 3 ] || fail "The export failed three times"
   sleep 20
 done
@@ -88,11 +110,13 @@ node "$here/testflight.mjs" signed "$work/signed.json"
 status=0
 xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$APP_STORE_KEY_ID" --apiIssuer "$APP_STORE_ISSUER_ID" > "$work/upload.log" 2>&1 || status=$?
 # altool has ended with 0 after saying it failed.
-if [ "$status" -ne 0 ] || grep -qE 'UPLOAD FAILED|ERROR ITMS|Failed to upload' "$work/upload.log"; then
-  grep -iE 'error|failed' "$work/upload.log" | head -20 || true
+if [ "$status" -ne 0 ] || grep -qE 'UPLOAD FAILED|ERROR ITMS|Failed to upload|\*\*\* Error' "$work/upload.log"; then
   if grep -qE '90382|Upload limit reached' "$work/upload.log"; then fail "Apple's daily upload limit for this app is reached. Try again tomorrow"; fi
+  why "$work/upload.log"
   fail "The upload failed"
 fi
+grep -qiE 'No errors uploading|UPLOAD SUCCEEDED' "$work/upload.log" ||
+  fail "Apple's tool did not say whether it took the build. Look for build $build in TestFlight before you upload again"
 said="Build $build of $bundle is with Apple. TestFlight usually shows it within 15 minutes; Apple emails you if it finds a problem."
 echo "$said"
 echo "$said" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

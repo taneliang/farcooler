@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
-import { BUNDLE_ID, certificateIn, check, claims, compare, exportOptions, guard, reader, signedFaults, summary, token } from '../scripts/testflight.mjs'
+import { BUNDLE_ID, certificateIn, check, claims, compare, exportOptions, guard, reader, signedFaults, summary, token, verdict } from '../scripts/testflight.mjs'
 
 const app = resolve(import.meta.dirname, '..')
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-testflight-'))
@@ -95,6 +95,8 @@ test('each thing an upload needs stops it, and says what to do', async () => {
     [{}, { APPLE_TEAM_ID: '' }, 'Secrets', /APPLE_TEAM_ID/],
     [{ bundleIds: [{ id: 'x', attributes: { identifier: `${BUNDLE_ID}.x` } }] }, {}, 'Bundle ID', /not registered/],
     [{ apps: ready.apps.slice(0, 1) }, {}, 'App record', /Only you can make it/],
+    [{ users: 403 }, {}, 'The key’s role', /not an Admin key/],
+    [{ 'bundleIds/b/bundleIdCapabilities': [] }, {}, 'Capabilities the app claims', /Push Notifications/],
   ]
   for (const [answers, more, what, says] of cases) {
     const { rows, at } = await run(answers, more)
@@ -103,11 +105,48 @@ test('each thing an upload needs stops it, and says what to do', async () => {
     assert.match(summary(rows), /Not ready to upload/)
     assert.ok(!summary(rows).includes('Private Person'))
   }
-  const { at } = await run({ users: 403, betaGroups: [], 'bundleIds/b/bundleIdCapabilities': [], builds: 500 })
-  assert.match(at('The key’s role').says, /probably not an Admin key/)
+  const { rows, at } = await run({ betaGroups: [] })
   assert.match(at('Internal testing').says, /No group/)
-  assert.match(at('Capabilities').says, /Push Notifications/)
-  assert.equal(at('Highest build').state, 'unknown')
+  assert.equal(verdict(rows), 'ready')
+})
+
+test('what an upload needs and could not be read is never called ready', async () => {
+  for (const [path, what] of [
+    ['users', 'The key’s role'], ['bundleIds', 'Bundle ID'], ['bundleIds/b/bundleIdCapabilities', 'Capabilities the app claims'], ['builds', 'Highest build uploaded'],
+  ]) for (const status of path === 'users' ? [500] : [403, 500]) {
+    const { rows, at } = await run({ [path]: status })
+    assert.equal(at(what).state, 'unknown', path)
+    assert.deepEqual(stops(rows), [])
+    assert.equal(verdict(rows), 'unknown')
+    assert.match(summary(rows), /could not be told/)
+    assert.doesNotMatch(summary(rows), /Ready to upload|Nothing below/)
+    assert.ok(summary(rows).includes(`Not known: ${what}`))
+  }
+  // The first look at `apps` tries the key; the second is the app record's.
+  let looks = 0
+  const good = apple(ready), bad = apple({ apps: 403 })
+  const record = await check(env, { fetcher: (url, init) => (new URL(url).pathname === '/v1/apps' && looks++ ? bad : good)(url, init) })
+  assert.equal(record.find(r => r.what === 'App record').state, 'unknown')
+  assert.equal(verdict(record), 'unknown')
+  // A bundle ID that could not be read is not one that isn't there.
+  const { at } = await run({ bundleIds: 403 })
+  assert.match(at('Profile').says, /^Not looked at/)
+  assert.match(at('Capabilities').says, /^Not looked at/)
+  assert.match((await run({ bundleIds: [] })).at('Profile').says, /^None/)
+  // Not needed to upload, so it stops nothing.
+  assert.equal(verdict((await run({ 'bundleIds/b/profiles': 403, betaGroups: 403, certificates: 403 })).rows), 'ready')
+})
+
+test('the check ends with 0 only when an upload can work', () => {
+  const exit = (name, answers) => {
+    const stub = join(scratch, `${name}.mjs`)
+    writeFileSync(stub, `const answers = ${JSON.stringify({ ...ready, ...answers })}
+globalThis.fetch = async url => { const a = answers[new URL(url).pathname.slice(4)]; return typeof a === 'number' ? Response.json({}, { status: a }) : Response.json({ data: a ?? [] }) }\n`)
+    return spawnSync(process.execPath, [`--import=${stub}`, join(app, 'scripts/testflight.mjs'), 'check'], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } }).status
+  }
+  assert.equal(exit('ready', {}), 0)
+  assert.equal(exit('role', { users: 403 }), 1)
+  assert.equal(exit('bundle', { bundleIds: 403 }), 1)
 })
 
 test('a build number has to be above every one uploaded', async () => {
@@ -121,9 +160,10 @@ test('a build number has to be above every one uploaded', async () => {
 })
 
 test('the app is signed for the store, as itself, with what it claims, for internal testers', () => {
-  const good = { 'application-identifier': `${TEAM}.${BUNDLE_ID}`, 'get-task-allow': false, ...claims() }
+  const good = { 'application-identifier': `${TEAM}.${BUNDLE_ID}`, 'get-task-allow': false, ...claims(), 'aps-environment': 'production' }
   assert.deepEqual(signedFaults(good, TEAM), [])
   assert.equal(signedFaults({ ...good, 'get-task-allow': true }, TEAM).length, 1)
+  assert.match(signedFaults({ ...good, 'aps-environment': 'development' }, TEAM).join(), /test servers/)
   assert.equal(signedFaults({ ...good, 'application-identifier': 'OTHER.app' }, TEAM).length, 1)
   assert.match(signedFaults({ 'application-identifier': good['application-identifier'] }, TEAM).join(), /aps-environment/)
   assert.equal(exportOptions(TEAM).testFlightInternalTestingOnly, true)
@@ -146,6 +186,7 @@ else: json.dump(plistlib.loads(sys.stdin.buffer.read()), open(a[a.index('-o') + 
 a = sys.argv[1:]
 if a[0] == '-d':
     e = plistlib.load(open(os.path.join(a[-1], 'signed'), 'rb'))
+    e['aps-environment'] = 'production'
     e['application-identifier'] = os.environ['APPLE_TEAM_ID'] + '.' + os.environ['T_SIGNED_AS']
     sys.stdout.buffer.write(plistlib.dumps(e))
 elif '--entitlements' in a: open(os.path.join(a[-1], 'signed'), 'wb').write(open(a[a.index('--entitlements') + 1], 'rb').read())`,
@@ -153,12 +194,14 @@ elif '--entitlements' in a: open(os.path.join(a[-1], 'signed'), 'wb').write(open
 a = sys.argv[1:]
 arg = lambda n: a[a.index(n) + 1]
 assert os.path.exists(arg('-authenticationKeyPath'))
-if os.environ.get('T_EXPORT'): print('error: ' + os.environ['T_EXPORT']); sys.exit(70)
+if os.environ.get('T_EXPORT'): print('error: ' + os.environ['T_EXPORT'] + ' (Private Person, TEAM123456)'); sys.exit(70)
 stage = arg('-exportPath') + '/stage'
 shutil.copytree(glob.glob(arg('-archivePath') + '/Products/Applications/*.app')[0], stage + '/Payload/FarCooler.app')
 shutil.make_archive(arg('-exportPath') + '/FarCooler', 'zip', stage)
 os.rename(arg('-exportPath') + '/FarCooler.zip', arg('-exportPath') + '/FarCooler.ipa')`,
-  xcrun: `import os; print(os.environ.get('T_UPLOAD', 'No errors uploading'))`,
+  xcrun: `import os; print(os.environ.get('T_UPLOAD', 'No errors uploading'))
+sys.exit(int(os.environ.get('T_UPLOAD_EXIT', '0')))`,
+  sleep: '',
 }
 
 test('the signing script uploads the normal build once, and refuses everything else', { skip: spawnSync('unzip', ['-v']).status !== 0 }, () => {
@@ -188,13 +231,16 @@ test('the signing script uploads the normal build once, and refuses everything e
     // The key and everything made on the way are gone, whatever happened.
     assert.deepEqual(readdirSync(temp).sort(), ['archive.tar', 'calls'])
     const said = stdout + stderr
-    for (const secret of ['PRIVATE KEY', 'issuer-secret']) assert.ok(!said.includes(secret))
+    for (const secret of ['PRIVATE KEY', 'issuer-secret', 'KEYID12345', TEAM, 'Private Person', 'private@']) assert.ok(!said.includes(secret), `${secret} in ${said}`)
     return { status, said, uploads: readFileSync(calls, 'utf8').split('\n').filter(l => l.startsWith('xcrun altool --upload-app')).length }
   }
   const good = sign()
   assert.equal(good.status, 0, good.said)
   assert.equal(good.uploads, 1)
   assert.match(good.said, /Build 7001\.1\.1 of .* is with Apple/)
+  // Secrets pasted with a newline after them, as the check takes them.
+  const pasted = sign({ APP_STORE_KEY_ID: 'KEYID12345\n', APP_STORE_ISSUER_ID: 'issuer-secret\n', APPLE_TEAM_ID: `${TEAM}` })
+  assert.equal(pasted.status, 0, pasted.said)
   for (const [how, says] of [
     [{ js: 'farcooler-spike-test://' }, /test build/],
     [{ bundle: 'dev.farcooler.spike.test' }, /is not com\.farcooler/],
@@ -205,14 +251,25 @@ test('the signing script uploads the normal build once, and refuses everything e
     [{ link: '/etc' }, /links outside/],
     [{ T_SIGNED_AS: 'other' }, /signed as another app/],
     [{ T_EXPORT: 'Cloud signing permission error' }, /not an Admin key/],
+    [{ T_EXPORT: 'No profiles for x were found' }, /there is no profile for com\.farcooler[^]*failed three times/],
+    [{ T_EXPORT: 'something new' }, /a reason this script doesn't know/],
   ]) {
     const { status, said, uploads } = sign(how)
     assert.notEqual(status, 0, JSON.stringify(how))
     assert.match(said, says)
     assert.equal(uploads, 0, JSON.stringify(how))
   }
-  // altool that says it failed, and ends with 0.
-  const failed = sign({ T_UPLOAD: 'UPLOAD FAILED with 1 error' })
-  assert.notEqual(failed.status, 0)
-  assert.match(failed.said, /The upload failed/)
+  // altool that says it failed, whatever it ends with, and one that says neither.
+  for (const [how, says] of [
+    [{ T_UPLOAD: 'UPLOAD FAILED with 1 error' }, /The upload failed/],
+    [{ T_UPLOAD: '*** Error: Private Person must act. Redundant Binary Upload ERROR ITMS-90189' }, /already there[^]*error number: 90189[^]*The upload failed/],
+    [{ T_UPLOAD: 'Private Person private@example.com failed', T_UPLOAD_EXIT: '1' }, /doesn't know[^]*The upload failed/],
+    [{ T_UPLOAD: 'Upload limit reached (90382)', T_UPLOAD_EXIT: '1' }, /daily upload limit/],
+    [{ T_UPLOAD: 'Private Person' }, /did not say whether it took the build/],
+  ]) {
+    const { status, said } = sign(how)
+    assert.notEqual(status, 0, JSON.stringify(how))
+    assert.match(said, says)
+    assert.doesNotMatch(said, /is with Apple/)
+  }
 })

@@ -127,7 +127,7 @@ export async function check(env, { fetcher = fetch, now = Date.now() } = {}) {
       row('The key’s role', 'ok', 'It can read the team’s users, as an Admin key can. Apple signs App Store builds for Admin keys only')
     } catch (e) {
       if (e.status !== 403) throw e
-      row('The key’s role', 'todo', 'It can’t read the team’s users, so it is probably not an Admin key. Signing would fail with “Cloud signing permission error”')
+      row('The key’s role', 'stop', 'It can’t read the team’s users, so it is not an Admin key. Signing would fail with “Cloud signing permission error”. Make a new Admin key')
     }
   })
 
@@ -150,15 +150,19 @@ export async function check(env, { fetcher = fetch, now = Date.now() } = {}) {
   }
 
   let capabilities = null
-  let bundle = null
+  let bundle // null when Apple has none, undefined when that isn't known
   await look('Bundle ID', async () => {
-    bundle = (await get('bundleIds', { 'filter[identifier]': BUNDLE_ID, limit: 200 })).find(b => b.attributes.identifier === BUNDLE_ID)
+    bundle = (await get('bundleIds', { 'filter[identifier]': BUNDLE_ID, limit: 200 })).find(b => b.attributes.identifier === BUNDLE_ID) ?? null
     if (!bundle) return row('Bundle ID', 'stop', `${BUNDLE_ID} is not registered`)
-    capabilities = (await get(`bundleIds/${bundle.id}/bundleIdCapabilities`)).map(c => c.attributes.capabilityType)
     row('Bundle ID', 'ok', `${BUNDLE_ID} is registered`)
+  })
+  // The sign job refuses an app that lost an entitlement, so a missing one stops the upload.
+  if (bundle !== null) await look('Capabilities the app claims', async () => {
+    if (!bundle) return row('Capabilities the app claims', 'unknown', 'Not looked at: the bundle ID could not be read')
+    capabilities = (await get(`bundleIds/${bundle.id}/bundleIdCapabilities`)).map(c => c.attributes.capabilityType)
     const wants = [['PUSH_NOTIFICATIONS', 'Push Notifications', 'aps-environment'], ['ASSOCIATED_DOMAINS', 'Associated Domains', 'com.apple.developer.associated-domains']]
       .filter(([type, , key]) => key in claims() && !capabilities.includes(type)).map(([, name]) => name)
-    row('Capabilities the app claims', wants.length ? 'todo' : 'ok', wants.length ? `Turn on for the bundle ID: ${wants.join(', ')}` : 'All on')
+    row('Capabilities the app claims', wants.length ? 'stop' : 'ok', wants.length ? `Turn on for the bundle ID: ${wants.join(', ')}` : 'All on')
   })
 
   const domains = app.ios.associatedDomains ?? []
@@ -173,6 +177,7 @@ export async function check(env, { fetcher = fetch, now = Date.now() } = {}) {
     `${domains.length ? `The app claims ${domains.join(', ')}` : 'The app claims none yet'}. ${capabilities ? `The capability is ${capabilities.includes('ASSOCIATED_DOMAINS') ? 'on' : 'off'}. ` : ''}${named.join('. ')}`)
 
   await look('Profile', async () => {
+    if (bundle === undefined) return row('Profile', 'unknown', 'Not looked at: the bundle ID could not be read')
     if (!bundle) return row('Profile', 'info', 'None: there is no bundle ID')
     const store = (await get(`bundleIds/${bundle.id}/profiles`, { limit: 200 })).map(p => p.attributes)
       .filter(p => p.profileType === 'IOS_APP_STORE' && p.profileState === 'ACTIVE' && Date.parse(p.expirationDate) > now)
@@ -195,10 +200,22 @@ export async function check(env, { fetcher = fetch, now = Date.now() } = {}) {
 }
 
 const WORDS = { ok: '✅', info: 'ℹ️', todo: '⚠️ To do', stop: '❌ Stops the upload', unknown: '❔ Not known' }
+/// What has to be known before an upload is worth a Mac's hour.
+const NEEDED = ['App Store Connect key', 'The key’s role', 'Bundle ID', 'Capabilities the app claims', 'App record', 'Highest build uploaded']
+
+/// `stop`: an upload can't work. `unknown`: it could not be told. `ready`: neither.
+export function verdict(rows) {
+  if (rows.some(r => r.state === 'stop')) return 'stop'
+  return NEEDED.every(what => rows.some(r => r.what === what && r.state !== 'unknown')) ? 'ready' : 'unknown'
+}
+
 export function summary(rows) {
   const stops = rows.filter(r => r.state === 'stop').length
+  const unknown = NEEDED.filter(what => rows.some(r => r.what === what && r.state === 'unknown'))
   return [`### TestFlight check for ${BUNDLE_ID}`, '',
-    stops ? `**Not ready to upload.** Fix the ${stops === 1 ? 'row' : 'rows'} marked ❌.` : '**Ready to upload.** Nothing below stops it.', '',
+    { stop: `**Not ready to upload.** Fix the ${stops === 1 ? 'row' : 'rows'} marked ❌.`,
+      unknown: `**It could not be told whether an upload would work.** Not known: ${unknown.join(', ')}. Run the check again.`,
+      ready: '**Ready to upload.** Nothing below stops it.' }[verdict(rows)], '',
     '| | What | How it stands |', '|---|---|---|', ...rows.map(r => `| ${WORDS[r.state]} | ${r.what} | ${r.says} |`), ''].join('\n')
 }
 
@@ -229,6 +246,7 @@ export const exportOptions = team => ({
 export function signedFaults(signed, team) {
   return [
     signed['get-task-allow'] && 'The app is signed for development',
+    'aps-environment' in claims() && 'aps-environment' in signed && signed['aps-environment'] !== 'production' && 'The signed app would get its notifications from Apple’s test servers',
     signed['application-identifier'] !== `${team.trim()}.${BUNDLE_ID}` && 'The app is signed as another app, or for another team',
     ...Object.keys(claims()).filter(key => !(key in signed)).map(key => `The signed app lost its ${key} entitlement: turn that capability on for the bundle ID`),
   ].filter(Boolean)
@@ -241,7 +259,7 @@ async function main([command, argument]) {
     const text = summary(rows)
     process.stdout.write(text)
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text)
-    return rows.some(r => r.state === 'stop') ? 1 : 0
+    return verdict(rows) === 'ready' ? 0 : 1
   }
   if (command === 'guard') { console.log(`Highest build uploaded: ${await guard(reader(env), argument) ?? 'none'}. This one: ${argument}`); return 0 }
   if (command === 'write-key') {
@@ -254,7 +272,10 @@ async function main([command, argument]) {
   if (command === 'entitlements') { process.stdout.write(plist(claims())); return 0 }
   if (command === 'export-options') { process.stdout.write(plist(exportOptions(env.APPLE_TEAM_ID))); return 0 }
   if (command === 'signed') {
-    const faults = signedFaults(JSON.parse(readFileSync(argument, 'utf8')), env.APPLE_TEAM_ID)
+    let signed
+    // JSON.parse's own message quotes what it read.
+    try { signed = JSON.parse(readFileSync(argument, 'utf8')) } catch { throw new Error('The signed app’s entitlements could not be read') }
+    const faults = signedFaults(signed, env.APPLE_TEAM_ID)
     for (const fault of faults) console.log(`::error::${fault}`)
     return faults.length ? 1 : 0
   }

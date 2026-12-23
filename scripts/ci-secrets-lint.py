@@ -54,7 +54,8 @@ ENVIRONMENTS = ("release", "deploy")
 PROTECTED_BRANCHES = {"main"}
 
 # Read only by a run the owner started, on main (ov-2067).
-BY_HAND = re.compile(r"APP_STORE_|IOS_CERTIFICATE")
+# GitHub reads a secret's name in any case, and `*` is the whole context.
+BY_HAND = re.compile(r"APP_STORE_|IOS_CERTIFICATE|\*", re.IGNORECASE)
 OWNER_ON_MAIN = re.compile(r"\$\{\{ github\.ref == 'refs/heads/main' && github\.triggering_actor == github\.repository_owner"
                            r"( && [^|]*)? \}\}")
 
@@ -264,11 +265,13 @@ def self_test():
     check({"a.yml": mine.replace("owner }}", "owner && inputs.action == 'upload' }}")}, [])
     check({"a.yml": mine.replace("owner }}", "owner || true }}")}, ["must ask for main"])
     check({"a.yml": mine.replace("github.ref == 'refs/heads/main' && ", "")}, ["must ask for main"])
+    check({"a.yml": mine.replace("github.ref == 'refs/heads/main' && ", "").replace("APP_STORE_KEY_P8", "app_store_key_p8")}, ["must ask for main"])
     for event in ("schedule", "workflow_call", "workflow_run", "pull_request"):
         check({"a.yml": mine.replace("on:\n", f"on:\n  {event}:\n")}, ["only workflow_dispatch"])
     # Indexed and whole-context reads count; GITHUB_TOKEN and comments do not.
     check({"a.yml": job.format(env="", secret="X }} ${{ secrets['APPLE_ID']")}, ["APPLE_ID, X"])
-    check({"a.yml": job.format(env="", secret="X }} ${{ toJSON(secrets)")}, ["*, X"])
+    check({"a.yml": job.format(env="", secret="X }} ${{ toJSON(secrets)")},
+          ["only workflow_dispatch", "must ask for main", "*, X"])
     check({"a.yml": job.format(env="", secret="GITHUB_TOKEN")}, [])
     check({"a.yml": "jobs:\n  a:\n    steps:\n      # ${{ secrets.APPLE_ID }}\n      - run: x\n"}, [])
     # A top-level env reading a secret has no environment to bind it.

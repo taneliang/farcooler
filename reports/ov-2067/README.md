@@ -23,14 +23,16 @@ variables, Actions.
 **2. Run the check.** Actions, TestFlight, Run workflow, branch `main`, action
 `check`. It takes about a minute and changes nothing. Open the run: the table
 says how each thing stands. ❌ stops an upload, ⚠️ is worth doing, ℹ️ is only
-information.
+information, ❔ could not be read. The run is green only when it says "Ready to
+upload". If it says "It could not be told", nothing is known to be wrong: run it
+again. If the same row stays ❔, make a new Admin key (step 3).
 
 **3. Fix what it marks.** Only you can do these:
 
 | The table says | Do this |
 |---|---|
 | An agreement has to be signed | developer.apple.com/account, sign in as the Account Holder, accept it |
-| The key is refused, or probably isn't Admin | appstoreconnect.apple.com, Users and Access, Integrations, App Store Connect API, +, access **Admin**. Download the `.p8` (Apple gives it once). Set `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID` and `APP_STORE_KEY_P8` under `release`. The `.p8` may be pasted as text or as base64; in Shortcuts, Select File, Base64 Encode, Copy to Clipboard makes the base64. Then delete the file and revoke the old key |
+| The key is refused, or isn't Admin | appstoreconnect.apple.com, Users and Access, Integrations, App Store Connect API, +, access **Admin**. Download the `.p8` (Apple gives it once). Set `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID` and `APP_STORE_KEY_P8` under `release`. The `.p8` may be pasted as text or as base64; in Shortcuts, Select File, Base64 Encode, Copy to Clipboard makes the base64. Then delete the file and revoke the old key |
 | `APPLE_TEAM_ID` isn't set | developer.apple.com/account, Membership details |
 | The bundle ID isn't registered | developer.apple.com/account, Identifiers, +, App IDs, App. Explicit, `com.farcooler.ios.canary`, with Push Notifications and Associated Domains ticked |
 | Turn on a capability | The same page: open the bundle ID, tick it, Save |
@@ -106,6 +108,8 @@ the ticket asks.
 - **Never the test build.** The archive job stops if `FC_TEST_BUILD` is set. The
   sign job refuses an app with another bundle ID or a test build's strings in it,
   before signing and again after.
+- **Success is what Apple's tool says.** If it says neither that it took the build
+  nor that it failed, the run fails and asks you to look in TestFlight first.
 - **Internal only.** The export sets `testFlightInternalTestingOnly`, so the build
   can't go to outside testers or the App Store.
 - **App icon.** The spike had none, and Apple refuses an upload without one. It
@@ -124,7 +128,7 @@ the ticket asks.
 | A later edit loosens that | `ci-secrets-lint.py` fails CI if a workflow reading `APP_STORE_*` or `IOS_CERTIFICATE*` has another trigger, or a job without that condition |
 | A package or pod steals the key | The build job has no secret. The jobs with secrets install nothing, use the scrubbed shell (`ci-lock-check.py` now requires it for these secrets too), and run this checkout's files and Apple's tools |
 | The build job hands over something else | The signer checks the bundle ID, build number and test-build marks, refuses extensions and links out of the archive, and writes the entitlements itself from `app.json`. A malicious package could still change the app's own code, as in any build: the lockfiles are the guard |
-| The public log leaks something | Only fixed words are printed. Apple's error text, certificate names, tester groups and users never are. Tests look for them |
+| The public log leaks something | The jobs that hold a secret print fixed words and Apple's error numbers. Apple's own error lines, certificate names, tester groups and users are never printed. Tests put a person's name in Apple's errors and look for it. The cost: a failure the script doesn't recognise says only that |
 | The key stays on the runner | It is written once, mode 600, and removed on exit, whether or not the run worked |
 
 **What this doesn't stop:** anyone holding your GitHub login can start it as you.
@@ -132,11 +136,12 @@ The landing engine holds that login; agents don't (ov-1943).
 
 ## Checked here
 
-- `npm test` in `services/native`: 52 pass, 4 skipped (three need the core's wasm
+- `npm test` in `services/native`: 54 pass, 4 skipped (three need the core's wasm
   built, one needs Java). The new `testflight.test.mjs` runs the check against a
   stand-in for Apple's API, and the whole signing script against stand-ins for
-  Apple's tools: one good upload, nine refusals that upload nothing, and an
-  upload tool that says it failed but exits 0.
+  Apple's tools: good uploads, eleven refusals that upload nothing, and an
+  upload tool that fails four ways, two of them ending with 0, and once says
+  neither that it worked nor that it failed.
 - A real `expo prebuild` for iOS: the bundle ID, icon, encryption answer,
   entitlements, and updates off.
 - `tsc`, `actionlint`, and the secrets, lock, capacity, concurrency and landing
