@@ -223,6 +223,18 @@ and locked the app's DOM pages (ov-2046).
   component now gets its props as they are there. On devices the lock is
   unchanged. `shell-shots.mjs` failed on this before the fix.
 
+## The tenth round: rebased again, onto ov-2045 and ov-2032
+
+- The app keeps both the frame and ov-2045's question before it connects to a
+  runner. The pane says "Local runner at ..." above its thread.
+- On a phone launched by an orchestrator link, saying yes to a runner would have
+  opened the orchestrator over that runner's screen again. The launch link now
+  counts only until a runner is connected. No check covers this.
+- The design review's alignment point is the seventh round's fix; its checks
+  pass on the new base.
+- The wasm core could be built this time, so the ticket's page walks ran, beside
+  the docked orchestrator too, and so did the workday on real runners.
+
 ## Choices
 
 - **456 px starts at 1280, not 1376,** so the desktop web client is unchanged
