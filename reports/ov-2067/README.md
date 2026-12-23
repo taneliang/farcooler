@@ -126,6 +126,7 @@ the ticket asks.
 |---|---|
 | A branch or pull request changes the workflow to print the secrets | GitHub gives the `release` environment to `main` and `v*` tags only (read from GitHub's public API on December 22). This holds only if there are no repository-level copies: step 1 |
 | Something else starts it | `workflow_dispatch` is its only trigger. Each job also asks for `main` and for a run started by the repository's owner, so another workflow's token starts a run that does nothing |
+| Something else reruns it | A rerun keeps the owner's commit and inputs. Only you or the repository's own token can start one: `ci-runner-retry.yml` does when a job never got a machine (ov-2084). Another workflow with `actions: write` could rerun an upload of yours too, which could at worst send the same commit to your testers again |
 | A later edit loosens that | `ci-secrets-lint.py` fails CI if a workflow reading `APP_STORE_*` or `IOS_CERTIFICATE*` has another trigger, or a job without that condition |
 | A package or pod steals the key | The build job has no secret. The jobs with secrets install nothing, use the scrubbed shell (`ci-lock-check.py` now requires it for these secrets too), and run this checkout's files and Apple's tools |
 | The build job hands over something else | The signer checks the bundle ID, build number and test-build marks, refuses extensions and links out of the archive, and writes the entitlements itself from `app.json`. A malicious package could still change the app's own code, as in any build: the lockfiles are the guard |

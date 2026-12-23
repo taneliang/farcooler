@@ -26,12 +26,16 @@ MACOS = "macos.yml"
 LANDING = ("ci.yml", MACOS)
 GROUP = "group: background-macos\ncancel-in-progress: false\nqueue: max"
 RECORDER = "canary-baseline.yml"
-# Canary builds beside CI (ov-1663): its one Mac job holds the background lock;
+# Canary builds beside CI (ov-1663): its Mac build, canary-mac.yml, holds the
+# background lock as one place in the queue, and gives it up without taking a Mac
+# when a newer green commit has its own Canary run (ov-2084);
 # its Linux builds run outside it, for the same reason as the LINUX workflows
 # below: a hosted runner that has to wait is shorter than waiting behind a Mac.
 # They stay out of the 20-job total, and may not grow past the two archives.
 CANARY = "canary.yml"
 CANARY_LINUX_MAX = 2
+CANARY_MAC = "canary-mac.yml"
+MAC_TURN = "run: ./scripts/canary-gate.py --mac-turn"
 # The publish-mac job's opening lines, for the self-test below: unique in
 # canary.yml because of the darwin tool it fetches.
 PUBLISH_MAC_HEAD = (
@@ -68,10 +72,14 @@ PROOF_SLOTS = 2
 PROOF_GROUP = ("group: test-proof-${{ github.event.head_commit.message || inputs.head || 'nightly' }}\n"
                "cancel-in-progress: true")
 PROOF_QUEUE = "group: test-proof-queue\ncancel-in-progress: false\nqueue: max"
-# The owner's upload to TestFlight (ov-2067): its Mac jobs hold the background
-# lock, one after the other; its Ubuntu jobs run outside it, one at a time, for
-# the same reason as the LINUX workflows.
+# The owner's upload to TestFlight (ov-2067): its Mac jobs, one after the other,
+# take the fifth Mac, which nothing else here uses. A queue is first in, first
+# out, with no way to put one job ahead, so in background-macos an upload waited
+# behind every Canary, Native and Nightly job already there (ov-2084). It counts
+# in the Macs, and stays out of the 20-job total: it runs one job at a time, by
+# hand, and beyond 20 a job waits minutes for a runner, not hours for a queue.
 TESTFLIGHT = "testflight.yml"
+TESTFLIGHT_GROUP = "group: testflight-macos\ncancel-in-progress: false\nqueue: max"
 SOAK_GROUP = "group: macos-rust-soak\ncancel-in-progress: false\nqueue: max"
 
 
@@ -155,6 +163,28 @@ def widths(keys, texts):
     return min(len(labels), limit), min(macs, limit)
 
 
+def canary_turn_problems(texts):
+    """How canary-mac.yml could hold a Mac for a commit already replaced, as sentences."""
+    jobs, problems = proto.workflow_jobs(texts[CANARY_MAC]), []
+    turn = jobs.get("turn", {})
+    if (turn.get("runs-on") != "ubuntu-latest" or "needs" in turn or "if" in turn
+            or MAC_TURN not in turn.get("steps", "").splitlines()
+            or turn.get("outputs", "").strip() != "build: ${{ steps.turn.outputs.build }}"):
+        problems.append(f"{CANARY_MAC}/turn must ask canary-gate.py, first and on Ubuntu, whether to step aside")
+    if "concurrency" in proto.top_level(texts[CANARY_MAC]) or any("concurrency" in keys for keys in jobs.values()):
+        problems.append(f"{CANARY_MAC} would wait for its caller's lock")
+    for job, keys in jobs.items():
+        needs = proto.needs_of(keys.get("needs"))
+        # A skipped job skips what needs it, so only the first one names the answer.
+        if job != "turn" and not (needs == {"build"} and "if" not in keys) and not (
+                needs == {"turn"} and keys.get("if") == "${{ needs.turn.outputs.build == 'true' }}"):
+            problems.append(f"{CANARY_MAC}/{job} must run only when `turn` says to build")
+    caller = proto.workflow_jobs(texts[CANARY]).get("mac-runner", {})
+    if caller.get("uses") != f"./.github/workflows/{CANARY_MAC}" or caller.get("concurrency", "").strip() != GROUP:
+        problems.append(f"{CANARY}/mac-runner must hold background-macos for the whole of {CANARY_MAC}")
+    return problems
+
+
 def check(texts):
     problems, counts, entries = [], {}, []
     nightly_group = proto.top_level(texts["nightly.yml"]).get("concurrency", "").strip()
@@ -235,6 +265,15 @@ def check(texts):
             elif name in LINUX:
                 if "group: background-macos" in top.get("concurrency", "").splitlines() + child_groups:
                     problems.append(f"{name}/{job} must remain outside the background-macos queue")
+            elif name == TESTFLIGHT:
+                # One Mac at a time, in no queue but its own.
+                own = keys.get("concurrency", "").strip()
+                if workflow_lock or "group: background-macos" in child_groups:
+                    problems.append(f"{name}/{job} must not wait behind the background Mac's queue")
+                if "uses" in keys or own != (TESTFLIGHT_GROUP if mac[job] else ""):
+                    problems.append(f"{name}/{job}: its Mac jobs, and only those, queue in testflight-macos")
+                if total[job] != 1 or counts[name] != (1, 1):
+                    problems.append(f"{name} must run one job at a time")
             elif not workflow_lock:
                 if name == "nightly.yml" and job.startswith("yield-"):
                     # Linux gate that waits for main CI; holds no Mac (ov-1226).
@@ -252,8 +291,6 @@ def check(texts):
                             problems.append(f"{name}/{job} must queue in canary-runner-manifest, with publish-linux")
                     elif mac[job]:
                         problems.append(f"{name}/{job} uses a Mac outside background-macos")
-                elif name == TESTFLIGHT and keys.get("runs-on") == "ubuntu-latest" and counts[name] == (1, 1):
-                    continue
                 elif not called_lock and called not in LINUX:
                     problems.append(f"{name}/{job} escapes background-macos")
         if name == "nightly.yml":
@@ -264,6 +301,8 @@ def check(texts):
             problems.append("Nightly's Mac jobs must remain sequential")
     # A main push runs both at once.
     landing = tuple(map(sum, zip(*(counts.get(name, (0, 0)) for name in LANDING))))
+    problems += canary_turn_problems(texts)
+    testflight_mac = counts.get(TESTFLIGHT, (0, 0))[1]
     canary_linux = 0
     canary_mac = 0
     if CANARY in counts:
@@ -313,8 +352,8 @@ def check(texts):
     retry = max(counts.get(name, (0, 0))[0] for name in RETRY_CONTROLLERS)
     # One Nightly yield gate can be waiting beside the background entry.
     total = landing[0] + background + recorder + retry + counts.get(SOAK, (0, 0))[0] + 1 + canary_mac
-    if landing[1] + background_mac + canary_mac > 5:
-        problems.append("landing plus shared background plus Canary's publish-mac exceeds five Macs")
+    if landing[1] + background_mac + canary_mac + testflight_mac > 5:
+        problems.append("landing plus shared background plus Canary's publish-mac plus TestFlight exceeds five Macs")
     if total > 20:
         problems.append("landing + background + independent Linux jobs + Nightly yield exceeds 20 total jobs")
     counts["canary-unlocked-mac"] = (0, canary_mac)
@@ -361,7 +400,15 @@ def main():
             ("unbounded waiting queue jobs", PROOF, "      group: test-proof-queue\n", "      group: test-proof-queue-${{ github.run_id }}\n"),
             ("one group for every ticket", PROOF, "group: test-proof-${{ github.event.head_commit.message || inputs.head || 'nightly' }}", "group: test-proof"),
             ("a proof on a Mac", PROOF, "runs-on: ubuntu-24.04\n    timeout-minutes: 60", "runs-on: macos-latest\n    timeout-minutes: 60"),
-            ("TestFlight's Mac outside the background queue", TESTFLIGHT, "group: background-macos", "group: testflight"),
+            ("TestFlight waiting behind the background queue", TESTFLIGHT, "group: testflight-macos", "group: background-macos"),
+            ("TestFlight's Mac jobs in no queue", TESTFLIGHT, "group: testflight-macos", "group: testflight-${{ github.run_id }}"),
+            ("an old Canary build that never steps aside", CANARY_MAC, " --mac-turn", ""),
+            ("an old Canary build that ignores the answer", CANARY_MAC, "    if: ${{ needs.turn.outputs.build == 'true' }}\n", ""),
+            ("a Canary build beside the check", CANARY_MAC, "    needs: turn\n", ""),
+            ("a Mac held to ask whether to step aside", CANARY_MAC, "runs-on: ubuntu-latest", "runs-on: xcode-27"),
+            ("a signature that runs without its build", CANARY_MAC, "    needs: build\n", "    needs: build\n    if: ${{ always() }}\n"),
+            ("Canary's Mac jobs waiting for their caller's lock", CANARY_MAC, "\njobs:\n",
+             "\nconcurrency:\n  group: background-macos\n  cancel-in-progress: false\n  queue: max\n\njobs:\n"),
             ("TestFlight's jobs side by side", TESTFLIGHT, "    needs: core\n", ""),
             ("a proof in the background queue", PROOF, "group: test-proof-queue", "group: background-macos"),
         ]
@@ -415,16 +462,17 @@ def main():
                 changed[name] = texts[name].replace(old, new)
                 if not any(name in p and expected in p for p in check(changed)[0]):
                     problems.append(f"self-test did not enforce {name}: {expected}")
-        # publish-mac sits outside the lock but still holds a Mac: it must be
-        # counted, and one more landing Mac must then break the limit of five.
+        # publish-mac and TestFlight sit outside the lock but still hold a Mac
+        # each: both must be counted, and one more landing Mac must then break
+        # the limit of five.
         if counts["canary-unlocked-mac"][1] != 1:
             problems.append("self-test: publish-mac's Mac is not counted")
-        # Two more landing Macs reach five with the background job, so only
-        # counting publish-mac rejects them.
+        # One more landing Mac makes four with the background job, so only
+        # counting both of the others rejects it.
         wider = dict(texts)
         wider[MACOS] = texts[MACOS].replace(
             "    name: Rust (macos-latest)\n",
-            "    name: Rust (macos-latest)\n    strategy:\n      matrix:\n        shard: [1, 2, 3]\n")
+            "    name: Rust (macos-latest)\n    strategy:\n      matrix:\n        shard: [1, 2]\n")
         if not any("exceeds five Macs" in p for p in check(wider)[0]):
             problems.append("self-test: a landing that leaves publish-mac no Mac was accepted")
         # Exercise graph width independently of current hardcoded job counts.
@@ -434,7 +482,7 @@ def main():
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    print(f"Mac capacity: landing {sum(counts[name][1] for name in LANDING)} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} (limit 5); "
+    print(f"Mac capacity: landing {sum(counts[name][1] for name in LANDING)} + shared background 1 + Canary publish {counts['canary-unlocked-mac'][1]} + TestFlight {counts[TESTFLIGHT][1]} (limit 5); "
           f"total-job upper bound {total}/20 (including the Nightly yield gate and soak controller)")
     print(f"Outside the budget: {sum(counts[n][0] for n in LINUX)} short Ubuntu jobs (ov-1644)")
     print(f"Test proof: {PROOF_SLOTS} runs at once, {counts[PROOF][0]} Ubuntu jobs wide each, and 1 queued; "

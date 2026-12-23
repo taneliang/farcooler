@@ -1,0 +1,176 @@
+# The Mac half of a Canary run: build the runner, then sign and notarise it.
+#
+# Its own file so that one place in the background Mac's queue covers all of it
+# (ov-2084). canary.yml's `mac-runner` job calls this and holds `background-macos`
+# from the first job here to the last, so a job here must never ask for that
+# group itself (scripts/ci-macos-capacity.py).
+#
+# `turn` runs when the place comes up, on Linux: if a newer green commit has its
+# own Canary run, this one steps aside and takes no Mac. Past it, nothing is
+# checked again: a build that has started is signed too.
+name: Canary Mac runner
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to build, canary.yml's planned one.
+        required: true
+        type: string
+    outputs:
+      signed:
+        description: "'true' once the signed binaries are uploaded; empty when this stepped aside."
+        value: ${{ jobs.sign.outputs.signed }}
+
+permissions:
+  contents: read
+
+env:
+  # A called workflow gets none of its caller's env.
+  FARCOOLER_CHANNEL: canary
+
+jobs:
+  turn:
+    name: Still the newest?
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      build: ${{ steps.turn.outputs.build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: Step aside for a newer green commit
+        id: turn
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.ref }}
+        run: ./scripts/canary-gate.py --mac-turn
+
+  build:
+    name: Standalone Mac runner
+    needs: turn
+    if: ${{ needs.turn.outputs.build == 'true' }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: Set standalone build directories
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/mac-runner-target
+        run: |
+          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
+      - run: rustup toolchain install --profile minimal --no-self-update "$(cat rust-toolchain)"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: standalone-mac-runner
+      - name: Build the Mac runner and CLI
+        run: |
+          test "$(scripts/version.sh channel)" = canary
+          scripts/build-mac-runner.sh
+      # Unsigned, and unsigned only: this job compiles 500 third-party crates, 75
+      # of them with build scripts, so it holds no secret (ov-1949, M-1). `sign`
+      # takes it from here.
+      - name: Upload the unsigned binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: canary-mac-unsigned
+          path: |
+            ${{ env.CARGO_TARGET_DIR }}/release/farcooler
+            ${{ env.CARGO_TARGET_DIR }}/release/farcoolerd
+            ${{ env.CARGO_TARGET_DIR }}/release/farcooler-lfs-filter
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs and notarises what `build` built. It holds the Apple secrets and
+  # compiles nothing: no cargo, no rust-cache, no third-party code but the
+  # pinned Actions. A skipped build skips it.
+  sign:
+    name: Sign the Mac runner
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 45
+    # The signing certificate, Apple's notary login and the Sparkle key live in
+    # the `release` environment, limited to main and release tags (ov-1942):
+    # a pushed branch cannot read them. scripts/ci-secrets-lint.py holds this.
+    environment: release
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: Fetch the unsigned binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: canary-mac-unsigned
+          path: ${{ runner.temp }}/mac-unsigned
+      - name: Set the binary directory
+        run: |
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/mac-signing" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/mac-signing/release"
+          cp "$RUNNER_TEMP"/mac-unsigned/farcooler* "$RUNNER_TEMP/mac-signing/release/"
+
+      - name: Sign and notarise the runner binaries
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # A step earlier in this job may have appended to GITHUB_PATH. Refuse a
+          # PATH that reaches into the workspace or the temp dir, where only
+          # code from this checkout or a download could have put a binary, and
+          # let the system's own tools win over anything else (ov-1949).
+          case ":$PATH:" in *":$RUNNER_TEMP"[:/]*|*":$GITHUB_WORKSPACE"[:/]*) echo "PATH reaches into the workspace or temp dir" >&2; exit 1 ;; esac
+          PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+          set -euo pipefail
+          : "${MACOS_CERTIFICATE:?}" "${MACOS_SIGN_IDENTITY:?}"
+          keychain="$RUNNER_TEMP/mac-runner.keychain"
+          certificate="$RUNNER_TEMP/mac-runner.p12"
+          trap 'rm -f "$certificate"; security delete-keychain "$keychain"' EXIT
+          security create-keychain -p actions "$keychain"
+          security default-keychain -s "$keychain"
+          security unlock-keychain -p actions "$keychain"
+          security set-keychain-settings "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$certificate"
+          security import "$certificate" -k "$keychain" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k actions "$keychain"
+          cd "$CARGO_TARGET_DIR/release"
+          for binary in farcooler farcoolerd farcooler-lfs-filter; do
+            codesign --force --options runtime --timestamp \
+              --sign "$MACOS_SIGN_IDENTITY" "$binary"
+          done
+          zip "$RUNNER_TEMP/mac-runner-notary.zip" farcooler farcoolerd farcooler-lfs-filter
+          "$GITHUB_WORKSPACE/scripts/notarytool-retry.sh" submit "$RUNNER_TEMP/mac-runner-notary.zip" \
+            --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --timeout 30m
+
+      - name: Test the standalone runner package verifier
+        run: python3 scripts/mac-runner-package-test.py
+
+      - name: Upload the signed binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: canary-mac-binaries
+          path: |
+            ${{ env.CARGO_TARGET_DIR }}/release/farcooler
+            ${{ env.CARGO_TARGET_DIR }}/release/farcoolerd
+            ${{ env.CARGO_TARGET_DIR }}/release/farcooler-lfs-filter
+          if-no-files-found: error
+          retention-days: 3
+      - name: Say it is signed
+        id: signed
+        run: echo "signed=true" >> "$GITHUB_OUTPUT"

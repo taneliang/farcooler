@@ -71,6 +71,8 @@ CHANNELS = {
 
 # The workflow that ships Canary, whose ship jobs must wait for this lint.
 CANARY_SHIP = ".github/workflows/canary.yml"
+# The Mac build canary.yml calls (ov-2084).
+CANARY_MAC = ".github/workflows/canary-mac.yml"
 
 # One declaration or brace, found ANYWHERE in the text rather than at the start
 # of a line: `message AgentCancel { bytes terminal_id = 1; }` puts the opening,
@@ -466,14 +468,15 @@ PUBLISHERS = ("publish-linux", "publish-mac")
 GROUPS = {"publish-linux": "canary-runner-manifest", "publish-mac": "canary-runner-manifest"}
 
 
-def canary_trigger_problems(text):
+def canary_trigger_problems(text, mac):
     """How canary.yml could publish a commit CI did not pass, as sentences.
 
     It builds on a push to main, beside CI, so the verdict is read at the end:
     the jobs that can write to the feed (`publish-linux`, `publish-mac`) both
     need `gate`, which runs scripts/canary-gate.py, and run only on its output.
     Everything else builds only, from the pushed commit and never main's
-    moving head.
+    moving head. `mac` is canary-mac.yml, which `mac-runner` calls: its jobs
+    are held to the same rules, with the commit handed to it as `inputs.ref`.
     """
     top = top_level(text)
     trigger = top.get("on", "")
@@ -486,8 +489,11 @@ def canary_trigger_problems(text):
     plan = jobs.get("plan", {})
     if not re.search(r"^run: \./scripts/canary-plan\.py$", plan.get("steps", ""), re.M):
         problems.append("`plan` does not run scripts/canary-plan.py")
-    sha = "${{ needs.plan.outputs.sha }}"
-    for job, keys in jobs.items():
+    if jobs.get("mac-runner", {}).get("uses") != f"./{CANARY_MAC}":
+        problems.append(f"`mac-runner` does not call {CANARY_MAC}, so its jobs are not checked")
+    planned = "${{ needs.plan.outputs.sha }}"
+    called = [(f"mac-runner / {job}", keys, "${{ inputs.ref }}") for job, keys in workflow_jobs(mac).items()]
+    for job, keys, sha in [(job, keys, planned) for job, keys in jobs.items()] + called:
         if job == "plan":
             continue
         if "uses" in keys:
@@ -524,7 +530,10 @@ def canary_trigger_problems(text):
                 problems.append("`gate`'s step must have `id: gate`")
             if re.search(r"^(if|continue-on-error):", runs[0], re.M) or re.search(r"\|\|\s*(true|:|exit 0)", runs[0]):
                 problems.append("`gate`'s step has an `if`, continue-on-error or `|| true`, so a red CI can pass it")
-    built = {"publish-linux": "linux", "publish-mac": "mac-sign"}
+    built = {"publish-linux": "linux", "publish-mac": "mac-runner"}
+    # The Mac build may step aside for a newer commit, and then there is nothing to publish.
+    allowed = {"publish-linux": "needs.gate.outputs.publish == 'true'",
+               "publish-mac": "needs.gate.outputs.publish == 'true' && needs.mac-runner.outputs.signed == 'true'"}
     for name in PUBLISHERS:
         job = jobs.get(name)
         if job is None:
@@ -532,8 +541,8 @@ def canary_trigger_problems(text):
             continue
         # The job is skipped, not failed, unless the gate said to publish; and a
         # skipped need skips it too. Nothing else may be in its `if`.
-        if job.get("if") != "${{ needs.gate.outputs.publish == 'true' }}":
-            problems.append(f"`{name}`'s `if` is not exactly `needs.gate.outputs.publish == 'true'`, so it can run without the gate's say-so")
+        if job.get("if") != "${{ " + allowed[name] + " }}":
+            problems.append(f"`{name}`'s `if` is not exactly `{allowed[name]}`, so it can run without the gate's say-so")
         if "continue-on-error" in job or "continue-on-error" in job.get("steps", ""):
             problems.append(f"`{name}` has continue-on-error")
         if not {"plan", "gate", built[name]} <= needs_of(job.get("needs")):
@@ -901,6 +910,7 @@ def self_test():
     # builds start beside CI, and CI's run can be cancelled or re-run.
     count += 1
     canary = (ROOT / CANARY_SHIP).read_text()
+    canary_mac = (ROOT / CANARY_MAC).read_text()
     for problem in canary_gate_problems(canary):
         failures.append(f"canary.yml: {problem}")
 
@@ -934,7 +944,7 @@ def self_test():
     # Canary publishes only what CI passed, and builds the pushed commit rather
     # than main's moving head.
     count += 1
-    for problem in canary_trigger_problems(canary):
+    for problem in canary_trigger_problems(canary, canary_mac):
         failures.append(f"canary.yml: {problem}")
     trigger_cases = [
         ("a workflow_run trigger", "  workflow_dispatch:\n", "  workflow_run:\n    workflows: [CI]\n    types: [completed]\n  workflow_dispatch:\n", 1),
@@ -944,11 +954,14 @@ def self_test():
         ("the gate step with continue-on-error", "        id: gate\n", "        id: gate\n        continue-on-error: true\n", 1),
         ("the gate step with an if", "        id: gate\n", "        id: gate\n        if: always()\n", 1),
         ("the gate's id dropped", "        id: gate\n", "", 1),
-        ("a publish job run without the gate's output", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n    if: ${{ needs.gate.outputs.publish == 'true' }}\n", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n", 1),
+        ("a publish job run without the gate's output", "    needs: [plan, gate, mac-runner, publish-linux, wrangler]\n    # `signed` is empty when the Mac build stepped aside for a newer commit.\n    if: ${{ needs.gate.outputs.publish == 'true' && needs.mac-runner.outputs.signed == 'true' }}\n", "    needs: [plan, gate, mac-runner, publish-linux, wrangler]\n", 1),
         ("a publish job run under always()", "    needs: [plan, gate, linux, wrangler]\n    if: ${{ needs.gate.outputs.publish == 'true' }}\n", "    needs: [plan, gate, linux, wrangler]\n    if: ${{ always() }}\n", 1),
         ("a publish job that no longer needs the gate", "    needs: [plan, gate, linux, wrangler]\n", "    needs: [plan, linux, wrangler]\n", 1),
-        ("the Mac publish built from nothing", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n", "    needs: [plan, gate, publish-linux, wrangler]\n", 1),
-        ("the Mac publish overlapping the Linux one", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n", "    needs: [plan, gate, mac-sign, wrangler]\n", 1),
+        ("the Mac publish built from nothing", "    needs: [plan, gate, mac-runner, publish-linux, wrangler]\n", "    needs: [plan, gate, publish-linux, wrangler]\n", 1),
+        ("the Mac publish overlapping the Linux one", "    needs: [plan, gate, mac-runner, publish-linux, wrangler]\n", "    needs: [plan, gate, mac-runner, wrangler]\n", 1),
+        ("the Mac publish run though its build stepped aside", " && needs.mac-runner.outputs.signed == 'true'", "", 1),
+        ("the Mac call's ref deleted", "    with:\n      ref: ${{ needs.plan.outputs.sha }}\n    # The signing", "    # The signing", 1),
+        ("a Mac build this does not check", "uses: ./.github/workflows/canary-mac.yml", "uses: ./.github/workflows/other.yml", 1),
         ("the gate job skippable", "    name: Wait for CI\n", "    name: Wait for CI\n    if: always()\n", 1),
         ("the gate not exporting its verdict", "      publish: ${{ steps.gate.outputs.publish }}\n", "      publish: 'true'\n", 1),
         ("the gate cancelling a green build", "      group: canary-publish\n      cancel-in-progress: false\n", "      group: canary-publish\n      cancel-in-progress: true\n", 1),
@@ -959,10 +972,10 @@ def self_test():
         ("a bare wrangler upload in the build job", "      - name: Test the standalone runner package verifier\n",
          "      - run: npx --yes wrangler@4 r2 object put x --file y\n      - name: Test the standalone runner package verifier\n", 1),
         ("the Linux publish skipping its package script", "          scripts/package-linux-runner.sh \"$RUNNER_TEMP/linux-runners\" \\\n            \"$RUNNER_TEMP/live-index\" \"$RUNNER_TEMP/standalone-linux-runner\"\n", "          true\n", 1),
-        ("a publish job with continue-on-error", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n", "    needs: [plan, gate, mac-sign, publish-linux, wrangler]\n    continue-on-error: true\n", 1),
+        ("a publish job with continue-on-error", "    needs: [plan, gate, mac-runner, publish-linux, wrangler]\n", "    needs: [plan, gate, mac-runner, publish-linux, wrangler]\n    continue-on-error: true\n", 1),
         ("the wire checkout's ref deleted", "          # The commit pushed, not main's head.\n          ref: ${{ needs.plan.outputs.sha }}\n", "", 1),
         ("the linux call's ref deleted", "      channel: canary\n      ref: ${{ needs.plan.outputs.sha }}\n", "      channel: canary\n", 1),
-        ("the mac runner's checkout ref deleted", "    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Set standalone build directories",
+        ("the mac runner's checkout ref deleted", "    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          ref: ${{ inputs.ref }}\n          fetch-depth: 0\n      - name: Set standalone build directories",
          "    steps:\n      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n        with:\n          fetch-depth: 0\n      - name: Set standalone build directories", 1),
         ("the gate checkout's ref deleted", "        with:\n          ref: ${{ needs.plan.outputs.sha }}\n          fetch-depth: 0\n      - name: Wait for CI",
          "        with:\n          fetch-depth: 0\n      - name: Wait for CI", 1),
@@ -973,10 +986,11 @@ def self_test():
     ]
     for what, old, new, want in trigger_cases:
         count += 1
-        if old not in canary:
-            failures.append(f"trigger case {what!r}: canary.yml no longer contains {old!r}")
+        if old not in canary and old not in canary_mac:
+            failures.append(f"trigger case {what!r}: neither canary.yml nor canary-mac.yml contains {old!r}")
             continue
-        got = canary_trigger_problems(canary.replace(old, new, 1))
+        got = (canary_trigger_problems(canary.replace(old, new, 1), canary_mac) if old in canary
+               else canary_trigger_problems(canary, canary_mac.replace(old, new, 1)))
         if bool(got) != bool(want):
             failures.append(f"trigger case {what!r}: expected {'a problem' if want else 'none'}, got {got}")
 

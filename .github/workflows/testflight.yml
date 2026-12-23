@@ -5,10 +5,15 @@
 #   upload   the same check, then builds, signs and uploads the app
 #
 # Nothing else starts it: its one trigger is workflow_dispatch, and every job
-# asks for main and for the repository's owner, so a run another workflow's token
-# starts does nothing. What keeps a changed copy of this file on a branch from
-# the secrets is not in this file: it is the `release` environment, which GitHub
-# gives to main (and v* tags) alone. scripts/ci-secrets-lint.py holds both.
+# asks for main and for a run the repository's owner started (`github.actor`,
+# which a rerun keeps), so a run another workflow's token starts does nothing.
+# Only the owner or the repository's own token can rerun one: when a job never
+# got a machine, ci-runner-retry.yml reruns that job, the same commit with the
+# same inputs, as it does for macOS (ov-2084). A real failure is not rerun.
+#
+# What keeps a changed copy of this file on a branch from the secrets is not in
+# this file: it is the `release` environment, which GitHub gives to main (and v*
+# tags) alone. scripts/ci-secrets-lint.py holds both.
 #
 # The app is built by a job with no secret, because the build runs hundreds of
 # packages' code, and signed by one that runs none of it (as canary.yml's Mac
@@ -17,6 +22,9 @@
 # takes no over-the-air updates until the owner commits a certificate
 # (app.config.js, ov-2007): update signing stays off CI.
 name: TestFlight
+
+# scripts/ci-runner-retry.py reads `upload` here: the API lists no run's inputs.
+run-name: TestFlight ${{ inputs.action }}
 
 on:
   workflow_dispatch:
@@ -33,7 +41,7 @@ permissions:
 jobs:
   check:
     name: Is Apple's side ready?
-    if: ${{ github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner }}
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release
@@ -59,7 +67,7 @@ jobs:
   core:
     name: The core's wasm
     needs: check
-    if: ${{ github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner && inputs.action == 'upload' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -86,12 +94,13 @@ jobs:
   archive:
     name: Build the app
     needs: core
-    if: ${{ github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner && inputs.action == 'upload' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' }}
     runs-on: macos-latest
     timeout-minutes: 60
-    # The one background Mac (scripts/ci-macos-capacity.py).
+    # A Mac of its own, never the background Mac's queue, so an upload waits behind
+    # no Canary, Native or Nightly job (ov-2084, scripts/ci-macos-capacity.py).
     concurrency:
-      group: background-macos
+      group: testflight-macos
       cancel-in-progress: false
       queue: max
     outputs:
@@ -159,12 +168,12 @@ jobs:
   sign:
     name: Sign and upload
     needs: archive
-    if: ${{ github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner && inputs.action == 'upload' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' }}
     runs-on: macos-latest
     timeout-minutes: 45
     environment: release
     concurrency:
-      group: background-macos
+      group: testflight-macos
       cancel-in-progress: false
       queue: max
     steps:

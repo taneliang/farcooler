@@ -30,6 +30,7 @@ import machine_limits
 # Missing paths stay full at runtime and fail the coverage test until reviewed.
 SCRIPT_USERS = {
     '.github/workflows/canary-baseline.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
+    '.github/workflows/canary-mac.yml': None,  # Full: the Mac half of canary.yml (ov-2084); retain its fallback.
     '.github/workflows/canary.yml': None,  # Full: transitive gate users not established; retain conservative fallback.
     '.github/workflows/ci-runner-retry-recover.yml': {'wire'},  # Workflow lint and retry replay cover the recovery controller.
     '.github/workflows/ci-runner-retry.yml': {'wire'},  # Workflow lint and retry replay cover the primary controller.
@@ -305,7 +306,7 @@ _LANE_READS = _GATE_TEST_READS + (
 ) + tuple(f".github/workflows/{name}.yml" for name in (
     # Every workflow the lane tests read or reach through, not all of .github/ (ov-1793):
     # the web, site, relay and price workflows are leaves none of them open (NO_SELF_TEST_READS).
-    "canary-baseline", "canary", "ci-runner-retry-recover", "ci-runner-retry", "ci", "doc-comments",
+    "canary-baseline", "canary-mac", "canary", "ci-runner-retry-recover", "ci-runner-retry", "ci", "doc-comments",
     "linux-binaries", "macos-rust-soak-round", "macos-rust-soak", "macos", "nightly",
     "promote", "release"))
 SELF_TESTS = {  # ci.yml's wire command -> what it reads

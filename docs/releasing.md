@@ -198,9 +198,10 @@ has to find out about a newer one on its own, and that's the signed runner feed.
 the installed build with it. (They replace `farcooler app update` and `app
 version`, which went with the app.)
 
-The `mac-runner` job in `canary.yml` builds, Developer ID-signs, and
-notarizes the CLI, daemon, and LFS filter for each commit pushed to `main`,
-while CI tests it, and `linux` builds the two Linux archives from
+The `mac-runner` job in `canary.yml` (`canary-mac.yml`) builds, Developer
+ID-signs, and notarizes the CLI, daemon, and LFS filter for each commit pushed
+to `main`, while CI tests it. One still waiting for a Mac when a newer commit
+has passed CI steps aside, and that commit ships only its Linux archives. And `linux` builds the two Linux archives from
 `linux-binaries.yml`. Nothing is published until `gate` sees CI pass on that
 same commit (`scripts/canary-gate.py`). Then `publish-linux` and `publish-mac`
 each publish their own platform, so a failing Mac job does not stop Linux.

@@ -87,6 +87,29 @@ at the one background Mac, so once a newer main commit has its own run,
 `native-supersede.yml` cancels the older ones still waiting for their turn, and
 the controller does not bring them back. A run that has started finishes.
 
+## The background Mac's queue
+
+`background-macos` is first in, first out, and GitHub has no way to put one job
+ahead of another. Two things keep it short (ov-2084):
+
+- **An old Canary Mac build steps aside.** When its turn comes, `canary-mac.yml`
+  asks on Linux whether a newer commit on main passed CI and the Mac lane and has
+  its own Canary run. If so, it takes no Mac and its Mac publish is skipped. Its
+  Linux build and publish carry on. A build that has started finishes, and is
+  signed in the same turn.
+- **A TestFlight upload isn't in it.** Its Mac jobs have a queue of their own,
+  `testflight-macos`, on the fifth Mac, which nothing else uses, so an upload
+  waits for no Canary, Native or Nightly job. `scripts/ci-macos-capacity.py`
+  holds the count at five.
+
+## TestFlight runs
+
+The controller reruns a TestFlight job that never got a machine, up to the same
+limit, if the repository's owner started the run from main and hasn't started
+another upload since. It never reruns a real failure. The rerun is the same run:
+same commit, same inputs, same `github.actor`, which every job in
+`testflight.yml` requires to be the owner.
+
 ## Changing a published workflow to candidate-first
 
 A workflow published before ov-1269 pushes the target and then waits for CI, and

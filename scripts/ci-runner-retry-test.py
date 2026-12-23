@@ -268,7 +268,8 @@ class RetryTest(unittest.TestCase):
                 return b""
             if path == f"actions/runs/{run['id']}":
                 return json.dumps(current).encode()
-            if path.startswith("actions/workflows/native.yml/runs?branch=main&"):
+            if path.startswith(("actions/workflows/native.yml/runs?branch=main&",
+                                "actions/workflows/testflight.yml/runs?branch=main&event=workflow_dispatch&")):
                 return json.dumps({"workflow_runs": [*newer, current]}).encode()
             if path.startswith("check-runs/"):
                 return json.dumps([[{"message": annotation}]]).encode()
@@ -289,6 +290,11 @@ class RetryTest(unittest.TestCase):
     def test_workflow_lists_match_the_script(self):
         text = pathlib.Path(".github/workflows/ci-runner-retry.yml").read_text()
         self.assertIn(f"workflows: [{', '.join(retry.WORKFLOWS)}]\n", text)
+        testflight = pathlib.Path(".github/workflows/testflight.yml").read_text()
+        self.assertIn(f"\nname: {retry.TESTFLIGHT}\n", testflight)
+        self.assertIn(f"\nrun-name: {retry.UPLOAD.removesuffix('upload')}${{{{ inputs.action }}}}\n", testflight)
+        self.assertIn("\n        options: [check, upload]\n", testflight)
+        self.assertIn(f"startsWith(github.event.workflow_run.path, '{retry.TESTFLIGHT_PATH}')", text)
         self.assertIn(f"\nname: {retry.NATIVE}\n", pathlib.Path(".github/workflows/native.yml").read_text())
         self.assertIn(f"workflows: [{retry.NATIVE}]\n",
                       pathlib.Path(".github/workflows/native-supersede.yml").read_text())
@@ -301,6 +307,58 @@ class RetryTest(unittest.TestCase):
             self.native(run_attempt=attempt)
             self.attempts.update({n: self.attempts[1] for n in range(2, attempt + 1)})
             self.assertEqual(len(self.run_main()), posts)
+
+    def testflight(self, **run):
+        """The owner's upload whose Mac build never got a machine (run 51379360579)."""
+        self.event["workflow_run"].update(
+            dict(id=51379360579, name="TestFlight upload", display_title="TestFlight upload",
+                 path=retry.TESTFLIGHT_PATH, event="workflow_dispatch",
+                 actor={"login": "owner"}, triggering_actor={"login": "owner"},
+                 run_number=1, head_sha="a" * 40, run_attempt=1, conclusion="cancelled"), **run)
+        done = dict(conclusion="success", steps=[{"name": "Set up job"}], runner_name="GitHub Actions 1000039596",
+                    completed_at="2026-12-23T18:20:00Z")
+        self.attempts = {1: [
+            dict(done, id=1, name="Is Apple's side ready?"), dict(done, id=2, name="The core's wasm"),
+            dict(id=3, name="Build the app", conclusion="cancelled", steps=[], runner_name="",
+                 completed_at="2026-12-23T19:36:00Z")]}
+
+    def test_testflight_job_that_never_got_a_machine_is_rerun(self):
+        self.testflight()
+        self.assertEqual(self.run_main(), ["actions/jobs/3/rerun"])
+        # The same ceiling as CI and macOS, over reruns this controller made.
+        for attempt, posts in ((retry.MAX_ATTEMPTS - 1, 1), (retry.MAX_ATTEMPTS, 0)):
+            self.testflight(run_attempt=attempt, triggering_actor={"login": "github-actions[bot]"})
+            self.attempts.update({n: self.attempts[1] for n in range(2, attempt + 1)})
+            self.assertEqual(len(self.run_main()), posts)
+
+    def test_testflight_real_failure_or_cancel_is_not_rerun(self):
+        failed = dict(id=4, name="Sign and upload", conclusion="failure", steps=[{"name": "Sign and upload"}],
+                      runner_name="runner", completed_at="2026-12-23T19:20:00Z")
+        for conclusion in ("failure", "cancelled"):
+            self.testflight(conclusion="failure")
+            self.attempts[1] = [*self.attempts[1][:2], dict(failed, conclusion=conclusion)]
+            self.assertEqual(self.run_main(), [])
+        # The owner's own cancel leaves a waiting job looking the same, but for the annotation.
+        self.testflight()
+        self.assertEqual(self.run_main(annotation="The run was canceled by @owner."), [])
+
+    def test_only_the_owners_testflight_run_is_rerun(self):
+        for change in (dict(path=".github/workflows/other.yml"), dict(actor={"login": "someone"}), dict(actor={"login": "github-actions[bot]"}), dict(actor=None),
+                       dict(actor={"login": "someone"}, triggering_actor={"login": "owner"}),
+                       dict(head_branch="landing/0123456789abcdef"), dict(head_branch="other"), dict(event="push")):
+            with self.subTest(change=change):
+                self.testflight(**{"head_branch": "main", **change})
+                self.assertEqual(self.run_main(), [])
+
+    def test_testflight_run_is_not_brought_back_beside_a_newer_upload(self):
+        newer = dict(run_number=2, name="TestFlight upload", path=retry.TESTFLIGHT_PATH, display_title="TestFlight upload", event="workflow_dispatch",
+                     head_branch="main", head_sha="a" * 40, actor={"login": "owner"})
+        self.testflight()
+        self.assertEqual(self.run_main([newer]), [])
+        for change in (dict(display_title="TestFlight check"), dict(actor={"login": "someone"}), dict(run_number=0)):
+            with self.subTest(change=change):
+                self.testflight()
+                self.assertEqual(len(self.run_main([dict(newer, **change)])), 1)
 
     def test_native_real_failure_is_not_rerun(self):
         failed = dict(id=1, name="Android emulator walk", conclusion="failure",
@@ -349,7 +407,7 @@ class RetryTest(unittest.TestCase):
 
         retry.supersede({"workflow_run": newest}, get, posts.append)
         self.assertEqual(posts, ["actions/runs/7/cancel", "actions/runs/3/cancel"])
-        # Canary, Nightly and TestFlight wait in the same queue: only Native's runs are listed.
+        # Canary and Nightly wait in the same queue: only Native's runs are listed.
         self.assertEqual(paths[0], "actions/workflows/native.yml/runs?branch=main&status=pending&per_page=100")
 
         # One refusal is reported, and does not keep the others waiting.

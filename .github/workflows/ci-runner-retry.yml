@@ -3,7 +3,7 @@ name: Retry CI failures and runner acquisition
 run-name: Retry CI ${{ github.event.workflow_run.id }} attempt ${{ github.event.workflow_run.run_attempt }}
 on:
   workflow_run:
-    workflows: [CI, macOS, Native]
+    workflows: [CI, macOS, Native, TestFlight]
     types: [completed]
 permissions:
   actions: write
@@ -11,10 +11,17 @@ permissions:
   contents: read
 jobs:
   retry:
+    # TestFlight: only a run the owner started, from main (ov-2084), known by its
+    # file, as its runs' `name` is their title. This job holds none of its
+    # secrets; the rerun is still the owner's own run.
     if: >-
-      github.event.workflow_run.event == 'push' &&
-      (github.event.workflow_run.head_branch == 'main' ||
-       startsWith(github.event.workflow_run.head_branch, 'landing/')) &&
+      ((github.event.workflow_run.event == 'push' &&
+        (github.event.workflow_run.head_branch == 'main' ||
+         startsWith(github.event.workflow_run.head_branch, 'landing/'))) ||
+       (startsWith(github.event.workflow_run.path, '.github/workflows/testflight.yml') &&
+        github.event.workflow_run.event == 'workflow_dispatch' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.actor.login == github.repository_owner)) &&
       (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 10

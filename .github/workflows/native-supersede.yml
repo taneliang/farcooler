@@ -1,8 +1,9 @@
 # A Native run on main that still waits for its turn gives way once a newer main
 # commit has its own (ov-2059): the newer one's builds contain it, and each run
 # holds the background Mac's queue for up to an hour. A run that has started
-# finishes. Canary, Nightly, TestFlight and the others in that queue are never
-# looked at: the script lists native.yml's runs alone.
+# finishes. Canary, Nightly and the others in that queue are never looked at: the
+# script lists native.yml's runs alone. A replaced Canary Mac build steps aside by
+# itself (canary-mac.yml, ov-2084).
 #
 # Not a concurrency group on native.yml that keeps one waiting run: a workflow
 # has one group, native.yml's is background-macos, whose `queue: max` the others

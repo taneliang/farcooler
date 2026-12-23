@@ -8,6 +8,10 @@ Native (ov-2059) gets only the retry of runner acquisition. Its runs on main
 take turns at the one background Mac, so one a newer commit's run replaces is
 not brought back, and `--supersede` (native-supersede.yml) cancels those still
 waiting for their turn.
+
+TestFlight (ov-2084) gets the same one retry, on the runs the repository's owner
+started from main and no others. The rerun is the owner's run still: the same
+commit and inputs, with `github.actor` unchanged, which testflight.yml asks for.
 """
 import html
 import json
@@ -19,9 +23,15 @@ import time
 
 MESSAGE = "The job was not acquired by Runner of type hosted even after multiple attempts"
 NATIVE = "Native"
+TESTFLIGHT = "TestFlight"
+TESTFLIGHT_PATH = ".github/workflows/testflight.yml"
+# testflight.yml's run-name for an upload, where `check` is the other action.
+UPLOAD = f"{TESTFLIGHT} upload"
 # ci-runner-retry.yml's `workflows`: CI, the Mac lane beside it (ov-1723), and
-# the native app's builds (ov-2059).
-WORKFLOWS = ("CI", "macOS", NATIVE)
+# the native app's builds (ov-2059) and the owner's uploads of it (ov-2084).
+WORKFLOWS = ("CI", "macOS", NATIVE, TESTFLIGHT)
+# A red run of these is a verdict: only a job that got no machine is rerun.
+ACQUISITION_ONLY = (NATIVE, TESTFLIGHT)
 # Count the original attempt and any manual attempts against this ceiling.
 MAX_ATTEMPTS = 8
 SUBMISSION_TRIES = 3
@@ -34,6 +44,25 @@ def retried_branch(branch):
     return branch == "main" or (branch.startswith("landing/") and len(branch) > len("landing/"))
 
 
+def workflow_of(run):
+    """The run's workflow name.
+
+    The API's `name` is the run's title where a workflow sets run-name, as
+    testflight.yml does, so that one is known by its file.
+    """
+    return TESTFLIGHT if run.get("path", "").split("@")[0] == TESTFLIGHT_PATH else run["name"]
+
+
+def retried_run(run):
+    """Whether this controller may rerun the run at all, whatever became of it."""
+    if workflow_of(run) == TESTFLIGHT:
+        owner = os.environ["GITHUB_REPOSITORY"].split("/")[0]
+        # GitHub logins ignore case.
+        return (run["event"] == "workflow_dispatch" and run["head_branch"] == "main"
+                and ((run.get("actor") or {}).get("login") or "").lower() == owner.lower())
+    return run["event"] == "push" and retried_branch(run["head_branch"])
+
+
 def newer_native(run, other):
     """Whether both are Native runs on main, and `other` is for a later commit."""
     # A pull request from a fork's own `main` names that branch too.
@@ -44,8 +73,9 @@ def newer_native(run, other):
 def replaced(run, get):
     """Whether a newer run has taken this one's place.
 
-    For Native, a later main commit has its own run. For the others, a
-    candidate branch has moved off this run's commit, or is gone.
+    For Native, a later main commit has its own run. For TestFlight, the owner
+    has started another upload. For the others, a candidate branch has moved
+    off this run's commit, or is gone.
 
     Its runs share one concurrency group that cancels (ci.yml), so rerunning a
     replaced candidate would cancel the run of the one that replaced it.
@@ -55,6 +85,10 @@ def replaced(run, get):
         # Newest first, so one page holds a newer run if there is any.
         runs = get("actions/workflows/native.yml/runs?branch=main&per_page=100")["workflow_runs"]
         return any(newer_native(run, other) for other in runs)
+    if workflow_of(run) == TESTFLIGHT:
+        runs = get("actions/workflows/testflight.yml/runs?branch=main&event=workflow_dispatch&per_page=100")["workflow_runs"]
+        return any(other["run_number"] > run["run_number"] and other["display_title"] == UPLOAD and retried_run(other)
+                   for other in runs)
     if branch == "main":
         return False
     return not any(ref["ref"] == f"refs/heads/{branch}" and ref["object"]["sha"] == run["head_sha"]
@@ -79,8 +113,8 @@ def failed_tests(log):
 def failed_retry(event, api):
     run = event["workflow_run"]
     # A red Native build or walk holds nothing up, and a rerun costs up to an
-    # hour of the background Mac's queue.
-    if (run["name"] == NATIVE or not retried_branch(run["head_branch"]) or run["event"] != "push"
+    # hour of the background Mac's queue. A red TestFlight job is the owner's to read.
+    if (workflow_of(run) in ACQUISITION_ONLY or not retried_run(run)
             or run["conclusion"] != "failure" or run["run_attempt"] != 1):
         return None
     jobs = api(f"actions/runs/{run['id']}/attempts/1/jobs?per_page=100")["jobs"]
@@ -94,7 +128,7 @@ def unassigned(job):
 
 def retry_job(event, api):
     run = event["workflow_run"]
-    if (not retried_branch(run["head_branch"]) or run["event"] != "push"
+    if (not retried_run(run)
             or run["conclusion"] not in ("failure", "cancelled")
             or run["run_attempt"] >= MAX_ATTEMPTS):
         return None
@@ -218,7 +252,7 @@ def main():
     if rerun_started(run, attempt):
         print("A newer attempt has already been requested")
         return
-    if (run["name"] not in WORKFLOWS or run["event"] != "push" or not retried_branch(run["head_branch"])
+    if (workflow_of(run) not in WORKFLOWS or not retried_run(run)
             or run["conclusion"] not in ("failure", "cancelled")):
         return
     if attempt >= MAX_ATTEMPTS:

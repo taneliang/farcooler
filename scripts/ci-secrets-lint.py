@@ -26,7 +26,10 @@ What this lint refuses:
   * `secrets:` passed to a called workflow that reads none
   * the App Store's keys (APP_STORE_*, IOS_CERTIFICATE*) read by a workflow that
     anything but workflow_dispatch starts, or by a job that does not ask for
-    main and for the owner: only the owner sends the app to Apple (ov-2067)
+    main and for a run the owner started: only the owner sends the app to Apple
+    (ov-2067). Such a run may be rerun by the owner or by this repository's own
+    token, which is how ci-runner-retry.yml brings back a job that never got a
+    machine (ov-2084); `github.actor` stays whoever started it
 
 `secrets.GITHUB_TOKEN` is the run's own token, not a stored secret, and is not
 counted. Uses proto-lint.py's small workflow reader: no PyYAML, which this
@@ -56,8 +59,9 @@ PROTECTED_BRANCHES = {"main"}
 # Read only by a run the owner started, on main (ov-2067).
 # GitHub reads a secret's name in any case, and `*` is the whole context.
 BY_HAND = re.compile(r"APP_STORE_|IOS_CERTIFICATE|\*", re.IGNORECASE)
-OWNER_ON_MAIN = re.compile(r"\$\{\{ github\.ref == 'refs/heads/main' && github\.triggering_actor == github\.repository_owner"
-                           r"( && [^|]*)? \}\}")
+OWNERS_RUN = ("github.ref == 'refs/heads/main' && github.actor == github.repository_owner && "
+              "(github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]')")
+OWNER_ON_MAIN = re.compile(r"\$\{\{ " + re.escape(OWNERS_RUN) + r"( && [^|]*)? \}\}")
 
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
 SECRET_NAME = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)|\bsecrets\s*\[\s*'([^']+)'\s*\]")
@@ -258,12 +262,16 @@ def self_test():
     check({"a.yml": job.format(env="    environment: release\n", secret="CLOUDFLARE_ACCOUNT_ID")},
           ["belongs in `deploy`"])
     # The App Store's keys: by hand, on main, by the owner.
-    mine = ("on:\n  workflow_dispatch:\njobs:\n  ship:\n    if: ${{ github.ref == 'refs/heads/main' && "
-            "github.triggering_actor == github.repository_owner }}\n    environment: release\n    steps:\n"
+    mine = ("on:\n  workflow_dispatch:\njobs:\n  ship:\n    if: ${{ " + OWNERS_RUN + " }}\n    environment: release\n    steps:\n"
             "      - run: x\n        env:\n          K: ${{ secrets.APP_STORE_KEY_P8 }}\n")
     check({"a.yml": mine}, [])
-    check({"a.yml": mine.replace("owner }}", "owner && inputs.action == 'upload' }}")}, [])
-    check({"a.yml": mine.replace("owner }}", "owner || true }}")}, ["must ask for main"])
+    check({"a.yml": mine.replace("') }}", "') && inputs.action == 'upload' }}")}, [])
+    check({"a.yml": mine.replace("') }}", "') || true }}")}, ["must ask for main"])
+    # A rerun by the token counts only on a run the owner started.
+    check({"a.yml": mine.replace("github.actor == github.repository_owner && ", "")}, ["must ask for main"])
+    check({"a.yml": mine.replace("github.actor == github.repository_owner", "github.actor != ''")}, ["must ask for main"])
+    check({"a.yml": mine.replace("(github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]')", "true")},
+          ["must ask for main"])
     check({"a.yml": mine.replace("github.ref == 'refs/heads/main' && ", "")}, ["must ask for main"])
     check({"a.yml": mine.replace("github.ref == 'refs/heads/main' && ", "").replace("APP_STORE_KEY_P8", "app_store_key_p8")}, ["must ask for main"])
     for event in ("schedule", "workflow_call", "workflow_run", "pull_request"):
