@@ -16,7 +16,8 @@
 //   content starts and ends where the title does, 16 px in; Rename and Close
 //   each show a Cancel and a ✕, which change nothing; with no agent on it, the
 //   agents to pick are in rows of their own over Start agent, which is filled;
-//   its Brief's lines are one size, and a long branch wraps, whole;
+//   its Brief's lines are one size, and a long branch wraps, whole; a Stop the
+//   runner doesn't take says so on the title's edge, in Stop's own words;
 // - the Board has a phone's rows where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list.
 //
@@ -290,6 +291,47 @@ const longBranch = async colorScheme => {
   }
 }
 
+/// A Stop the runner doesn't take, at each size, with a message it didn't take either: each says its own, once.
+const notStopped = async colorScheme => {
+  for (const width of [390, 768, 1024, 1280]) {
+    await test(`a failed Stop, ${width}, ${colorScheme}`, async () => {
+      const { context, page, errors } = await open(width, 844, colorScheme, 'ticket/t-1951', async page => {
+        await page.route(/\.js(\?|$)/, async route => {
+          const response = await route.fetch()
+          // The stand-in runner's writes, failing with the word the page is given below.
+          await route.fulfill({ response, body: (await response.text()).replace(/async write\((\w+)\)\{/g, (head, write) => `${head}if(window.__fails&&/^(stop|say)$/.test(${write}.action))throw new Error(window.__fails);`) })
+        })
+      })
+      const ticket = page.getByTestId('g-page')
+      const stop = ticket.getByRole('button', { name: 'Stop', exact: true })
+      const unsent = 'Not sent. The words are still in the box.'
+      await page.evaluate(() => { window.__fails = 'unreachable' })
+      await page.getByTestId('ticket-box').fill('Read the address first')
+      await page.getByTestId('ticket-send').tap()
+      await ticket.getByText(unsent).waitFor()
+      await stop.tap()
+      await ticket.getByText('Stop didn’t reach the stand-in runner. Try again.', { exact: true }).waitFor()
+      await page.evaluate(() => { window.__fails = 'refused' })
+      await stop.tap()
+      const said = ticket.getByText('The agent didn’t stop. It may be showing a dialog only the terminal can answer.', { exact: true })
+      await said.waitFor()
+      assert.equal(await ticket.getByText(/Stop didn’t reach/).count(), 0, 'only what the last Stop came to')
+      assert.equal(await ticket.getByText(unsent).count(), 1, 'the message says its own, once')
+      // The words themselves, not the padded box they are in; on the right, where they have to wrap (a line's last space hangs past it).
+      const words = locator => locator.evaluate(n => { const range = document.createRange(); range.selectNodeContents(n); const r = range.getBoundingClientRect(); return { left: Math.round(r.left), right: n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight), top: r.top, bottom: r.bottom } })
+      const [line, title, branch, tabs] = [await words(said), await words(ticket.getByText('Board: keep the tab across a reload')), await words(ticket.getByText('ov-1951-keep-tab', { exact: true })), await boxOf(page.getByTestId('ticket-tab-activity'))]
+      const around = await boxOf(ticket)
+      assert.deepEqual([line.left, title.left], [around.x + 16, around.x + 16], "on the title's edge")
+      assert.ok(line.right <= around.x + around.width - 16, `inside the page: ${JSON.stringify({ line, around })}`)
+      assert.ok(line.top >= branch.bottom + 4 && tabs.y >= line.bottom + 4, `clear of the state line and the tabs: ${JSON.stringify({ branch, line, tabs })}`)
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: join(out, `native-${width}-ticket-notstopped-${colorScheme}.png`) })
+      assert.deepEqual(errors, [])
+      await context.close()
+    })
+  }
+}
+
 /// The Terminal tab of a ticket with no agent, at each size: the choices in rows of their own under their label, then Start
 /// agent, the window's one filled button, the docked orchestrator's question beside it included.
 const starting = async colorScheme => {
@@ -452,7 +494,7 @@ const board = () => test("the Board follows the page's width, and keeps its tab 
 })
 
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), starting('light'), starting('dark'), onItsSide(), turning(), board(), noAgent(), menus()])
+await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), board(), noAgent(), menus()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

@@ -15,6 +15,7 @@ import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { fill, pageOf, type TicketWords } from '@farcooler/glacier-core/select/ticket'
+import { stopFailure } from '@farcooler/web-client/chat-copy'
 import { age } from '../age'
 import type { RuleTable } from '../core/terminal-rules'
 import type { TerminalHandle } from '../dom/GlacierTerminal'
@@ -35,6 +36,8 @@ export interface TicketScreenProps {
   thread: ThreadWords
   rules: RuleTable
   runner: PageRunner
+  /// What the runner is called, in a sentence.
+  runnerName: string
   /// The page is a phone's width.
   narrow: boolean
   notTaken: string
@@ -80,7 +83,7 @@ export function TicketScreen(props: TicketScreenProps): ReactNode {
   return (
     <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={offset} style={[styles.page, { backgroundColor: t.bgPanel }]}>
       <Ticket kit={ticketKit} ticket={ticket} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
-        age={age} notTaken={() => props.notTaken} notStopped={word => props.thread.refused[word] ?? props.thread.notSent} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
+        age={age} notTaken={() => props.notTaken} notStopped={word => stopFailure(word, props.runnerName)} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
         onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />
     </KeyboardAvoidingView>
   )

@@ -274,7 +274,7 @@ export function Ticket(props: TicketProps): ReactNode {
         {WEB ? <Text {...look(undefined, { c: 'g-ticket-title', role: 'heading', 'aria-level': 2 })}>{page.title}</Text>
           : <View style={s.top}><Text style={s.title} accessibilityRole="header">{page.title}</Text>{controls}</View>}
         <Minutes><StateLine page={page} agent={agent} age={props.age} kit={kit} s={s} /></Minutes>
-        {notStopped && notStopped.terminal === terminal && view.working && <Text {...look(s.failed, { c: 'g-not-sent', role: 'alert' })}>{notStopped.words}</Text>}
+        {notStopped && notStopped.terminal === terminal && view.working && <Text {...look([s.failed, s.notStopped], { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{notStopped.words}</Text>}
         <View {...look(s.tabs, { c: 'g-ticket-tabs' })}><kit.Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></View>
         <View {...look(s.body, { c: 'g-ticket-body', role: 'tabpanel', 'aria-label': tabs.find(each => each.id === lit)?.label ?? tabs[0]?.label })}>
           {tab === 'activity' && (
@@ -619,6 +619,8 @@ const make = (t: Theme) => StyleSheet.create({
   muted: { color: t.textMuted, fontSize: 14, lineHeight: 20 },
   time: { color: t.textFaint, fontSize: 13, lineHeight: 21, fontVariant: ['tabular-nums'] },
   failed: { color: t.dangerText, fontSize: 14, lineHeight: 20 },
+  /// Under the state line, on its edge.
+  notStopped: { paddingHorizontal: 16, paddingTop: 6 },
   section: { gap: 6, paddingBottom: 18 },
   sectionHead: { color: t.text, fontSize: 15, fontWeight: '600' },
   items: { gap: 6 },
