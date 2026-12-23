@@ -1792,10 +1792,10 @@ def print_summary(rows, repo, base, logdir, failed, left_out=(), write_to=None, 
         lines += ["", "### Failing tests and their verdicts (ov-1807: each rerun alone 3 times; all passed is a flake, all failed "
                   "is run on the landing base: failing there too is \"fails on base\"; passing there runs it once more on the "
                   "candidate, where passing is a flake and failing \"caused by change\"; "
-                  "only flakes and fails-on-base pass, each with a card; past 5 failing tests in the whole gate none is rerun and it fails)", ""]
+                  "only flakes and fails-on-base pass, each with a card, but for a flake the gate was stopped during (ov-2019); past 5 failing tests in the whole gate none is rerun and it fails)", ""]
         lines += [f"- {line}" for line in VERDICT_LINES]
     if FLAKY_LINES:
-        lines += ["", "### FLAKY tests (each failed in the main run and passed alone on every rerun, or on the one more run after the base; the landing gate files or bumps a card per test; the same rows are in flaky-log.tsv in the gate's log directory)", ""]
+        lines += ["", "### FLAKY tests (each failed in the main run and passed alone on every rerun, or on the one more run after the base; the landing gate files or bumps a card per test, but for one it was stopped during; the same rows are in flaky-log.tsv in the gate's log directory)", ""]
         lines += [f"- {line}" for line in FLAKY_LINES]
     if expiring:
         lines += ["", "### Quarantine expiry", ""] + [f"- {line}" for line in expiring]

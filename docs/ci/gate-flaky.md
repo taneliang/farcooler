@@ -66,6 +66,13 @@ coding_native unread, tmux reap, relay `directory.test.ts`). After the suite's w
 - A card of the same title that is not done or cancelled gets a note instead. A board that can't be read gets no
   card, since an open one could be there already. What became of each card is said at the end of the step's log, and
   a card that cannot be filed never fails the gate.
+- A gate that a builder runs is stopped with the builder (SIGSTOP) while another ticket's landing gate runs
+  (CONTRIBUTING.md, "Engine builders"). Clocks run on, so a test caught halfway fails on its own deadline when it
+  continues: on Dec 19 ov-1760's builder was stopped for the 11 minutes of ov-2003's landing check, and three
+  `farcooler-rtc` tests failed at 664 to 667 s and got a `Flaky test:` card each (ov-2019 to ov-2021). The wrapper is
+  stopped along with the suite, so it notices (`Stops` in `scripts/gate_verdict.py`: its clock jumps 10 s or more) and
+  compares that with when the test ran. If such a test passes its 3 reruns, it's a flake and passes as before, its lines
+  say `(failed, stopped for 650s of it)` or so, and no card is filed. The limit of 5 still counts it.
 - A FLAKY line never fails a step, but a wrapper outside this one can. `scripts/test-leak-check.py` fails a
   run that left files in its private `TMPDIR`, even when every test passed in the end, except what a test the
   gate passed left in its own folder when it failed (ov-1779, ov-1807). For a flake that is the main run: its reruns

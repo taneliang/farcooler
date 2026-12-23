@@ -8,7 +8,7 @@
 The local lane gate and the landing gate run the Rust suite and the vitest suites of services/web and
 services/relay through this wrapper; CI on main does not, so a real flake still shows there. The rule is
 scripts/gate_verdict.py's (ov-1807): at most 5 failing tests in the whole gate are each rerun alone, one after another, 3 times on
-the candidate; all passing is a flake (passed, and a card filed or bumped), all failing is run on the landing base
+the candidate; all passing is a flake (passed, and a card filed or bumped, unless the gate was stopped while it ran, ov-2019), all failing is run on the landing base
 (GATE_BASE): failing there too passes it with a red-main card; passing there runs it once more on the candidate
 (ov-1827), where passing is a flake and failing rejects the landing naming the test as caused by the change. Mixed results, or more than 5 failing tests, fail as they did before (ov-1285 reran
 each failed test once). Each test's verdict and its reruns are printed as `VERDICT: ...` lines, and a flake
@@ -68,8 +68,16 @@ ALIASES = ('mkdir -p target/debug\nfor name in farcooler-local farcooler-preview
            '  ln -sf "$PWD/target/debug/farcooler" "$PWD/target/debug/$name"\ndone\n')
 
 
+def epoch(stamp):
+    """time.time() for a JUnit timestamp; 0 for none, or one that can't be read."""
+    try:
+        return dt.datetime.fromisoformat(stamp).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def failures(report):
-    """(binary id, test, seconds, kind) for each case that failed or timed out and never passed on a nextest retry."""
+    """(binary id, test, seconds, kind, start) for each case that failed or timed out and never passed on a nextest retry."""
     found = []
     for suite in ET.parse(report).getroot().iter("testsuite"):
         for case in suite.findall("testcase"):
@@ -78,7 +86,8 @@ def failures(report):
                 continue
             text = " ".join([bad.attrib.get("type", ""), bad.attrib.get("message", "")]).lower()
             kind = "timed out" if "timeout" in text or "timed out" in text else "failed"
-            found.append((suite.attrib["name"], case.attrib["name"], float(case.attrib.get("time", 0) or 0), kind))
+            found.append((suite.attrib["name"], case.attrib["name"], float(case.attrib.get("time", 0) or 0), kind,
+                          epoch(case.attrib.get("timestamp"))))
     return found
 
 
@@ -156,7 +165,8 @@ def run_extracted(command, say=print, log=None, repo=None):
     log = log or LOG
     with tempfile.TemporaryDirectory(prefix="gate-flaky-") as tmp:
         report = pathlib.Path(tmp, "junit.xml")
-        rc = subprocess.call(command, env={**os.environ, "GATE_JUNIT": str(report)})
+        with gv.Stops() as stops:
+            rc = subprocess.call(command, env={**os.environ, "GATE_JUNIT": str(report)})
         if rc == 0:
             return 0
         if not report.exists():
@@ -178,7 +188,8 @@ def run_extracted(command, say=print, log=None, repo=None):
             skip = 1
         else:
             tail.append(arg)
-    found = [gv.Failure("rust", binary, test, first, kind, {"binary": binary}) for binary, test, first, kind in bad]
+    found = [gv.Failure("rust", binary, test, first, kind, {"binary": binary}, stops.during(start, start + first, first))
+             for binary, test, first, kind, start in bad]
 
     def rerun(f, mark="1"):
         started = time.monotonic()
@@ -231,7 +242,7 @@ def untrusted(rec):
     return ""
 
 
-def vitest_failures(records, rc, suite):
+def vitest_failures(records, rc, suite, stops):
     """(failures, why): the failed tests the recorded runs name, or why the run may not be forgiven."""
     if not records:
         return [], "no vitest run recorded its outcome (it failed before vitest, or outside it)"
@@ -252,8 +263,11 @@ def vitest_failures(records, rc, suite):
                 full = t.get("fullName") or " ".join([*(t.get("ancestorTitles") or []), t.get("title", "")])
                 where = os.path.relpath(file["name"], cwd) if os.path.isabs(file["name"]) else file["name"]
                 kind = "timed out" if any(TIMED_OUT.search(m or "") for m in t.get("failureMessages") or []) else "failed"
-                found.append(gv.Failure(suite, where, title, (t.get("duration") or 0) / 1000, kind,
-                                        {"cwd": str(cwd), "args": rec.get("args") or [], "full": full}))
+                secs = (t.get("duration") or 0) / 1000
+                # The report times each file, not when in it a test began.
+                stopped = stops.during((file.get("startTime") or 0) / 1000, (file.get("endTime") or 0) / 1000, secs)
+                found.append(gv.Failure(suite, where, title, secs, kind,
+                                        {"cwd": str(cwd), "args": rec.get("args") or [], "full": full}, stopped))
     return found, ""
 
 
@@ -298,7 +312,8 @@ def vitest_once(cwd, f, env):
 def run_vitest(command, suite, say=print, log=None, repo=None):
     log = log or LOG
     with tempfile.TemporaryDirectory(prefix="gate-vitest-") as tmp:
-        rc = subprocess.call(command, env={**os.environ, "GATE_VITEST_DIR": tmp})
+        with gv.Stops() as stops:
+            rc = subprocess.call(command, env={**os.environ, "GATE_VITEST_DIR": tmp})
         if rc == 0:
             return 0
         records = []
@@ -307,7 +322,7 @@ def run_vitest(command, suite, say=print, log=None, repo=None):
                 records.append(json.loads(p.read_text()))
             except (OSError, ValueError):
                 return rc
-    found, why = vitest_failures(records, rc, suite)
+    found, why = vitest_failures(records, rc, suite, stops)
     if why:
         say(f"gate-flaky: {suite}: not deciding the failing tests' verdicts, because {why}; the run fails as it is")
         return rc
@@ -359,12 +374,25 @@ def run_vitest(command, suite, say=print, log=None, repo=None):
 # 3 reruns then the one after the base (p passes, f fails); a run from the
 # base's worktree (its cwd under gate-base-) passes or fails by BASE[test], or exits 4 (no such test) for "absent".
 FAKE_CARGO = r"""#!/usr/bin/env python3
-import json, os, pathlib, re, shutil, sys
+import datetime, json, os, pathlib, re, shutil, signal, subprocess, sys, time
 log = pathlib.Path(os.environ["FAKE_LOG"])
 with open(log, "a") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "rerun": os.environ.get("FC_LEAK_RERUN"),
                         "tmp": os.environ.get("TMPDIR", ""), "path": os.environ["PATH"].split(os.pathsep)}) + "\n")
 if "--test-threads" not in sys.argv:
+    if os.environ.get("STOP_FOR"):  # the engine's pause, which stops the wrapper and the suite's test alike
+        began = time.time()
+        subprocess.Popen(["sh", "-c", "sleep $STOP_FOR; kill -CONT $PPID_"], env={**os.environ, "PPID_": str(os.getppid())},
+                         start_new_session=True)
+        os.kill(os.getppid(), signal.SIGSTOP)
+        time.sleep(float(os.environ["STOP_FOR"]) + 0.5)
+        text = pathlib.Path(os.environ["FIXTURE"]).read_text()
+        at = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat(timespec="milliseconds")  # noqa: E731
+        started = at(began - 60 if os.environ.get("BEFORE_STOP") else began)
+        secs = 5 if os.environ.get("BEFORE_STOP") else round(time.time() - began, 3)
+        text = re.sub(r'timestamp="[^"]*" time="1\.7"', f'timestamp="{started}" time="{secs}"', text)
+        pathlib.Path(os.environ["GATE_JUNIT"]).write_text(text)
+        sys.exit(100)
     shutil.copy(os.environ["FIXTURE"], os.environ["GATE_JUNIT"])
     sys.exit(100)
 expr = sys.argv[sys.argv.index("-E") + 1]
@@ -554,6 +582,23 @@ def self_test():
             rc, text, calls, cards, *_ = rust("bump", "rust-flaky.xml", {yielding: "ppp"}, cards=[open_card])
             expect("an open card is bumped", [c[:3] for c in cards if c[0] == "task" and c[1] != "list"], [["task", "note", "ov-9001"]])
 
+            # The gate was stopped for another ticket's landing while the test ran (ov-2019): it passes, says so, and
+            # files no card. In a process of its own, since what is stopped is the wrapper. A test that had failed
+            # before the stop is a flake like any other.
+            for case, before in (("stopped", ""), ("before-stop", "1")):
+                want = tmp / f"{case}.want"
+                got = subprocess.run(
+                    [sys.executable, "-c", "import importlib.util as u, sys; s = u.spec_from_file_location('g', sys.argv[1]); "
+                     "g = u.module_from_spec(s); s.loader.exec_module(g); g.gv.Stops.TICK, g.gv.Stops.LONG = 0.1, 1.0; "
+                     "sys.exit(g.main(sys.argv[2:]))", __file__, "run", "--", "cargo", "nextest", "run"],
+                    cwd=repo, capture_output=True, text=True, timeout=60,
+                    env={**os.environ, "STOP_FOR": "2", "BEFORE_STOP": before, "FIXTURE": str(FIXTURES / "rust-flaky.xml"),
+                         "OUTCOMES": json.dumps({yielding: "ppp"}), "FAKE_STATE": str(tmp / f"{case}.state"),
+                         "GATE_CARD_FILE": str(want), "FC_LEAK_FLAKY": str(tmp / f"{case}.handoff")})
+                expect(f"{case}: the flake passes the gate", (got.returncode, "VERDICT: flake:" in got.stdout), (0, True))
+                expect(f"{case}: its verdict says it was stopped", bool(re.search(r"\(failed, stopped for 2s of it\)", got.stdout)), not before)
+                expect(f"{case}: it asks for a card", want.exists() and bool(want.read_text()), bool(before))
+
             # A board that can't be read: no card, since an open one could be there already, and it is said.
             os.environ["BOARD_DOWN"] = "1"
             rc, text, calls, cards, *_ = rust("down", "rust-flaky.xml", {yielding: "ppp"})
@@ -709,6 +754,18 @@ def self_test():
                    [(["run", "pretest:needs"], True, True)])
             expect("then the needs test runs on the base", (rc, [("gate-base-" in c["cwd"]) for c in calls if "argv" in c]),
                    (1, [False, False, False, True, False]))
+
+            # A vitest test is matched to a stop by its file's times and its own duration (ov-2019).
+            stops = gv.Stops()
+            stops.spans = [(1000.0, 1100.0)]
+            rec = {"code": 1, "cwd": str(relay), **json.loads((FIXTURES / "relay-flaky.json").read_text())}
+            file = rec["report"]["testResults"][0]
+            file.update(startTime=990_000, endTime=1_105_000)
+            failed = next(t for t in file["assertionResults"] if t["status"] == "failed")
+            for what, ms, want in (("through the stop", 101_000, 100.0), ("shorter than the stop", 5_000, 0.0)):
+                failed["duration"] = ms
+                rec["facts"]["specs"] = rec["facts"]["finished"] = [f["name"] for f in rec["report"]["testResults"]]
+                expect(f"a vitest test that ran {what}", [f.stopped for f in vitest_failures([rec], 1, "relay", stops)[0]], [want])
 
             rc, text, calls, *_ = vitest("untrusted", "relay-unhandled.json", "ppp")
             expect("a run with an unhandled error is never forgiven", (rc, calls), (1, []))

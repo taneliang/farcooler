@@ -31,6 +31,11 @@ Each verdict is printed as one line the lane gate copies into its report, with t
 
 and a flake also prints the older `FLAKY: ...` line (ov-1285) that scripts/test-leak-check.py and the summary read.
 
+A gate a builder runs is stopped (SIGSTOP) while another ticket's landing gate runs (crates/daemon/src/yielding.rs), and
+a test caught halfway fails on its own deadline once it continues: ov-2019's three took 664 to 667 s, nearly all of it
+stopped. The wrapper is stopped with it, so Stops sees when. Such a test that passes its reruns is a flake still, and
+passes; its lines say how long it was stopped, and it gets no card, since nothing is wrong with the test.
+
 Cards: the wrapper only writes down the ones it wants, in the file GATE_CARD_FILE names, which the landing gate sets (a
 plain lane gate files nothing). Once the step is over the landing gate files them itself (lane-gate.py run_step),
 outside the suite's leak checks and with the installed `farcooler-canary`: the suite's own PATH leads to the
@@ -49,6 +54,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 
 LIMIT = 5
@@ -65,6 +71,7 @@ class Failure:
     first: float    # seconds in the main run
     kind: str       # "failed", "timed out"
     extra: dict = dataclasses.field(default_factory=dict)  # what the suite needs to rerun it
+    stopped: float = 0.0  # seconds of the main run's `first` that the whole gate was stopped (Stops)
 
     def label(self):
         return f"{self.suite} {self.where} {self.name}" if self.suite == "rust" else f"{self.suite} {self.where} > {self.name}"
@@ -81,15 +88,64 @@ class Verdict:
     def line(self):
         f = self.failure
         reruns = ", ".join(f"{'passed' if ok else 'failed'} {secs:.1f}s" for ok, secs in self.reruns) or "none"
-        text = f"VERDICT: {self.verdict}: {f.label()}: first {f.first:.1f}s ({f.kind}); reruns {reruns}"
+        text = f"VERDICT: {self.verdict}: {f.label()}: first {f.first:.1f}s ({f.kind}{stopped_for(f)}); reruns {reruns}"
         text += f"; {self.base}" if self.base else ""
         if self.again:
             text += f"; rerun after the base {'passed' if self.again[0] else 'failed'} {self.again[1]:.1f}s"
         return text
 
+    def only_stopped(self):
+        """True for a flake that failed only in a run the gate was stopped during: nothing to look into."""
+        return self.verdict == FLAKE and self.failure.stopped > 0 and not self.again
+
     def passing(self):
         """The seconds of each run on the candidate, after the main one, that passed."""
         return [secs for ok, secs in [*self.reruns, *([self.again] if self.again else [])] if ok]
+
+
+def stopped_for(f):
+    return f", stopped for {f.stopped:.0f}s of it" if f.stopped else ""
+
+
+class Stops:
+    """When this process, and so the suite it runs, was stopped by a signal while the `with` was open.
+
+    A thread looks at the clock every TICK; a gap of LONG or more is a stop. A busy machine delays a tick, but not by
+    that much, and a machine asleep does not count: its monotonic clock, which the tests' timers use too, stands still."""
+
+    TICK, LONG = 1.0, 10.0
+
+    def __init__(self):
+        self.spans = []  # [(start, end)], as time.time()
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True)
+
+    def _watch(self):
+        last = time.monotonic()
+        while True:
+            ending = self._done.wait(self.TICK)
+            now = time.monotonic()
+            if now - last >= self.LONG:
+                end = time.time()
+                self.spans.append((end - (now - last), end))
+            last = now
+            if ending:
+                return
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self._done.set()
+        self._thread.join()
+
+    def during(self, start, end, seconds):
+        """How long a test that ran for `seconds`, somewhere from `start` to `end`, was stopped; 0 when it was not, or
+        when it is too short to have been running through the stop."""
+        # Half of LONG, so that a test that only ended as a stop began, or began as it ended, is not counted.
+        cut = sum(o for o in (min(end, b) - max(start, a) for a, b in self.spans) if o >= self.LONG / 2)
+        return cut if seconds >= cut - self.TICK else 0.0
 
 
 def tally(failures):
@@ -153,7 +209,7 @@ def flaky_line(v):
     passed = v.passing()
     secs = sum(passed) / max(len(passed), 1)
     runs = len(v.reruns) + bool(v.again)
-    return f"FLAKY: {f.label()}: first {f.first:.1f}s ({f.kind}), rerun {secs:.1f}s (passed {len(passed)} of {runs})"
+    return f"FLAKY: {f.label()}: first {f.first:.1f}s ({f.kind}{stopped_for(f)}), rerun {secs:.1f}s (passed {len(passed)} of {runs})"
 
 
 def report(verdicts, say=print):
@@ -343,7 +399,10 @@ def request_cards(verdicts, candidate, log, say=print):
     Never filed from here: this runs inside the suite's leak checks and on its PATH, where `farcooler-canary` is the
     candidate's own debug build, which dials another board and starts a farcoolerd the leak checks then fail."""
     path = os.environ.get("GATE_CARD_FILE")
-    wanted = [v for v in verdicts if v.verdict in FORGIVEN]
+    for v in verdicts:
+        if path and v.only_stopped():
+            say(f"gate-verdict: no card for {v.failure.label()}: the gate was stopped while it ran")
+    wanted = [v for v in verdicts if v.verdict in FORGIVEN and not v.only_stopped()]
     if not path or not wanted:
         return
     try:
