@@ -40,9 +40,9 @@ import { signsInAlone } from './walk-parts.mjs'
 
 /// The relay makes up a pin statement for the account's passkey that names a
 /// host of its own, which logs in anybody and asks for no signature
-/// (unsigned-sshd.mjs), and Use a Passkey From Another Device dials that (ov-2036). Nothing may run
-/// there or reach the screen, not even once that host lets the connection
-/// drop, which had the page show its work screen again.
+/// (unsigned-sshd.mjs), and Use a Passkey From Another Device dials that
+/// (ov-2036). Nothing may run there or reach the screen, not even once that
+/// host lets the connection drop, which had the page show its work screen again.
 async function forgedHost(page, credential, keyA, honest) {
   const attacker = await unsignedSshd(`'${fakeDaemon}' '${join(runner.dir, 'attacker-typed')}' studio`)
   const blob = Buffer.from(keyA.split(/\s+/)[1], 'base64')

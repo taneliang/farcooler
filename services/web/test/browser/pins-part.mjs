@@ -16,7 +16,8 @@
 //   and A's pin from the statement with one touch, and makes no passkey;
 // - B again, in a browser that prompts only inside a click (Safari), while the
 //   runner is listed but never answers: Use a Passkey From Another Device dials
-//   it, and Use Passkey then brings the runner back in its own click (ov-2036);
+//   it, and Use Passkey then brings the runner back in its own click (ov-2036).
+//   At /app the first click asks at once, with no dial;
 // - A, with PRF, its site storage cleared and no sealed copy at the relay,
 //   gets them back from the statement too, and the copy is made again;
 // - A, opened at /app from its sealed copy with no statement at the relay,
@@ -310,6 +311,18 @@ try {
       const asked = await prompts()
       if (asked.allowed !== 1 || asked.refused) throw new Error(`the second click asked ${JSON.stringify(asked)}`)
       console.log(`     dialed ${dialed}, then one prompt inside the second click`)
+      // The same browser at /app, where the runners are saved before any is
+      // opened (ov-2022): the first click asks, with no runner dialed.
+      const cdp = await B.context.newCDPSession(B.page)
+      await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' })
+      await B.page.goto(`${origin}/app`)
+      await statusSays(B.page, 'can’t tell whether this browser already has your passkey')
+      const before = opens
+      await B.page.click('#status-cancel')
+      await statusSays(B.page, 'Your runners are ready for the app', 5_000)
+      if (opens !== before) throw new Error(`/app dialed ${opens - before} times before it saved the runners`)
+      const atApp = await prompts()
+      if (atApp.allowed !== 1 || atApp.refused) throw new Error(`/app asked ${JSON.stringify(atApp)}`)
     } finally {
       listed = []
       await B.context.close()
