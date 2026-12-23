@@ -20,6 +20,7 @@ const run: unknown = Platform.OS === 'ios' ? Settings.get('fcRun') : null
 export const testSetup: TestSetup | null = {
   scheme: 'farcooler-spike-test',
   opened: typeof run === 'string' && run ? `farcooler-spike-test://${run}?run=1` : null,
+  unasked: url => /[?&]ask=0(?:[&#]|$)/.test(url),
   note: (what, detail) => void note(what, detail),
   watchNeeds,
   watchThread,

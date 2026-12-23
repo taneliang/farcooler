@@ -35,6 +35,15 @@ by default, and a normal build has none of that code
   own and list `dev.farcooler.spike.test` with that certificate for canary
   (`proto/android-apps.json`) only while you walk it.
 
+## A runner link asks first (ov-2045)
+
+`farcooler-spike://runner?at=<the address farcooler web printed, URL-encoded>`
+asks before it connects, and names the address. Nothing is sent to it until
+Connect; Cancel keeps the current runner. `src/runner/choice.ts` holds the
+rules. While connected, the orchestrator pane says it is a local runner.
+
+A walk adds `&ask=0` to skip the question. Only the test build heeds it.
+
 ## DOM pages are locked (ov-2046)
 
 Script in a DOM component's page can't leave the page, call out, or read the

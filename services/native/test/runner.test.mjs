@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { connectRunner } from '../src/runner/link.ts'
+import { cancelled, confirmed, launched, linked, originOf, START } from '../src/runner/choice.ts'
 import { runnerSource, addressOf, workspaceOf } from '../src/runner/source.ts'
 import { fromBase64, launchOf, localWire, makeWires, PROTOCOL, toBase64 } from '../src/runner/wire.ts'
 import { nativeGlacier } from '../src/glacier.ts'
@@ -249,4 +250,97 @@ test('a refused launch token says so, and dials nothing', async () => {
   assert.equal(source.status.state, 'refused')
   assert.equal(core.calls.length, 0)
   source.dispose()
+})
+
+const OTHER = 'http://127.0.0.1:50505/#launch=ffffffffffffffffffff'
+const linkTo = address => `farcooler-spike://runner?at=${encodeURIComponent(address)}`
+
+/// The app's own rule (App.tsx): a source per address in use, the last one disposed of when it moves.
+function app() {
+  const asked = []
+  const core = fakeCore({ linkDial: async () => ({ link: 1, workspaces: [{ id: 'w1' }] }), linkClose: async () => null })
+  const host = { at: null, events: new Set(), wires: { closeAll() {} } }
+  let choice = START
+  let source = null
+  return {
+    asked, core, host,
+    get choice() { return choice },
+    get source() { return source },
+    async move(next) {
+      if (next.address !== choice.address) {
+        source?.dispose()
+        source = next.address ? runnerSource(next.address, {
+          core, host, after: timers().after,
+          fetch: async url => { asked.push(url); return { status: 200, json: async () => ({ session: `for ${url}` }) } },
+        }) : null
+      }
+      choice = next
+      await settle(); await settle()
+    },
+  }
+}
+
+test('a link while connected changes nothing until confirmed, and then uses its launch token once', async () => {
+  const a = app()
+  await a.move(launched(a.choice, linkTo(ADDRESS)))
+  // Opened by a link: it asks too, over the stand-in runner.
+  assert.deepEqual(a.choice, { address: null, asked: ADDRESS })
+  assert.deepEqual(a.asked, [])
+  await a.move(confirmed(a.choice, ADDRESS))
+  assert.equal(a.source.status.state, 'live')
+  const { source } = a
+  const { at } = a.host
+  const calls = a.core.calls.length
+
+  await a.move(linked(a.choice, linkTo(OTHER)))
+  assert.deepEqual(a.choice, { address: ADDRESS, asked: OTHER })
+  // Another link can't change what the question names.
+  await a.move(linked(a.choice, linkTo('http://127.0.0.1:6666/#launch=eeeeeeeeeeeeeeeeeeee')))
+  assert.equal(a.choice.asked, OTHER)
+  assert.equal(a.source, source)
+  assert.equal(source.status.state, 'live')
+  assert.equal(a.host.at, at)
+  assert.equal(a.core.calls.length, calls)
+  assert.deepEqual(a.asked, ['http://127.0.0.1:41234/local/session'])
+
+  await a.move(confirmed(a.choice, OTHER))
+  assert.deepEqual(a.choice, { address: OTHER, asked: null })
+  assert.deepEqual(a.asked, ['http://127.0.0.1:41234/local/session', 'http://127.0.0.1:50505/local/session'])
+  a.source.dispose()
+})
+
+test('a cancelled link sends no request, and the runner stays', async () => {
+  const a = app()
+  // With none connected, then with one.
+  await a.move(launched(a.choice, linkTo(OTHER)))
+  await a.move(cancelled(a.choice))
+  assert.deepEqual(a.choice, { address: null, asked: null })
+  assert.deepEqual(a.asked, [])
+  await a.move(confirmed(linked(a.choice, linkTo(ADDRESS)), ADDRESS))
+  const { source } = a
+  await a.move(linked(a.choice, linkTo(OTHER)))
+  await a.move(cancelled(a.choice))
+  assert.deepEqual(a.choice, { address: ADDRESS, asked: null })
+  assert.equal(a.source, source)
+  assert.equal(source.status.state, 'live')
+  assert.deepEqual(a.asked, ['http://127.0.0.1:41234/local/session'])
+  // A Connect that comes after the question is gone does nothing.
+  assert.equal(confirmed(a.choice, OTHER), a.choice)
+  source.dispose()
+})
+
+test('the question names the address without its token; only a walk skips it', () => {
+  assert.equal(originOf(OTHER), 'http://127.0.0.1:50505')
+  assert.equal(originOf('https://example.com/#launch=ffffffffffffffffffff'), null)
+  const on = { address: ADDRESS, asked: null }
+  // The runner in use, or a link to something else, asks nothing.
+  assert.equal(linked(on, linkTo(ADDRESS)), on)
+  assert.equal(linked(on, 'farcooler-spike://needs'), on)
+  // `ask=0` itself is nothing: App.tsx says `unasked`, from the test setup.
+  assert.deepEqual(linked(on, `${linkTo(OTHER)}&ask=0`), { address: ADDRESS, asked: OTHER })
+  assert.deepEqual(linked(on, `${linkTo(OTHER)}&ask=0`, true), { address: OTHER, asked: null })
+  // A link that comes before the app knows how it was opened isn't lost, nor is one it took.
+  assert.deepEqual(launched(linked(START, linkTo(OTHER)), linkTo(ADDRESS)), { address: null, asked: OTHER })
+  assert.deepEqual(launched(linked(START, linkTo(OTHER), true), linkTo(ADDRESS)), { address: OTHER, asked: null })
+  assert.deepEqual(launched(START, null), { address: null, asked: null })
 })

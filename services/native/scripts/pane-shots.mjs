@@ -45,12 +45,15 @@ const check = (what, ok, detail = '') => {
 }
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 
+/// How many times a launch token was offered.
+let sessions = 0
 /// The export, and the bridge's two doors as from its own origin.
 async function proxy(bridge) {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.ttf': 'font/ttf', '.wasm': 'application/wasm' }
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://x')
     if (pathname === '/local/session') {
+      sessions++
       const ahead = request(`${bridge}${req.url}`, { method: req.method, headers: { ...req.headers, host: new URL(bridge).host, origin: bridge } }, answer => {
         res.writeHead(answer.statusCode, answer.headers)
         answer.pipe(res)
@@ -139,11 +142,33 @@ try {
     writeFileSync(join(out, name), Buffer.from(result.data, 'base64'))
   }
   await size(744, 1133)
-  await page.send('Page.navigate', { url: `${front}/needs?at=${encodeURIComponent(launch)}` })
+  // The link asks first, naming the address (ov-2045). Cancel stays on the stand-in runner and sends nothing.
+  const drawn = id => page.evaluate(`document.querySelector('[data-testid="${id}"]')?.innerText ?? null`)
+  const press = id => page.evaluate(`document.querySelector('[data-testid="${id}"]').click()`)
+  const until = async (test, ms = 60_000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) if (await test()) return true
+    return false
+  }
+  const link = async () => {
+    await page.send('Page.navigate', { url: `${front}/needs?at=${encodeURIComponent(launch)}` })
+    return until(async () => (await drawn('ask-runner-address')) !== null)
+  }
+  check('the link asks, naming the address and not its token', await link() && await drawn('ask-runner-address') === front)
+  await sleep(500)
+  await shot('744-ask.png')
+  check('nothing is sent while it asks', sessions === 0, `${sessions}`)
+  await press('ask-runner-cancel')
+  check('Cancel takes the question away', await until(async () => (await drawn('ask-runner-address')) === null, 5000))
+  await sleep(1000)
+  check('Cancel sends nothing, and the pane is on no local runner', sessions === 0 && await drawn('pane-local') === null, `${sessions}`)
+  await link()
+  await press('ask-runner-connect')
   // Live: the pane's box is drawn and the runner's Needs you item is on the page.
   const end = Date.now() + 60_000
   while (Date.now() < end && !(await page.evaluate(`document.body.innerText.includes('Run the deployment checks?') && !!document.querySelector('textarea')`))) await sleep(250)
   check('the page opened on the runner: Needs you has its item, and the pane is drawn', await page.evaluate(`document.body.innerText.includes('Run the deployment checks?')`), page.errors.slice(0, 2).join('; '))
+  check('the pane says it is a local runner, and which', await drawn('pane-local') === `Local runner at ${front}`, `${await drawn('pane-local')}`)
+  check('the launch token was offered once', sessions === 1, `${sessions}`)
 
   // A message from the pane, typed and sent as a person would.
   const said = 'What landed overnight?'

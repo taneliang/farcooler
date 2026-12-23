@@ -16,6 +16,8 @@ export interface TestSetup {
   scheme: string
   /// The link a launch names in its arguments, null when it names none (on.tsx).
   opened: string | null
+  /// The walks' own runner link, which connects with no question (ov-2045): `runner?at=<address>&ask=0`.
+  unasked(url: string): boolean
   /// Posts a line to the local test setup's log.
   note(what: string, detail: object): void
   /// Logs what a real runner's Needs you, and its orchestrator's thread, hold (watch.ts).

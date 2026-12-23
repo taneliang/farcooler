@@ -32,7 +32,7 @@ import { rowOf } from '@farcooler/glacier-core/select/board'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { draftOf, landingOf, needOf, orchestratorTerminal, primaryQuestion, refusalOf, sameThread, sent, threadView } from '@farcooler/glacier-core/select/thread'
 import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
-import { paneSays } from '../pane'
+import { localLine, paneSays } from '../pane'
 import { blocks, type Span } from '../prose'
 import { useTheme, type Theme } from '../shared/theme'
 
@@ -47,6 +47,8 @@ export interface NativeOrchestratorProps {
   age(ms: number): string
   /// Why an answer wasn't taken, as a sentence.
   notTaken: string
+  /// The launch address this is connected through (ov-2045), null on any other runner.
+  local: string | null
   /// Each send's outcome, for the local test setup's log (the device walk waits on it).
   log?(what: string, detail: Record<string, unknown>): void
 }
@@ -115,6 +117,7 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
 
   return (
     <KeyboardAvoidingView style={styles.pane} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={0}>
+      {props.local !== null && <Text testID="pane-local" style={styles.local}>{localLine(props.local)}</Text>}
       {says.firstRun ? (
         <View style={styles.first}>
           <Text style={styles.firstText}>{words.firstRun.intro}</Text>
@@ -431,6 +434,7 @@ const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme
 const mono = Platform.select({ ios: 'Menlo', default: 'monospace' })
 const make = (t: Theme) => StyleSheet.create({
   pane: { flex: 1, backgroundColor: t.bgPanel },
+  local: { color: t.text, fontSize: 13, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: t.bgCard },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   thread: { paddingVertical: 12 },
   flex: { flex: 1 },

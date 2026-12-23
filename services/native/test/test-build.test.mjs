@@ -46,7 +46,7 @@ const holding = (files, text) => files.filter(([, bytes]) => bytes.includes(text
 test('a normal bundle has no device check, no log and no loopback address', async () => {
   const [normal, checks] = await Promise.all([exported(), exported('1')])
   for (const { hbc } of [normal, checks]) assert.equal(hbc.length, 2, 'a bundle for Android and one for iOS')
-  for (const text of ['127.0.0.1:8787', '/session/options', '/passkey/login', 'fc-test-session', 'runner: needs', 'runner: thread', 'device: ', 'lock: tries', 'lock: control']) {
+  for (const text of ['127.0.0.1:8787', '/session/options', '/passkey/login', 'fc-test-session', 'runner: needs', 'runner: thread', 'device: ', 'lock: tries', 'lock: control', 'ask=0']) {
     assert.deepEqual(holding(normal.files, text), [], `a normal export holds "${text}"`)
     assert.equal(holding(checks.files, text).filter(f => f.endsWith('.hbc')).length, 2, `the test build holds "${text}" on both platforms`)
   }

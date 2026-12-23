@@ -14,7 +14,8 @@
 ///
 /// Opened as `farcooler-spike://runner?at=<launch address>` (ov-1964), the
 /// native screens read a real runner instead, through `farcooler web` and
-/// Glacier's push transport (runner/). The DOM screens stay on the fixture:
+/// Glacier's push transport (runner/), once the owner says so: the link only asks
+/// (ov-2045, runner/choice.ts). The DOM screens stay on the fixture:
 /// each is its own JavaScript world, and gets the fixture's answers as props.
 
 import { DefaultTheme, DarkTheme, NavigationContainer, useNavigationContainerRef, type LinkingOptions } from '@react-navigation/native'
@@ -36,7 +37,9 @@ import { boardRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { linkPaths } from './links'
 import { fixtureRunner, type Projected } from './runner'
+import { cancelled, confirmed, launched, linked, originOf, START } from './runner/choice'
 import { addressOf, runnerSource, workspaceOf, type RunnerSource } from './runner/source'
+import { AskRunner } from './screens/AskRunner'
 import { NativeBoard } from './screens/NativeBoard'
 import { needsKit } from './screens/needs-kit'
 import { Needs } from './shared/Needs'
@@ -60,7 +63,7 @@ type Screens = {
   Device: { run?: string }
   Core: { run?: string }
   Lock: { run?: string }
-  Runner: { at?: string }
+  Runner: undefined
 }
 const Stack = createNativeStackNavigator<Screens>()
 
@@ -69,8 +72,12 @@ const opened = testSetup?.opened ?? null
 const linking: LinkingOptions<Screens> = {
   prefixes: [`${SCHEME}://`],
   config: { screens: linkPaths(testSetup?.screens ?? []) },
+  // A runner's link moves nothing by itself, the screen on show included (ov-2045).
+  filter: url => addressOf(url) === null,
   ...(opened ? { getInitialURL: () => opened } : {}),
 }
+/// The same, once the owner has said yes to a runner: the app starts over on how it stands.
+const connected: LinkingOptions<Screens> = { ...linking, getInitialURL: () => `${SCHEME}://runner` }
 
 function Home({ navigation, screens, orchestrator, docked, source }: NativeStackScreenProps<Screens, 'Home'> & {
   screens: Loaded['words']['screens']; orchestrator: string; docked: boolean; source: RunnerSource | null
@@ -90,7 +97,7 @@ function Home({ navigation, screens, orchestrator, docked, source }: NativeStack
       {link('Board', screens.board, 'React Native primitives, the first tab')}
       {link('WebBoard', `${screens.board} (Glacier)`, 'The web screen, unchanged, in a DOM component')}
       {testSetup?.screens.map(s => link(s.name, s.title, s.about))}
-      {link('Runner', 'The runner', source ? source.address : 'The stand-in runner (open a launch address to use a real one)')}
+      {link('Runner', 'The runner', source ? originOf(source.address) ?? source.address : 'The stand-in runner (open a launch address to use a real one)')}
     </ScrollView>
   )
 }
@@ -107,7 +114,7 @@ function Runner({ source }: { source: RunnerSource | null }): ReactNode {
     : 'Signing in…'
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home}>
-      {source && <Text style={{ color: t.textMuted }}>{source.address.replace(/#launch=.*/, '')}</Text>}
+      {source && <Text style={{ color: t.textMuted }}>{originOf(source.address) ?? source.address}</Text>}
       <Text style={{ color: t.text, fontSize: 17 }} accessibilityLiveRegion="polite">{said}</Text>
     </ScrollView>
   )
@@ -146,19 +153,19 @@ export default function App(): ReactNode {
   return <CoreProvider><Starting /></CoreProvider>
 }
 
-/// The runner address the app was opened with, and any it is opened with later.
-function useAddress(): string | null | undefined {
-  const [address, setAddress] = useState<string | null | undefined>(undefined)
+/// The runner the app reads, and the one a link asks for (runner/choice.ts).
+function useRunnerChoice() {
+  const [choice, setChoice] = useState(START)
   useEffect(() => {
-    let set = false
-    void Linking.getInitialURL().then(url => { if (!set) setAddress(addressOf(url ?? null)) }, () => setAddress(null))
-    const sub = Linking.addEventListener('url', ({ url }) => {
-      const at = addressOf(url)
-      if (at) { set = true; setAddress(at) }
-    })
+    const unasked = (url: string | null) => url !== null && testSetup?.unasked(url) === true
+    const start = (url: string | null) => setChoice(now => launched(now, url, unasked(url)))
+    void Linking.getInitialURL().then(url => start(url ?? null), () => start(null))
+    const sub = Linking.addEventListener('url', ({ url }) => setChoice(now => linked(now, url, unasked(url))))
     return () => sub.remove()
   }, [])
-  return address
+  const connect = useCallback((asked: string) => setChoice(now => confirmed(now, asked)), [])
+  const cancel = useCallback(() => setChoice(cancelled), [])
+  return { ...choice, connect, cancel }
 }
 
 /// The core's first answers, then the app.
@@ -166,7 +173,7 @@ function Starting(): ReactNode {
   const core = useCore()
   const t = useTheme()
   const [loaded, setLoaded] = useState<Loaded | string | null>(null)
-  const address = useAddress()
+  const { address, asked, connect, cancel } = useRunnerChoice()
   useEffect(() => {
     const start = performance.now()
     load(core).then(l => {
@@ -179,7 +186,14 @@ function Starting(): ReactNode {
     })
   }, [core])
   if (typeof loaded === 'string') return <View style={[styles.center, { backgroundColor: t.bgPanel }]}><Text style={{ color: t.dangerText }}>{loaded}</Text></View>
-  if (loaded && address !== undefined) return <Main key={address ?? ''} loaded={loaded} address={address} />
+  if (loaded && address !== undefined) {
+    return (
+      <>
+        <Main key={address ?? ''} loaded={loaded} address={address} />
+        {asked !== null && <AskRunner asked={asked} onConnect={() => connect(asked)} onCancel={cancel} />}
+      </>
+    )
+  }
   return (
     <View style={[styles.center, { backgroundColor: t.bgPanel }]}>
       <ActivityIndicator />
@@ -223,14 +237,14 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   const onOpenTicket = useCallback((key: string) => { if (nav.isReady()) nav.navigate('Ticket', { key }) }, [nav])
   const pane = (
     <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
-      onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} log={source && note ? note : undefined} />
+      onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
   )
   return (
     <GlacierContext.Provider value={glacier}>
       <SafeAreaProvider>
         <View style={[styles.frame, { backgroundColor: t.bgPanel }]}>
           <View style={styles.page}>
-            <NavigationContainer ref={nav} linking={linking} theme={dark ? DarkTheme : DefaultTheme}
+            <NavigationContainer ref={nav} linking={address ? connected : linking} theme={dark ? DarkTheme : DefaultTheme}
               onReady={() => setPage(nav.getCurrentRoute()?.name)} onStateChange={() => setPage(nav.getCurrentRoute()?.name)}>
               <Stack.Navigator>
                 <Stack.Screen name="Home" options={{ title: 'Far Cooler' }}>

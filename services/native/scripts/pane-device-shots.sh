@@ -10,6 +10,9 @@
 #   scripts/pane-device-shots.sh android <runner address> <shots dir> [tablet|phone]
 #   scripts/pane-device-shots.sh ios     <runner address> <shots dir> [tablet|phone]
 #
+# The link says `ask=0`, so the app connects without its question (ov-2045); only
+# a test build heeds that.
+#
 # <runner address> is what `farcooler-spike-test://runner?at=` takes (ov-1964): a
 # `farcooler web` address the device can reach. Use a tablet (744 dp or more
 # wide: an iPad, or a Pixel Tablet AVD) for the docked shots, then a phone
@@ -45,12 +48,13 @@ want() {
   done
 }
 count() { log | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).filter(e=>e.what===process.argv[1]).length)' "$1"; }
-link="farcooler-spike-test://runner?at=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$address")"
+link="farcooler-spike-test://runner?at=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$address")&ask=0"
 
 case $platform in
   android)
     shot() { adb exec-out screencap -p > "$shots/android-$form-$1.png"; echo "shot android-$form-$1"; }
-    open() { adb shell am start -W -a android.intent.action.VIEW -d "$1" $pkg >/dev/null; }
+    # Quoted for the device's own shell too, which would cut the link at its `&`.
+    open() { adb shell am start -W -a android.intent.action.VIEW -d "'$1'" $pkg >/dev/null; }
     turn() { adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation "$1"; }
     # React Native gives testID to Android as the view's resource-id. The dump
     # fails while something on screen moves, so it is tried again.

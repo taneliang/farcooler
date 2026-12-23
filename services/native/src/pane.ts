@@ -29,6 +29,11 @@ export function paneWidth(width: number): number | null {
   return 456
 }
 
+/// What the pane says above its thread while the app is on a launch address (ov-2045).
+export function localLine(address: string): string {
+  return `Local runner at ${address}`
+}
+
 /// What the pane draws, beside its thread.
 export interface PaneSays {
   /// No row, agent line or question, and the Agents list read: what it does, and three asks.

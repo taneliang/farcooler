@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { DOCK_MIN, paneSays, paneWidth } from '../src/pane.ts'
+import { DOCK_MIN, localLine, paneSays, paneWidth } from '../src/pane.ts'
 import { blocks, spans } from '../src/prose.ts'
 import { runnerSource } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
@@ -29,6 +29,10 @@ test('from 744 px the pane is docked beside the page, upright and landscape, and
     const pane = paneWidth(width)
     assert.ok(pane !== null && width - pane > pane, `${width}: page ${width - pane}, pane ${pane}`)
   }
+})
+
+test('on a launch address the pane says it is a local runner, and which', () => {
+  assert.equal(localLine('http://127.0.0.1:41234'), 'Local runner at http://127.0.0.1:41234')
 })
 
 const WORDS = {
