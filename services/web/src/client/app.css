@@ -177,6 +177,8 @@ button.danger { color: var(--danger-text); }
 
 /* The two doors (ov-1907) and Devices (ov-1490). */
 .doors h2, .devices h3 { font-size: var(--fs-lg); font-weight: var(--w-strong); margin: var(--sp-6) 0 var(--sp-1); }
+/* Add a Device moves focus to its heading, which isn't a control. */
+.devices h3:focus { outline: none; }
 .command { margin: 0 0 var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--bg-card); max-height: var(--max-command-h); overflow-y: auto; }
 .command code { font: var(--fs-sm)/ var(--lh-prose) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .join-steps { max-width: var(--measure); }

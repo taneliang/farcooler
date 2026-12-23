@@ -420,11 +420,23 @@ export async function revokeWalk(stub) {
   await shot(b, 'approve-new-device')
   const bPasskey = (await b.textContent('#offer-fingerprint')).split(': ')[1]
 
-  await runCommand(a, 'Add a Device')
+  // By Enter, not runCommand's click: only the keyboard makes focus on a heading visible.
+  const palette = a.locator('.ui-palette-input')
+  await a.keyboard.press('ControlOrMeta+k')
+  await palette.waitFor(wait)
+  await a.keyboard.type('Add a Device')
+  await a.getByRole('option', { name: /^Add a Device/ }).first().waitFor(wait)
+  await a.keyboard.press('Enter')
   const sheet = a.locator('#devices')
   await sheet.waitFor(wait)
   assert((await a.evaluate(() => document.activeElement?.id)) === 'device-add', 'Add a Device opens the sheet at that heading')
   await onScreen(a, '#device-add')
+  const focused = await a.evaluate(() => {
+    const heading = document.activeElement
+    return { keyboard: heading.matches(':focus-visible'), outline: getComputedStyle(heading).outlineStyle }
+  })
+  assert(focused.keyboard && focused.outline === 'none', `the heading Add a Device moves focus to is no control, so it draws no ring: ${JSON.stringify(focused)}`)
+  await shot(a, 'add-a-device')
   await sheet.locator('#devices-close').click()
   await runCommand(a, 'Devices')
   await sheet.locator('#devices-list li').first().waitFor(wait)
