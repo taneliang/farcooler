@@ -699,7 +699,7 @@ async fn a_build_released_before_its_hold_is_done_never_asks_to_stop_what_is_kep
     let mut stray = std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap();
     let mut cache = std::process::Command::new("/bin/sleep").arg("601").spawn().unwrap();
     let (stray_pid, cache_pid) = (stray.id() as i32, cache.id() as i32);
-    let leftovers = [Leftover { pid: stray_pid, command: "sleep".into() }, Leftover { pid: cache_pid, command: "sccache".into() }];
+    let leftovers = [Leftover { pid: stray_pid, command: "sleep".into(), started: None }, Leftover { pid: cache_pid, command: "sccache".into(), started: None }];
     let released = runtime.release_completed_build(&binding, &leftovers, &[cache_pid]);
     let listed = || { let mut stuck = Vec::new(); crate::engine_stuck::include_process_cleanups(&svc.store, &mut stuck); stuck };
     let asked = listed();

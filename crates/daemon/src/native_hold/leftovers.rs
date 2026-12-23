@@ -68,7 +68,7 @@ impl Stopping {
         let due: Vec<_> = look.stray_ids.iter().copied().filter(|&(_, id)| !spared.contains(&id)).collect();
         let named = |ids: &[(i32, u64)]| -> Vec<Leftover> {
             look.strays.iter().filter(|s| ids.iter().any(|&(pid, _)| pid == s.pid))
-                .map(|s| Leftover { pid: s.pid, command: command_line(s) }).collect()
+                .map(|s| Leftover { pid: s.pid, command: command_line(s), started: crate::process_reads::owner_start_micros(s.pid) }).collect()
         };
         let over = due.is_empty() || spent >= GIVE_UP;
         if over {
@@ -183,7 +183,7 @@ pub(super) fn outcome(socket: &Path) -> Outcome {
 
 /// What to say of `leftovers` when the build is released before its hold is done with them.
 pub(super) fn released(leftovers: &[Leftover], kept: &[i32]) -> Outcome {
-    let (kept, left) = leftovers.iter().map(|p| Leftover { pid: p.pid, command: command_line(p) }).partition(|p| kept.contains(&p.pid));
+    let (kept, left) = leftovers.iter().map(|p| Leftover { pid: p.pid, command: command_line(p), started: p.started }).partition(|p| kept.contains(&p.pid));
     say(&Record { stopped: Vec::new(), left, kept })
 }
 

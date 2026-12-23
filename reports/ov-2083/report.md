@@ -9,6 +9,10 @@
   for a day whatever anyone did, then go even if the process was still there. A container or VM the engine knows only by
   its stop command has no process to look for, so that one still shows for a day. With several listed, each leaves the
   list and the badge on its own, whenever it was listed and whatever else still runs.
+- **An ended one doesn't come back.** A process's number can be another's later, so its start time is recorded with its
+  command line. The start time can be read even of a process whose command line can't, such as a kernel thread. A process
+  that can't be shown to be the one left never counts as it. When a busy host doesn't answer in time, nothing changes:
+  what was listed stays, and what wasn't is neither listed nor pushed until a look finds it running.
 - **Nobody is asked while the engine is still at it.** An agent's leftovers get up to 10 seconds to be stopped. That wait
   was listed at once, so an ordinary cleanup could raise the badge and wake a phone, then vanish. It is now listed
   after 12 seconds. The ticket itself says what it is waiting for from the start.
@@ -58,16 +62,21 @@ FARCOOLER_DB_COPY=<folder> cargo nextest run -p farcooler-daemon --lib --run-ign
 ## Tests
 
 - `cleanup_count_tests.rs`: the list, the count and the push, for a finished cleanup and one with a live process, up to that
-  process ending; and for two with live processes, where the one listed later ends first. The live-copy check above is
-  here too.
+  process ending; and for two with live processes, where the one listed later ends first. Also an old cleanup whose number
+  went to a process that can't be read, and looks that aren't answered in time. The live-copy check above is here too.
 - `coding_native_recovery_tests.rs` and `builder_vms/tests.rs`: real builds. One whose leftovers were stopped has its note
   and no Needs you item; one with a VM that won't stop shows the command; one released early asks only about what isn't
   kept, and its item goes while the kept process runs on.
 - `native_hold_tests.rs`: a real hold says what it stopped, what it left and what it kept, and never tells anyone to stop
-  the runner. One still stopping a stray says which of the rest it keeps. A process is told from a later one with its number.
+  the runner. One still stopping a stray says which of the rest it keeps. A process is told from a later one with its number,
+  and a hold's record read after that names no command to stop the later one.
 - `engine_stuck_tests.rs`: a wait joins the list only after its 12 seconds, and clients are told.
 - `process_cleanups.rs`: how a note from before this is read.
 
 Run on this branch: all of `farcooler-store`, and the daemon's hold, engine, recovery, Needs you, push, plan and report
 tests. Two pane-typing tests and the real-terminal build failed once, each after minutes of waiting on a busy host. All
 three passed when run again, in 7 seconds.
+
+After the change for reused numbers, all of `farcooler-store` (608 tests) and the daemon's hold, engine, recovery, Needs you
+and push tests (247) passed on Linux. macOS was not run: there the start comes from the same process record the runner
+already reads. The unreadable process in the test is an ended child that nothing has reaped, not a real kernel thread.

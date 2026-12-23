@@ -15,8 +15,18 @@ use crate::workflow::{Result, WorkflowError};
 pub struct CleanupLeft {
     /// What is still running and the command that stops it.
     pub text: String,
-    /// The processes it is about, by pid and command line. Empty when it isn't known by pid, such as a container.
-    pub processes: Vec<(i32, String)>,
+    /// The processes it is about. Empty when it isn't known by pid, such as a container.
+    pub processes: Vec<LeftProcess>,
+}
+
+/// A process the engine could not stop. Its number can be another's later, so what tells it apart is kept too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftProcess {
+    pub pid: i32,
+    pub command: String,
+    /// When it started, in microseconds since 1970, which can be read even of a process whose command line can't.
+    /// `None` if it couldn't be read.
+    pub started: Option<i64>,
 }
 
 /// A ticket with something the engine could not stop.

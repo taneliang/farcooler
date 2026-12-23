@@ -454,11 +454,11 @@ impl World {
         self.procs.iter()
             .filter(|&(&pid, p)| p.group == killed.leader || killed.below.contains(&pid)
                 || killed.below.iter().any(|&above| self.descends(pid, above)))
-            .map(|(&pid, p)| Leftover { pid, command: p.args.clone() }).collect()
+            .map(|(&pid, p)| Leftover { pid, command: p.args.clone(), started: None }).collect()
     }
 
     fn named(&self, pids: &[i32]) -> Vec<Leftover> {
-        pids.iter().filter_map(|&pid| Some(Leftover { pid, command: self.procs.get(&pid)?.args.clone() })).collect()
+        pids.iter().filter_map(|&pid| Some(Leftover { pid, command: self.procs.get(&pid)?.args.clone(), started: None })).collect()
     }
 
     fn table(&self) -> Vec<Process> {

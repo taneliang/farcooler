@@ -19,8 +19,9 @@ use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use farcooler_core::activity::Registry;
+use farcooler_store::process_cleanups::CleanupLeft;
 
-use crate::native_hold;
+use crate::native_hold::{self, Seen};
 
 /// How often a running build's pane is read.
 #[cfg(not(test))]
@@ -319,18 +320,29 @@ fn include_failures(store: &farcooler_store::Store, prefix: &str, stuck: &mut Ve
 }
 
 /// What the engine could not stop when a step ended, while it still runs. A cleanup it finished is on the ticket's
-/// Activity and never here (ov-2083). What isn't known by its processes is listed for a day.
+/// Activity and never here (ov-2083). What isn't known by its processes is listed for a day. One whose processes can't be
+/// looked for just now stays as it was: listed if it was, and otherwise not until a look finds it running.
 pub(crate) fn include_process_cleanups(store: &farcooler_store::Store, stuck: &mut Vec<Stuck>) {
     let since = now_ms().saturating_sub(24 * 60 * 60 * 1_000);
     let mut cleanups = match store.workflow_unfinished_cleanups(since) {
         Ok(cleanups) => cleanups,
         Err(error) => return tracing::warn!(%error, "could not read what builds left running"),
     };
-    let running = |left: &farcooler_store::process_cleanups::CleanupLeft| left.processes.is_empty()
-        || left.processes.iter().any(|(pid, command)| native_hold::still_runs(*pid, command));
-    for cleanup in &mut cleanups { cleanup.left.retain(running); }
+    let mut looked_for = Vec::new();
+    for cleanup in &mut cleanups {
+        cleanup.left.retain(|left| {
+            if left.processes.is_empty() { return true; }
+            let running = match seen(left) {
+                Seen::Gone => return false,
+                Seen::Running => true,
+                Seen::Unread => look_out().left.iter().any(|(known, running)| known == left && *running),
+            };
+            looked_for.push((left.clone(), running));
+            running
+        });
+    }
     cleanups.retain(|cleanup| !cleanup.left.is_empty());
-    watch_until_gone(cleanups.iter().flat_map(|cleanup| &cleanup.left).filter(|left| !left.processes.is_empty()).cloned().collect());
+    watch_until_gone(looked_for);
     for cleanup in cleanups {
         if stuck.iter().any(|s| s.workspace == cleanup.workspace && s.item == cleanup.item) { continue; }
         stuck.push(Stuck {
@@ -346,33 +358,56 @@ const GONE_EVERY: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const GONE_EVERY: Duration = Duration::from_millis(50);
 
-/// What a build left running that some list or count has held, and the one task that looks for it.
-#[derive(Default)]
-struct LookOut { left: Vec<farcooler_store::process_cleanups::CleanupLeft>, task: Option<tokio::task::JoinHandle<()>> }
+/// Whether anything of `left` still runs: `Unread` when none was found running and some couldn't be looked for.
+fn seen(left: &CleanupLeft) -> Seen {
+    let mut found = Seen::Gone;
+    for process in &left.processes {
+        match native_hold::seen(process) {
+            Seen::Running => return Seen::Running,
+            Seen::Unread => found = Seen::Unread,
+            Seen::Gone => {}
+        }
+    }
+    found
+}
 
-/// Have every list and count read again whenever something in `listed` has stopped running: someone ran the command, and
-/// nothing else says so. Each read adds to what is looked for, and only its end takes a thing out. So one listed later is
-/// looked for too, and one that a read already found gone is still announced to everything that counted it before.
-fn watch_until_gone(listed: Vec<farcooler_store::process_cleanups::CleanupLeft>) {
+/// What builds left that hasn't been found gone, each with whether it was ever found running, and the one task that
+/// looks for it.
+#[derive(Default)]
+struct LookOut { left: Vec<(CleanupLeft, bool)>, task: Option<tokio::task::JoinHandle<()>> }
+
+fn look_out() -> std::sync::MutexGuard<'static, LookOut> {
     static LOOK_OUT: Mutex<LookOut> = Mutex::new(LookOut { left: Vec::new(), task: None });
-    fn look_out() -> std::sync::MutexGuard<'static, LookOut> { LOOK_OUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
+    LOOK_OUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Have every list and count read again whenever something in `looked_for` has stopped running: someone ran the command,
+/// and nothing else says so. Each read adds to what is looked for, and only its end takes a thing out. So one listed
+/// later is looked for too, and one that a read already found gone is still announced to everything that counted it
+/// before. One that couldn't be read at first is announced when it is found running.
+fn watch_until_gone(looked_for: Vec<(CleanupLeft, bool)>) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
     let mut now = look_out();
-    for left in listed { if !now.left.contains(&left) { now.left.push(left); } }
+    for (left, running) in looked_for { if !now.left.iter().any(|(known, _)| *known == left) { now.left.push((left, running)); } }
     if now.left.is_empty() || now.task.as_ref().is_some_and(|task| !task.is_finished()) { return; }
     now.task = Some(runtime.spawn(async {
         loop {
             // Looked for without the lock, which every read of the list takes.
-            let mut gone = look_out().left.clone();
-            gone.retain(|left| !left.processes.iter().any(|(pid, command)| native_hold::still_runs(*pid, command)));
+            let known = look_out().left.clone();
+            let looks: Vec<_> = known.into_iter().map(|(left, running)| { let found = seen(&left); (left, running, found) }).collect();
+            let changed = looks.iter().any(|(_, running, found)| *found == Seen::Gone || *found == Seen::Running && !running);
             let done = {
                 let mut now = look_out();
-                now.left.retain(|left| !gone.contains(left));
+                now.left.retain_mut(|(left, running)| match looks.iter().find(|(looked, ..)| looked == left) {
+                    Some((.., Seen::Gone)) => false,
+                    Some((.., Seen::Running)) => { *running = true; true }
+                    _ => true,
+                });
                 // Said under the lock, so a read that adds something next starts a new look-out.
                 if now.left.is_empty() { now.task = None; }
                 now.left.is_empty()
             };
-            if !gone.is_empty() { announce(); }
+            if changed { announce(); }
             if done { return; }
             tokio::time::sleep(GONE_EVERY).await;
         }

@@ -140,7 +140,7 @@ fn left_by(socket: &Path, record: &Record) -> Option<Vec<Leftover>> {
     Some(left.map(|row| {
         let command = crate::process_reads::command_of(row.pid).map(|(_, args)| args.chars().filter(|c| !c.is_control()).take(120).collect())
             .filter(|args: &String| !args.is_empty()).unwrap_or_else(|| super::display_command(&row.command));
-        Leftover { pid: row.pid, command }
+        Leftover { pid: row.pid, command, started: None }
     }).collect())
 }
 

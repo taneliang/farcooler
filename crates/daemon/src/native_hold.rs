@@ -62,6 +62,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use farcooler_store::process_cleanups::{CleanupLeft, LeftProcess};
+
 /// The `farcoolerd` flag that runs a hold.
 pub const FLAG: &str = "--native-hold";
 
@@ -708,7 +710,7 @@ fn end(held: &mut Held, socket: &Path, wait: Duration) -> Ended {
         if started.elapsed() >= GRACE {
             if !held.reported_kill && let Some(look) = &look {
                 let members: Vec<_> = look.jobs.iter().take(12).map(|p| Leftover {
-                    pid: p.pid, command: command_line(p),
+                    pid: p.pid, command: command_line(p), started: None,
                 }).collect();
                 if !members.is_empty() && let Ok(bytes) = serde_json::to_vec(&members) {
                     if let Err(error) = std::fs::write(socket.with_extension("cleanup"), bytes) {
@@ -771,7 +773,13 @@ struct Lineage { me: u64, known: HashSet<u64>, blind: bool }
 struct Row { pid: i32, pgid: i32, id: u64, parent: u64, responsible: bool, stopped: bool, command: [u8; 16] }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Leftover { pub(crate) pid: i32, pub(crate) command: String }
+pub(crate) struct Leftover {
+    pub(crate) pid: i32,
+    pub(crate) command: String,
+    /// When it started ([`crate::process_reads::owner_start_micros`]), if a hold recorded it.
+    #[serde(default)]
+    pub(crate) started: Option<i64>,
+}
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) enum HoldStatus {
@@ -844,21 +852,70 @@ pub(crate) fn leftovers_outcome(socket: &Path) -> Outcome { leftovers::outcome(s
 pub(crate) fn released_outcome(leftovers: &[Leftover], kept: &[i32]) -> Outcome { leftovers::released(leftovers, kept) }
 
 /// What is still running once the engine is done with a build, and how to stop it.
-fn detached(leftovers: &[Leftover]) -> farcooler_store::process_cleanups::CleanupLeft {
-    let commands: Vec<_> = leftovers.iter().map(|p| Leftover { pid: p.pid, command: command_line(p) }).collect();
+fn detached(leftovers: &[Leftover]) -> CleanupLeft {
+    let processes: Vec<_> = leftovers.iter().map(left_process).collect();
+    let shown: Vec<_> = processes.iter().take(12).map(|p| Leftover { pid: p.pid, command: p.command.clone(), started: p.started }).collect();
+    // A hold's record can be read long after it was written. What ended since needs no command, and its number may be
+    // another process's now.
+    let there: Vec<_> = leftovers.iter().zip(&processes).filter(|(_, p)| seen(p) != Seen::Gone).map(|(left, _)| left.clone()).collect();
     let text = format!("These processes were still running outside the builder's group when the engine released the build: {}.{}",
-        process_list(&commands[..commands.len().min(12)]), stops(leftovers));
-    farcooler_store::process_cleanups::CleanupLeft { text, processes: commands.into_iter().map(|p| (p.pid, p.command)).collect() }
+        process_list(&shown), stops(&there));
+    CleanupLeft { text, processes }
 }
 
-/// Whether `pid` still is the process whose command line was recorded as `command`. One whose command line can't be
-/// read is taken to be.
-pub(crate) fn still_runs(pid: i32, command: &str) -> bool {
-    let there = pid > 0 && !crate::process_reads::probe_pid(pid).is_err_and(|error| error.raw_os_error() == Some(libc::ESRCH));
-    there && crate::process_reads::command_of(pid).is_none_or(|(program, args)| {
+/// `left` as it is recorded. Its command line is read again only while its number is still its own.
+fn left_process(left: &Leftover) -> LeftProcess {
+    let now = crate::process_reads::owner_start_micros(left.pid);
+    let same = left.started.is_none() || left.started == now;
+    LeftProcess {
+        pid: left.pid, command: if same { command_line(left) } else { left.command.clone() }, started: left.started.or(now),
+    }
+}
+
+/// What a look for a recorded process found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Seen {
+    Running,
+    /// It has ended, whether or not another process has its number now.
+    Gone,
+    /// The host didn't answer in time, so this look says nothing.
+    Unread,
+}
+
+/// Look for a process the engine left running.
+pub(crate) fn seen(left: &LeftProcess) -> Seen {
+    #[cfg(test)]
+    if UNREAD.lock().unwrap().contains(&left.pid) { return Seen::Unread; }
+    let pid = left.pid;
+    if pid <= 0 { return Seen::Gone; }
+    let there = crate::process_reads::probe_pid(pid);
+    if there.is_err_and(|error| error.raw_os_error() == Some(libc::ESRCH)) { return Seen::Gone; }
+    judge(left, crate::process_reads::owner_start_micros(pid),
+        || crate::process_reads::ARGUMENTS.read(move || crate::process_reads::read_command_of(pid)))
+}
+
+/// Pids whose reads never answer, for tests.
+#[cfg(test)]
+pub(crate) static UNREAD: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether the process that has `left`'s number is `left`, by when it started (`None`: not read) and its program and
+/// command line (`None`: not read in time; `Some(None)`: it can't be read). A process that can't be shown to be `left`
+/// never counts as it.
+fn judge(left: &LeftProcess, started: Option<i64>, command: impl FnOnce() -> Option<Option<(String, String)>>) -> Seen {
+    if left.started.is_some() && left.started == started { return Seen::Running; }
+    let other_start = left.started.is_some() && started.is_some();
+    match command() {
+        // Linux counts a start from the boot time, which moves when the clock is set, so the same command line at the
+        // same number is still `left`.
+        Some(Some((_, args))) if !left.command.is_empty() && command_line_of(&args) == left.command => Seen::Running,
+        _ if other_start => Seen::Gone,
         // The name alone was recorded when its command line couldn't be read.
-        command_line_of(&args) == command || Path::new(&program).file_name().is_some_and(|name| name == command)
-    })
+        Some(Some((program, _))) if Path::new(&program).file_name().is_some_and(|name| name == left.command.as_str()) => Seen::Running,
+        // Its start is known, but this look couldn't read the one to compare.
+        _ if left.started.is_some() => Seen::Unread,
+        Some(_) => Seen::Gone,
+        None => Seen::Unread,
+    }
 }
 
 /// End the strays in `look` that are test fixtures the agent's tests leaked (ov-1583): a tmux server or scratch daemon
@@ -1001,13 +1058,13 @@ impl Lineage {
             if row.pgid == leader {
                 look.group += 1;
                 if row.pid != leader {
-                    look.jobs.push(Leftover { pid: row.pid, command: display_command(&row.command) });
+                    look.jobs.push(Leftover { pid: row.pid, command: display_command(&row.command), started: None });
                 }
             }
             else if row.responsible || self.known.contains(&row.id) {
                 // Remember matches from responsibility as well: descendants can be reparented.
                 self.known.insert(row.id);
-                look.strays.push(Leftover { pid: row.pid, command: display_command(&row.command) });
+                look.strays.push(Leftover { pid: row.pid, command: display_command(&row.command), started: None });
                 look.stray_ids.push((row.pid, row.id));
                 look.stray_parents.push((row.id, row.parent));
                 if !row.stopped { look.running.push((row.pid, row.id, display_command(&row.command))); }

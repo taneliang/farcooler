@@ -1,4 +1,6 @@
-use super::{Answer, BLIND, FLAG, Held, Leader, Leftover, Lineage, ask_blocking, detached, leftover_reason, signal_group};
+use farcooler_store::process_cleanups::LeftProcess;
+
+use super::{Answer, BLIND, FLAG, Held, Leader, Leftover, Lineage, Seen, ask_blocking, detached, judge, leftover_reason, seen, signal_group};
 #[cfg(target_os = "macos")]
 use super::responsibility;
 use std::io::{BufRead, BufReader, Write};
@@ -816,7 +818,7 @@ fn ov_1604_a_leftover_lima_vm_is_named_with_the_command_that_stops_it() {
         "--pidfile", "/Users/o'neil/My Files/.lima/fcdiag/ha.pid", "--socket", "/x/ha.sock", "fcdiag"])
         .stdin(std::process::Stdio::piped()).spawn().unwrap();
     settled(child.id() as i32);
-    let left = [Leftover { pid: child.id() as i32, command: "limactl".into() }];
+    let left = [Leftover { pid: child.id() as i32, command: "limactl".into(), started: None }];
     let (waiting, released) = (leftover_reason(&left).unwrap(), detached(&left).text);
     let _ = child.kill();
     let _ = child.wait();
@@ -836,7 +838,7 @@ fn ov_1608_a_leftover_process_is_named_with_the_command_that_stops_it() {
     let mut vm = spawn(&["-c", "read line; :", "/opt/homebrew/bin/limactl", "hostagent", "--pidfile", "/Users/me/.lima/fcdiag/ha.pid", "fcdiag"]);
     let (a, b, v) = (one.id() as i32, two.id() as i32, vm.id() as i32);
     settled(v);
-    let left = |pids: &[i32]| pids.iter().map(|&pid| Leftover { pid, command: "sh".into() }).collect::<Vec<_>>();
+    let left = |pids: &[i32]| pids.iter().map(|&pid| Leftover { pid, command: "sh".into(), started: None }).collect::<Vec<_>>();
     let alone = leftover_reason(&left(&[a])).unwrap();
     let both = leftover_reason(&left(&[a, b])).unwrap();
     let mixed = leftover_reason(&left(&[v, a])).unwrap();
@@ -853,16 +855,39 @@ fn ov_1608_a_leftover_process_is_named_with_the_command_that_stops_it() {
 fn ov_2083_a_left_process_is_known_by_its_pid_and_command_line() {
     let mut child = std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap();
     let pid = child.id() as i32;
-    let recorded = || detached(&[Leftover { pid, command: "sleep".into() }]).processes.remove(0).1;
+    let left = || detached(&[Leftover { pid, command: "sleep".into(), started: None }]).processes.remove(0);
+    let recorded = || left().command;
     // Until it has exec'd, its command line is this test's (see `settled`).
     let until = std::time::Instant::now() + Duration::from_secs(10);
     while recorded() != "/bin/sleep 600" && std::time::Instant::now() < until { std::thread::sleep(Duration::from_millis(5)); }
-    let command = recorded();
-    let (same, named, other) = (super::still_runs(pid, &command), super::still_runs(pid, "sleep"), super::still_runs(pid, "sshd: x"));
+    let same = left();
+    let of = |command: &str, started| seen(&LeftProcess { pid, command: command.into(), started });
+    let earlier = same.started.map(|at| at - 60_000_000);
+    let found = [seen(&same), of("sleep", None), of("sshd: x", None), of("sshd: x", earlier), of("sleep", earlier),
+        of("/bin/sleep 600", earlier)];
+    // A hold's record of an earlier process with its number: nothing says to stop this one.
+    let reused = detached(&[Leftover { pid, command: "sshd: x".into(), started: earlier }]);
     let _ = child.kill();
     let _ = child.wait();
-    assert!(same && named && !other, "{command}: {same} {named} {other}");
-    assert!(!super::still_runs(pid, &command), "it is gone");
+    assert!(same.started.is_some() && same.command == "/bin/sleep 600", "{same:?}");
+    assert_eq!(found, [Seen::Running, Seen::Running, Seen::Gone, Seen::Gone, Seen::Gone, Seen::Running]);
+    assert!(reused.text.ends_with(&format!(": sshd: x (PID {pid}).")), "{}", reused.text);
+    assert_eq!(seen(&same), Seen::Gone, "it has ended");
+}
+
+/// ov-2083: a process whose command line can't be read is the one recorded only if it started when that one did. A look
+/// the host didn't answer in time says neither.
+#[test]
+fn ov_2083_an_unreadable_process_is_not_taken_for_the_one_left() {
+    let left = |started| LeftProcess { pid: 7, command: "/bin/sleep 600".into(), started };
+    let (unreadable, late) = (|| Some(None), || None);
+    assert_eq!(judge(&left(Some(5)), Some(5), unreadable), Seen::Running);
+    assert_eq!(judge(&left(Some(5)), Some(6), unreadable), Seen::Gone);
+    assert_eq!(judge(&left(Some(5)), Some(6), late), Seen::Gone);
+    assert_eq!(judge(&left(None), Some(6), unreadable), Seen::Gone, "nothing shows it is the same one");
+    assert_eq!(judge(&left(Some(5)), None, unreadable), Seen::Unread);
+    assert_eq!(judge(&left(Some(5)), None, late), Seen::Unread);
+    assert_eq!(judge(&left(None), Some(6), late), Seen::Unread);
 }
 
 /// ov-1732: agents run each command in a session of its own. A gate's stop must reach it, and its cont must continue
@@ -1053,7 +1078,7 @@ fn ov_1816_a_hold_leaves_the_runner_its_agent_started() {
     let left = outcome.left.expect("what could be the agent's is asked about");
     assert!(left.text.starts_with("The agent also started the runner, so check that each")
         && left.text.ends_with(&format!("To stop it, run: kill {}", beside.0)), "{}", left.text);
-    assert_eq!(left.processes.iter().map(|(pid, _)| *pid).collect::<Vec<_>>(), [beside.0]);
+    assert_eq!(left.processes.iter().map(|p| p.pid).collect::<Vec<_>>(), [beside.0]);
 }
 
 /// ov-1770: once the runner has settled a step it has no use for what is left, so a released hold stops it at once

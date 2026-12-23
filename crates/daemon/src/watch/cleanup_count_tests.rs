@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use farcooler_protocol::v1::{Request, Scope, response, result};
 use farcooler_store::models::{Actor, NoteKind};
-use farcooler_store::process_cleanups::CleanupLeft;
+use farcooler_store::process_cleanups::{CleanupLeft, LeftProcess};
 use farcooler_transport::{Handler as _, Peer};
 
 use super::*;
@@ -51,7 +51,7 @@ async fn only_a_cleanup_the_engine_could_not_finish_is_listed_counted_and_pushed
     let mut child = std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap();
     let pid = child.id() as i32;
     let left = CleanupLeft { text: format!("Still running: sleep 600 (PID {pid}). To stop it, run: kill {pid}"),
-        processes: vec![(pid, "/bin/sleep 600".into())] };
+        processes: vec![sleeping(pid)] };
     let said = format!("{STOPPED} {}", left.text);
     assert!(svc.store.workflow_record_process_cleanup(&board, &unfinished.key, "e2", &said, std::slice::from_ref(&left)).unwrap());
     watcher.announce_needs_you();
@@ -82,7 +82,7 @@ async fn a_cleanup_listed_later_leaves_the_badge_while_an_earlier_one_still_runs
         farcooler_store::testing::own_by_engine(&svc.store, &task);
         let child = Killed(std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap());
         let pid = child.0.id() as i32;
-        let left = CleanupLeft { text: format!("{title} (PID {pid})"), processes: vec![(pid, "/bin/sleep 600".into())] };
+        let left = CleanupLeft { text: format!("{title} (PID {pid})"), processes: vec![sleeping(pid)] };
         assert!(svc.store.workflow_record_process_cleanup(&workspace.to_string(), &task.key, title, &left.text,
             std::slice::from_ref(&left)).unwrap());
         watcher.announce_needs_you();
@@ -102,6 +102,80 @@ async fn a_cleanup_listed_later_leaves_the_badge_while_an_earlier_one_still_runs
     drop(first);
     assert_eq!(count().await, Some(0));
     assert_eq!(asked(&svc, &watcher).await, [""; 0]);
+}
+
+/// The number of a cleanup's process went to one whose command line can't be read, as a kernel thread's can't. The
+/// cleanup stays out of the list and the count, and nobody is told to stop the other process.
+#[tokio::test]
+async fn an_ended_cleanup_stays_gone_when_an_unreadable_process_has_its_number() {
+    let (_dir, svc, repo) = crate::test_support::fixture().await;
+    let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+    let watcher = Watcher::new(svc.clone());
+    // Ended and not reaped: it still has its number and a start time, and no command line.
+    let other = Killed(std::process::Command::new("/bin/sh").args(["-c", "exit 0"]).spawn().unwrap());
+    let pid = other.0.id() as i32;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while crate::process_reads::command_of(pid).is_some() && std::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(crate::process_reads::command_of(pid), None);
+    let started = crate::process_reads::owner_start_micros(pid).expect("its start can be read");
+    for (title, started) in [("Known start", Some(started - 3_600_000_000)), ("No start", None)] {
+        let task = svc.store.create_task(workspace, title, Actor::Runner).unwrap();
+        farcooler_store::testing::own_by_engine(&svc.store, &task);
+        let left = CleanupLeft { text: format!("To stop it, run: kill {pid}"),
+            processes: vec![LeftProcess { pid, command: "/bin/sleep 600".into(), started }] };
+        assert!(svc.store.workflow_record_process_cleanup(&workspace.to_string(), &task.key, title, &left.text, std::slice::from_ref(&left)).unwrap());
+    }
+    assert_eq!(asked(&svc, &watcher).await, [""; 0]);
+    assert_eq!(watcher.needs_you_read().await.unwrap().count, 0);
+}
+
+/// A look the host doesn't answer in time changes nothing: what is listed stays, and what isn't is neither listed nor
+/// pushed until a look finds it running.
+#[tokio::test]
+async fn a_look_that_is_not_answered_leaves_the_list_as_it_was() {
+    let (_dir, svc, repo) = crate::test_support::fixture().await;
+    let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+    let watcher = Watcher::new(svc.clone());
+    let mut taps = watcher.tap_notices();
+    let unread = |pid: i32, on: bool| {
+        let mut pids = crate::native_hold::UNREAD.lock().unwrap();
+        pids.retain(|&other| other != pid);
+        if on { pids.push(pid); }
+    };
+    let task = svc.store.create_task(workspace, "Busy host", Actor::Runner).unwrap();
+    farcooler_store::testing::own_by_engine(&svc.store, &task);
+    let child = Killed(std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap());
+    let pid = child.0.id() as i32;
+    let left = CleanupLeft { text: format!("Still running (PID {pid})"), processes: vec![sleeping(pid)] };
+    unread(pid, true);
+    assert!(svc.store.workflow_record_process_cleanup(&workspace.to_string(), &task.key, "e1", &left.text, std::slice::from_ref(&left)).unwrap());
+    assert_eq!(asked(&svc, &watcher).await, [""; 0]);
+    // Several of the runner's own looks.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(asked(&svc, &watcher).await, [""; 0]);
+    assert!(taps.try_recv().is_err(), "nothing is pushed");
+
+    let mut count = async || tokio::time::timeout(std::time::Duration::from_secs(20), taps.recv()).await
+        .expect("the badge was pushed").unwrap().needs_you;
+    unread(pid, false);
+    assert_eq!(count().await, Some(1), "found running, so it is said without anyone reading the list");
+    assert_eq!(asked(&svc, &watcher).await, [left.text.as_str()]);
+    unread(pid, true);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(asked(&svc, &watcher).await, [left.text.as_str()], "it stays");
+    drop(child);
+    unread(pid, false);
+    assert_eq!(count().await, Some(0));
+    unread(pid, true);
+    assert_eq!(asked(&svc, &watcher).await, [""; 0], "an ended one doesn't come back");
+    unread(pid, false);
+}
+
+/// `/bin/sleep 600` at `pid`, as the engine records it.
+fn sleeping(pid: i32) -> LeftProcess {
+    LeftProcess { pid, command: "/bin/sleep 600".into(), started: crate::process_reads::owner_start_micros(pid) }
 }
 
 /// A child that is killed and reaped when dropped.

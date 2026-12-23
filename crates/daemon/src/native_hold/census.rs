@@ -173,7 +173,7 @@ fn below(rows: Vec<Row>, hold: i32) -> Look {
     }
     let mut look = Look { group: 0, jobs: Vec::new(), strays: Vec::new(), stray_ids: Vec::new(), stray_parents: Vec::new(), running: Vec::new() };
     for row in rows.into_iter().filter(|row| row.pid != hold && known.contains(&row.id)) {
-        look.strays.push(Leftover { pid: row.pid, command: display_command(&row.command) });
+        look.strays.push(Leftover { pid: row.pid, command: display_command(&row.command), started: None });
         look.stray_ids.push((row.pid, row.id));
         look.stray_parents.push((row.id, row.parent));
     }
