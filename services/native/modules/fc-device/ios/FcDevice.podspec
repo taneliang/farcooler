@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name           = 'FcDevice'
   s.version        = '0.0.1'
-  s.summary        = 'The spike\'s device keys and passkeys (ov-1945)'
+  s.summary        = 'The device\'s own keys and passkeys (ov-1945, ov-2053)'
   s.description    = s.summary
   s.license        = 'UNLICENSED'
   s.author         = 'Far Cooler'

@@ -19,10 +19,11 @@ export interface SessionKey {
 }
 
 interface Native {
+  /// On iOS, whether this is the Simulator. Android doesn't say.
+  readonly simulator?: boolean
   sessionKey(alias: string): SessionKey
-  /// An ECDSA P-256 SHA-256 signature over the UTF-8 of `data`, as base64 DER.
-  sign(alias: string, data: string): string
-  /// The same over raw bytes, base64 in: what an SSH login signs (ov-1965).
+  /// An ECDSA P-256 SHA-256 signature over raw bytes, base64 in, base64 DER
+  /// out: what an SSH login signs (ov-1965).
   signBytes(alias: string, data: string): string
   /// Deletes the session key; whether there was one.
   forgetSessionKey(alias: string): boolean
@@ -36,4 +37,4 @@ interface Native {
 /// scripts/pane-shots.mjs draws), each call refuses; the app still starts.
 const missing = (): never => { throw new Error('FcDevice: this platform has no device module') }
 export const FcDevice: Native = requireOptionalNativeModule<Native>('FcDevice')
-  ?? { sessionKey: missing, sign: missing, signBytes: missing, forgetSessionKey: missing, passkeyCreate: async () => missing(), passkeyGet: async () => missing() }
+  ?? { sessionKey: missing, signBytes: missing, forgetSessionKey: missing, passkeyCreate: async () => missing(), passkeyGet: async () => missing() }

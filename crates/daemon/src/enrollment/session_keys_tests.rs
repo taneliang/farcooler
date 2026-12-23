@@ -644,6 +644,10 @@ async fn a_verified_login_enrolls_the_next_key_with_no_second_prompt() {
 /// makes today; crates/web reads the same file.
 const ANDROID: &str = include_str!("../../../../services/native/test/fixtures/android-signin.json");
 
+/// The same from an iPhone (ov-2053): iOS's client data, whose origin is the
+/// app host's own, and a Secure Enclave session key.
+const IPHONE: &str = include_str!("../../../../services/native/test/fixtures/ios-signin.json");
+
 /// The fixture's sign-in for this build's app host, and the list that names
 /// the fixture's build for it.
 fn android() -> (serde_json::Value, String) {
@@ -658,7 +662,7 @@ fn fixture_bytes(v: &serde_json::Value) -> Vec<u8> {
 }
 
 /// The app's login as ov-1968's login proof: `req` carrying its assertion.
-fn android_login(req: Request, app: &serde_json::Value) -> Request {
+fn app_login(req: Request, app: &serde_json::Value) -> Request {
     let step_up = pb::StepUp {
         alg: crate::step_up::ALG_PASSKEY_LOGIN.into(),
         signature: fixture_bytes(&app["signature"]).into(),
@@ -676,19 +680,16 @@ fn android_login(req: Request, app: &serde_json::Value) -> Request {
 /// reconnect signature.
 #[tokio::test]
 async fn the_android_apps_login_enrolls_its_keystore_key() {
-    use p256::ecdsa::signature::Verifier as _;
     let _offer = offering().await;
     let (case, list) = android();
     let app = &case["app"];
     let r = runner().await;
-    let line = fence::render(app["passkey_line"].as_str().unwrap(), "Pixel", WEB, Scope::Control, fence::Grant::FarCooler).unwrap();
-    let lines: Vec<String> = entries(&r).into_iter().map(|e| if e.client_id == WEB { line.clone() } else { e.line }).collect();
-    write(&r, &lines);
+    pair_app(&r, app, "Pixel");
     let point = fixture_bytes(&app["passkey_spki"])[26..].to_vec();
 
     // The proof alone: the session id of the login the app's assertion signed.
     let origins = farcooler_protocol::android_apps::passkey_origins_in(&list, fence::app_host()).unwrap();
-    let step_up = android_login(Request::default(), app).step_up.unwrap();
+    let step_up = app_login(Request::default(), app).step_up.unwrap();
     let session_id = crate::step_up::login_proof(&point, &step_up, fence::app_host(), &origins).expect("the app's login proof");
     assert_eq!(session_id, fixture_bytes(&case["inputs"]["session_id"]));
     assert!(crate::step_up::login_proof(&point, &step_up, fence::app_host(), &crate::step_up::app_origins()).is_err(), "the shipped list names no build");
@@ -696,21 +697,55 @@ async fn the_android_apps_login_enrolls_its_keystore_key() {
     let session_line = app["session_line"].as_str().unwrap();
     let mine = enroll(session_line, "");
     // The shipped list names no Android build: refused, nothing written.
-    let refused = refusal(call(&r.conn(WEB), android_login(mine.clone(), app)).await);
+    let refused = refusal(call(&r.conn(WEB), app_login(mine.clone(), app)).await);
     assert!(refused.ends_with("step_up_failed"), "an unlisted build: {refused}");
     assert!(session_lines(&r).is_empty());
 
     let _listed = crate::step_up::tests::listing(list);
-    let done = call(&r.conn(WEB), android_login(mine.clone(), app)).await.expect("the listed app's login enrolls its key");
+    enrolls_once_and_reconnects(&r, &case, mine).await;
+}
+
+/// The same for an iPhone (ov-2053). iOS writes the app host's own origin, so
+/// the runner takes it with no list, exactly as this build shipped; which app
+/// may ask is iOS's check alone (services/web `apple-apps.json`).
+#[tokio::test]
+async fn an_iphones_login_enrolls_its_secure_enclave_key_with_nothing_listed() {
+    let _offer = offering().await;
+    let all: serde_json::Value = serde_json::from_str(IPHONE).unwrap();
+    let case = &all["hosts"][fence::app_host()];
+    let app = &case["app"];
+    let r = runner().await;
+    pair_app(&r, app, "iPhone");
+    let point = fixture_bytes(&app["passkey_spki"])[26..].to_vec();
+    let step_up = app_login(Request::default(), app).step_up.unwrap();
+    let session_id = crate::step_up::login_proof(&point, &step_up, fence::app_host(), &crate::step_up::app_origins()).expect("the app's login proof");
+    assert_eq!(session_id, fixture_bytes(&case["inputs"]["session_id"]));
+    enrolls_once_and_reconnects(&r, case, enroll(app["session_line"].as_str().unwrap(), "")).await;
+}
+
+/// Puts the app's passkey on `r` as the web client's line, named `name`.
+fn pair_app(r: &Runner, app: &serde_json::Value, name: &str) {
+    let line = fence::render(app["passkey_line"].as_str().unwrap(), name, WEB, Scope::Control, fence::Grant::FarCooler).unwrap();
+    let lines: Vec<String> = entries(r).into_iter().map(|e| if e.client_id == WEB { line.clone() } else { e.line }).collect();
+    write(r, &lines);
+}
+
+/// `mine`, carrying the app's login, enrolls the app's session key once, and
+/// that key verifies the app's reconnect.
+async fn enrolls_once_and_reconnects(r: &Runner, case: &serde_json::Value, mine: Request) {
+    use p256::ecdsa::signature::Verifier as _;
+    let app = &case["app"];
+    let session_line = app["session_line"].as_str().unwrap();
+    let done = call(&r.conn(WEB), app_login(mine, app)).await.expect("the app's login enrolls its key");
     let result::Value::ClientEnrollSession(done) = done else { panic!("{done:?}") };
     let key = done.key.expect("the key");
-    let written = session_lines(&r);
+    let written = session_lines(r);
     assert_eq!(written.len(), 1);
     let expected = ssh_key::PublicKey::from_openssh(session_line).unwrap().fingerprint(ssh_key::HashAlg::Sha256).to_string();
     assert_eq!((written[0].fingerprint.as_str(), key.fingerprint.as_str()), (expected.as_str(), expected.as_str()), "the app's own key");
     assert_eq!(written[0].scope, Scope::Control);
     // Once: the same login enrolls nothing more.
-    let again = refusal(call(&r.conn(WEB), android_login(enroll(&browser_key(41), ""), app)).await);
+    let again = refusal(call(&r.conn(WEB), app_login(enroll(&browser_key(41), ""), app)).await);
     assert!(again.ends_with("challenge_expired"), "a replay: {again}");
 
     // That key (crates/web checks the line is this point's) verifies the

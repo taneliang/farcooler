@@ -2,8 +2,9 @@
 // (test-build.js, ov-2044): its own package name, so it shares no Keystore,
 // passkey or storage with the real app; its own link scheme, so neither app
 // opens the other's links; and the local test setup's updates address, with the
-// cleartext HTTP that needs (ov-2049). The fingerprint covers all of them, so a
-// test build's updates never reach the real app.
+// cleartext HTTP that needs (ov-2049). On an iPhone it asks for canary's passkeys
+// alone (ov-2053). The fingerprint covers all of them, so a test build's updates
+// never reach the real app.
 const { existsSync } = require('fs')
 const { resolve } = require('path')
 const { on, ORIGIN, PACKAGE, SCHEME } = require('./test-build')
@@ -20,6 +21,7 @@ const app = config => on() ? {
   ios: {
     ...config.ios,
     bundleIdentifier: PACKAGE,
+    associatedDomains: ['webcredentials:app.canary.farcooler.com'],
     infoPlist: { ...config.ios.infoPlist, NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: true } },
   },
   android: { ...config.android, package: PACKAGE },

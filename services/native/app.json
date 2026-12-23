@@ -31,7 +31,11 @@
           "NSAllowsArbitraryLoads": false,
           "NSAllowsLocalNetworking": false
         }
-      }
+      },
+      "associatedDomains": [
+        "webcredentials:app.canary.farcooler.com",
+        "webcredentials:app.farcooler.com"
+      ]
     },
     "android": {
       "package": "dev.farcooler.spike",

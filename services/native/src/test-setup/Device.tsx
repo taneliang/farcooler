@@ -3,14 +3,15 @@
 /// result is shown and sent to the local test setup's log, so the report can
 /// quote what the device said. `run` (farcooler-spike-test://device?run=1) runs
 /// them all as the screen opens, for a headless emulator with no one to tap.
-/// On iOS that is the session key alone: passkeys aren't in the iOS spike, and
-/// push stops at an alert no one is there to answer.
+/// On iOS that is the session key, then the passkey with no runner: a Simulator
+/// build is unsigned, so iOS refuses the passkey without a sheet, and the log
+/// says how. Push stops at an alert no one is there to answer.
 /// In a test build only (index.ts).
 
 import * as Notifications from 'expo-notifications'
 import * as Updates from 'expo-updates'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 
 import { FcDevice } from '../../modules/fc-device'
 import { BUILD_NOTE } from '../build-note'
@@ -18,11 +19,16 @@ import { sessionKey } from '../signin/device'
 import { signInWalk } from '../signin/walk'
 import { fromB64, toB64 } from '../signin/webauthn'
 import { useTheme } from '../shared/theme'
-import { note, post } from './note'
+import { alone } from './alone'
+import { COMPUTER, note, post } from './note'
 
 /// The checks' own key, never one a runner enrolls (ov-2044).
 const ALIAS = 'fc-test-session'
-const RUN = Platform.OS === 'ios' ? ['sessionKey'] : ['sessionKey', 'push', 'update', 'passkey']
+/// Canary's app host, the one a test build may be listed for.
+const RP_ID = 'app.canary.farcooler.com'
+/// What the last `alone` made, for its Send button.
+let sent = ''
+const RUN = Platform.OS === 'ios' ? ['sessionKey', 'alone'] : ['sessionKey', 'push', 'update', 'passkey']
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
@@ -48,6 +54,14 @@ export const CHECKS: Record<string, () => Promise<string>> = {
   async passkey() {
     const walked = await signInWalk({ device: FcDevice, alias: ALIAS, post })
     return `signed in from ${walked.origin}; session key ${walked.securityLevel} enrolled, ${walked.reconnects} reconnects with no prompt`
+  },
+  /// The same sign-in with no computer beside the phone (alone.ts): what an
+  /// iPhone from TestFlight can run, its answers then sent from the share sheet.
+  async alone() {
+    sent = ''
+    const done = await alone(FcDevice, RP_ID, ALIAS)
+    sent = JSON.stringify(done.sent, null, 2)
+    return `a passkey signed a made-up login from ${done.origin}; the session key signed too. Send the result to have the runner's own code check it`
   },
   async push() {
     const { granted } = await Notifications.requestPermissionsAsync()
@@ -78,7 +92,8 @@ export function Device(props: { run?: boolean }): ReactNode {
     try {
       result = { ok: true, text: await CHECKS[name]() }
     } catch (error) {
-      result = { ok: false, text: String((error as Error)?.message ?? error) }
+      const { message, cause } = error as Error
+      result = { ok: false, text: `${message ?? error}${cause ? ` (${(cause as Error).message ?? cause})` : ''}` }
     }
     setResults(r => ({ ...r, [name]: result }))
     await note(`device: ${name}`, { platform: Platform.OS, ...result })
@@ -103,8 +118,14 @@ export function Device(props: { run?: boolean }): ReactNode {
       <Text style={{ color: t.textMuted }}>
         {`Update ${Updates.updateId ?? '(none)'}\n${Updates.isEmbeddedLaunch ? 'Embedded in the build' : 'Downloaded'} · runtime ${Updates.runtimeVersion?.slice(0, 12) ?? '–'}`}
       </Text>
-      {row('sessionKey', 'Make the session key')}
-      {row('passkey', 'Sign in with a passkey')}
+      {COMPUTER && row('sessionKey', 'Make the session key')}
+      {COMPUTER && row('passkey', 'Sign in with a passkey')}
+      {row('alone', 'Try a passkey with no runner')}
+      {results.alone?.ok && sent !== '' && (
+        <Pressable onPress={() => void Share.share({ message: sent })} style={[styles.button, { backgroundColor: t.bgCard }]} accessibilityRole="button">
+          <Text style={{ color: t.text }}>Send the result</Text>
+        </Pressable>
+      )}
       {row('push', 'Send a local push')}
       {row('update', 'Check for an update')}
       <Pressable onPress={() => void Updates.reloadAsync()} style={[styles.button, { backgroundColor: t.bgCard }]} accessibilityRole="button">

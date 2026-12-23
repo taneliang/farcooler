@@ -1,5 +1,5 @@
 /// Device sign-in's wire shapes (ov-1965, ov-1945's plan item 6): what
-/// Credential Manager takes and answers, as the bytes fc-web's sign-in takes
+/// Credential Manager and iOS take and answer, as the bytes fc-web's sign-in takes
 /// (crates/web `js.rs`: `assert` answers `{authenticatorData, clientDataJSON,
 /// signature}`, and a session key's `sign` answers r then s), and the OpenSSH
 /// lines the runner's fence writes for the passkey and the session key
@@ -85,10 +85,77 @@ export function pointOf(spki: Uint8Array): Uint8Array {
   return spki.slice(26)
 }
 
-/// The new passkey out of `registrationResponseJson`: its credential id and
+/// A CBOR map or array read off the front of `bytes`, and where it ended:
+/// what an attestation object and a COSE key are written in (RFC 8949).
+/// Definite lengths, and only the kinds those two use; throws on the rest.
+export function readCbor(bytes: Uint8Array, start = 0): { value: unknown; end: number } {
+  let at = start
+  const take = (n: number): Uint8Array => {
+    if (at + n > bytes.length) throw new Error('CBOR cut short')
+    return bytes.subarray(at, (at += n))
+  }
+  const item = (depth: number): unknown => {
+    if (depth > 4) throw new Error('CBOR too deep')
+    const head = take(1)[0]!
+    const kind = head >> 5
+    let n = head & 31
+    if (n > 26) throw new Error('CBOR length')
+    if (n > 23) n = take(1 << (n - 24)).reduce((sum, b) => sum * 256 + b, 0)
+    if (kind === 0) return n
+    if (kind === 1) return -1 - n
+    if (kind === 2) return take(n).slice()
+    if (kind === 3) return String.fromCharCode(...take(n))
+    if (kind === 4) {
+      const list: unknown[] = []
+      for (let i = 0; i < n; i++) list.push(item(depth + 1))
+      return list
+    }
+    if (kind === 5) {
+      const map = new Map<unknown, unknown>()
+      for (let i = 0; i < n; i++) {
+        const key = item(depth + 1)
+        if (map.has(key)) throw new Error('CBOR key twice')
+        map.set(key, item(depth + 1))
+      }
+      return map
+    }
+    throw new Error('CBOR kind')
+  }
+  const value = item(0)
+  return { value, end: at }
+}
+
+/// The public key out of an attestation object, as an SPKI, ES256 or refused.
+/// iOS gives a new passkey's key nowhere else (ov-2053). `id` is the
+/// credential iOS said it made, which the object must name too.
+export function attestedKey(attestationObject: Uint8Array, id: Uint8Array): Uint8Array {
+  const { value: object, end } = readCbor(attestationObject)
+  const auth = object instanceof Map ? object.get('authData') : null
+  if (end !== attestationObject.length || !(auth instanceof Uint8Array)) throw new Error('no_passkey')
+  // rpIdHash (32), flags (1), signCount (4), then the credential: AAGUID (16),
+  // its id's length (2), its id, and its COSE key.
+  const ATTESTED = 0x40
+  if (auth.length < 55 || !(auth[32]! & ATTESTED)) throw new Error('no_passkey')
+  const keyAt = 55 + ((auth[53]! << 8) | auth[54]!)
+  const named = auth.subarray(55, keyAt)
+  if (named.length !== id.length || !named.every((b, i) => b === id[i])) throw new Error('no_passkey')
+  const { value: key } = readCbor(auth, keyAt)
+  if (!(key instanceof Map)) throw new Error('no_passkey')
+  // EC2, ES256, P-256 (RFC 9053).
+  const [x, y] = [key.get(-2), key.get(-3)]
+  if (key.get(1) !== 2 || key.get(3) !== -7 || key.get(-1) !== 1) throw new Error('no_passkey')
+  if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array) || x.length !== 32 || y.length !== 32) throw new Error('no_passkey')
+  return Uint8Array.from([...P256_SPKI_PREFIX, 0x04, ...x, ...y])
+}
+
+/// The new passkey out of WebAuthn's registration JSON: its credential id and
 /// its public key, ES256 or refused, as the web client refuses one.
 export function madePasskey(json: string): { id: Uint8Array; spki: Uint8Array } {
   const made = JSON.parse(json)
+  if (made?.response?.publicKey === undefined && made?.response?.attestationObject) {
+    const id = fromB64(made.rawId ?? made.id)
+    return { id, spki: attestedKey(fromB64(made.response.attestationObject), id) }
+  }
   const spki = fromB64(made?.response?.publicKey ?? '')
   if (made?.response?.publicKeyAlgorithm !== -7) throw new Error('no_passkey')
   pointOf(spki)
@@ -119,7 +186,8 @@ export function assertionOf(json: string): Assertion {
 }
 
 /// The origin an assertion's client data names: `android:apk-key-hash:…`
-/// from an app, which the runner takes only for an app the host lists.
+/// from an Android app, which the runner takes only for an app the host
+/// lists, and `https://<app host>` from an iPhone's.
 export function originOf(clientDataJSON: Uint8Array): string {
   // Hermes may lack TextDecoder; client data is ASCII JSON.
   return String(JSON.parse(String.fromCharCode(...clientDataJSON)).origin ?? '')

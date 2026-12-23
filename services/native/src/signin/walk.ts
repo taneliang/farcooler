@@ -4,8 +4,9 @@
 /// 1. The passkey is made for the RP ID the runner names, and its line is
 ///    the one the fence writes for it.
 /// 2. It signs in, the person verified: from `android:apk-key-hash:…`, which
-///    counts only for a certificate the runner lists.
-/// 3. That login enrolls the Keystore session key, as ov-1968's login proof
+///    counts only for a certificate the runner lists, or on an iPhone from
+///    the app host's own origin.
+/// 3. That login enrolls the session key, as ov-1968's login proof
 ///    does on the runner, with no second prompt.
 /// 4. The session key signs two reconnects with no prompt at all.
 ///
@@ -30,7 +31,10 @@ const wire = (a: Assertion) => ({
 export async function signInWalk({ device, alias, post }: WalkDeps) {
   const options = await post('/passkey/register/options', {})
   const made = await makePasskey(device, { rpId: options.rpId, userId: fromB64(options.user.id), name: options.user.name, challenge: fromB64(options.challenge) })
-  await post('/passkey/register', { line: made.line, response: JSON.parse(made.json) })
+  // iOS leaves the key inside the attestation object, which the stand-in doesn't read.
+  const response = JSON.parse(made.json)
+  Object.assign(response.response, { publicKey: toB64url(made.spki), publicKeyAlgorithm: -7 })
+  await post('/passkey/register', { line: made.line, response })
 
   const assert = passkeyAssert(device, options.rpId, made.id)
   const login = await post('/passkey/login/options', {})

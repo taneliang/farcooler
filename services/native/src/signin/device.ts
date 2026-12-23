@@ -1,5 +1,6 @@
-/// This phone's sign-in (ov-1965): the passkey through Credential Manager and
-/// a Keystore session key, as the two signers fc-web's sign-in asks for. A
+/// This phone's sign-in (ov-1965, ov-2053): the passkey through Credential
+/// Manager or Apple's own sheet, and a session key in the Keystore or the
+/// Secure Enclave, as the two signers fc-web's sign-in asks for. A
 /// browser hands fc-web `navigator.credentials.get` and a WebCrypto key; the
 /// app hands it these, so the runner's enrollment, its login and its session
 /// keys are the web's, unchanged (crates/daemon `enrollment::session_keys`).
@@ -8,11 +9,14 @@
 ///   channel has), which Play services allows only because the host's
 ///   `assetlinks.json` names this build's certificate. Its assertions say
 ///   `android:apk-key-hash:…`, which the runner takes for that certificate
-///   alone (proto/android-apps.json).
-/// - **The session key** is made in the Keystore (StrongBox, else the TEE),
-///   never leaves it, and signs each reconnect for the seven days the runner
-///   gives it, with no prompt. The passkey's verified signature enrolls it,
-///   as a browser's.
+///   alone (proto/android-apps.json). iOS allows one because the host's
+///   `apple-app-site-association` names this app (services/web
+///   apple-association.ts), and its assertions say `https://<app host>`, as
+///   the host's page does.
+/// - **The session key** is made in the Keystore (StrongBox, else the TEE)
+///   or the Secure Enclave, never leaves it, and signs each reconnect for the
+///   seven days the runner gives it, with no prompt. The passkey's verified
+///   signature enrolls it, as a browser's.
 ///
 /// No React Native imports: the Node tests run this over a fake module.
 
@@ -27,18 +31,27 @@ export interface DeviceModule {
   passkeyGet(requestJson: string): Promise<string>
 }
 
+/// ASAuthorizationError's numbers: canceled, this device already has one (iOS
+/// 18), and this device isn't set up for passkeys (iOS 26). An app its host
+/// doesn't list gets 1004, failed.
+const APPLE: Record<string, string> = { 1001: 'declined', 1006: 'exists', 1010: 'no_provider' }
+
 /// Credential Manager's refusal, as the word fc-web and the screens read:
 /// `declined` (the person closed the sheet), `exists` (this phone already has
 /// one), `no_provider` (no Play services or no Google account: below Android
 /// 14 the only passkey provider; from 14, no provider turned on), else
 /// `failed`. Read from the exception's `type` string: a release build's class
-/// names are R8's (ov-2043).
+/// names are R8's (ov-2043). An iPhone's is read from Apple's error number
+/// alone (Passkeys.swift): its words are in the person's language. The
+/// platform's own words stay on the error's `cause`.
 export function refusal(error: unknown): Error {
   const text = String((error as Error)?.message ?? error)
-  if (/Cancellation|TYPE_USER_CANCELED/.test(text)) return new Error('declined')
-  if (/INVALID_STATE|InvalidState|already/i.test(text)) return new Error('exists')
-  if (/no provider|NoCredential|ProviderConfiguration|TYPE_NO_CREDENTIAL|TYPE_NO_CREATE_OPTIONS|PROVIDER_CONFIGURATION/i.test(text)) return new Error('no_provider')
-  return new Error('failed')
+  const apple = /ASAuthorizationError (\d+)/.exec(text)
+  if (apple) return new Error(APPLE[apple[1]!] ?? 'failed', { cause: error })
+  if (/Cancellation|TYPE_USER_CANCELED/.test(text)) return new Error('declined', { cause: error })
+  if (/INVALID_STATE|InvalidState|already/i.test(text)) return new Error('exists', { cause: error })
+  if (/no provider|NoCredential|ProviderConfiguration|TYPE_NO_CREDENTIAL|TYPE_NO_CREATE_OPTIONS|PROVIDER_CONFIGURATION/i.test(text)) return new Error('no_provider', { cause: error })
+  return new Error('failed', { cause: error })
 }
 
 /// A new passkey for `rpId`, and the line its enrollment offers as Key A.
@@ -68,7 +81,7 @@ export function passkeyAssert(device: DeviceModule, rpId: string, id: Uint8Array
   }
 }
 
-/// The Keystore session key named `alias`: its line, where it lives, and
+/// The session key named `alias`: its line, where it lives, and
 /// fc-web's `sign(data)`, r then s.
 export function sessionKey(device: DeviceModule, alias: string) {
   const key = device.sessionKey(alias)

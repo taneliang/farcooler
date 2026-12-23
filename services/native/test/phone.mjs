@@ -9,6 +9,10 @@ import { androidOrigin, sha256 } from '../local/server.mjs'
 
 /// The made-up certificate this build is signed with.
 export const CERT = Array.from({ length: 32 }, (_, i) => (i * 7 + 3).toString(16).toUpperCase().padStart(2, '0').slice(-2)).join(':')
+/// CBOR's head, definite lengths: enough for an attestation object.
+const cborHead = (kind, n) => Buffer.from(n < 24 ? [(kind << 5) | n] : n < 256 ? [(kind << 5) | 24, n] : [(kind << 5) | 25, n >> 8, n & 255])
+const cborBytes = b => Buffer.concat([cborHead(2, b.length), b])
+const cborText = t => Buffer.concat([cborHead(3, t.length), Buffer.from(t)])
 export const b64url = buf => Buffer.from(buf).toString('base64url')
 
 /// The device module, as fc-device answers on a phone with Play services:
@@ -56,5 +60,48 @@ export function phone({ cert = CERT, verifies = true, refuse } = {}) {
       return sign('sha256', Buffer.from(data, 'base64'), key.privateKey).toString('base64')
     },
     forgetSessionKey: alias => keys.delete(alias),
+  }
+}
+
+/// An attestation object as iOS answers one when none is asked (`fmt: none`):
+/// the new passkey's id and its COSE key inside the authenticator data.
+export function attestationObject({ rpId, id, publicKey, flags = 0x5d, coseAlg = Buffer.from([0x26]) }) {
+  const spki = publicKey.export({ format: 'der', type: 'spki' })
+  const cose = Buffer.concat([Buffer.from([0xa5, 0x01, 0x02, 0x03]), coseAlg, Buffer.from([0x20, 0x01, 0x21]), cborBytes(spki.subarray(27, 59)), Buffer.from([0x22]), cborBytes(spki.subarray(59))])
+  const authData = Buffer.concat([sha256(Buffer.from(rpId)), Buffer.from([flags]), Buffer.alloc(4), Buffer.alloc(16), Buffer.from([id.length >> 8, id.length & 255]), id, cose])
+  return Buffer.concat([Buffer.from([0xa3]), cborText('fmt'), cborText('none'), cborText('attStmt'), Buffer.from([0xa0]), cborText('authData'), cborBytes(authData)])
+}
+
+/// The device module, as Passkeys.swift answers on an iPhone: no `publicKey`,
+/// the attestation object instead; client data with the app host's own origin;
+/// a passkey kept in iCloud (backup flags 0x18), the person always verified;
+/// and a Secure Enclave key. `refuse` is what every passkey call throws.
+export function iphone({ refuse } = {}) {
+  const inner = phone()
+  const passkeys = new Map()
+  const clientData = (type, challenge, rpId) => b64url(`{"type":"${type}","challenge":"${challenge}","origin":"https://${rpId}"}`)
+  return {
+    ...inner,
+    async passkeyCreate(json) {
+      if (refuse) throw new Error(refuse)
+      const o = JSON.parse(json)
+      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+      const raw = randomBytes(20)
+      const id = b64url(raw)
+      passkeys.set(id, { privateKey, rpId: o.rp.id, user: o.user.id })
+      return JSON.stringify({ id, rawId: id, type: 'public-key', authenticatorAttachment: 'platform', response: { clientDataJSON: clientData('webauthn.create', o.challenge, o.rp.id), attestationObject: b64url(attestationObject({ rpId: o.rp.id, id: raw, publicKey })) } })
+    },
+    async passkeyGet(json) {
+      if (refuse) throw new Error(refuse)
+      const o = JSON.parse(json)
+      const id = o.allowCredentials[0]?.id
+      const passkey = passkeys.get(id)
+      if (!passkey || passkey.rpId !== o.rpId) throw new Error('ASAuthorizationError 1001: ')
+      const auth = Buffer.concat([sha256(Buffer.from(o.rpId)), Buffer.from([0x1d]), Buffer.alloc(4)])
+      const clientDataJSON = clientData('webauthn.get', o.challenge, o.rpId)
+      const signature = sign('sha256', Buffer.concat([auth, sha256(Buffer.from(clientDataJSON, 'base64url'))]), passkey.privateKey)
+      return JSON.stringify({ id, rawId: id, type: 'public-key', authenticatorAttachment: 'platform', response: { clientDataJSON, authenticatorData: b64url(auth), signature: b64url(signature), userHandle: passkey.user } })
+    },
+    sessionKey: alias => ({ publicKey: inner.sessionKey(alias).publicKey, securityLevel: 'secure-enclave', hardware: true, made: true }),
   }
 }

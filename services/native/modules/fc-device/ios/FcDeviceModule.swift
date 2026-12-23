@@ -2,87 +2,114 @@ import CryptoKit
 import ExpoModulesCore
 import Foundation
 
-/// The spike's device module on Apple platforms (ov-1945): a session key in the
-/// Secure Enclave, where there is one. The Simulator has none, so there the key
-/// is a software key kept in the app's defaults and says so. Passkeys are not
-/// in the iOS spike.
+/// The device module on Apple platforms (ov-1945, ov-2053): passkeys through
+/// Apple's own sheet (Passkeys.swift), and a session key that never leaves the
+/// Secure Enclave.
+///
+/// The session key's rules (ov-2026, N-6):
+/// - It signs only while the device is unlocked, and only on this device.
+/// - A device with no Secure Enclave gets no session key: the passkey signs in
+///   each time. Only the Simulator may use a software key, and that code is
+///   not in a device build.
+/// - `signBytes` is the one way to ask it for a signature.
 public class FcDeviceModule: Module {
   public func definition() -> ModuleDefinition {
     Name("FcDevice")
 
+    /// Whether this is the Simulator, whose 127.0.0.1 is the computer's.
+    Constant("simulator") { () -> Bool in
+      #if targetEnvironment(simulator)
+      return true
+      #else
+      return false
+      #endif
+    }
+
     Function("sessionKey") { (alias: String) -> [String: Any] in
-      let defaults = UserDefaults.standard
       if SecureEnclave.isAvailable {
-        var made = false
-        let key: SecureEnclave.P256.Signing.PrivateKey
-        if let blob = defaults.data(forKey: "fc.session.se.\(alias)"),
-           let found = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
-          key = found
-        } else {
-          // The blob is sealed to this device's enclave: it is no key anywhere else.
-          key = try SecureEnclave.P256.Signing.PrivateKey()
-          defaults.set(key.dataRepresentation, forKey: "fc.session.se.\(alias)")
-          made = true
-        }
+        let (key, made) = try enclaveKey(alias)
         return ["publicKey": key.publicKey.derRepresentation.base64EncodedString(), "securityLevel": "secure-enclave", "hardware": true, "made": made]
       }
-      var made = false
-      let key: P256.Signing.PrivateKey
-      if let raw = defaults.data(forKey: "fc.session.sw.\(alias)"), let found = try? P256.Signing.PrivateKey(rawRepresentation: raw) {
-        key = found
-      } else {
-        key = P256.Signing.PrivateKey()
-        defaults.set(key.rawRepresentation, forKey: "fc.session.sw.\(alias)")
-        made = true
-      }
+      #if targetEnvironment(simulator)
+      let (key, made) = softwareKey(alias)
       return ["publicKey": key.publicKey.derRepresentation.base64EncodedString(), "securityLevel": "software", "hardware": false, "made": made]
+      #else
+      throw DeviceException("This device has no Secure Enclave, so it keeps no session key")
+      #endif
     }
 
-    Function("sign") { (alias: String, data: String) -> String in
-      let defaults = UserDefaults.standard
-      if let blob = defaults.data(forKey: "fc.session.se.\(alias)") {
-        let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob)
-        return try key.signature(for: Data(data.utf8)).derRepresentation.base64EncodedString()
-      }
-      if let raw = defaults.data(forKey: "fc.session.sw.\(alias)") {
-        let key = try P256.Signing.PrivateKey(rawRepresentation: raw)
-        return try key.signature(for: Data(data.utf8)).derRepresentation.base64EncodedString()
-      }
-      throw SpikeException("No session key named \(alias)")
-    }
-
+    /// The session key's signature over raw bytes (base64 in, base64 DER
+    /// out): what an SSH login asks it to sign (ov-1965).
     Function("signBytes") { (alias: String, data: String) -> String in
-      guard let bytes = Data(base64Encoded: data) else { throw SpikeException("Not base64") }
+      guard let bytes = Data(base64Encoded: data) else { throw DeviceException("Not base64") }
       let defaults = UserDefaults.standard
-      if let blob = defaults.data(forKey: "fc.session.se.\(alias)") {
+      if let blob = defaults.data(forKey: enclaveName(alias)) {
         let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob)
         return try key.signature(for: bytes).derRepresentation.base64EncodedString()
       }
-      if let raw = defaults.data(forKey: "fc.session.sw.\(alias)") {
-        let key = try P256.Signing.PrivateKey(rawRepresentation: raw)
-        return try key.signature(for: bytes).derRepresentation.base64EncodedString()
+      #if targetEnvironment(simulator)
+      if let raw = defaults.data(forKey: softwareName(alias)) {
+        return try P256.Signing.PrivateKey(rawRepresentation: raw).signature(for: bytes).derRepresentation.base64EncodedString()
       }
-      throw SpikeException("No session key named \(alias)")
+      #endif
+      throw DeviceException("No session key named \(alias)")
     }
 
+    /// Deletes the session key: the runner refused it, or the person signed out.
     Function("forgetSessionKey") { (alias: String) -> Bool in
       let defaults = UserDefaults.standard
-      let had = defaults.data(forKey: "fc.session.se.\(alias)") != nil || defaults.data(forKey: "fc.session.sw.\(alias)") != nil
-      defaults.removeObject(forKey: "fc.session.se.\(alias)")
-      defaults.removeObject(forKey: "fc.session.sw.\(alias)")
+      let names = [enclaveName(alias), softwareName(alias)]
+      let had = names.contains { defaults.data(forKey: $0) != nil }
+      names.forEach(defaults.removeObject(forKey:))
       return had
     }
 
-    AsyncFunction("passkeyCreate") { (_: String) -> String in
-      throw SpikeException("Passkeys are not in the iOS spike (reports/ov-1945)")
+    AsyncFunction("passkeyCreate") { (requestJson: String) async throws -> String in
+      return try await Passkeys.create(requestJson)
     }
 
-    AsyncFunction("passkeyGet") { (_: String) -> String in
-      throw SpikeException("Passkeys are not in the iOS spike (reports/ov-1945)")
+    AsyncFunction("passkeyGet") { (requestJson: String) async throws -> String in
+      return try await Passkeys.get(requestJson)
     }
   }
 }
 
-internal final class SpikeException: GenericException<String> {
+private func enclaveName(_ alias: String) -> String { "fc.session.se.\(alias)" }
+private func softwareName(_ alias: String) -> String { "fc.session.sw.\(alias)" }
+
+/// The Secure Enclave key named `alias`, and whether it was made now. What is
+/// stored is the enclave's own sealed blob, which opens on no other device.
+private func enclaveKey(_ alias: String) throws -> (SecureEnclave.P256.Signing.PrivateKey, Bool) {
+  let defaults = UserDefaults.standard
+  if let blob = defaults.data(forKey: enclaveName(alias)),
+     let found = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
+    return (found, false)
+  }
+  var error: Unmanaged<CFError>?
+  guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .privateKeyUsage, &error) else {
+    throw DeviceException("No access rule for the session key: \(String(describing: error?.takeRetainedValue()))")
+  }
+  let key = try SecureEnclave.P256.Signing.PrivateKey(compactRepresentable: true, accessControl: access)
+  // A blob that didn't open is from a backup of another device, or the device
+  // is locked. A locked one can't sign either, so this throws and keeps it.
+  _ = try key.signature(for: Data(alias.utf8))
+  defaults.set(key.dataRepresentation, forKey: enclaveName(alias))
+  return (key, true)
+}
+
+#if targetEnvironment(simulator)
+/// The Simulator's stand-in for the enclave. Never in a device build.
+private func softwareKey(_ alias: String) -> (P256.Signing.PrivateKey, Bool) {
+  let defaults = UserDefaults.standard
+  if let raw = defaults.data(forKey: softwareName(alias)), let found = try? P256.Signing.PrivateKey(rawRepresentation: raw) {
+    return (found, false)
+  }
+  let key = P256.Signing.PrivateKey()
+  defaults.set(key.rawRepresentation, forKey: softwareName(alias))
+  return (key, true)
+}
+#endif
+
+internal final class DeviceException: GenericException<String>, @unchecked Sendable {
   override var reason: String { param }
 }

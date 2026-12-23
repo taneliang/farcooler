@@ -1,3 +1,12 @@
+import { Platform } from 'react-native'
+
+import { FcDevice } from '../../modules/fc-device'
+
+/// Whether the local test setup can be there. Never on a real iPhone: nothing
+/// makes its 127.0.0.1 the computer's, so what answers there is another app,
+/// and a test build can reach one over TestFlight (ov-2053).
+export const COMPUTER = Platform.OS !== 'ios' || FcDevice.simulator === true
+
 /// The local test setup, on the computer the device is plugged into or the
 /// emulator runs on: `adb reverse tcp:8787 tcp:8787` makes the phone's own
 /// 127.0.0.1 the computer's (ov-1965), which 10.0.2.2, the emulator's alias,
@@ -5,6 +14,7 @@
 const LOCAL = 'http://127.0.0.1:8787'
 
 export async function post(path: string, body: unknown): Promise<any> {
+  if (!COMPUTER) throw new Error('no computer to ask: this is a real iPhone')
   const res = await fetch(`${LOCAL}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const json = await res.json()
   if (!res.ok) throw new Error(json.error ?? res.statusText)

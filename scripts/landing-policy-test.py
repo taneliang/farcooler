@@ -1947,7 +1947,7 @@ class DaemonLandingTests(unittest.TestCase):
                      "services/web/src/client/app.ts", "scripts/landing_policy.py", ".github/workflows/ci.yml",
                      "scripts/new-unknown.py", "proto/farcooler.proto",
                      # ov-1965: crates/web's tests include_str! these, outside any crate.
-                     "services/native/test/fixtures/android-signin.json", "services/relay/test/fixtures/passkey-proof.json"):
+                     "services/native/test/fixtures/android-signin.json", "services/native/test/fixtures/ios-signin.json", "services/relay/test/fixtures/passkey-proof.json"):
             with self.subTest(path=path):
                 self.assertFalse(unreached("crates/daemon/src/rpc.rs", path))
         self.assertFalse(policy.web_unreached(ROOT, [], lane.load_module), "no changed file is unsure")

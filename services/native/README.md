@@ -31,7 +31,8 @@ by default, and a normal build has none of that code
 - **Always prebuild with `--clean` when switching** between the two. Gradle
   doesn't know about the flag and could reuse the other build's JavaScript.
   Bundling with the flag stops if `android/` or `ios/` was prebuilt without it.
-- Never distribute one. For `signin-walk.sh --play`, sign it with a key of its
+- Never distribute one. The one exception is the owner's own iPhone, over
+  TestFlight's internal testing (below). For `signin-walk.sh --play`, sign it with a key of its
   own and list `dev.farcooler.spike.test` with that certificate for canary
   (`proto/android-apps.json`) only while you walk it.
 
@@ -101,6 +102,29 @@ steps are in `reports/ov-2067/README.md`.
   updates off, so a new version is a new upload.
 - An entitlement the app gains must be in `testflight.mjs`'s `claims()`. The
   archive job stops when prebuild's list differs.
+
+## Passkeys on an iPhone (ov-2053)
+
+iOS shows the app the passkey sheet only when both of these name each other:
+
+- The app is signed with `webcredentials:<app host>` (`ios.associatedDomains`
+  in `app.json`).
+- That host's `/.well-known/apple-app-site-association` lists the app. The
+  list is `services/web/src/apple-apps.json`, and the owner's Apple Team ID is
+  `TEAM` in `apple-association.ts`. Both are empty, so no iPhone build signs in
+  yet.
+
+A runner can't tell the app from the host's own page, so that list is the only
+gate. List the test build for canary only while you try it. Taking an app off
+is slow: Apple and the phone both keep a copy, for a day or more. To stop a
+test build at once, delete it from the phone and expire it in TestFlight.
+
+"Try a passkey with no runner" on the test build's "This device" screen needs no
+computer. It makes a passkey and signs a made-up login. "Send the result"
+shares public keys and signatures, in the shape of one host in
+`test/fixtures/ios-signin.json`. On a real iPhone it is the one sign-in check:
+nothing there makes `127.0.0.1` the computer's, so the app never asks it. The steps to install through TestFlight are in
+`reports/ov-2053/README.md`.
 
 ## Over-the-air updates are signed (ov-2007)
 

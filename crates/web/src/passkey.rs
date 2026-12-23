@@ -24,7 +24,12 @@
 //! to a 404 (`services/web/test/headers.test.ts`). Never add a subdomain under
 //! an app host, or that file.
 //!
-//! **The one delegation is `assetlinks.json`** (ov-1965): the host names the
+//! **Two files delegate it, to the owner's own apps.** On an iPhone (ov-2053)
+//! the host's `apple-app-site-association` names each app by Apple team and
+//! bundle identifier (services/web `apple-apps.json`), and iOS then writes
+//! `https://` + the RP ID as the origin, as this host's page has. So nothing
+//! here or on the runner tells such an app from the page, and that file is the
+//! only gate. On Android it is `assetlinks.json` (ov-1965): the host names the
 //! owner's own Android builds, by their signing certificate, and Play services
 //! then lets those apps use the passkey. Its list is `proto/android-apps.json`
 //! (`farcooler_protocol::android_apps`), the same list the runner and this
