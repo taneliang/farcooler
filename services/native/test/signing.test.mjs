@@ -104,6 +104,39 @@ test('refuses a garbled signature, another keyid or another algorithm', () => {
   assert.throws(() => verifyManifest({ body, signature: 'sig=garbage', certificatePem }), /malformed/)
   assert.throws(() => verifyManifest({ body, signature: `sig="${sig}", keyid="other", alg="rsa-v1_5-sha256"`, certificatePem }), /keyid=other/)
   assert.throws(() => verifyManifest({ body, signature: `sig="${sig}", keyid="main", alg="ecdsa"`, certificatePem }), /algorithm/)
+  // With no keyid the device takes `root`, which isn't the pinned one; with no algorithm, the only one it knows.
+  assert.throws(() => verifyManifest({ body, signature: `sig="${sig}"`, certificatePem }), /not found in client/)
+  assert.equal(verifyManifest({ body, signature: `sig="${sig}", keyid="main"`, certificatePem }).id, 'x')
+})
+
+// What README.md and verifyManifest say of the algorithm name (ov-2050), read in the package the app is built with.
+test('expo-updates knows one algorithm name, refuses any other as it reads the header, and always verifies RSA with SHA-256', () => {
+  const read = path => readFileSync(join(app, 'node_modules/expo-updates', path), 'utf8')
+  const kotlin = 'android/src/main/java/expo/modules/updates/codesigning'
+  const swift = 'ios/EXUpdates/CodeSigning'
+  const names = source => source.match(/"[a-z0-9_]+-[a-z0-9_-]+"/g)
+  assert.deepEqual(names(read(`${kotlin}/CodeSigningAlgorithm.kt`)), [`"${ALG}"`])
+  assert.deepEqual(names(read(`${swift}/CodeSigningAlgorithm.swift`)), [`"${ALG}"`])
+  assert.match(read(`${kotlin}/CodeSigningAlgorithm.kt`), /else -> throw Exception\("Invalid code signing algorithm name/)
+  assert.match(read(`${swift}/CodeSigningAlgorithm.swift`), /else \{\s+throw CodeSigningError\.AlgorithmParseError/)
+  assert.match(read(`${kotlin}/SignatureHeaderInfo.kt`), /CodeSigningAlgorithm\.parseFromString\(alg\)/)
+  assert.match(read(`${swift}/SignatureHeaderInfo.swift`), /try CodeSigningAlgorithm\.parseFromString\(/)
+  assert.match(read(`${kotlin}/CodeSigningConfiguration.kt`), /Signature\.getInstance\("SHA256withRSA"\)/)
+  assert.match(read(`${swift}/CodeSigningConfiguration.swift`), /isValid = try self\.verifyRSASHA256SignedData/)
+})
+
+// expo-updates filters on `metadata`, by the server's `expo-manifest-filters` header, which nothing signs. A running
+// update that fails a filter loses its newest-wins protection, so a key here (a channel, a branch) would let the
+// server force a downgrade to any older signed update (N-9, ov-2026's report).
+test('a signed manifest has an empty metadata, whatever the export says: a key there would let the server force a downgrade', () => {
+  const store = scratch()
+  const dir = exported(store, 'rt1', 'u1')
+  for (const file of ['metadata.json', 'published.json']) {
+    writeFileSync(join(dir, file), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, file), 'utf8')), metadata: { channel: 'canary' }, channel: 'canary' }))
+  }
+  signUpdate(dir, { runtime: 'rt1', origin: 'https://updates.example', privateKeyPem: owner.privateKeyPem })
+  const manifest = verifyManifest({ ...received(store, 'rt1'), certificatePem: owner.certificatePem })
+  assert.deepEqual(manifest.metadata, {})
 })
 
 test('a pinned certificate must be one issued for code signing', () => {

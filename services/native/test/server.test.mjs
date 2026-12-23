@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
@@ -87,6 +87,18 @@ test('a platform or runtime header naming a path outside the store reads nothing
   } finally {
     server.close()
   }
+})
+
+// N-10 (ov-2050): its log has no credential.
+test('listens on loopback alone: this computer\'s other addresses reach nothing', async t => {
+  const { server } = serve({ port: 0, store: mkdtempSync(join(tmpdir(), 'fc-updates-')) })
+  await new Promise(done => server.once('listening', done))
+  t.after(() => server.close())
+  const { address, port } = server.address()
+  assert.equal(address, '127.0.0.1')
+  assert.equal((await fetch(`http://127.0.0.1:${port}/log`)).status, 200)
+  const others = Object.values(networkInterfaces()).flat().filter(a => a.family === 'IPv4' && !a.internal)
+  for (const other of others) await assert.rejects(fetch(`http://${other.address}:${port}/log`), other.address)
 })
 
 /// The stand-in runner's passkey and session-key rules are walked in

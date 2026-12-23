@@ -17,6 +17,8 @@ import { join } from 'node:path'
 
 export const ALG = 'rsa-v1_5-sha256'
 export const KEYID = 'main'
+/// The keyid expo-updates takes a signature that names none to have.
+const DEFAULT_KEYID = 'root'
 const CODE_SIGNING_EKU = '1.3.6.1.5.5.7.3.3'
 
 const b64url = buf => Buffer.from(buf).toString('base64url')
@@ -51,6 +53,9 @@ export function buildManifest(root, platform, runtime, origin) {
     runtimeVersion: runtime,
     launchAsset: launch,
     assets: files.assets.map(a => asset(a.path, a.ext)),
+    // Keep it empty (ov-2050; test/signing.test.mjs holds it): `expo-manifest-filters`
+    // is an unsigned header, and a key here is what it can filter on, which would let
+    // the server force a downgrade.
     metadata: {},
     extra: { expoClient: published.expoClient },
   }
@@ -74,18 +79,25 @@ export function parseSignature(header) {
 }
 
 /// What expo-updates on the device does with a manifest when a certificate is
-/// pinned: refuse it unless `signature` is present, names the pinned keyid and
-/// algorithm, and verifies over the exact `body` with the pinned certificate's
-/// key, which must itself be valid now and issued for code signing.
-export function verifyManifest({ body, signature, certificatePem, keyid = KEYID, alg = ALG, now = new Date() }) {
+/// pinned: refuse it unless `signature` is present, names the pinned keyid, and
+/// verifies over the exact `body` with the pinned certificate's key, which must
+/// itself be valid now and issued for code signing.
+///
+/// The algorithm name chooses nothing (ov-2050): the device always verifies with
+/// RSA and SHA-256. Its code to compare the name with the pinned one only logs a
+/// difference and carries on, but 58.0.24 never gets there: reading the header
+/// refuses any name but `rsa-v1_5-sha256`, the only one it knows, and takes no
+/// name as that one. test/signing.test.mjs reads this in the installed package,
+/// so an expo-updates that learns another name fails there.
+export function verifyManifest({ body, signature, certificatePem, keyid = KEYID, now = new Date() }) {
   const cert = new X509Certificate(certificatePem)
   if (!(cert.keyUsage ?? []).includes(CODE_SIGNING_EKU)) throw new Error('pinned certificate is not for code signing')
   if (now < new Date(cert.validFrom) || now > new Date(cert.validTo)) throw new Error('pinned certificate is not valid now')
   if (!signature) throw new Error('No expo-signature header specified')
   const parsed = parseSignature(signature)
   if (!parsed.sig) throw new Error('expo-signature has no sig')
-  if ((parsed.keyid ?? KEYID) !== keyid) throw new Error(`Key with keyid=${parsed.keyid} from signature not found in client configuration`)
-  if ((parsed.alg ?? ALG) !== alg) throw new Error(`Signing algorithm ${parsed.alg} does not match the configured ${alg}`)
+  if ((parsed.alg ?? ALG) !== ALG) throw new Error(`Invalid code signing algorithm name: ${parsed.alg}`)
+  if ((parsed.keyid ?? DEFAULT_KEYID) !== keyid) throw new Error(`Key with keyid=${parsed.keyid} from signature not found in client configuration`)
   if (!verify('sha256', Buffer.from(body, 'utf8'), cert.publicKey, Buffer.from(parsed.sig, 'base64'))) {
     throw new Error('Manifest download was successful, but signature was incorrect')
   }

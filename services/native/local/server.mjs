@@ -24,7 +24,7 @@
 //   node local/server.mjs [--port 8787] [--rp-id app.canary.farcooler.com]
 //                         [--android-cert AA:BB:…]   (a local build's own key)
 //
-// No account, no secret, nothing leaves the computer.
+// No account, no secret, nothing leaves the computer: it listens on 127.0.0.1 only.
 
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -297,7 +297,10 @@ export function serve({ port = 8787, rpId = 'app.canary.farcooler.com', store = 
       json(400, { error: String(error?.message ?? error) })
     }
   })
-  server.listen(port)
+  // Loopback alone (N-10, ov-2050): /log has no credential, and can hold a real
+  // runner's titles and thread. The emulator's 10.0.2.2, `adb reverse` and a
+  // Simulator all arrive on it, so nothing needs the network's side.
+  server.listen(port, '127.0.0.1')
   return { server, runner }
 }
 
@@ -305,5 +308,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(flag('--port', '8787'))
   const certs = process.argv.flatMap((arg, at) => (arg === '--android-cert' ? [process.argv[at + 1]] : []))
   serve({ port, rpId: flag('--rp-id', 'app.canary.farcooler.com'), androidCerts: certs })
-  console.log(`local test setup on :${port}, store ${STORE}`)
+  console.log(`local test setup on 127.0.0.1:${port}, store ${STORE}`)
 }

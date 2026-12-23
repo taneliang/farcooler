@@ -15,6 +15,7 @@ import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from '
 
 import { FcDevice } from '../../modules/fc-device'
 import { BUILD_NOTE } from '../build-note'
+import { UpdateStatus } from '../screens/Updates'
 import { sessionKey } from '../signin/device'
 import { signInWalk } from '../signin/walk'
 import { fromB64, toB64 } from '../signin/webauthn'
@@ -108,6 +109,7 @@ export function Device(props: { run?: boolean }): ReactNode {
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.screen} contentInsetAdjustmentBehavior="automatic">
       <Text style={[styles.build, { color: t.text }]} testID="build-note">{BUILD_NOTE}</Text>
+      <UpdateStatus />
       <Text style={{ color: t.textMuted }}>
         {`Update ${Updates.updateId ?? '(none)'}\n${Updates.isEmbeddedLaunch ? 'Embedded in the build' : 'Downloaded'} · runtime ${Updates.runtimeVersion?.slice(0, 12) ?? '–'}`}
       </Text>

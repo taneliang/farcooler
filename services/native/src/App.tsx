@@ -50,6 +50,7 @@ import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
 import { boardKit } from './screens/board-kit'
 import { needsKit } from './screens/needs-kit'
+import { ThisDevice, UpdateWatch } from './screens/Updates'
 import { Board, type BoardWords } from './shared/Board'
 import { Frame, useLayout } from './shared/Frame'
 import { Needs } from './shared/Needs'
@@ -66,8 +67,9 @@ type Screens = {
   Needs: undefined
   Board: undefined
   Ticket: { key: string }
-  /// A test build's own (test-setup/): a normal build has none of them.
+  /// This device's update (screens/Updates.tsx). A test build's has its checks too, and a link that opens it.
   Device: { run?: string }
+  /// A test build's own (test-setup/): a normal build has neither.
   Core: { run?: string }
   Lock: { run?: string }
   Runner: undefined
@@ -103,7 +105,7 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home} contentInsetAdjustmentBehavior="automatic">
       {link('Needs', screens.needs, 'The one screen: React Native here, react-native-web on the web')}
       {link('Board', screens.board, 'The one screen, as Needs you is')}
-      {testSetup?.screens.map(s => link(s.name, s.title, s.about))}
+      {testSetup ? testSetup.screens.map(s => link(s.name, s.title, s.about)) : link('Device', 'This device', 'Which update is running, and when the app last checked')}
       {link('Account', 'Account', 'Sign in, and your runners')}
       {link('Runner', source ? originOf(source.address) ?? source.address : 'The runner', saysStatus(status))}
     </ScrollView>
@@ -169,7 +171,7 @@ async function load(core: Bridge): Promise<Loaded> {
 }
 
 export default function App(): ReactNode {
-  return <CoreProvider><Starting /></CoreProvider>
+  return <><UpdateWatch /><CoreProvider><Starting /></CoreProvider></>
 }
 
 /// The runner the app reads, and the one a link asks for (runner/choice.ts).
@@ -328,6 +330,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut }: {
                 <Stack.Screen name="Account" options={{ title: 'Account' }}>
                   {() => <Account current={at} onRunner={onRunner} onSignOut={onSignOut} />}
                 </Stack.Screen>
+                {!testSetup && <Stack.Screen name="Device" component={ThisDevice} options={{ title: 'This device' }} />}
                 {testSetup?.screens.map(({ name, title, Screen }) => (
                   <Stack.Screen key={name} name={name} options={{ title }}>
                     {({ route }) => <Screen run={(route.params as { run?: string } | undefined)?.run === '1'} />}

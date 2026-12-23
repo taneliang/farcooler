@@ -3,7 +3,7 @@
 The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
 
     npm ci && npm test       the Node tests (test/*.test.mjs)
-    npm run updates:serve    the local test setup: update server and stand-in runner
+    npm run updates:serve    the local test setup: update server and stand-in runner, on 127.0.0.1 only
     npm run updates:publish  export the JavaScript, unsigned, to the local update server
     npm run release:check -- <apk>  may this APK be given to anyone?
 
@@ -180,12 +180,38 @@ The app downloads only updates signed by the owner's key. `app.json` pins
 the certificate (`updates.codeSigningCertificate: ./certs/certificate.pem`,
 keyid `main`, `rsa-v1_5-sha256`), and the build compiles it in. On every check,
 expo-updates refuses a manifest that has no `expo-signature`, names a
-different keyid or algorithm, or doesn't verify against that certificate. The
-manifest lists the SHA-256 of the bundle and of each asset, and expo-updates
+different keyid, or doesn't verify against that certificate. The manifest lists the SHA-256 of the bundle and of each asset, and expo-updates
 checks those too, so the one signature covers everything the update ships.
 `test/signing.test.mjs` shows a good update being taken and these updates
 being refused: unsigned, signed by another key, changed after signing,
 garbled, and a certificate not issued for code signing.
+
+**The algorithm name in `expo-signature` chooses nothing.** The app always
+verifies with RSA and SHA-256. expo-updates has code that logs a name other
+than the pinned one and verifies anyway, but in 58.0.24 no name reaches it:
+reading the header refuses every name except `rsa-v1_5-sha256`. A test reads
+both in the installed package.
+
+**Keep `metadata` empty in signed manifests.** The server's
+`expo-manifest-filters` header is unsigned, and it filters on the keys there. An
+update that fails a filter loses to any other signed one, an older one included.
+So one key, such as a channel, would let the server force a downgrade.
+
+### When updates stop coming (ov-2050)
+
+Nothing signed says "there is no newer update", so a server can hold one back.
+**This device** (under More) is where that shows:
+
+- The date of the running update, or of the build for the JavaScript inside it.
+  This is the only sign of a server that keeps answering "nothing new", which
+  counts as a check that succeeded.
+- A warning once no check has succeeded for 14 days, counted from the first
+  launch if none ever has. A check fails if the server can't be reached or its
+  answer doesn't verify. One that finds an update counts once that update is
+  downloaded.
+
+A build with no certificate to pin takes no updates, says so, and never warns.
+`src/updates.ts` holds the rules.
 
 ### Where the key lives
 

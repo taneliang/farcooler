@@ -288,6 +288,9 @@ nothing needs the wider bind.
 - `README.md:13-16` and `local/signing.mjs:88` say the app refuses a manifest naming another algorithm. expo-updates
   logs that and carries on [E1]. It always verifies RSA with SHA-256, so this opens nothing, but our test's stand-in
   for the device check is stricter than the device. Ticket 7 corrects it.
+  **Corrected by ov-2050:** the app does refuse it. `SignatureHeaderInfo` reads the name first, through
+  `CodeSigningAlgorithm.parseFromString`, which throws on any but `rsa-v1_5-sha256`, on Android and iOS. The code that
+  only logs is never reached.
 - Runners check an Android app's certificate, not its package name (`android_apps.rs:88-96`). Any app the owner signs
   with a listed certificate counts. Use that key for nothing else.
 - The list is compiled into runners (`android_apps.rs:26`). Taking out a leaked certificate needs a runner update,
