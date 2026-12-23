@@ -99,3 +99,10 @@ The table above is `rounds.py --until 1797992600000`. It can shift slightly late
   `a_caller_detached_under_a_claude_neither_removes_nor_assigns`, `outside_the_runner_an_agent_is_still_an_agent`,
   `a_build_step_runs_nextest_with_its_build_jobs` and `a_moved_runner_starts_reads_its_board_and_lands_a_ticket`. They
   haven't been seen to pass here; CI or the landing gate, which run outside an agent's session, should show them.
+
+**Rerun on Dec 23** at df328e702, which handles files a rejecting reviewer leaves behind:
+
+- `farcooler-workflow` (271) and `farcooler-store` (607): all passed. Clippy is clean for both and for `farcooler-daemon`.
+- `farcooler-daemon`'s `workflow_runtime` tests: 805 of 813 passed. Seven of the eight that failed had run without the
+  `farcooler` CLI built, and passed once it was. The other is `a_build_step_runs_nextest_with_its_build_jobs`, listed
+  above as failing on the base commit too.
