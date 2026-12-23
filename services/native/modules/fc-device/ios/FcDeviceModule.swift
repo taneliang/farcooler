@@ -34,7 +34,7 @@ public class FcDeviceModule: Module {
       let (key, made) = softwareKey(alias)
       return ["publicKey": key.publicKey.derRepresentation.base64EncodedString(), "securityLevel": "software", "hardware": false, "made": made]
       #else
-      throw DeviceException("This device has no Secure Enclave, so it keeps no session key")
+      throw NoSecureKeyException()
       #endif
     }
 
@@ -109,6 +109,12 @@ private func softwareKey(_ alias: String) -> (P256.Signing.PrivateKey, Bool) {
   return (key, true)
 }
 #endif
+
+/// Its code, ERR_NO_SECURE_KEY, is what the app reads (src/signin/device.ts).
+internal final class NoSecureKeyException: Exception, @unchecked Sendable {
+  override var code: String { "ERR_NO_SECURE_KEY" }
+  override var reason: String { "This device has no Secure Enclave, so it keeps no session key" }
+}
 
 internal final class DeviceException: GenericException<String>, @unchecked Sendable {
   override var reason: String { param }

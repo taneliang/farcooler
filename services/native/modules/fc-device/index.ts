@@ -7,7 +7,8 @@ import { requireOptionalNativeModule } from 'expo-modules-core'
 export interface SessionKey {
   /// The public key, SPKI DER as base64.
   publicKey: string
-  /// Where the private key lives: strongbox, tee, secure-enclave or software.
+  /// Where the private key lives: strongbox, tee, hardware (Android won't say which),
+  /// secure-enclave, or in a test build or the Simulator software.
   securityLevel: string
   /// Whether the platform calls it hardware-backed.
   hardware: boolean
@@ -21,9 +22,11 @@ export interface SessionKey {
 interface Native {
   /// On iOS, whether this is the Simulator. Android doesn't say.
   readonly simulator?: boolean
+  /// Finds the key or makes it. Throws ERR_NO_SECURE_KEY where only software could
+  /// hold it, except in a test build (Android) and on the Simulator.
   sessionKey(alias: string): SessionKey
   /// An ECDSA P-256 SHA-256 signature over raw bytes, base64 in, base64 DER
-  /// out: what an SSH login signs (ov-1965).
+  /// out: what an SSH login signs (ov-1965). Throws while the device is locked.
   signBytes(alias: string, data: string): string
   /// Deletes the session key; whether there was one.
   forgetSessionKey(alias: string): boolean

@@ -122,15 +122,17 @@ const saysStatus = (status: RunnerSource['status'] | null): string =>
     : 'Signing in…'
 
 /// How the connection to the runner stands (ov-1964). One that waits for the person has the button that tries it.
+/// So has one waiting for the phone to be unlocked: before Android 15 a face unlock leaves the key locked, and the passkey still gets in.
 function Runner({ source }: { source: RunnerSource | null }): ReactNode {
   const t = useTheme()
   const status = useStatus(source)
   const said = saysStatus(status)
+  const waits = status?.state === 'stopped' || (status?.state === 'lost' && status.why === 'key_locked')
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home}>
       {source && <Text style={{ color: t.textMuted }}>{originOf(source.address) ?? source.address}</Text>}
       <Text style={{ color: t.text, fontSize: 17 }} accessibilityLiveRegion="polite">{said}</Text>
-      {source?.again && status?.state === 'stopped' && (
+      {source?.again && waits && (
         <Pressable testID="runner-again" onPress={source.again} accessibilityRole="button" style={({ pressed }) => [styles.link, { backgroundColor: t.accent, opacity: pressed ? 0.7 : 1 }]}>
           <Text style={{ color: t.onAccent, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>Connect</Text>
         </Pressable>

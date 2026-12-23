@@ -20,14 +20,26 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.PrivateKey
 import java.security.Signature
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
+
+/// The test build's package (test-build.js), the only one that may use a software key.
+private const val TEST_BUILD = "dev.farcooler.spike.test"
+private val HARDWARE = setOf("strongbox", "tee", "hardware")
 
 /// The device module (ov-1945, ov-1965): a session key that never leaves the
 /// Android Keystore, and passkeys through Credential Manager. R8 keeps
 /// Credential Manager's Play services provider by this library's own
 /// consumer rules (consumer-rules.pro).
+///
+/// The session key's rules (ov-2026, N-6), as the iPhone's:
+/// - It signs only while the phone is unlocked (Android 9 and up).
+/// - A phone with no secure hardware for it gets no session key: the passkey
+///   signs in each time. Only a test build may use a software key, as an
+///   emulator has no other.
+/// - `signBytes` is the one way to ask it for a signature.
 class FcDeviceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("FcDevice")
@@ -47,24 +59,17 @@ class FcDeviceModule : Module() {
         }
       }
       val entry = store.getEntry(alias, null) as KeyStore.PrivateKeyEntry
-      val info = KeyFactory.getInstance(entry.privateKey.algorithm, "AndroidKeyStore")
-        .getKeySpec(entry.privateKey, KeyInfo::class.java)
-      val level = if (Build.VERSION.SDK_INT >= 31) {
-        when (info.securityLevel) {
-          KeyProperties.SECURITY_LEVEL_STRONGBOX -> "strongbox"
-          KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> "tee"
-          KeyProperties.SECURITY_LEVEL_SOFTWARE -> "software"
-          else -> "unknown (${info.securityLevel})"
-        }
-      } else {
-        @Suppress("DEPRECATION")
-        if (info.isInsideSecureHardware) "hardware" else "software"
+      val level = levelOf(entry.privateKey)
+      val hardware = level in HARDWARE
+      if (!hardware && appContext.reactContext?.packageName != TEST_BUILD) {
+        store.deleteEntry(alias)
+        throw CodedException("ERR_NO_SECURE_KEY", "This phone has no secure hardware for a session key ($level), so it keeps none", null)
       }
       val chain = store.getCertificateChain(alias) ?: emptyArray()
       mapOf(
         "publicKey" to Base64.encodeToString(entry.certificate.publicKey.encoded, Base64.NO_WRAP),
         "securityLevel" to level,
-        "hardware" to (level == "strongbox" || level == "tee" || level == "hardware"),
+        "hardware" to hardware,
         "chain" to chain.size,
         "root" to ((chain.lastOrNull() as? X509Certificate)?.subjectX500Principal?.name ?: ""),
         "made" to made,
@@ -119,13 +124,36 @@ class FcDeviceModule : Module() {
     }
   }
 
+  /// Where the key store says `key` lives.
+  private fun levelOf(key: PrivateKey): String {
+    val info = KeyFactory.getInstance(key.algorithm, "AndroidKeyStore").getKeySpec(key, KeyInfo::class.java)
+    if (Build.VERSION.SDK_INT < 31) {
+      @Suppress("DEPRECATION")
+      return if (info.isInsideSecureHardware) "hardware" else "software"
+    }
+    return when (info.securityLevel) {
+      KeyProperties.SECURITY_LEVEL_STRONGBOX -> "strongbox"
+      KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> "tee"
+      // At least the TEE; Android won't say which.
+      KeyProperties.SECURITY_LEVEL_UNKNOWN_SECURE -> "hardware"
+      KeyProperties.SECURITY_LEVEL_SOFTWARE -> "software"
+      else -> "unknown (${info.securityLevel})"
+    }
+  }
+
   private fun generate(alias: String, strongBox: Boolean) {
     val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
       .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
       .setDigests(KeyProperties.DIGEST_SHA256)
       // Asks for a key attestation chain, which says where the key was made.
       .setAttestationChallenge(alias.toByteArray(Charsets.UTF_8))
-      .apply { if (Build.VERSION.SDK_INT >= 28) setIsStrongBoxBacked(strongBox) }
+      .apply {
+        if (Build.VERSION.SDK_INT >= 28) {
+          setIsStrongBoxBacked(strongBox)
+          // A locked phone's key makes no signature: `signBytes` throws, and the app waits (src/runner/remote.ts).
+          setUnlockedDeviceRequired(true)
+        }
+      }
       .build()
     KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply { initialize(spec) }.generateKeyPair()
   }

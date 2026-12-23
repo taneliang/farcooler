@@ -13,7 +13,8 @@
 /// - **The keys.** The page has an SSH login signed by asking for it
 ///   (signin/bridge-signers.ts), session key first. A runner that wants the
 ///   passkey gets it when the person pressed something (`ask`); a
-///   connection made again by itself stops there and says so.
+///   connection made again by itself stops there and says so. A phone with no
+///   secure hardware for a session key keeps none, so every login is that press.
 /// - **The next session key.** A login the passkey signed enrolls one with that
 ///   same signature (ov-1968), so the next seven days need no prompt.
 ///
@@ -84,19 +85,34 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     memory: deps.memory,
   }, phone.account.id, () => passkey?.line ?? '')
 
+  /// The key store's refusal of a software key, noted for the words; whether `e` is one.
+  const keyless = (e: unknown): boolean => {
+    const is = (e as Error).message === 'no_secure_key'
+    if (is) phone.noteKeyless()
+    return is
+  }
+  const needed = (): Error => new Error(phone.keyless ? 'no_secure_key' : 'passkey_needed')
+
   const login = async (runner: Runner, conn: number, ask: boolean): Promise<LoggedIn> => {
     const had = phone.session(runner.id)
     let session: { alias: string; line: string } | undefined
     let line: string | null = null
+    let locked = false
     if (had) {
       // The key store can lose a key the notes still name (the app put back from a backup): a new one would be made in its place, which the runner never enrolled.
-      line = attempt(() => sessionKey(deps.device, had.alias).line)
+      try {
+        line = sessionKey(deps.device, had.alias).line
+      } catch (e) {
+        // A software key, which the key store has just deleted; anything else is a locked phone.
+        if (!keyless(e)) locked = true
+        else phone.forgetSession(runner.id)
+      }
       if (line === had.line) session = { alias: had.alias, line }
       else if (line !== null) phone.forgetSession(runner.id)
     }
     // The key store answers nothing while the phone is locked: tried again, not given up.
-    if (had && line === null && !ask) throw new Error('key_locked')
-    if (!session && !ask) throw new Error('passkey_needed')
+    if (locked && !ask) throw new Error('key_locked')
+    if (!session && !ask) throw needed()
     const held = signers.open({ rpId: deps.rpId, user: runner.user, passkey: passkey!, session, ask }, { sessionRefused: () => phone.forgetSession(runner.id) })
     try {
       const out = JSON.parse(await core.call('linkLogin', JSON.stringify({
@@ -132,6 +148,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt })
       deps.log?.('runner: session key', { ok: true, expiresAt })
     } catch (e) {
+      keyless(e)
       phone.forgetSession(runner.id)
       deps.log?.('runner: session key', { ok: false, text: String((e as Error).message ?? e) })
     }
@@ -149,7 +166,7 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
       const runner = phone.runner(id)
       if (!runner?.host_key || !passkey) throw new Error('no_pin')
       // Known before anything is sent: it would only reach the runner to stop at its door.
-      if (!ask && !phone.session(id)) throw new Error('passkey_needed')
+      if (!ask && !phone.session(id)) throw needed()
       const grant: Grant = { id: runner.id, label: runner.label }
       const { value: { link, workspaces } } = await dialer.open(grant, conn => login(runner, (conn as unknown as { conn: number }).conn, ask))
       return { link, workspaces }
@@ -157,17 +174,9 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
   }
 }
 
-function attempt<T>(work: () => T): T | null {
-  try {
-    return work()
-  } catch {
-    return null
-  }
-}
-
 /// The words after which dialing again by itself can't help: the person has to do something.
 const STOPS = new Set([
-  'passkey_needed', 'passkey_declined', 'no_pin', 'no_provider', 'failed', 'exists', 'host_key_changed', 'host_key_unknown', 'key_rejected', 'not_enrolled', 'signed_out',
+  'passkey_needed', 'no_secure_key', 'passkey_declined', 'no_pin', 'no_provider', 'failed', 'exists', 'host_key_changed', 'host_key_unknown', 'key_rejected', 'not_enrolled', 'signed_out',
   'device_unlisted', 'no_sshd', 'runner_too_old',
 ])
 
@@ -185,7 +194,7 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
       asked = false
       return remote.dial(may)
     },
-    // With no session key, the next dial by itself could only answer `passkey_needed`: it would put that over the reason
+    // With no session key, the next dial by itself could only answer that the passkey is needed: it would put that over the reason
     // this one failed, and never reach the runner. So it stops here, on the reason, and Connect tries again.
     stops: why => STOPS.has(why) || !deps.phone.session(id),
   })

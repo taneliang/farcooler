@@ -61,6 +61,7 @@ const PHONE = 'fc.phone'
 const FLOOR = 'fc.pin-floor'
 const SESSIONS = 'fc.sessions'
 const CHOSEN = 'fc.runner'
+const KEYLESS = 'fc.keyless'
 /// Connections in a row that a key's login started and the runner then ended, before the key is left out (session-key.ts).
 const ENDED_LIMIT = 2
 
@@ -234,7 +235,12 @@ export class Phone {
     return (this.ended.get(runner) ?? 0) < ENDED_LIMIT ? record : null
   }
 
+  /// Whether this phone last had no secure hardware for a session key, so each connection takes the passkey.
+  get keyless(): boolean { return this.deps.kept.get(KEYLESS) === '1' }
+  noteKeyless(): void { this.deps.kept.set(KEYLESS, '1') }
+
   keepSession(runner: string, record: SessionRecord): void {
+    if (this.keyless) this.deps.kept.remove(KEYLESS)
     this.ended.delete(runner)
     this.keepRecords({ ...this.records(), [runner]: record })
   }
@@ -264,7 +270,7 @@ export class Phone {
     for (const id of new Set([...Object.keys(this.records()), ...this.listed.map(r => r.id)])) this.forgetKey(this.aliasOf(id))
     this.device = null
     this.list()
-    for (const key of [PHONE, SESSIONS, CHOSEN]) this.deps.kept.remove(key)
+    for (const key of [PHONE, SESSIONS, CHOSEN, KEYLESS]) this.deps.kept.remove(key)
     for (const listener of [...this.listeners]) listener()
   }
 }

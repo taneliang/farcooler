@@ -441,6 +441,71 @@ test('a locked phone\'s key is kept and tried again; a key the store lost is not
   assert.equal(phone.session('r1'), null)
 })
 
+test('android: a reconnect with the screen locked waits, with no prompt, and goes through once it is unlocked', async () => {
+  const { deps, remote, phone, device, asked, keyKept, page } = await setup({ platform: 'android' })
+  await remote.dial(true)
+  await keyKept(1)
+  const { line } = phone.session('r1')
+  asked.length = 0
+  device.keystore.locked = true
+  const due = []
+  const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
+  const source = remoteSource('r1', false, { ...deps, host, after: (run, ms) => { due.push({ run, ms }); return () => {} } })
+  deps.remote = host.remote
+  for (let i = 0; i < 3; i++) {
+    await dialed(source)
+    assert.deepEqual([source.status.state, source.status.why, due.length], ['lost', 'key_locked', 1])
+    due.shift().run()
+  }
+  await dialed(source)
+  assert.ok(!asked.some(([kind]) => kind === 'passkey'), 'no sheet over a locked screen')
+  assert.equal(phone.session('r1').line, line, 'the key is kept')
+  device.keystore.locked = false
+  due.shift().run()
+  await dialed(source)
+  assert.equal(source.status.state, 'live')
+  assert.equal(page.of('linkEnroll').length, 1, 'on the same key')
+  source.dispose()
+  // Unlocked in a way the key doesn't count (a face, before Android 15): a press gets in with the passkey.
+  device.keystore.locked = true
+  deps.remote = remote
+  await remote.dial(true)
+  assert.equal(asked.filter(([kind]) => kind === 'passkey').length, 1)
+})
+
+test('android: a phone with only a software key enrolls none, says so, and signs in with the passkey each time', async () => {
+  const { deps, remote, phone, newPhone, device, asked, enrolled, page, store, keyKept } = await setup({ platform: 'android' })
+  const logged = []
+  deps.log = (what, detail) => logged.push([what, detail])
+  device.keystore.software = true
+  for (let i = 1; i <= 2; i++) {
+    await remote.dial(true)
+    await until('the refused key', () => logged.filter(([what]) => what === 'runner: session key').length === i)
+    assert.deepEqual(asked.map(([kind, o]) => [kind, o.userVerification]), Array(i).fill(['passkey', 'required']))
+    await assert.rejects(remote.dial(false), /no_secure_key/)
+  }
+  assert.deepEqual([enrolled.length, page.of('linkEnroll').length, device.keys.size, phone.session('r1')], [0, 0, 0, null])
+  assert.equal(newPhone().keyless, true, 'the next start says why too')
+  // It stops for the person, and doesn't dial again by itself.
+  const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
+  const source = remoteSource('r1', false, { ...deps, host, after: () => assert.fail('dialed again') })
+  await dialed(source)
+  assert.deepEqual(source.status, { state: 'stopped', why: 'no_secure_key' })
+  source.dispose()
+  deps.remote = remote
+  // Once the phone has the hardware, it is a phone like any other.
+  device.keystore.software = false
+  await remote.dial(true)
+  await keyKept(1)
+  assert.equal(phone.keyless, false)
+  // A key enrolled before this rule: refused at the next reconnect, not taken for a locked phone.
+  device.keystore.software = true
+  await assert.rejects(remote.dial(false), /no_secure_key/)
+  assert.deepEqual([phone.session('r1'), device.keys.size], [null, 0])
+  phone.forget()
+  assert.ok(!store.get('fc.keyless'))
+})
+
 test('a key whose logins the runner keeps ending is left out, so the passkey gets in', async () => {
   let ends = false
   const { remote, page, keyKept } = await setup({ login: async (remote, args, signIn) => { await signIn(remote, args); if (ends) throw new Error('closed') } })

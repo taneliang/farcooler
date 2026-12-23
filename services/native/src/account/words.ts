@@ -12,6 +12,7 @@ const FAILED: Record<string, string> = {
   declined: 'You closed the prompt.',
   no_pin: 'This phone doesn’t have this runner’s key, so it won’t connect.',
   no_provider: `This phone has no passkey that saved your runners. To save them, ${SAVE}.`,
+  no_secure_key: 'This phone has no secure hardware for the runner’s key, so each connection needs your passkey. Connect to use it.',
   key_locked: 'This phone is locked, so its key can’t be used.',
   host_key_changed: 'The runner’s key isn’t the one your passkey vouched for, so nothing was sent. If you reinstalled the runner, add it again on the web.',
   host_key_unknown: 'This phone doesn’t have this runner’s key, so it won’t connect.',

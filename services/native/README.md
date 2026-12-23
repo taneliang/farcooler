@@ -161,6 +161,11 @@ opens on it again next time.
   `src/signin/web-crypto.ts`. A runner with no pin is never dialed.
 - **Prompts:** the passkey's sheet shows only after a press. A reconnect uses
   the session key. If the runner refuses that, the app stops and shows Connect.
+- **The session key** (ov-2048) signs only while the phone is unlocked, so a
+  reconnect on a locked phone waits and tries again. On Android 12 to 14 a face
+  unlock isn't enough for it: unlock with the PIN, or press Connect. A phone
+  with no secure hardware for the key keeps none, and each connection asks for
+  the passkey. Only a test build and the Simulator use a software key.
 - **Android** signs in only once its release certificate is in
   `proto/android-apps.json`. A test build has no account sign-in on Android,
   since the link scheme belongs to the real app.

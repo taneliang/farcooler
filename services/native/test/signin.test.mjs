@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
+import { PACKAGE } from '../test-build.js'
 import { CERT, b64url, phone } from './phone.mjs'
 import { androidOrigin, makeRunner, passkeyLine as fenceLine, passkeyOrigins, sessionLine as fenceSessionLine, sha256 } from '../local/server.mjs'
 import { refusal, sessionKey } from '../src/signin/device.ts'
@@ -181,4 +182,17 @@ test('R8 keeps the Play services provider in every release build that takes fc-d
   const app = JSON.parse(readFileSync(new URL('app.json', here), 'utf8'))
   const props = app.expo.plugins.find(p => Array.isArray(p) && p[0] === 'expo-build-properties')[1]
   assert.equal(props.android.enableMinifyInReleaseBuilds, true, 'R8 is on in the release build')
+})
+
+test("the session key's rules on Android (ov-2026, N-6): unlocked only, no software key outside a test build, one way to sign", () => {
+  const kotlin = readFileSync(new URL('../modules/fc-device/android/src/main/java/dev/farcooler/device/FcDeviceModule.kt', import.meta.url), 'utf8')
+  assert.match(kotlin, /SDK_INT >= 28\) \{\n[^}]*setUnlockedDeviceRequired\(true\)/)
+  // The refusal comes before anything of the key is answered, and only the test build is let off.
+  assert.match(kotlin, /if \(!hardware && appContext\.reactContext\?\.packageName != TEST_BUILD\) \{\n\s+store\.deleteEntry\(alias\)\n\s+throw CodedException\("ERR_NO_SECURE_KEY"/)
+  assert.ok(kotlin.indexOf('ERR_NO_SECURE_KEY') < kotlin.indexOf('"publicKey" to'))
+  assert.equal(/TEST_BUILD = "(.+)"/.exec(kotlin)[1], PACKAGE)
+  assert.match(kotlin, /HARDWARE = setOf\("strongbox", "tee", "hardware"\)/)
+  assert.doesNotMatch(kotlin, /Function\("sign"\)/)
+  const swift = readFileSync(new URL('../modules/fc-device/ios/FcDeviceModule.swift', import.meta.url), 'utf8')
+  assert.match(swift, /"ERR_NO_SECURE_KEY"/, "the iPhone's refusal has the same code")
 })

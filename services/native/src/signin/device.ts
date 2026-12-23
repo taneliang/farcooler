@@ -15,8 +15,10 @@
 ///   the host's page does.
 /// - **The session key** is made in the Keystore (StrongBox, else the TEE)
 ///   or the Secure Enclave, never leaves it, and signs each reconnect for the
-///   seven days the runner gives it, with no prompt. The passkey's verified
-///   signature enrolls it, as a browser's.
+///   seven days the runner gives it, with no prompt, while the phone is
+///   unlocked. The passkey's verified signature enrolls it, as a browser's. A
+///   phone that has only software to keep it in keeps none, and the passkey
+///   signs in each time.
 ///
 /// No React Native imports: the Node tests run this over a fake module.
 
@@ -82,9 +84,16 @@ export function passkeyAssert(device: DeviceModule, rpId: string, id: Uint8Array
 }
 
 /// The session key named `alias`: its line, where it lives, and
-/// fc-web's `sign(data)`, r then s.
+/// fc-web's `sign(data)`, r then s. Throws `no_secure_key` on a phone that
+/// could keep it only in software (ov-2026, N-6).
 export function sessionKey(device: DeviceModule, alias: string) {
-  const key = device.sessionKey(alias)
+  let key: ReturnType<DeviceModule['sessionKey']>
+  try {
+    key = device.sessionKey(alias)
+  } catch (e) {
+    if ((e as { code?: unknown }).code === 'ERR_NO_SECURE_KEY') throw new Error('no_secure_key', { cause: e })
+    throw e
+  }
   const point = pointOf(fromB64(key.publicKey))
   return {
     line: sessionLine(point),

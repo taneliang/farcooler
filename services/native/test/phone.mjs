@@ -18,7 +18,11 @@ export const b64url = buf => Buffer.from(buf).toString('base64url')
 /// The device module, as fc-device answers on a phone with Play services:
 /// Credential Manager's JSON, Play services' client data (its origin is the
 /// app's certificate, its package after it), and Keystore keys that sign DER.
+/// `keystore.locked`: the screen is locked, when the key still answers its public
+/// half and signs nothing. `keystore.software`: there is no secure hardware, and
+/// this is no test build.
 export function phone({ cert = CERT, verifies = true, refuse } = {}) {
+  const keystore = { locked: false, software: false }
   const passkeys = new Map()
   const keys = new Map()
   const asked = []
@@ -26,6 +30,7 @@ export function phone({ cert = CERT, verifies = true, refuse } = {}) {
   return {
     asked,
     keys,
+    keystore,
     async passkeyCreate(json) {
       asked.push(['create', JSON.parse(json)])
       if (refuse) throw new Error(refuse)
@@ -51,12 +56,17 @@ export function phone({ cert = CERT, verifies = true, refuse } = {}) {
       return JSON.stringify({ id, rawId: id, type: 'public-key', response: { clientDataJSON, authenticatorData: b64url(auth), signature: b64url(signature), userHandle: passkey.user } })
     },
     sessionKey(alias) {
+      if (keystore.software) {
+        keys.delete(alias)
+        throw Object.assign(new Error("Call to function 'FcDevice.sessionKey' has been rejected.\n→ Caused by: no secure hardware"), { code: 'ERR_NO_SECURE_KEY' })
+      }
       if (!keys.has(alias)) keys.set(alias, generateKeyPairSync('ec', { namedCurve: 'P-256' }))
       return { publicKey: keys.get(alias).publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), securityLevel: 'strongbox', hardware: true, chain: 4, made: true }
     },
     signBytes(alias, data) {
       const key = keys.get(alias)
       if (!key) throw new Error(`No session key named ${alias}`)
+      if (keystore.locked) throw new Error('InvalidKeyException: Device locked')
       return sign('sha256', Buffer.from(data, 'base64'), key.privateKey).toString('base64')
     },
     forgetSessionKey: alias => keys.delete(alias),
