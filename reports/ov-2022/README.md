@@ -7,8 +7,9 @@ stub relay. No iPhone can sign in until the owner's steps 1 and 2 are done.
 
 ## Your steps, from the iPhone
 
-**No step needs a computer, if your iPhone's passkey already opens your runners in Safari.** Step 3 checks that. If it
-doesn't, one step needs the runner's terminal once, and it is marked.
+**No step needs a computer if Safari on your iPhone can open your runners, or if any other browser of yours can.** If
+no browser can open them, step 3 needs one command in the runner's own terminal. Step 3 tells you which case you're in
+before you install anything.
 
 1. **Get the app listed with Apple.** Do steps 1 to 4 of "The app, from the phone, now" in `reports/ov-2053/README.md`:
    turn on Associated Domains for `com.farcooler.ios.canary`, then send your Team ID to the orchestrator. An agent sets
@@ -17,18 +18,25 @@ doesn't, one step needs the runner's terminal once, and it is marked.
 2. **Let WorkOS send the sign-in back to the app.** At dashboard.workos.com, in the **canary** environment, open
    Redirects and check that `farcooler-canary://auth` is listed. Add it if not. The old Swift app used the same address,
    so it may be there; I couldn't see from here.
-3. **Check your passkey in Safari.** Open `https://app.canary.farcooler.com` on the iPhone and sign in. Your runners
-   should open after one passkey touch.
-   - If Safari asks you to add a runner, this passkey isn't on it yet. A browser that is already connected can let it in.
-     **If you have none, someone must run the command Safari shows in the runner's own terminal.** That is the only step
-     that can need a computer. An SSH app on the phone would do too.
-   - When the codes match, press **They Match** and accept the passkey prompt after it. That touch is what gives the app
-     your runner's key. Without it the app says "No browser has saved your runners for the app yet".
-4. **Install the app.** Once this has landed, follow `reports/ov-2067/README.md`: `check`, `upload`, then install from
+3. **Save your runners for the app, in Safari.** Once this has landed and canary's web has deployed, open
+   `https://app.canary.farcooler.com/app` on the iPhone and sign in. Opening your runners in Safari isn't enough by
+   itself: Safari can open them from its own storage, which the app can't read. This page checks what the app will find:
+   - **"Your runners are ready for the app"**: go to step 4.
+   - **"Reconnect with your passkey"**: press **Use Passkey**. One of the others follows.
+   - **"Save your runners for the app"**: press **Use Passkey** and accept once. It then says they're ready. This needs
+     no terminal and no other device. It is what you'll see if Safari was let in before December 2, or if you
+     refused the extra passkey prompt when it was.
+   - **"No runners to save yet"** or **"Make a passkey for this browser"**: Safari can't open any runner. Go on to Far
+     Cooler and add a runner there. A browser that already opens it, on any device, can let Safari in. **If you have no
+     such browser, someone must run the command Safari shows in the runner's own terminal.** An SSH app on the phone
+     would do. Then open `/app` again.
+
+   Install only once it says "Your runners are ready for the app", and names the runners you want.
+4. **Install the app.** Follow `reports/ov-2067/README.md`: `check`, `upload`, then install from
    TestFlight.
 5. **Connect.** Open the app, then **Account**:
    1. **Sign In**, and finish in the sheet.
-   2. **Use Your Passkey**, and accept with Face ID. Your runners appear.
+   2. **Use Your Passkey**, and accept with Face ID. Your runners appear. If it says none are saved, do step 3 again.
    3. Tap a runner, and accept once more. The app opens on that runner's screen, which
       should say Connected. Go back for Needs you and the Board.
 6. **Check it holds.** Lock the phone for a minute, or switch from Wi-Fi to cellular. It should reconnect with no prompt.
@@ -48,7 +56,7 @@ app's native half in Node. The WebRTC channel, sshd and workday core were real.
 | Step | iPhone | Android |
 |---|---|---|
 | Native Needs you and Board show the runner's own items; a new question arrives by itself | Pass | Pass |
-| First connection: one passkey touch, which also enrolls the seven-day key | 0.9 s | 0.5 s |
+| First connection: one passkey touch, which also enrolls the seven-day key | 0.6 s | 0.5 s |
 | Dropped connection: back on the session key, no prompt | 1.2 s | 1.2 s |
 | Key revoked at the runner: deleted here, no prompt by itself, then one press and one touch | Pass | Pass |
 | Key ended: one verified touch | Pass | Pass |
@@ -58,7 +66,20 @@ app's native half in Node. The WebRTC channel, sshd and workday core were real.
 - Times are one run each on one computer, with no network between. They say it works, not how fast it is.
 - The Android run used a page and runner built with the tests' made-up certificate listed, in a throwaway copy. The
   committed list is still empty.
+- The iPhone run was repeated after the fixes below. The Android run is from before them: it needs its own build, and what
+  changed is the same code on both.
 - Raw output: [iPhone](remote-walk-ios.json), [Android](remote-walk-android.json).
+
+## Fixed after review
+
+- **A passkey that opened Safari could find nothing in the app.** The app takes runners only from statements the passkey
+  signed, and Safari may have none. The new page at `/app` says so and signs one with one touch
+  (`services/web/src/client/for-app.ts`). The app's own messages now name that page. The statement holds what Safari
+  already uses, so the app trusts nothing new. Tests: `services/web/test/for-app.test.ts` reads the result as the app
+  does, and `walk-device.mjs` does it in Chrome.
+- **A first connection that failed lost its reason after a second.** The app dialed again with no key, and "no current key"
+  replaced "The runner is offline". It now stops on the real reason, with Connect. With a session key it still tries
+  again by itself. Test: "a first connection that fails before the passkey is asked", in `remote.test.mjs`.
 
 ## ov-2026's conditions
 
@@ -86,21 +107,26 @@ Tests are in `services/native/test/remote.test.mjs` unless another file is named
 
 | What | Result |
 |---|---|
-| `services/native`: `npm test`, `tsc`, theme check | 152 pass, 1 skipped (needs Java) |
-| `services/native`: `expo export` for iOS and Android, `remote-walk.mjs` on each, `runner-walk.mjs` | Pass |
-| `services/web`: `npm test`, both type checks, token lint, production bundle | 836 pass, all clean |
-| Rust: the app's sign-in in `crates/web`, and the sign-in, step-up and session-key tests in `crates/daemon` and `crates/protocol` | Pass. The Rust didn't change |
+| `services/native`: `npm test`, `tsc`, theme check | 153 pass, 1 skipped (needs Java) |
+| `services/native`: `expo export` for iOS and `remote-walk.mjs` on it | Pass |
+| The same for Android, and `runner-walk.mjs` | Passed before the review fixes; not run again |
+| `services/web`: `npm test`, both type checks, token lint, production bundle | 843 pass, all clean |
+| `services/web`: `walk-device.mjs dist` in Chrome | Pass |
+| `scripts/lint-gate.sh`, every repository lint | Pass. The shared-core baseline records 14 new exemptions, none for runner data |
+| Rust: the app's sign-in in `crates/web`, and the sign-in, step-up and session-key tests in `crates/daemon` and `crates/protocol` | Passed before the review fixes. The Rust didn't change |
 
 - No Mac, iOS or Android build tools here. The only native source changed is a deletion: Android's unused `sign`, which
   signed any text it was given. `native.yml` compiles both apps after landing.
 
 ## Choices, and what to know
 
+- **I made a page for saving runners, instead of only correcting the steps.** Correcting them would have left the
+  runner's terminal as the only way out for a browser that already opens the runner.
 - **Reconnects never open the passkey sheet.** The app stops and shows Connect, so a phone in a pocket can't prompt.
 - **The WebView does see TURN credentials.** WebRTC needs them there. They are short-lived, and aren't your sign-in.
 - **A network change drops the connection and dials again.** The web moves the live one instead.
 - **Deleting the app may not sign it out.** iOS can keep Keychain items after an app is deleted. Use Sign Out first.
 - **I chose Expo's packages** for the secure store, browser sheet and randomness, and noble for hashes and signature
   checks, over new Swift and Kotlin that nothing here could compile.
-- **Web Glacier is unchanged for you.** The web's pin check now also reads the Android list, which is empty.
+- **Web Glacier is unchanged for you.** `/app` shows only when you open it. The web's pin check now also reads the Android list, which is empty.
 - The new packages change the app's fingerprint, so this needs a new upload, not an over-the-air update.

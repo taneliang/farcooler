@@ -16,6 +16,8 @@
 //   and A's pin from the statement with one touch, and makes no passkey;
 // - A, with PRF, its site storage cleared and no sealed copy at the relay,
 //   gets them back from the statement too, and the copy is made again;
+// - A, opened at /app from its sealed copy with no statement at the relay,
+//   says the phone app lacks its runner, and one touch saves it (ov-2022);
 // - a statement whose host key the relay swapped is refused, and so is one
 //   the relay signed with a key of its own under A's credential id: nothing
 //   is kept, and the screen says so.
@@ -241,6 +243,27 @@ try {
     const kept = await device(A.page)
     if (kept.runners?.[0]?.host_key !== HOST_KEY) throw new Error(`A kept ${JSON.stringify(kept.runners)}`)
     await until('a sealed copy made again', () => reports.vaults.has(credential))
+  })
+
+  // Still 3. A browser whose runners come from the sealed copy, with no
+  // statement for the phone app to read (src/client/for-app.ts, ov-2022).
+  await step('A, at /app with a sealed copy and no statement, saves its runner for the phone app with one touch', async () => {
+    reports.pins = []
+    const cdp = await A.context.newCDPSession(A.page)
+    await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' })
+    await A.page.goto(`${origin}/app`)
+    await statusSays(A.page, 'Reconnect with your passkey')
+    await A.page.click('#status-action')
+    await statusSays(A.page, 'Save your runners for the app')
+    if (reports.pins.length) throw new Error('a statement was saved before its touch was asked for')
+    await A.page.click('#status-action')
+    await statusSays(A.page, 'Your runners are ready for the app')
+    const pins = reports.pins.flatMap(p => JSON.parse(p.statement).runners.map(r => r.host_key))
+    if (pins.length !== 1 || pins[0] !== HOST_KEY) throw new Error(`the statement vouches for ${JSON.stringify(pins)}`)
+    await A.page.click('#status-action')
+    // On to the runner: the click just made lets the page start connecting, so it says either "Connect to" or "Connecting to".
+    await statusSays(A.page, 'to studio')
+    if (new URL(A.page.url()).pathname !== '/') throw new Error(`left at ${A.page.url()}`)
   })
   await A.context.close()
 

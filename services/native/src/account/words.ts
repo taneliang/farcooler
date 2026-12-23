@@ -1,12 +1,17 @@
 /// What the account and the connection say (ov-2022): one plain sentence for
 /// each word the code under them answers. An unknown word is said as it is.
 
+import { CANARY } from './channel'
+
+/// The web page that saves a browser's runners for the app with one touch (services/web src/client/for-app.ts).
+const SAVE = `open ${CANARY.appHost}/app in this phone’s browser`
+
 const FAILED: Record<string, string> = {
   passkey_needed: 'This phone has no current key for the runner. Connect to use your passkey.',
   passkey_declined: 'The passkey prompt was closed. Connect to try again.',
   declined: 'You closed the prompt.',
   no_pin: 'This phone doesn’t have this runner’s key, so it won’t connect.',
-  no_provider: 'This phone has no passkey for Far Cooler.',
+  no_provider: `This phone has no passkey that saved your runners. To save them, ${SAVE}.`,
   key_locked: 'This phone is locked, so its key can’t be used.',
   host_key_changed: 'The runner’s key isn’t the one your passkey vouched for, so nothing was sent. If you reinstalled the runner, add it again on the web.',
   host_key_unknown: 'This phone doesn’t have this runner’s key, so it won’t connect.',
@@ -23,9 +28,9 @@ const FAILED: Record<string, string> = {
   busy: 'The runner is busy.',
   signaling: 'Far Cooler’s relay couldn’t be reached.',
   unreachable: 'Far Cooler’s relay couldn’t be reached. Try again.',
-  not_found: 'No browser has saved your runners for the app yet. On the web, add a runner to a browser that uses this passkey.',
+  not_found: `No browser has saved your runners for the app yet. To save them, ${SAVE}.`,
   other_account: 'That passkey belongs to another Far Cooler account.',
-  unverified: 'Your passkey didn’t sign the saved runners, so none were added.',
+  unverified: `Your passkey didn’t sign the saved runners, so none were added. To save them again, ${SAVE}.`,
   failed: 'That didn’t work. Try again.',
 }
 

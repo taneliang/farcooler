@@ -20,7 +20,7 @@ const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/
 /// certificate whose SHA-256 `keytool` prints as `print`.
 function androidOrigin(print: string): string {
   const digest = String.fromCharCode(...print.split(':').map(pair => parseInt(pair, 16)))
-  return `android:apk-key-hash:${btoa(digest).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')}`
+  return `android:apk-key-hash:${btoa(digest).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')}` // platform copy: a WebAuthn origin, never shown
 }
 
 /// Every origin `rpId`'s passkey may sign from. A malformed entry anywhere in

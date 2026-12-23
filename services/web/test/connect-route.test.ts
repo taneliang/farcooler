@@ -70,3 +70,16 @@ describe('connect/look and connect/confirm', () => {
     expect([many.status, (await many.json<any>()).error]).toEqual([429, 'limited'])
   })
 })
+
+describe('/app', () => {
+  it('is the shell for a signed-in browser, and a sign-in that says why for one signed out', async () => {
+    relay()
+    const home = await get('/', envWith(), { headers: { cookie: SESSION } })
+    const page = await get('/app', envWith(), { headers: { cookie: SESSION } })
+    expect(page.status).toBe(200)
+    expect(await page.text()).toBe(await home.text())
+    const out = await (await get('/app', envWith())).text()
+    expect(out).toContain('href="/sign-in?to=%2Fapp"')
+    expect(out).toContain('save your runners for the phone app')
+  })
+})

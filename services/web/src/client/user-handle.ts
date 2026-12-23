@@ -5,6 +5,6 @@
 ///
 /// In a file of its own for the native app, which checks it too (ov-2022).
 export async function userHandle(account: string): Promise<Uint8Array> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`farcooler-web passkey ${account}`))
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`farcooler-web passkey ${account}`)) // platform copy: a hash's input, never shown
   return new Uint8Array(digest).slice(0, 32)
 }

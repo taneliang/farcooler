@@ -51,7 +51,7 @@ export interface SignIn {
 
 /// The pages a sign-in may come back to, other than '/'. A closed list, so the
 /// callback can't be made to redirect anywhere else.
-export const RETURN_PATHS = ['/connect'] as const
+export const RETURN_PATHS = ['/connect', '/app'] as const
 export type ReturnPath = (typeof RETURN_PATHS)[number]
 
 /// The return path a value names, or null for '/' or anything not on the list.

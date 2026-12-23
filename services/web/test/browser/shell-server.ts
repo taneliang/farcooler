@@ -136,7 +136,7 @@ export function shellHandler(dist: (path: string) => Uint8Array | null, reports:
       reports.pins = [{ id, credential, statement, authenticatorData, clientDataJSON, signature }, ...kept]
       return withHeaders(JSON.stringify({ ok: true, id }), 200, { 'content-type': 'application/json' })
     }
-    if (path === '/' || path === '/connect') {
+    if (path === '/' || path === '/connect' || path === '/app') {
       const shell = dist('/index.html')
       const built = dist('/version.json')
       const files = built && shellFiles(new TextDecoder().decode(built))

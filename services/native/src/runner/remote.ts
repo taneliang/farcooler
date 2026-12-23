@@ -185,7 +185,9 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
       asked = false
       return remote.dial(may)
     },
-    stops: why => STOPS.has(why),
+    // With no session key, the next dial by itself could only answer `passkey_needed`: it would put that over the reason
+    // this one failed, and never reach the runner. So it stops here, on the reason, and Connect tries again.
+    stops: why => STOPS.has(why) || !deps.phone.session(id),
   })
   deps.host.events.add(connection.hear)
   return {

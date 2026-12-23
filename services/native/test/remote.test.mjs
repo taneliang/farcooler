@@ -468,6 +468,47 @@ test('the source stops for the person instead of dialing again, and a press trie
   assert.equal(host.remote, null)
 })
 
+test('a first connection that fails before the passkey is asked keeps its reason on screen, and only a press tries again', async () => {
+  for (const why of ['runner_offline', 'no_path', 'no_relay', 'busy', 'no_answer', 'signaling']) {
+    const { deps, settle, asked, page, phone } = await setup()
+    const due = []
+    const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
+    let fails = true
+    const core = { call: async (name, arg) => { if (fails && name === 'tunnelOpen') throw new Error(why); return page.call(name, arg) } }
+    const source = remoteSource('r1', true, { ...deps, core, host, after: (run, ms) => { due.push({ run, ms }); return () => {} } })
+    deps.remote = host.remote
+    await settle()
+    assert.deepEqual(source.status, { state: 'stopped', why })
+    // Whatever was left to run by itself, a second later or more: nothing may change the reason or prompt.
+    while (due.length) due.shift().run()
+    await settle()
+    assert.deepEqual(source.status, { state: 'stopped', why })
+    assert.deepEqual(asked, [])
+    source.again()
+    await settle()
+    assert.deepEqual(source.status, { state: 'stopped', why }, 'pressed while it still fails')
+    fails = false
+    source.again()
+    await settle()
+    assert.equal(source.status.state, 'live')
+    assert.deepEqual(asked.map(([kind]) => kind), ['passkey'])
+    // With a session key it is dialed again by itself, still saying why, and never prompts.
+    assert.ok(phone.session('r1'))
+    fails = true
+    const link = page.of('linkEnroll').at(-1).link
+    for (const hear of host.events) hear(link, '{"kind":"lost"}')
+    due.shift().run()
+    await settle()
+    assert.deepEqual([source.status.state, source.status.why, due.length], ['lost', why, 1])
+    fails = false
+    due.shift().run()
+    await settle()
+    assert.equal(source.status.state, 'live')
+    assert.deepEqual(asked.map(([kind]) => kind), ['passkey', 'session'])
+    source.dispose()
+  }
+})
+
 // ---- The crypto Hermes lacks ----------------------------------------------------
 
 test('the app\'s WebCrypto answers as a real one for what the pin checks ask, and refuses the rest', async () => {

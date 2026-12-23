@@ -61,6 +61,10 @@ describe('sign-in', () => {
     expect(await signInFrom('/sign-in?to=%2Fconnect')).toBe('/connect')
   })
 
+  it('and a signed-out /app to one that comes back to /app (ov-2022)', async () => {
+    expect(await signInFrom('/sign-in?to=%2Fapp')).toBe('/app')
+  })
+
   it('comes back to / for any other return value', async () => {
     for (const to of ['/', '/connect?code=ABCDEFGH', '/connect/', '//evil.example', 'https://evil.example/connect', '/CONNECT', '/api/relay/v1/me', ''])
       expect(await signInFrom(`/sign-in?to=${encodeURIComponent(to)}`)).toBe('/')

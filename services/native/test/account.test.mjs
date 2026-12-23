@@ -141,4 +141,6 @@ test('signing out forgets the tokens first, ends the session, and a refresh unde
 test('each word has a sentence, and an unknown one is said as it is', () => {
   assert.match(saysWhy('passkey_needed'), /passkey/)
   assert.equal(saysWhy('constructor'), 'constructor')
+  // Each way the passkey can find no runners names the page that saves them.
+  for (const word of ['not_found', 'unverified', 'no_provider']) assert.ok(saysWhy(word).includes(`${CANARY.appHost}/app in this phone`), word)
 })

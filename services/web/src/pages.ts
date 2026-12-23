@@ -65,7 +65,7 @@ export function signInPage(from = '/'): string {
   return shell(
     'Sign in',
     `<h1>Far Cooler</h1>
-<p>${to === '/connect' ? 'Sign in to connect a runner to your account.' : "Sign in to reach your runners' terminals from this browser."}</p>
+<p>${to === '/connect' ? 'Sign in to connect a runner to your account.' : to === '/app' ? 'Sign in to save your runners for the phone app.' : "Sign in to reach your runners' terminals from this browser."}</p>
 <a class="button" href="/sign-in${to ? `?to=${encodeURIComponent(to)}` : ''}">Sign In</a>`,
   )
 }

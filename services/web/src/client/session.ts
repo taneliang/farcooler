@@ -29,6 +29,8 @@ export interface Session {
   /// This browser's key for each runner, which signs in with no touch.
   keys: SessionKeys
   signingOut?: boolean
+  /// Opened at /app: save the runners for the phone app before anything else (for-app.ts, ov-2022).
+  forApp?: boolean
   /// The account's sealed copies, when this browser has no passkey of its own
   /// yet: their credential ids are the passkeys Make Passkey mustn't replace.
   vaults: Vault[]

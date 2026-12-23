@@ -69,6 +69,7 @@ import { registerDevice } from './sealed'
 import { registerScreen } from './register-screen'
 import { Reconnector, recheckOnReturn } from './reconnect'
 import { pageLeave, type PageLeave } from './page-leave'
+import { forAppScreen } from './for-app'
 import { FrontLink } from './front-link'
 import { installSignOut } from './sign-out'
 import { inviteNotice, mountWebPush, stopWebPush } from './web-push'
@@ -229,8 +230,19 @@ async function restoreWith(session: Session, migrated: boolean): Promise<void> {
   await saveDevice(device)
   // A copy is made or brought up to date with what the pins gave.
   if (session.vault) void keepCopy(session, true).catch(e => console.error('sealed-copy', e))
-  if (device.runners?.length) void work(session)
+  if (device.runners?.length) enter(session)
   else void firstScreen(session)
+}
+
+/// On to the runners, saving them for the phone app first when opened at /app (for-app.ts, ov-2022).
+function enter(session: Session, onward: () => void = () => void work(session)): void {
+  if (!session.forApp) return onward()
+  session.forApp = false
+  const rp = rpId()
+  void forAppScreen({
+    status, device: () => session.device, call: relayRaw, rpId: rp, now: () => Date.now(), open: onward,
+    sign: (passkey, challenge) => signed(session, assertWith(passkey, rp, challenge)),
+  })
 }
 
 // MARK: The passkey
@@ -1312,10 +1324,13 @@ async function start(watch: StartWatch): Promise<void> {
   session.vaults = vaults
   session.pins = pins
   watch.done()
+  // Opened at /app (ov-2022): said once, and from here on the page is at /.
+  session.forApp = location.pathname === '/app'
+  if (session.forApp) history.replaceState(history.state, '', '/')
   if (!device.passkey && (vaults.length || pins.length)) restoreScreen(session, migrated)
-  else if (!device.passkey) passkeyScreen(session, migrated)
-  else if (device.runners?.length && loadDoor()?.at !== 'let-in') void work(session)
-  else void firstScreen(session)
+  else if (!device.passkey) enter(session, () => passkeyScreen(session, migrated))
+  else if (device.runners?.length && loadDoor()?.at !== 'let-in') enter(session)
+  else enter(session, () => void firstScreen(session))
 }
 
 /// This computer's own core, from a page `farcooler web` served (local.ts).
