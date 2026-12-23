@@ -24,7 +24,7 @@ what only a phone can show, is said beside it. No iPhone build can sign in until
 |---|---|---|
 | The runner accepts the app's sign-in | `crates/daemon`: `login_proof` and `client.enroll_session` read `ios-signin.json`, with nothing listed | Pass (57 sign-in, step-up and session-key tests) |
 | fc-web takes the app's two signers | `crates/web`, `an_apps_sign_in_reads_as_the_browsers` | Pass (15, with the assertion checks) |
-| The app's own code | `npm test` in `services/native`, and `tsc` | 57 pass, 4 skipped (no `.fc-web` here) |
+| The app's own code | `npm test` in `services/native`, and `tsc` | 99 pass, 5 skipped (no `.fc-web` or Java here) |
 | The association file | `services/web`, `apple-association.test.ts` and the rest of the suite | Pass |
 | The entitlement | `expo prebuild --platform ios`, both builds | Right hosts in each `.entitlements` |
 | The Swift compiles | Swift 6.4 on Linux, against stand-ins I wrote for Apple's and Expo's headers | No errors, device and Simulator code |
