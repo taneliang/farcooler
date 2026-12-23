@@ -28,6 +28,8 @@ PATH=$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
 # alone: a shared host may have another's running.
 PORT=${FC_EMULATOR_PORT:-5560}
 export ANDROID_SERIAL=emulator-$PORT
+# shellcheck source=android-dialogs.sh
+. "$here/scripts/android-dialogs.sh"
 
 make_avd() {
   local form=$1 width height density
@@ -92,6 +94,8 @@ start() {
     [ $((SECONDS - began)) -gt 600 ] && { echo "no package service" >&2; exit 1; }
     sleep 2
   done
+  # The first boot is when System UI hangs: its dialog covered the pane in the first run (ov-2066).
+  no_dialogs || true
   adb shell wm dismiss-keyguard || true
   adb shell settings put system screen_off_timeout 1800000
   adb shell svc power stayon true || true
@@ -139,8 +143,8 @@ pane() {
   echo "The pane's runner: a real one, the disposable workday core (crates/daemon/examples/web_workday_runner.rs) behind farcooler web. Its orchestrator is a stub (a sleep, not claude), so it refuses the message sent from the pane, and the pane says so." | tee "$out/runner.txt"
   "$here/scripts/pane-device-shots.sh" android "$address" "$out" "$form" || status=$?
   if [ $status != 0 ]; then
-    adb exec-out screencap -p > "$out/android-$form-failed.png" || true
-    adb logcat -d -t 2000 > "$out/logcat-$form.txt" || true
+    quick_adb exec-out screencap -p > "$out/android-$form-failed.png" || true
+    quick_adb logcat -d -t 2000 > "$out/logcat-$form.txt" || true
     curl -s localhost:8787/log > "$out/local-log-$form-failed.json" || true
   fi
   return $status

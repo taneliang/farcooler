@@ -20,10 +20,20 @@
 # turned landscape is often 744 dp wide or more, and then docks the pane too.
 #
 # Each wait is on the app's own log lines, not the clock:
+#   runner: dial     the app reached the runner, within CONNECT_WAIT seconds (300)
 #   runner: thread   the pane read the orchestrator's thread
 #   runner: dock     the window's size and the pane's width (null below 744)
 #   runner: sent     a message from the pane, and the runner's answer to it
-# The log goes to <shots dir>/local-log.json at the end.
+# Once the app is connected, each of the others has PANE_WAIT seconds (110), so a
+# pane that never opens fails the walk within two minutes (ov-2066).
+# The log goes to <shots dir>/local-log-<platform>-<form>.json at the end.
+#
+# On Android, an "... isn't responding" dialog about anything but the app is
+# answered with Wait before each tap and screenshot (android-dialogs.sh).
+#
+# LOCAL_PORT moves the test setup off :8787; PANE_SETTLE is how long the screen
+# gets before a screenshot (5). test/pane-walk.test.mjs runs this against a
+# stand-in phone.
 set -euo pipefail
 platform=$1
 address=$2
@@ -32,19 +42,23 @@ form=${4:-tablet}
 pkg=dev.farcooler.spike.test # the test build (test-build.js)
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$shots"
+port=${LOCAL_PORT:-8787}
+pane_wait=${PANE_WAIT:-110}
+sent_wait=$pane_wait
 say="Hello from the native pane on $platform ($form)"
 
-log() { curl -s localhost:8787/log; }
+log() { curl -s --max-time 10 localhost:$port/log; }
+settle() { sleep "${PANE_SETTLE:-5}"; }
 # Wait for a log entry whose `what` is $1, after the first $2 of them, that
-# passes the JS test $3 (on `e`), for up to $4 seconds.
+# passes the JS test $3 (on `e`), for up to $4 seconds. $5 says what it means if none comes.
 want() {
-  local what=$1 after=$2 test=${3:-true} until=$(( $(date +%s) + ${4:-600} ))
+  local what=$1 after=$2 test=${3:-true} until=$(( SECONDS + $4 ))
   until log | node -e '
     const [what, after, test] = process.argv.slice(1)
     const l = JSON.parse(require("fs").readFileSync(0, "utf8")).filter(e => e.what === what).slice(Number(after))
     process.exit(l.some(e => Function("e", "return " + test)(e)) ? 0 : 1)' "$what" "$after" "$test"; do
-    [ "$(date +%s)" -gt "$until" ] && { echo "no '$what' ($test) in time" >&2; return 1; }
-    sleep 3
+    [ "$SECONDS" -ge "$until" ] && { echo "$5: no '$what' ($test) in $4 s" >&2; return 1; }
+    sleep 2
   done
 }
 count() { log | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).filter(e=>e.what===process.argv[1]).length)' "$1"; }
@@ -52,24 +66,23 @@ link="farcooler-spike-test://runner?at=$(node -e 'process.stdout.write(encodeURI
 
 case $platform in
   android)
-    shot() { adb exec-out screencap -p > "$shots/android-$form-$1.png"; echo "shot android-$form-$1"; }
+    # shellcheck source=android-dialogs.sh
+    . "$here/android-dialogs.sh"
+    adb() { quick_adb "$@"; }
+    shot() { clear_dialogs $pkg; adb exec-out screencap -p > "$shots/android-$form-$1.png"; echo "shot android-$form-$1"; }
     # Quoted for the device's own shell too, which would cut the link at its `&`.
-    open() { adb shell am start -W -a android.intent.action.VIEW -d "'$1'" $pkg >/dev/null; }
+    # Not -W: the waits below are on the app's log, and -W waits on a hung System UI.
+    open() { adb shell am start -a android.intent.action.VIEW -d "'$1'" $pkg >/dev/null; }
     turn() { adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation "$1"; }
-    # React Native gives testID to Android as the view's resource-id. The dump
-    # fails while something on screen moves, so it is tried again.
+    # React Native gives testID to Android as the view's resource-id.
     tap() {
-      local at
-      for _ in $(seq 10); do
-        if adb shell uiautomator dump /sdcard/fc-ui.xml >/dev/null 2>&1 \
-          && at=$(adb exec-out cat /sdcard/fc-ui.xml | node "$here/adb-ui.mjs" --id "$1"); then
-          adb shell input tap $at
-          return 0
-        fi
-        sleep 2
+      local at until=$(( SECONDS + ${TAP_WAIT:-60} ))
+      while true; do
+        clear_dialogs $pkg || return 1
+        if at=$(find_id "$1"); then adb shell input tap $at; return; fi
+        [ "$SECONDS" -ge "$until" ] && { echo "no $1 on screen" >&2; return 1; }
+        sleep 1
       done
-      echo "no $1 on screen" >&2
-      return 1
     }
     type_and_send() {
       tap pane-box
@@ -80,7 +93,7 @@ case $platform in
       fi
       tap pane-send
     }
-    adb shell settings put global hide_error_dialogs 1
+    no_dialogs $pkg
     ;;
   ios)
     shot() { xcrun simctl io booted screenshot "$shots/ios-$form-$1.png" >/dev/null; echo "shot ios-$form-$1"; }
@@ -95,51 +108,56 @@ case $platform in
       turned=$1
     }
     # simctl can't tap, so the message is typed by the person running this.
+    sent_wait=600
     type_and_send() { echo "In the pane's box, type \"$say\" and tap Send." >&2; }
     ;;
   *) echo "platform: android or ios" >&2; exit 2 ;;
 esac
 
+dials=$(count 'runner: dial')
 docks=$(count 'runner: dock')
 threads=$(count 'runner: thread')
 sent=$(count 'runner: sent')
+thread() { want 'runner: thread' "$threads" 'e.rows >= 0' "$pane_wait" "the pane did not open and read its thread"; }
+send() {
+  type_and_send
+  want 'runner: sent' "$sent" true "$sent_wait" 'the message did not go from the pane'
+}
+landscape() {
+  docks=$(count 'runner: dock')
+  turn 1
+  want 'runner: dock' "$docks" "$1" "$pane_wait" 'the pane did not turn with the window'
+  settle
+}
 turn 0
 open "$link"
+want 'runner: dial' "$dials" e.ok "${CONNECT_WAIT:-300}" 'the app did not reach the runner'
 if [ "$form" = phone ]; then
   # Nothing reads the thread until the pane is asked for (ov-2025).
-  want 'runner: dock' "$docks" 'e.pane === null' 900
-  sleep 5
+  want 'runner: dock' "$docks" 'e.pane === null' "$pane_wait" 'the pane is docked on a phone'
+  settle
   shot needs
   open 'farcooler-spike-test://orchestrator'
-  want 'runner: thread' "$threads" 'e.rows >= 0' 120
-  sleep 2
+  thread
+  settle
   shot pane-read
-  type_and_send
-  want 'runner: sent' "$sent" true 600
-  sleep 3
+  send
+  settle
   shot pane-sent
-  docks=$(count 'runner: dock')
-  turn 1
-  want 'runner: dock' "$docks" 'e.width > e.height' 120
-  sleep 5
+  landscape 'e.width > e.height'
   shot pane-landscape
-  turn 0
 else
-  want 'runner: thread' "$threads" 'e.rows >= 0' 900
-  want 'runner: dock' "$docks" 'e.width >= 744 && e.height > e.width && e.pane !== null' 120
-  sleep 5
+  want 'runner: dock' "$docks" 'e.width >= 744 && e.height > e.width && e.pane !== null' "$pane_wait" 'the pane is not docked'
+  thread
+  settle
   shot upright-read
-  type_and_send
-  want 'runner: sent' "$sent" true 600
-  sleep 3
+  send
+  settle
   shot upright-sent
-  docks=$(count 'runner: dock')
-  turn 1
-  want 'runner: dock' "$docks" 'e.width > e.height && e.pane !== null' 120
-  sleep 5
+  landscape 'e.width > e.height && e.pane !== null'
   shot landscape
-  turn 0
 fi
+turn 0
 log > "$shots/local-log-$platform-$form.json"
 node -e '
   const l = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
