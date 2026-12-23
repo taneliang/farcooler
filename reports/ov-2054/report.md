@@ -84,3 +84,13 @@ The table above is `rounds.py --until 1797992600000`. It can shift slightly late
 - `arch_security_review_tests.rs`: the real runtime with scripted agents. gate-0 and security reject one commit, all
   four reviews run on it, and the one rebuild is told both findings. Then a broken rebuild goes back at once.
 - `crates/store/src/workflow/tests.rs`: two reviews of one commit leave two findings and count as one round.
+
+**Results on Dec 22**, run from this ticket's build step:
+
+- `farcooler-workflow` and `farcooler-store`: all 877 passed. Clippy is clean for the four crates changed.
+- `farcooler-daemon` and `farcooler-cli`: 5,086 of 5,099 passed. Of the 13 that failed, nine passed when rerun with the
+  agent session's variables unset. Eight of those had run while the engine paused builders for a landing.
+- The other four also fail on the base commit in the same session, so this change didn't cause them:
+  `a_caller_detached_under_a_claude_neither_removes_nor_assigns`, `outside_the_runner_an_agent_is_still_an_agent`,
+  `a_build_step_runs_nextest_with_its_build_jobs` and `a_moved_runner_starts_reads_its_board_and_lands_a_ticket`. They
+  haven't been seen to pass here; CI or the landing gate, which run outside an agent's session, should show them.
