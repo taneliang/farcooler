@@ -9,6 +9,8 @@
 /// - A ticket can have several agents. Everything here (the thread, the
 ///   Terminal tab, the composer, Stop, Rename, Close, Restart) is about one:
 ///   the one asked for (`agent`), else the newest (`agentOfTicket`).
+/// - With no agent on it, the Terminal tab offers to start one (ov-2033), and
+///   its terminal takes the offer's place there once it runs.
 /// - Terminal and Changes are the caller's to draw (`terminal`, `changes`):
 ///   a terminal is made when its tab opens and gone when it closes, and this
 ///   layer never touches one.
@@ -61,6 +63,8 @@ export interface TicketProps {
   /// A question here starts or stops holding the window's one primary, and the questions start or stop being drawn.
   onPrimary?(held: boolean): void
   onAsks?(shown: boolean): void
+  /// The ticket's worktree while the page is open, for a New Terminal opened from it; null for none.
+  onWorktree?(worktree: string | null): void
   /// Resolves whether it was done: Copy link says so only then.
   onMenu(action: MenuAction, page: Entity<'page'>): Promise<boolean>
   /// The agent's terminal, drawn while its tab is open.
@@ -97,6 +101,13 @@ export function Ticket(props: TicketProps): ReactNode {
   useEffect(() => {
     if (seen && workspace) actions.seen(workspace, ticket, seen)
   }, [actions, seen, workspace, ticket])
+
+  const { onWorktree } = props
+  const worktree = page?.worktree ?? null
+  useEffect(() => {
+    onWorktree?.(worktree)
+    return () => onWorktree?.(null)
+  }, [onWorktree, worktree])
 
   const tabs = useMemo(() => (page?.tabs ?? []).filter(tab => !(wide && tab.id === 'brief'))
     .map(tab => (tab.id === 'changes' && files ? { ...tab, count: files } : tab)), [page?.tabs, wide, files])
@@ -177,7 +188,7 @@ export function Ticket(props: TicketProps): ReactNode {
           )}
           {tab === 'brief' && <Brief page={page} words={words} />}
           {tab === 'terminal' && (running ? props.terminal(agent, page)
-            : agent ? <Stopped agent={agent} /> : <EmptyState title={words.terminal.none} />)}
+            : agent ? <Stopped agent={agent} /> : page.start ? <StartAgent ticket={ticket} start={page.start} line={words.terminal.none} /> : <EmptyState title={words.terminal.none} />)}
           {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
         </div>
         {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} words={words} onClose={() => setDialog(null)} />}
@@ -209,16 +220,17 @@ function Head(props: Pick<TicketProps, 'crumb' | 'back' | 'phone'> & { title: st
 }
 
 /// Where the ticket is: the agent's own line while one builds it, else the
-/// board's; the branch; and since when.
+/// board's; which agent; the branch; and since when.
 function StateLine({ page, agent, age }: { page: Entity<'page'>; agent?: Entity<'agent'>; age(ms: number): string }): ReactNode {
   const glyph = useSelector(useMemo(() => glyphOf(agent?.id ?? ''), [agent?.id]))
   const own = page.live && agent && glyph
   const state = own ? (glyph === agent.glyph ? agent.doing : agent.calmDoing ?? agent.doing) ?? page.state : page.state
   return (
     <p className="g-ticket-meta">
-      <span className="g-ticket-state" title={agent?.harness}>
+      <span className="g-ticket-state">
         <StatusGlyph status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} label={state} tip={false} />{state}
       </span>
+      {agent && <span>{agent.harness ?? agent.label}</span>}
       {page.branch && <span className="g-ticket-branch">{page.branch}</span>}
       {page.since && <Since since={page.since} age={age} />}
     </p>
@@ -251,6 +263,29 @@ function Brief({ page, words }: { page: Entity<'page'>; words: TicketWords }): R
           )}
         </section>
       ))}
+    </div>
+  )
+}
+
+/// No agent on the ticket: why its terminal isn't here, and Start agent with the one picked (ov-2033). It opens in the
+/// ticket's worktree, or in one the core makes and names for the ticket.
+function StartAgent({ ticket, start, line }: { ticket: string; start: NonNullable<Entity<'page'>['start']>; line: string }): ReactNode {
+  const { actions } = useGlacier()
+  const launch = useSelector(useMemo(() => launchOf(ticket), [ticket]))
+  const [picked, pick] = useState<string | null>(null)
+  const agent = picked ?? start.agents.find(each => !each.unavailable)?.id ?? ''
+  const off = !!start.refused || !!launch?.sending
+  return (
+    <div className="g-seat g-ticket-stopped">
+      <p role="status">{line}</p>
+      <div className="g-seat-actions">
+        <Button disabled={off} loading={launch?.sending} onClick={() => void actions.startAgent(ticket, agent)}>{start.label}</Button>
+        <select aria-label={start.agent} value={agent} disabled={off} onChange={event => pick(event.target.value)}>
+          {start.agents.map(each => <option key={each.id} value={each.id} disabled={each.unavailable}>{each.label}</option>)}
+        </select>
+      </div>
+      {start.refused && <p className="g-seat-why">{start.refused}</p>}
+      {launch?.failed && <p className="g-seat-why" role="alert">{launch.failed}</p>}
     </div>
   )
 }

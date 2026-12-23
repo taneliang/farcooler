@@ -72,6 +72,7 @@ impl Session {
                 }
                 Some(self.relaunch(terminal).await?)
             }
+            Intent::StartOnTicket { ticket, preset } => Some(self.start_on_ticket(ticket, preset).await?),
             Intent::StartOrchestrator { workspace, harness } => {
                 if matches!(harness, work_view::Preset::Shell) {
                     return Err(work_state_error(ErrorCode::InvalidArgument, "command_preset"));

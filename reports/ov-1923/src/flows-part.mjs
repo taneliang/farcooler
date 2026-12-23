@@ -35,14 +35,19 @@
 // acceptance), and writes OUT/review.json: per device, the taps from Needs you
 // to the diff and to Approve, and whether anything was stacked over the diff;
 // then Request changes on each, one with an agent, and what became of it.
-// WORKDAY_WORKFLOW=1 with it walks a board with a published workflow, whose
+//
+// --only start walks only the devices' sign-in and Start an agent from its ticket (ov-2033's acceptance), and exits 1
+// unless each device goes from the open ticket to its agent's running terminal in 2 taps, the ticket's head and
+// Activity name the agent, its Board row is In progress, and New Terminal opened from it is on its worktree.
+//
+// WORKDAY_WORKFLOW=1 with --only review walks a board with a published workflow, whose
 // engine holds every open ticket: the verdicts move them through it, and none
 // has an agent, which the runner refuses to put on such a ticket by hand.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 import { appWalk, authenticator, enrolling, expireKey, freshBrowser, launch, me, origin, runner, second, session, shots, startSecond, statusSays, touches, workdayCli } from '../../../services/web/test/browser/app-host.mjs'
 import { mod } from '../../../services/web/test/browser/frame-steps.mjs'
@@ -58,7 +63,13 @@ if (!shots) throw new Error('--shots OUT is required')
 const only = flag('--only') ?? null
 // `--only runner`: the phone and the laptop, and only adding, switching and reopening a runner (ov-2035).
 const quick = only === 'runner'
-if (only && !['orchestrator', 'review', 'runner'].includes(only)) throw new Error(`--only takes orchestrator, review or runner, not ${only}`)
+if (only && !['orchestrator', 'review', 'runner', 'start'].includes(only)) throw new Error(`--only takes orchestrator, review, runner or start, not ${only}`)
+// A daemon serves a pane's live output from the farcoolerd beside its own program (`fanout_binary`), and the workday
+// runner's program is in Cargo's examples/. Without one there, a terminal shows its opening picture and no more.
+{
+  const beside = join(dirname(flag('--workday-runner')), 'farcoolerd')
+  if (!existsSync(beside)) symlinkSync(join(dirname(workdayCli), 'farcoolerd'), beside)
+}
 // The orchestrator is the real claude against a stand-in model (ov-2034), so the runner types into it as it would for
 // the owner. Set before the runner starts, which hands its environment on (app-host.mjs's startRunner).
 const orchestrator = await claudeStandIn(flag('--claude') ?? undefined)
@@ -383,6 +394,57 @@ const needsCount = page => page.evaluate(() => {
   return el ? Number(el.textContent) || 0 : 0
 })
 
+/// Start an agent on the ticket `key`, whose page `f` has open, and check what follows (ov-2033). `on` is the branch of
+/// the worktree the ticket already has; without one the worktree is made, and its branch starts with the ticket's key.
+async function startFromTicket(f, key, { on, first } = {}) {
+  const { page } = f
+  const failed = text => { f.note('dead-end', text); wrong.push(`${f.name} on ${f.device}: ${text}`) }
+  const meta = async () => (await page.locator('.g-ticket-meta').innerText()).replace(/\s+/g, ' ')
+  const from = f.count.tap
+  await tapOn(f, 'tap', 'Terminal tab', page.getByRole('tab', { name: /^Terminal/ }))
+  await tapOn(f, 'tap', 'Start agent', page.locator('#g-page').getByRole('button', { name: 'Start agent', exact: true }))
+  const runs = await f.wait('its running terminal', () => page.locator('#g-page .g-ticket-page .xterm').locator('visible=true').first().waitFor({ timeout: 45_000 }), 46_000)
+  const taps = f.count.tap - from
+  if (!runs || taps !== 2) failed(`${runs ? 'its running terminal' : 'no terminal'} after ${taps} taps, not 2`)
+  await f.wait('its agent on the head', () => page.locator('.g-ticket-meta').filter({ hasText: 'Claude Code' }).waitFor({ timeout: 20_000 })) || failed(`the head says “${await meta()}”`)
+  const shown = JSON.parse(cli(runner, ['task', 'show', key, '--json']).stdout || '{}')
+  const status = shown.task?.status ?? shown.status
+  if (status !== 'in_progress') failed(`the ticket is ${status}`)
+  const branch = on ?? key
+  await f.wait(`its worktree, ${branch}`, () => page.locator('.g-ticket-branch').filter({ hasText: branch }).waitFor({ timeout: 20_000 })) || failed(`the head says “${await meta()}”, not ${branch}`)
+  const tree = (await page.locator('.g-ticket-branch').innerText().catch(() => '')).trim()
+  f.note('observe', `${taps} taps to its terminal; the head says “${await meta()}”`)
+  // The pane mounts before claude has drawn in it: what the runner says is on its screen, then its first words.
+  const id = shown.notes?.find(note => note.kind === 'worker')?.extra.terminal ?? ''
+  const until = async (ms, sees) => { for (const end = Date.now() + ms; !sees(); await settle(1000)) if (Date.now() > end) throw new Error(`not after ${ms / 1000} s`) }
+  await f.wait('claude on its screen', () => until(45_000, () => /claude/i.test(cli(runner, ['terminal', 'screen', id]).stdout))) || failed('claude never drew in its terminal')
+  // And on this device's: it paints to a canvas, so what counts is how many of its pixel rows hold light text.
+  await f.wait('claude in the page’s terminal', () => page.waitForFunction(() => [...document.querySelectorAll('#g-page .xterm canvas')].some(canvas => {
+    const { width, height } = canvas
+    if (!width || !height) return false
+    const { data } = canvas.getContext('2d').getImageData(0, 0, width, height)
+    let lit = 0
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (data[(y * width + x) * 4 + 1] > 110 && data[(y * width + x) * 4 + 3] > 200) { lit++; break }
+    return lit > 40 * devicePixelRatio // the cursor alone is about 15
+  }), null, { timeout: 20_000, polling: 500 }), 21_000) || failed('its terminal stayed blank on the page')
+  // The stand-in's config trusts the folder of the first claude alone; a later one asks first, as it does for the owner.
+  if (first) await f.wait('its first message, about the ticket', () => until(45_000, () => orchestrator.heard(key))) || failed('claude was never given the ticket')
+  await tapOn(f, 'tap', 'Activity tab', page.getByRole('tab', { name: /^Activity/ }))
+  await f.wait('the start in Activity', () => page.locator('.g-activity').getByText('Claude Code started.').first().waitFor({ timeout: 20_000 })) || failed('Activity doesn’t say it started')
+  await search(f, 'New Terminal')
+  const work = page.getByRole('dialog', { name: 'New Terminal' })
+  await f.wait('New Terminal', () => work.waitFor({ timeout: 20_000 }))
+  const at = (await work.getByLabel('Worktree', { exact: true }).locator('option:checked').innerText().catch(() => '')).trim()
+  f.note('observe', `New Terminal is on “${at}”`)
+  // A worktree is listed by its name; one made for a ticket has its branch's.
+  if (!at.includes(on ? 'Review checkout' : tree) || !tree) failed(`New Terminal is on “${at}”, not the ticket’s ${on ? 'Review checkout' : tree}`)
+  await tapOn(f, 'tap', 'Done (New Terminal)', work.getByRole('button', { name: 'Done' }))
+  await reach(f, 'Board')
+  const row = page.locator(`.g-ticket[data-ticket="${key}"]`)
+  await f.wait('its Board row, In progress', () => row.locator('.ui-status[data-status="run"]').first().waitFor({ timeout: 20_000 })) || failed('its Board row isn’t In progress')
+  f.note('observe', `its Board row says “${await row.first().getAttribute('title').catch(() => '')}”`)
+}
+
 /// The page is on `name`'s Board, with a list on it, in a workspace that has a name.
 async function onBoard(f, name, said = '') {
   const { page } = f
@@ -521,6 +583,26 @@ await appWalk(async stub => {
   if (tPane) ask(tPane, 'Keep the pane at 456 px at 1100, or let it shrink to 400?', ['Keep 456', 'Shrink to 400'])
   if (tCopy) ask(tCopy, 'Call them Browsers or Devices?', ['Browsers', 'Devices'])
   await settle(5000)
+
+  if (only === 'start') {
+    // The laptop's has a worktree already, whose checkout it uses; the others' get one.
+    for (const [device, page, title, on] of [
+      ['phone', phone, 'Keep the composer above the keyboard', null], ['tablet', tablet, 'Say when the runner was last seen', null],
+      ['laptop', laptop, 'Sort the landings by when they started', 'workday-review'],
+    ]) {
+      const key = make(title, 'todo', on && 'Review checkout')
+      const f = new Flow('Start an agent from its ticket', device, page)
+      await reach(f, 'Board')
+      await f.wait('the ticket on the Board', () => page.locator(`.g-ticket[data-ticket="${key}"]`).waitFor({ timeout: 20_000 }))
+      await tapOn(f, 'tap', `the ticket “${title}”`, page.getByText(title))
+      await f.wait('the ticket page', () => page.locator('#g-page .g-ticket-page').waitFor({ timeout: 20_000 }))
+      await startFromTicket(f, key, { on, first: device === 'phone' })
+      f.end()
+    }
+    if (wrong.length) throw new Error(`${wrong.length} wrong:\n${[...new Set(wrong)].join('\n')}`)
+    console.log('\nevery ticket reached its agent’s running terminal in 2 taps, and shows it')
+    return
+  }
 
   if (only !== 'review') {
   // ---------------------------------------------------------------- 3. See what needs me and answer it
@@ -714,33 +796,7 @@ await appWalk(async stub => {
     else f.note('confusion', 'the Board has no way to make a ticket: the owner must ask the orchestrator or use the CLI')
     await tapOn(f, 'tap', 'the ticket “Fix flaky reconnect after sleep”', laptop.getByText('Fix flaky reconnect after sleep'))
     await f.wait('the ticket page', () => laptop.locator('#g-page .g-ticket-page').waitFor({ timeout: 20_000 }))
-    const startAgentHere = laptop.locator('#g-page').getByRole('button', { name: /Start/ }).locator('visible=true')
-    if (await startAgentHere.count()) f.note('observe', `the ticket offers “${await startAgentHere.first().innerText()}”`)
-    const termTab = laptop.getByRole('tab', { name: /^Terminal/ })
-    if (await termTab.count()) {
-      await tapOn(f, 'tap', 'Terminal tab', termTab)
-      await settle(600)
-      const said = (await laptop.locator('#g-page').innerText().catch(() => '')).replace(/\s+/g, ' ')
-      if (/No agent/i.test(said)) f.note('dead-end', 'the ticket’s Terminal tab says no agent is working on it, and offers nothing to start one')
-    }
-    // The way that works today: New Terminal from Search, a checkout, an agent type.
-    await search(f, 'New Terminal')
-    const work = laptop.getByRole('dialog', { name: 'New Terminal' })
-    await f.act('tap', 'Repository: workday', () => work.getByLabel('Repository').selectOption({ label: 'workday' }))
-    await f.act('tap', 'Worktree: Review checkout', async () => {
-      const wt = work.getByLabel('Worktree', { exact: true })
-      const v = await wt.locator('option').filter({ hasText: 'Review checkout' }).getAttribute('value')
-      await wt.selectOption(v)
-    })
-    f.note('confusion', 'New Terminal asks for a repository and a worktree, not a ticket: nothing ties the agent to the ticket the owner came from')
-    await f.act('tap', 'Terminal Type: Codex', () => work.getByLabel('Terminal Type').selectOption('codex'))
-    await tapOn(f, 'tap', 'Start Terminal', work.getByRole('button', { name: 'Start Terminal' }))
-    await f.wait('the agent’s terminal', () => laptop.locator('#g-terminal-name').filter({ hasText: /^Codex$/ }).waitFor({ timeout: 30_000 }))
-    await reach(f, 'Board')
-    await tapOn(f, 'tap', 'back to the ticket', laptop.getByText('Fix flaky reconnect after sleep'))
-    await settle(1000)
-    const agentOnTicket = await laptop.locator('#g-page').innerText().catch(() => '')
-    if (!/Codex|agent/i.test(agentOnTicket)) f.note('confusion', 'the ticket page does not show the agent just started')
+    await startFromTicket(f, tReconnect)
     f.end()
 
     // The landing, watched from the phone.

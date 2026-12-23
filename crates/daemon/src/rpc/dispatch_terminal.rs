@@ -13,6 +13,17 @@ use super::screen_revision::screen_revision;
 use crate::wire;
 
 impl Rpc {
+    /// Say on `task`'s record that an agent was opened for it (ov-2033). The agent runs by now, so a note that can't
+    /// be written is logged, not the caller's error.
+    fn note_opened_for(&self, task: Option<Uuid>, terminal: Uuid, preset: &str) {
+        let Some(task) = task else { return };
+        let store = &self.service.store;
+        match store.note_pane_agent(task, terminal, preset).and_then(|()| store.get_task(task)) {
+            Ok(task) => self.watcher.announce_task_changed(&task, None, farcooler_store::models::Actor::Runner),
+            Err(e) => tracing::warn!(%terminal, error = %e, "couldn't note the agent opened for a ticket"),
+        }
+    }
+
     pub(super) async fn dispatch_terminal(&self, req: Request, unclaimed: &mut Option<Request>) -> Result<result::Value> {
         let svc = &self.service;
         match req.method.as_str() {
@@ -105,12 +116,14 @@ impl Rpc {
                                 task,
                             )
                             .await?;
+                        self.note_opened_for(task, term.id, &p.command_preset);
                         return self.terminal_result(term.id).await;
                     }
                 }
                 let term = svc
                     .create_terminal_with_prompt(worktree, &p.title, &p.command_preset, p.prompt.as_deref(), task)
                     .await?;
+                self.note_opened_for(task, term.id, &p.command_preset);
                 // A new terminal is a new tmux window, which IS a new layout —
                 // so the worktree's set of layouts just changed and every
                 // watcher has to be told.

@@ -279,6 +279,8 @@ pub fn workspace(
         // Only on a lead change's answer (`lead_change::with_restart_failure`).
         orchestrator_not_restarted: None,
         former_prefixes: model.former_prefixes.clone(),
+        // In the workflow's tables; `workspace_ops::pb_workspace` fills it.
+        workflow_starts_agents: None,
     }
 }
 

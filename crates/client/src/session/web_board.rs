@@ -80,7 +80,7 @@ impl Session {
     }
 }
 
-fn refused(code: ErrorCode) -> SessionError {
+pub(super) fn refused(code: ErrorCode) -> SessionError {
     SessionError::Refused { code: code as i32, retryable: false, message: String::new(), what: String::new() }
 }
 

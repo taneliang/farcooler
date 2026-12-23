@@ -282,8 +282,10 @@ export function mountWork(options: Options) {
     shell.handle({
       startWork: () => {
         if (disposed || dialog.open) return
-        dialog.showModal()
-        workNote.hidden = !noteShows(workNote.textContent ?? '')
+        // From a ticket, on its worktree (ov-2033).
+        const { pageWorktree } = shell.read()
+        if (pageWorktree) void openOn(pageWorktree, true)
+        else openDialog()
       },
     })
     action(get('work-done'), view.labels.close, () => dialog.close())
@@ -368,6 +370,27 @@ export function mountWork(options: Options) {
     const gone = view.missingTerminal && selection.terminal ? { id: selection.terminal, words: view.notice } : null
     shell.set({ lost: lostRows.length, terminal: open, terminalLost: !!open?.recover?.loud, gone })
     notify(terminal ? '' : view.notice)
+  }
+
+  function openDialog(): void {
+    if (disposed || dialog.open) return
+    dialog.showModal()
+    workNote.hidden = !noteShows(workNote.textContent ?? '')
+  }
+
+  /** The start dialog on `worktree`. One this page's last read doesn't have was made since: ask. One the runner
+   * doesn't have opens the dialog as it would otherwise be only when it is wanted `anyway`. */
+  async function openOn(worktree: string, anyway: boolean): Promise<void> {
+    selection = { ...selection, worktree }
+    await project(false)
+    if (!disposed && view?.worktree !== worktree) await refresh()
+    if (disposed || selection.worktree !== worktree) return
+    if (view?.worktree !== worktree) {
+      selection = { ...selection, worktree: null }
+      await project(false)
+      if (!anyway) return
+    }
+    openDialog()
   }
 
   async function refresh(open = false, historyMode?: 'pushState' | 'replaceState'): Promise<void> {
@@ -527,11 +550,7 @@ export function mountWork(options: Options) {
       }
     },
     /** The start dialog on `worktree`, over whatever page is showing. */
-    async startIn(worktree: string) {
-      selection = { ...selection, worktree }
-      await project(false)
-      if (!disposed && view?.worktree === worktree && !dialog.open) dialog.showModal()
-    },
+    startIn: (worktree: string) => openOn(worktree, false),
     hasTerminal: (id: string) => !!view?.terminals.some(t => t.id === id),
     streamEnded(id: string) {
       ended.add(id)

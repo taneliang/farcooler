@@ -66,6 +66,9 @@ async fn a_terminal_for_a_task_on_its_own_board_exports_the_key() {
 
     let made = terminal(&factory, create(ws.id, "claude", Some(&task.key), false)).await;
     assert_eq!(made.task_id.as_deref(), Some(task.id.as_bytes().as_slice()), "the terminal says which task");
+    let started = svc.store.notes_for(task.id, Some(models::NoteKind::Worker)).unwrap();
+    assert_eq!(started.iter().map(|n| n.body.as_str()).collect::<Vec<_>>(), ["Claude Code started."], "and the task which agent");
+    assert_eq!(started[0].actor, models::Actor::Runner);
 
     let panes = panes(&svc).await;
     assert!(panes.iter().all(|p| p.contains(test_agent::MARKER)), "the stub: {panes:?}");
@@ -96,6 +99,7 @@ async fn a_terminal_split_into_the_layout_for_a_task_exports_the_key() {
             && c.contains(test_agent::MARKER)),
         "the split pane names its task, and runs the stub: {panes:?}"
     );
+    assert_eq!(svc.store.notes_for(task.id, Some(models::NoteKind::Worker)).unwrap().len(), 1, "a split is recorded too");
 }
 
 /// A CLI from before ov-2003 sends `agent` from `agent dispatch`. It's refused before anything is
@@ -119,4 +123,16 @@ async fn a_terminal_asked_for_as_an_agent_is_refused_and_nothing_is_made() {
     assert!(said.contains("`farcooler workflow start`") && !said.contains('\n'), "{said}");
     assert_eq!((panes(&svc).await, svc.store.list_terminals_for_worktree(ws.id).unwrap().len()), before);
     assert!(svc.store.agents(main.id, true).unwrap().is_empty(), "no agent record");
+}
+
+/// A client is told that a board's workflow starts its agents, so it offers no start that `terminal.create` would
+/// refuse (ov-2033, `by_hand`).
+#[tokio::test]
+async fn a_workspace_says_whether_its_workflow_starts_its_agents() {
+    let (_dir, svc, _factory, ws) = a_handler().await;
+    let main = svc.store.ensure_main_workspace(ws.repository_id).unwrap();
+    let says = || crate::workspace_ops::list(&svc, None, Scope::Control).unwrap().items[0].workflow_starts_agents;
+    assert_eq!(says(), Some(false));
+    crate::test_support::publish_for_test(&svc, main.id);
+    assert_eq!(says(), Some(true));
 }

@@ -63,6 +63,13 @@ function push(runner: MemoryRunner, now: number): void {
   })
   runner.push({ kind: 'ticket', id: 'ov-none' }, { page: { put: [{ id: 'ov-none', v: 1, key: '', title: '', glyph: 'todo', state: '', tabs: [], brief: [], missing: 'No ticket on this runner has the key in this link.' }] } })
 
+  // ov-2033: open, with nobody on it. Only for the check that opens it, as below.
+  if (location.search.includes('ov-1760')) {
+    runner.push({ kind: 'ticket', id: 'ov-1760' }, { page: { put: [page('ov-1760', 'Web: start an agent here', { glyph: 'todo', state: 'To do', live: false, worktree: 'wt-1760', start: {
+      label: 'Start agent', agent: 'Agent', agents: [{ id: 'claude', label: 'Claude Code · Not Installed', unavailable: true }, { id: 'codex', label: 'Codex' }, { id: 'cursor', label: 'Cursor' }],
+    } })] } })
+  }
+
   // Two agents on one ticket, the older listed first: both running on ov-1750, both stopped on ov-1752. Only for the
   // checks that open them, so the sidebar the others read (and the screenshots) is ov-1751's.
   const several = ['ov-1750', 'ov-1752'].find(id => location.search.includes(id))

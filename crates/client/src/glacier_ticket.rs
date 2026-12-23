@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use typeshare::typeshare;
 
 use crate::glacier_shell::entity_of;
+use crate::work_view::{Preset, WORKFLOW_STARTS};
 
 /// A ticket's page (ov-1757), by the ticket's id: the head, the tabs and the
 /// Brief, in the core's words (`glacier_ticket::page`).
@@ -56,6 +57,32 @@ pub struct Page {
     pub seen: Option<i64>,
     pub tabs: Vec<PageTab>,
     pub brief: Vec<BriefSection>,
+    /// Starting an agent on it (ov-2033), for the Terminal tab while it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<PageStart>,
+}
+
+/// Starting an agent on a ticket: the button, the agent picker's label and its agents.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct PageStart {
+    pub label: &'static str,
+    pub agent: &'static str,
+    pub agents: Vec<PageAgent>,
+    /// Why it is off here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<&'static str>,
+}
+
+/// One agent a ticket can be started with.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct PageAgent {
+    pub id: &'static str,
+    pub label: String,
+    /// The runner doesn't have it installed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<bool>,
 }
 
 /// Since when a ticket is in its state, and the sentence its age goes in.
@@ -274,10 +301,27 @@ fn put_notes(notes: &Value, ticket: &str) -> Vec<Value> {
     notes.as_array().into_iter().flatten().filter_map(|n| note(n, ticket)).collect()
 }
 
+/// Whether an agent can be started on a ticket in `status`: one that isn't over.
+pub fn startable(status: &str) -> bool {
+    matches!(status, "backlog" | "todo" | "needs_decision" | "in_progress" | "in_review")
+}
+
+/// Start agent, with the agents the runner has (`found`, none from one that doesn't say).
+fn start(found: &Value, by_workflow: bool) -> PageStart {
+    let found: Option<Vec<String>> = serde_json::from_value(found.clone()).ok().flatten();
+    let agents: Vec<PageAgent> = [Preset::Claude, Preset::Codex, Preset::Cursor].into_iter().map(|p| PageAgent {
+        id: p.command(), label: p.offered(found.as_deref()), unavailable: p.missing(found.as_deref()).then_some(true),
+    }).collect();
+    let refused = if by_workflow { Some(WORKFLOW_STARTS) }
+        else { agents.iter().all(|a| a.unavailable.is_some()).then_some("The runner has no agent installed.") };
+    PageStart { label: "Start agent", agent: "Agent", agents, refused }
+}
+
 /// `{task, notes, older, worktree: {id, branch}?, scope, front, files,
-/// changes, reads}` as `{changes: {page, note}, more}`. `front`: the ticket is
+/// changes, reads, start: {agents, workflow}?}` as `{changes: {page, note}, more}`. `front`: the ticket is
 /// on the runner in front, the only one whose terminals and source this page
 /// opens. `files` and `changes`: what the runner can read of a worktree.
+/// `start`: agents can be opened on tickets here, with what `start` needs.
 pub fn page(request: &Value) -> Value {
     let task = &request["task"];
     let Some(id) = task["id"].as_str() else { return json!({ "changes": {}, "more": null }) };
@@ -317,6 +361,8 @@ pub fn page(request: &Value) -> Value {
             .then(|| ["created_at", "updated_at", "status_since"].iter().filter_map(|k| task[*k].as_i64()).max().unwrap_or(0)),
         tabs,
         brief: brief(task),
+        start: (control && front && startable(status) && request["start"].is_object())
+            .then(|| start(&request["start"]["agents"], request["start"]["workflow"] == true)),
     };
     json!({
         "changes": { "page": { "put": [entity_of(&page)] }, "note": { "put": put_notes(&request["notes"], id) } },
@@ -413,6 +459,35 @@ mod tests {
         let page = of(&asked);
         assert_eq!(page["state"], "Landed");
         assert!(page["brief"].as_array().unwrap().iter().all(|s| s["id"] != "waiting"));
+    }
+
+    /// ov-2033: an open ticket offers Start agent, to whoever may start one, and says why where it can't be.
+    #[test]
+    fn an_open_ticket_offers_to_start_an_agent() {
+        let mut asked = request();
+        assert!(of(&asked).get("start").is_none(), "a runner that can't open one on a ticket");
+        asked["start"] = json!({ "agents": ["codex"], "workflow": false });
+        let start = of(&asked)["start"].clone();
+        assert_eq!((&start["label"], &start["agent"]), (&json!("Start agent"), &json!("Agent")));
+        assert_eq!(start["agents"], json!([
+            { "id": "claude", "label": "Claude Code · Not Installed", "unavailable": true }, { "id": "codex", "label": "Codex" },
+            { "id": "cursor", "label": "Cursor · Not Installed", "unavailable": true },
+        ]));
+        assert!(start.get("refused").is_none());
+        for (key, value) in [("scope", json!("read")), ("front", json!(false))] {
+            let mut other = asked.clone();
+            other[key] = value;
+            assert!(of(&other).get("start").is_none(), "{key}");
+        }
+        asked["start"] = json!({ "agents": null, "workflow": true });
+        assert_eq!(of(&asked)["start"]["refused"], WORKFLOW_STARTS);
+        assert!(of(&asked)["start"]["agents"][0].get("unavailable").is_none(), "a runner that doesn't say has them all");
+        asked["start"] = json!({ "agents": [], "workflow": false });
+        assert_eq!(of(&asked)["start"]["refused"], "The runner has no agent installed.");
+        for over in ["done", "cancelled"] {
+            asked["task"]["status"] = json!(over);
+            assert!(of(&asked).get("start").is_none(), "{over}");
+        }
     }
 
     #[test]

@@ -50,6 +50,8 @@ fn pb_workspace(svc: &Service, workspace: &Workspace, scope: Scope) -> Result<pb
         None => String::new(),
     });
     out.lead = Some(lead.unwrap_or_default());
+    // Left unsaid when it can't be read, as an older runner leaves it: the list still answers.
+    out.workflow_starts_agents = svc.store.workflow_configuration(&workspace.id.to_string()).ok().map(|published| published.is_some());
     Ok(out)
 }
 

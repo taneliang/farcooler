@@ -32,12 +32,13 @@ impl Session {
         let Some(found) = detail.task.as_ref() else { return Err(wrong("task", &result::Value::TaskDetail(detail))) };
         let (_, tree) = crate::web_board::destinations(found, &terminals, &trees);
         let tree = tree.and_then(|id| trees.iter().find(|t| t.id.as_ref() == id.as_bytes()));
+        let start = if front { self.ticket_start(found).await? } else { None };
         Ok(crate::glacier_ticket::page(&json!({
             "task": crate::tasks_json::task_json(found, now_millis()),
             "notes": detail.notes.iter().map(crate::tasks_json::note_json).collect::<Vec<_>>(),
             "older": detail.older_notes_before.as_deref().and_then(id_text),
             "worktree": tree.map(|t| json!({ "id": id_text(&t.id), "branch": t.branch })),
-            "scope": self.granted_scope(), "front": front,
+            "scope": self.granted_scope(), "front": front, "start": start,
             "files": self.can(capability::WORKTREE_FILES), "changes": self.can(capability::CHANGES), "reads": self.can(capability::BOARD_READS),
         })))
     }
@@ -95,11 +96,14 @@ mod tests {
             ("terminal.list", _) => ok(result::Value::TerminalList(Default::default())),
             ("worktree.list", _) => ok(result::Value::WorktreeList(pb::WorktreeList { items: vec![pb::Worktree {
                 id: id(3), branch: "ov-7-x".into(), state: pb::WorktreeState::Ready as i32, ..Default::default() }] })),
+            ("host.health", _) => ok(result::Value::Host(pb::Host { agents_found: vec!["codex".into()], ..Default::default() })),
+            ("workspace.list", _) => ok(result::Value::WorkspaceList(Default::default())),
             other => panic!("unexpected {}", other.0),
         })).await;
         let session = runner.session().await;
         let page = session.glacier_ticket(Uuid::from_u128(7), true).await.unwrap();
         assert_eq!(page["changes"]["page"]["put"][0]["branch"], "ov-7-x");
+        assert_eq!(page["changes"]["page"]["put"][0]["start"]["agents"][0]["label"], "Claude Code · Not Installed");
         assert_eq!(page["changes"]["note"]["put"].as_array().unwrap().len(), 2);
         let before = Uuid::parse_str(page["more"].as_str().unwrap()).unwrap();
         let older = session.glacier_notes(Uuid::from_u128(7), before).await.unwrap();

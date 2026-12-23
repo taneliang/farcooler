@@ -124,6 +124,11 @@ export class Actions {
     return this.launch(workspace, { action: 'start', workspace, agent })
   }
 
+  /// Start `agent` (the core's id for it) on `ticket`. Its row, on the ticket, is what shows it began.
+  startAgent(ticket: string, agent: string): Promise<void> {
+    return this.launch(ticket, { action: 'startAgent', ticket, agent })
+  }
+
   /// One at a time per `key`; the row changes when the runner's list does, and a refusal keeps its sentence.
   private async launch(key: string, write: Write): Promise<void> {
     if (this.store.read().ui.launches[key]?.sending) return

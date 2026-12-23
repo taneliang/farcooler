@@ -113,6 +113,8 @@ export interface ShellState {
   /// window's primary (ov-1757), or its Changes tab's Approve is (ov-2032).
   pageAsks: string | null
   pagePrimary: boolean
+  /// The open ticket's worktree, which New Terminal opened from it starts on (ov-2033).
+  pageWorktree: string | null
   /// What the Board says quietly under its head until the next move: the terminal asked for is gone (ov-2035).
   said: string
   /// How many of the workspace's terminals were lost: the frame offers them on one line (ov-1778).
@@ -186,6 +188,7 @@ export const INITIAL: ShellState = {
   linkLost: false,
   pageAsks: null,
   pagePrimary: false,
+  pageWorktree: null,
   said: '',
   lost: 0,
   places: {},

@@ -39,6 +39,10 @@ impl Scripted {
         self.sent.lock().unwrap().iter().map(|r| r.method.clone()).collect()
     }
 
+    pub(crate) fn requests(&self) -> Vec<pb::Request> {
+        self.sent.lock().unwrap().clone()
+    }
+
     fn payload(&self, method: &str) -> Option<request::Payload> {
         self.sent.lock().unwrap().iter().find(|r| r.method == method).and_then(|r| r.payload.clone())
     }

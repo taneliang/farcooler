@@ -197,6 +197,7 @@ export function runnerLink(runner: LinkedRunner, project: Projections, beside: r
       await runner.setThemeNext(write.initiative, write.text)
       return true
     },
+    startAgent: write => launch({ action: 'start_on_ticket', ticket: write.ticket, preset: write.agent }),
     start: write => launch({ action: 'start_orchestrator', workspace: write.workspace, harness: write.agent }),
     say: async write => {
       const { files = [] } = write

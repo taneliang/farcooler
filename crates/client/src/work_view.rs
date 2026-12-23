@@ -201,6 +201,8 @@ pub enum Intent {
     Restart { terminal: Uuid },
     /// Restart a workspace's orchestrator, running or not.
     RestartOrchestrator { terminal: Uuid },
+    /// Open an agent on a ticket (ov-2033), in the ticket's worktree or in one made and named for it.
+    StartOnTicket { ticket: Uuid, preset: Preset },
     /// Open an orchestrator for a workspace that has none running (ov-1896), with this agent.
     StartOrchestrator { workspace: Uuid, harness: Preset },
 }
@@ -253,15 +255,23 @@ impl Preset {
         }
     }
 
+    /// Whether the runner said which agents it has (`Host.agents_found`), and this isn't one.
+    pub fn missing(self, found: Option<&[String]>) -> bool {
+        self.program().is_some_and(|program| found.is_some_and(|f| !f.iter().any(|p| p == program)))
+    }
+
+    /// Its label in a picker, saying when it isn't installed.
+    pub fn offered(self, found: Option<&[String]>) -> String {
+        if self.missing(found) { format!("{} · Not Installed", self.label()) } else { self.label().into() }
+    }
+
     fn choice(self, found: Option<&[String]>) -> Value {
-        let unavailable = self.program().is_some_and(|program| found.is_some_and(|f| !f.iter().any(|p| p == program)));
         let models: Vec<Value> = if self.models().is_empty() { Vec::new() } else {
             std::iter::once(json!({"id": "", "label": "Default Model"}))
                 .chain(self.models().iter().map(|m| json!({"id": m, "label": crate::plan_view::words::model(m)})))
                 .collect()
         };
-        let label = if unavailable { format!("{} · Not Installed", self.label()) } else { self.label().into() };
-        json!({"id": self.command(), "label": label, "unavailable": unavailable, "models": models})
+        json!({"id": self.command(), "label": self.offered(found), "unavailable": self.missing(found), "models": models})
     }
 }
 
@@ -270,6 +280,9 @@ const RESTART_ORCHESTRATOR: &str = "Restart Orchestrator";
 pub const TAKE_OVER_TERMINAL: &str = "Take Over";
 
 pub const READ_ONLY: &str = "This browser has read-only access to the runner. A device with control access can open the terminal and make changes.";
+
+/// Why no agent is started by hand on a ticket of a workspace that runs a workflow (`by_hand` in the daemon).
+pub const WORKFLOW_STARTS: &str = "This workspace’s workflow starts the agents on its tickets.";
 
 const NOT_YOURS: &str = "Your account can’t manage this terminal on the runner.";
 const NOT_LEAD: &str = "Only this workspace’s lead or the runner’s owner can restart its orchestrator.";
@@ -282,6 +295,7 @@ pub fn failure(word: &str, code: &str, what: &str) -> &'static str {
         (_, "not-found", _) => "The selected worktree or terminal is no longer on the runner.",
         (_, "branch-exists", _) => "That branch already exists. Pick a different branch name or select its worktree.",
         (_, "worktree-exists", _) => "A worktree already uses that name. Choose it from the list or enter another name.",
+        (_, _, "engine_dispatch") => WORKFLOW_STARTS,
         (_, _, "orchestrator_taken") => "This workspace already has a running orchestrator.",
         (_, "invalid-argument", "worktree_name") => "Enter a worktree name between 1 and 60 characters that includes a letter or number.",
         (_, "invalid-argument", "branch_name") => "Enter a valid Git branch name, such as feature/fix-build.",
@@ -298,6 +312,17 @@ pub fn failure(word: &str, code: &str, what: &str) -> &'static str {
         ("runner_too_old", _, _) => "Update Far Cooler on the runner to use this action.",
         _ => "The runner couldn’t finish this action. Refresh the list and check its current state before trying again.",
     }
+}
+
+/// What a worktree made for a ticket is called, and its branch: the ticket's key, then its title, in lower case, cut
+/// at a word to what a worktree's name holds. A title with no plain letters leaves the key.
+pub fn ticket_worktree(key: &str, title: &str) -> String {
+    const LONGEST: usize = 60;
+    let whole = farcooler_core::names::slug(&format!("{key} {title}")).to_lowercase();
+    if whole.len() <= LONGEST { return whole }
+    // One past the end, so a word that just fits stays. A slug is ASCII.
+    let end = whole[..=LONGEST].rfind('-').filter(|end| *end >= key.len()).unwrap_or(LONGEST);
+    whole[..end].trim_end_matches('-').to_string()
 }
 
 pub fn view(inventory: &Inventory, selection: &Selection) -> Value {

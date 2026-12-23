@@ -305,6 +305,23 @@ export interface PageTab {
 	label: string;
 }
 
+/** One agent a ticket can be started with. */
+export interface PageAgent {
+	id: string;
+	label: string;
+	/** The runner doesn't have it installed. */
+	unavailable?: boolean;
+}
+
+/** Starting an agent on a ticket: the button, the agent picker's label and its agents. */
+export interface PageStart {
+	label: string;
+	agent: string;
+	agents: PageAgent[];
+	/** Why it is off here. */
+	refused?: string;
+}
+
 /**
  * A ticket's page (ov-1757), by the ticket's id: the head, the tabs and the
  * Brief, in the core's words (`glacier_ticket::page`).
@@ -330,6 +347,8 @@ export interface Page {
 	seen?: number;
 	tabs: PageTab[];
 	brief: BriefSection[];
+	/** Starting an agent on it (ov-2033), for the Terminal tab while it has none. */
+	start?: PageStart;
 }
 
 /**

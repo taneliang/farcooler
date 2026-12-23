@@ -215,6 +215,15 @@ fn who(harness: &str) -> &'static str {
     }
 }
 
+/// An agent's name, from the preset its pane was opened with (`codex`, `claude:opus`).
+fn pane_agent(preset: &str) -> &'static str {
+    match preset.split(':').next() {
+        Some("codex") => "Codex",
+        Some("cursor") => "Cursor",
+        _ => "Claude Code",
+    }
+}
+
 /// The task key a subagent's description starts with, if it starts with
 /// one: `ov-12: polish the sidebar`, `ov-12 polish`, or just `ov-12`. A key
 /// anywhere else ("after ov-92 lands") is not a link.
@@ -413,6 +422,14 @@ fn work_role(role: AgentRole) -> WorkRole {
 }
 
 impl Store {
+    /// The `worker` note of an agent opened in a pane of its own for `task` (`terminal.create` with a key,
+    /// ov-2033): the ticket's record says who started on it, as it does for a subagent.
+    pub fn note_pane_agent(&self, task: Uuid, terminal: Uuid, preset: &str) -> Result<()> {
+        let body = format!("{} started.", pane_agent(preset));
+        let extra = json!({ "event": "started", "terminal": terminal.to_string() });
+        insert_note(&self.conn(), task, NoteKind::Worker, Actor::Runner, &body, &extra, None).map(|_| ())
+    }
+
     /// Record a subagent working `task`, or fill in what's newly known about
     /// one already recorded. One that had ended is reopened: a resume.
     ///

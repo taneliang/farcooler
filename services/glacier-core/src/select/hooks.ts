@@ -48,6 +48,7 @@ export interface Glacier {
     terminal(write: { action: 'rename'; terminal: string; name: string } | { action: 'close'; terminal: string }): Promise<string | null>
     restart(terminal: string): Promise<void>
     startOrchestrator(workspace: string, agent: string): Promise<void>
+    startAgent(ticket: string, agent: string): Promise<void>
     repairs(at: LandingAt, failed: boolean): Promise<readonly Repair[] | null>
     repair(at: LandingAt, repair: Repair | null, unconfirmed: string, reason?: string): Promise<boolean>
     plan(write: PlanWrite): Promise<Refusal | null>

@@ -49,6 +49,7 @@ export function TicketPage(props: TicketPageProps): ReactNode {
   const { deps, store, ticket, runner, onTab, holdPane, href } = props
   const onPrimary = useCallback((held: boolean) => store.set({ pagePrimary: held }), [store])
   const onAsks = useCallback((shown: boolean) => store.set({ pageAsks: shown ? ticket : null }), [store, ticket])
+  const onWorktree = useCallback((worktree: string | null) => store.set({ pageWorktree: worktree }), [store])
   const terminal = useCallback((agent: Entity<'agent'>, page: Entity<'page'>) => (
     <TerminalHost key={agent.terminal} terminal={agent.terminal} ticket={page.key} words={deps.words} store={store} holdPane={holdPane} />
   ), [deps, store, holdPane])
@@ -60,7 +61,7 @@ export function TicketPage(props: TicketPageProps): ReactNode {
   }, [store, ticket, onTab, onPrimary])
   return (
     <Ticket ticket={ticket} runner={runner} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={props.onTerminal} words={deps.words} thread={props.thread} crumb={props.crumb} back={props.back}
-      phone={props.phone} age={deps.age} notTaken={props.notTaken} notStopped={props.notStopped} onReply={props.onReply} onPrimary={onPrimary} onAsks={onAsks}
+      phone={props.phone} age={deps.age} notTaken={props.notTaken} notStopped={props.notStopped} onReply={props.onReply} onPrimary={onPrimary} onAsks={onAsks} onWorktree={onWorktree}
       onMenu={async (action, page) => {
         if (action === 'copy') return copy(href(page.key))
         if (action === 'worktree' && page.worktree) store.handlers.openWorktree(page.worktree)

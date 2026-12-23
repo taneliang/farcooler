@@ -84,5 +84,5 @@ export const agentOfTicket = (ticket: string | null, asked: string | null = null
 /// `workspace`'s orchestrator seat, while nothing runs in it.
 export const seatOf = (workspace: string) => (state: State): Entity<'seat'> | undefined => state.server.seat.byId.get(workspace)
 
-/// The restart or start asked for under `key` (a terminal's id, or a workspace's).
+/// The restart or start asked for under `key` (a terminal's id, a workspace's or a ticket's).
 export const launchOf = (key: string) => (state: State): Launch | undefined => state.ui.launches[key]

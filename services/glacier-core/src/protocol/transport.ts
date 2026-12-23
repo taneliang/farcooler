@@ -91,6 +91,8 @@ export type Write =
   | { action: 'stop'; terminal: string }
   /// Bring back a terminal that failed, exited or was lost.
   | { action: 'restart'; terminal: string }
+  /// Open an agent on a ticket that has none (ov-2033), in the ticket's worktree or in one made for it.
+  | { action: 'startAgent'; ticket: string; agent: string }
   /// Open an orchestrator for a workspace that has none running.
   | { action: 'start'; workspace: string; agent: string }
 

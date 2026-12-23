@@ -100,7 +100,7 @@ export interface UiState {
   /// runner takes it: an item leaving the list, a refusal or another screen
   /// loses none of it.
   readonly replies: Readonly<Record<string, string>>
-  /// The restarts and starts asked for (ov-1896), by terminal or workspace id:
+  /// The restarts and starts asked for (ov-1896), by terminal, workspace or ticket id:
   /// on its way, or why the runner refused it.
   readonly launches: Readonly<Record<string, Launch>>
   /// The last repair or retry of each landing, by its id (ov-1759).

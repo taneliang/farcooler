@@ -4446,6 +4446,11 @@ message Workspace {
   // taken since (ov-1885): an old link's `workspace=` still opens it. Empty
   // from a runner that kept no record of them.
   repeated string former_prefixes = 22;
+  // Whether its published workflow starts the agents on its tickets (ov-2033):
+  // then `terminal.create` with a `task_key` on this board is refused
+  // (`engine_dispatch`), and a client offers no start of its own. Absent from a
+  // runner that doesn't say.
+  optional bool workflow_starts_agents = 23;
 }
 
 // How a board lands its work.
