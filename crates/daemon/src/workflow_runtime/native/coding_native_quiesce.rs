@@ -112,11 +112,11 @@ impl Exec {
             let status = native_hold::status(&socket).await;
             // The hold can close while it answers.
             if socket.try_exists()? {
-                if let Some(native_hold::HoldStatus::Exited { group_empty, leftovers, .. }) = status {
+                if let Some(native_hold::HoldStatus::Exited { group_empty, leftovers, kept, .. }) = status {
                     // What the hold listed may be what was just stopped; look again at the next round.
                     if group_empty && self.stop_step_machines(binding).await > 0 { return Ok(false); }
                     if group_empty && self.saved_turn_age(binding) >= DETACHED_GRACE
-                        && self.release_completed_build(binding, &leftovers)? {
+                        && self.release_completed_build(binding, &leftovers, &kept)? {
                         let turn = turn.ok_or(Error::Refused("missing completed builder turn"))?;
                         self.publish_recovered_native_turn(binding, turn)?;
                         return Ok(true);
@@ -300,9 +300,9 @@ impl Exec {
         while socket.try_exists()? && !release.try_exists()? {
             if *cancelled.borrow() { return Err(Error::Refused("native leftovers are still running")); }
             match native_hold::status(socket).await {
-                Some(native_hold::HoldStatus::Exited { group_empty, leftovers, .. }) => {
+                Some(native_hold::HoldStatus::Exited { group_empty, leftovers, kept, .. }) => {
                     if group_empty && started.elapsed() >= DETACHED_GRACE
-                        && self.release_completed_build(binding, &leftovers)? { break; }
+                        && self.release_completed_build(binding, &leftovers, &kept)? { break; }
                     waiting.report(native_hold::leftover_reason(&leftovers));
                     heard = tokio::time::Instant::now();
                 }
@@ -320,7 +320,8 @@ impl Exec {
             .map_or(Duration::ZERO, |at| at.elapsed().unwrap_or(DETACHED_GRACE))
     }
 
-    fn release_completed_build(&self, binding: &Binding, leftovers: &[native_hold::Leftover]) -> Result<bool> {
+    /// `kept` are the pids in `leftovers` that are meant to go on running.
+    pub(super) fn release_completed_build(&self, binding: &Binding, leftovers: &[native_hold::Leftover], kept: &[i32]) -> Result<bool> {
         if binding.effect.kind != EffectKind::Execute(StageKind::Build) || leftovers.is_empty() {
             return Ok(false);
         }
@@ -329,18 +330,24 @@ impl Exec {
         }
         // As with Resolve, retain the handoff before releasing the build. The hold
         // continues to account for these descendants without signalling them.
-        self.record_native_cleanup(binding, Some(native_hold::detached(leftovers)));
+        self.record_native_cleanup(binding, Some(native_hold::released_outcome(leftovers, kept)));
         let release = self.native_path(binding, "resolve-leftovers");
         if !release.try_exists()? { durable(&release, b"")?; }
         Ok(true)
     }
 
-    fn record_native_cleanup(&self, binding: &Binding, detached: Option<CleanupLeft>) {
+    /// `released` is what still ran if the build is released before its hold is done. A hold that finished since has
+    /// said the same, and more.
+    fn record_native_cleanup(&self, binding: &Binding, released: Option<native_hold::Outcome>) {
         if binding.effect.kind != EffectKind::Execute(StageKind::Build) { return self.record_unstopped_machines(binding); }
         let socket = self.native_hold_socket(binding);
-        let hold = native_hold::leftovers_outcome(&socket);
+        let mut hold = native_hold::leftovers_outcome(&socket);
+        if let Some(released) = released.filter(|_| !hold.finished) {
+            hold.done.extend(released.done);
+            hold.left = released.left;
+        }
         let done = native_hold::cleanup_reason(&socket).into_iter().chain(hold.done).collect();
-        self.record_cleanup(binding, done, hold.left.into_iter().chain(detached).chain(self.unstopped_machines(binding)).collect());
+        self.record_cleanup(binding, done, hold.left.into_iter().chain(self.unstopped_machines(binding)).collect());
     }
 
     /// Put a cleanup on the step's ticket: what is `done` is only recorded, and what is `left` also goes to Needs you.

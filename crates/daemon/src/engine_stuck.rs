@@ -330,7 +330,7 @@ pub(crate) fn include_process_cleanups(store: &farcooler_store::Store, stuck: &m
         || left.processes.iter().any(|(pid, command)| native_hold::still_runs(*pid, command));
     for cleanup in &mut cleanups { cleanup.left.retain(running); }
     cleanups.retain(|cleanup| !cleanup.left.is_empty());
-    announce_when_gone(cleanups.iter().flat_map(|cleanup| &cleanup.left).filter(|left| !left.processes.is_empty()).cloned().collect());
+    watch_until_gone(cleanups.iter().flat_map(|cleanup| &cleanup.left).filter(|left| !left.processes.is_empty()).cloned().collect());
     for cleanup in cleanups {
         if stuck.iter().any(|s| s.workspace == cleanup.workspace && s.item == cleanup.item) { continue; }
         stuck.push(Stuck {
@@ -346,22 +346,37 @@ const GONE_EVERY: Duration = Duration::from_secs(5);
 #[cfg(test)]
 const GONE_EVERY: Duration = Duration::from_millis(50);
 
-/// Have every list and count read again once one of `listed` has stopped running: someone ran the command, and nothing
-/// else says so. One look-out at a time; the read it causes starts the next.
-fn announce_when_gone(listed: Vec<farcooler_store::process_cleanups::CleanupLeft>) {
-    static LOOKING: AtomicBool = AtomicBool::new(false);
-    struct Done;
-    impl Drop for Done { fn drop(&mut self) { LOOKING.store(false, Ordering::SeqCst); } }
+/// What a build left running that some list or count has held, and the one task that looks for it.
+#[derive(Default)]
+struct LookOut { left: Vec<farcooler_store::process_cleanups::CleanupLeft>, task: Option<tokio::task::JoinHandle<()>> }
+
+/// Have every list and count read again whenever something in `listed` has stopped running: someone ran the command, and
+/// nothing else says so. Each read adds to what is looked for, and only its end takes a thing out. So one listed later is
+/// looked for too, and one that a read already found gone is still announced to everything that counted it before.
+fn watch_until_gone(listed: Vec<farcooler_store::process_cleanups::CleanupLeft>) {
+    static LOOK_OUT: Mutex<LookOut> = Mutex::new(LookOut { left: Vec::new(), task: None });
+    fn look_out() -> std::sync::MutexGuard<'static, LookOut> { LOOK_OUT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
-    if listed.is_empty() || LOOKING.swap(true, Ordering::SeqCst) { return; }
-    let done = Done;
-    runtime.spawn(async move {
-        while listed.iter().all(|left| left.processes.iter().any(|(pid, command)| native_hold::still_runs(*pid, command))) {
+    let mut now = look_out();
+    for left in listed { if !now.left.contains(&left) { now.left.push(left); } }
+    if now.left.is_empty() || now.task.as_ref().is_some_and(|task| !task.is_finished()) { return; }
+    now.task = Some(runtime.spawn(async {
+        loop {
+            // Looked for without the lock, which every read of the list takes.
+            let mut gone = look_out().left.clone();
+            gone.retain(|left| !left.processes.iter().any(|(pid, command)| native_hold::still_runs(*pid, command)));
+            let done = {
+                let mut now = look_out();
+                now.left.retain(|left| !gone.contains(left));
+                // Said under the lock, so a read that adds something next starts a new look-out.
+                if now.left.is_empty() { now.task = None; }
+                now.left.is_empty()
+            };
+            if !gone.is_empty() { announce(); }
+            if done { return; }
             tokio::time::sleep(GONE_EVERY).await;
         }
-        drop(done);
-        announce();
-    });
+    }));
 }
 
 /// What the runner-wide process-limit item has in place of a ticket's key (ov-1501).

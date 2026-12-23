@@ -48,6 +48,7 @@ pub(crate) mod census;
 mod leftovers;
 pub(crate) mod record;
 mod strays;
+pub(crate) use leftovers::Outcome;
 #[cfg(not(target_os = "linux"))]
 pub(crate) use strays::cargo_downloading;
 #[cfg(target_os = "linux")]
@@ -441,6 +442,7 @@ fn answer(stream: UnixStream, held: &Mutex<Held>, socket: &Path) {
                     code,
                     natural: !held.end_requested,
                     group_empty: look.as_ref().is_some_and(|look| look.group == 0),
+                    kept: look.as_ref().map_or_else(Vec::new, |look| leftovers::kept_pids(look, socket)),
                     leftovers: look.map_or_else(Vec::new, |look| look.strays),
                 }
             }
@@ -768,7 +770,7 @@ struct Lineage { me: u64, known: HashSet<u64>, blind: bool }
 /// whether it names the hold as responsible for it (macOS; always false on Linux).
 struct Row { pid: i32, pgid: i32, id: u64, parent: u64, responsible: bool, stopped: bool, command: [u8; 16] }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Leftover { pub(crate) pid: i32, pub(crate) command: String }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -780,6 +782,9 @@ pub(crate) enum HoldStatus {
         #[serde(default)]
         group_empty: bool,
         leftovers: Vec<Leftover>,
+        /// The pids in `leftovers` that are meant to go on running ([`leftovers`]). A hold from before ov-2083 names none.
+        #[serde(default)]
+        kept: Vec<i32>,
     },
 }
 
@@ -833,10 +838,13 @@ pub(crate) fn cleanup_reason(socket: &Path) -> Option<String> {
 }
 
 /// What the hold stopped, and what it left, outside its agent's group (ov-1816).
-pub(crate) fn leftovers_outcome(socket: &Path) -> leftovers::Outcome { leftovers::outcome(socket) }
+pub(crate) fn leftovers_outcome(socket: &Path) -> Outcome { leftovers::outcome(socket) }
+
+/// What to say of a build released while `leftovers` still run, of which its hold keeps the pids in `kept`.
+pub(crate) fn released_outcome(leftovers: &[Leftover], kept: &[i32]) -> Outcome { leftovers::released(leftovers, kept) }
 
 /// What is still running once the engine is done with a build, and how to stop it.
-pub(crate) fn detached(leftovers: &[Leftover]) -> farcooler_store::process_cleanups::CleanupLeft {
+fn detached(leftovers: &[Leftover]) -> farcooler_store::process_cleanups::CleanupLeft {
     let commands: Vec<_> = leftovers.iter().map(|p| Leftover { pid: p.pid, command: command_line(p) }).collect();
     let text = format!("These processes were still running outside the builder's group when the engine released the build: {}.{}",
         process_list(&commands[..commands.len().min(12)]), stops(leftovers));
@@ -931,7 +939,7 @@ pub(crate) async fn status(socket: &Path) -> Option<HoldStatus> {
     match ask(socket, "status", Duration::from_millis(500)).await {
         Answer::Said(line) => serde_json::from_str(&line).ok(),
         Answer::Gone => recorded_exit(socket).map(|code| HoldStatus::Exited {
-            code, natural: true, group_empty: true, leftovers: Vec::new(),
+            code, natural: true, group_empty: true, leftovers: Vec::new(), kept: Vec::new(),
         }),
         Answer::Silent => None,
     }

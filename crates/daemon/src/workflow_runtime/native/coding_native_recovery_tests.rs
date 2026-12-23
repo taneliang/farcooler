@@ -664,6 +664,61 @@ async fn a_finished_build_names_the_group_cleanup_on_its_ticket_and_not_in_needs
     assert_eq!(needs_you, [], "the engine finished it, so nobody has to do anything (ov-2083)");
 }
 
+/// A build released while its hold still runs, as after a runner restart, asks only about what isn't meant to go on
+/// running. The rest is named in its Activity, never with a command that ends it (ov-2083).
+#[tokio::test]
+async fn a_build_released_before_its_hold_is_done_never_asks_to_stop_what_is_kept() {
+    use crate::native_hold::Leftover;
+    use farcooler_store::models::{Actor, NoteKind};
+    let (dir, mut runtime, _fake) = tests::native("leftover-resolve").await;
+    let _release = ReleaseLeftover(dir.path().join("release-leftover"));
+    let svc = crate::service::Service::open_in(dir.path().join("state")).await.unwrap();
+    let root = svc.store.create_repository_root(svc.host_id, dir.path().to_str().unwrap(), 0).unwrap();
+    let repo = svc.store.create_repository(svc.host_id, root.id, "private",
+        runtime.repository().join(".git").to_str().unwrap(), "").unwrap();
+    let workspace = svc.store.ensure_main_workspace(repo.id).unwrap().id;
+    let task = svc.store.create_task(workspace, "Released fixture", Actor::Manager).unwrap();
+    runtime.store = svc.store.clone();
+    let workspace = workspace.to_string();
+    let definition = runtime.configured_definition().unwrap();
+    enqueue(&mut runtime, &workspace, &task.key, definition);
+    runtime.pump(2).await.unwrap();
+    let binding = crate::workflow_runtime::coding_tests::admitted_in(&runtime, &workspace).await;
+    let (_cancel, cancelled) = tokio::sync::watch::channel(false);
+    let mut build = Box::pin(runtime.execute_coding(&workspace, &binding, cancelled));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while runtime.saved_native_turn(&binding).unwrap().is_none() {
+            tokio::select! {
+                outcome = &mut build => panic!("the build settled first: {outcome:?}"),
+                () = tokio::time::sleep(Duration::from_millis(25)) => {}
+            }
+        }
+    }).await.expect("the turn is saved while the hold waits");
+    drop(build);
+
+    let mut stray = std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap();
+    let mut cache = std::process::Command::new("/bin/sleep").arg("601").spawn().unwrap();
+    let (stray_pid, cache_pid) = (stray.id() as i32, cache.id() as i32);
+    let leftovers = [Leftover { pid: stray_pid, command: "sleep".into() }, Leftover { pid: cache_pid, command: "sccache".into() }];
+    let released = runtime.release_completed_build(&binding, &leftovers, &[cache_pid]);
+    let listed = || { let mut stuck = Vec::new(); crate::engine_stuck::include_process_cleanups(&svc.store, &mut stuck); stuck };
+    let asked = listed();
+    stray.kill().unwrap();
+    stray.wait().unwrap();
+    let after = listed();
+    cache.kill().unwrap();
+    cache.wait().unwrap();
+
+    assert!(released.unwrap());
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].question.ends_with(&format!("To stop it, run: kill {stray_pid}")), "{asked:?}");
+    assert!(!asked[0].question.contains(&cache_pid.to_string()), "{asked:?}");
+    assert_eq!(after, [], "it goes with the stray, while what is kept runs on");
+    let notes = svc.store.notes_for(task.id, Some(NoteKind::Finding)).unwrap();
+    let note = notes.iter().find(|note| note.extra.get("builder_cleanup").is_some()).expect("ticket cleanup note");
+    assert!(note.body.contains("The engine kept these running") && note.body.contains(&format!("(PID {cache_pid})")), "{note:?}");
+}
+
 /// What a finished builder left running gets 2 seconds to finish by itself, then the hold stops it and the slot is free
 /// (ov-1816). The engine used to give it 8, and then to leave it running.
 #[tokio::test]

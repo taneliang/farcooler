@@ -69,6 +69,47 @@ async fn only_a_cleanup_the_engine_could_not_finish_is_listed_counted_and_pushed
     assert_eq!(asked(&svc, &watcher).await, [""; 0]);
 }
 
+/// Two are listed, the second after the runner began to look for the first's end. The second ends first: the count still
+/// follows the list, while the first runs on, whether or not a client read the list in between.
+#[tokio::test]
+async fn a_cleanup_listed_later_leaves_the_badge_while_an_earlier_one_still_runs() {
+    let (_dir, svc, repo) = crate::test_support::fixture().await;
+    let workspace = svc.store.ensure_main_workspace(repo).unwrap().id;
+    let watcher = Watcher::new(svc.clone());
+    let mut taps = watcher.tap_notices();
+    let left_running = |title: &str| {
+        let task = svc.store.create_task(workspace, title, Actor::Runner).unwrap();
+        farcooler_store::testing::own_by_engine(&svc.store, &task);
+        let child = Killed(std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap());
+        let pid = child.0.id() as i32;
+        let left = CleanupLeft { text: format!("{title} (PID {pid})"), processes: vec![(pid, "/bin/sleep 600".into())] };
+        assert!(svc.store.workflow_record_process_cleanup(&workspace.to_string(), &task.key, title, &left.text,
+            std::slice::from_ref(&left)).unwrap());
+        watcher.announce_needs_you();
+        (child, left.text)
+    };
+    let mut count = async || tokio::time::timeout(std::time::Duration::from_secs(20), taps.recv()).await
+        .expect("the badge was pushed").unwrap().needs_you;
+
+    let (first, first_said) = left_running("First");
+    assert_eq!(count().await, Some(1));
+    let (second, _) = left_running("Second");
+    assert_eq!(count().await, Some(2));
+    drop(second);
+    // A client that reads the list before the runner's next look must not hide the end from the badge.
+    assert_eq!(asked(&svc, &watcher).await, [first_said]);
+    assert_eq!(count().await, Some(1), "the badge follows the list");
+    drop(first);
+    assert_eq!(count().await, Some(0));
+    assert_eq!(asked(&svc, &watcher).await, [""; 0]);
+}
+
+/// A child that is killed and reaped when dropped.
+struct Killed(std::process::Child);
+impl Drop for Killed {
+    fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); }
+}
+
 /// A copy of a real runner's database, before and after ov-2083. `FARCOOLER_DB_COPY` is a folder with nothing in it but
 /// that copy, as `farcooler.db`: a service is opened there, and no engine or watch loop is started.
 #[tokio::test]

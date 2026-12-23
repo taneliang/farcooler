@@ -450,7 +450,7 @@ fn a_hold_says_how_its_agent_exited_and_what_is_still_running() {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let (code, natural, group_empty, leftovers) = loop {
         let Answer::Said(said) = ask_blocking(&h.socket, "status", Duration::from_secs(5)) else { panic!("the hold went first") };
-        if let super::HoldStatus::Exited { code, natural, group_empty, leftovers } = serde_json::from_str(&said).unwrap() {
+        if let super::HoldStatus::Exited { code, natural, group_empty, leftovers, .. } = serde_json::from_str(&said).unwrap() {
             break (code, natural, group_empty, leftovers);
         }
         assert!(std::time::Instant::now() < deadline, "the agent never exited");
@@ -459,6 +459,33 @@ fn a_hold_says_how_its_agent_exited_and_what_is_still_running() {
     assert_eq!((code, natural, group_empty), (3, true, true));
     assert!(leftovers.iter().any(|left| left.pid == stray.0), "{:?}", leftovers.iter().map(|l| l.pid).collect::<Vec<_>>());
     assert_eq!(h.child.wait().unwrap().code(), Some(3));
+}
+
+/// While a hold is still stopping a stray, it says which of the rest are meant to go on running, and what is under them,
+/// so a build released then asks nobody to stop those (ov-2083).
+#[cfg(target_os = "linux")]
+#[test]
+fn ov_2083_a_hold_says_which_leftovers_it_keeps() {
+    let mut h = hold(&format!("printf '#!/usr/bin/perl\\nuse POSIX; setsid; if (!fork) {{ exec qw(sleep 600) }} \
+        open(F, q(>cache)); print F $$; close F; sleep 600;\\n' > sccache; chmod 700 sccache; ./sccache & \
+        {STRAY} & echo $! > stray; while [ ! -s cache ] || [ ! -s work ]; do sleep 0.01; done; exit 0"));
+    let (cache, stray) = (Stray(pid_in(h.dir.path(), "cache")), Stray(pid_in(h.dir.path(), "stray")));
+    let under = Stray(super::children_of(cache.0).unwrap()[0]);
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let (leftovers, kept) = loop {
+        let Answer::Said(said) = ask_blocking(&h.socket, "status", Duration::from_secs(5)) else { panic!("the hold went first") };
+        if let super::HoldStatus::Exited { leftovers, kept, .. } = serde_json::from_str(&said).unwrap() { break (leftovers, kept); }
+        assert!(std::time::Instant::now() < deadline, "the agent never exited");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let set = |pids: Vec<i32>| pids.into_iter().collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(set(leftovers.iter().map(|left| left.pid).collect()), set(vec![cache.0, under.0, stray.0]));
+    assert_eq!(set(kept.clone()), set(vec![cache.0, under.0]));
+    let said = super::released_outcome(&leftovers, &kept);
+    assert!(said.left.unwrap().text.ends_with(&format!("To stop it, run: kill {}", stray.0)));
+    assert!(said.done[0].contains(&format!("(PID {})", cache.0)), "{:?}", said.done);
+    assert_eq!(h.child.wait().unwrap().code(), Some(0));
+    assert!(alive(cache.0) && alive(under.0));
 }
 
 /// A VM a builder left is its owner's to stop (ov-1604), so the hold leaves it, and what runs under it, going.

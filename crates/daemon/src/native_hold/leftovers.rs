@@ -121,6 +121,12 @@ fn kept(look: &Look, socket: &Path) -> HashSet<u64> {
     with_children(look, |s| Some(s.pid) == runner || ours(s, socket))
 }
 
+/// [`kept`], by pid.
+pub(super) fn kept_pids(look: &Look, socket: &Path) -> Vec<i32> {
+    let kept = kept(look, socket);
+    look.stray_ids.iter().filter(|(_, id)| kept.contains(id)).map(|&(pid, _)| pid).collect()
+}
+
 /// The strays `of` picks, by identity, with everything below them.
 fn with_children(look: &Look, of: impl Fn(&Leftover) -> bool) -> HashSet<u64> {
     let mut found: HashSet<u64> = look.strays.iter().filter(|s| of(s))
@@ -164,13 +170,25 @@ pub(crate) struct Outcome {
     pub(crate) done: Vec<String>,
     /// What it could not stop.
     pub(crate) left: Option<CleanupLeft>,
+    /// Whether it says what is still running, which a hold records last.
+    pub(crate) finished: bool,
 }
 
 /// What the hold at `socket` did when its agent was gone.
 pub(super) fn outcome(socket: &Path) -> Outcome {
     let record: Record = std::fs::read(socket.with_extension("leftovers")).ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    let mut said = Outcome::default();
+    say(&record)
+}
+
+/// What to say of `leftovers` when the build is released before its hold is done with them.
+pub(super) fn released(leftovers: &[Leftover], kept: &[i32]) -> Outcome {
+    let (kept, left) = leftovers.iter().map(|p| Leftover { pid: p.pid, command: command_line(p) }).partition(|p| kept.contains(&p.pid));
+    say(&Record { stopped: Vec::new(), left, kept })
+}
+
+fn say(record: &Record) -> Outcome {
+    let mut said = Outcome { finished: !record.left.is_empty() || !record.kept.is_empty(), ..Default::default() };
     if !record.stopped.is_empty() {
         said.done.push(format!("The engine stopped processes the agent left running: {}.", process_list(&record.stopped)));
     }

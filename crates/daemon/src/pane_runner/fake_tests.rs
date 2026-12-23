@@ -213,7 +213,7 @@ async fn what_an_agent_leaves_keeps_its_hold_until_it_is_released() {
     let step = Step::of(leaves_a_stray).await;
     step.runner.send_text(&step.pane, "\n").await.unwrap();
     step.is(step.agent, ProcessState::Gone).await;
-    let Some(native_hold::HoldStatus::Exited { code, natural, group_empty, leftovers }) = native_hold::status(step.socket()).await
+    let Some(native_hold::HoldStatus::Exited { code, natural, group_empty, leftovers, .. }) = native_hold::status(step.socket()).await
         else { panic!("the agent has exited") };
     assert_eq!((code, natural, group_empty, leftovers.len()), (4, true, true, 1));
     assert!(native_hold::leftover_reason(&leftovers).unwrap().contains("stray 1"));

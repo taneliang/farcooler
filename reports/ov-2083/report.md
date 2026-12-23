@@ -7,12 +7,15 @@
 - **An unfinished one shows, with the command to run.** The item holds only what is still running, not what was
   stopped. It stays while any of those processes runs, and goes within 5 seconds of the last one ending. It used to stay
   for a day whatever anyone did, then go even if the process was still there. A container or VM the engine knows only by
-  its stop command has no process to look for, so that one still shows for a day.
+  its stop command has no process to look for, so that one still shows for a day. With several listed, each leaves the
+  list and the badge on its own, whenever it was listed and whatever else still runs.
 - **Nobody is asked while the engine is still at it.** An agent's leftovers get up to 10 seconds to be stopped. That wait
   was listed at once, so an ordinary cleanup could raise the badge and wake a phone, then vanish. It is now listed
   after 12 seconds. The ticket itself says what it is waiting for from the start.
 - **What is meant to keep running is only recorded.** The runner, its tmux servers and a compile cache were listed as left
-  over, with a `kill` command for them.
+  over, with a `kill` command for them. That also holds for a build released while its hold is still stopping things, as
+  after a runner restart: the hold now says which of the processes it keeps. A hold started before this change can't say,
+  so a build released in the moment of the first upgrade may still name them.
 
 The ticket's note now records what was left as data (`cleanup_left`). No database migration is needed. Notes from
 before this are read by their fixed wording: "These processes were still running…" and "The engine couldn't stop…" still
@@ -55,11 +58,13 @@ FARCOOLER_DB_COPY=<folder> cargo nextest run -p farcooler-daemon --lib --run-ign
 ## Tests
 
 - `cleanup_count_tests.rs`: the list, the count and the push, for a finished cleanup and one with a live process, up to that
-  process ending. The live-copy check above is here too.
+  process ending; and for two with live processes, where the one listed later ends first. The live-copy check above is
+  here too.
 - `coding_native_recovery_tests.rs` and `builder_vms/tests.rs`: real builds. One whose leftovers were stopped has its note
-  and no Needs you item; one with a VM that won't stop shows the command.
+  and no Needs you item; one with a VM that won't stop shows the command; one released early asks only about what isn't
+  kept, and its item goes while the kept process runs on.
 - `native_hold_tests.rs`: a real hold says what it stopped, what it left and what it kept, and never tells anyone to stop
-  the runner. A process is told from a later one with its number.
+  the runner. One still stopping a stray says which of the rest it keeps. A process is told from a later one with its number.
 - `engine_stuck_tests.rs`: a wait joins the list only after its 12 seconds, and clients are told.
 - `process_cleanups.rs`: how a note from before this is read.
 
