@@ -240,7 +240,7 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   const nav = useNavigationContainerRef<Screens>()
   const [page, setPage] = useState<string | undefined>(undefined)
   // Kept while the window is wide, so a phone turned and turned back is where it was; going to a page ends it.
-  const [open, setOpen] = useOrchestratorLink()
+  const [open, setOpen] = useOrchestratorLink(address === null)
   const whole = dock === null && open
   const moved = useCallback(() => { setPage(nav.getCurrentRoute()?.name); setOpen(false) }, [nav, setOpen])
   // Android's Back leaves the orchestrator for the page under it.
@@ -337,15 +337,16 @@ function Pane({ title, headHeight, foot, children }: { title: string; headHeight
   )
 }
 
-/// Whether the orchestrator is asked for full screen; the app's `orchestrator` link asks for it.
-function useOrchestratorLink(): [boolean, (open: boolean) => void] {
+/// Whether the orchestrator is asked for full screen; the app's `orchestrator` link asks for it. The link the app was
+/// launched with counts only when `launch`: after a yes to a runner the app starts over on how that runner stands.
+function useOrchestratorLink(launch: boolean): [boolean, (open: boolean) => void] {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const ask = (url?: string | null): void => { if (isOrchestrator(url ?? null)) setOpen(true) }
-    void (opened ? Promise.resolve(opened) : Linking.getInitialURL()).then(ask, () => {})
+    if (launch) void (opened ? Promise.resolve(opened) : Linking.getInitialURL()).then(ask, () => {})
     const sub = Linking.addEventListener('url', ({ url }) => ask(url))
     return () => sub.remove()
-  }, [])
+  }, [launch])
   return [open, setOpen]
 }
 
