@@ -1032,9 +1032,9 @@ mod tests {
         let board = crate::glacier_board::tickets(&json!({ "today": 0, "workspace": "w", "summaries": [
             row("wo-1", "needs_decision"), row("wo-4", "in_review"), row("wo-5", "in_progress") ] }));
         let items = needs(&json!({ "items": [
-            { "id": "decision:wo-1", "kind": "decision", "rank": 1, "task": { "id": "t1", "key": "wo-1", "title": "Deploy" },
+            { "id": "decision:wo-1", "kind": "decision", "rank": 1, "task": { "id": "wo-1", "key": "wo-1", "title": "Deploy" },
               "question": "Run the deployment checks?\nThey take 4 minutes.", "actions": [{ "id": "yes", "title": "Yes" }] },
-            { "id": "review:wo-4", "kind": "review", "rank": 2, "task": { "id": "t4", "key": "wo-4", "title": "Ticket wo-4" }, "question": "Ready for review" },
+            { "id": "review:wo-4", "kind": "review", "rank": 2, "task": { "id": "wo-4", "key": "wo-4", "title": "Ticket wo-4" }, "question": "Ready for review" },
         ] }));
         let made = serde_json::to_string_pretty(&json!({ "board": board["changes"], "needs": items["changes"] })).unwrap() + "\n";
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services/web/test/fixtures/core-needs.json");

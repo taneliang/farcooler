@@ -8,7 +8,7 @@ import coreOutput from './fixtures/core-needs.json'
 import type { Changes, Entity } from '@farcooler/glacier-core/protocol/messages'
 import { PushTransport, type PushLink, type TopicRead } from '@farcooler/glacier-core/protocol/push'
 import { glyphOf, needCount, orchestratorUrgent } from '@farcooler/glacier-core/select/agents'
-import { groupCounts } from '@farcooler/glacier-core/select/board'
+import { boardView, groupCounts, ticketOf } from '@farcooler/glacier-core/select/board'
 import { ageIn, answersOf, needLines, nextOpen } from '@farcooler/glacier-core/select/needs'
 import { Store } from '@farcooler/glacier-core/store/store'
 import { Actions } from '@farcooler/glacier-core/sync/actions'
@@ -150,6 +150,8 @@ describe('an answer', () => {
 // glacier_shell.rs writes this file and fails if it drifts, so these read the core's output, not a copy.
 const core = coreOutput as unknown as { board: Changes; needs: Changes }
 
+const items = () => core.needs.need?.put as Entity<'need'>[]
+
 describe('one count (ov-1933)', () => {
   it('is the same in the sidebar, the tab bar and the Board\'s Needs you group for a runner with a review-ready ticket', () => {
     const store = storeWith({ ...core.needs, ...core.board })
@@ -159,11 +161,37 @@ describe('one count (ov-1933)', () => {
     expect(needCount(state)).toBe(2)
     expect(groupCounts(state, 'active', 'w').needs).toBe(needCount(state))
   })
+
+  it('stays the same once a question is answered, before the runner moves the ticket (ov-2039)', () => {
+    const store = storeWith({ ...core.needs, ...core.board })
+    const lines = boardView('active', 'w')
+    const at = () => ({ board: groupCounts(store.read(), 'active', 'w').needs, badge: needCount(store.read()) })
+    const row = () => ticketOf('wo-1')(store.read())
+    // Until Needs you has been read, the Board goes by the ticket alone.
+    store.apply({ need: { drop: ['decision:wo-1'] } })
+    expect(at()).toEqual({ board: 2, badge: 1 })
+    store.apply(core.needs)
+    store.topic('needs', { status: 'live', cursor: '1' })
+    expect(at()).toEqual({ board: 2, badge: 2 })
+    expect(row()?.glyph).toBe('ask')
+    // The same question on a runner behind this one is not this ticket's.
+    const other = { ...items().find(n => n.id === 'decision:wo-1')!, id: 'other', runner: 'r2' }
+    store.apply({ need: { drop: ['decision:wo-1'], put: [other] } })
+    expect(at().board).toBe(1)
+    store.apply({ need: { drop: ['other'] } })
+    expect(at()).toEqual({ board: 1, badge: 1 })
+    const drawn = lines(store.read())
+    expect(drawn.indexOf('ticket:wo-1')).toBeGreaterThan(drawn.indexOf('head:progress'))
+    expect(row()).toMatchObject({ glyph: 'run', detail: 'In progress' })
+    expect(row(), 'one object, so the row draws once').toBe(row())
+    // Asked again: it is back.
+    store.apply(core.needs)
+    expect(at()).toEqual({ board: 2, badge: 2 })
+    expect(lines(store.read()).slice(0, 2)).toEqual(['head:needs', 'ticket:wo-1'])
+  })
 })
 
 describe('one question at a time (ov-1933)', () => {
-  const items = () => core.needs.need?.put as Entity<'need'>[]
-
   it('says the question once: the row has its first line and the open body has the rest', () => {
     const ask = items().find(n => n.id === 'decision:wo-1')!
     expect(ask.title).toBe('Run the deployment checks?')

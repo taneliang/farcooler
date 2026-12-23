@@ -26,6 +26,20 @@ export const sameTabs = (a: { id: string; title: string }[], b: { id: string; ti
 /// keeps its topics open a while (sync's `linger`), and its tickets with them.
 const on = (ticket: Entity<'ticket'>, workspace: string): boolean => !ticket.workspace || ticket.workspace === workspace
 
+/// The tickets Needs you asks about on the runner in front, or null until that list has been read.
+function asked(state: State): ReadonlySet<string> | null {
+  if (!listed(state)) return null
+  const ids = new Set<string>()
+  for (const need of state.server.need.byId.values()) if (need.task && !need.runner) ids.add(need.task)
+  return ids
+}
+
+const listed = (state: State): boolean => (state.topics.needs?.status ?? 'opening') !== 'opening'
+
+/// The group a ticket is drawn under: the core's `calm` one once Needs you holds no question of its (ov-2039).
+const groupIn = (ticket: Entity<'ticket'>, asks: ReadonlySet<string> | null): string =>
+  ticket.calm && asks && !asks.has(ticket.id) ? ticket.calm.group : ticket.group
+
 /// The Board's lines for `tab` of `workspace`: each group's head, then its tickets by rank.
 /// O(tickets) per call; `useSelector` with `sameItems` keeps the old array
 /// when the lines didn't change, so a ticket's title changing renders its
@@ -33,7 +47,8 @@ const on = (ticket: Entity<'ticket'>, workspace: string): boolean => !ticket.wor
 export function boardLines(state: State, tab: string, workspace: string): BoardLine[] {
   const groups = [...state.server.group.byId.values()].filter(group => group.tab === tab).sort((a, b) => a.order - b.order)
   const by = new Map<string, Entity<'ticket'>[]>(groups.map(group => [group.id, []]))
-  for (const ticket of state.server.ticket.byId.values()) if (on(ticket, workspace)) by.get(ticket.group)?.push(ticket)
+  const asks = asked(state)
+  for (const ticket of state.server.ticket.byId.values()) if (on(ticket, workspace)) by.get(groupIn(ticket, asks))?.push(ticket)
   const lines: BoardLine[] = []
   for (const group of groups) {
     const tickets = by.get(group.id)!
@@ -50,7 +65,11 @@ export function boardLines(state: State, tab: string, workspace: string): BoardL
 export function groupCounts(state: State, tab: string, workspace: string): Readonly<Record<string, number>> {
   const counts: Record<string, number> = {}
   for (const group of state.server.group.byId.values()) if (group.tab === tab) counts[group.id] = 0
-  for (const ticket of state.server.ticket.byId.values()) if (ticket.group in counts && on(ticket, workspace)) counts[ticket.group]++
+  const asks = asked(state)
+  for (const ticket of state.server.ticket.byId.values()) {
+    const group = groupIn(ticket, asks)
+    if (group in counts && on(ticket, workspace)) counts[group]++
+  }
   return counts
 }
 
@@ -60,14 +79,15 @@ export function sameCounts(a: Readonly<Record<string, number>>, b: Readonly<Reco
 }
 
 /// `work` as a selector with its own memory, worked out again only when the
-/// tickets or the groups change. Every store write asks every selector, and a
+/// tickets, the groups or what Needs you asks change. Every store write asks every selector, and a
 /// thread opening or paging in history must not sort 1,500 tickets again each
 /// time.
 function held<T>(work: (state: State) => T): (state: State) => T {
-  let was: { ticket: State['server']['ticket']; group: State['server']['group']; value: T } | null = null
+  let was: { ticket: State['server']['ticket']; group: State['server']['group']; need: State['server']['need']; listed: boolean; value: T } | null = null
   return state => {
-    const { ticket, group } = state.server
-    if (!was || was.ticket !== ticket || was.group !== group) was = { ticket, group, value: work(state) }
+    const { ticket, group, need } = state.server
+    const known = listed(state)
+    if (!was || was.ticket !== ticket || was.group !== group || was.need !== need || was.listed !== known) was = { ticket, group, need, listed: known, value: work(state) }
     return was.value
   }
 }
@@ -81,7 +101,18 @@ export const countsView = (tab: string, workspace: string): ((state: State) => R
 
 export const groupOf = (id: string) => (state: State): Entity<'group'> | undefined => state.server.group.byId.get(id)
 
-export const ticketOf = (id: string) => (state: State): Entity<'ticket'> | undefined => state.server.ticket.byId.get(id)
+/// A ticket as its row draws it: with its `calm` glyph and tooltip while it is in its `calm` group.
+export const ticketOf = (id: string) => (state: State): Entity<'ticket'> | undefined => {
+  const ticket = state.server.ticket.byId.get(id)
+  if (!ticket?.calm || !listed(state)) return ticket
+  for (const need of state.server.need.byId.values()) if (need.task === id && !need.runner) return ticket
+  let calm = calmed.get(ticket)
+  if (!calm) calmed.set(ticket, calm = { ...ticket, ...ticket.calm })
+  return calm
+}
+
+/// One object per ticket, so a row draws again only when its ticket changes.
+const calmed = new WeakMap<Entity<'ticket'>, Entity<'ticket'>>()
 
 /// A thread's row ids, oldest first.
 export function threadRows(state: State, thread: string): string[] {

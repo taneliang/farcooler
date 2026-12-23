@@ -105,6 +105,8 @@ export function Board(props: BoardProps): ReactNode {
   const s = stylesFor(useTheme())
   const touch = useTouch()
   useTopic({ kind: 'board', workspace })
+  // Which questions still wait: an answered one's ticket leaves Needs you (ov-2039). The web's frame has it open already.
+  useTopic({ kind: 'needs' })
   const tabs = useSelector(boardTabs, sameTabs)
   const first = tabs[0]?.id ?? ''
   const tab = props.tab && tabs.some(each => each.id === props.tab) ? props.tab : first

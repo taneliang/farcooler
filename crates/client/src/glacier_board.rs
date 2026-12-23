@@ -44,6 +44,22 @@ pub struct Ticket {
     #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
     pub glyph: &'static str,
     pub detail: String,
+    /// Where it is drawn once its question is answered: an answer is a note,
+    /// and the ticket's status waits for whoever asked to move it. Needs you
+    /// drops the item at once, on every device, and the Board shows this from
+    /// then on, so its Needs you group agrees with the count (ov-2039).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calm: Option<TicketCalm>,
+}
+
+/// A ticket's group, glyph and tooltip while Needs you asks nothing about it.
+#[typeshare]
+#[derive(Clone, Debug, Serialize)]
+pub struct TicketCalm {
+    pub group: &'static str,
+    #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
+    pub glyph: &'static str,
+    pub detail: String,
 }
 
 /// One of the Board's groups (ov-1751: Needs you, In progress, Up next,
@@ -163,11 +179,17 @@ pub fn ticket(row: &Value, today: i64, workspace: Option<&str>) -> Option<Value>
     let since = row["since"].as_i64().unwrap_or(0);
     let group = group_of(status, since, today)?;
     let rank = if matches!(status, "done" | "cancelled") { NEWEST_FIRST - since } else { row["rank"].as_i64().unwrap_or(0) };
-    let (glyph, state) = glyph_of(status);
-    let detail = match row["agent"].as_str().and_then(agent_name) {
-        Some(agent) => format!("{state} · {agent}"),
-        None => state.to_string(),
+    let agent = row["agent"].as_str().and_then(agent_name);
+    let drawn = |status: &str| {
+        let (glyph, state) = glyph_of(status);
+        (glyph, agent.map_or_else(|| state.to_string(), |agent| format!("{state} · {agent}")))
     };
+    let (glyph, detail) = drawn(status);
+    // Answered, it is back with whoever asked. A review has no such state: its verdict moves the ticket.
+    let calm = (status == "needs_decision").then(|| {
+        let (glyph, detail) = drawn("in_progress");
+        TicketCalm { group: "progress", glyph, detail }
+    });
     Some(crate::glacier_shell::entity_of(&Ticket {
         id: id.to_string(),
         key: row["key"].as_str().unwrap_or_default().to_string(),
@@ -179,6 +201,7 @@ pub fn ticket(row: &Value, today: i64, workspace: Option<&str>) -> Option<Value>
         workspace: workspace.map(str::to_string),
         glyph,
         detail,
+        calm,
     }))
 }
 
@@ -268,6 +291,18 @@ mod tests {
         assert_eq!(one["v"], ticket(&r, 0, None).unwrap()["v"]);
         r["title"] = json!("U");
         assert_ne!(one["v"], ticket(&r, 0, None).unwrap()["v"]);
+    }
+
+    #[test]
+    fn a_question_answered_leaves_needs_you_for_in_progress() {
+        let mut asked = row("a", "needs_decision", 5);
+        asked["agent"] = json!("claude");
+        let asked = ticket(&asked, 0, None).unwrap();
+        assert_eq!((asked["group"].as_str(), asked["detail"].as_str()), (Some("needs"), Some("Needs you · Claude")));
+        assert_eq!(asked["calm"], json!({ "group": "progress", "glyph": "run", "detail": "In progress · Claude" }));
+        for status in ["in_review", "in_progress", "todo", "done"] {
+            assert!(ticket(&row("a", status, 5), 0, None).unwrap().get("calm").is_none(), "{status}");
+        }
     }
 
     #[test]

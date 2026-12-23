@@ -63,6 +63,11 @@
     "ticket": {
       "put": [
         {
+          "calm": {
+            "detail": "In progress",
+            "glyph": "run",
+            "group": "progress"
+          },
           "detail": "Needs you",
           "glyph": "ask",
           "group": "needs",
@@ -71,7 +76,7 @@
           "rank": 1,
           "since": 5,
           "title": "Ticket wo-1",
-          "v": 560159387,
+          "v": 1683835306,
           "workspace": "w"
         },
         {
@@ -112,7 +117,7 @@
               "press": {
                 "body": "yes",
                 "how": "decide",
-                "task": "t1"
+                "task": "wo-1"
               },
               "primary": true,
               "title": "Yes"
@@ -128,16 +133,16 @@
           "key": "wo-1",
           "rank": 0,
           "reply": {
-            "task": "t1"
+            "task": "wo-1"
           },
           "runner": "",
           "since": 0,
-          "task": "t1",
+          "task": "wo-1",
           "text": "Run the deployment checks?\nThey take 4 minutes.",
           "ticket": "wo-1",
           "ticketTitle": "Deploy",
           "title": "Run the deployment checks?",
-          "v": 2268445397,
+          "v": 3997954460,
           "who": "wo-1 asks"
         },
         {
@@ -154,12 +159,12 @@
           "rank": 1,
           "runner": "",
           "since": 0,
-          "task": "t4",
+          "task": "wo-4",
           "text": "Ready for review",
           "ticket": "wo-4",
           "ticketTitle": "Ticket wo-4",
           "title": "Ready for review: Ticket wo-4",
-          "v": 2076866048
+          "v": 4083730499
         }
       ]
     }

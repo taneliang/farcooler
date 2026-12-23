@@ -525,6 +525,13 @@ export interface Seat {
 	start?: SeatStart;
 }
 
+/** A ticket's group, glyph and tooltip while Needs you asks nothing about it. */
+export interface TicketCalm {
+	group: string;
+	glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail';
+	detail: string;
+}
+
 /**
  * A ticket as a row on the Board, Needs you and Plan: the summary, never
  * the whole record (intent, acceptance and notes are the brief's read).
@@ -549,5 +556,12 @@ export interface Ticket {
 	 */
 	glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail';
 	detail: string;
+	/**
+	 * Where it is drawn once its question is answered: an answer is a note,
+	 * and the ticket's status waits for whoever asked to move it. Needs you
+	 * drops the item at once, on every device, and the Board shows this from
+	 * then on, so its Needs you group agrees with the count (ov-2039).
+	 */
+	calm?: TicketCalm;
 }
 

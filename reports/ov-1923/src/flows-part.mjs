@@ -43,6 +43,10 @@
 // unless each device goes from the open ticket to its agent's running terminal in 2 taps, the ticket's head and
 // Activity name the agent, its Board row is In progress, and New Terminal opened from it is on its worktree.
 //
+// --only needs walks only the devices' sign-in and See what needs me and answer it (ov-2039's acceptance), and exits 1
+// unless, after each device's answer, the Board's Needs you group counts what the badge counts on all three devices.
+// The other two have their Board open when the answer is given, so theirs has to change by itself.
+//
 // WORKDAY_WORKFLOW=1 with --only review walks a board with a published workflow, whose
 // engine holds every open ticket: the verdicts move them through it, and none
 // has an agent, which the runner refuses to put on such a ticket by hand.
@@ -70,7 +74,7 @@ if (!shots) throw new Error('--shots OUT is required')
 const only = flag('--only') ?? null
 // `--only runner`: the phone and the laptop, and only adding, switching and reopening a runner (ov-2035).
 const quick = only === 'runner'
-if (only && !['devices', 'orchestrator', 'review', 'runner', 'sign-in', 'start'].includes(only)) throw new Error(`--only takes devices, orchestrator, review, runner, sign-in or start, not ${only}`)
+if (only && !['devices', 'needs', 'orchestrator', 'review', 'runner', 'sign-in', 'start'].includes(only)) throw new Error(`--only takes devices, needs, orchestrator, review, runner, sign-in or start, not ${only}`)
 // A daemon serves a pane's live output from the farcoolerd beside its own program (`fanout_binary`), and the workday
 // runner's program is in Cargo's examples/. Without one there, a terminal shows its opening picture and no more.
 {
@@ -415,6 +419,12 @@ const needsCount = page => page.evaluate(() => {
   return el ? Number(el.textContent) || 0 : 0
 })
 
+/// What the Board's Needs you group counts, null while no Board is on screen; a group with nothing in it has no head.
+const groupCount = page => page.evaluate(() => {
+  const board = [...document.querySelectorAll('#g-page .g-board .g-body[aria-busy="false"]')].find(e => e.getClientRects().length)
+  return board ? Number(board.querySelector('.g-group[data-group="needs"] .g-group-count')?.textContent ?? 0) : null
+})
+
 /// Start an agent on the ticket `key`, whose page `f` has open, and check what follows (ov-2033). `on` is the branch of
 /// the worktree the ticket already has; without one the worktree is made, and its branch starts with the ticket's key.
 async function startFromTicket(f, key, { on, first } = {}) {
@@ -698,8 +708,17 @@ await appWalk(async stub => {
   // ---------------------------------------------------------------- 3. See what needs me and answer it
   const answer = async (device, page, question, choice) => {
     const f = new Flow('See what needs me and answer it', device, page)
+    const all = { phone, tablet, laptop }
+    // The other two watch their Board.
+    for (const [d, p] of Object.entries(all)) {
+      if (p === page || await groupCount(p) !== null) continue
+      const other = new Flow('Watch the Board', d, p)
+      await reach(other, 'Board')
+      await other.wait('the Board', () => p.locator('#g-page .g-board .g-body[aria-busy="false"]').waitFor({ timeout: 20_000 }))
+      other.end()
+    }
     const counts = {}
-    for (const [d, p] of Object.entries({ phone, tablet, laptop })) counts[d] = await needsCount(p)
+    for (const [d, p] of Object.entries(all)) counts[d] = await needsCount(p)
     f.note('observe', `before: Needs you counts phone ${counts.phone}, tablet ${counts.tablet}, laptop ${counts.laptop}`)
     await f.shot('where the owner starts')
     await reach(f, 'Needs you')
@@ -714,12 +733,27 @@ await appWalk(async stub => {
     const after = {}
     for (const [d, p] of Object.entries({ phone, tablet, laptop })) after[d] = await needsCount(p)
     f.note('observe', `after: Needs you counts phone ${after.phone}, tablet ${after.tablet}, laptop ${after.laptop}`)
+    await reach(f, 'Board')
+    await f.wait('the Board', () => page.locator('#g-page .g-board .g-body[aria-busy="false"]').waitFor({ timeout: 20_000 }))
+    await settle(1000)
+    for (const [d, p] of Object.entries(all)) {
+      const [badge, group] = [await needsCount(p), await groupCount(p)]
+      const ok = group === badge && badge === counts[d] - 1
+      f.note(ok ? 'observe' : 'dead-end', `the ${d}'s badge says ${badge} and its Board's Needs you group ${group}`)
+      if (!ok) wrong.push(`after “${choice}” on the ${device}, the ${d}'s badge went ${counts[d]} → ${badge} and its Board's Needs you group says ${group}`)
+      await p.screenshot({ path: join(shots, `needs-count-after-${device}-on-${d}.png`), timeout: 15_000 }).catch(() => {})
+    }
     f.end()
   }
-  if (!only) {
+  if (!only || only === 'needs') {
     await answer('phone', phone, 'Run the deployment checks?', 'Run checks')
     await answer('tablet', tablet, 'Keep the pane at 456', 'Keep 456')
     await answer('laptop', laptop, 'Call them Browsers or Devices?', 'Browsers')
+  }
+  if (only === 'needs') {
+    if (wrong.length) throw new Error(`${wrong.length} wrong:\n${[...new Set(wrong)].join('\n')}`)
+    console.log('\nafter each answer, the Board\'s Needs you group counts what the badge counts on all three devices')
+    return
   }
 
   // ---------------------------------------------------------------- 4. Talk to the orchestrator
