@@ -43,3 +43,10 @@ The walk's phone now says it is an Android phone; it had the laptop's user agent
 `walk-device.mjs daemon` sometimes failed with "the passkey was not refused … 1 touches". The base commit's client and
 walk fail the same way (1 of 3 runs). The page behind reopens its runner at a touch, which could land while the sibling
 page's touches were counted. The walk now waits for that to finish first.
+
+## A flake in the revoke walk
+
+`walk-device.mjs runner` sometimes failed with "the renewed key cost 1 touches" (2 of 4 runs after the rebase). It
+reloaded once the runner's file had the new session key, but the browser keeps its half only when the runner answers,
+and a reload in between loses it. The walk now waits for the browser to have the key. The base commit's walk has the
+same gap: it passed 4 of 4 as is, and failed with the browser's save held back 1.5 s, where this one passed.

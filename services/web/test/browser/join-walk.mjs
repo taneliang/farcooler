@@ -322,11 +322,29 @@ async function until(met, otherwise) {
   }
 }
 
+/// Wait for `page`'s browser to keep the session key on `line`. It does so only once the runner answers, after the
+/// runner's file has the line, and a reload in between loses the key and costs a touch.
+async function keepsKey(page, line) {
+  const blob = line.trim().split(' ecdsa-sha2-nistp256 ')[1].split(' ')[0]
+  const deadline = Date.now() + 15_000
+  const kept = () => page.evaluate(async blob => {
+    const db = await new Promise(r => (indexedDB.open('farcooler').onsuccess = e => r(e.target.result)))
+    const all = await new Promise(r => (db.transaction('device').objectStore('device').getAll().onsuccess = e => r(e.target.result)))
+    db.close()
+    return all.some(d => d.key && d.line?.includes(blob))
+  }, blob)
+  while (!(await kept())) {
+    if (Date.now() > deadline) throw new Error('the browser never kept the session key its runner enrolled')
+    await new Promise(r => setTimeout(r, 100))
+  }
+}
+
 /// One touch, then none, until the key ends (ov-1899). `page` just signed in
 /// to studio with its passkey.
 async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
   await until(() => sessionLines().length === 1, 'the passkey’s login enrolled no session key')
   const [line] = sessionLines()
+  await keepsKey(page, line)
   const [, stamp] = /^restrict,expiry-time="(\d{14})Z",command="\S+ --stdio --client \S+ --scope control --session-key \S+" ecdsa-sha2-nistp256 /.exec(line) ?? []
   assert(stamp, `the session key’s line is ${line}`)
   const ends = Date.parse(stamp.replace(/(....)(..)(..)(..)(..)(..)/, '$1-$2-$3T$4:$5:$6Z'))
@@ -385,6 +403,7 @@ async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
   await opened(page)
   assert(touches - start === 1, `a key the runner says expired cost ${touches - start} touches`)
   await until(() => sessionLines().length === 1 && !sessionLines()[0].includes('2020') && sessionLines()[0] !== line, 'the touch didn’t replace the expired key')
+  await keepsKey(page, sessionLines()[0])
   await page.reload()
   await opened(page)
   assert(touches - start === 1, 'the renewed key signs in with no touch')
@@ -397,6 +416,7 @@ async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
   await open(page, 'studio')
   assert(touches - start === 2, `an expired key cost ${touches - start - 1} touches`)
   await until(() => sessionLines().length === 1 && sessionLines()[0] !== renewed, 'the touch didn’t renew the key')
+  await keepsKey(page, sessionLines()[0])
   await signsInAlone(page, false)
   await page.reload()
   await opened(page)
@@ -498,6 +518,7 @@ export async function revokeWalk(stub) {
   assert(bKey() !== revokedLine, 'the revoked key’s line is gone')
   await until(bKey, 'the touch enrolled no new session key')
   assert(bKey() !== revokedLine, 'the revoked key isn’t back')
+  await keepsKey(b, bKey())
   assert(touches - before === 1, `a revoked key cost ${touches - before} touches`)
   // The new one works, so it was the revoke that refused the last.
   before = touches
