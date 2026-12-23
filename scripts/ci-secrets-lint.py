@@ -24,6 +24,9 @@ What this lint refuses:
   * a workflow a push to a branch other than main starts (or one with no branch
     filter) reaching a secret, itself or through a workflow it calls
   * `secrets:` passed to a called workflow that reads none
+  * the App Store's keys (APP_STORE_*, IOS_CERTIFICATE*) read by a workflow that
+    anything but workflow_dispatch starts, or by a job that does not ask for
+    main and for the owner: only the owner sends the app to Apple (ov-2067)
 
 `secrets.GITHUB_TOKEN` is the run's own token, not a stored secret, and is not
 counted. Uses proto-lint.py's small workflow reader: no PyYAML, which this
@@ -49,6 +52,11 @@ ENVIRONMENTS = ("release", "deploy")
 # Branch pushes that may reach a secret: main only. Its environments' branch
 # policy lets nothing else in.
 PROTECTED_BRANCHES = {"main"}
+
+# Read only by a run the owner started, on main (ov-2067).
+BY_HAND = re.compile(r"APP_STORE_|IOS_CERTIFICATE")
+OWNER_ON_MAIN = re.compile(r"\$\{\{ github\.ref == 'refs/heads/main' && github\.triggering_actor == github\.repository_owner"
+                           r"( && [^|]*)? \}\}")
 
 EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}")
 SECRET_NAME = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)|\bsecrets\s*\[\s*'([^']+)'\s*\]")
@@ -190,6 +198,11 @@ def problems(files):
             want = wanted_environment(names)
             have = environment_of(job)
             listed = ", ".join(sorted(names))
+            if any(BY_HAND.match(n) for n in names):
+                if set(triggers(text)) != {"workflow_dispatch"}:
+                    out.append(f"{name}: job `{job_name}` reads {listed}; only workflow_dispatch may start such a workflow")
+                if not OWNER_ON_MAIN.fullmatch(job.get("if", "").strip()):
+                    out.append(f"{name}: job `{job_name}` reads {listed}; its `if:` must ask for main and the repository's owner")
             if have is None:
                 out.append(f"{name}: job `{job_name}` reads {listed} with no environment; "
                            f"add `environment: {want}`")
@@ -243,6 +256,16 @@ def self_test():
           ["belongs in `release`"])
     check({"a.yml": job.format(env="    environment: release\n", secret="CLOUDFLARE_ACCOUNT_ID")},
           ["belongs in `deploy`"])
+    # The App Store's keys: by hand, on main, by the owner.
+    mine = ("on:\n  workflow_dispatch:\njobs:\n  ship:\n    if: ${{ github.ref == 'refs/heads/main' && "
+            "github.triggering_actor == github.repository_owner }}\n    environment: release\n    steps:\n"
+            "      - run: x\n        env:\n          K: ${{ secrets.APP_STORE_KEY_P8 }}\n")
+    check({"a.yml": mine}, [])
+    check({"a.yml": mine.replace("owner }}", "owner && inputs.action == 'upload' }}")}, [])
+    check({"a.yml": mine.replace("owner }}", "owner || true }}")}, ["must ask for main"])
+    check({"a.yml": mine.replace("github.ref == 'refs/heads/main' && ", "")}, ["must ask for main"])
+    for event in ("schedule", "workflow_call", "workflow_run", "pull_request"):
+        check({"a.yml": mine.replace("on:\n", f"on:\n  {event}:\n")}, ["only workflow_dispatch"])
     # Indexed and whole-context reads count; GITHUB_TOKEN and comments do not.
     check({"a.yml": job.format(env="", secret="X }} ${{ secrets['APPLE_ID']")}, ["APPLE_ID, X"])
     check({"a.yml": job.format(env="", secret="X }} ${{ toJSON(secrets)")}, ["*, X"])

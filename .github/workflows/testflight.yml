@@ -1,0 +1,183 @@
+# The iPhone app, to TestFlight's internal testers (ov-2067). The owner starts it
+# by hand, from main; reports/ov-2067/README.md has the steps from a phone.
+#
+#   check    (the default) says whether Apple's side is ready, and changes nothing
+#   upload   the same check, then builds, signs and uploads the app
+#
+# Nothing else starts it: its one trigger is workflow_dispatch, and every job
+# asks for main and for the repository's owner, so a run another workflow's token
+# starts does nothing. What keeps a changed copy of this file on a branch from
+# the secrets is not in this file: it is the `release` environment, which GitHub
+# gives to main (and v* tags) alone. scripts/ci-secrets-lint.py holds both.
+#
+# The app is built by a job with no secret, because the build runs hundreds of
+# packages' code, and signed by one that runs none of it (as canary.yml's Mac
+# runner, ov-1949). No cache is used: what ships is built from the lockfiles.
+# It is the normal build, never the test build (test-build.js, ov-2044), and it
+# takes no over-the-air updates until the owner commits a certificate
+# (app.config.js, ov-2007): update signing stays off CI.
+name: TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: check changes nothing. upload sends a new build to TestFlight.
+        type: choice
+        options: [check, upload]
+        default: check
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Is Apple's side ready?
+    if: ${{ github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - name: Check
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_KEY_P8: ${{ secrets.APP_STORE_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+        run: node services/native/scripts/testflight.mjs check
+
+  # fc-web's wasm, as native.yml builds it.
+  core:
+    name: The core's wasm
+    needs: check
+    if: ${{ github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner && inputs.action == 'upload' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FARCOOLER_CHANNEL: canary
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup toolchain install --profile minimal --no-self-update --target wasm32-unknown-unknown "$(cat rust-toolchain)"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - run: crates/web/test-module.sh "$RUNNER_TEMP/fcweb"
+      - run: node services/native/scripts/core-module.mjs --from "$RUNNER_TEMP/fcweb"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: testflight-core
+          path: services/native/.fc-web
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  archive:
+    name: Build the app
+    needs: core
+    if: ${{ github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner && inputs.action == 'upload' }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    # The one background Mac (scripts/ci-macos-capacity.py).
+    concurrency:
+      group: background-macos
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      build: ${{ steps.number.outputs.build }}
+    defaults:
+      run:
+        working-directory: services/native
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          # The build number counts commits.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      # <commits on main>.<this workflow's run>.<attempt>: a later commit is higher,
+      # and so is a second run on the same commit. The commit count alone was the
+      # old app's number, so this carries on above its last build. The sign job
+      # asks Apple for the highest one uploaded and refuses anything not above it.
+      - name: Number the build
+        id: number
+        run: |
+          echo "build=$(../../scripts/version.sh build).$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "version=$(../../scripts/version.sh)" >> "$GITHUB_OUTPUT"
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: testflight-core
+          path: services/native/.fc-web
+      - name: Prebuild and install pods
+        env:
+          BUILD: ${{ steps.number.outputs.build }}
+          VERSION: ${{ steps.number.outputs.version }}
+        run: |
+          test -z "${FC_TEST_BUILD:-}"
+          npx expo prebuild --platform ios --clean
+          # What the app claims must be what the sign job will sign it with.
+          node scripts/testflight.mjs entitlements | plutil -convert xml1 -o "$RUNNER_TEMP/claims.plist" -- -
+          plutil -convert xml1 -o "$RUNNER_TEMP/prebuilt.plist" -- ios/FarCooler/FarCooler.entitlements
+          diff "$RUNNER_TEMP/claims.plist" "$RUNNER_TEMP/prebuilt.plist"
+          # In ios/, which the fingerprint leaves out, not in app.json, which it reads.
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" -c "Set :CFBundleShortVersionString $VERSION" ios/FarCooler/Info.plist
+      - name: Archive, unsigned
+        run: |
+          xcodebuild -workspace ios/FarCooler.xcworkspace -scheme FarCooler -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" -archivePath "$RUNNER_TEMP/FarCooler.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO archive > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            || { grep -nE 'error:|ARCHIVE FAILED' "$RUNNER_TEMP/xcodebuild.log" | tail -40; tail -40 "$RUNNER_TEMP/xcodebuild.log"; exit 1; }
+          # A tar: an artifact keeps neither links nor modes.
+          tar -cf "$RUNNER_TEMP/archive.tar" -C "$RUNNER_TEMP" FarCooler.xcarchive
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: testflight-archive
+          path: ${{ runner.temp }}/archive.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Sign and upload
+    needs: archive
+    if: ${{ github.ref == 'refs/heads/main' && github.triggering_actor == github.repository_owner && inputs.action == 'upload' }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: release
+    concurrency:
+      group: background-macos
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: testflight-archive
+          path: ${{ runner.temp }}/unsigned
+      - name: Sign and upload
+        shell: /usr/bin/env -u BASH_ENV -u ENV -u LD_PRELOAD -u LD_LIBRARY_PATH -u LD_AUDIT -u NODE_OPTIONS -u NODE_PATH -u DYLD_INSERT_LIBRARIES -u DYLD_LIBRARY_PATH -u DYLD_FRAMEWORK_PATH -u DYLD_FALLBACK_LIBRARY_PATH /bin/bash --noprofile --norc -p -eo pipefail {0}
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_KEY_P8: ${{ secrets.APP_STORE_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUILD: ${{ needs.archive.outputs.build }}
+        run: services/native/scripts/testflight-sign.sh "$RUNNER_TEMP/unsigned/archive.tar" "$BUILD"

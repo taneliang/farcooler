@@ -4,13 +4,15 @@
 // opens the other's links; and the local test setup's updates address, with the
 // cleartext HTTP that needs (ov-2049). The fingerprint covers all of them, so a
 // test build's updates never reach the real app.
+const { existsSync } = require('fs')
+const { resolve } = require('path')
 const { on, ORIGIN, PACKAGE, SCHEME } = require('./test-build')
 
 const cleartext = plugin => Array.isArray(plugin) && plugin[0] === 'expo-build-properties'
   ? [plugin[0], { ...plugin[1], android: { ...plugin[1].android, usesCleartextTraffic: true } }]
   : plugin
 
-module.exports = ({ config }) => on() ? {
+const app = config => on() ? {
   ...config,
   name: `${config.name} Test`,
   scheme: SCHEME,
@@ -23,3 +25,13 @@ module.exports = ({ config }) => on() ? {
   android: { ...config.android, package: PACKAGE },
   plugins: config.plugins.map(cleartext),
 } : config
+
+/// A build that has no certificate to pin takes no updates at all (ov-2067):
+/// until the owner commits certs/certificate.pem (README.md), a TestFlight
+/// build runs only the JavaScript it was built with.
+const updates = ({ updates: { codeSigningCertificate, codeSigningMetadata, ...rest }, ...config }) => ({
+  ...config,
+  updates: existsSync(resolve(__dirname, codeSigningCertificate)) ? { ...rest, codeSigningCertificate, codeSigningMetadata } : { ...rest, enabled: false },
+})
+
+module.exports = ({ config }) => updates(app(config))

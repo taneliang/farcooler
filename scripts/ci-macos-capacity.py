@@ -66,6 +66,10 @@ PROOF_SLOTS = 2
 PROOF_GROUP = ("group: test-proof-${{ github.event.head_commit.message || inputs.head || 'nightly' }}\n"
                "cancel-in-progress: true")
 PROOF_QUEUE = "group: test-proof-queue\ncancel-in-progress: false\nqueue: max"
+# The owner's upload to TestFlight (ov-2067): its Mac jobs hold the background
+# lock, one after the other; its Ubuntu jobs run outside it, one at a time, for
+# the same reason as the LINUX workflows.
+TESTFLIGHT = "testflight.yml"
 SOAK_GROUP = "group: macos-rust-soak\ncancel-in-progress: false\nqueue: max"
 
 
@@ -246,6 +250,8 @@ def check(texts):
                             problems.append(f"{name}/{job} must queue in canary-runner-manifest, with publish-linux")
                     elif mac[job]:
                         problems.append(f"{name}/{job} uses a Mac outside background-macos")
+                elif name == TESTFLIGHT and keys.get("runs-on") == "ubuntu-latest" and counts[name] == (1, 1):
+                    continue
                 elif not called_lock and called not in LINUX:
                     problems.append(f"{name}/{job} escapes background-macos")
         if name == "nightly.yml":
@@ -353,6 +359,8 @@ def main():
             ("unbounded waiting queue jobs", PROOF, "      group: test-proof-queue\n", "      group: test-proof-queue-${{ github.run_id }}\n"),
             ("one group for every ticket", PROOF, "group: test-proof-${{ github.event.head_commit.message || inputs.head || 'nightly' }}", "group: test-proof"),
             ("a proof on a Mac", PROOF, "runs-on: ubuntu-24.04\n    timeout-minutes: 60", "runs-on: macos-latest\n    timeout-minutes: 60"),
+            ("TestFlight's Mac outside the background queue", TESTFLIGHT, "group: background-macos", "group: testflight"),
+            ("TestFlight's jobs side by side", TESTFLIGHT, "    needs: core\n", ""),
             ("a proof in the background queue", PROOF, "group: test-proof-queue", "group: background-macos"),
         ]
         for label, name, old, new in cases:

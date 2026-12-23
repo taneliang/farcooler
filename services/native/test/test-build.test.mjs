@@ -63,7 +63,7 @@ test('a test build is another app, and only FC_TEST_BUILD=1 makes one', async ()
     const c = JSON.parse(await run(['config', '--json', '--type', 'public'], flag))
     return [c.scheme, c.android.package, c.ios.bundleIdentifier]
   }
-  const real = ['farcooler-spike', 'dev.farcooler.spike', 'dev.farcooler.spike']
+  const real = ['farcooler-spike', 'dev.farcooler.spike', 'com.farcooler.ios.canary']
   assert.deepEqual(await Promise.all([config(), config('0'), config('1')]), [real, real, [SCHEME, PACKAGE, PACKAGE]])
   assert.deepEqual([{}, { FC_TEST_BUILD: '' }, { FC_TEST_BUILD: 'true' }, { FC_TEST_BUILD: '1' }].map(on), [false, false, false, true])
   // The JavaScript's own copy of the scheme.

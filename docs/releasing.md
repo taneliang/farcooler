@@ -372,6 +372,7 @@ Cloudflare.
 | --- | --- | --- |
 | `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY` | the standalone Mac runner job | Developer ID, base64 `.p12` |
 | `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` | the same job's notarization | app-specific password |
+| `APP_STORE_KEY_ID`, `APP_STORE_ISSUER_ID`, `APP_STORE_KEY_P8`, and `APPLE_TEAM_ID` above | testflight.yml, the iPhone app | The key must be **Admin**: Apple's cloud signing refuses any other. The `.p8` as text or base64. Steps in `reports/ov-2067/README.md` |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | relay and web deploy, and the runner feed publish | Four permissions for the relay, plus **R2 Object Read & Write** for the feed. The last two relay permissions are the ones nobody expects, see below |
 | `CANARY_SPARKLE_KEY` | `scripts/package-mac-runner.sh` | The base64 Ed25519 private key that signs the runner manifest. The matching public half is committed at `scripts/mac-runner-public-keys.txt`, so a fork can only sign its own feed. The name comes from the app updater that used the same key; it signs nothing else now |
 

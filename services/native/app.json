@@ -20,8 +20,12 @@
       }
     },
     "ios": {
-      "bundleIdentifier": "dev.farcooler.spike",
+      "bundleIdentifier": "com.farcooler.ios.canary",
       "supportsTablet": true,
+      "icon": "../web/src/client/icons/app-icon-1024.png",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": false,

@@ -66,7 +66,7 @@ def check_doc(name, doc):
 
 
 SECRET = re.compile(r"secrets\.(CLOUDFLARE_API_TOKEN|CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD)")
-SIGNING = re.compile(r"secrets\.(CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD)")
+SIGNING = re.compile(r"secrets\.(CANARY_SPARKLE_KEY|MACOS_CERTIFICATE\w*|APPLE_APP_PASSWORD|IOS_CERTIFICATE\w*|APP_STORE_KEY_P8)")
 INSTALL = re.compile(r"\bnpm\s+(ci|install|i)\b|\bnpx\b|\byarn\b|\bpnpm\b")
 SCRIPTY = re.compile(r"\bnpm\s+(test|run|exec)\b|\bnpx\b|\./build\.sh|\bcargo\b")
 
@@ -105,7 +105,7 @@ def tree_problems(name, job_id, job):
     out = []
     steps = [s for s in (job.get("steps") or []) if isinstance(s, dict)]
     runs = [(s.get("run") or "") for s in steps]
-    holds = SECRET.search(str(job)) is not None
+    holds = (SECRET.search(str(job)) or SIGNING.search(str(job))) is not None
     if holds:
         for r in runs:
             if INSTALL.search(r):

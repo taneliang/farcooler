@@ -78,6 +78,20 @@ the prebuild if any of these isn't so.
 - `updates.farcooler.com/native/manifest` isn't served yet. Until it is, the app
   finds no update and runs the JavaScript it was built with.
 
+## TestFlight (ov-2067)
+
+`.github/workflows/testflight.yml` signs the normal iPhone build and uploads it
+to TestFlight's internal testers. Only the owner can start it, from `main`. The
+steps are in `reports/ov-2067/README.md`.
+
+- On iOS the app is `com.farcooler.ios.canary`, the old canary app's record.
+- `scripts/testflight.mjs check` asks Apple whether an upload can work, and
+  changes nothing. `scripts/testflight-sign.sh` signs and uploads.
+- With no `certs/certificate.pem` committed, `app.config.js` turns over-the-air
+  updates off, so a new version is a new upload.
+- An entitlement the app gains must be in `testflight.mjs`'s `claims()`. The
+  archive job stops when prebuild's list differs.
+
 ## Over-the-air updates are signed (ov-2007)
 
 The app downloads only updates signed by the owner's key. `app.json` pins
