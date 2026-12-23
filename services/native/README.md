@@ -48,8 +48,9 @@ app's files. `src/dom/lock.ts` holds the rules and says which file applies each.
   side for the rest through an action. Only WebRTC works from a page.
 - **In development** (`expo start`) Metro serves the page over the network, so
   the policy and the network block are off. The navigation lock stays on.
-- **To see it hold on a device:** `scripts/lock-walk.sh <apk> <shots dir>`, on
-  a test build.
+- **To see it hold on a device:** `FC_TEST_UPDATE_KEY=<throwaway-key.pem>
+  scripts/lock-walk.sh <apk> <shots dir>`, on a test build that pins that key's
+  certificate. It tries the build's own pages and an update's, and tells both.
 
 ## A release build (ov-2049)
 

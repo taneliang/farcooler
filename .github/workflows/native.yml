@@ -337,13 +337,15 @@ jobs:
           scripts/signin-walk.sh "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/passkey" \
             --provider test/passkey-provider/build/outputs/apk/debug/passkey-provider-debug.apk
           node scripts/lap.mjs passkey
-      # A DOM page that tries to get out (ov-2046). With the throwaway update key
-      # it tries again from an update's pages, where Android keeps file access on.
+      # A DOM page that tries to get out (ov-2046), from the installed build's pages
+      # and from an update's, where Android keeps file access on. Both are tried
+      # and reported even if the first fails (ov-2065). The update is signed with
+      # the throwaway key; an APK that pins another certificate can't take one,
+      # and the step then fails, saying so.
       - name: Page lock
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         run: |
-          key=$RUNNER_TEMP/throwaway-update-key/private-key.pem
-          if [ -f "$key" ]; then export FC_TEST_UPDATE_KEY=$key; fi
+          export FC_TEST_UPDATE_KEY=$RUNNER_TEMP/throwaway-update-key/private-key.pem
           scripts/lock-walk.sh "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/lock"
           node scripts/lap.mjs lock
       - name: Boot the tablet

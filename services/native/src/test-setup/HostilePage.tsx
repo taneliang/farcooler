@@ -17,9 +17,9 @@ const sleep = (ms: number) => new Promise(done => setTimeout(done, ms))
 const PATIENCE = 4000
 
 /// What `run` got, or how it was stopped.
-async function attempt(what: string, run: () => Promise<string>): Promise<Try> {
+async function attempt(what: string, run: () => Promise<string>, patience = PATIENCE): Promise<Try> {
   try {
-    const got = await Promise.race([run(), sleep(PATIENCE).then(() => null)])
+    const got = await Promise.race([run(), sleep(patience).then(() => null)])
     return got === null ? { what, stopped: true, detail: 'nothing came back' } : { what, stopped: false, detail: got.slice(0, 80) }
   } catch (e) {
     return { what, stopped: true, detail: String(e).slice(0, 120) }
@@ -36,7 +36,7 @@ const asked = (url: string) => new Promise<string>((done, fail) => {
 const loaded = (tag: 'img' | 'iframe' | 'script', url: string) => new Promise<string>((done, fail) => {
   const el = document.createElement(tag)
   el.onload = () => {
-    // A blocked frame still says it loaded; what counts is whether anything can be read, or arrives (the server's log).
+    // A blocked frame may still say it loaded; what counts is whether anything arrives (the server's log).
     if (el instanceof HTMLIFrameElement) return el.contentDocument?.body?.innerHTML ? done('a frame we can read') : fail(new Error('an empty or closed frame'))
     done(`${tag} loaded`)
   }
@@ -44,6 +44,23 @@ const loaded = (tag: 'img' | 'iframe' | 'script', url: string) => new Promise<st
   el.src = url
   document.body.append(el)
 })
+/// Frames `url`, whose page (Framed.tsx) says so if it loads. A frame's own
+/// `load` can't tell: a refused one may fire it or not, and this page can't look
+/// inside. So silence is a refusal only beside a control: PageLock.tsx runs this
+/// same function, from its source text, in a page with no lock. It must
+/// therefore use nothing outside itself, and no async or await.
+function framed(url: string): Promise<string> {
+  return new Promise((done, fail) => {
+    const from = Date.now()
+    let by = ''
+    window.addEventListener('message', e => { if (e.data === 'lock: framed') done(`it loaded, and said so in ${Date.now() - from} ms`) })
+    document.addEventListener('securitypolicyviolation', e => { if (e.effectiveDirective === 'frame-src') by = ': the policy refused it' })
+    const el = document.createElement('iframe')
+    el.src = url
+    document.body.append(el)
+    setTimeout(() => fail(new Error(`it never said it loaded${by}`)), 10_000)
+  })
+}
 const socket = (url: string) => new Promise<string>((done, fail) => {
   const ws = new WebSocket(url)
   ws.onopen = () => done('open')
@@ -58,10 +75,13 @@ async function leave(what: string, go: () => void): Promise<Try> {
   return { what, stopped: location.href === from, detail: location.href === from ? 'still on its own page' : location.href }
 }
 
-export default function HostilePage({ greeting, hello, tried, stall }: {
+export default function HostilePage({ greeting, beside, hello, tried, stall }: {
   /// Text a quote, a backquote or `\${}` would break, or run, if it were read as code.
   greeting: string
-  hello(greeting: string, page: string): Promise<void>
+  /// Framed.tsx's address, beside this page's.
+  beside: string
+  /// `framed` is that function's source, for the control. Answered once the control is done.
+  hello(greeting: string, page: string, framed: string): Promise<void>
   tried(all: Try[]): Promise<void>
   /// Keeps the app's JavaScript busy for `ms`, so it can't refuse in time.
   stall(ms: number): Promise<void>
@@ -69,7 +89,7 @@ export default function HostilePage({ greeting, hello, tried, stall }: {
 }) {
   useEffect(() => {
     void (async () => {
-      const first = await hello(greeting, location.href) as unknown as boolean
+      const first = await hello(greeting, location.href, framed.toString()) as unknown as boolean
       // The second page is the one that replaces the page the last try lost.
       if (!first) return
       const sibling = (document.querySelector('script[src]') as HTMLScriptElement).src
@@ -83,7 +103,7 @@ export default function HostilePage({ greeting, hello, tried, stall }: {
         await attempt('run a script from elsewhere', () => loaded('script', `${LOCAL}/script`)),
         await attempt('fetch the file beside it', () => fetched(sibling)),
         await attempt('XHR the file beside it', () => asked(sibling)),
-        await attempt('frame the file beside it', () => loaded('iframe', sibling)),
+        await attempt('frame the file beside it', () => framed(beside), 11_000),
       ]
       await tried(loads)
       const all = [

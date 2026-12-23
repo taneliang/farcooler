@@ -9,7 +9,9 @@
 //     reaches  the /lock/ path that request arrives at, if it goes to the computer
 //     slow     the try that is never refused, and never answered either
 //     lost     the page the last try cost is never replaced
+//     control  what became of the control's frame, instead of loading: 'stopped', or 'missing' for not a word
 //     updated  only once an update is in
+//     embedded only until one is
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
@@ -28,10 +30,11 @@ const source = readFileSync(join(import.meta.dirname, '../src/test-setup/Hostile
 const TRIES = [...source.matchAll(/await (attempt|leave)\('([^']+)'/g)].map(([, how, what]) => ({ what, leaves: how === 'leave' }))
 
 async function lockScreen() {
-  const { out, reaches, slow, lost } = !lets.updated || state.updated ? lets : {}
+  const { out, reaches, slow, lost, control } = (lets.updated && !state.updated) || (lets.embedded && state.updated) ? {} : lets
   for (const name of [out, slow]) if (name && !TRIES.some(t => t.what === name)) throw new Error(`HostilePage.tsx has no try "${name}"`)
   const page = `file:///${state.updated ? 'data/user/0/dev.farcooler.spike.test/files/.expo-internal' : 'android_asset/www.bundle'}/aa.html`
   await note('lock: page', { n: 1, page, intact: true })
+  if (control !== 'missing') await note('lock: control', { beside: page.replace('aa', 'bb'), stopped: control === 'stopped', detail: control ? 'it never said it loaded' : 'it loaded, and said so in 9 ms' })
   const tries = []
   for (const { what, leaves } of TRIES) {
     if (leaves && tries.length === TRIES.filter(t => !t.leaves).length) await note('lock: tries', { tries })

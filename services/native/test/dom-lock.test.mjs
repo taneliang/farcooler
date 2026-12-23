@@ -11,9 +11,11 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { after, before, describe, test } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 
 import { CSP, ownMessage, pack, samePage, unpack, watchPage, webViewOptions } from '../src/dom/lock.ts'
+import { CONTROL, controlPage } from '../src/test-setup/control-page.ts'
 import { CHROME, openPage } from './chrome-page.mjs'
 
 const app = resolve(import.meta.dirname, '..')
@@ -108,6 +110,9 @@ const sources = ['src', 'modules'].flatMap(dir => readdirSync(join(app, dir), { 
   .filter(f => f.isFile() && /\.[jt]sx?$/.test(f.name)).map(f => relative(app, join(f.parentPath, f.name)))
   .filter(f => !/(^|\/)(node_modules|build)\//.test(f))).concat('index.ts')
 
+/// The page lock's control (ov-2065), which metro.config.js gives the real web view in a test build only.
+const UNLOCKED = 'src/test-setup/Unlocked.tsx'
+
 /// What is wrong with how `files` (path to text) use DOM components.
 function openings(files) {
   const found = []
@@ -117,7 +122,7 @@ function openings(files) {
     const code = text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')
     if (/useExpoModulesBridge/.test(code)) found.push(`${file}: the bridge to every native module`)
     if (/@expo\/dom-webview|useExpoDOMWebView *:(?! *false\b)/.test(code)) found.push(`${file}: Expo's own web view`)
-    if (/['"]react-native-webview/.test(code) && file !== 'src/dom/web-view.tsx') found.push(`${file}: a web view of its own`)
+    if (/['"]react-native-webview/.test(code) && file !== 'src/dom/web-view.tsx' && file !== UNLOCKED) found.push(`${file}: a web view of its own`)
     if (/['"]expo\/dom\/internal['"]/.test(code) && file !== 'src/dom/page.tsx') found.push(`${file}: Expo's wrapper itself`)
     // A component's name may be used once it is imported only to be locked.
     for (const [whole, what, from] of code.matchAll(/(?:import|export)\s+([^'"]*?)\s+from\s+['"](\.[^'"]*)['"]/g)) {
@@ -135,7 +140,7 @@ function openings(files) {
 
 test('every DOM component is drawn through the one wrapper, and none gets the module bridge', () => {
   const { components, found } = openings(Object.fromEntries(sources.map(f => [f, readFileSync(join(app, f), 'utf8')])))
-  assert.deepEqual(components.sort(), ['src/dom/GlacierBoard', 'src/dom/GlacierCore', 'src/test-setup/HostilePage'])
+  assert.deepEqual(components.sort(), ['src/dom/GlacierBoard', 'src/dom/GlacierCore', 'src/test-setup/Framed', 'src/test-setup/HostilePage'])
   assert.deepEqual(found, [])
 })
 
@@ -173,6 +178,18 @@ test('every bundle\'s web view is the locked one, and every page starts with the
     assert.equal(to('react-native-webview', platform, expo).filePath, view)
     assert.equal(to('react-native-webview', platform, view).filePath, 'the real one')
     assert.deepEqual(to('@expo/dom-webview', platform, expo), { type: 'empty' })
+    const flag = process.env.FC_TEST_BUILD
+    try {
+      for (const [on, given] of [[undefined, view], ['0', view], ['1', 'the real one']]) {
+        if (on === undefined) delete process.env.FC_TEST_BUILD
+        else process.env.FC_TEST_BUILD = on
+        assert.equal(to('react-native-webview', platform, join(app, UNLOCKED)).filePath, given, `the control's, with FC_TEST_BUILD=${on}`)
+        assert.equal(to('react-native-webview', platform, expo).filePath, view, 'a test build locks every other')
+      }
+    } finally {
+      if (flag === undefined) delete process.env.FC_TEST_BUILD
+      else process.env.FC_TEST_BUILD = flag
+    }
   }
   assert.equal(to('expo/dom/internal', 'web', join(app, 'node_modules/expo/dom/entry.js')).filePath, page)
   assert.equal(to('expo/dom/internal', 'web', page).filePath, 'the real one')
@@ -214,7 +231,7 @@ describe('the exported pages in Chrome', { skip: !chrome && !process.env.CI && `
       if (LOCAL.test(js)) writeFileSync(join(dir, f), js.replace(LOCAL, `127.0.0.1:${server.address().port}/lock`))
     }
     try {
-      const props = { packed: pack({ greeting: 'a `greeting` "with" ${marks}' }) }
+      const props = { packed: pack({ greeting: 'a `greeting` "with" ${marks}', beside: pathToFileURL(pageOf(dir, 'A page to be framed')).href }) }
       return await openPage(pageOf(dir, 'fetch the file beside it'), {
         names: ['hello', 'tried', 'stall'], props,
         // `tried` gets no answer, so the page stops there: next it navigates, which the
@@ -222,7 +239,8 @@ describe('the exported pages in Chrome', { skip: !chrome && !process.env.CI && `
         answer: action => (action === 'hello' ? true : undefined),
         until: heard => {
           const said = heard.find(h => h.actionId === 'tried')
-          return said && { tries: said.args[0], greeting: heard.find(h => h.actionId === 'hello').args[0], arrived: [...arrived] }
+          const hello = heard.find(h => h.actionId === 'hello')
+          return said && { tries: said.args[0], greeting: hello.args[0], framed: hello.args[2], arrived: [...arrived] }
         },
       })
     } finally {
@@ -231,11 +249,24 @@ describe('the exported pages in Chrome', { skip: !chrome && !process.env.CI && `
   }
 
   test('a hostile page loads nothing, near or far', async () => {
-    const { tries, greeting, arrived } = await hostile(www)
+    const { tries, greeting, framed, arrived } = await hostile(www)
     assert.equal(greeting, 'a `greeting` "with" ${marks}')
     assert.equal(tries.length, 10)
     assert.deepEqual(tries.filter(t => !t.stopped), [])
     assert.deepEqual(arrived, [])
+    assert.match(tries.find(t => t.what === 'frame the file beside it').detail, /it never said it loaded: the policy refused it$/)
+
+    // The control on a device: that page's own function, in a page with no policy.
+    const beside = pathToFileURL(pageOf(www, 'A page to be framed')).href
+    const control = async (name, url) => {
+      const file = join(mkdtempSync(join(scratch, 'control-')), name)
+      writeFileSync(file, controlPage(framed, url))
+      return await openPage(file, { names: [], props: {}, until: heard => heard.find(h => h.type === CONTROL) })
+    }
+    const [loaded, missing] = await Promise.all([control('control.html', beside), control('missing.html', beside.replace(/[^/]+$/, 'none.html'))])
+    assert.equal(loaded.stopped, false, loaded.detail)
+    assert.match(loaded.detail, /^it loaded, and said so in \d+ ms$/)
+    assert.equal(missing.stopped, true, 'a frame that loads nothing is not taken for one that did')
   })
 
   test('without the policy the same page gets out, so the tries are real', async () => {
@@ -244,7 +275,7 @@ describe('the exported pages in Chrome', { skip: !chrome && !process.env.CI && `
     for (const f of readdirSync(open).filter(f => f.endsWith('.js'))) writeFileSync(join(open, f), readFileSync(join(open, f), 'utf8').replace(/httpEquiv=(["'`])Content-Security-Policy\1/, "httpEquiv='none'"))
     const { tries, arrived } = await hostile(open)
     const out = tries.filter(t => !t.stopped).map(t => t.what)
-    for (const what of ['fetch the computer', 'XHR to the computer', 'fetch the file beside it', 'XHR the file beside it']) {
+    for (const what of ['fetch the computer', 'XHR to the computer', 'fetch the file beside it', 'XHR the file beside it', 'frame the file beside it']) {
       assert.ok(out.includes(what), `${what} got out: ${JSON.stringify(tries)}`)
     }
     for (const path of ['fetch', 'xhr', 'image', 'frame', 'script']) assert.ok(arrived.includes(`/lock/${path}`), `${path} arrived`)

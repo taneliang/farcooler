@@ -44,12 +44,15 @@ const testSetup = path.resolve(__dirname, 'src/test-setup')
 if (testBuild.on() && process.argv.includes('export:embed')) testBuild.checkPrebuilt(__dirname, process.argv[process.argv.indexOf('--platform') + 1])
 const fcWeb = { 'fc-web': 'farcooler_web.js', 'fc-web-bytes': 'bytes.js' }
 const locked = { native: path.resolve(__dirname, 'src/dom/web-view.tsx'), web: path.resolve(__dirname, 'src/dom/page.tsx') }
+/// The page lock's control, which has to have no lock (ov-2065). In a test build only.
+const unlocked = path.join(testSetup, 'Unlocked.tsx')
 /// The lock's file for `name`, or null. The files that lock are the ones given the real thing.
 const lock = (from, name, platform) => {
   const web = platform === 'web'
   if (!web && name === '@expo/dom-webview') return { type: 'empty' }
   if (name !== (web ? 'expo/dom/internal' : 'react-native-webview')) return null
   const filePath = web ? locked.web : locked.native
+  if (!web && testBuild.on() && from === unlocked) return null
   return from === filePath ? null : { type: 'sourceFile', filePath }
 }
 const resolveRequest = config.resolver.resolveRequest

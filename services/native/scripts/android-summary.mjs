@@ -14,13 +14,13 @@ const said = (walk, what) => {
   const entry = json(join(dir, walk, 'local-log.json'))?.filter(e => e.what === what).at(-1)
   return entry ? `${entry.ok ? 'ok' : 'refused'}: ${entry.text}` : 'not reached'
 }
-// lock-walk.sh's own words for one go: how many tries were stopped, and what it held against it.
+// lock-walk.sh's own words for one go: how many tries were stopped, and what it held against it, a control that didn't get out included.
 const locked = name => {
   const text = read(join(dir, 'lock', `${name}.txt`))
   if (text === null) return 'not reached'
   const lines = text.trim().split('\n')
   const tries = lines.filter(l => /^(stopped|GOT OUT) /.test(l))
-  const rest = lines.filter(l => !/^(stopped |page \d)/.test(l))
+  const rest = lines.filter(l => !/^(stopped |control |page \d)/.test(l))
   return `${tries.filter(l => l.startsWith('stopped')).length} of 14 tries stopped${rest.length ? `; **failed**: ${rest.join('; ')}` : ''}`
 }
 const pane = existsSync(join(dir, 'pane')) ? readdirSync(join(dir, 'pane')) : []
