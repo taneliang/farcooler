@@ -301,12 +301,12 @@ fn invitation(by: Option<String>, name: &str, level: &str) -> String {
 /// had this build, so "none noted" is not "never".
 fn device_used(at: i64, now: i64) -> String {
     if at <= 0 {
-        return "No sign-in noted yet".into();
+        return "No use noted yet".into();
     }
     let minutes = (now - at).div_euclid(60_000);
-    let ago = |n: i64, unit: &str| format!("Last signed in {n} {unit}{} ago", if n == 1 { "" } else { "s" });
+    let ago = |n: i64, unit: &str| format!("Last used {n} {unit}{} ago", if n == 1 { "" } else { "s" });
     match minutes {
-        ..2 => "Last signed in just now".into(),
+        ..2 => "Last used just now".into(),
         2..120 => ago(minutes, "minute"),
         _ => match minutes / 60 {
             hours @ ..48 => ago(hours, "hour"),
@@ -539,14 +539,14 @@ mod tests {
     }
 
     #[test]
-    fn a_device_says_when_it_last_signed_in_on_a_runner() {
+    fn a_device_says_when_it_was_last_used_on_a_runner() {
         const MIN: i64 = 60_000;
         let at = |ago: i64| words(Say::DeviceUsed { at: 10_000 * MIN - ago * MIN, now: 10_000 * MIN });
-        assert_eq!(words(Say::DeviceUsed { at: 0, now: 10_000 * MIN }), "No sign-in noted yet");
-        assert_eq!(at(1), "Last signed in just now");
-        assert_eq!(at(90), "Last signed in 90 minutes ago");
-        assert_eq!(at(3 * 60), "Last signed in 3 hours ago");
-        assert_eq!(at(50 * 60), "Last signed in 2 days ago");
+        assert_eq!(words(Say::DeviceUsed { at: 0, now: 10_000 * MIN }), "No use noted yet");
+        assert_eq!(at(1), "Last used just now");
+        assert_eq!(at(90), "Last used 90 minutes ago");
+        assert_eq!(at(3 * 60), "Last used 3 hours ago");
+        assert_eq!(at(50 * 60), "Last used 2 days ago");
     }
 
     #[test]

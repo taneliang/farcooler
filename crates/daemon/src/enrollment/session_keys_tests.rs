@@ -183,6 +183,22 @@ async fn a_passkey_login_enrolls_a_session_key_at_its_own_scope_for_seven_days()
     assert_eq!(rows[0].session_keys, vec![key]);
 }
 
+/// ov-1957: a passkey's row says when it last opened this runner, and a runner
+/// it is admitted to but never opened says 0, whatever it did elsewhere.
+#[tokio::test]
+async fn the_list_says_when_a_passkey_was_last_used_on_this_runner_alone() {
+    let (used, unused) = (browser().await, browser().await);
+    let before = now_millis();
+    let conn = used.conn(WEB);
+    let rows = web_row(&conn).await;
+    assert!((before..=now_millis()).contains(&rows[0].last_used_at), "{rows:?}");
+
+    let elsewhere = crate::enrollment::list(&unused.svc).await.unwrap();
+    let row = elsewhere.items.iter().find(|c| c.client_id == WEB).expect("admitted there too");
+    assert!(row.passkey);
+    assert_eq!(row.last_used_at, 0);
+}
+
 /// ov-1944: the list says when each key was made and when it last logged in,
 /// and a revoked key is refused on the next connection while its sibling and
 /// the passkey go on.

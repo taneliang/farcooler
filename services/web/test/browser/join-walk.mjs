@@ -462,6 +462,8 @@ export async function revokeWalk(stub) {
   await sheet.locator('#devices-close').click()
   await runCommand(a, 'Devices')
   await sheet.locator('#devices-list li').first().waitFor(wait)
+  // This browser opened the runner a moment ago, and the runner noted it (ov-1957).
+  await sheet.locator('#devices-list li').first().filter({ hasText: /Last used (just now|\d+ minutes ago)/ }).waitFor(wait)
   await fits(a, 'Devices')
   await shot(a, 'devices')
   // This browser's own code is refused, before any passkey prompt.
