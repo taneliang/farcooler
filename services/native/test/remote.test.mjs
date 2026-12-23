@@ -20,6 +20,7 @@ import { makePasskey, passkeyAssert, sessionKey } from '../src/signin/device.ts'
 import { fingerprintOf } from '../src/signin/fingerprint.ts'
 import { installPinCrypto, pinCrypto } from '../src/signin/web-crypto.ts'
 import { fromB64, pointOf, toB64, toB64url } from '../src/signin/webauthn.ts'
+import { bridgedPages } from '../src/runner/pages.ts'
 import { remoteRunner, remoteSource } from '../src/runner/remote.ts'
 import { sshLogin } from '../src/test-setup/alone.ts'
 import { CERT, iphone, phone as android } from './phone.mjs'
@@ -596,6 +597,10 @@ test('the source stops for the person instead of dialing again, and a press trie
   assert.deepEqual(source.status, { state: 'stopped', why: 'passkey_needed' })
   assert.equal(due.length, 0)
   assert.equal(source.workspace, null)
+  // A ticket's embedded pages ask the session this side holds, through each loss (ov-2072).
+  const pages = bridgedPages({ call: async (name, arg) => JSON.stringify({ out: [name, JSON.parse(arg)] }), events: new Set(), link: () => source.link, onLink: source.onStatus, closed: 'Gone.' })
+  const asks = () => pages.ask('pageTerminals', { terminal: 'a' })
+  assert.deepEqual(await asks(), { said: 'Gone.' })
   source.again()
   await dialed(source)
   assert.equal(source.status.state, 'live')
@@ -604,13 +609,17 @@ test('the source stops for the person instead of dialing again, and a press trie
   await keyKept(1)
   // Lost: dialed again by itself, on the session key.
   const link = page.calls.filter(([name]) => name === 'linkEnroll').at(-1)[1].link
+  assert.deepEqual(await asks(), { out: ['pageTerminals', { terminal: 'a', link }] })
   for (const hear of host.events) hear(link, '{"kind":"lost"}')
   assert.equal(source.status.state, 'lost')
   assert.equal(source.workspace, 'w1', 'the Board and the pane stay on the runner\'s workspace')
+  assert.deepEqual(await asks(), { said: 'Gone.' })
   due.shift().run()
   await dialed(source)
   assert.equal(source.status.state, 'live')
   assert.deepEqual(asked.map(([kind]) => kind), ['passkey', 'session'])
+  assert.notEqual(source.link, link)
+  assert.deepEqual(await asks(), { out: ['pageTerminals', { terminal: 'a', link: source.link }] })
   admits.session = null
   source.dispose()
   assert.equal(host.remote, null)

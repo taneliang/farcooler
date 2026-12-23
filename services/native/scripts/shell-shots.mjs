@@ -14,12 +14,13 @@
 //   changes with Approve or Request changes, each inside the page and beside
 //   the docked orchestrator, with one filled button in the window; every tab's
 //   content starts and ends where the title does, 16 px in; Rename and Close
-//   each show a Cancel and a ✕, which change nothing;
+//   each show a Cancel and a ✕, which change nothing; with no agent on it, the
+//   agents to pick are in rows of their own over Start agent, which is filled;
 // - the Board has a phone's rows where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list.
 //
 //   npx expo export --platform web --output-dir DIR
-//   node scripts/shell-shots.mjs DIR --out SHOTS
+//   node scripts/shell-shots.mjs DIR --out SHOTS [--only REGEX]
 //
 // Not a device: the layout is react-native-web's flexbox and the text is
 // Chromium's. On a Simulator: scripts/ios-shell-shots.sh.
@@ -34,6 +35,7 @@ import { extname, join, resolve } from 'node:path'
 const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright-core')
 const dir = resolve(process.argv[2])
 const out = resolve(process.argv[process.argv.indexOf('--out') + 1])
+const only = new RegExp(process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '')
 mkdirSync(out, { recursive: true })
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm', '.ttf': 'font/ttf' }
@@ -60,6 +62,7 @@ async function open(width, height, colorScheme = 'light', at = 'needs') {
   return { context, page, errors }
 }
 async function test(name, run) {
+  if (!only.test(name)) return
   try { await run(); console.log(`ok   ${name}`) } catch (error) {
     failures.push(name)
     console.log(`FAIL ${name}: ${String(error.message).split('\n').slice(0, 6).join(' ')}`)
@@ -136,6 +139,16 @@ const sizes = async colorScheme => {
   }
 }
 
+/// Filled buttons with words in the window, whichever tree drew them.
+const filledIn = page => page.evaluate(() => {
+  const accent = document.createElement('i')
+  accent.style.color = 'var(--accent)'
+  document.body.append(accent)
+  const color = getComputedStyle(accent).color
+  accent.remove()
+  return [...document.querySelectorAll('button, [role="button"]')].filter(n => n.getClientRects().length && /\p{L}/u.test(n.textContent) && getComputedStyle(n).backgroundColor === color).map(n => n.textContent)
+})
+
 /// A ticket's four tabs, at each size.
 const ticketPages = async colorScheme => {
   for (const [width, height, , dock] of SIZES) {
@@ -144,15 +157,6 @@ const ticketPages = async colorScheme => {
       const tab = async name => { await page.getByTestId(`ticket-tab-${name}`).tap(); await page.waitForTimeout(400) }
       const shot = name => page.screenshot({ path: join(out, `native-${width}-ticket-${name}-${colorScheme}.png`) })
       const ticket = page.getByTestId('g-page')
-      /// Filled buttons in the window, whichever tree drew them.
-      const filled = () => page.evaluate(() => {
-        const accent = document.createElement('i')
-        accent.style.color = 'var(--accent)'
-        document.body.append(accent)
-        const color = getComputedStyle(accent).color
-        accent.remove()
-        return [...document.querySelectorAll('button, [role="button"]')].filter(n => n.getClientRects().length && !n.getAttribute('aria-label') && getComputedStyle(n).backgroundColor === color).map(n => n.textContent)
-      })
       /// Nothing of the page reaches past it: no sideways scroll, and each element inside the page's box (what a list clips aside).
       const whole = async () => {
         const now = await frame(page)
@@ -184,7 +188,7 @@ const ticketPages = async colorScheme => {
         assert.ok(w >= 44 && h >= 44, `${name} is ${w} x ${h}`)
       }
       await whole()
-      assert.deepEqual(await filled(), ['Allow'], "the ticket's question has the window's one filled button")
+      assert.deepEqual(await filledIn(page), ['Allow'], "the ticket's question has the window's one filled button")
       if (dock !== null) await page.getByTestId('g-pane').getByText('On the ticket').waitFor()
       await shot('activity')
       // Older lines are read as it scrolls, and a call opens to what it answered.
@@ -238,7 +242,7 @@ const ticketPages = async colorScheme => {
       await page.getByRole('button', { name: 'Request changes' }).waitFor()
       await page.waitForFunction(() => document.querySelector('.review-columns'))
       await edges(ticket.getByRole('button', { name: 'Approve' }), page.locator('.review-columns'), 'the review')
-      assert.deepEqual(await filled(), ['Approve'], "the review's Approve has it now")
+      assert.deepEqual(await filledIn(page), ['Approve'], "the review's Approve has it now")
       await whole()
       await shot('changes')
       await page.getByRole('button', { name: 'Request changes' }).tap()
@@ -255,6 +259,34 @@ const ticketPages = async colorScheme => {
   }
 }
 
+/// The Terminal tab of a ticket with no agent, at each size: the choices in rows of their own under their label, then Start
+/// agent, the window's one filled button, the docked orchestrator's question beside it included.
+const starting = async colorScheme => {
+  for (const [width, height, , dock] of SIZES.map(size => size[0] === 744 ? [768, 1024, ...size.slice(2)] : size)) {
+    await test(`starting an agent, ${width} x ${height}, ${colorScheme}`, async () => {
+      const { context, page, errors } = await open(width, height, colorScheme, 'ticket/t-1949?tab=terminal')
+      const start = page.getByRole('button', { name: 'Start agent' })
+      await start.waitFor()
+      await page.waitForTimeout(300)
+      const label = await boxOf(page.getByTestId('g-page').getByText('Agent', { exact: true }))
+      const choices = await Promise.all((await page.getByRole('radio').all()).map(boxOf))
+      const button = await boxOf(start)
+      assert.equal(choices.length, 3)
+      assert.ok(choices.every(each => each.y >= label.y + label.height), 'the choices are under their label')
+      assert.ok(button.y >= Math.max(...choices.map(each => each.y + each.height)) + 12, `Start agent is on a row below: ${JSON.stringify({ button, choices })}`)
+      assert.deepEqual([label.x, button.x], [choices[0].x, choices[0].x], 'they share an edge')
+      assert.deepEqual(await filledIn(page), ['Start agent'], 'the one filled button in the window')
+      await page.screenshot({ path: join(out, `native-${width}-ticket-start-${colorScheme}.png`) })
+      // Off that tab, the docked question has it back; on a phone the ticket's own is where it is.
+      await page.getByTestId('ticket-tab-brief').tap()
+      await page.waitForTimeout(300)
+      assert.deepEqual(await filledIn(page), dock === null ? [] : ['Allow'])
+      assert.deepEqual(errors, [])
+      await context.close()
+    })
+  }
+}
+
 const noAgent = () => test('a ticket with no agent takes a note and offers to start one; a link opens a tab', async () => {
   const { context, page, errors } = await open(390, 844, 'light', 'ticket/t-1949?tab=terminal')
   await page.getByText('Start agent').waitFor()
@@ -263,7 +295,6 @@ const noAgent = () => test('a ticket with no agent takes a note and offers to st
   // The last choice, the one that ran past the card.
   const [last, chosen] = await Promise.all(['Cursor', 'Claude Code'].map(name => boxOf(page.getByRole('radio', { name }))))
   assert.ok(last.x + last.width <= 390 - chosen.x + 1, `the choices stay in their card: ${JSON.stringify(last)}`)
-  await page.screenshot({ path: join(out, 'native-390-ticket-start-light.png') })
   await page.getByTestId('ticket-tab-activity').tap()
   assert.equal(await page.getByTestId('ticket-box').getAttribute('placeholder'), 'Add a note to ov-1949')
   // A question's reply is written on Needs you, in its field.
@@ -390,7 +421,7 @@ const board = () => test("the Board follows the page's width, and keeps its tab 
 })
 
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), onItsSide(), turning(), board(), noAgent(), menus()])
+await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), starting('light'), starting('dark'), onItsSide(), turning(), board(), noAgent(), menus()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

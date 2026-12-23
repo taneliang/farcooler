@@ -29,6 +29,7 @@ import { Phone } from '../src/account/phone.ts'
 import { Relay } from '../src/account/relay.ts'
 import { makeBridge } from '../src/core/bridge.ts'
 import { nativeGlacier } from '../src/glacier.ts'
+import { bridgedPages, CHANGES_CALLS, pagePort, TERMINAL_CALLS } from '../src/runner/pages.ts'
 import { remoteSource } from '../src/runner/remote.ts'
 import { makePasskey, passkeyAssert } from '../src/signin/device.ts'
 import { toB64url } from '../src/signin/webauthn.ts'
@@ -170,7 +171,7 @@ try {
   await phone.usePasskey()
   check('one touch of the passkey gave the runner and its pin', touches.length === 1 && phone.runners.length === 1 && phone.runners[0].host_key === hostKey, JSON.stringify(phone.runners))
 
-  const names = ['answer', 'ready', 'failed', 'wireOpen', 'wireSend', 'wireClose', 'event', 'relay', 'passkeySign', 'sessionSign']
+  const names = ['answer', 'ready', 'failed', 'wireOpen', 'wireSend', 'wireClose', 'event', 'page', 'relay', 'passkeySign', 'sessionSign']
   const view = await corePage(dir, { names, chrome: flag('--chrome', process.env.CHROME ?? 'google-chrome'), scratch, stopping })
   /// Everything this side ever tells the page.
   const told = []
@@ -178,13 +179,14 @@ try {
     told.push(arg)
     void view.inject(`window._domRefProxy.ask(${[id, call, arg].map(a => JSON.stringify(a)).join(',')})`)
   })
-  const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
+  const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set(), pages: new Set() }
   const signaled = new Set()
   view.on(async (action, args) => {
     if (action === 'answer') return bridge.answer(args[0])
     if (action === 'ready') return bridge.ready(args[0])
     if (action === 'failed') return bridge.fail(args[0])
     if (action === 'event') { for (const listener of host.events) listener(args[0], args[1]); return }
+    if (action === 'page') { for (const listener of host.pages) listener(args[0], args[1]); return }
     // With no runner in use, refused, as CoreProvider.tsx does.
     const said = action === 'relay' ? (signaled.add(args[0]), await host.remote?.relay(args[0], JSON.parse(args[1])) ?? { status: 403, body: null })
       : action === 'passkeySign' ? await host.remote?.passkeySign(args[0], args[1]) ?? { error: 'refused' }
@@ -233,6 +235,34 @@ try {
   farcooler('task', 'ask', key, '--body', 'Reached from the phone?', '--option', 'Yes', '--option', 'No')
   check('a question asked at the runner arrives while the screen is open', !!await until('the question', () => [...state().server.need.byId.values()].some(need => need.title.includes('Reached from the phone')), 20_000).catch(() => false))
 
+  // A ticket's page (ov-2072): its record, and what its embedded pages ask, over the same session.
+  const id = [...state().server.need.byId.values()].find(need => need.title.includes('Reached from the phone'))?.task
+  glacier.sync.want({ kind: 'ticket', id })
+  glacier.sync.want({ kind: 'agents', workspace: ws })
+  const ticketPage = () => state().server.page.byId.get(id)
+  check('a ticket\'s page has the runner\'s own record', (await until('the page', ticketPage))?.key === key && ticketPage().title === 'Reached from the phone?', JSON.stringify(ticketPage()))
+  const agent = await until('an agent with a terminal', () => [...state().server.agent.byId.values()].find(each => each.terminal))
+  const pages = bridgedPages({ call: bridge.call, events: host.pages, link: () => source.link, onLink: source.onStatus, closed: 'Gone.' })
+  /// Opens the terminal's page anew: whether it lists its terminal, and hears it.
+  const terminalHeard = async page => {
+    const port = pagePort(pages, page, TERMINAL_CALLS, { terminal: agent.terminal })
+    const heard = []
+    const deaf = port.listen(each => heard.push(each))
+    const listed = await port.ask('pageTerminals', '{}')
+    const attached = await port.ask('pageAttach', JSON.stringify({ stream: '1' }))
+    const bytes = await until('the terminal\'s output', () => heard.some(each => each.kind === 'output' && each.data), 15_000).catch(() => false)
+    deaf()
+    port.leave()
+    return { ok: 'out' in listed && JSON.parse(listed.out)[0]?.id === agent.terminal && 'out' in attached && bytes, listed, attached, heard: heard.length }
+  }
+  const first = await terminalHeard('1')
+  check('its terminal\'s page draws the runner\'s terminal', first.ok, first.ok ? `${first.heard} heard` : JSON.stringify(first))
+  // The ticket ready for review, which has a worktree.
+  const ready = [...state().server.need.byId.values()].find(need => need.title.startsWith('Ready for review'))?.task
+  const review = await pagePort(pages, '2', CHANGES_CALLS, { workspace: ws, ticket: ready }).ask('pageReview', JSON.stringify({ request: JSON.stringify({ view: 'changes', marks: {} }) }))
+  const read = 'out' in review ? JSON.parse(review.out) : null
+  check('a reviewed ticket\'s Changes page reads the runner\'s changes', read?.files?.length > 0, JSON.stringify(read ?? review).slice(0, 300))
+
   // ---- 2. The runner enrolled the session key on that same touch.
   const session = await until('the session key', () => phone.session('r1'), 15_000).catch(() => null)
   check('that touch also enrolled the phone\'s session key', !!session && touches.length === 2 && sessionLines().length === 1 && sessionLines()[0].includes(session.line.split(' ')[1]), JSON.stringify(notes.filter(n => n.what === 'runner: session key')))
@@ -257,6 +287,8 @@ try {
   report.reconnectMs = await drop('live')
   check('a dropped connection came back on the session key, with no prompt', touches.length === 2 && signs >= 1, `${report.reconnectMs} ms`)
   await until('Needs you live again', () => state().topics.needs?.status === 'live')
+  const again = await terminalHeard('3')
+  check('a ticket\'s terminal page is heard again on the new session', again.ok, again.ok ? `${again.heard} heard` : JSON.stringify(again))
 
   // ---- 4. A revoked key: the phone deletes it and waits; one press and one touch bring it back.
   writeFileSync(keysFile, readFileSync(keysFile, 'utf8').split('\n').filter(line => !line.includes('--session-key')).join('\n'))

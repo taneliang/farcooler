@@ -114,7 +114,8 @@ export interface TicketKit {
   Menu: ComponentType<{ label: string; entries: readonly MenuEntry[]; onSelect(id: string): void }>
   Dialog: ComponentType<TicketDialogProps>
   Picker: ComponentType<{ label: string; items: readonly { id: string; label: string; unavailable?: boolean }[]; value: string; disabled: boolean; onChange(id: string): void }>
-  Button: ComponentType<{ label: string; name?: string; tip?: string; ghost?: boolean; retry?: boolean; disabled?: boolean; loading?: boolean; onPress(): void }>
+  /// `primary`: the window's one filled button. The web draws it as any other.
+  Button: ComponentType<{ label: string; name?: string; tip?: string; primary?: boolean; ghost?: boolean; retry?: boolean; disabled?: boolean; loading?: boolean; onPress(): void }>
   Back: ComponentType<{ label: string; onPress(): void }>
   /// A box that scrolls, with a name.
   Scroll: ComponentType<{ className: string; label?: string; children: ReactNode }>
@@ -290,7 +291,7 @@ export function Ticket(props: TicketProps): ReactNode {
           {tab === 'brief' && <Brief page={page} words={words} kit={kit} s={s} />}
           {tab === 'terminal' && (running ? props.terminal(agent, page)
             : agent ? <Stopped agent={agent} kit={kit} s={s} />
-              : page.start ? <StartAgent ticket={ticket} start={page.start} line={words.terminal.none} kit={kit} s={s} /> : <Empty title={words.terminal.none} s={s} />)}
+              : page.start ? <StartAgent ticket={ticket} start={page.start} line={words.terminal.none} onPrimary={props.onPrimary} kit={kit} s={s} /> : <Empty title={words.terminal.none} s={s} />)}
           {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
         </View>
         {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} words={words} kit={kit} onClose={() => setDialog(null)} />}
@@ -376,18 +377,26 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
 }
 
 /// No agent on the ticket: why its terminal isn't here, and Start agent with the one picked (ov-2033). It opens in the
-/// ticket's worktree, or in one the core makes and names for the ticket.
-function StartAgent({ ticket, start, line, kit, s }: { ticket: string; start: NonNullable<Page['start']>; line: string; kit: TicketKit; s: Styles }): ReactNode {
+/// ticket's worktree, or in one the core makes and names for the ticket. In the app the choices are buttons too, so they
+/// have a row of their own and Start agent comes after them, filled: it holds the window's one primary while it can start.
+function StartAgent({ ticket, start, line, onPrimary, kit, s }: { ticket: string; start: NonNullable<Page['start']>; line: string; onPrimary?(held: boolean): void; kit: TicketKit; s: Styles }): ReactNode {
   const { actions } = useGlacier()
   const launch = useSelector(useMemo(() => launchOf(ticket), [ticket]))
   const [picked, pick] = useState<string | null>(null)
   // With none to pick, the first still names itself: a value no option has draws an empty box.
   const agent = picked ?? (start.agents.find(each => !each.unavailable) ?? start.agents[0])?.id ?? ''
   const off = !!start.refused || !!launch?.sending
+  const primary = (!WEB && !start.refused) || undefined
+  useEffect(() => {
+    if (!primary) return
+    onPrimary?.(true)
+    return () => onPrimary?.(false)
+  }, [primary, onPrimary])
+  const go = <kit.Button key="go" primary={primary} label={start.label} disabled={off} loading={launch?.sending} onPress={() => void actions.startAgent(ticket, agent)} />
+  const choices = <kit.Picker key="choices" label={start.agent} items={start.agents} value={agent} disabled={off} onChange={pick} />
   return (
     <Seat line={line} why={start.refused} failed={launch?.failed} s={s}>
-      <kit.Button label={start.label} disabled={off} loading={launch?.sending} onPress={() => void actions.startAgent(ticket, agent)} />
-      <kit.Picker label={start.agent} items={start.agents} value={agent} disabled={off} onChange={pick} />
+      {WEB ? [go, choices] : [choices, go]}
     </Seat>
   )
 }

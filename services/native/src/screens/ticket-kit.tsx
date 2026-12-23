@@ -146,29 +146,33 @@ function Dialog({ title, primary, dismiss, close, busy, disabled, field, body, f
 function Picker({ label, items, value, disabled, onChange }: Props<'Picker'>): ReactNode {
   const s = stylesFor(useTheme())
   return (
-    <View style={s.choices} accessibilityRole="radiogroup" accessibilityLabel={label}>
-      {items.map(item => {
-        const on = item.id === value
-        const off = disabled || !!item.unavailable
-        return (
-          <Pressable key={item.id} onPress={() => onChange(item.id)} disabled={off} accessibilityRole="radio" aria-checked={on} aria-disabled={off}
-            style={[s.choice, on && s.choiceOn, off && s.off]}>
-            <Text style={s.buttonText}>{item.label}</Text>
-          </Pressable>
-        )
-      })}
+    <View style={s.picker}>
+      {/* The group says it itself to a screen reader. */}
+      <Text style={s.label} accessibilityElementsHidden importantForAccessibility="no" aria-hidden>{label}</Text>
+      <View style={s.choices} accessibilityRole="radiogroup" accessibilityLabel={label}>
+        {items.map(item => {
+          const on = item.id === value
+          const off = disabled || !!item.unavailable
+          return (
+            <Pressable key={item.id} onPress={() => onChange(item.id)} disabled={off} accessibilityRole="radio" aria-checked={on} aria-disabled={off}
+              style={[s.choice, on && s.choiceOn, off && s.off]}>
+              <Text style={s.buttonText}>{item.label}</Text>
+            </Pressable>
+          )
+        })}
+      </View>
     </View>
   )
 }
 
-function Button({ label, name, ghost, disabled, loading, onPress }: Props<'Button'>): ReactNode {
+function Button({ label, name, primary, ghost, disabled, loading, onPress }: Props<'Button'>): ReactNode {
   const theme = useTheme()
   const s = stylesFor(theme)
   const off = !!disabled || !!loading
   return (
     <Pressable onPress={onPress} disabled={off} accessibilityRole="button" accessibilityLabel={name ?? label} aria-disabled={off} aria-busy={!!loading}
-      style={({ pressed }) => [s.button, !ghost && s.secondary, pressed && s.pressed, disabled && s.off]}>
-      {loading ? <ActivityIndicator color={theme.text} /> : <Text style={s.buttonText}>{label}</Text>}
+      style={({ pressed }) => [s.button, primary ? s.primary : !ghost && s.secondary, pressed && (primary ? s.primaryPressed : s.pressed), disabled && !loading && s.off]}>
+      {loading ? <ActivityIndicator color={primary ? theme.onAccent : theme.text} /> : <Text style={[s.buttonText, primary && s.primaryText]}>{label}</Text>}
     </Pressable>
   )
 }
@@ -231,13 +235,15 @@ const make = (t: Theme) => StyleSheet.create({
   field: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12, fontSize: 16, color: t.text, backgroundColor: t.bgCard, borderWidth: StyleSheet.hairlineWidth, borderColor: t.controlEdge },
   text: { color: t.text, fontSize: 15, lineHeight: 21 },
   danger: { color: t.dangerText },
-  // No wider than its card, so the choices wrap.
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, maxWidth: '100%' },
-  choice: { minHeight: 44, paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center', borderWidth: 1, borderColor: t.border },
+  // As wide as its card: the choices wrap in it, and what comes after is on a row below, 12 px down with the card's gap.
+  picker: { width: '100%', gap: 6, marginBottom: 4 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  choice: { minHeight: 44, paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center', borderWidth: 1, borderColor: t.borderStrong },
   choiceOn: { borderColor: t.accent, backgroundColor: t.accentSoft },
   button: { minHeight: 44, paddingHorizontal: 14, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   secondary: { backgroundColor: t.bgPanel, borderWidth: StyleSheet.hairlineWidth, borderColor: t.borderStrong },
   primary: { minWidth: 96, backgroundColor: t.accent },
+  primaryPressed: { backgroundColor: t.accentPressed },
   primaryText: { color: t.onAccent },
   buttonText: { color: t.text, fontSize: 15, fontWeight: '500' },
   off: { opacity: 0.45 },
