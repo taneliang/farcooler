@@ -126,7 +126,7 @@ const LEASE_RETRY_MS = 2_000
 const LEASE_RETRY_CEILING_MS = 30_000
 
 /// `beside` are the runners connected behind the one in front, for their
-/// Needs you alone (the old page counted every runner's asks): the `needs`
+/// Needs you alone: the `needs`
 /// topic is the union of their lists, read again on any of their
 /// `needs_you_changed`, and nothing else of theirs reaches the frame. A
 /// runner that can't be reached right now adds nothing. `name` is the runner

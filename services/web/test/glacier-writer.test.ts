@@ -89,8 +89,7 @@ function runnerWithLease() {
   return { lease, sent, calls, device, drop }
 }
 
-/// The old pages' terminal on the same connection (the split the Agents row and the palette open), as
-/// workspace-panes.ts drives it: its real TerminalWriter, over elements that only hold what they are given.
+/// Another terminal of this page's on the same connection: its real TerminalWriter, over elements that only hold what they are given.
 function split(runner: LinkedRunner) {
   const made: { hidden?: boolean; onclick?: (() => void) | null }[] = []
   vi.stubGlobal('document', { createElement: () => { const element = { setAttribute() {}, append() {}, prepend() {} }; made.push(element); return element } })

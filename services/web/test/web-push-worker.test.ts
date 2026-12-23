@@ -351,7 +351,7 @@ describe('what a sealed notice is about (ov-1926)', () => {
     expect(worker.opened).toEqual(Array(refused.length).fill('/?view=needs'))
   })
 
-  // The bug this caught: the link named the ticket and no view, so a phone read it as Home and the old pages as
+  // The bug this caught: the link named the ticket and no view, so a phone read it as Home and the app as
   // their own landing. Followed here the way the app reads it; frame-part.mjs follows it in a phone-sized Chromium.
   it("a tap on one lands on that ticket's page on the Board, on a phone and in the app's history", async () => {
     const ticket = '6f1c0d1e-0000-4000-8000-000000001899'
