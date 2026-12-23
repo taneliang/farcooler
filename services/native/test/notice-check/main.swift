@@ -15,7 +15,7 @@ func said(_ item: [String: String]) -> Any {
     guard let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: bytes(d)) else { return NSNull() }
     plain = try? Summary.open(sealed, with: key)
   }
-  guard let plain, let summary = Summary(plain) else { return NSNull() }
+  guard let opened = plain, let summary = Summary(opened) else { return NSNull() }
   let words = summary.words
   let body: Any = words.body ?? NSNull()
   return ["title": words.title, "body": body, "data": summary.data(runner: "r1")] as [String: Any]

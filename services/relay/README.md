@@ -405,7 +405,7 @@ then say nothing, aren't sent to it.
 - **`/v1/account/apns/add`** takes `{token, environment, keys}`: Apple's device
   token, which of its two services made it, and the fingerprints of the phone's
   session keys, which say whose entry is this phone's. It is kept in `app_push`
-  (migration 0043), apart from the retired apps' `devices`. 503 means the relay
+  (migration 0044), apart from the retired apps' `devices`. 503 means the relay
   has no APNs key. **`/v1/account/apns/remove`** forgets it, and so do signing
   out (`pushToken` on `/v1/auth/logout`) and `signout-all`.
 - **Apple's refusals** are kept in `web_push_refusals` too, under Apple's host

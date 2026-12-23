@@ -227,6 +227,11 @@ All were run after the rebase, on the code as committed.
 | Workflow lint, and CI's own script checks | Pass |
 
 The two skipped tests need a Mac's Swift and Java. The Swift one opens a notice
-the runner's Rust sealed, so **the extension's Swift has not been compiled or run
-yet**. CI's Simulator job does both. No Rust or web client code changed, so their
-tests weren't run.
+the runner's Rust sealed. It was run afterwards on Linux, with Swift 6.2.3 and
+Apple's swift-crypto in CryptoKit's place, and **it passes**: `Notice.swift` opens
+the runner's notice and says it in the right words. `NotificationService.swift`,
+`NoticeKeys.swift` and the three calls added to `FcDeviceModule.swift` type-check
+there against small stand-ins for Apple's Keychain and notification frameworks.
+**None of it has been built with Apple's SDK yet.** CI's Simulator job does that,
+and runs the test on a Mac, after landing. No Rust or web client code changed, so
+their tests weren't run.
