@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stands in for simctl in ios-frame.test.mjs: one device of each size, whose udid is the size's name.
+[ "$1 $2" = 'simctl list' ] || exit 0
+echo '{"devicetypes":[],"runtimes":[],"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-2":[
+  {"name":"iPhone 17 Pro","udid":"phone","isAvailable":true},
+  {"name":"iPad Air 11-inch (M3)","udid":"ipad-11","isAvailable":true},
+  {"name":"iPad mini (A17 Pro)","udid":"ipad-mini","isAvailable":true},
+  {"name":"iPad Pro 13-inch (M5)","udid":"ipad-13","isAvailable":true}]}}'

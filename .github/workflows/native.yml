@@ -76,6 +76,10 @@ jobs:
         run: |
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=HEAD~1; fi
           node scripts/fingerprint-check.mjs --base "$BASE"
+      # The image has Swift. A push or a pull request leaves this out, so it is no longer for it.
+      - name: The check of turning the device can fail
+        if: ${{ !cancelled() && inputs.shell_shots }}
+        run: FC_SWIFTC=swiftc node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types --test test/ios-frame.test.mjs
 
   # fc-web's wasm, which the app's bundle carries and nothing draws without
   # (ov-1963). Built on Linux, so the Mac installs no Rust.

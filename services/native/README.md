@@ -25,6 +25,10 @@ To take the Simulator screenshots in CI, run the Native workflow by hand with
 the `shell-shots-phone`, `shell-shots-ipad-mini` and `shell-shots-ipad-13`
 artifacts. One that failed can be run again alone, for three days.
 
+With no Mac, `FC_SWIFTC=swiftc npm test` runs that script and its UI test on
+stand-ins, and shows the turn check failing on a pane that loses its place
+(`test/ios-frame.test.mjs`).
+
 ## The test build (ov-2044)
 
 The device checks, the core's cost screen and the log the walks wait on talk to

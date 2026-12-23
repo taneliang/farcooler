@@ -1,0 +1,133 @@
+// A model of the app's orchestrator pane (ov-2060), for FrameTests.swift to read,
+// scroll and turn: the stand-in runner's own thread and questions, wrapped to the
+// pane's width. Row heights and the space round the list are estimates. FC_PANE
+// says what the pane does wrong when it is turned.
+
+import Foundation
+
+public enum Fault: String {
+  /// Nothing: the line at the top of the view stays there.
+  case none
+  /// It goes to its newest line.
+  case newest
+  /// It is 160 pt off its place.
+  case adrift
+  /// Its scroll offset stays as the rows wrap to another width, as a list does that nothing helps.
+  case offset
+  /// Its conversation isn't drawn.
+  case gone
+  /// What was typed is lost.
+  case untyped
+}
+
+@MainActor public final class Pane {
+  typealias Piece = (text: String, top: CGFloat, height: CGFloat)
+  struct Said: Decodable { let thread: [[String]]; let cards: [[String]]; let lines: [[String]] }
+
+  let fault: Fault
+  let size: String
+  let said: Said
+  var wide = false
+  var typed = ""
+  var turned = false
+  /// How far the list is from its newest line.
+  var offset: CGFloat = 0
+
+  init() {
+    let env = ProcessInfo.processInfo.environment
+    fault = Fault(rawValue: env["FC_PANE"] ?? "none")!
+    size = env["FC_DEVICE"]!
+    said = try! JSONDecoder().decode(Said.self, from: Data(contentsOf: URL(fileURLWithPath: env["FC_SAID"]!)))
+  }
+
+  func launch() { typed = ""; offset = 0; turned = false }
+
+  var screen: CGRect {
+    let (short, long): (CGFloat, CGFloat) = switch size {
+    case "phone": (393, 852)
+    case "ipad-mini": (744, 1133)
+    case "ipad-13": (1032, 1376)
+    default: fatalError("no size \(size)")
+    }
+    return CGRect(x: 0, y: 0, width: wide ? long : short, height: wide ? short : long)
+  }
+  /// The list on the screen. Docked at glacier-core's widths (select/layout.ts); a phone's is the whole screen's.
+  var box: CGRect {
+    let width: CGFloat = switch (size, wide) {
+    case ("ipad-mini", false): 340
+    case ("ipad-mini", true): 400
+    case ("ipad-13", false): 360
+    case ("ipad-13", true): 456
+    default: screen.width
+    }
+    let above: CGFloat = wide && size == "phone" ? 50 : 110
+    return CGRect(x: screen.width - width, y: above, width: width, height: screen.height - above - 90)
+  }
+  /// The thread, then the open questions under it: cards, or a line each beside Needs you.
+  var rows: [[String]] {
+    if fault == .gone && turned { return [] }
+    return said.thread + (size == "phone" ? said.cards : said.lines)
+  }
+
+  /// Each row's pieces, by how far each is from the content's top, and the content's height.
+  func laidOut() -> (rows: [[Piece]], height: CGFloat) {
+    let perLine = max(1, Int((box.width - 32) / 7.5))
+    var y: CGFloat = 12
+    let rows = rows.map { row in
+      let pieces = row.map { text in
+        let height = 22 * CGFloat((text.count + perLine - 1) / perLine)
+        defer { y += height + 8 }
+        return (text: text, top: y, height: height)
+      }
+      y += 12
+      return pieces
+    }
+    return (rows, y)
+  }
+  var top: CGFloat { laidOut().height - box.height - offset }
+  func scroll(to wanted: CGFloat) { offset = min(max(0, wanted), max(0, laidOut().height - box.height)) }
+
+  func drag(from: CGPoint, to: CGPoint) {
+    guard box.contains(from) else { return }
+    let by = to.y - from.y
+    scroll(to: offset + (by > 0 ? max(0, by - 10) : min(0, by + 10))) // a pull's first 10 pt only start it
+  }
+
+  private func bottom(_ row: [Piece]) -> CGFloat { row.last!.top + row.last!.height }
+
+  func turn(to side: Bool) {
+    guard side != wide else { return }
+    // The row at the top of the view, and how far through it that is.
+    let line = top + 12
+    let before = laidOut().rows
+    let at = before.firstIndex { bottom($0) > line }
+    let through = at.map { (line - before[$0][0].top) / (bottom(before[$0]) - before[$0][0].top) }
+    wide = side
+    turned = true
+    if fault == .untyped { typed = "" }
+    if fault == .newest { offset = 0 }
+    guard offset > 0, fault != .offset, let at, let through else { return scroll(to: offset) }
+    let after = laidOut()
+    let row = after.rows[at]
+    let place = row[0].top + through * (bottom(row) - row[0].top)
+    scroll(to: after.height - box.height - (place - 12) + (fault == .adrift ? 160 : 0))
+  }
+
+  func snapshot() -> XCUIElementSnapshot {
+    let box = box, top = top
+    var texts: [XCUIElementSnapshot] = []
+    for row in laidOut().rows {
+      for piece in row {
+        // A list draws the rows near its view and no more.
+        let y = piece.top - top
+        guard y + piece.height > -box.height, y < 2 * box.height else { continue }
+        let frame = CGRect(x: box.minX + 16, y: box.minY + y, width: box.width - 32, height: piece.height)
+        texts.append(Node(elementType: .staticText, label: piece.text, frame: frame))
+      }
+    }
+    let list = Node(elementType: .scrollView, frame: box, children: [Node(elementType: .other, frame: box, children: texts)])
+    return Node(elementType: .other, frame: box, children: [Node(elementType: .staticText, label: "Orchestrator", frame: .zero), list])
+  }
+}
+
+@MainActor let pane = Pane()

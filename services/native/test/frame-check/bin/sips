@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stands in for sips in ios-frame.test.mjs: a stand-in picture is a file that says its size.
+[ "$1" = -g ] || exit 0
+read -r wide tall < "${!#}" || true
+echo "  pixelWidth: $wide"
+echo "  pixelHeight: $tall"

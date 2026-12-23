@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Stands in for Xcode in ios-frame.test.mjs: builds the UI test on the stand-ins,
+# and runs the tests asked for, each in a process of its own.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+only=()
+for arg in "$@"; do
+  case $arg in
+    -only-testing:*) only+=("${arg##*/}") ;;
+    id=*) export FC_DEVICE=${arg#id=} ;;
+  esac
+  case ${was-} in
+    -derivedDataPath) products=$arg/Build/Products ;;
+    -xctestrun) products=$(dirname "$arg") ;;
+  esac
+  was=$arg
+done
+if [ "$1" = build-for-testing ]; then
+  frame=$here/../../scripts/ios-frame
+  mkdir -p "$products" && cd "$products"
+  "$FC_SWIFTC" -swift-version 5 -parse-as-library -module-name XCTest -emit-module -emit-module-path XCTest.swiftmodule \
+    -wmo -c "$here/XCTest.swift" "$here/Pane.swift" -o stand-in.o
+  "$FC_SWIFTC" -swift-version 5 -parse-as-library -module-name Frame -I . "$here/Run.swift" "$frame/FrameTests.swift" "$frame/Reading.swift" stand-in.o -o check
+  : > Frame.xctestrun
+  exit
+fi
+[ "$1" = test-without-building ]
+for name in FC_OUT FC_SIZE FC_LOOK; do
+  from=TEST_RUNNER_$name
+  [ -z "${!from-}" ] || export "$name=${!from}"
+done
+code=0
+for test in "${only[@]}"; do "$products/check" "$test" || code=65; done
+exit "$code"

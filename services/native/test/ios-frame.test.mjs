@@ -1,0 +1,100 @@
+// The Simulator run's check of turning the device (ov-2060), with no Mac:
+// scripts/ios-shell-shots.sh and scripts/ios-frame on the stand-ins in
+// frame-check. It passes a pane that keeps its place and what is typed, and
+// fails one that doesn't. The stand-ins are ours, so this says that the check
+// can tell the two apart, and nothing about iOS.
+//
+// FC_SWIFTC names a Swift compiler; without it only the words are checked.
+// native.yml gives one on a `shell_shots` run and on no other.
+
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { test } from 'node:test'
+
+import { needsList, orchestratorThread } from '../src/fixture.ts'
+import { blocks } from '../src/prose.ts'
+
+const app = resolve(import.meta.dirname, '..')
+const swiftc = process.env.FC_SWIFTC
+const SIZES = ['phone', 'ipad-mini', 'ipad-13']
+
+/// Each row's pieces of text, as the pane draws them.
+const thread = orchestratorThread().map(row => row.kind === 'turn' ? [row.text]
+  : blocks(row.text).flatMap(block => [...block.kind === 'item' ? [block.mark] : [], block.spans.map(span => span.text).join('')]))
+/// The open questions, the newest last: a card each, and the one line each has beside Needs you.
+const items = needsList(0).items.toReversed()
+const who = item => item.terminal ? `${item.terminal.label} agent asks` : `${item.task.key} needs your decision`
+const said = {
+  thread,
+  cards: items.map(item => [who(item), ...item.question.split('\n\n'), ...item.detail ? [item.detail] : [], item.actions.map(action => action.title).join(' ')]),
+  lines: items.map(item => [`${who(item)}: ${item.question.split('\n\n')[0]}`]),
+}
+
+test('the UI test knows every row of the stand-in\'s thread by its words', () => {
+  const swift = readFileSync(join(app, 'scripts/ios-frame/Reading.swift'), 'utf8')
+  const starts = swift.match(/let rowStarts: \[\[String\]\] = \[\n([\s\S]*?)\n\]/)[1].split('\n').map(line => JSON.parse(line.trim().replace(/,$/, '')))
+  const rowOf = text => starts.findIndex(row => row.some(start => text.startsWith(start)))
+  thread.forEach((pieces, i) => {
+    const words = pieces.filter(text => /\w/.test(text)) // a list item's mark is a piece too
+    assert.deepEqual(words.map(rowOf), words.map(() => i % starts.length), pieces.join(' / '))
+  })
+  assert.ok(items.at(-1).detail.startsWith('The command reads and writes only'), 'the newest question, which atNewest looks for')
+  assert.ok(items.at(-1).question.startsWith('Allow `cargo test'))
+})
+
+test('turning the device: a pane that keeps its place passes, and one that doesn\'t fails', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler' }, t => {
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-frame-'))
+  try {
+    const script = join(app, 'scripts/ios-shell-shots.sh'), tests = join(scratch, 'tests')
+    writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
+    const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json') }
+    execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
+
+    const run = fault => {
+      const out = join(scratch, fault)
+      const { status, stdout, stderr } = spawnSync(script, ['shoot', 'App.app', tests, out], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
+      const files = readdirSync(out)
+      // Taken first, so a failed check loses none.
+      assert.deepEqual(files.filter(name => name.endsWith('.png')).sort(), SIZES.flatMap(size => ['', '-landscape'].flatMap(side =>
+        ['needs', 'board', 'orchestrator'].flatMap(screen => ['light', 'dark'].map(look => `ios-${size}${side}-${screen}-${look}.png`)))).sort(), stdout + stderr)
+      for (const name of files.filter(name => name.endsWith('.png'))) {
+        const [wide, tall] = readFileSync(join(out, name), 'utf8').split(' ').map(Number)
+        assert.equal(wide > tall, name.includes('-landscape-'), `${name} is ${wide} by ${tall}`)
+      }
+      assert.deepEqual(files.filter(name => name.endsWith('.log')).sort(), SIZES.flatMap(size => ['light', 'dark', 'turning'].map(part => `${size}-${part}.log`)).sort())
+      return { status, log: size => readFileSync(join(out, `${size}-turning.log`), 'utf8') }
+    }
+
+    const kept = run('none')
+    for (const size of SIZES) {
+      const log = kept.log(size)
+      assert.match(log, /testTurningKeepsThePlace\]' passed[\s\S]*testTurningKeepsWhatIsTyped\]' passed/, log)
+      t.diagnostic(`${size}: ${log.match(/^turned to 3: .*/m)[0]}`)
+    }
+    assert.equal(kept.status, 0)
+
+    const place = 'testTurningKeepsThePlace', typed = 'testTurningKeepsWhatIsTyped'
+    for (const [fault, failing, other, words] of [
+      ['newest', place, typed, /turned to 3: the conversation is gone, was row/],
+      ['adrift', place, typed, /error: XCTAssertEqual failed: .*turned to 3/],
+      ['offset', place, typed, /error: XCT.*turned to 3/],
+      ['gone', place, typed, /error: XCTAssertTrue failed - turned to 3, not at the newest line/],
+      ['untyped', typed, place, /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - turned to 3/],
+    ]) {
+      const { status, log } = run(fault)
+      assert.equal(status, 1, `a pane with the fault '${fault}' passed`)
+      for (const size of SIZES) {
+        const said = log(size)
+        assert.match(said, words, `${fault}, ${size}: ${said}`)
+        assert.ok(!said.includes(`${failing}]' passed`), `${fault}, ${size}: ${said}`)
+        assert.ok(said.includes(`${other}]' passed`), `${fault}, ${size}: ${said}`)
+        t.diagnostic(`${fault}, ${size}: ${said.match(/error: .*/)[0]}`)
+      }
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
