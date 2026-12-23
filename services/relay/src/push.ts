@@ -105,7 +105,7 @@ export function isEnvironment(value: unknown): value is Environment {
 /// Anything that is not 'development' is production, and that includes NULL:
 /// every device registered before the column existed was registered by a build
 /// that could only have been talking to the production service.
-function apnsHost(environment: string | null | undefined): string {
+export function apnsHost(environment: string | null | undefined): string {
   return environment === 'development' ? 'api.sandbox.push.apple.com' : 'api.push.apple.com'
 }
 
@@ -680,7 +680,7 @@ export async function sendLiveActivity(
 /// minting one per notification gets the sender throttled.
 let cachedApns: { at: number; jwt: string } | null = null
 
-async function apnsToken(env: any): Promise<string> {
+export async function apnsToken(env: any): Promise<string> {
   if (cachedApns && Date.now() - cachedApns.at < 30 * 60_000) return cachedApns.jwt
 
   const header = { alg: 'ES256', kid: env.APNS_KEY_ID }

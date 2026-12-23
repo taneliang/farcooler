@@ -35,7 +35,8 @@ import { pulseTurns } from './pulse-turns'
 import { pruneSessionsSeen } from './session-prune'
 import { recordDailyActiveRunners } from './usage-counts'
 import { type Machine } from './needs-total'
-import { configureWebPush, forget, forgetNeeds, listNotices, sealedOf, wakeBrowsers, wakeFor } from './web-push'
+import { configureWebPush, forget, forgetNeeds, listNotices, sealedOf, wakeFor } from './web-push'
+import { configureAppPush, wakeOwner } from './app-push'
 import { type PasskeyConfig } from './sshsig'
 import { signOutEverywhere } from './signout'
 import {
@@ -174,6 +175,9 @@ export default {
         case '/v1/account/web-push/add':
         case '/v1/account/web-push/remove':
           return await configureWebPush(request, env, url.pathname.split('/').at(-1)!)
+        case '/v1/account/apns/add':
+        case '/v1/account/apns/remove':
+          return await configureAppPush(request, env, url.pathname.split('/').at(-1)!)
         case '/v1/account/notices':
           return await listNotices(request, env)
         case '/v1/account/signout-all':
@@ -632,7 +636,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
   const wake = wakeFor(body, kind, event, quiet)
   if (body.web === 'main_green') await forget(env, daemon.account_id, 'main_red', install)
   const sealed = sealedOf(body.sealed)
-  let woken = wake && wakeBrowsers(env, daemon.account_id, wake, fetch, sealed, install).catch(() => null)
+  let woken = wake && wakeOwner(env, daemon.account_id, wake, sealed, install).catch(() => null)
   if (woken) ctx?.waitUntil(woken)
   if (alerts && body.status !== 'working' && !quiet) {
     for (const device of devices.results ?? []) {
@@ -717,7 +721,7 @@ async function notify(request: Request, env: Env, ctx?: ExecutionContext): Promi
       // daemon stamps a count on every notice, told again or not.
       const changed = await rememberAsk(env, daemon, install, body)
       if (changed !== null && body.ask && body.alert !== false) {
-        woken = wakeBrowsers(env, daemon.account_id, 'needs_you', fetch, sealed, install).catch(() => null)
+        woken = wakeOwner(env, daemon.account_id, 'needs_you', sealed, install).catch(() => null)
         ctx?.waitUntil(woken)
       }
       const counted = (needsYou !== null && needsYou !== told) || reviewsMoved

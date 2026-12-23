@@ -68,12 +68,12 @@ async function authorize(key: CryptoKey, origin: string): Promise<string> {
 
 /// How long the push service keeps a wake-up for a browser it can't reach
 /// (ov-1545). One `topic`, so what waits is the newest one, not a pile.
-const holdSeconds = 24 * 60 * 60
+export const holdSeconds = 24 * 60 * 60
 
 /// A push service's words, safe to keep: no address, no key, no token. A
 /// service may quote what it was sent, so any address, any long unbroken run,
 /// and any piece of 8 or more characters of what we sent goes.
-function scrub(text: string, sent: string[]): string {
+export function scrub(text: string, sent: string[]): string {
   return text
     .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, '[redacted]')
     .replace(/[A-Za-z0-9_+/=.:~%-]{8,}/g, run => {
@@ -87,8 +87,10 @@ function scrub(text: string, sent: string[]): string {
 
 /// Keeps a refusal where it can be read afterwards (ov-1556): Workers Logs, and
 /// `web_push_refusals` (README, "Refused Web Pushes"). `host` and `reason`
-/// must already be free of the subscription's address and of every key.
-async function refused(env: Env, account: string, host: string, status: number, reason: string): Promise<void> {
+/// must already be free of the subscription's address and of every key. APNs'
+/// are kept here too (app-push.ts), under Apple's host.
+export interface Refusal { host: string; status: number; reason: string }
+export async function refused(env: Env, account: string, { host, status, reason }: Refusal): Promise<void> {
   console.error('web push refused', host, status, reason)
   await env.DB.prepare(`
     INSERT INTO web_push_refusals (account_id, host, status, reason, last_at) VALUES (?, ?, ?, ?, ?)
@@ -97,7 +99,7 @@ async function refused(env: Env, account: string, host: string, status: number, 
 }
 
 /// An error's class, which says what broke and quotes nothing.
-function kind(error: unknown): string {
+export function kind(error: unknown): string {
   return error instanceof Error ? error.name : 'Error'
 }
 
@@ -121,7 +123,7 @@ export async function deliverWebPush(env: Env, account: string, send = fetch, to
   } catch (error) {
     // The class alone: a parser's message quotes the text it choked on, which
     // here is the private key.
-    await refused(env, account, '', 0, `The relay couldn’t read its Web Push key (${kind(error)})`)
+    await refused(env, account, { host: '', status: 0, reason: `The relay couldn’t read its Web Push key (${kind(error)})` })
     return { taken: 0, refused: results.length }
   }
   await Promise.allSettled(results.map(async ({ endpoint }) => {
@@ -149,7 +151,7 @@ export async function deliverWebPush(env: Env, account: string, send = fetch, to
         },
       })
     } catch (error) {
-      await refused(env, account, url.hostname, 0, scrub(`${kind(error)}: ${error instanceof Error ? error.message : ''}`, sent))
+      await refused(env, account, { host: url.hostname, status: 0, reason: scrub(`${kind(error)}: ${error instanceof Error ? error.message : ''}`, sent) })
       return
     }
     if (response.ok) {
@@ -161,26 +163,29 @@ export async function deliverWebPush(env: Env, account: string, send = fetch, to
       await env.DB.prepare('DELETE FROM web_push WHERE account_id = ? AND endpoint = ?').bind(account, endpoint).run()
     }
     const body = await response.text().catch(() => '')
-    await refused(env, account, url.hostname, response.status, scrub(body || response.statusText, sent))
+    await refused(env, account, { host: url.hostname, status: response.status, reason: scrub(body || response.statusText, sent) })
   }))
   return woken
 }
 
 /// What a runner's notice may wake browsers for, and the fixed words each is
-/// shown in: a runner chooses which, never what it says.
-const WAKES = {
-  needs_you: { topic: 'needs-you', title: 'Far Cooler', body: 'Something needs your attention.' },
+/// shown in: a runner chooses which, never what it says. `sealedOnly`: the
+/// words say nothing by themselves, so a phone that can't open it isn't sent one
+/// (app-push.ts; a browser's push can't say beforehand whether it will).
+export const WAKES = {
+  needs_you: { topic: 'needs-you', title: 'Far Cooler', body: 'Something needs your attention.', sealedOnly: false },
   orchestrator_finished: {
     topic: 'orchestrator-finished',
     title: 'Orchestrator finished',
     body: 'Its turn ended. Open Far Cooler to read it.',
+    sealedOnly: false,
   },
   // Sent only sealed (ov-1926), so a browser that can't open one says what it
   // always has.
-  landed: { topic: 'landed', title: 'Far Cooler', body: 'Something needs your attention.' },
-  main_red: { topic: 'main-red', title: 'Far Cooler', body: 'Something needs your attention.' },
+  landed: { topic: 'landed', title: 'Far Cooler', body: 'Something needs your attention.', sealedOnly: true },
+  main_red: { topic: 'main-red', title: 'Far Cooler', body: 'Something needs your attention.', sealedOnly: true },
   // Work a usage limit had stopped is going again (ov-2052).
-  resumed: { topic: 'resumed', title: 'Far Cooler', body: 'Something needs your attention.' },
+  resumed: { topic: 'resumed', title: 'Far Cooler', body: 'Something needs your attention.', sealedOnly: true },
 } as const
 export type Wake = keyof typeof WAKES
 /// The most wake notices `listNotices` hands back: one of each kind for each
@@ -211,7 +216,7 @@ export function wakeFor(
 /// The most browsers a wake is sealed to (crates/daemon `notice_seal::MOST`).
 const SEALED_MOST = 8
 /// A session key's fingerprint, as `ssh-keygen -l` writes a P-256 key's.
-const SEALED_KEY = /^SHA256:[A-Za-z0-9+/]{43}$/
+export const SEALED_KEY = /^SHA256:[A-Za-z0-9+/]{43}$/
 /// base64url of an ephemeral point, a nonce, at least a tag, and at most a
 /// 2 KiB summary.
 const SEALED_TEXT = /^[A-Za-z0-9_-]{124,2900}$/

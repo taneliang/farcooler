@@ -94,6 +94,7 @@ export async function endEverySession(env: Env, session: Session, pushToken: unk
     env.DB.prepare(`DELETE FROM live_activities WHERE account_id = ?`).bind(account),
     env.DB.prepare(`DELETE FROM install_cards WHERE account_id = ?`).bind(account),
     env.DB.prepare(`DELETE FROM web_push WHERE account_id = ?`).bind(account),
+    env.DB.prepare(`DELETE FROM app_push WHERE account_id = ?`).bind(account),
   ])
   // And every signaling session a device of the account opened before the
   // stamp ends now, not when it times out (ov-1549): `recheck` refuses a

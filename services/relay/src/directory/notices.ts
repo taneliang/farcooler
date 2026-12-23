@@ -101,6 +101,6 @@ export async function tellAccount(
 /// is for the pulse token. True when a token was given.
 export async function forgetInstall(env: Env, token: unknown): Promise<boolean> {
   if (typeof token !== 'string' || !token || token.length > 4096) return false
-  await env.DB.prepare(`DELETE FROM devices WHERE push_token = ?`).bind(token).run()
+  await env.DB.batch(['DELETE FROM devices WHERE push_token = ?', 'DELETE FROM app_push WHERE token = ?'].map(sql => env.DB.prepare(sql).bind(token)))
   return true
 }
