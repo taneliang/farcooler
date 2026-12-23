@@ -29,28 +29,36 @@ final class FrameTests: XCTestCase {
   /// Turned and turned back, the thread has the same line at the top of its view.
   func testTurningKeepsThePlace() throws {
     open("orchestrator")
-    // At the newest line it stays there. Those lines are also what a list that lost its place would show.
-    let upright = try read()
-    turn(.landscapeLeft)
-    let sideways = try read()
-    turn(.portrait)
-    XCTAssertEqual(try read().row, upright.row, "at the newest line it stays there")
-
-    // Back through the thread, until the top of the view is well inside an answer: at a row's edge, a point's rounding would change the row.
-    var was = upright
-    for pull in 0..<20 {
-      drag(by: pull < 3 ? 0.5 : 0.12)
-      was = try read()
-      if pull >= 2, was.row % 2 == 1, ![upright.row, sideways.row].contains(was.row), (0.2...0.8).contains(was.through) { break }
+    // It opens at its newest line, the last of the stand-in's open questions, and stays there.
+    for side in [UIDeviceOrientation.portrait, .landscapeLeft, .portrait] {
+      turn(side)
+      let (box, pieces) = try thread()
+      XCTAssertTrue(atNewest(box, pieces), "turned to \(side.rawValue), not at the newest line: \(box), \(pieces)")
     }
-    XCTAssertTrue(was.row % 2 == 1 && ![upright.row, sideways.row].contains(was.row) && (0.2...0.8).contains(was.through), "no line to hold: \(was)")
+
+    // Back past the questions, which are all under the conversation: 28 of them, a few to a view.
+    var was = try read()
+    for _ in 0..<60 where was == nil {
+      drag(by: try thread().box.height * 0.6)
+      was = try read()
+    }
+    XCTAssertNotNil(was, "no line of the conversation above the questions")
+    // Then until the top of the view is well inside an answer: at a row's edge, a point's rounding would change the row.
+    func holds(_ at: Reading?) -> Bool { at.map { $0.row % 2 == 1 && (0.2...0.8).contains($0.through) } ?? false }
+    for _ in 0..<40 where !holds(was) {
+      drag(by: 40)
+      was = try read()
+    }
+    let place = try XCTUnwrap(was)
+    XCTAssertTrue(holds(place), "no line to hold: \(place)")
 
     for side in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
       turn(side)
-      let now = try read()
-      print("turned to \(side.rawValue): \(now), was \(was)")
-      XCTAssertEqual(now.row, was.row, "turned to \(side.rawValue): \(now), was \(was)")
-      XCTAssertEqual(now.through, was.through, accuracy: 0.25, "turned to \(side.rawValue)")
+      // A list that lost its place is among the questions again, where there is no row to read.
+      let now = try XCTUnwrap(try read(), "turned to \(side.rawValue): the conversation is gone, was \(place)")
+      print("turned to \(side.rawValue): \(now), was \(place)")
+      XCTAssertEqual(now.row, place.row, "turned to \(side.rawValue): \(now), was \(place)")
+      XCTAssertEqual(now.through, place.through, accuracy: 0.25, "turned to \(side.rawValue)")
     }
   }
 
@@ -92,7 +100,7 @@ final class FrameTests: XCTestCase {
     let end = Date().addingTimeInterval(20)
     while (app.frame.width > app.frame.height) != wide, Date() < end { Thread.sleep(forTimeInterval: 0.25) }
     XCTAssertEqual(app.frame.width > app.frame.height, wide, "the app did not turn: \(app.frame)")
-    Thread.sleep(forTimeInterval: 2) // the turn's animation, then the rows wrapping (SETTLE_MS in NativeOrchestrator.tsx)
+    Thread.sleep(forTimeInterval: 2) // the turn's animation, then the rows wrapping (SETTLE_MS, by the app's useKeptPlace)
   }
 
   /// The thread's box and the text in it, from one look at the screen.
@@ -103,18 +111,18 @@ final class FrameTests: XCTestCase {
     return (list.frame, all(list).map { Piece(text: $0.label, frame: $0.frame) })
   }
 
-  /// The row at the top of the view, below the list's own 12 pt of padding (PAD in NativeOrchestrator.tsx).
-  private func read() throws -> Reading {
+  /// The row at the top of the view, below the list's own 12 pt of padding (PAD, by the app's useKeptPlace). Nil among the questions.
+  private func read() throws -> Reading? {
     let (box, pieces) = try thread()
-    return try XCTUnwrap(reading(at: box.minY + 12, in: pieces), "none of the stand-in's lines at the top of \(box): \(pieces.map(\.text))")
+    return reading(at: box.minY + 12, in: pieces)
   }
 
-  /// Pulls the thread down by a part of its height, to older lines, and lets go when it is still.
-  private func drag(by part: CGFloat) {
+  /// Pulls the thread down, to older lines, and lets go when it is still.
+  private func drag(by points: CGFloat) {
     guard let (box, _) = try? thread() else { return XCTFail("no thread to pull") }
     let screen = app.coordinate(withNormalizedOffset: .zero)
-    let from = screen.withOffset(CGVector(dx: box.midX - app.frame.minX, dy: box.minY + box.height * 0.3 - app.frame.minY))
-    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: box.height * part)), withVelocity: .slow, thenHoldForDuration: 0.3)
+    let from = screen.withOffset(CGVector(dx: box.midX - app.frame.minX, dy: box.minY + box.height * 0.2 - app.frame.minY))
+    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: points)), withVelocity: .default, thenHoldForDuration: 0.3)
     Thread.sleep(forTimeInterval: 0.5)
   }
 

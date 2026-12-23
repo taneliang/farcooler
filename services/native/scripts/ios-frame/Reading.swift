@@ -34,6 +34,15 @@ func rowOf(_ text: String) -> Int? {
   rowStarts.firstIndex { $0.contains { text.hasPrefix($0) } }
 }
 
+/// Whether the thread is at its newest line: its last question is in view. On a card that is its detail, the last
+/// words before the buttons; beside Needs you the question is one line (src/fixture.ts, `n-permission`).
+func atNewest(_ box: CGRect, _ pieces: [Piece]) -> Bool {
+  pieces.contains {
+    ($0.text.hasPrefix("The command reads and writes only") || $0.text.contains("agent asks: Allow `cargo test"))
+      && $0.frame.height > 0 && $0.frame.minY >= box.minY && $0.frame.maxY <= box.maxY
+  }
+}
+
 /// The row that `line` (a height on the screen) crosses, or the next one down when it falls between two.
 func reading(at line: CGFloat, in pieces: [Piece]) -> Reading? {
   // A row's pieces are one after another; the same row comes again eight rows on.
