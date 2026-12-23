@@ -225,3 +225,47 @@ async fn the_briefs_ask_for_a_concrete_path_or_none_each_label_is_routed_and_the
         && summary.contains("An agent reviews tickets routed to `security` at `security`")
         && summary.contains("`crates/workflow/**`: `architecture`") && summary.contains("`crates/fence/**`: `security`"), "{summary}");
 }
+
+/// ov-2054, on the real runtime: gate-0 and the security review both reject one commit. The design and architecture
+/// reviews its files call for still run on it, the ticket goes back once, and the one rebuild is told both findings.
+/// Then gate-0 says a rebuild doesn't work at all, and that one goes back with no other review.
+#[tokio::test]
+async fn every_review_judges_the_commit_before_one_send_back_with_all_the_findings() {
+    let (dir, mut runtime, fake, d) = fixture().await;
+    fake.agents().before("build", step(|agent| async move {
+        let round = agent.var("FARCOOLER_ITERATION").unwrap().to_owned();
+        let prompt = std::fs::read_to_string(agent.var("TEST_LAUNCHED_PROMPT_FILE").unwrap()).unwrap();
+        std::fs::write(agent.shared(&format!("told-{round}")), prompt).unwrap();
+        for file in ["services/web/src/client/glacier/screens/Plan.tsx", "crates/store/src/member_login_policy.rs"] {
+            std::fs::create_dir_all(agent.path(file).parent().unwrap()).unwrap();
+            std::fs::write(agent.path(file), format!("round {round}")).unwrap();
+            agent.commit(std::path::Path::new(file), &format!("{file} round {round}")).await;
+        }
+        agent.stop().await;
+        Some(0)
+    }));
+    fake.agents().before("review", step(|agent| async move {
+        let finding = match (agent.var("FARCOOLER_ITERATION").unwrap(), agent.var("FARCOOLER_WORKFLOW_MODEL").unwrap()) {
+            ("0", "claude:sonnet") => ("- Bound the retry loop", false),
+            ("0", "claude:security") => ("- A member can read another's policy", false),
+            ("1", "claude:sonnet") => ("It doesn't build.", true),
+            _ => return None,
+        };
+        agent.reviewed();
+        let prompt = std::fs::read_to_string(agent.var("TEST_LAUNCHED_PROMPT_FILE").unwrap()).unwrap();
+        assert!(prompt.contains("add `--broken true` to the rejection"), "{prompt}");
+        assert!(agent.rejects(finding.0, finding.1).await, "the verdict wasn't taken");
+        agent.stop().await;
+        Some(0)
+    }));
+    enqueue(&mut runtime, "w", "one", d);
+    let state = settled(&mut runtime).await;
+    let item = &state.items["one"];
+    assert_eq!(super::gate_tests::at(&state), ("join".into(), Phase::WaitingJoin), "{:?}", item.failed_reason());
+    let all = "claude:sonnet\nclaude:opus\nclaude:architect\nclaude:security\n";
+    assert_eq!(std::fs::read_to_string(dir.path().join("reviews")).unwrap(), format!("{all}claude:sonnet\n{all}"));
+    assert_eq!((item.review_rounds, item.iteration), (2, 2), "one round for the two reviewers, one for the broken build");
+    let told = |round: u8| std::fs::read_to_string(dir.path().join(format!("told-{round}"))).unwrap();
+    assert!(told(1).contains("gate-0:\n- Bound the retry loop\n\nsecurity:\n- A member can read another's policy"), "{}", told(1));
+    assert!(told(2).contains("The reason it was sent back:\n\nIt doesn't build."), "{}", told(2));
+}

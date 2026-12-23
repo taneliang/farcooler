@@ -83,7 +83,7 @@ impl Exec {
     /// reviewer or anything else, is refused and changes nothing. Says why not in words for the reviewer. `shots` are
     /// kept beside the receipt first, and the summary ends with where (ov-1921): a verdict never names pictures it lost.
     pub(in crate::workflow_runtime) fn record_agent_verdict(&self, binding: &Binding, key: &str, passed: bool, summary: Option<String>,
-        shots: &[PathBuf]) -> std::result::Result<PathBuf, String> {
+        broken: bool, shots: &[PathBuf]) -> std::result::Result<PathBuf, String> {
         if !Self::is_agent_review(binding) { return Err("This step isn't an agent's review.".into()); }
         let held = self.verdict_key_digest(binding).ok_or("This review has given no key yet, so it takes no verdict.")?;
         if Self::held(key) != held {
@@ -91,6 +91,7 @@ impl Exec {
         }
         let candidate = binding.effect.candidate.clone().ok_or("This review has no candidate.")?;
         verdict_words(passed, summary.as_deref())?;
+        if passed && broken { return Err("--broken true goes with --passed false only.".into()); }
         let path = self.provider_path(binding);
         // Checked before the pictures are kept too, so a refused verdict never replaces the first one's.
         if self.recorded_verdict(binding) { return Err("A verdict is already recorded for this review. The first one stands.".into()); }
@@ -106,7 +107,7 @@ impl Exec {
         };
         let base = self.review_base(binding).ok().flatten().unwrap_or_else(|| binding.base.clone());
         let mut receipt = CodingReviewReceipt { binding: digest(binding), identity: AGENT_REVIEWER.into(), candidate,
-            passed, summary, base: Some(base).filter(|b| super::coding::sha(b)), seal: None };
+            passed, summary, base: Some(base).filter(|b| super::coding::sha(b)), broken, seal: None };
         receipt.seal = Some(Self::verdict_seal(&held, &receipt));
         let bytes = serde_json::to_vec(&receipt).map_err(|e| e.to_string())?;
         for _ in 0..2 {
@@ -161,7 +162,7 @@ impl Exec {
                 let named = texts.iter().find(|text| hex_runs(text).any(|run| Self::held(run) == held))?;
                 let cwd = line.payload.get("cwd").and_then(|c| c.as_str()).map(Path::new).filter(|c| c.is_absolute());
                 let answer = match parse_verdict(named).and_then(|verdict| verdict.shots_from(cwd)) {
-                    Ok(Verdict { key, passed, summary, shots }) => match self.record_agent_verdict(binding, &key, passed, summary, &shots) {
+                    Ok(Verdict { key, passed, summary, broken, shots }) => match self.record_agent_verdict(binding, &key, passed, summary, broken, &shots) {
                         Ok(_) => {
                             tracing::info!(effect = %binding.effect.id, passed, "the reviewer's verdict was recorded");
                             format!("Your verdict is recorded: {}. The step took it from this tool call, which it \
@@ -208,7 +209,7 @@ fn hex_runs(text: &str) -> impl Iterator<Item = &str> {
 
 /// A verdict as its tool call gave it.
 #[derive(Debug, PartialEq)]
-struct Verdict { key: String, passed: bool, summary: Option<String>, shots: Vec<PathBuf> }
+struct Verdict { key: String, passed: bool, summary: Option<String>, broken: bool, shots: Vec<PathBuf> }
 impl Verdict {
     /// Its screenshots' paths, a relative one read from where the tool call ran.
     fn shots_from(mut self, cwd: Option<&Path>) -> std::result::Result<Self, String> {
@@ -221,7 +222,7 @@ impl Verdict {
     }
 }
 
-/// `farcooler workflow verdict --key K --passed B [--summary S] [--shot FILE]...`, alone: the key, the verdict, its
+/// `farcooler workflow verdict --key K --passed B [--summary S] [--broken B] [--shot FILE]...`, alone: the key, the verdict, its
 /// words and its pictures.
 fn parse_verdict(command: &str) -> std::result::Result<Verdict, String> {
     let words = shlex::split(command).ok_or("Its quoting doesn't close.")?;
@@ -230,7 +231,7 @@ fn parse_verdict(command: &str) -> std::result::Result<Verdict, String> {
         || words.get(2).map(String::as_str) != Some("verdict") {
         return Err("It isn't the verdict command alone.".into());
     }
-    let (mut key, mut passed, mut summary, mut shots) = (None, None, None, Vec::new());
+    let (mut key, mut passed, mut summary, mut broken, mut shots) = (None, None, None, None, Vec::new());
     let mut rest = words[3..].iter();
     while let Some(word) = rest.next() {
         let (flag, value) = match word.split_once('=') {
@@ -245,6 +246,7 @@ fn parse_verdict(command: &str) -> std::result::Result<Verdict, String> {
             "--key" => &mut key,
             "--passed" => &mut passed,
             "--summary" => &mut summary,
+            "--broken" => &mut broken,
             _ => return Err(format!("`{word}` isn't part of the verdict command. Give it alone.")),
         };
         let value = match value { Some(value) => value, None => rest.next().ok_or(format!("{flag} needs a value."))?.clone() };
@@ -255,7 +257,12 @@ fn parse_verdict(command: &str) -> std::result::Result<Verdict, String> {
         Some("false") => false,
         _ => return Err("--passed must be true or false.".into()),
     };
-    Ok(Verdict { key: key.ok_or("--key is missing.")?, passed, summary, shots })
+    let broken = match broken.as_deref() {
+        Some("true") => true,
+        None | Some("false") => false,
+        _ => return Err("--broken must be true or false.".into()),
+    };
+    Ok(Verdict { key: key.ok_or("--key is missing.")?, passed, summary, broken, shots })
 }
 
 #[cfg(test)]
@@ -266,10 +273,14 @@ mod tests {
     fn a_verdict_command_is_read_as_its_flags_and_nothing_else() {
         let key = "ab".repeat(32);
         let verdict = |passed, summary: Option<&str>, shots: &[&str]| Verdict { key: key.clone(), passed,
-            summary: summary.map(String::from), shots: shots.iter().map(PathBuf::from).collect() };
+            summary: summary.map(String::from), broken: false, shots: shots.iter().map(PathBuf::from).collect() };
         assert_eq!(parse_verdict(&format!("farcooler workflow verdict --key {key} --passed true")).unwrap(), verdict(true, None, &[]));
         assert_eq!(parse_verdict(&format!("/x/farcooler-canary workflow verdict --passed=false --key={key} --summary 'It drops a \"deadline\"; fix it'")).unwrap(),
             verdict(false, Some("It drops a \"deadline\"; fix it"), &[]));
+        // Only a rejection may say the change doesn't work at all (ov-2054); the step checks which it is.
+        assert_eq!(parse_verdict(&format!("farcooler workflow verdict --key {key} --passed false --summary 'No build' --broken true")).unwrap(),
+            Verdict { broken: true, ..verdict(false, Some("No build"), &[]) });
+        assert!(parse_verdict(&format!("farcooler workflow verdict --key {key} --passed false --summary x --broken maybe")).is_err());
         // Screenshots repeat, and a relative one is read from where the call ran (ov-1921).
         let shots = parse_verdict(&format!("farcooler workflow verdict --key {key} --passed false --summary cut --shot /s/a.png --shot=b.png")).unwrap();
         assert_eq!(shots, verdict(false, Some("cut"), &["/s/a.png", "b.png"]));

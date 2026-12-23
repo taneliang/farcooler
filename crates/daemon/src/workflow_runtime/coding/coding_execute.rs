@@ -75,6 +75,9 @@ pub struct CodingReviewReceipt {
     pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// A rejection that needn't wait for the other reviews: the change doesn't work at all (ov-2054).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub broken: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seal: Option<String>,
 }
@@ -353,6 +356,9 @@ impl Exec {
             reads your verdict from that call and stops it before it runs, so the key never reaches a process. Don't put the \
             key anywhere else, in a file, a variable or another command: the code under review runs here too. \
             The rejection summary becomes a finding on the ticket so the next agent knows what to fix. \
+            After a rejection the ticket's other reviews still judge this commit, and it goes back once with every \
+            finding. Only if the change doesn't work at all, so that reviewing it further is wasted (it doesn't build, or \
+            what the ticket asks for fails outright), add `--broken true` to the rejection: it then goes back at once. \
             Only that command's verdict counts, and only the first one you give: it can't be changed after. \
             If the step finishes without a verdict, the review runs again.")
     }
@@ -382,10 +388,8 @@ impl Exec {
             brief.push_str(farcooler_workflow::REBASE_NOT_MERGE);
         }
         if let Some(reason) = &effect.brief {
-            let (said, cut) = cut_at(reason, MAX_BRIEF_REASON_BYTES);
             brief.push_str(&format!("\n\nThis ticket was sent back to you. Your earlier work is in this worktree; carry on from it. \
-                The reason it was sent back:\n\n{said}"));
-            if cut { brief.push_str(&format!("…\n\n(The reason is cut short here. Read all of it with `farcooler workflow get`, under {item}.)")); }
+                The reason it was sent back:\n\n{reason}"));
         } else if iteration > 0 {
             brief.push_str(&format!("\n\nThis is fix round {iteration}. A later step turned back this ticket's last build, and you're a \
                 fresh agent picking it up. The earlier work is on this branch: read it with `git log --stat $FARCOOLER_BASE..HEAD`. \
@@ -1221,7 +1225,7 @@ impl Exec {
                             let summary = receipt.summary.filter(|text| farcooler_workflow::valid_rework_reason(text))
                                 .unwrap_or_else(|| "The reviewer rejected the candidate.".into());
                             let name = path.file_name().expect("provider receipt filename").to_string_lossy().into_owned();
-                            review_rejection = Some((with_leftovers(summary, &leftovers), name));
+                            review_rejection = Some((with_leftovers(summary, &leftovers), name, receipt.broken));
                         } else if !leftovers.is_empty() {
                             // A pass would carry them on toward landing, where a person meets them with no context. Another
                             // review would end the same way while they're there, so it fails now and spends no attempt.
@@ -1255,7 +1259,7 @@ impl Exec {
         let evidence = Evidence { candidate, manifest: manifest.clone(), receipt: digest(&("coding-receipt/v1", manifest)),
             policy_pin: binding.effect.policy_pin.clone() };
         Ok(match (review_rejection, check_rejection) {
-            (Some((summary, receipt)), _) => Outcome::ReviewRejected { evidence, summary, receipt },
+            (Some((summary, receipt, broken)), _) => Outcome::ReviewRejected { evidence, summary, receipt, broken: Some(broken) },
             (None, Some(brief)) => Outcome::RejectedWithBrief(evidence, brief),
             (None, None) if passed => Outcome::Passed(evidence),
             (None, None) => Outcome::Rejected(evidence),
@@ -1279,8 +1283,6 @@ fn shown_changes(changed: &[String]) -> String {
     let more = if changed.len() > 3 { format!(" and {} more", changed.len() - 3) } else { String::new() };
     format!("{shown}{more}")
 }
-/// The most of a send-back reason the launch command carries, so it stays inside what tmux takes in one command.
-pub(in crate::workflow_runtime) const MAX_BRIEF_REASON_BYTES: usize = 1500;
 /// Every build is told this, whatever prompt its workflow published (ov-1730).
 pub(in crate::workflow_runtime) const OWN_CHECKS: &str = "Run every check yourself and commit the work yourself before you end your turn. \
     No one will run a check or make a commit for you, so never end your turn with either listed as still to do.";

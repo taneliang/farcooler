@@ -101,20 +101,15 @@ async fn workflow_send_back_builds_again_in_the_same_tree_and_the_agent_is_told_
 }
 
 #[test]
-fn workflow_send_back_brief_cuts_a_long_reason_on_a_character_and_names_an_adopted_branch() {
+fn workflow_send_back_brief_keeps_a_long_reason_whole_and_names_an_adopted_branch() {
     let mut effect: Effect = serde_json::from_value(serde_json::json!({ "id": "e", "item": "ov-7", "run": "r", "epoch": 1, "fence": 1,
         "resource": "x", "definition_pin": "d", "policy_pin": "p", "candidate": null, "kind": { "Execute": "Build" },
         "operation": { "adapter_version": "a", "arguments": [], "environment": {} }, "created_ms": 0 })).unwrap();
     assert!(!Exec::briefed("go", &effect, 0).contains("sent back"), "nothing to say, nothing said");
-    // One byte and then three a character, so the cut at 1,500 falls inside one unless it looks for the boundary.
+    // The brief travels by file (ov-1512), so the longest reason, every reviewer's list in it (ov-2054), arrives whole.
     let long = format!("a{}", "修".repeat(MAX_REWORK_REASON_BYTES / 3 - 1));
     effect.brief = Some(long.clone());
-    let brief = Exec::briefed("go", &effect, 0);
-    let kept = brief.split("The reason it was sent back:\n\n").nth(1).unwrap().split('…').next().unwrap();
-    assert!(kept.len() <= super::coding_execute::MAX_BRIEF_REASON_BYTES && long.starts_with(kept) && !kept.is_empty(), "{}", kept.len());
-    assert!(brief.contains("cut short") && brief.contains("farcooler workflow get"));
-    // The longest brief still fits in one launch command.
-    assert!(crate::service::shell_quote(&brief.replace('修', "'")).len() < crate::service::MAX_INLINE_LAUNCH_BYTES);
+    assert!(Exec::briefed("go", &effect, 0).contains(&long));
     effect.tree = Some(RunTree { name: "n".into(), branch: "e-liang/earlier".into(), path: "/t".into(), base: "a".repeat(40), adopted: true });
     assert!(Exec::briefed("go", &effect, 0).contains("on the branch e-liang/earlier, which already has work on it"));
     // Every brief that asks for the branch on a base says rebase, not merge (ov-2010).

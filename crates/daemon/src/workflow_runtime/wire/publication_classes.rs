@@ -96,6 +96,9 @@ pub(in crate::workflow_runtime) fn restart_reason(previous: &Configuration, curr
     if let Some(step) = item.back_edges.keys().find(|step| place(step).is_none()) {
         return Some(format!("This run was sent back by step {step}, which is no longer in the workflow."));
     }
+    if let Some(rejection) = item.rejections.iter().find(|r| place(&r.step).is_none()) {
+        return Some(format!("Step {}, which asked this run for changes, is no longer in the workflow.", rejection.step));
+    }
     if item.ci_retry.as_ref().is_some_and(|r| r.policy != farcooler_workflow::SETUP_RERUN && !new.policies.contains_key(&r.policy)) {
         return Some(format!("The CI rerun rule this run is using at step {} is no longer in the workflow.", was.id));
     }

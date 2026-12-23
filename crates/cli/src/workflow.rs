@@ -206,6 +206,10 @@ pub enum WorkflowCmd {
         /// A brief finding to keep with the verdict. Required when --passed is false.
         #[arg(long)]
         summary: Option<String>,
+        /// With --passed false: the change doesn't work at all, so the ticket goes back at once, before its other
+        /// reviews. Left out, they judge the same commit first and it goes back once with every finding.
+        #[arg(long, action = clap::ArgAction::Set, default_value_t = false)]
+        broken: bool,
         /// A screenshot (PNG) a summary line cites, kept beside the verdict for the fix round. Repeat for more, up to 12.
         #[arg(long = "shot", value_name = "FILE")]
         shots: Vec<std::path::PathBuf>,

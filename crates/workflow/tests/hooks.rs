@@ -177,8 +177,7 @@ fn an_exhausted_review_requires_a_controller_to_rebuild() {
     }
     for round in 0..2 {
         state = step(&state, &observe(&state, Outcome::ReviewRejected {
-            evidence: evidence.clone(), summary: format!("Finding {round}"), receipt: "review.json".into(),
-        })).unwrap().state;
+            evidence: evidence.clone(), summary: format!("Finding {round}"), receipt: "review.json".into(), broken: Some(false) })).unwrap().state;
         if round == 0 {
             for _ in 0..2 {
                 state = step(&state, &observe(&state, Outcome::Passed(evidence.clone()))).unwrap().state;

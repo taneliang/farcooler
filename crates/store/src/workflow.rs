@@ -740,8 +740,12 @@ fn record_step_note(tx: &Transaction<'_>, before: &State, after: &State, input: 
     let failure = previous.filter(|old| old.phase != Phase::Failed)
         .and(next).and_then(|item| item.review_limit_failure().or_else(|| item.rescope_wait().map(str::to_owned)));
     let step_note = match (outcome, &input.command) {
-        (Some(Outcome::ReviewRejected { summary, receipt, .. }), _) =>
-            Some((NoteKind::Finding, summary.as_str(), serde_json::json!({"run":run, "receipt":receipt}))),
+        (Some(Outcome::ReviewRejected { summary, receipt, .. }), _) => {
+            let mut details = serde_json::json!({"run":run, "receipt":receipt});
+            // Another review rejected this commit first, and the ticket goes back once for both (ov-2054).
+            if previous.is_some_and(|item| !item.rejections.is_empty()) { details["same_round"] = true.into(); }
+            Some((NoteKind::Finding, summary.as_str(), details))
+        }
         // Every reasoned rejection is a finding: the fix round reads it, and it is a review round (ov-1978).
         (None, Command::Review { reason: Some(reason), evidence, .. }) =>
             Some((NoteKind::Finding, reason.as_str(), serde_json::json!({"run":run, "receipt":evidence.receipt}))),

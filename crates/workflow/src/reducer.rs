@@ -15,9 +15,11 @@ fn new_item(definition: &Definition, policy_pin: &str, resource: &str,
         hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None,
         rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
         members: Vec::new(), handed: Vec::new(), since_ms: 0, group_of: None, grouped_in: None,
-        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0,
+        models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0, rejections: Vec::new(),
     }
 }
+#[path = "review_round.rs"]
+mod review_round;
 #[path = "model_reducer.rs"]
 mod model_reducer;
 #[path = "ticket_hold.rs"]
@@ -540,13 +542,14 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                             evidence_matches(&item, evidence)?;
                             route(&mut item, id, input, label, Some(evidence), Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
                         }
-                        Outcome::ReviewRejected { evidence, summary, receipt } => {
+                        Outcome::ReviewRejected { evidence, summary, receipt, broken } => {
                             if item.run.starts_with("cancel:") || !matches!(item.definition.stages[item.stage].kind, StageKind::Review(_))
                                 || !valid_rework_reason(summary) || !valid_id(receipt) { return Err(Refusal::Evidence); }
                             evidence_matches(&item, evidence)?;
-                            finish(&mut item, id, input, false, evidence, Some(summary),
+                            let step = item.definition.stages[item.stage].id.clone();
+                            let rejection = Rejection { step, evidence: evidence.clone(), summary: summary.clone(), receipt: receipt.clone() };
+                            review_round::rejected(&mut item, id, input, rejection, *broken,
                                 Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
-                            if item.phase == Phase::Failed && item.rescope_wait().is_none() { describe_failure(&mut item, summary, Some(receipt)); }
                         }
                         Outcome::Passed(evidence) | Outcome::Rejected(evidence) | Outcome::RejectedWithDetails(evidence, _) | Outcome::RejectedWithBrief(evidence, _) => {
                             if item.run.starts_with("cancel:") { return Err(Refusal::Phase); }
@@ -584,7 +587,12 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 StageKind::AwaitBase | StageKind::Fold | StageKind::Run | StageKind::AwaitCi | StageKind::PushCandidate) {
                                 3
                             } else { stage.max_attempts };
-                            if item.attempt >= attempts {
+                            if item.attempt >= attempts && !item.rejections.is_empty() {
+                                // Another review has already sent this commit back, so it doesn't wait on this one (ov-2054).
+                                let unheard = stage.id.clone();
+                                review_round::go_back(&mut item, id, input, Some(&unheard),
+                                    Out { room: room(&next, &spawn), effects: &mut effects, spawn: &mut spawn })?;
+                            } else if item.attempt >= attempts {
                                 item.phase = Phase::Failed;
                             } else {
                                 item.attempt += 1;
@@ -665,7 +673,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                     }
                     if item.phase == Phase::Failed {
                         match outcome {
-                            Outcome::SafeFailure | Outcome::SafeFailureBecause(_) | Outcome::SafeFailureWithReceipt { .. } => {
+                            Outcome::SafeFailure | Outcome::SafeFailureBecause(_) | Outcome::SafeFailureWithReceipt { .. } if item.reason.is_none() => {
                                 let cause = item.failure.as_deref().unwrap_or("The operation failed before completing.").to_owned();
                                 let step = &item.definition.stages[item.stage].id;
                                 let receipt = match outcome {
@@ -781,7 +789,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                                 stopping: None, stopped_from: None, cancel_reason: None, closed: None, failure: None, queue_hold: None, group_failure: None, deciding: None, hook_calls: BTreeMap::new(), hook_refused: None, ci_reruns: BTreeMap::new(), ci_retry: None, landed: None, rework_history: Vec::new(), back_edges: BTreeMap::new(), retries: 0, refused_launch: None, pushed: None, wait_since: None,
                                 members: Vec::new(), handed: Vec::new(), since_ms: 0,
                                 group_of: Some(GroupOf { name: name.clone(), pin }),
-                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0 });
+                                grouped_in: None, models: BTreeMap::new(), moved: BTreeSet::new(), resume_after_stop: false, limit_stop: None, held_from: None, startup_relaunched: false, resumed: false, tree: None, sent_back: Vec::new(), fold_returned: None, brief: None, follows: None, followers: Vec::new(), passes: BTreeMap::new(), review_rounds: 0, rejections: Vec::new() });
                             gid
                         }
                     };
@@ -912,7 +920,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                         from: item.definition.stages[item.stage].id.clone(), to: item.definition.stages[to].id.clone(), reason: reason.clone() });
                     if fold && let Some(f) = &mut item.fold_returned { f.returns = 0; f.failed = false; f.send_backs = f.send_backs.saturating_add(1); }
                     else { item.clear_fold_return(); }
-                    item.brief = Some(reason.clone());
+                    item.brief = Some(review_round::sent_back(&mut item, reason));
                     item.failure = None;
                     item.reason = None;
                     // It builds anew in the same tree, and queues for its resource like new work.
@@ -937,6 +945,7 @@ fn step_inner(state: &State, input: &Input, settling_hook: bool) -> Result<Trans
                 Command::Decide { .. } | Command::Enqueue { .. } | Command::Advance | Command::SetRedMainFix { .. } | Command::MainGreen { .. } | Command::RefreshGroups { .. } | Command::AdoptPublication { .. } | Command::NoteChangedSteps { .. } | Command::Reopen { .. } | Command::Start { .. } => unreachable!(),
             }
             if !item.at_limit() { item.limit_stop = None; }
+            review_round::settle(&mut item);
             if item.phase == Phase::Failed || state.items.get(id).is_some_and(|old|
                 item.stage != old.stage || item.iteration != old.iteration) {
                 item.startup_relaunched = false;
@@ -1347,9 +1356,17 @@ fn route(item: &mut Item, id: &str, input: &Input, label: &str, evidence: Option
     let target = target_of(item, label);
     take_route(item, id, input, (label, evidence), target, None, out)
 }
-/// Take an already selected route. A diagnosed fold conflict retries the whole healthy batch
-/// through the split's back edge, spending the same published retry budget.
+/// Take an already selected route, unless a review has rejected this commit and the route leaves its round (ov-2054):
+/// then the run goes back instead.
 fn take_route(item: &mut Item, id: &str, input: &Input, answer: (&str, Option<&Evidence>),
+    target: Target, brief: Option<&str>, out: Out) -> Result<(), Refusal>
+{
+    if review_round::ends(item, &target) { return review_round::go_back(item, id, input, None, out); }
+    leave(item, id, input, answer, target, brief, out)
+}
+/// Leave the step by a route. A diagnosed fold conflict retries the whole healthy batch
+/// through the split's back edge, spending the same published retry budget.
+fn leave(item: &mut Item, id: &str, input: &Input, answer: (&str, Option<&Evidence>),
     mut target: Target, brief: Option<&str>, out: Out) -> Result<(), Refusal>
 {
     let (label, evidence) = answer;

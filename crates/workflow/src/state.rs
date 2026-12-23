@@ -215,6 +215,10 @@ pub struct Item {
     /// the review until a rescope (or a move to another model) clears it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub review_rounds: u8,
+    /// Reviews that asked for changes on `candidate` while the other reviews it goes to are still to report, in the
+    /// order they did (ov-2054). The run then goes back once, with all of them. Kept on a run stopped for a re-scope.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejections: Vec<Rejection>,
 }
 /// A run stopped at its provider's usage limit (ov-2052): whose, when it stopped, and when the provider said the
 /// limit lifts. `None` there is a time the runner couldn't read, and such a run waits for a person.
@@ -236,6 +240,10 @@ impl LimitStop {
         self.lifts_ms.map(|lifts| lifts.saturating_add(LIMIT_MARGIN_MS).max(self.since_ms.saturating_add(LIMIT_LEAST_WAIT_MS)))
     }
 }
+/// One review's rejection, kept until its round ends: the step that gave it, for what evidence, its finding, and the
+/// receipt that finding was read from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rejection { pub step: String, pub evidence: Evidence, pub summary: String, pub receipt: String }
 /// A person's pass at a review step: who gave it, at which revision, for what evidence, and, once the run has
 /// gone back to before that step, why it went back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -463,6 +471,19 @@ impl Item {
     /// What the last review asked for, one item a line, from the brief it left for the build (ov-1978). Bullets and
     /// numbers are dropped; a finding in one paragraph is one item.
     pub fn open_items(&self) -> Vec<String> {
+        // More than one reviewer: each names its own, and none is crowded out by the one before it (ov-2054).
+        if self.rejections.len() > 1 {
+            let lists: Vec<Vec<String>> = self.rejections.iter().map(|r| open_items_of(&r.summary)).collect();
+            let mut kept = vec![0; lists.len()];
+            let mut left = MAX_OPEN_ITEMS;
+            while left > 0 && lists.iter().zip(&kept).any(|(list, n)| list.len() > *n) {
+                for (list, n) in lists.iter().zip(kept.iter_mut()) {
+                    if left > 0 && list.len() > *n { *n += 1; left -= 1; }
+                }
+            }
+            return self.rejections.iter().zip(lists).zip(kept)
+                .flat_map(|((r, list), n)| list.into_iter().take(n).map(|item| format!("{}: {item}", r.step))).collect();
+        }
         open_items_of(self.brief.as_deref().unwrap_or_default())
     }
 
@@ -924,7 +945,11 @@ pub enum Outcome {
     /// Digest-verified gate diagnostics and the members whose changed paths they name.
     /// An empty member list takes the published anonymous-failure route.
     GateRejected { evidence: Evidence, members: Vec<String>, brief: String, failure: GroupFailure },
-    ReviewRejected { evidence: Evidence, summary: String, receipt: String },
+    /// A review asked for changes. `broken`: the reviewer says the change doesn't work at all, so the run goes back at
+    /// once instead of after the other reviews of the commit (ov-2054). Events from before that have no `broken`, and
+    /// went back at once.
+    ReviewRejected { evidence: Evidence, summary: String, receipt: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")] broken: Option<bool> },
     Passed(Evidence), Rejected(Evidence), RejectedWithDetails(Evidence, GroupFailure), RejectedWithBrief(Evidence, String), Labeled(String, Evidence), SafeFailure,
     LabeledWithReason { label: String, evidence: Evidence, reason: String },
     /// A `SafeFailure` that says why, in a sentence kept on the run as its `failure` (ov-1058).

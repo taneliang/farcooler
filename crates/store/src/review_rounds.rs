@@ -3,7 +3,8 @@
 //!
 //! A round is a review finding the runner recorded on the ticket, `finding` by `runner` with the receipt of the
 //! review that rejected it (`workflow::record_step_note`). They are counted from the ticket's record, not from
-//! the run, so they outlast the run, its retries and its landing.
+//! the run, so they outlast the run, its retries and its landing. Reviews that reject the same commit are one round
+//! (ov-2054): every finding after the round's first carries `same_round`.
 
 use uuid::Uuid;
 
@@ -15,11 +16,13 @@ use rusqlite::params;
 
 /// The review rounds of the ticket `tasks.id`, as a scalar subquery.
 pub const ROUNDS_OF_TASK: &str = "SELECT count(*) FROM task_notes n WHERE n.task_id = tasks.id AND n.kind = 'finding' \
-    AND n.actor = 'runner' AND json_extract(n.extra, '$.receipt') IS NOT NULL";
+    AND n.actor = 'runner' AND json_extract(n.extra, '$.receipt') IS NOT NULL AND json_extract(n.extra, '$.same_round') IS NULL";
 
-/// Whether a note is one review round: a runner's finding with the receipt of the review that wrote it.
+/// Whether a note is one review round: a runner's finding with the receipt of the review that wrote it, unless it
+/// joined a round another review had already opened.
 pub fn is_round(kind: NoteKind, actor: &Actor, extra: &serde_json::Value) -> bool {
     kind == NoteKind::Finding && *actor == Actor::Runner && extra.get("receipt").is_some_and(|r| !r.is_null())
+        && extra.get("same_round").is_none()
 }
 
 impl Store {
@@ -83,6 +86,9 @@ mod tests {
         store.add_note(task.id, NoteKind::Finding, Actor::Runner, "Fix the test", serde_json::json!({"run":"r","receipt":"y"})).unwrap();
         store.add_note(task.id, NoteKind::Finding, Actor::Runner, "cleaned up", serde_json::json!({"builder_cleanup":"e"})).unwrap();
         store.add_note(task.id, NoteKind::Finding, Actor::User, "a person's", serde_json::json!({"receipt":"z"})).unwrap();
+        let joined = serde_json::json!({"run":"r","receipt":"w","same_round":true});
+        store.add_note(task.id, NoteKind::Finding, Actor::Runner, "Fix the copy too", joined.clone()).unwrap();
+        assert!(!is_round(NoteKind::Finding, &Actor::Runner, &joined), "a second reviewer of one commit is the same round");
         assert_eq!(store.review_rounds(task.id).unwrap(), 2);
         assert!(is_round(NoteKind::Finding, &Actor::Runner, &serde_json::json!({"receipt":"x"})));
         assert!(!is_round(NoteKind::Finding, &Actor::Runner, &serde_json::json!({"builder_cleanup":"e"})));

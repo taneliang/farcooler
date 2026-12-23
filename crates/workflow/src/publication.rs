@@ -90,6 +90,8 @@ fn carry(mut item: Item, id: &str, input: &Input, definition: &Definition, polic
         definition.group_definition(&group.name).ok_or(Refusal::Definition)?
     } else { definition.clone() };
     item.stage = item.definition.stages.iter().position(|s| s.id == step).ok_or(Refusal::Definition)?;
+    // The step a kept rejection goes back by (ov-2054). `publication_classes` starts a run over when one is gone.
+    if item.rejections.iter().any(|r| !item.definition.stages.iter().any(|s| s.id == r.step)) { return Err(Refusal::Definition); }
     item.pin = item.definition.pin();
     item.policy_pin = policy_pin.into();
     let picks = item.models.into_iter().filter(|(stage, model)|

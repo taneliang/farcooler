@@ -154,7 +154,20 @@ fails. Without `fallbacks`, nothing changes models by itself.
 
 ## A run its reviews keep sending back
 
-Each "changes requested" from a review gate is a review round. The third on a
+When an agent review asks for changes, the ticket's other agent reviews still
+judge the same commit (ov-2054). The ticket then goes back to its build once,
+with one list grouped by reviewer, and that is one review round and one of the
+first rejecting review's send-backs, however many reviews rejected it. Until
+then its card names who has asked for changes. Only the reviews its files route
+it to run, and the round ends before anything that isn't one of them: a check, a
+person's review or the landing. A review that fails without a verdict doesn't
+hold the others' findings back.
+
+A reviewer whose verdict carries `--broken true` says the change doesn't work at
+all, and the ticket goes back at once. A `send-back` during a round (when a
+review has stopped for a person) takes the findings so far with it.
+
+Each such round, or "changes requested" from a person's gate, counts. The third on a
 run stops it at that review instead of sending it back again (ov-1978), and so
 does a gate's send-back limit if it comes first (ov-2029). Its line reads
 `Waiting for a re-scope:`, with the open items the last review named. Retry is

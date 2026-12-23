@@ -762,11 +762,18 @@ impl Agent {
     }
     /// As `verdict`, with its own finding and screenshots (ov-1921).
     pub(in crate::workflow_runtime) async fn verdict_with(&self, passed: bool, summary: Option<&str>, shots: &[PathBuf]) -> bool {
+        self.gives(passed, summary, "", shots).await
+    }
+    /// Rejects, saying whether the change doesn't work at all (ov-2054).
+    pub(in crate::workflow_runtime) async fn rejects(&self, finding: &str, broken: bool) -> bool {
+        self.gives(false, Some(finding), if broken { " --broken true" } else { "" }, &[]).await
+    }
+    async fn gives(&self, passed: bool, summary: Option<&str>, broken: &str, shots: &[PathBuf]) -> bool {
         let key = self.tool_key().await;
         let quote = |text: &str| shlex::try_quote(text).expect("quotable").into_owned();
         let summary = summary.map_or(String::new(), |text| format!(" --summary {}", quote(text)));
         let shots: String = shots.iter().map(|shot| format!(" --shot {}", quote(&shot.to_string_lossy()))).collect();
-        let reply = self.tool_call(&format!("farcooler workflow verdict --key {key} --passed {passed}{summary}{shots}")).await;
+        let reply = self.tool_call(&format!("farcooler workflow verdict --key {key} --passed {passed}{summary}{broken}{shots}")).await;
         let message = reply["decision"]["message"].as_str().unwrap_or_default().to_owned();
         assert_eq!(reply["decision"]["behavior"], "deny", "the verdict's call ran: {reply}");
         message.starts_with("Your verdict is recorded")

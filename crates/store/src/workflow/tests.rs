@@ -98,7 +98,7 @@ fn a_restarted_then_rejected_review_records_notes_for_the_lead_and_its_followers
     admit_item(&store, &resumed, &lead.key);
     let finding = "Cover the caller's cancellation path.";
     let verdict = observe_item(&resumed, &lead.key, Outcome::ReviewRejected {
-        evidence: evidence("review.json"), summary: finding.into(), receipt: "review.json".into(),
+        evidence: evidence("review.json"), summary: finding.into(), receipt: "review.json".into(), broken: Some(false),
     });
     let receipt = store.workflow_apply(&verdict).unwrap();
     assert!(receipt.result.is_ok(), "{receipt:?}");
@@ -110,6 +110,60 @@ fn a_restarted_then_rejected_review_records_notes_for_the_lead_and_its_followers
         assert_eq!(notes[0].extra, serde_json::json!({ "run": run, "receipt": "review.json" }));
     }
     assert!(store.notes_for(unrelated.id, Some(NoteKind::Finding)).unwrap().is_empty());
+}
+
+/// Reviews that reject the same commit each leave their finding on the ticket, and count as one round (ov-2054). The
+/// next commit's rejection is another.
+#[test]
+fn reviews_that_reject_one_commit_are_one_round_on_the_ticket() {
+    use crate::models::{Actor, NoteKind};
+
+    let store = Store::open_in_memory().unwrap();
+    let repo = store.register_repository_for_test("One round");
+    let board = store.ensure_main_workspace(repo).unwrap();
+    let workspace = board.id.to_string();
+    let task = store.create_task(board.id, "Two reviewers", Actor::User).unwrap();
+    let tracker = Definition::ticket();
+    let ticket_pin = store.workflow_ticket_bundle(&tracker).unwrap();
+    let current = || store.workflow_state(&workspace).unwrap().unwrap();
+    let control = |command, revision| {
+        let receipt = store.workflow_apply(&Input { id: format!("control-{revision}"), command, expected_revision: revision,
+            source_sequence: revision + 1, ..enqueue(&workspace, "unused") }).unwrap();
+        assert!(receipt.result.is_ok(), "{receipt:?}");
+    };
+    control(Command::Enqueue { item: task.key.clone(), definition: tracker.clone(), policy_pin: ticket_pin, resource: task.key.clone(),
+        dependencies: BTreeSet::new(), initial_candidate: Some(tracker.pin()) }, 0);
+    let mut definition = Definition::coding();
+    definition.schema = 2; definition.max_reworks = 0; definition.rework_target = None;
+    let mut review = definition.stages[3].clone();
+    review.kind = StageKind::Review(Reviewer::Agent);
+    review.routes.insert("rejected".into(), Target::Step(definition.stages[1].id.clone()));
+    review.limit = 3;
+    let second = Stage { id: "second-review".into(), ..review.clone() };
+    definition.stages.splice(2..4, [review, second]);
+    control(Command::Start { item: task.key.clone(), definition, policy_pin: "policy-1".into(), resource: task.key.clone(),
+        dependencies: BTreeSet::new(), initial_candidate: None, models: Default::default(), tree: None, with: vec![], start_load: None }, 1);
+    let evidence = Evidence { candidate: "candidate".into(), manifest: "manifest".into(), receipt: "step".into(), policy_pin: "policy-1".into() };
+    let answer = |finding: Option<&str>| {
+        let state = current();
+        admit_item(&store, &state, &task.key);
+        let outcome = match finding {
+            None => Outcome::Passed(evidence.clone()),
+            Some(finding) => Outcome::ReviewRejected { evidence: evidence.clone(), summary: finding.into(),
+                receipt: format!("{finding}.json"), broken: Some(false) },
+        };
+        let receipt = store.workflow_apply(&observe_item(&state, &task.key, outcome)).unwrap();
+        assert!(receipt.result.is_ok(), "{receipt:?}");
+    };
+    for finding in [None, None, Some("one"), Some("two")] { answer(finding); }
+    assert_eq!((store.review_rounds(task.id).unwrap(), current().items[&task.key].review_rounds), (1, 1));
+    for finding in [None, Some("three")] { answer(finding); }
+    let notes = store.notes_for(task.id, Some(NoteKind::Finding)).unwrap();
+    let mut said: Vec<_> = notes.iter().map(|n| (n.body.as_str(), n.extra.get("same_round").is_some())).collect();
+    said.sort_unstable();
+    assert_eq!(said, [("one", false), ("three", false), ("two", true)]);
+    assert_eq!(store.review_rounds(task.id).unwrap(), 2);
+    assert_eq!(current().items[&task.key].review_rounds, 1, "the third's round is still open");
 }
 
 #[test]
@@ -199,7 +253,7 @@ fn a_landing_group_review_keeps_findings_and_briefs_for_rework() {
         let reviewing = current();
         let run = &reviewing.items[&group].run;
         let receipt = settle(&reviewing, &group, Outcome::ReviewRejected {
-            evidence: evidence(candidate, receipt_name), summary: finding.into(), receipt: receipt_name.into(),
+            evidence: evidence(candidate, receipt_name), summary: finding.into(), receipt: receipt_name.into(), broken: Some(false),
         });
         let outbox = store.workflow_outbox(&workspace).unwrap();
         let rebuilds: Vec<_> = outbox.iter().filter(|stored| receipt.effects.contains(&stored.effect.id)

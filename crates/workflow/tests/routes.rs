@@ -385,7 +385,7 @@ fn published_limits_override_retries_back_edges_and_model_counts() {
 fn changes(state: &State) -> Input {
     let item = &state.items["item"];
     observe(state, Outcome::ReviewRejected { evidence: evidence(item),
-        summary: "Changes needed:\n- Bound the retry loop\n2. Add a test for the third round".into(), receipt: "review-receipt".into() })
+        summary: "Changes needed:\n- Bound the retry loop\n2. Add a test for the third round".into(), receipt: "review-receipt".into(), broken: Some(false) })
 }
 
 /// Retry, RestartReview, a send-back and a new run in its place are each refused with the way out (ov-2029).

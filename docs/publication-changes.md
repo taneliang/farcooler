@@ -58,7 +58,7 @@ step in flight ended.
 | `operation` (arguments, environment) | Restarted | Carries on unless the run is inside that step | Its result would answer for a step nobody publishes any more |
 | `id` (a rename) | Restarted | A removal and an addition | As a removal |
 | A step added | Restarted | Carries on. Ahead of the run, the run gets to it; behind the run, it doesn't go back | |
-| A step removed | Restarted | Carries on unless the run is at it, or was sent back by it | There is no step to go on from, or the run's return count names nothing |
+| A step removed | Restarted | Carries on unless the run is at it, or was sent back by it, or it asked for changes in the review round still open | There is no step to go on from, or the run's return count names nothing |
 | Steps reordered | Restarted | Carries on unless a step the run hasn't had yet moves behind it | The run would land without a step both workflows ask for |
 
 ### A landing group
