@@ -651,6 +651,9 @@ command for a computer that isn't in your account yet:
 farcooler join <the code in the command>
 ```
 
+On a runner that's already in your account, the terminal says so first: the
+command doesn't add it again, it only lets the browser in.
+
 The terminal shows the browser's passkey. Check it matches the browser, type
 `yes`, then check that the code the browser shows matches the one printed here,
 and select They Match. Only then is the browser's key added to the runner, so a

@@ -6,8 +6,11 @@
 /// - `/v1/join/ticket` (session), `{ceremony}`: the signed-in browser that is
 ///   showing the command asks for a one-use ticket for its offer's ceremony.
 ///   Answers `{ticket, team, expiresAt}`.
-/// - `/v1/join/check` (ticket), `{ticket}`: whether the ticket can still take
-///   a reply, so an expired command adds nothing on the runner.
+/// - `/v1/join/check` (ticket), `{ticket, runnerKey?}`: whether the ticket can
+///   still take a reply, so an expired command adds nothing on the runner.
+///   Answers `{ok, listed}`: the name the ticket's account already lists the
+///   runner with that key under, or null, for the command to say what the page
+///   warns of before anything changes (ov-2040).
 /// - `/v1/join/reply` (ticket), `{ticket, sealed}`: the runner's sealed reply,
 ///   once. It joins the ceremony's replies as the account's own, since the
 ///   account asked for it, and the browser still opens it with its own key and
@@ -46,6 +49,7 @@ import { audit, bodyOf, requireUser } from './directory/common'
 import { register, proveRunner } from './directory/runners'
 import { readLimited } from './heartbeat-body'
 import { json, sha256, type Env } from './index'
+import { parsePublicKey } from './sshsig'
 import { AUTH_DATA_MAX, CLIENT_DATA_MAX, SIGNATURE_MAX, STATEMENT_MAX } from './web-pins'
 
 export const JOIN_PREFIX = '/v1/join/'
@@ -144,10 +148,28 @@ async function ticket(request: Request, env: Env): Promise<Response> {
 
 async function check(body: Record<string, unknown>, _request: Request, env: Env): Promise<Response> {
   if (typeof body.ticket !== 'string' || !SECRET.test(body.ticket)) return gone()
-  const live = await env.DB.prepare(`SELECT 1 FROM join_tickets WHERE ticket_hash = ? AND claim_hash IS NULL AND expires_at > ?`)
+  const live = await env.DB.prepare(`SELECT account_id FROM join_tickets WHERE ticket_hash = ? AND claim_hash IS NULL AND expires_at > ?`)
     .bind(await hashed('ticket', body.ticket), Date.now())
-    .first()
-  return live ? json({ ok: true }) : gone()
+    .first<{ account_id: string }>()
+  if (!live) return gone()
+  return json({ ok: true, listed: await listedName(env, live.account_id, body.runnerKey) })
+}
+
+/// The name `account` lists the runner with this key under, by the page's own
+/// rule: a runner of a team the person is in, with a role on it. The key is
+/// unproven, so this says only what that account's page shows already.
+async function listedName(env: Env, account: string, runnerKey: unknown): Promise<string | null> {
+  const key = await parsePublicKey(runnerKey)
+  if (!key) return null
+  const row = await env.DB.prepare(
+    `SELECT n.name FROM runners n
+     JOIN runner_roles r ON r.runner_id = n.id AND r.account_id = ?1
+     JOIN memberships m ON m.team_id = n.team_id AND m.account_id = ?1 AND m.role IN ('admin', 'member')
+     WHERE n.runner_key_fingerprint = ?2`,
+  )
+    .bind(account, key.fingerprint)
+    .first<{ name: string }>()
+  return row?.name ?? null
 }
 
 async function reply(body: Record<string, unknown>, _request: Request, env: Env): Promise<Response> {

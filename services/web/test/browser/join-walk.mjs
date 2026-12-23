@@ -9,7 +9,8 @@
 // - a runner the account has but this browser can't open is listed, with Set
 //   Up to its own screen;
 // - each wrong way (ov-1907): `runner connect` on a runner already in the
-//   account, its code typed at /connect anyway, Add a New Runner for it again,
+//   account, its code typed at /connect anyway, Add a New Runner for it again
+//   (the terminal says what the page warns of, before its question, ov-2040),
 //   and the command run on another computer than the one chosen;
 // - a second runner added from a terminal of the first's lands on its own Board (ov-2035), and so does a page
 //   reopened on it, and one that names a terminal it no longer has, which says so;
@@ -108,6 +109,13 @@ function joining(stub) {
     return joinCode
   }
 
+  /// What the terminal says of a runner the account lists, before its question (ov-2040); '' for one it doesn't.
+  const listedLine = said => /^Already in your account: .*$/m.exec(said.split('Type yes to continue')[0])?.[0] ?? ''
+  const agrees = (said, label, listed) => {
+    const want = listed ? `Already in your account: ${label}. This doesn't add it again; it only lets your browser in.` : ''
+    assert(listedLine(said) === want, `before its question the terminal says “${listedLine(said)}”, not “${want}”: ${said.slice(0, 400)}`)
+  }
+
   /// The door on `page`: its command, run in the runner's terminal, then the
   /// code both show. `done` is what the terminal must end with.
   async function addByCommand(page, label, capture, done = /Done\./) {
@@ -118,10 +126,12 @@ function joining(stub) {
     }
     const { run, heard, exited, stop } = joinAt(joinCode, label)
     const had = lines().length
+    const listed = stub.runners.some(r => r.name === label)
     try {
       await page.waitForSelector('#compare:not([hidden])', wait).catch(e => {
         throw new Error(`no code on screen; farcooler join ${run.exitCode === null ? 'is still running' : `ended ${run.exitCode}`}: ${heard.said.replaceAll('\n', ' ').slice(-600)}; page note: ${e.message.split('\n')[0]}`)
       })
+      agrees(heard.said, label, listed)
       const fingerprint = /The browser's passkey: (SHA256:\S+)/.exec(heard.said)?.[1]
       assert(fingerprint && (await page.textContent('#join-fingerprint')).includes(fingerprint), `the terminal and the page show one passkey (${fingerprint})`)
       const shown = /Check that it's (\S+),/.exec(heard.said)?.[1]
@@ -184,12 +194,12 @@ function joining(stub) {
     return a
   }
 
-  return { env, lines, sessionLines, rewrite, opened, shot, newPasskey, onScreen, fits, joinAt, commandOn, addByCommand, open, firstRunner }
+  return { env, lines, sessionLines, rewrite, opened, shot, newPasskey, onScreen, fits, joinAt, agrees, commandOn, addByCommand, open, firstRunner }
 }
 
 /// Join a runner: the first browser adds one, and is told of the one it can't open.
 export async function joinWalk(stub) {
-  const { env, lines, opened, shot, fits, joinAt, commandOn, addByCommand, open, firstRunner } = joining(stub)
+  const { env, lines, opened, shot, fits, joinAt, agrees, commandOn, addByCommand, open, firstRunner } = joining(stub)
   const a = await firstRunner(true)
 
   // The account's other runner is listed in the runner's sheet, from the runner at the sidebar's foot (ov-1778),
@@ -261,15 +271,15 @@ export async function joinWalk(stub) {
   // Wrong way: Add a New Runner for one that's already there. It lets the
   // browser in and adds nothing twice.
   await runCommand(a, 'Add a New Runner')
-  await a.locator('#door-guard:not([hidden])').filter({ hasText: 'studio' }).waitFor(wait)
+  await a.locator('#door-guard:not([hidden])').filter({ hasText: /Already in your account:.*studio.*Don’t add them again/ }).waitFor(wait)
   await shot(a, 'add-new-listed')
   await addByCommand(a, 'studio', null, /studio was already in your account, so nothing was added twice\./)
   assert(stub.runners.filter(r => r.name === 'studio').length === 1, 'studio is listed once')
   await open(a, 'studio')
-  console.log('join: Add a New Runner for a listed runner let the browser in and added nothing twice')
+  console.log('join: Add a New Runner for a listed runner said so before its question, let the browser in and added nothing twice')
 
   // Another runner, added from a page on a terminal of studio's: nothing of studio's goes with it (ov-2035).
-  await startSecond()
+  stub.knows(await startSecond())
   const onBoard = (name, said) => a.waitForFunction(([name, said]) => document.querySelector('#g-page .g-board')?.getClientRects().length
     && document.querySelector('.runner-name')?.textContent === name && (document.querySelector('.g-board-said')?.textContent ?? '') === said
     && document.querySelector('.g-switch-name')?.textContent.includes('workday') && !new URLSearchParams(location.search).has('terminal'), [name, said], wait)
@@ -286,6 +296,9 @@ export async function joinWalk(stub) {
   const added = joinAt(await commandOn(a), 'build-box', another)
   try {
     await a.waitForSelector('#compare:not([hidden])', wait)
+    // The page's warning named build-box too, which this browser has never opened.
+    assert((await a.textContent('#door-have')).includes('build-box'), 'the page warns of build-box')
+    agrees(added.heard.said, 'build-box', true)
     await a.click('#compare-yes')
     const [status] = await added.exited
     assert(status === 0, `farcooler join on build-box ended ${status}: ${added.heard.said.slice(-400)}`)

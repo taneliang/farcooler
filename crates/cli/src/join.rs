@@ -76,11 +76,18 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
     let label = args.label.filter(|l| !l.trim().is_empty()).unwrap_or_else(computer_name);
 
     // Asked before anything is written here, so an expired command adds nothing.
-    let (status, _) = join_relay::post(&relay, "check", &json!({ "ticket": code.ticket })).await?;
+    // This runner's key goes with it, if it has one, for the relay to say
+    // whether the account lists it already.
+    let dir = paths::ensure_runtime_dir()?;
+    let known = RunnerKey::existing_in(&dir).map(|key| key.public_line());
+    let (status, checked) = join_relay::post(&relay, "check", &json!({ "ticket": code.ticket, "runnerKey": known })).await?;
     if status != 200 {
         return Err(EXPIRED.into());
     }
 
+    if let Some(line) = listed_line(&checked) {
+        eprintln!("{line}");
+    }
     eprintln!("This lets {} open this runner ({label}) with Control: its terminals, and the work in them.", offer.name.escape_default());
     eprintln!("The browser's passkey: {}", ceremony::fingerprint(&offer.key_a).unwrap_or_default());
     eprint!("Check that it matches the browser. Type yes to continue: ");
@@ -99,7 +106,6 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
     eprintln!("\nYour browser now shows a code. Check that it's {compare}, then select They Match there.");
     eprintln!("Waiting for you to select They Match in the browser…");
 
-    let dir = paths::ensure_runtime_dir()?;
     let key = RunnerKey::load_or_create_in(&dir)?;
     let local = Peer { client_id: None, scope: Scope::HostAdmin };
     for _ in 0..POLLS {
@@ -132,6 +138,15 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         "The browser didn't select They Match, so it wasn't let in and nothing changed here. If its code didn't match {compare}, or it named another computer, don't use this command again. Otherwise copy a new command and run it."
     )
     .into())
+}
+
+/// What the page's Add a New Runner warns of ("Already in your account: …
+/// Don’t add them again"), said here before the question when this is one of
+/// those (ov-2040). It fits Let This Browser Into as well, whose runner is
+/// always listed. None for a new runner, and from a relay that doesn't say.
+fn listed_line(checked: &Value) -> Option<String> {
+    let name = checked.get("listed").and_then(Value::as_str)?;
+    Some(format!("Already in your account: {name}. This doesn't add it again; it only lets your browser in."))
 }
 
 /// Write the browser's keys, then tell the relay it can sign in: its own, and
@@ -240,7 +255,7 @@ pub(crate) fn host_name() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Step, done_words, elsewhere_words, register_step};
+    use super::{Step, done_words, elsewhere_words, listed_line, register_step};
     use serde_json::json;
 
     #[test]
@@ -259,6 +274,20 @@ mod tests {
         assert_eq!(register_step(403, &json!({})), Step::BadSignature);
         for (status, answer) in [(200, json!({})), (404, json!({})), (409, json!({ "error": "used" }))] {
             assert_eq!(register_step(status, &answer), Step::GiveUp, "{status}");
+        }
+    }
+
+    #[test]
+    fn a_listed_runner_is_said_before_the_question_in_the_pages_words() {
+        assert_eq!(
+            listed_line(&json!({ "ok": true, "listed": "carson" })).as_deref(),
+            Some("Already in your account: carson. This doesn't add it again; it only lets your browser in.")
+        );
+        // The page's warning opens with the same words.
+        assert!(include_str!("../../../services/web/src/client/index.html").contains("<strong>Already in your account:</strong>"));
+        // A new runner, and a relay from before this.
+        for quiet in [json!({ "ok": true, "listed": null }), json!({ "ok": true }), json!(null)] {
+            assert_eq!(listed_line(&quiet), None);
         }
     }
 

@@ -32,6 +32,9 @@
 // With `--only sign-in` it walks only signing in on the laptop and the tablet and adding a runner on the laptop, and
 // exits 1 unless they take 6 taps and 2 passkey prompts, 2 and 1, and 4 and 1 (ov-2036).
 //
+// Each of those also checks that `farcooler join` says, before its question, that the runner is already in the account
+// exactly when the page does, or when the page is that listed runner's own (ov-2040).
+//
 // It writes OUT/<flow>-<device>-<nn>-<step>.png and OUT/flows.json.
 //
 // --only review walks only the devices' sign-in and Review a change (ov-2032's
@@ -290,6 +293,16 @@ function joinAt(target, code) {
   return { said: () => said, exited, stop: () => run.exitCode === null && run.kill('SIGKILL') }
 }
 
+/// The page's warning and the terminal agree (ov-2040): Add a New Runner names the runners the account has, and a
+/// listed runner's own screen is only ever for one of them.
+async function saysListed(f, name, said) {
+  const { fresh, have } = await f.page.evaluate(() => ({ fresh: !document.getElementById('door-install').hidden, have: document.getElementById('door-have').textContent }))
+  const line = /^Already in your account: .*$/m.exec(said.split('Type yes to continue')[0])?.[0] ?? ''
+  const want = !fresh || have.split(', ').includes(name) ? `Already in your account: ${name}. This doesn't add it again; it only lets your browser in.` : ''
+  f.note(line === want ? 'observe' : 'confusion', `the page lists “${have}”; before its question the terminal says “${line}”`)
+  if (line !== want) wrong.push(`${f.name} on ${f.device}: farcooler join says “${line}”, not “${want}”`)
+}
+
 /// The screens before work, whichever come. `pick` is the runner to choose on the runner list ('new' for Add a New
 /// Runner), `joinTarget` the runner whose terminal runs a door's join command.
 async function screens(f, { synced = false, byDevice = false, approve, pick = 'new', joinTarget }) {
@@ -347,6 +360,7 @@ async function screens(f, { synced = false, byDevice = false, approve, pick = 'n
       await f.act('offDevice', `at ${joinTarget.name}’s terminal: paste and run the command, answer yes`, async () => { joining = joinAt(joinTarget, code) }, { shot: false })
       if (!(await f.wait('the code to compare', () => page.locator('#compare:not([hidden])').waitFor({ timeout: 30_000 }))))
         f.note('dead-end', `farcooler join said: ${joining.said().replace(/\s+/g, ' ').slice(-300) || 'nothing'}`)
+      else await saysListed(f, joinTarget.name, joining.said())
       continue
     }
     if (await page.locator('#door:not([hidden]), #runner-add:not([hidden])').count()) {
@@ -563,7 +577,7 @@ await appWalk(async stub => {
   }
 
   if (only === 'sign-in') {
-    await startSecond()
+    relay.knows(await startSecond())
     await addRunner(laptop)
     signInTakes(flows)
     if (wrong.length) throw new Error(`${wrong.length} wrong:\n${[...new Set(wrong)].join('\n')}`)
@@ -1044,7 +1058,7 @@ await appWalk(async stub => {
 
   // ---------------------------------------------------------------- 7. Add a runner
   {
-    await startSecond()
+    relay.knows(await startSecond())
     // Each device is on a terminal of studio's, so its address names one build-box doesn't have.
     for (const [device, page] of [['laptop', laptop], ['phone', phone]]) {
       const before = new Flow('Open a terminal', device, page)

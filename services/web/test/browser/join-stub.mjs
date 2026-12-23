@@ -1,12 +1,17 @@
 // The relay's join routes, as far as the page and the CLI can tell (ov-1490);
 // the relay's own rules are services/relay/test/join.test.ts's.
 
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
+import { join } from 'node:path'
 
 const hex = () => randomBytes(32).toString('hex')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+/// A key line without its comment.
+const bare = line => String(line).split(' ').slice(0, 2).join(' ')
 const DAY = 86_400_000
 
 export async function startJoinStub() {
@@ -42,7 +47,10 @@ export async function startJoinStub() {
     }
     if (request.url === '/v1/connect/poll') return answer({ error: 'waiting' }, 409)
     const route = request.url.replace('/v1/join/', '')
-    if (route === 'check') return tickets.get(body.ticket)?.claim === null ? answer({ ok: true }) : answer({ error: 'not found' }, 404)
+    if (route === 'check') {
+      if (tickets.get(body.ticket)?.claim !== null) return answer({ error: 'not found' }, 404)
+      return answer({ ok: true, listed: runners.find(r => r.key && r.key === bare(body.runnerKey))?.name ?? null })
+    }
     if (route === 'reply') {
       const ticket = tickets.get(body.ticket)
       if (!ticket || ticket.claim !== null) return answer({ error: 'not found' }, 404)
@@ -59,6 +67,7 @@ export async function startJoinStub() {
       ticket.registered = true
       const already = runners.some(r => r.name === body.name)
       if (!already) runners.push({ id: `dir-${body.name}`, name: body.name, lastSeenAt: Date.now(), access: [{ user: 'acct-test' }] })
+      runners.find(r => r.name === body.name).key = bare(body.runnerKey)
       audit.push('runner.registered')
       const token = hex()
       paired.set(token, body.name)
@@ -80,6 +89,13 @@ export async function startJoinStub() {
     audit,
     runners,
     close: () => server.close(),
+    /// The listed runner of `at`'s name is `at` itself: it has the key it
+    /// joined with, which the account knows it by (ov-2040).
+    knows(at) {
+      const file = join(at.runtime, 'runner-key')
+      if (!existsSync(file)) execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', file])
+      runners.find(r => r.name === at.name).key = bare(execFileSync('ssh-keygen', ['-y', '-f', file], { encoding: 'utf8' }).trim())
+    },
     /// What the page calls through the Worker, or null for a route the shell
     /// server answers.
     async page(request) {
@@ -90,7 +106,7 @@ export async function startJoinStub() {
       if (route === 'directory/me') return json({ user: { id: 'acct-test', email: 'owner@example.com' }, teams: [{ id: 'team-personal', personal: true, role: 'admin' }] })
       // `complete`: a runner is listed once it has joined and not before, so
       // rtc-stub.mjs adds none of its own.
-      if (route === 'directory/teams/runners') return json({ runners, complete: true })
+      if (route === 'directory/teams/runners') return json({ runners: runners.map(({ key: _, ...r }) => r), complete: true })
       if (route === 'connect/look') {
         if (!connecting || body.code !== 'BCDF-GHJK') return json({ error: 'not found' }, 404)
         const mine = runners.find(r => r.name === connecting.name)

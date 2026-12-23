@@ -166,6 +166,26 @@ describe('farcooler join (ov-1490)', () => {
     expect((await call('/v1/join/register', await proof(box, claim, t.team))).status).toBe(200)
   })
 
+  it('tells a live ticket whether its own account lists the runner asking, and under what name (ov-2040)', async () => {
+    const box = await makeKey('runner')
+    const asks = async (user: string, runnerKey?: unknown) => (await call('/v1/join/check', { ticket: (await ticket(user)).ticket, runnerKey })).body
+    expect(await asks(ALICE, box.line)).toEqual({ ok: true, listed: null })
+    const t = await ticket()
+    const claim = (await call('/v1/join/reply', { ticket: t.ticket, sealed: fixture.sealed })).body.claim
+    await call('/v1/join/approve', { ceremony: CEREMONY }, ALICE)
+    expect((await call('/v1/join/register', await proof(box, claim, t.team))).status).toBe(200)
+
+    expect(await asks(ALICE, box.line)).toEqual({ ok: true, listed: 'studio' })
+    // Another runner of hers, a CLI that sends no key, and someone else's account.
+    expect((await asks(ALICE, (await makeKey('runner')).line)).listed).toBeNull()
+    for (const none of [undefined, null, 'nope']) expect(await asks(ALICE, none)).toEqual({ ok: true, listed: null })
+    expect((await asks('join-mallory', box.line)).listed).toBeNull()
+    expect(await call('/v1/join/check', { ticket: '0'.repeat(64), runnerKey: box.line })).toEqual({ status: 404, body: { error: 'not found' } })
+    // A teammate's runner she has no role on isn't on her page either.
+    await env.DB.prepare(`DELETE FROM runner_roles WHERE account_id = ?`).bind(ALICE).run()
+    expect((await asks(ALICE, box.line)).listed).toBeNull()
+  })
+
   /// Recovery, and Set Up on another browser: the same runner joins again.
   it('lets its owner join a listed runner again, with a new token, and lets no other account take it', async () => {
     const box = await makeKey('runner')

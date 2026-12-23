@@ -120,6 +120,12 @@ impl RunnerKey {
         }
     }
 
+    /// The key in `dir` if it has one, making nothing: for `farcooler join`,
+    /// which asks about this runner before the person has agreed to anything.
+    pub fn existing_in(dir: &Path) -> Option<Self> {
+        Self::load(&key_path(dir)).ok()
+    }
+
     fn loaded(dir: &Path, path: &Path) -> Result<Self, KeyError> {
         let key = Self::load(path)?;
         sweep_temporaries(dir);
