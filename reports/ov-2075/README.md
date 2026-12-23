@@ -224,12 +224,17 @@ ov-2048 changed, each gain the three notice-key calls.
 
 ## Checks
 
-All were run after the rebase, on the code as committed.
+After the token fix, the branch was rebased onto main again (`6b5ef6a20`). These were
+run again on that code: the native app's types and all its tests, main's own copies
+of the two ov-2022 test files this ticket adds to (31 passed), and `expo export` for
+iOS. The other rows are from the code before it. The fix changes only
+`src/notices/native.ts` and `register.ts`, which the walks don't load, and the relay's
+code is the same.
 
 | Check | Result |
 |---|---|
 | Relay: types and all tests | 974 passed |
-| Native app: types and all tests | 187 passed, 2 skipped, with the core's wasm built |
+| Native app: types and all tests | 199 passed, 2 skipped, with the core's wasm built |
 | Main's own copies of ov-2022's and ov-2048's native tests, on this code | 60 passed |
 | The Runner screen and Home's row, drawn at 390, 744, 1024 and 1280 px, light and dark | The sentences and the button are as above |
 | `expo prebuild` for iOS, on Linux | The Xcode project has the extension and its Swift. Both entitlement files match what the signing job expects |
