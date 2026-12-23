@@ -10,7 +10,7 @@
       "policy": "fingerprint"
     },
     "updates": {
-      "url": "http://10.0.2.2:8787/api/manifest",
+      "url": "https://updates.farcooler.com/native/manifest",
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0,
       "codeSigningCertificate": "./certs/certificate.pem",
@@ -21,10 +21,17 @@
     },
     "ios": {
       "bundleIdentifier": "dev.farcooler.spike",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false,
+          "NSAllowsLocalNetworking": false
+        }
+      }
     },
     "android": {
       "package": "dev.farcooler.spike",
+      "allowBackup": false,
       "permissions": [
         "android.permission.POST_NOTIFICATIONS"
       ]
@@ -34,12 +41,13 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true,
+            "usesCleartextTraffic": false,
             "enableMinifyInReleaseBuilds": true
           }
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "./release-profile"
     ],
     "experiments": {
       "tsconfigPaths": false

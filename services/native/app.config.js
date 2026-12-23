@@ -1,13 +1,25 @@
-// app.json, and what a test build changes in it (test-build.js, ov-2044): its
-// own package name, so it shares no Keystore, passkey or storage with the real
-// app, and its own link scheme, so neither app opens the other's links. The
-// fingerprint covers both, so a test build's updates never reach the real app.
-const { on, PACKAGE, SCHEME } = require('./test-build')
+// app.json is the real app. This is what a test build changes in it
+// (test-build.js, ov-2044): its own package name, so it shares no Keystore,
+// passkey or storage with the real app; its own link scheme, so neither app
+// opens the other's links; and the local test setup's updates address, with the
+// cleartext HTTP that needs (ov-2049). The fingerprint covers all of them, so a
+// test build's updates never reach the real app.
+const { on, ORIGIN, PACKAGE, SCHEME } = require('./test-build')
+
+const cleartext = plugin => Array.isArray(plugin) && plugin[0] === 'expo-build-properties'
+  ? [plugin[0], { ...plugin[1], android: { ...plugin[1].android, usesCleartextTraffic: true } }]
+  : plugin
 
 module.exports = ({ config }) => on() ? {
   ...config,
   name: `${config.name} Test`,
   scheme: SCHEME,
-  ios: { ...config.ios, bundleIdentifier: PACKAGE },
+  updates: { ...config.updates, url: `${ORIGIN}/api/manifest` },
+  ios: {
+    ...config.ios,
+    bundleIdentifier: PACKAGE,
+    infoPlist: { ...config.ios.infoPlist, NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: true } },
+  },
   android: { ...config.android, package: PACKAGE },
+  plugins: config.plugins.map(cleartext),
 } : config

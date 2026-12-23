@@ -307,6 +307,13 @@ jobs:
             --out "$RUNNER_TEMP/app.apk" android/app/build/outputs/apk/release/app-release.apk
           rm "$RUNNER_TEMP/throwaway.p12"
           "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/app.apk"
+          # The release script, on the SDK's real tools (ov-2049): it must refuse this
+          # APK, whose certificate is in no list, and refuse it for that.
+          if node scripts/release-apk.mjs "$RUNNER_TEMP/app.apk" 2> "$RUNNER_TEMP/walk/release-check.txt"; then
+            echo "release-apk.mjs passed an APK signed with a throwaway key" >&2; exit 1
+          fi
+          cat "$RUNNER_TEMP/walk/release-check.txt"
+          grep -q 'is not listed for dev.farcooler.spike.test' "$RUNNER_TEMP/walk/release-check.txt"
       - name: Boot the phone
         id: phone
         run: |

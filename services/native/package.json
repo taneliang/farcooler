@@ -10,6 +10,7 @@
     "test": "node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types --test test/*.test.mjs",
     "core": "node scripts/core-module.mjs",
     "fingerprint": "node scripts/fingerprint-check.mjs",
+    "release:check": "node scripts/release-apk.mjs",
     "updates:serve": "node local/server.mjs",
     "updates:publish": "node local/publish.mjs",
     "walk:runner": "node --no-warnings --import ./test/ts-resolve.mjs --experimental-transform-types scripts/runner-walk.mjs",

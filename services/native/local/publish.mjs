@@ -7,7 +7,11 @@
 // clean checkout, and signs what comes out.
 //
 //   node local/publish.mjs [--platform android] [--message "..."]
-//     [--origin http://10.0.2.2:8787] [--app DIR] [--store DIR] [--fresh]
+//     [--origin https://<update host>] [--app DIR] [--store DIR] [--fresh]
+//
+// --origin is where the app fetches the update's files. A test build's
+// (FC_TEST_BUILD=1) defaults to this computer, as the emulator reaches it; the
+// real app takes no cleartext (release-profile.js), so there it must be given.
 //
 // --app is another checkout's services/native, --store where the update goes.
 // --fresh installs the packages and builds the core's wasm first, for a
@@ -19,6 +23,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
+import testBuild from '../test-build.js'
 import { STORE } from './server.mjs'
 import { signUpdate } from './signing.mjs'
 
@@ -30,6 +35,11 @@ const flag = (name, fallback) => { const at = process.argv.indexOf(name); return
 const app = resolve(flag('--app', resolve(import.meta.dirname, '..')))
 const store = resolve(flag('--store', STORE))
 const platform = flag('--platform', 'android')
+const origin = flag('--origin', testBuild.on() ? testBuild.ORIGIN : '').replace(/\/$/, '')
+if (!testBuild.on() && !origin.startsWith('https://')) {
+  console.error('pass --origin https://<update host>: the real app fetches nothing in cleartext (or set FC_TEST_BUILD=1 for a test build)')
+  process.exit(2)
+}
 const loud = { stdio: ['ignore', 'inherit', 'inherit'] }
 const exec = (command, args, opts = {}) => execFileSync(command, args, { cwd: app, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts })
 const run = (args, opts) => exec('npx', args, opts)
@@ -60,6 +70,6 @@ mkdirSync(dir, { recursive: true })
 cpSync(join(out, 'update'), dir, { recursive: true })
 writeFileSync(join(dir, 'published.json'), JSON.stringify({ id, createdAt, message: flag('--message', ''), expoClient }, null, 2))
 rmSync(out, { recursive: true, force: true })
-signUpdate(dir, { runtime, origin: flag('--origin', 'http://10.0.2.2:8787').replace(/\/$/, ''), privateKeyPem: null })
+signUpdate(dir, { runtime, origin, privateKeyPem: null })
 console.error('published unsigned: an app that pins the update certificate refuses it (local/sign.mjs makes a release)')
 console.log(JSON.stringify({ id, runtime, platform, exportMs: exported, dir, signed: false }))

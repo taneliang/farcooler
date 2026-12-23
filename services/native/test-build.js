@@ -7,6 +7,9 @@ const { join } = require('path')
 
 const PACKAGE = 'dev.farcooler.spike.test'
 const SCHEME = 'farcooler-spike-test'
+/// The local test setup (local/server.mjs) as an emulator reaches it: its own
+/// alias for the computer it runs on, and cleartext (ov-2049).
+const ORIGIN = 'http://10.0.2.2:8787'
 const on = (env = process.env) => env.FC_TEST_BUILD === '1'
 
 /// Refuses to put the test setup in the real app: android/ or ios/ was
@@ -19,4 +22,4 @@ function checkPrebuilt(app, platform) {
   }
 }
 
-module.exports = { PACKAGE, SCHEME, on, checkPrebuilt }
+module.exports = { PACKAGE, SCHEME, ORIGIN, on, checkPrebuilt }

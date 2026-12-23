@@ -5,6 +5,7 @@ The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
     npm ci && npm test       the Node tests (test/*.test.mjs)
     npm run updates:serve    the local test setup: update server and stand-in runner
     npm run updates:publish  export the JavaScript, unsigned, to the local update server
+    npm run release:check -- <apk>  may this APK be given to anyone?
 
 ## The test build (ov-2044)
 
@@ -18,6 +19,9 @@ by default, and a normal build has none of that code
     npx expo prebuild --platform android --clean
     (cd android && ./gradlew assembleRelease --max-workers 2)
 
+- It alone may use cleartext HTTP, and its updates come from
+  `http://10.0.2.2:8787`, the emulator's name for the computer it runs on
+  (`test-build.js`).
 - It is another app: package `dev.farcooler.spike.test`, links
   `farcooler-spike-test://`, its own Keystore and its own update runtime. Its
   checks sign with the key `fc-test-session`, which no runner enrolls.
@@ -46,6 +50,33 @@ app's files. `src/dom/lock.ts` holds the rules and says which file applies each.
   the policy and the network block are off. The navigation lock stays on.
 - **To see it hold on a device:** `scripts/lock-walk.sh <apk> <shots dir>`, on
   a test build.
+
+## A release build (ov-2049)
+
+A build made without `FC_TEST_BUILD` is the real app. It sends nothing in
+cleartext, asks for updates over `https://`, and keeps its data out of Android's
+backups. `release-profile.js` reads the project `expo prebuild` wrote and fails
+the prebuild if any of these isn't so.
+
+    npx expo prebuild --platform android --clean
+    (cd android && ./gradlew assembleRelease --max-workers 2)
+    # sign it with the release key, on the owner's machine:
+    apksigner sign --ks <release keystore> --out app.apk android/app/build/outputs/apk/release/app-release.apk
+    npm run release:check -- "$PWD/app.apk"
+
+- **Give out no APK that `release:check` refuses.** Gradle signs a release with
+  React Native's debug key, which is public: anyone could sign an "update" to
+  that app. The check passes an APK only if every certificate it is signed with
+  is listed for its package in `proto/android-apps.json`, and never passes a
+  test build. The list is empty today, so it refuses every APK.
+- It needs `$ANDROID_HOME`'s build-tools, and Java.
+- **The real app can't open a `farcooler web` address** (`http://127.0.0.1:…`):
+  that is cleartext, to a port any app on the phone can hold. Use a test build
+  for that until the app reaches runners another way.
+- `expo start` serves over `http://` too. Android's debug builds allow it; on iOS
+  use a test build.
+- `updates.farcooler.com/native/manifest` isn't served yet. Until it is, the app
+  finds no update and runs the JavaScript it was built with.
 
 ## Over-the-air updates are signed (ov-2007)
 
@@ -113,7 +144,8 @@ garbled, and a certificate not issued for code signing.
 key: without it, `sign.mjs` can't tell that a release is older than the last one.
 
 `npm run updates:publish` only exports, for the local update server. What it
-writes is unsigned, and the app refuses it.
+writes is unsigned, and the app refuses it. Set `FC_TEST_BUILD=1` to export for a
+test build; without it, it needs `--origin https://<update host>` (ov-2049).
 
 ### The owner's one-time setup
 

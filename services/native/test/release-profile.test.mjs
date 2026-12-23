@@ -1,0 +1,149 @@
+// What may leave as the real app (ov-2049). `expo prebuild` writes a project
+// with no cleartext and an https update URL or fails, and the release script
+// passes an APK only for a certificate proto/android-apps.json lists.
+
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { after, test } from 'node:test'
+
+import { certificates, refusals } from '../scripts/release-apk.mjs'
+
+const app = resolve(import.meta.dirname, '..')
+const { androidFaults, iosFaults } = createRequire(import.meta.url)('../release-profile.js')
+const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-release-'))
+after(() => rmSync(scratch, { recursive: true, force: true }))
+
+const exec = (file, args, opts) => new Promise(done => execFile(file, args, { maxBuffer: 1 << 26, ...opts }, (error, stdout, stderr) => done({ code: error ? error.code : 0, said: stdout + stderr })))
+
+/// `expo prebuild` on a copy of the app, with app.json as `change` leaves it.
+async function prebuild(name, change = () => {}, { flag, platform = 'android' } = {}) {
+  const dir = join(scratch, name)
+  mkdirSync(join(dir, 'certs'), { recursive: true })
+  for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'test-build.js']) copyFileSync(join(app, file), join(dir, file))
+  cpSync(join(app, 'modules'), join(dir, 'modules'), { recursive: true })
+  symlinkSync(join(app, 'node_modules'), join(dir, 'node_modules'))
+  writeFileSync(join(dir, 'certs/certificate.pem'), 'not read by prebuild\n')
+  const config = JSON.parse(readFileSync(join(app, 'app.json'), 'utf8'))
+  change(config.expo)
+  writeFileSync(join(dir, 'app.json'), JSON.stringify(config))
+  const { FC_TEST_BUILD: _, ...env } = process.env
+  const ran = await exec('npx', ['expo', 'prebuild', '--platform', platform, '--no-install'], { cwd: dir, env: { ...env, CI: '1', ...(flag ? { FC_TEST_BUILD: flag } : {}) } })
+  return { ...ran, manifest: () => readFileSync(join(dir, 'android/app/src/main/AndroidManifest.xml'), 'utf8') }
+}
+const properties = expo => expo.plugins.find(p => p[0] === 'expo-build-properties')[1].android
+
+test('a normal prebuild has no cleartext, an https update URL and no backup', async () => {
+  const { code, said, manifest } = await prebuild('normal')
+  assert.equal(code, 0, said)
+  assert.match(manifest(), /android:usesCleartextTraffic="false"/)
+  assert.match(manifest(), /android:allowBackup="false"/)
+  assert.match(manifest(), /EXPO_UPDATE_URL" android:value="https:\/\//)
+  assert.doesNotMatch(manifest(), /http:\/\/(?!schemas\.android\.com)/)
+})
+
+test('prebuild fails on cleartext, an http update URL or backups', async () => {
+  const cases = [
+    ['cleartext', expo => { properties(expo).usesCleartextTraffic = true }, /usesCleartextTraffic is not false/],
+    ['unsaid', expo => { delete properties(expo).usesCleartextTraffic }, /usesCleartextTraffic is not false/],
+    ['url', expo => { expo.updates.url = 'http://10.0.2.2:8787/api/manifest' }, /update URL is not https: http:\/\/10\.0\.2\.2/],
+    ['backup', expo => { delete expo.android.allowBackup }, /allowBackup is not false/],
+  ]
+  for (const [i, ran] of (await Promise.all(cases.map(([name, change]) => prebuild(name, change)))).entries()) {
+    assert.notEqual(ran.code, 0, cases[i][0])
+    assert.match(ran.said, cases[i][2])
+  }
+})
+
+test("a test build has the emulator's address and cleartext, and no backup either", async () => {
+  const { code, said, manifest } = await prebuild('test', undefined, { flag: '1' })
+  assert.equal(code, 0, said)
+  assert.match(manifest(), /android:usesCleartextTraffic="true"/)
+  assert.match(manifest(), /android:allowBackup="false"/)
+  assert.match(manifest(), /EXPO_UPDATE_URL" android:value="http:\/\/10\.0\.2\.2:8787\/api\/manifest"/)
+})
+
+test('iOS is held to the same, and its test build let off', async () => {
+  const ios = { platform: 'ios' }
+  const local = expo => { expo.ios.infoPlist.NSAppTransportSecurity.NSAllowsLocalNetworking = true }
+  const [normal, checks, cleartext] = await Promise.all([prebuild('ios', undefined, ios), prebuild('ios-test', undefined, { ...ios, flag: '1' }), prebuild('ios-cleartext', local, ios)])
+  assert.equal(normal.code, 0, normal.said)
+  assert.equal(checks.code, 0, checks.said)
+  assert.notEqual(cleartext.code, 0)
+  assert.match(cleartext.said, /NSAllowsLocalNetworking is on/)
+})
+
+test('the project files are read for every way cleartext gets in', () => {
+  const manifest = (attributes, url = 'https://updates.example/m') => ({ manifest: { application: [{
+    $: { 'android:name': '.MainApplication', 'android:usesCleartextTraffic': 'false', 'android:allowBackup': 'false', ...attributes },
+    'meta-data': [{ $: { 'android:name': 'expo.modules.updates.EXPO_UPDATE_URL', 'android:value': url } }],
+  }] } })
+  assert.deepEqual(androidFaults(manifest({})), [])
+  assert.equal(androidFaults(manifest({ 'android:networkSecurityConfig': '@xml/open' })).length, 1)
+  assert.equal(androidFaults(manifest({}, 'https://')).length, 1)
+  assert.equal(androidFaults(manifest({}, null)).length, 1)
+
+  const { infoPlist } = JSON.parse(readFileSync(join(app, 'app.json'), 'utf8')).expo.ios
+  const updates = { EXUpdatesURL: 'https://updates.example/m' }
+  assert.deepEqual(iosFaults(infoPlist, updates), [])
+  assert.equal(iosFaults(infoPlist, { EXUpdatesURL: 'http://updates.example/m' }).length, 1)
+  for (const ats of [{ NSAllowsArbitraryLoads: true }, { NSAllowsLocalNetworking: true }, { NSAllowsArbitraryLoadsInWebContent: true }, { NSExceptionDomains: { 'example.com': {} } }]) {
+    assert.equal(iosFaults({ NSAppTransportSecurity: ats }, updates).length, 1, JSON.stringify(ats))
+  }
+})
+
+const hex = byte => byte.repeat(32)
+const print = byte => Array(32).fill(byte.toUpperCase()).join(':')
+const PKG = 'dev.farcooler.spike'
+const listing = (...prints) => ({ hosts: { 'app.farcooler.com': [], 'app.canary.farcooler.com': [{ package: PKG, sha256_cert_fingerprints: prints }] } })
+
+test("every signer apksigner names is read, and the source stamp's isn't", () => {
+  const line = (who, byte) => `${who} certificate SHA-256 digest: ${hex(byte)}\n${who} certificate SHA-1 digest: ${'ab'.repeat(20)}`
+  for (const who of ['Signer #1', 'V2 Signer:', 'V3.0 Signer:', 'Signer (minSdkVersion=33, maxSdkVersion=2147483647)']) assert.deepEqual(certificates(line(who, 'ab')), [print('ab')])
+  assert.deepEqual(certificates([line('V2 Signer:', 'ab'), line('V3.0 Signer:', 'ab'), line('Signer #2', 'cd'), line('Source Stamp Signer', 'ef')].join('\n')), [print('ab'), print('cd')])
+})
+
+test('only a listed certificate for that package may go out', () => {
+  const list = listing(print('ab'))
+  assert.deepEqual(refusals(PKG, [print('ab')], list), [])
+  assert.match(refusals(PKG, [print('cd')], list)[0], /is not listed/)
+  assert.match(refusals(PKG, [print('ab'), print('cd')], list)[0], /is not listed/, 'a second signer')
+  assert.match(refusals('dev.farcooler.other', [print('ab')], list)[0], /is not listed/, "another package's certificate")
+  assert.match(refusals(PKG, [], list)[0], /no signing certificate/)
+  assert.match(refusals(PKG, [print('ab')], listing(print('ab'), 'AB:CD'))[0], /malformed/)
+  const test = { hosts: { h: [{ package: `${PKG}.test`, sha256_cert_fingerprints: [print('ab')] }] } }
+  assert.match(refusals(`${PKG}.test`, [print('ab')], test)[0], /test build/, 'even while a walk lists it')
+})
+
+test('the release script says no with its exit status', async () => {
+  // Stand-ins for the SDK's tools; native.yml's Android job runs the real ones.
+  const tool = (version, name, text) => {
+    const dir = join(scratch, 'sdk/build-tools', version)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, name), `#!/bin/sh\n${text}\n`)
+    chmodSync(join(dir, name), 0o755)
+  }
+  tool('9.0.0', 'apksigner', 'exit 9')
+  tool('36.0.0', 'apksigner', `case "$3" in *tampered*) exit 1;; esac; echo 'Signer #1 certificate SHA-256 digest: ${hex('ab')}'`)
+  tool('36.0.0', 'aapt2', `echo ${PKG}`)
+  const apps = join(scratch, 'apps.json')
+  writeFileSync(apps, JSON.stringify(listing(print('ab'))))
+  const release = (...args) => exec(process.execPath, [join(app, 'scripts/release-apk.mjs'), ...args], { env: { ...process.env, ANDROID_HOME: join(scratch, 'sdk') } })
+  const [listed, shipped, tampered] = await Promise.all([release('app.apk', '--apps', apps), release('app.apk'), release('tampered.apk', '--apps', apps)])
+  assert.equal(listed.code, 0, listed.said)
+  assert.equal(shipped.code, 1)
+  assert.match(shipped.said, /is not listed for dev\.farcooler\.spike in proto/)
+  assert.equal(tampered.code, 1)
+})
+
+test('an update for the real app is published only for an https address', async () => {
+  const { FC_TEST_BUILD: _, ...env } = process.env
+  for (const args of [[], ['--origin', 'http://10.0.2.2:8787']]) {
+    const { code, said } = await exec(process.execPath, [join(app, 'local/publish.mjs'), ...args], { env })
+    assert.equal(code, 2)
+    assert.match(said, /--origin https:/)
+  }
+})
