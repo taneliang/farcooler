@@ -30,7 +30,7 @@ export function AppNav({ items, current, nav, label, onGo }: {
   const edge = { backgroundColor: t.bgPanel, borderColor: t.border }
   return (
     <View accessibilityRole="tablist" accessibilityLabel={label}
-      style={foot ? [styles.foot, edge, { paddingBottom: insets.bottom }] : [styles.side, edge, { width: NAV_WIDTH[full ? 'full' : 'rail'] + insets.left, paddingLeft: insets.left, paddingTop: insets.top + 8 }]}>
+      style={foot ? [styles.foot, edge, { paddingBottom: insets.bottom, paddingLeft: insets.left + 4, paddingRight: insets.right + 4 }] : [styles.side, edge, { width: NAV_WIDTH[full ? 'full' : 'rail'] + insets.left, paddingLeft: insets.left, paddingTop: insets.top + 8, paddingBottom: insets.bottom }]}>
       {items.map(item => {
         const on = item.id === current
         return (
@@ -47,7 +47,7 @@ export function AppNav({ items, current, nav, label, onGo }: {
 }
 
 const styles = StyleSheet.create({
-  foot: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 4 },
+  foot: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
   side: { borderRightWidth: StyleSheet.hairlineWidth, gap: 4 },
   tab: { flex: 1, minHeight: 48, marginVertical: 4, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   item: { minHeight: 52, marginHorizontal: 2, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

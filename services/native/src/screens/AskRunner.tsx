@@ -6,10 +6,12 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 
 import { originOf } from '../runner/choice'
 import { useTheme } from '../shared/theme'
+import { useClear } from './room'
 
 export function AskRunner({ asked, onConnect, onCancel }: { asked: string; onConnect: () => void; onCancel: () => void }): ReactNode {
   const t = useTheme()
   const origin = originOf(asked)
+  const clear = useClear(24)
   const button = (id: string, title: string, press: () => void, filled: boolean) => (
     <Pressable testID={id} onPress={press} accessibilityRole="button"
       style={({ pressed }) => [styles.button, { backgroundColor: filled ? t.accent : t.bgCard, opacity: pressed ? 0.7 : 1 }]}>
@@ -19,7 +21,7 @@ export function AskRunner({ asked, onConnect, onCancel }: { asked: string; onCon
   return (
     <Modal transparent animationType="fade" onRequestClose={onCancel} statusBarTranslucent
       supportedOrientations={['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right']}>
-      <View style={[styles.scrim, { backgroundColor: t.scrim }]}>
+      <View style={[styles.scrim, clear, { backgroundColor: t.scrim }]}>
         <ScrollView style={[styles.box, { backgroundColor: t.bgRaised }]} contentContainerStyle={styles.inside}>
           <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">
             {origin ? 'Connect to another runner?' : "This link can't be used"}
@@ -41,7 +43,7 @@ export function AskRunner({ asked, onConnect, onCancel }: { asked: string; onCon
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  scrim: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   box: { width: '100%', maxWidth: 420, flexGrow: 0, borderRadius: 14 },
   inside: { padding: 20, gap: 12 },
   title: { fontSize: 18, fontWeight: '600' },

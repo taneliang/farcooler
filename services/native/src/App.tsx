@@ -4,9 +4,9 @@
 /// shared/Landings.tsx, ov-2073).
 ///
 /// The orchestrator pane is the main surface (ov-1981, R-159). The frame is the
-/// web's too (shared/Frame.tsx, ov-2025): from 744 px the pane is docked beside
-/// the stack, and the page drills in and back beside it. On a phone it is full
-/// screen, from the tab bar. Either way it is the one pane, so turning the
+/// web's too (shared/Frame.tsx, ov-2025): from 744 px, and on iPhone Duo's inner
+/// display upright (ov-2098), the pane is docked beside the stack, and the page
+/// drills in and back beside it. On a phone it is full screen, from the tab bar. Either way it is the one pane, so turning the
 /// window keeps the conversation, what is typed and the line being read.
 ///
 /// The core comes first: a hidden DOM component runs fc-web (core/), and the
@@ -26,13 +26,13 @@ import { useHeaderHeight } from '@react-navigation/elements'
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
-import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { needCount } from '@farcooler/glacier-core/select/agents'
 import { GlacierContext, useSelector } from '@farcooler/glacier-core/select/hooks'
-import { narrowPage } from '@farcooler/glacier-core/select/layout'
+import { edgesOf, narrowPage } from '@farcooler/glacier-core/select/layout'
 import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { TicketWords } from '@farcooler/glacier-core/select/ticket'
@@ -61,10 +61,11 @@ import { AppNav } from './screens/AppNav'
 import { boardKit } from './screens/board-kit'
 import { landingsKit } from './screens/landings-kit'
 import { needsKit } from './screens/needs-kit'
+import { useRoom } from './screens/room'
 import { ThisDevice, UpdateWatch } from './screens/Updates'
 import { TicketScreen } from './screens/TicketScreen'
 import { Board, type BoardWords } from './shared/Board'
-import { Frame, useLayout } from './shared/Frame'
+import { AppLayout, Frame } from './shared/Frame'
 import { Landings, type LandingsWords } from './shared/Landings'
 import { Needs } from './shared/Needs'
 import { useTheme } from './shared/theme'
@@ -172,7 +173,7 @@ async function load(core: Bridge): Promise<Loaded> {
 }
 
 export default function App(): ReactNode {
-  return <><UpdateWatch /><CoreProvider><Starting /></CoreProvider></>
+  return <SafeAreaProvider><UpdateWatch /><CoreProvider><Starting /></CoreProvider></SafeAreaProvider>
 }
 
 /// The runner the app reads, and the one a link asks for (runner/choice.ts).
@@ -286,12 +287,12 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
     return { ...base, colors: { ...base.colors, primary: t.accentText, background: t.bgPanel, card: t.bgPanel, text: t.text, border: t.border } }
   }, [dark, t])
   const [headHeight, setHeadHeight] = useState(0)
-  // From 744 px the pane is docked beside the page; under it, it is full screen while `open`.
-  const win = useWindowDimensions()
-  const layout = useLayout()
+  // From 744 px, and on iPhone Duo's inner display, the pane is docked beside the page; elsewhere it is full screen while `open`.
+  const { width, height, insets, layout } = useRoom()
+  const edges = useMemo(() => edgesOf(layout, insets), [layout, insets])
   const { dock } = layout
   // The pane's width each time the window turns, for the local test setup's log (the device walk waits on it).
-  useEffect(() => { if (source) note?.('runner: dock', { width: win.width, height: win.height, pane: dock }) }, [source, win.width, win.height, dock])
+  useEffect(() => { if (source) note?.('runner: dock', { width, height, pane: dock }) }, [source, width, height, dock])
   const nav = useNavigationContainerRef<Screens>()
   const [page, setPage] = useState<string | undefined>(undefined)
   // The Board's tab, kept while another screen shows.
@@ -345,8 +346,8 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
   return (
     <GlacierContext.Provider value={glacier}>
       {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board' && !whole} pane={dock !== null || open} wanted={wanted} onWanted={found} />}
-      <SafeAreaProvider>
-        <Frame layout={layout} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
+      <AppLayout.Provider value={layout}>
+        <Frame layout={layout} edges={edges} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
           nav={<Nav nav={layout.nav} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={id => { setWanted(null); go(id) }} items={[
             ...(dock === null ? [{ id: 'orchestrator', label: words.screens.home }] : []),
             { id: 'Needs', label: words.screens.needs }, { id: 'Board', label: words.screens.board },
@@ -397,8 +398,8 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
               </Stack.Navigator>
             </NavigationContainer>
           }
-          pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'}>{pane}</Pane>} />
-      </SafeAreaProvider>
+          pane={<Pane title={words.orchestrator} headHeight={headHeight} foot={layout.nav === 'tabs'} left={edges.pane.left} right={edges.pane.right}>{pane}</Pane>} />
+      </AppLayout.Provider>
       <StatusBar style="auto" />
     </GlacierContext.Provider>
   )
@@ -429,12 +430,12 @@ function HeadHeight({ onHeight }: { onHeight(height: number): void }): null {
 }
 
 /// What the pane's box holds: its own head, level with the page's, and the thread within the safe area's edges. With
-/// tabs at the foot, those have the bottom edge.
-function Pane({ title, headHeight, foot, children }: { title: string; headHeight: number; foot: boolean; children: ReactNode }): ReactNode {
+/// tabs at the foot, those have the bottom edge. `left` and `right` are its own sides' (edgesOf).
+function Pane({ title, headHeight, foot, left, right, children }: { title: string; headHeight: number; foot: boolean; left: number; right: number; children: ReactNode }): ReactNode {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   return (
-    <View style={[styles.pane, { backgroundColor: t.bgPanel, paddingRight: insets.right, paddingBottom: foot ? 0 : insets.bottom }]}>
+    <View style={[styles.pane, { backgroundColor: t.bgPanel, paddingLeft: left, paddingRight: right, paddingBottom: foot ? 0 : insets.bottom }]}>
       <View style={[styles.paneHead, { height: headHeight || insets.top + 56, paddingTop: insets.top, borderBottomColor: t.border }]}>
         <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{title}</Text>
       </View>

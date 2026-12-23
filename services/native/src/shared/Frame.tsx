@@ -5,7 +5,8 @@
 ///
 /// - The navigation is at the side, or at the foot on a phone.
 /// - From 744 px the orchestrator is docked beside the page on every screen.
-///   Under it, it has the whole panel while it is asked for.
+///   Under it, it has the whole panel while it is asked for. The app docks it
+///   on iPhone Duo's inner display upright too (ov-2098).
 /// - Turning the window changes only the boxes' styles. The page and the
 ///   conversation keep their places in the tree, so neither is made again:
 ///   what is typed, opened and scrolled to stays. The conversation is made
@@ -15,10 +16,10 @@
 /// bar and pane, drawn by shell.css and pane.css; the app its own
 /// (screens/AppNav.tsx, screens/NativeOrchestrator.tsx).
 
-import { useRef, useSyncExternalStore, type ComponentRef, type ReactNode, type Ref } from 'react'
+import { createContext, useContext, useRef, useSyncExternalStore, type ComponentRef, type ReactNode, type Ref } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 
-import { layoutOf, type Layout } from '@farcooler/glacier-core/select/layout'
+import { layoutOf, type Edges, type Layout } from '@farcooler/glacier-core/select/layout'
 import type { PaneMode } from '@farcooler/glacier-core/store/store'
 import { look, type Web } from './look'
 import { useTheme } from './theme'
@@ -31,9 +32,11 @@ const onResize = (changed: () => void): (() => void) => {
 // The window, not react-native-web's Dimensions: those shrink as a phone's keyboard opens, which would move the tabs.
 const windowLayout = (): Layout => layoutOf(window.innerWidth, window.innerHeight)
 const useWebLayout = (): Layout => useSyncExternalStore(onResize, windowLayout)
+/// The app's layout, by its window and the system's edges (screens/room.ts); null where nothing gives one.
+export const AppLayout = createContext<Layout | null>(null)
 const useNativeLayout = (): Layout => {
   const { width, height } = useWindowDimensions()
-  return layoutOf(width, height)
+  return useContext(AppLayout) ?? layoutOf(width, height)
 }
 
 /// The window's layout. It changes only at an edge between two, not with each pixel.
@@ -41,6 +44,8 @@ export const useLayout: () => Layout = WEB ? useWebLayout : useNativeLayout
 
 export interface FrameProps {
   layout: Layout
+  /// What the app's boxes leave to the system at their sides; the web's stylesheets do that themselves.
+  edges?: Edges
   /// How the orchestrator shows; `hidden` while a phone shows the page.
   mode: PaneMode | 'hidden'
   /// The sidebar, the rail or the tab bar, as `layout.nav` says; null before there is anywhere to go.
@@ -61,7 +66,7 @@ export interface FrameProps {
 }
 
 export function Frame(props: FrameProps): ReactNode {
-  const { layout, mode, words } = props
+  const { layout, edges, mode, words } = props
   const t = useTheme()
   const made = useRef(false)
   if (mode !== 'hidden' && mode !== 'collapsed') made.current = true
@@ -74,7 +79,7 @@ export function Frame(props: FrameProps): ReactNode {
       {props.before}
       {foot ? null : props.nav}
       <View {...box({ ...boxes.row, ...boxes.fill }, { c: 'g-panel' })}>
-        <View {...box(whole ? boxes.gone : { ...boxes.column, ...boxes.fill },
+        <View {...box(whole ? boxes.gone : { ...boxes.column, ...boxes.fill, ...(edges && { paddingLeft: edges.page.left, paddingRight: edges.page.right, paddingBottom: edges.page.bottom }) },
           { c: 'g-page', role: 'main', nativeID: 'g-page', 'aria-label': words.page, data: { region: 'page' } })}>
           {props.page}
         </View>
@@ -85,7 +90,7 @@ export function Frame(props: FrameProps): ReactNode {
         )}
         {props.pane && made.current && mode !== 'collapsed' && (
           <View {...box(mode === 'hidden' ? boxes.gone : whole ? { ...boxes.column, ...boxes.fill }
-            : { ...boxes.column, ...(docked ? { width: layout.dock, flexShrink: 0 } : {}), ...(WEB ? {} : { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }) },
+            : { ...boxes.column, ...(docked ? { width: (layout.dock ?? 0) + (edges?.pane.grow ?? 0), flexShrink: 0 } : {}), ...(WEB ? {} : { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.border }) },
           { c: 'g-pane', role: 'complementary', 'aria-label': words.pane, data: { mode, region: 'pane', sheet: mode === 'overlay' ? 'true' : undefined } })}
           accessibilityLabel={WEB ? undefined : words.pane}>
             {props.pane}

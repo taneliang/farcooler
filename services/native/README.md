@@ -14,6 +14,12 @@ navigation, the page, and the orchestrator docked beside it from 744 px. The
 widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
 `src/screens/AppNav.tsx` and the pane's head in `src/App.tsx`.
 
+On iPhone Duo (ov-2098) the app fills the display only when it is built with the
+iOS 27.1 SDK, which `scripts/ios-sdk.sh` checks and GitHub's `xcode-27` image
+has. Sizes come from the window (`src/screens/room.ts`), never the screen. The
+system can keep a column at one side alone: it is taken off the width first, and
+each box leaves only its own side's inset (`appLayoutOf`, `edgesOf`).
+
     npx expo export --platform web --output-dir DIR
     node scripts/shell-shots.mjs DIR --out SHOTS     every width, light and dark, and turning the window
     npm run shots:pane -- DIR --cli … --workday-runner … --out SHOTS     on a real runner
@@ -22,7 +28,7 @@ widths are `services/glacier-core/src/select/layout.ts`. The app's own parts are
 
 To take the Simulator screenshots in CI, run the Native workflow by hand with
 `shell_shots` on. Each size is a job of its own, with its pictures and logs in
-the `shell-shots-phone`, `shell-shots-ipad-mini` and `shell-shots-ipad-13`
+the `shell-shots-phone`, `shell-shots-duo`, `shell-shots-ipad-mini` and `shell-shots-ipad-13`
 artifacts. One that failed can be run again alone, for three days.
 
 With no Mac, `FC_SWIFTC=swiftc npm test` runs that script and its UI test on

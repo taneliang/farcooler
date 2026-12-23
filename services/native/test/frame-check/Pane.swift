@@ -25,8 +25,12 @@ public enum Fault: String {
   struct Said: Decodable { let thread: [[String]]; let cards: [[String]]; let lines: [[String]] }
 
   let fault: Fault
+  /// The device ignores a test that turns it, as the Duo's Simulator is said to.
+  let stuck: Bool
   let size: String
   let said: Said
+  /// iPhone Duo's inner display: wider than tall with the phone upright.
+  var acrossTheFold: Bool { size == "duo" }
   var wide = false
   var typed = ""
   var turned = false
@@ -37,7 +41,9 @@ public enum Fault: String {
     let env = ProcessInfo.processInfo.environment
     fault = Fault(rawValue: env["FC_PANE"] ?? "none")!
     size = env["FC_DEVICE"]!
+    stuck = size == "duo" && env["FC_STUCK"] != nil
     said = try! JSONDecoder().decode(Said.self, from: Data(contentsOf: URL(fileURLWithPath: env["FC_SAID"]!)))
+    wide = acrossTheFold
   }
 
   func launch() { typed = ""; offset = 0; turned = false }
@@ -45,6 +51,7 @@ public enum Fault: String {
   var screen: CGRect {
     let (short, long): (CGFloat, CGFloat) = switch size {
     case "phone": (393, 852)
+    case "duo": (669, 951) // open (test/layout.test.mjs)
     case "ipad-mini": (744, 1133)
     case "ipad-13": (1032, 1376)
     default: fatalError("no size \(size)")
@@ -54,6 +61,8 @@ public enum Fault: String {
   /// The list on the screen. Docked at glacier-core's widths (select/layout.ts); a phone's is the whole screen's.
   var box: CGRect {
     let width: CGFloat = switch (size, wide) {
+    case ("duo", false): 300
+    case ("duo", true): 340
     case ("ipad-mini", false): 340
     case ("ipad-mini", true): 400
     case ("ipad-13", false): 360
@@ -96,7 +105,7 @@ public enum Fault: String {
   private func bottom(_ row: [Piece]) -> CGFloat { row.last!.top + row.last!.height }
 
   func turn(to side: Bool) {
-    guard side != wide else { return }
+    guard side != wide, !stuck else { return }
     // The row at the top of the view, and how far through it that is.
     let line = top + 12
     let before = laidOut().rows

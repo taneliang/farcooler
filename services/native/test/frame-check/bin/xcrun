@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
-# Stands in for simctl in ios-frame.test.mjs: one device of each size, whose udid is the size's name.
+# Stands in for simctl in ios-frame.test.mjs: one device of each size, whose udid is the size's name,
+# and a runtime later than its SDK, whose devices the script is to leave alone.
+if [ "$1" = --sdk ]; then echo "${FC_SDK-27.1}"; exit; fi
 [ "$1 $2" = 'simctl list' ] || exit 0
-echo '{"devicetypes":[],"runtimes":[],"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-26-2":[
+echo '{"devicetypes":[],"runtimes":[],"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-2":[
+  {"name":"iPhone 18 Pro","udid":"too-new","isAvailable":true},
+  {"name":"iPhone Duo","udid":"too-new","isAvailable":true},
+  {"name":"iPad mini (A20 Pro)","udid":"too-new","isAvailable":true},
+  {"name":"iPad Pro 13-inch (M5)","udid":"too-new","isAvailable":true}],
+ "com.apple.CoreSimulator.SimRuntime.iOS-27-1":[
+  {"name":"iPhone Duo","udid":"duo","isAvailable":true}],
+ "com.apple.CoreSimulator.SimRuntime.iOS-27-0":[
   {"name":"iPhone 17 Pro","udid":"phone","isAvailable":true},
   {"name":"iPad Air 11-inch (M3)","udid":"ipad-11","isAvailable":true},
   {"name":"iPad mini (A17 Pro)","udid":"ipad-mini","isAvailable":true},

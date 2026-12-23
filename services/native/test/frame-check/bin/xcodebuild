@@ -2,6 +2,7 @@
 # Stands in for Xcode in ios-frame.test.mjs: builds the UI test on the stand-ins,
 # and runs the tests asked for, each in a process of its own.
 set -euo pipefail
+if [ "${1-}" = -version ]; then printf 'Xcode 27.1\nBuild version none\n'; exit; fi
 here=$(cd "$(dirname "$0")/.." && pwd)
 only=()
 for arg in "$@"; do

@@ -19,7 +19,7 @@ import { blocks } from '../src/prose.ts'
 
 const app = resolve(import.meta.dirname, '..')
 const swiftc = process.env.FC_SWIFTC
-const SIZES = ['phone', 'ipad-mini', 'ipad-13']
+const SIZES = ['phone', 'duo', 'ipad-mini', 'ipad-13']
 
 /// Each row's pieces of text, as the pane draws them.
 const thread = orchestratorThread().map(row => row.kind === 'turn' ? [row.text]
@@ -45,12 +45,18 @@ test('the UI test knows every row of the stand-in\'s thread by its words', () =>
   assert.ok(items.at(-1).question.startsWith('Allow `cargo test'))
 })
 
+test('the builds refuse an SDK that leaves iPhone Duo\'s display unfilled', () => {
+  const run = sdk => spawnSync(join(app, 'scripts/ios-sdk.sh'), { env: { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SDK: sdk }, encoding: 'utf8' })
+  for (const sdk of ['27.1', '27.3', '28.0', '28']) assert.equal(run(sdk).status, 0, sdk)
+  for (const sdk of ['26.5', '27.0', '27', '9.3', '']) assert.equal(run(sdk).status, 1, sdk)
+})
+
 test('turning the device: a pane that keeps its place passes, and one that doesn\'t fails', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler' }, t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-frame-'))
   try {
     const script = join(app, 'scripts/ios-shell-shots.sh'), tests = join(scratch, 'tests')
     writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
-    const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json') }
+    const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json'), FC_TURN_SECONDS: '0.1' }
     execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
 
     const run = fault => {
@@ -68,6 +74,16 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
       return { status, log: size => readFileSync(join(out, `${size}-turning.log`), 'utf8') }
     }
 
+    // A Duo that a test can't turn: a picture of each screen as it is, and the turning checks fail and say why.
+    {
+      const out = join(scratch, 'stuck')
+      const { status, stdout } = spawnSync(script, ['shoot', 'App.app', tests, out, 'duo'], { env: { ...env, FC_PANE: 'none', FC_STUCK: '1' }, encoding: 'utf8' })
+      assert.equal(status, 1)
+      assert.match(stdout, /duo: 6 of 12 pictures, the Simulator did not turn/)
+      assert.equal(readdirSync(out).filter(name => name.endsWith('.png')).length, 6)
+      assert.match(readFileSync(join(out, 'duo-turning.log'), 'utf8'), /error: .*the app did not turn/)
+    }
+
     const kept = run('none')
     for (const size of SIZES) {
       const log = kept.log(size)
@@ -81,7 +97,7 @@ test('turning the device: a pane that keeps its place passes, and one that doesn
       ['newest', place, typed, /turned to 3: the conversation is gone, was row/],
       ['adrift', place, typed, /error: XCTAssertEqual failed: .*turned to 3/],
       ['offset', place, typed, /error: XCT.*turned to 3/],
-      ['gone', place, typed, /error: XCTAssertTrue failed - turned to 3, not at the newest line/],
+      ['gone', place, typed, /error: XCTAssertTrue failed - turned to [13], not at the newest line/],
       ['untyped', typed, place, /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - turned to 3/],
     ]) {
       const { status, log } = run(fault)

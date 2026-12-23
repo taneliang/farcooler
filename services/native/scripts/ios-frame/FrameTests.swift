@@ -18,7 +18,10 @@ final class FrameTests: XCTestCase {
     for screen in ["needs", "board", "orchestrator"] {
       open(screen)
       for (side, name) in [(UIDeviceOrientation.portrait, size), (.landscapeLeft, "\(size)-landscape")] {
-        turn(side)
+        guard turnsTo(side) else {
+          print("not taken: \(name) \(screen), the Simulator did not turn")
+          continue
+        }
         let file = "\(out)/ios-\(name)-\(screen)-\(look).png"
         try picture().write(to: URL(fileURLWithPath: file))
         print("shot \(file)")
@@ -94,13 +97,36 @@ final class FrameTests: XCTestCase {
     XCTFail("\(screen) never drew")
   }
 
+  /// iPhone Duo's inner display is wider than it is tall when the phone is held upright, so which way round it is held
+  /// for a shape is found out by the first turn that doesn't give it. Its Simulator may not turn for a test at all: then
+  /// the shape it has is the only one there is, and is still worth a picture (ov-2098).
+  private var acrossTheFold = false, stuck = false
+  private var duo: Bool { env["FC_SIZE"] == "duo" }
+
+  /// `side` is the shape wanted of the app: taller than wide for portrait.
   private func turn(_ side: UIDeviceOrientation) {
-    XCUIDevice.shared.orientation = side
+    XCTAssertTrue(turnsTo(side), "the app did not turn: \(app.frame)")
+  }
+
+  /// Whether the app has that shape now. Only iPhone Duo's may be missing for a picture.
+  private func turnsTo(_ side: UIDeviceOrientation) -> Bool {
     let wide = side.isLandscape
-    let end = Date().addingTimeInterval(20)
+    var done = turned(to: side, wide)
+    if !done, duo, !stuck {
+      acrossTheFold.toggle()
+      done = turned(to: side, wide)
+      stuck = !done
+    }
+    XCTAssertTrue(done || duo, "the app did not turn: \(app.frame)")
+    if done { Thread.sleep(forTimeInterval: 2) } // the turn's animation, then the rows wrapping (SETTLE_MS, by the app's useKeptPlace)
+    return done
+  }
+
+  private func turned(to side: UIDeviceOrientation, _ wide: Bool) -> Bool {
+    XCUIDevice.shared.orientation = !acrossTheFold ? side : wide ? .portrait : .landscapeLeft
+    let end = Date().addingTimeInterval(stuck ? 1 : env["FC_TURN_SECONDS"].flatMap(Double.init) ?? 20)
     while (app.frame.width > app.frame.height) != wide, Date() < end { Thread.sleep(forTimeInterval: 0.25) }
-    XCTAssertEqual(app.frame.width > app.frame.height, wide, "the app did not turn: \(app.frame)")
-    Thread.sleep(forTimeInterval: 2) // the turn's animation, then the rows wrapping (SETTLE_MS, by the app's useKeptPlace)
+    return (app.frame.width > app.frame.height) == wide
   }
 
   /// The thread's box and the text in it, from one look at the screen.

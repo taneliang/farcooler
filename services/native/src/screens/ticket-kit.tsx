@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useGlacier } from '@farcooler/glacier-core/select/hooks'
 import { useTheme, type Theme } from '../shared/theme'
 import type { ActivityListProps, TicketDialogProps, TicketKit } from '../shared/Ticket'
+import { useClear } from './room'
 import { Glyph, MessageBox, Prose, Question, stylesFor as partsFor, threadPad, useKeptPlace, type Asking } from './thread-parts'
 
 const none = (): void => {}
@@ -72,7 +73,7 @@ function Tabs({ label, items, value, onChange }: Props<'Tabs'>): ReactNode {
 
 function Menu({ label, entries, onSelect }: Props<'Menu'>): ReactNode {
   const s = stylesFor(useTheme())
-  const { bottom } = useSafeAreaInsets()
+  const { left: fromLeft, right: fromRight, bottom } = useSafeAreaInsets()
   const [open, setOpen] = useState(false)
   const close = (): void => setOpen(false)
   // iOS shows no second sheet or dialog while one is still leaving: what is picked runs once this one has left.
@@ -94,7 +95,7 @@ function Menu({ label, entries, onSelect }: Props<'Menu'>): ReactNode {
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={close} onDismiss={left} supportedOrientations={['portrait', 'landscape']}>
         <Pressable style={s.scrim} onPress={close} accessibilityElementsHidden importantForAccessibility="no" />
-        <View style={[s.sheet, { paddingBottom: Math.max(12, bottom) }]} accessibilityViewIsModal onAccessibilityEscape={close} accessibilityRole="menu">
+        <View style={[s.sheet, { left: fromLeft, right: fromRight, paddingBottom: Math.max(12, bottom) }]} accessibilityViewIsModal onAccessibilityEscape={close} accessibilityRole="menu">
           {entries.map(entry => entry.separator ? <View key={entry.id} style={s.rule} /> : (
             <Pressable key={entry.id} onPress={() => pick(entry.id)} accessibilityRole="menuitem" style={({ pressed }) => [s.entry, pressed && s.pressed]}>
               <Text style={[s.entryText, entry.danger && s.danger]}>{entry.label}</Text>
@@ -110,9 +111,10 @@ function Dialog({ title, primary, dismiss, close, busy, disabled, field, body, f
   const theme = useTheme()
   const s = stylesFor(theme)
   const off = disabled || busy
+  const clear = useClear(24)
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
-      <KeyboardAvoidingView behavior="padding" style={s.over}>
+      <KeyboardAvoidingView behavior="padding" style={[s.over, clear]}>
         <Pressable style={s.scrim} onPress={onClose} accessibilityElementsHidden importantForAccessibility="no" />
         <View style={s.dialog} accessibilityViewIsModal onAccessibilityEscape={onClose}>
           <View style={s.dialogHead}>
@@ -219,11 +221,11 @@ const make = (t: Theme) => StyleSheet.create({
   more: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   moreText: { color: t.text, fontSize: 22, lineHeight: 26 },
   scrim: { ...StyleSheet.absoluteFill as object, backgroundColor: t.scrim },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxWidth: 560, marginHorizontal: 'auto', paddingTop: 12, paddingHorizontal: 8, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: t.bgRaised },
+  sheet: { position: 'absolute', bottom: 0, maxWidth: 560, marginHorizontal: 'auto', paddingTop: 12, paddingHorizontal: 8, borderTopLeftRadius: 16, borderTopRightRadius: 16, backgroundColor: t.bgRaised },
   entry: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 10 },
   entryText: { color: t.text, fontSize: 17 },
   rule: { height: StyleSheet.hairlineWidth, marginVertical: 4, marginHorizontal: 16, backgroundColor: t.border },
-  over: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  over: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   dialog: { width: '100%', maxWidth: 420, padding: 20, gap: 14, borderRadius: 16, backgroundColor: t.bgRaised },
   // The ✕'s mark ends at the content's edge, inside its 44 px.
   dialogHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: -8, marginRight: -14 },

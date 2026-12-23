@@ -3,7 +3,7 @@
 // react-native-web (`npx expo export --platform web`), in headless Chromium,
 // on the stand-in runner (src/fixture.ts):
 //
-// - at 390, 744, 1024 and 1280 px, light and dark, with a screenshot of each:
+// - at 390, 669 (iPhone Duo open), 744, 1024 and 1280 px, light and dark, with a screenshot of each:
 //   where the navigation and the orchestrator are, and how wide;
 // - a phone's orchestrator is full screen, from its tab, and a page's tab
 //   takes it away again; a ticket opened beside a docked one leaves it there;
@@ -18,6 +18,9 @@
 //   agents to pick are in rows of their own over Start agent, which is filled;
 //   its Brief's lines are one size, and a long branch wraps, whole; a Stop the
 //   runner doesn't take says so on the title's edge, in Stop's own words;
+// - iPhone Duo (ov-2098), with the system's column on one side: folded, open
+//   and in half, no box is under the column, and folding it keeps the ticket,
+//   what is typed and the conversation;
 // - the Board has a phone's rows where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list;
 // - Landings says each landing's state, reason and tickets, opens a row in
@@ -170,7 +173,8 @@ const landings = async (page, width, colorScheme) => {
 }
 
 // Width, height, the navigation's width, the docked orchestrator's.
-const SIZES = [[390, 844, 0, null], [744, 1133, 72, 340], [1024, 1366, 72, 360], [1280, 800, 232, 456]]
+// 669 x 951 is iPhone Duo open (test/layout.test.mjs), with the tabs at the foot under both.
+const SIZES = [[390, 844, 0, null], [669, 951, 0, 300], [744, 1133, 72, 340], [1024, 1366, 72, 360], [1280, 800, 232, 456]]
 const sizes = async colorScheme => {
   for (const [width, height, side, dock] of SIZES) {
     await test(`${width} x ${height}, ${colorScheme}`, async () => {
@@ -198,7 +202,8 @@ const sizes = async colorScheme => {
         assert.deepEqual([now.page, now.pane], [{ left: side, width: width - side - dock }, { left: width - dock, width: dock }])
         assert.equal(await page.getByTestId('nav-orchestrator').count(), 0)
         // From 1280 px each item is a row as wide as the sidebar; on the rail, a square with its words whole.
-        assert.ok(side === 232 ? nav.width > 200 && nav.height === 44 : nav.width < 72, `Needs you's item: ${JSON.stringify(nav)}`)
+        if (side === 0) assert.ok(nav.y > height - 80, `the tabs are at the foot: ${JSON.stringify(nav)}`)
+        else assert.ok(side === 232 ? nav.width > 200 && nav.height === 44 : nav.width < 72, `Needs you's item: ${JSON.stringify(nav)}`)
         assert.equal(await cut(page), false, "the navigation's words are cut off")
         assert.deepEqual(await heads(page), { bottom: 64, level: true }, "the page's head and the orchestrator's end at one line")
         await page.screenshot({ path: join(out, `native-${width}-needs-${colorScheme}.png`) })
@@ -527,6 +532,59 @@ const turning = () => test('turning the window keeps the conversation, what is t
   await context.close()
 })
 
+/// The system's edges, as the phone gives them to the app.
+const duo = () => test('iPhone Duo: nothing is under the system\'s column, and folding keeps the page and what is typed', async () => {
+  const { context, page, errors } = await open(951, 669)
+  const cdp = await context.newCDPSession(page)
+  const fold = async (width, height, left, right) => {
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 21, left, right } })
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(900)
+  }
+  /// What is drawn outside the edges, the scrims and grounds aside: words, fields and buttons.
+  const under = (width, height, left, right) => page.evaluate(([from, to, foot]) => [...document.querySelectorAll('#root *, [role="dialog"] *')].flatMap(n => {
+    const words = [...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim()) || n.matches('textarea, input, [role="button"], [role="tab"]')
+    const r = n.getBoundingClientRect()
+    return words && r.width > 1 && r.height > 1 && (r.left < from - 1 || r.right > to + 1 || (n.matches('textarea') && r.bottom > foot)) ? [`${n.textContent.slice(0, 30)} ${Math.round(r.left)}-${Math.round(r.right)}`] : []
+  }), [left, width - right, height - 21])
+  await page.getByTestId('nav-Board').tap()
+  await page.getByText('Native app: the session key in the Keystore').first().tap()
+  await page.getByTestId('ticket-box').fill('to the ticket')
+  await pane(page).fill('half a thought')
+  await page.evaluate(() => { window.__pane = document.querySelector('[data-testid="pane-box"]') })
+  // Open on its side and upright, the column on each side; folded both ways; half of the open display.
+  for (const [name, width, height, left, right, dock] of [
+    ['open-side', 951, 669, 0, 84, 340], ['open', 669, 951, 0, 84, 280], ['open-left', 669, 951, 84, 0, 280], ['open-even', 669, 951, 0, 0, 300],
+    ['folded', 466, 678, 0, 84, null], ['folded-side', 678, 466, 0, 84, null], ['half', 475, 669, 84, 0, null], ['open-side-again', 951, 669, 84, 0, 340],
+  ]) {
+    await fold(width, height, left, right)
+    const now = await frame(page)
+    assert.equal(now.sideways, false, name)
+    assert.equal(now.pane && now.pane.width - Math.max(0, right - left), dock, name)
+    assert.deepEqual(await under(width, height, left, right), [], `${name}: under the system's column`)
+    assert.equal(await page.getByTestId('ticket-box').inputValue(), 'to the ticket', name)
+    assert.equal(await pane(page).inputValue(), 'half a thought', name)
+    assert.equal(await page.evaluate(() => window.__pane === document.querySelector('[data-testid="pane-box"]')), true, `${name}: the conversation was made again`)
+    await page.screenshot({ path: join(out, `native-duo-${name}-light.png`) })
+  }
+  // Folded, the orchestrator is one tap away; opened, it is beside the ticket again, and folded once more it is back.
+  for (const [name, width, height, left, right] of [['folded', 466, 678, 0, 84], ['folded-side', 678, 466, 0, 84], ['half', 475, 669, 84, 0]]) {
+    await fold(width, height, left, right)
+    await page.getByTestId('nav-orchestrator').tap()
+    await page.waitForTimeout(300)
+    assert.ok(await pane(page).isVisible(), name)
+    assert.deepEqual(await under(width, height, left, right), [], `${name}, the orchestrator: under the system's column`)
+    await page.screenshot({ path: join(out, `native-duo-${name}-orchestrator-light.png`) })
+    await fold(951, 669, 0, 84)
+    assert.ok(await page.getByTestId('ticket-box').isVisible() && await pane(page).isVisible(), `${name}: opened, both show`)
+    await fold(width, height, left, right)
+    assert.ok(await pane(page).isVisible(), `${name}: folded again, the orchestrator is back`)
+    assert.equal(await pane(page).inputValue(), 'half a thought', name)
+  }
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
 const board = () => test("the Board follows the page's width, and keeps its tab and its list", async () => {
   const { context, page, errors } = await open(744, 1133, 'light', 'board')
   const list = page.getByTestId('board-list')
@@ -623,7 +681,7 @@ const repairs = () => test('Landings: Retry and a repair say what came of them, 
 })
 
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), board(), repairs(), noAgent(), menus()])
+await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), duo(), board(), repairs(), noAgent(), menus()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

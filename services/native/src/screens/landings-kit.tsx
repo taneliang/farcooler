@@ -12,6 +12,7 @@ import type { LandingsKit, LandingsListProps } from '../shared/Landings'
 import { useTheme } from '../shared/theme'
 import { useNearEnd } from './board-kit'
 import { Glyph, Loading } from './needs-kit'
+import { useClear } from './room'
 
 /// How many times a jump to a row not drawn yet is tried: each try draws the rows around where it landed.
 const TRIES = 5
@@ -64,10 +65,11 @@ function Button({ label, retry, hint, busy, onPress }: ComponentProps<LandingsKi
 /// A box over the page: pressing outside it, or Android's Back, closes it. It stands clear of the keyboard.
 function Sheet({ open, onClose, onGone, children }: { open: boolean; onClose(): void; onGone?(): void; children: ReactNode }): ReactNode {
   const t = useTheme()
+  const clear = useClear(24)
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onClose} onDismiss={onGone} statusBarTranslucent
       supportedOrientations={['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right']}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.around}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.around, clear]}>
         <Pressable onPress={onClose} accessible={false} style={[styles.over, { backgroundColor: t.scrim }]} />
         <ScrollView style={[styles.sheet, { backgroundColor: t.bgRaised }]} contentContainerStyle={styles.inside} keyboardShouldPersistTaps="handled">{children}</ScrollView>
       </KeyboardAvoidingView>
@@ -153,7 +155,7 @@ const styles = StyleSheet.create({
   unseen: { opacity: 0 },
   more: { width: 44, minHeight: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   dots: { fontSize: 20 },
-  around: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  around: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   sheet: { width: '100%', maxWidth: 420, flexGrow: 0, borderRadius: 14 },
   inside: { padding: 16, gap: 10 },
   entry: { minHeight: 48, paddingHorizontal: 8, borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },

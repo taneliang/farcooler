@@ -10,6 +10,11 @@
 /// | c | 760–1023 | the 72 px rail | docked, 340 wide, 360 from 952 |
 /// | d | 1024–1279 | the rail | docked, 360 wide, 400 from 1100 |
 /// | e | 1280 and up | the full sidebar | docked, 456 wide |
+///
+/// The app has one more, for iPhone Duo's inner display upright (ov-2098,
+/// `appLayoutOf`): from 620 wide and 744 tall, the orchestrator is docked
+/// beside the page with the tabs at the foot, 300 wide, or 280 where a column
+/// of the system's leaves under 620.
 
 import type { PaneMode, UiState } from '../store/store'
 
@@ -52,6 +57,43 @@ export function layoutOf(width: number, height: number): Layout {
   const layout = (STEPS.find(([from]) => width >= from) ?? STEPS[STEPS.length - 1])[1]
   // The height rule is for a phone on its side, which is never under 560 wide; a narrower short window is a split.
   return layout.nav === 'tabs' && layout.band === 'b' && height <= SHORT_MAX ? SHORT_B : layout
+}
+
+/// The system's own edges of a window: the status bar, the home indicator, the camera.
+export interface Insets { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number }
+
+/// The smallest window the app docks the orchestrator in with the tabs at the foot, and the least of its width that the
+/// system's column may leave: there the page is 280 wide, as the orchestrator is. Shorter than this is a phone, or
+/// half of a turned one.
+export const UPRIGHT_DOCK = Object.freeze({ width: 620, room: 560, height: DOCK_MIN } as const)
+const UPRIGHT: Layout = Object.freeze({ band: 'b', nav: 'tabs', dock: 300, tight: true })
+const UPRIGHT_SLIM: Layout = Object.freeze({ ...UPRIGHT, dock: 280 })
+
+/// How much more of one side the system has than of the other. A turned iPhone has the same inset on both, one of them
+/// empty; iPhone Duo keeps its status bar and camera on one side alone, and that column is no room for the app.
+const more = (one: number, other: number): number => Math.max(0, one - other)
+
+/// The app's layout: the shared table, by the width the system's one-sided column leaves, and the upright Duo's.
+export function appLayoutOf(width: number, height: number, insets: Pick<Insets, 'left' | 'right'>): Layout {
+  const room = width - Math.abs(insets.left - insets.right)
+  if (width < UPRIGHT_DOCK.width || room < UPRIGHT_DOCK.room || room >= DOCK_MIN || height < UPRIGHT_DOCK.height) return layoutOf(room, height)
+  return room < UPRIGHT_DOCK.width ? UPRIGHT_SLIM : UPRIGHT
+}
+
+/// What each of the app's boxes leaves to the system on its own sides. The one at a window's edge has that side's
+/// inset, and no other does; the bottom is the tabs' where they are at the foot. A docked pane is wider by `grow`, so the Duo's column isn't taken from its words.
+export interface Edges {
+  readonly page: { readonly left: number; readonly right: number; readonly bottom: number }
+  readonly pane: { readonly left: number; readonly right: number; readonly grow: number }
+}
+export function edgesOf(layout: Layout, insets: Omit<Insets, 'top'>): Edges {
+  // Navigation at the side has the left edge.
+  const left = layout.nav === 'tabs' ? insets.left : 0
+  const docked = layout.dock !== null
+  return {
+    page: { left, right: docked ? 0 : insets.right, bottom: layout.nav === 'tabs' ? 0 : insets.bottom },
+    pane: { left: docked ? 0 : left, right: insets.right, grow: docked ? more(insets.right, insets.left) : 0 },
+  }
 }
 
 /// Whether the page's lists draw a phone's rows (48 px, no id): a phone, or a page as narrow as one beside the pane.

@@ -54,7 +54,7 @@ public enum UIDeviceOrientation: Int {
 
 @MainActor public final class XCUIDevice {
   public static let shared = XCUIDevice()
-  public var orientation = UIDeviceOrientation.portrait { didSet { pane.turn(to: orientation.isLandscape) } }
+  public var orientation = UIDeviceOrientation.portrait { didSet { pane.turn(to: orientation.isLandscape != pane.acrossTheFold) } }
 }
 
 // MARK: The app

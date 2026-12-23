@@ -9,7 +9,7 @@
 #   check reaches the local test setup. No signing, no Apple account, no
 #   secrets. Each step's time goes to the job summary and to timing.json, so
 #   the first run after landing measures what an iOS build costs.
-# - ios-frame: only when asked for (shell_shots), the frame's screenshots on three Simulators, turned both ways (ov-2060).
+# - ios-frame: only when asked for (shell_shots), the frame's screenshots on four Simulators, iPhone Duo among them, turned both ways (ov-2060).
 # - android: builds the release APK, also as a test build, on a Linux runner with
 #   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a
 #   test-only provider, a DOM page that tries to get out (ov-2046), and the
@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       shell_shots:
-        description: Also take the frame's screenshots on a phone and two iPads, upright and on their sides, and check that turning them keeps the conversation (ov-2060). Three more Mac jobs, one after another
+        description: Also take the frame's screenshots on a phone, iPhone Duo and two iPads, upright and on their sides, and check that turning them keeps the conversation (ov-2060). Four more Mac jobs, one after another
         type: boolean
         default: false
 
@@ -112,7 +112,7 @@ jobs:
   ios-simulator:
     name: iOS Simulator build and smoke test
     needs: core
-    runs-on: macos-latest
+    runs-on: xcode-27
     # A test build (test-build.js, ov-2044): the device checks are in no other.
     env:
       FC_TEST_BUILD: '1'
@@ -129,18 +129,22 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: services/native/package-lock.json
+      # As TestFlight's build (ov-2098).
+      - name: The iOS SDK is 27.1 or later
+        run: scripts/ios-sdk.sh
       - name: Start the clock
         run: |
           echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
           echo "LAST=$(date +%s)" >> "$GITHUB_ENV"
           echo '{}' > "$RUNNER_TEMP/timing.json"
       # A first boot took 157 to 519 s, so it runs beside the steps below (ov-1972).
+      # Not iPhone Duo: it runs few app extensions (Xcode 27.1's release notes), and ios-frame has it.
       - name: Start a Simulator booting
         run: |
           udid=$(xcrun simctl list devices available -j | node -e '
             const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices
             const ios = Object.entries(d).filter(([k]) => k.includes("iOS")).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))
-            const phone = ios.flatMap(([, v]) => v).reverse().find(x => x.name.startsWith("iPhone"))
+            const phone = ios.flatMap(([, v]) => v).reverse().find(x => x.name.startsWith("iPhone") && !x.name.includes("Duo"))
             process.stdout.write(phone.udid)')
           echo "UDID=$udid" >> "$GITHUB_ENV"
           (
@@ -258,13 +262,13 @@ jobs:
     name: The frame's screenshots
     if: inputs.shell_shots
     needs: ios-simulator
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 50
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        part: [phone, ipad-mini, ipad-13]
+        part: [phone, duo, ipad-mini, ipad-13]
     defaults:
       run:
         working-directory: services/native

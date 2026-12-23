@@ -18,6 +18,8 @@
 # The app is built by a job with no secret, because the build runs hundreds of
 # packages' code, and signed by one that runs none of it (as canary.yml's Mac
 # runner, ov-1949). No cache is used: what ships is built from the lockfiles.
+# Both use the `xcode-27` image, GitHub's own as `macos-latest` is and the one
+# canary-mac.yml signs on: only the iOS 27.1 SDK fills iPhone Duo (ov-2098).
 # It is the normal build, never the test build (test-build.js, ov-2044), and it
 # takes no over-the-air updates until the owner commits a certificate
 # (app.config.js, ov-2007): update signing stays off CI.
@@ -95,7 +97,7 @@ jobs:
     name: Build the app
     needs: core
     if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' }}
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 60
     # A Mac of its own, never the background Mac's queue, so an upload waits behind
     # no Canary, Native or Nightly job (ov-2084, scripts/ci-macos-capacity.py).
@@ -117,6 +119,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
+      - name: The iOS SDK is 27.1 or later
+        run: scripts/ios-sdk.sh
       # <commits on main>.<this workflow's run>.<attempt>: a later commit is higher,
       # and so is a second run on the same commit. The commit count alone was the
       # old app's number, so this carries on above its last build. The sign job
@@ -169,7 +173,7 @@ jobs:
     name: Sign and upload
     needs: archive
     if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && (github.triggering_actor == github.repository_owner || github.triggering_actor == 'github-actions[bot]') && inputs.action == 'upload' }}
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     environment: release
     concurrency:
