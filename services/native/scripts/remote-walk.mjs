@@ -236,6 +236,13 @@ try {
   // ---- 2. The runner enrolled the session key on that same touch.
   const session = await until('the session key', () => phone.session('r1'), 15_000).catch(() => null)
   check('that touch also enrolled the phone\'s session key', !!session && touches.length === 2 && sessionLines().length === 1 && sessionLines()[0].includes(session.line.split(' ')[1]), JSON.stringify(notes.filter(n => n.what === 'runner: session key')))
+  if (platform === 'ios') {
+    // What the runner seals this phone's notices to (ov-2075): the point of the key the phone made, by that session key.
+    const noticeKeys = join(env.FARCOOLER_HOME, 'notice-keys.json')
+    const sealsTo = session && existsSync(noticeKeys) ? JSON.parse(readFileSync(noticeKeys, 'utf8')).keys : null
+    const made = session && device.notices.get(session.fingerprint)
+    check('and the notice key the phone made for it', !!sealsTo && !!made && sealsTo[session.fingerprint] === device.pointOf(session.fingerprint), JSON.stringify(sealsTo))
+  }
   if (session) report.sessionDays = Math.round((session.expiresAt - Date.now()) / 86_400_000 * 10) / 10
 
   // ---- 3. A dropped connection comes back by itself on that key, with no prompt.
@@ -285,6 +292,7 @@ try {
   const alias = phone.aliasOf('r1')
   phone.forget()
   await relay.signOut()
+  check('signing out deleted every notice key', !device.notices?.size)
   check('signing out deleted the key, the pins and the tokens', !device.forgetSessionKey(alias) && !relay.account && !['fc.account', 'fc.phone', 'fc.sessions'].some(name => store.get(name)))
 
   // ---- And all along.

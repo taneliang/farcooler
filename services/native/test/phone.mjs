@@ -3,7 +3,7 @@
 // against the stand-in, and signin-fixture.test.mjs records what the app's
 // code makes over it for the runner's own Rust to check.
 
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
+import { createPublicKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 
 import { androidOrigin, sha256 } from '../local/server.mjs'
 
@@ -96,10 +96,11 @@ export function iphone({ refuse } = {}) {
     ...inner,
     notices,
     makeNoticeKey(fingerprint, runner) {
-      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-      notices.set(fingerprint, { privateKey, runner })
-      return b64url(publicKey.export({ format: 'der', type: 'spki' }).subarray(26))
+      notices.set(fingerprint, { privateKey: generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, runner })
+      return this.pointOf(fingerprint)
     },
+    /// The key's public point, uncompressed: the last 65 bytes of its SPKI.
+    pointOf: fingerprint => b64url(createPublicKey(notices.get(fingerprint).privateKey).export({ format: 'der', type: 'spki' }).subarray(-65)),
     forgetNoticeKey: fingerprint => void notices.delete(fingerprint),
     forgetNoticeKeys: () => notices.clear(),
     async passkeyCreate(json) {

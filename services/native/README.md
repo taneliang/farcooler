@@ -174,6 +174,29 @@ opens on it again next time.
 headless Chrome against a stub relay, a real sshd and a real workday core; its
 header has the command. `reports/ov-2022/README.md` has the owner's steps.
 
+## Notifications on an iPhone (ov-2075)
+
+What needs you arrives through APNs. The runner seals what it is about to a key
+only this phone holds, and the phone opens it.
+
+- **The key** is made when the app enrolls a session key with a runner
+  (`src/runner/remote.ts`), one per runner, and is deleted with it. It is in a
+  Keychain group of its own (`modules/fc-device/ios/NoticeKeys.swift`).
+- **The extension** (`modules/fc-device/notify/`) opens each push before iOS shows
+  it. `notify-extension.js` adds it to the Xcode project at prebuild. It reads
+  that one Keychain group and nothing else of the app's: no sign-in, no session
+  key, no network. A push it can't open keeps the relay's fixed words.
+- **The app** (`src/notices/`) tells the relay where Apple reaches this phone
+  (`register.ts`), takes handled notifications down, and opens what a tap names
+  (`shown.ts`). The person turns notifications on under Account.
+- **To give the extension another entitlement,** change `notify-extension.js` and
+  `testflight.mjs`'s `extensionClaims()` together. The archive job stops when they
+  differ, and the signing job refuses any that isn't claimed.
+- **To check its Swift:** `node --test test/notice-swift.test.mjs` on a Mac, which
+  native.yml's Simulator job does. It opens the fixture the runner's Rust sealed.
+
+Android has none yet. A Simulator can't register with Apple.
+
 ## Over-the-air updates are signed (ov-2007)
 
 The app downloads only updates signed by the owner's key. `app.json` pins
