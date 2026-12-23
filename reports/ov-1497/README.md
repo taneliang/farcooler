@@ -189,7 +189,7 @@ Against the base, leaving out this report folder, the branch deletes **860 track
 | Android build, UI shards and summary in that sample | 26.9 |
 | Direct savings from the six CI job definitions and seven Nightly definitions relative to the ticket base | 0.0 |
 
-ov-1440 already disabled those jobs in the ticket base. Removing the Wire steps and JNI checks also reduces work in retained jobs. Their savings and the Canary and Release shipping savings have no same-base measurements. The removed publishing jobs ran when their store settings allowed them. The CI sample sums the job run column with its original precision, excluding time in queue. It is separate from the 29.2-minute CI wall time. [Recorded CI baseline](../ov-1387/main-ci-baseline.md) · [Mobile pause evidence](../ov-1440/README.md)
+ov-1440 already disabled those jobs in the ticket base. Removing the Wire steps and JNI checks also reduces work in retained jobs. Their savings and the Canary and Release shipping savings have no same-base measurements. The removed publishing jobs ran when their store settings allowed them. The CI sample sums the job run column with its original precision, excluding time in queue. It is separate from the 29.2-minute CI wall time. [Recorded CI baseline](https://github.com/taneliang/farcooler/blob/8ffcfcf771fd70e302885a2d9e9c8f09205af6d7/reports/ov-1387/main-ci-baseline.md) · [Mobile pause evidence](../ov-1440/README.md)
 
 ### Path checks
 

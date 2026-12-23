@@ -23,10 +23,10 @@ identical Git trees/blobs for crates, Cargo manifests/lockfile, .cargo, .config,
 scripts and test inputs. Thus these are measurements of that main source, not
 measurements of a divergent product implementation. The committed ov-1110 capture used an initially nonexistent target,
 `cargo build --workspace --locked --offline --timings`, three build jobs, debug
-info disabled, default host features, on this arm64 Mac. Its [raw receipt](../../../../reports/ov-1110/resume-local/results.json),
-[Cargo HTML archive](../../../../reports/ov-1110/resume-local/cold-timing.zip),
-[warm archive](../../../../reports/ov-1110/resume-local/warm-timing.zip), and
-[logs](../../../../reports/ov-1110/resume-local/logs.zip) are the measurement sources.
+info disabled, default host features, on this arm64 Mac. Its [raw receipt](https://github.com/taneliang/farcooler/blob/8ffcfcf771fd70e302885a2d9e9c8f09205af6d7/reports/ov-1110/resume-local/results.json),
+[Cargo HTML archive](https://github.com/taneliang/farcooler/blob/8ffcfcf771fd70e302885a2d9e9c8f09205af6d7/reports/ov-1110/resume-local/cold-timing.zip),
+[warm archive](https://github.com/taneliang/farcooler/blob/8ffcfcf771fd70e302885a2d9e9c8f09205af6d7/reports/ov-1110/resume-local/warm-timing.zip), and
+[logs](https://github.com/taneliang/farcooler/blob/8ffcfcf771fd70e302885a2d9e9c8f09205af6d7/reports/ov-1110/resume-local/logs.zip) are the measurement sources.
 
 Cold artifact build: **146.62 s** outer wall, exit 0. Warm unchanged build:
 **2.00 s** outer wall, Cargo reports **0.31 s**, exit 0. Outer polling adds up to
@@ -337,6 +337,7 @@ line counts alone are not architecture.
 From this source snapshot (Python stdlib only; Cargo registry metadata cached):
 
 ```sh
+git checkout archive/reports-2026-12-23 -- reports/ov-1110  # archived; the next two read it
 python3 .claude/agent/reports/ov-1219/analyze.py
 python3 .claude/agent/reports/ov-1219/model.py
 python3 .claude/agent/reports/ov-1219/validate.py

@@ -22,7 +22,7 @@
 //! `delete_terminal` removes a pane's row. A pane deleted by cascade (its
 //! worktree or workspace going) leaves its row behind, and every lookup here
 //! checks the pane still exists, so that row routes nothing. The design is in
-//! `reports/ov-886/design.md`.
+//! `reports/ov-886/design.md` at the tag `archive/reports-2026-12-23`.
 
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;

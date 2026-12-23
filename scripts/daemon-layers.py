@@ -63,7 +63,7 @@ COUNTS_HEADER = """\
 # An edge is a (file, module) pair; moving one between files of a layer leaves the count alone.
 # A count can only go down: the check fails when one is above this line, and when one is below
 # it (lower the line, `./scripts/daemon-layers.py --lower`). Which of ov-1219's steps clears
-# each pair is in reports/ov-1290/README.md.
+# each pair is in reports/ov-1290/README.md at the tag archive/reports-2026-12-23.
 """
 
 

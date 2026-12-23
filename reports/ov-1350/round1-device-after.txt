@@ -1,8 +1,0 @@
-
-com.farcooler.core.RelayConnectionDeviceTest:.
-
-Time: 2.766
-
-OK (1 test)
-
-

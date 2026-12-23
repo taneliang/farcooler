@@ -108,7 +108,8 @@ The numbers below are an artificial scheduling experiment, **not** the requested
 real before/after outcome. No production definition in the inspected event
 store has enabled light review or concurrent ticket checks, so there is no
 after cohort to measure yet. A real comparison remains pending publication and
-completed runs. See `reports/ov-1194-stage-timing.md` for the observed baseline
+completed runs. See `reports/ov-1194-stage-timing.md` at the tag
+`archive/reports-2026-12-23` for the observed baseline
 and the reproducible extraction command.
 
 Run the controlled runtime experiment:

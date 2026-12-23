@@ -5,7 +5,7 @@ use super::template_repo::{fast_checks, seed, template, copy_tree};
 use super::coding_config::{coding_config, ADAPTER_PY};
 
 pub(in crate::workflow_runtime) fn main_workflow_draft() -> (Definition, CodingConfig) {
-    let bundle: serde_json::Value = serde_json::from_str(include_str!("../../../../../reports/ov-1341/workflow-main-draft.json")).unwrap();
+    let bundle: serde_json::Value = serde_json::from_str(include_str!("../fixtures/workflow-main-draft.json")).unwrap();
     (serde_json::from_value(bundle["definition"].clone()).unwrap(),
         serde_json::from_value(bundle["adapter"]["config"].clone()).unwrap())
 }

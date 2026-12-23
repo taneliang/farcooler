@@ -76,7 +76,6 @@ READERS = {
     ".claude/agent/reports/ov-1071/workflow-main.json": "daemon store",
     "docs/light-review.md": "daemon",
     "proto/": EVERY,  # protocol/build.rs compiles it.
-    "reports/ov-1341/workflow-main-draft.json": "daemon",
     "reports/ov-1439/parity.md": "client",
     "reports/ov-1446/README.md": "client",
     "scripts/daemon-layers.json": "daemon",

@@ -19,7 +19,7 @@ Both modes derive commands and path selection from the landing plan.
 The table lists checks that can run against a clean checkout with the runner's
 usual tools, require no compiled application or test artifacts, and normally
 finish in under a minute per step. Timings come from the [cold landing
-capture](../ov-1333/ov-1333-evidence/cold/summary.json) where available. The
+capture](https://github.com/taneliang/farcooler/blob/8ffcfcf771fd70e302885a2d9e9c8f09205af6d7/reports/ov-1333/ov-1333-evidence/cold/summary.json) where available. The
 current step inventory can be reproduced with
 `scripts/lane-gate.py --quick-only --dry-run` against a base that selects every
 family. A ticket runs the checks for its selected families. Wire and Doc comments
