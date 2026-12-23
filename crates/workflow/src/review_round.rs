@@ -94,8 +94,8 @@ pub(super) fn go_back(item: &mut Item, id: &str, input: &Input, unheard: Option<
     Ok(())
 }
 
-/// A send-back by the orchestrator while a round is open: its reason, then what the reviews had asked for. The round
-/// ends there, and counts as one.
+/// A send-back by the orchestrator, or a restart by a publication, while a round is open: its reason, then what the
+/// reviews had asked for. The round ends there, and counts as one.
 pub(super) fn sent_back(item: &mut Item, reason: &str) -> String {
     if item.rejections.is_empty() { return reason.to_owned(); }
     item.review_rounds = item.review_rounds.saturating_add(1);

@@ -283,3 +283,37 @@ fn long_findings_share_the_brief() {
     assert!(valid_rework_reason(&brief) && brief.len() > MAX_REWORK_REASON_BYTES - 20, "{}", brief.len());
     assert!(brief.contains("design:\nShort.\n") && REVIEWS.iter().all(|r| brief.contains(&format!("\n\n{r}:\n"))), "{brief}");
 }
+
+/// A publication that starts a run over in the middle of a round ends the round there: the rebuild is told every finding,
+/// and the round counts, so the run can't get past its third by it. With no round open the count starts afresh.
+#[test]
+fn a_run_started_over_keeps_its_open_round() {
+    let restart = |run: &mut Run| run.send(Command::AdoptPublication { definition: definition(), policy_pin: "policy-2".into(),
+        items: BTreeMap::from([(ITEM.into(), true)]), why: BTreeMap::new() }, Grant::Controller);
+    let mut run = Run::new(definition());
+    for _ in 0..2 { run.build(); run.review(&["code"], &["code"]); }
+    run.build();
+    run.reject(&finding("code"), Some(false));
+    let e = run.evidence();
+    run.answer(Outcome::Labeled("design".into(), e));
+    run.reject(&finding("design"), Some(false));
+    restart(&mut run);
+    let item = run.item();
+    assert_eq!((run.at(), item.review_rounds, item.rejections.len(), item.history.len()), ("provision", 3, 0, 1));
+    let brief = item.brief.clone().unwrap();
+    assert!(brief.starts_with("The workflow changed. Continue from the work already on this branch.\n\n2 reviewers")
+        && ["code", "design"].iter().all(|r| brief.contains(&format!("\n\n{r}:\n{}", finding(r)))), "{brief}");
+    let answer = |run: &mut Run, outcome: fn(Evidence) -> Outcome| { let mut e = run.evidence(); e.policy_pin = "policy-2".into(); run.answer(outcome(e)) };
+    let build = answer(&mut run, Outcome::Passed);
+    assert_eq!(build.iter().map(|e| e.brief.as_ref()).collect::<Vec<_>>(), [Some(&brief)], "the build is told");
+    run.builds += 1;
+    answer(&mut run, Outcome::Passed);
+    answer(&mut run, |evidence| Outcome::ReviewRejected { evidence, summary: "- Again".into(), receipt: "code.json".into(), broken: Some(true) });
+    assert!(run.item().rescope_due(), "{:?}", run.item().failure);
+
+    let mut run = Run::new(definition());
+    run.build();
+    run.review(&["code"], &["code"]);
+    restart(&mut run);
+    assert_eq!((run.at(), run.item().review_rounds), ("provision", 0));
+}

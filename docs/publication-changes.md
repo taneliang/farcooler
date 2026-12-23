@@ -14,6 +14,10 @@ under the new workflow. The code is `crates/daemon/src/workflow_runtime/wire/pub
 - **A change to the step a run is inside restarts the run** when that step ends. The engine keeps that on the run
   (`changed_step`), so a runner restart doesn't lose it. If the step fails and is tried again, or sends the run back,
   the run meets the new step anyway and doesn't restart. Publishing the step back as it was cancels the restart.
+- **A run whose commit a review has rejected goes back, it doesn't restart** (ov-2054). While the other reviews of that
+  commit report, a change to a review in flight waits for the next commit. If the run can't go on for another reason
+  (the step it is at is gone, say), it restarts with every finding so far in the build's brief, and the round counts
+  towards the re-scope limit. The re-scope stop itself comes at the next rejection.
 - **A run that restarts** begins at its first step, on the branch it already has.
 - **A landing group is a run of its own.** A changed gate starts the group over with its tickets; the tickets keep
   their builds and reviews. A group that has pushed finishes under its old definition.
@@ -55,7 +59,7 @@ step in flight ended.
 | `routes` | Restarted | Carries on. A step in flight is routed as it started; one waiting on a verdict uses the new routes | |
 | `limit`, `max_attempts` | Carried on | Same | |
 | `kind`, `progression` | Restarted | Carries on unless the run is at that step, started or not | What it waits for (a person, an approval, a process) is no longer what the step asks |
-| `operation` (arguments, environment) | Restarted | Carries on unless the run is inside that step | Its result would answer for a step nobody publishes any more |
+| `operation` (arguments, environment) | Restarted | Carries on unless the run is inside that step and no review has rejected its commit | Its result would answer for a step nobody publishes any more |
 | `id` (a rename) | Restarted | A removal and an addition | As a removal |
 | A step added | Restarted | Carries on. Ahead of the run, the run gets to it; behind the run, it doesn't go back | |
 | A step removed | Restarted | Carries on unless the run is at it, or was sent back by it, or it asked for changes in the review round still open | There is no step to go on from, or the run's return count names nothing |

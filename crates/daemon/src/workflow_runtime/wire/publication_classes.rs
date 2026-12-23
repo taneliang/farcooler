@@ -76,16 +76,20 @@ pub(in crate::workflow_runtime) fn restart_reason(previous: &Configuration, curr
     let changed = |was: &Stage, now: &Stage| was.kind != now.kind || was.progression != now.progression
         || work(was, previous.adapter.as_ref()) != work(now, current.adapter.as_ref());
     let next = &new.stages[now];
+    // A review has rejected this commit, and the run goes back once the others have reported (ov-2054). Nothing of it
+    // can land, so no answer given on it by a step that changed is one the run rests on: the next commit meets the new
+    // step. Starting over would only drop the round.
+    let going_back = !item.rejections.is_empty();
     // An approval also named the agent it was given for.
     let approved_model_gone = matches!(was.progression, Progression::AwaitApproval { .. }) && item.phase == Phase::Running
         && item.models.get(&was.id).is_some_and(|model| !new.models.get(&was.id).is_some_and(|list| list.contains(model)));
     if was.kind != next.kind || was.progression != next.progression || approved_model_gone
-        || started(item, was, busy) && changed(was, next) {
+        || !going_back && started(item, was, busy) && changed(was, next) {
         return Some(format!("Step {} changed while this run was in it.", was.id));
     }
     // The step in flight at the publication has ended, and the run went on past it on its old answer. A run the
     // step sent back, or that tries it again, meets the new one by itself.
-    if let Some((index, step)) = item.changed_step.as_ref().and_then(|id| old.stages.iter().enumerate().find(|(_, s)| &s.id == id))
+    if !going_back && let Some((index, step)) = item.changed_step.as_ref().and_then(|id| old.stages.iter().enumerate().find(|(_, s)| &s.id == id))
         && index < item.stage && place(&step.id).is_none_or(|at| changed(step, &new.stages[at])) {
         return Some(format!("Step {} changed while this run was in it.", step.id));
     }

@@ -65,15 +65,22 @@ fn start_over(mut item: Item, definition: &Definition, policy_pin: &str, why: Op
     replacement.history = std::mem::take(&mut item.history);
     replacement.history.push(prior);
     // The checkout identity is independent of the new run's fence and receipts.
-    replacement.tree = item.tree;
+    replacement.tree = item.tree.take();
     replacement.reuse_checkout = definition.stages.iter().any(|stage| stage.kind == StageKind::Build)
         && (item.reuse_checkout || item.definition.stages[..item.stage].iter()
             .any(|stage| stage.kind == StageKind::Provision));
-    replacement.restart = item.restart;
-    replacement.followers = item.followers;
-    replacement.start_load = item.start_load;
+    replacement.restart = item.restart.take();
+    replacement.followers = std::mem::take(&mut item.followers);
+    replacement.start_load = item.start_load.take();
     if replacement.reuse_checkout {
         replacement.brief = Some("The workflow changed. Continue from the work already on this branch.".into());
+    }
+    // The commit's open review round ends here, as at a send-back: the rebuild is told what the reviews found, and the
+    // round counts towards the re-scope (ov-2054).
+    if !item.rejections.is_empty() {
+        let intro = replacement.brief.as_deref().unwrap_or("The workflow changed.");
+        replacement.brief = Some(review_round::sent_back(&mut item, intro));
+        replacement.review_rounds = item.review_rounds;
     }
     replacement.models = definition.picked_models(&BTreeMap::new())?;
     Ok(replacement)

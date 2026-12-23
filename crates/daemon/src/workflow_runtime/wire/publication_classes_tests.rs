@@ -173,6 +173,84 @@ async fn a_changed_gate_starts_only_its_landing_group_over_and_the_ticket_still_
     board.pump_until(|s| phase(s, "ov-1", Phase::Done)).await;
 }
 
+/// provision, build, then the code, design and security reviews, each an agent's that sends a rejection to build.
+async fn reviewed_board() -> Board {
+    let (dir, mut fixture, _fake) = super::super::gate_tests::three_gates("subdir").await;
+    let config = fixture.coding.as_mut().unwrap();
+    // The hooks must report to the runner `board_of` opens.
+    let CodingHarness::Native { preset, settings, .. } = &mut config.harness else { unreachable!() };
+    let socket = dir.path().canonicalize().unwrap().join("state/workflow/h.sock");
+    let file = dir.path().canonicalize().unwrap().join("board-hooks.json");
+    let text = crate::hook_install::claude_settings(&socket).to_string();
+    std::fs::write(&file, &text).unwrap();
+    *preset = "claude".into();
+    *settings = Some(farcooler_protocol::workflow_config::LaunchFile { path: file, digest: farcooler_workflow::digest(&text.into_bytes()) });
+    let mut definition = config.definition().unwrap();
+    definition.schema = 2; definition.max_reworks = 0; definition.rework_target = None;
+    definition.stages.truncate(2);
+    for id in ["code", "design", "security"] {
+        let mut review = config.stage(id, StageKind::Review(Reviewer::Agent), "coding-review/v1", "agent");
+        review.routes.insert("rejected".into(), Target::Step("build".into()));
+        review.limit = 4;
+        definition.stages.push(review);
+    }
+    board_of(dir, fixture, definition).await
+}
+
+/// ov-2054: a publication while a commit's reviews are still reporting never loses what they found. A review that
+/// changed in flight doesn't restart a run going back anyway. Where the run can't go on, it starts over with the
+/// findings, and the round counts.
+#[tokio::test]
+async fn a_publish_during_a_review_round_keeps_the_findings_and_the_round() {
+    let harness = |c: &mut CodingConfig| match &mut c.harness {
+        CodingHarness::Native { prompt, .. } => prompt.push_str(" Publish."),
+        CodingHarness::Command(h) => h.argv.push("publish".into()),
+    };
+    // The review in flight at the publication, whether it then rejects, the step the publication removes, and whether
+    // the run starts over.
+    let rows = [("code", true, None, false), ("code", false, None, true), ("design", true, None, false), ("design", false, None, false),
+        ("security", true, None, false), ("code", true, Some("code"), true), ("design", true, Some("code"), true),
+        ("design", false, Some("design"), false), ("design", false, Some("security"), true)];
+    for (flying, rejects, removed, restarts) in rows {
+        let row = format!("{flying} rejects={rejects} removed={removed:?}");
+        let mut board = reviewed_board().await;
+        board.enqueue("ov-1", 1);
+        board.pump_until(|s| s.items["ov-1"].stage == 1).await;
+        board.pass(&board.admit("ov-1"));
+        let reject = |board: &Board, effect: &Effect| {
+            let step = board.step("ov-1");
+            let evidence = Evidence { candidate: effect.candidate.clone().unwrap(), manifest: "m".into(), receipt: "r".into(), policy_pin: effect.policy_pin.clone() };
+            let outcome = Outcome::ReviewRejected { evidence, summary: format!("- {step} finding"), receipt: "r.json".into(), broken: Some(false) };
+            assert!(board.runtime.observe(&board.workspace, effect, outcome, false, 11).unwrap());
+        };
+        let mut found = vec![];
+        while board.step("ov-1") != flying { found.push(board.step("ov-1")); reject(&board, &board.admit("ov-1")); }
+        let effect = board.admit("ov-1");
+        board.republish("harness", harness, |d| d.stages.retain(|s| Some(s.id.as_str()) != removed));
+        assert!(!board.adopt(), "{row}: the review in flight finishes as it started");
+        if rejects { found.push(flying.into()); reject(&board, &effect); } else { board.pass(&effect); }
+        assert!(board.adopt(), "{row}");
+        let item = board.state().items["ov-1"].clone();
+        assert_eq!((&item.policy_pin, item.history.len()), (&board.published(), usize::from(restarts)), "{row}");
+        if restarts { assert_eq!(board.step("ov-1"), "provision", "{row}"); }
+        // The reviews left report on the commit under the new workflow, then the run goes back.
+        while !["provision", "build"].contains(&board.step("ov-1").as_str()) { board.pass(&board.admit("ov-1")); }
+        let item = board.state().items["ov-1"].clone();
+        let brief = item.brief.clone().unwrap();
+        assert_eq!((item.review_rounds, item.rejections.len()), (u8::from(!found.is_empty()), 0), "{row}: {brief}");
+        for step in ["code", "design", "security"] {
+            assert_eq!(brief.contains(&format!("- {step} finding")), found.iter().any(|f| f == step), "{row}: {brief}");
+        }
+        assert_eq!(brief.starts_with("The workflow changed. Continue from the work already on this branch."), restarts, "{row}: {brief}");
+        assert_eq!(item.back_edges.get("code").copied(), (!restarts).then_some(1), "{row}");
+        // A run that starts over keeps them past its first step, for the build.
+        if restarts { board.pass(&board.admit("ov-1")); }
+        assert_eq!((board.step("ov-1").as_str(), board.state().items["ov-1"].brief.as_ref()), ("build", Some(&brief)), "{row}");
+        let told = board.runtime.store.workflow_outbox(&board.workspace).unwrap().into_iter().rfind(|s| s.active && s.effect.item == "ov-1").unwrap();
+        assert_eq!(told.effect.brief.as_ref(), Some(&brief), "{row}");
+    }
+}
+
 type Change<'a> = &'a dyn Fn(&mut CodingConfig, &mut Definition);
 
 /// One run at each place, and one change at a time.

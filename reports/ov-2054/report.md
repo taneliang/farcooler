@@ -18,6 +18,9 @@ the ticket goes back once.
 - **Files a rejecting reviewer leaves uncommitted** don't stop the reviews after it. The engine clears them from its own
   worktree. In a named worktree they may be a person's, so they stay, and the later reviewers are told to judge the
   commit alone.
+- **A workflow published during the round** no longer loses the findings. The run carries on and goes back once, even if
+  a review changed while it was in flight. If the run has to start over, because the step it was at was removed for
+  example, its build is told every finding so far and the round counts.
 - **The card** says who has asked for changes while the others are still to report.
 
 A rejected commit can't get past its reviews. While a finding is kept, the run can only enter another agent review
@@ -88,6 +91,9 @@ The table above is `rounds.py --until 1797992600000`. It can shift slightly late
   four reviews run on it, and the one rebuild is told both findings. Then a broken rebuild goes back at once. Another
   test has gate-0 leave a new file and an edit behind: all four reviews still run, in a private and a named worktree,
   with routes between the reviews and without.
+- `publication_classes_tests.rs`: a workflow published while each review is in flight, which then rejects or passes, with
+  a review's work changed or a review removed. The findings and the round survive each time, and a run
+  that can carry on goes back once.
 - `crates/store/src/workflow/tests.rs`: two reviews of one commit leave two findings and count as one round.
 
 **Results on Dec 22**, run from this ticket's build step:
@@ -106,3 +112,10 @@ The table above is `rounds.py --until 1797992600000`. It can shift slightly late
 - `farcooler-daemon`'s `workflow_runtime` tests: 805 of 813 passed. Seven of the eight that failed had run without the
   `farcooler` CLI built, and passed once it was. The other is `a_build_step_runs_nextest_with_its_build_jobs`, listed
   above as failing on the base commit too.
+
+**Rerun later on Dec 23**, with the change that keeps the findings when a workflow is published during a round:
+
+- `farcooler-workflow` and `farcooler-store`: all 879 passed. Clippy is clean for both, `farcooler-daemon` and
+  `farcooler-cli`.
+- `farcooler-daemon`'s `workflow_runtime` tests: 813 of 814 passed. The one that failed is
+  `a_build_step_runs_nextest_with_its_build_jobs` again. `farcooler-cli`'s tests weren't rerun, as nothing in it changed.
