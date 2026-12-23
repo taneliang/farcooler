@@ -6,7 +6,7 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Toast as BaseToast } from '@base-ui/react/toast'
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
-import type { FormEvent, KeyboardEvent, ReactElement, ReactNode } from 'react'
+import { useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 
 import { Button, IconButton } from './button'
 import { Icon, Spinner, StatusGlyph, type IconName } from './states'
@@ -159,13 +159,14 @@ export type Notice = {
 /// A toast is only for what isn't already on screen. One at a time; an error
 /// stays until dismissed and carries its fix. The app's root makes the one
 /// notifier and hands it to `Toasts`; this module holds no state (ov-1754).
+/// Always priority 'low': Base UI hides a 'high' toast's box, buttons and all, from screen readers (ov-1928).
 export function createNotifier() {
   const manager = BaseToast.createToastManager()
   const notify = ({ title, kind = 'info', action, second, sticky, stays, dismissed, name }: Notice): string => manager.add({
     title,
     type: kind,
     timeout: kind === 'info' && !sticky ? undefined : 0,
-    priority: kind === 'error' ? 'high' : 'low',
+    priority: 'low',
     actionProps: action ? { children: action.label, onClick: action.run } : undefined,
     data: { second, name, stays },
     onClose: dismissed,
@@ -177,18 +178,30 @@ export type Notifier = ReturnType<typeof createNotifier>
 
 function ToastList() {
   const { toasts: shown } = BaseToast.useToastManager()
-  return shown.map(toast => <BaseToast.Root key={toast.id} toast={toast} className="ui-toast" data-notice={toast.data?.name}>
+  return shown.map(toast => <ToastBox key={toast.id} toast={toast} />)
+}
+
+/// An error's title is an alert, so it is announced at once. The rest of its box is `aria-live` off, or the
+/// viewport, a polite live region, would say the title again with the buttons. A newer toast hides this one, and
+/// an alert shown again is announced again, so one that has been covered is no longer an alert.
+/// Base UI hides Dismiss from screen readers until the toast has the pointer or focus: `aria-hidden` false undoes
+/// that, and the buttons, live region off, stay out of what any toast announces.
+function ToastBox({ toast }: { toast: BaseToast.Root.ToastObject }) {
+  const error = toast.type === 'error'
+  const [covered, setCovered] = useState(false)
+  if (toast.limited && !covered) setCovered(true)
+  return <BaseToast.Root toast={toast} className="ui-toast" data-notice={toast.data?.name} aria-live={error ? 'off' : undefined}>
     <BaseToast.Content className="ui-toast-content">
       {toast.type === 'loading' && <Spinner />}
-      {toast.type === 'error' && <StatusGlyph status="fail" />}
-      <BaseToast.Title className="ui-toast-title" />
-      <div className="ui-toast-actions">
+      {error && <StatusGlyph status="fail" />}
+      <BaseToast.Title className="ui-toast-title">{error ? <span role={covered ? undefined : 'alert'}>{toast.title}</span> : undefined}</BaseToast.Title>
+      <div className="ui-toast-actions" aria-live="off">
         {toast.actionProps && <BaseToast.Action render={<Button variant="ghost" />} />}
         {toast.data?.second && <Button variant="ghost" onClick={toast.data.second.run}>{toast.data.second.label}</Button>}
-        {!toast.data?.stays && <BaseToast.Close render={<IconButton icon="x" label="Dismiss" />} />}
+        {!toast.data?.stays && <BaseToast.Close aria-hidden={false} render={<IconButton icon="x" label="Dismiss" />} />}
       </div>
     </BaseToast.Content>
-  </BaseToast.Root>)
+  </BaseToast.Root>
 }
 
 /// Mount once, near the root.

@@ -233,9 +233,20 @@ await test('Toast shows one at a time, an error stays and carries its fix', asyn
   await error.waitFor()
   assert.equal(await page.locator('.ui-toast:visible').count(), 1)
   if (out) await page.screenshot({ path: join(out, 'toast-error.png') })
-  // A high-priority toast is announced through its own live region, so its
-  // box is hidden from the accessibility tree until focus is in it.
-  await error.locator('button', { hasText: 'Retry now' }).click()
+  // By role: its box and buttons are in the accessibility tree without focus (ov-1928). Its title is the one alert,
+  // and the box around it is no live region, so the polite viewport doesn't say it again.
+  const alert = page.getByRole('alert').filter({ hasText: 'Lost the runner' })
+  assert.equal(await alert.count(), 1)
+  assert.equal(await alert.textContent(), 'Lost the runner. Reconnecting…')
+  assert.equal(await error.getAttribute('aria-live'), 'off')
+  await page.getByRole('button', { name: 'Dismiss' }).waitFor()
+  // Covered by a newer toast and shown again, it isn't announced again.
+  await page.click('#toast-loading')
+  const loading = page.locator('.ui-toast:not([data-limited])', { hasText: 'Reconnecting to studio' })
+  await loading.getByRole('button', { name: 'Dismiss' }).click()
+  await error.waitFor()
+  assert.equal(await alert.count(), 0, 'an error shown again is an alert again')
+  await page.getByRole('button', { name: 'Retry now' }).click()
   assert.equal(await page.textContent('.g-ran'), 'Ran: retry')
 })
 

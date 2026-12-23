@@ -548,7 +548,7 @@ export async function revokeWalk(stub) {
   await shot(a, 'removed')
   assert(lines().length === 1, 'the removed browser’s line is gone')
   assert(sessionLines().every(l => l.includes(`--client ${lines()[0].match(/--client (\S+)/)[1]} `)), 'its session keys went with it')
-  // The link's toast, found by what it is about: one announced is left out of the accessibility tree.
+  // The link's toast, found by what it is about.
   const reconnect = b.locator('.ui-toast[data-notice="link"] .ui-button', { hasText: 'Reconnect' })
   await reconnect.waitFor(wait)
   await reconnect.click()

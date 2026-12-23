@@ -82,8 +82,7 @@ await test('a toast that stays has no Dismiss, and a newer one waits behind it',
   const link = page.locator('.ui-toast[data-notice="link"]:not([data-ending-style])')
   await link.waitFor()
   await page.evaluate(() => window.shell.notices.say('update', { title: 'A newer version is ready.', sticky: true }))
-  // By class: a toast is left out of the accessibility tree while it is being announced.
-  await link.locator('.ui-button', { hasText: 'Reconnect' }).click()
+  await link.getByRole('button', { name: 'Reconnect' }).click()
   assert.equal(await link.locator('[aria-label="Dismiss"]').count(), 0)
   assert.equal(await page.locator('.ui-toast[data-notice="update"]').count(), 0, 'a newer toast covered it')
   // F6 reaches the toasts and Escape closes the focused one: this one comes back.
