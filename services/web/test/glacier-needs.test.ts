@@ -167,7 +167,8 @@ describe('one count (ov-1933)', () => {
     store.topic('needs', { status: 'live', cursor: '1' })
     const lines = boardView('active', 'w')
     const at = () => ({ board: groupCounts(store.read(), 'active', 'w').needs, badge: needCount(store.read()) })
-    const row = () => ticketOf('wo-1')(store.read())
+    const select = ticketOf('wo-1')
+    const row = () => select(store.read())
     expect(at()).toEqual({ board: 2, badge: 2 })
     expect(row()?.glyph).toBe('ask')
     // Answered, with something about it still listed (its agent's own prompt): it stays, as the count does.

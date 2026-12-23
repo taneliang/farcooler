@@ -104,17 +104,17 @@ export const countsView = (tab: string, workspace: string): ((state: State) => R
 export const groupOf = (id: string) => (state: State): Entity<'group'> | undefined => state.server.group.byId.get(id)
 
 /// A ticket as its row draws it: with its `calm` glyph and tooltip while it is in its `calm` group.
-export const ticketOf = (id: string) => (state: State): Entity<'ticket'> | undefined => {
-  const ticket = state.server.ticket.byId.get(id)
-  if (!ticket?.calm || !listed(state)) return ticket
-  for (const need of state.server.need.byId.values()) if (need.task === id && !need.runner) return ticket
-  let calm = calmed.get(ticket)
-  if (!calm) calmed.set(ticket, calm = { ...ticket, ...ticket.calm })
-  return calm
+/// The selector remembers the calm one it made, so a row draws again only when its ticket changes.
+export const ticketOf = (id: string): ((state: State) => Entity<'ticket'> | undefined) => {
+  let was: { ticket: Entity<'ticket'>; calm: Entity<'ticket'> } | null = null
+  return state => {
+    const ticket = state.server.ticket.byId.get(id)
+    if (!ticket?.calm || !listed(state)) return ticket
+    for (const need of state.server.need.byId.values()) if (need.task === id && !need.runner) return ticket
+    if (was?.ticket !== ticket) was = { ticket, calm: { ...ticket, ...ticket.calm } }
+    return was.calm
+  }
 }
-
-/// One object per ticket, so a row draws again only when its ticket changes.
-const calmed = new WeakMap<Entity<'ticket'>, Entity<'ticket'>>()
 
 /// A thread's row ids, oldest first.
 export function threadRows(state: State, thread: string): string[] {
