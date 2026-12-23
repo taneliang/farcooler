@@ -4,7 +4,7 @@ The Expo React Native app (ov-1945 spike; plan and walk in `reports/ov-1945/`).
 
     npm ci && npm test       the Node tests (test/*.test.mjs)
     npm run updates:serve    the local test setup: update server and stand-in runner
-    npm run updates:publish  export the JavaScript and publish it as an update
+    npm run updates:publish  export the JavaScript, unsigned, to the local update server
 
 ## The test build (ov-2044)
 
@@ -63,10 +63,13 @@ garbled, and a certificate not issued for code signing.
 ### Where the key lives
 
 - **The private key** (`private-key.pem`) stays on the owner's own machine,
-  outside any git checkout: `~/.config/farcooler/update-signing/`, mode 600,
-  with an offline copy in the owner's password manager. `local/sign.mjs`
-  refuses a key inside a checkout, and `.gitignore` keeps out `keys/` and
-  `*private-key*.pem`.
+  outside any git checkout: `~/.config/farcooler/update-signing/`, mode 600.
+  It is encrypted with a passphrase, so a copy of the file isn't a copy of the
+  key. `local/sign.mjs` refuses a plaintext key and one inside a checkout, and
+  `.gitignore` keeps out `keys/` and `*private-key*.pem`.
+- **Sign on a machine where no agents run**, and nothing else you don't trust.
+  The passphrase protects a stolen file. It can't protect you from a program
+  running as you while you type it, or one that edits `sign.mjs`.
 - **Never on the update host.** The host (`local/server.mjs` today, a Worker
   and R2 bucket later) holds signed manifests and assets, nothing else. It
   builds no manifest and signs nothing. It serves `manifest-<platform>.json`
@@ -83,35 +86,56 @@ garbled, and a certificate not issued for code signing.
 
 ### How a release signs
 
-1. Export the update on any machine:
-   `npm run updates:publish -- --platform android --origin https://<update host>`.
-   Without a key this writes an unsigned manifest, which the app refuses.
-2. On the owner's machine, sign that update's directory (the asset URLs under
-   `--origin` are part of what's signed):
+1. On that machine, in a clean checkout of `main` you have just pulled, run
+   this in a terminal, from `services/native`:
 
-       node local/sign.mjs local/store/<runtime>/<update> \
+       node local/sign.mjs <commit> \
          --key ~/.config/farcooler/update-signing/private-key.pem \
-         --origin https://<update host>
+         --origin https://<update host> [--platform ios]
 
-   On the owner's machine, steps 1 and 2 can be one step:
-   `FC_UPDATE_SIGNING_KEY=<key> npm run updates:publish -- ...`.
-3. Upload the directory unchanged. Its `manifest-*.json` and `manifest-*.sig`
-   go with it, and the host only serves them.
+   It needs Node, the Rust toolchain in `rust-toolchain` with the
+   `wasm32-unknown-unknown` target, binaryen's `wasm-opt`, and the network. It
+   signs only what it exports itself:
+   - It makes its own checkout of `<commit>`, installs the locked packages,
+     builds the core's wasm, and exports. That is a separate process, which
+     isn't told where the key is.
+   - It shows the commit, runtime, bundle hash and date. **Check that the commit
+     is the one you mean and the date is right**, then type `sign`.
+   - It asks for the key's passphrase. There is no flag or variable for it.
+   - It refuses an export dated in the future, or no newer than the last release
+     signed for that runtime. It also refuses a key that doesn't match the
+     certificate in that commit.
+2. Upload the directory it names, under `local/store/`, unchanged. Its
+   `manifest-*.json` and `manifest-*.sig` go with it, and the host only serves
+   them. The asset URLs under `--origin` are part of what's signed.
+
+`releases.json`, beside the key, is the list of what was signed. Keep it with the
+key: without it, `sign.mjs` can't tell that a release is older than the last one.
+
+`npm run updates:publish` only exports, for the local update server. What it
+writes is unsigned, and the app refuses it.
 
 ### The owner's one-time setup
 
-Run these on your own machine, from `services/native`:
+Run these on the machine you'll sign on, from `services/native`. They need
+OpenSSL 3 (`openssl version`; on a Mac, `brew install openssl` and use
+`$(brew --prefix openssl)/bin/openssl`, not the built-in LibreSSL). The key is
+encrypted before it reaches the disk. OpenSSL asks for the passphrase: use a
+long random one from your password manager.
 
-    mkdir -p ~/.config/farcooler/update-signing && chmod 700 ~/.config/farcooler/update-signing
-    npx expo-updates codesigning:generate \
-      --key-output-directory ~/.config/farcooler/update-signing \
-      --certificate-output-directory certs \
-      --certificate-validity-duration-years 10 \
-      --certificate-common-name 'Far Cooler updates'
-    chmod 600 ~/.config/farcooler/update-signing/private-key.pem
+    mkdir -p ~/.config/farcooler/update-signing certs && chmod 700 ~/.config/farcooler/update-signing
+    (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+      | openssl pkcs8 -topk8 -v2 aes-256-cbc -v2prf hmacWithSHA256 -iter 1000000 \
+          -out ~/.config/farcooler/update-signing/private-key.pem)
+    openssl req -x509 -new -sha256 -days 3650 -subj '/CN=Far Cooler updates' \
+      -addext keyUsage=critical,digitalSignature -addext extendedKeyUsage=critical,codeSigning \
+      -key ~/.config/farcooler/update-signing/private-key.pem -out certs/certificate.pem
+    head -1 ~/.config/farcooler/update-signing/private-key.pem    # -----BEGIN ENCRYPTED PRIVATE KEY-----
     git add certs/certificate.pem    # the public half only
 
-Store a copy of `private-key.pem` in your password manager, then commit
+Don't use `expo-updates codesigning:generate` for this: it writes the key in
+plaintext. Keep an offline copy of `private-key.pem` somewhere other than the
+password manager that holds its passphrase, then commit
 `certs/certificate.pem`. Builds made after that commit pin your certificate.
 
 **Changing the key needs a new native build.** The certificate is compiled

@@ -1,6 +1,6 @@
 // Signed over-the-air updates (ov-2007). A release is signed where the
-// owner's key lives, never on the host that serves it: `signUpdate` writes
-// each platform's manifest as the exact bytes the app will receive, with the
+// owner's key lives, never on the host that serves it: local/sign.mjs writes
+// the platform's manifest as the exact bytes the app will receive, with the
 // `expo-signature` value over them, into the update's directory. The host
 // (local/server.mjs, or the production one) only reads those two files back.
 //
@@ -11,7 +11,7 @@
 // `verifyManifest` is that check written out in Node, held to expo-updates'
 // rules, so a test can show what the app refuses without a device.
 
-import { X509Certificate, createHash, createPrivateKey, sign, verify } from 'node:crypto'
+import { X509Certificate, createHash, sign, verify } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -57,9 +57,9 @@ export function buildManifest(root, platform, runtime, origin) {
 }
 
 /// The `expo-signature` value over `body`: an RFC 8941 dictionary, as
-/// expo-updates parses it.
-export function signManifest(body, privateKeyPem, keyid = KEYID) {
-  const sig = sign('sha256', Buffer.from(body, 'utf8'), createPrivateKey(privateKeyPem)).toString('base64')
+/// expo-updates parses it. `privateKey` is a PEM or an opened KeyObject.
+export function signManifest(body, privateKey, keyid = KEYID) {
+  const sig = sign('sha256', Buffer.from(body, 'utf8'), privateKey).toString('base64')
   return `sig="${sig}", keyid="${keyid}", alg="${ALG}"`
 }
 
@@ -95,6 +95,8 @@ export function verifyManifest({ body, signature, certificatePem, keyid = KEYID,
 /// Writes `manifest-<platform>.json` and, with a key, `manifest-<platform>.sig`
 /// for each platform the update at `root` was exported for. Without a key the
 /// manifest goes unsigned, and an app that pins a certificate refuses it.
+/// It shows and asks nothing, so a release never goes through it: local/sign.mjs
+/// makes those. This is for unsigned exports, test builds and tests.
 export function signUpdate(root, { runtime, origin, privateKeyPem }) {
   const metadata = JSON.parse(readFileSync(join(root, 'metadata.json'), 'utf8'))
   const signed = []

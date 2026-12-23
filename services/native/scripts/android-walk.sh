@@ -9,14 +9,15 @@
 #   4. the over-the-air check: change only src/build-note.ts, publish it, and
 #      relaunch until the installed build runs it
 #
-#   FC_UPDATE_SIGNING_KEY=<private-key.pem> scripts/android-walk.sh <apk> <shots dir>
+#   FC_TEST_UPDATE_KEY=<throwaway-key.pem> scripts/android-walk.sh <apk> <shots dir>
 #
 # <apk> is a test build, the only kind with the device checks in it (ov-2044):
 # prebuilt and assembled with FC_TEST_BUILD=1 (README.md, "The test build").
 #
 # The APK pins certs/certificate.pem (ov-2007), so step 4's update is signed
-# with the key that goes with it, kept outside this repository (README.md);
-# an unsigned one the app refuses.
+# with the key that goes with it (scripts/sign-test-update.mjs); an unsigned one
+# the app refuses. Build the APK with a throwaway certificate, as native.yml
+# does, and keep its key outside this repository. Never use the owner's key.
 #
 # Each wait is on the local test setup's log, not the clock: the emulator may
 # be running in software (no KVM), where everything is slow.
@@ -33,7 +34,7 @@
 set -euo pipefail
 apk=$1
 shots=$2
-: "${FC_UPDATE_SIGNING_KEY:?the private key for the certificate the APK pins (README.md)}"
+: "${FC_TEST_UPDATE_KEY:?the throwaway private key for the certificate the APK pins}"
 here=$(cd "$(dirname "$0")/.." && pwd)
 pkg=dev.farcooler.spike.test # the test build (test-build.js)
 mkdir -p "$shots"
@@ -79,6 +80,7 @@ before=$(count launched)
 sed -i.bak "s/^export const BUILD_NOTE = .*/export const BUILD_NOTE = 'Spike build: JavaScript from the updates server'/" "$here/src/build-note.ts"
 FC_TEST_BUILD=1 node "$here/local/publish.mjs" --platform android --message 'JS-only change' | tee "$shots/publish.json"
 mv "$here/src/build-note.ts.bak" "$here/src/build-note.ts"
+node "$here/scripts/sign-test-update.mjs" "$(tail -1 "$shots/publish.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).dir')" --key "$FC_TEST_UPDATE_KEY"
 # Launch 1 downloads the update (checkAutomatically ON_LOAD); launch 2 runs it.
 for i in 1 2; do
   adb shell am force-stop $pkg
