@@ -4,32 +4,26 @@
  ],
  "wire-word": [
   "services/web/src/client/app.ts::failed",
-  "services/web/src/client/copy.ts::failed",
-  "services/web/src/client/needs.ts::ask",
-  "services/web/src/client/needs.ts::decision",
-  "services/web/src/client/needs.ts::open",
-  "services/web/src/client/needs.ts::pr_thread"
+  "services/web/src/client/copy.ts::failed"
  ],
- "needs-aggregate": [],
  "ratchet": {
   "services/web/src/client/app.ts": 35,
   "services/web/src/client/chat-copy.ts": 2,
-  "services/web/src/client/copy.ts": 60,
+  "services/web/src/client/copy.ts": 58,
   "services/web/src/client/device.ts": 3,
   "services/web/src/client/fleet.ts": 1,
-  "services/web/src/client/needs.ts": 6,
+  "services/web/src/client/needs.ts": 1,
   "services/web/src/client/start.ts": 6,
   "services/web/src/client/terminal.ts": 1,
   "services/web/src/client/vault.ts": 2,
   "services/web/src/client/workflow-session.ts": 22
  },
  "exempt": {
-  "services/web/src/client/app.ts": 11,
+  "services/web/src/client/app.ts": 12,
   "services/web/src/client/copy.ts": 15,
   "services/web/src/client/device-name.ts": 1,
   "services/web/src/client/device.ts": 2,
   "services/web/src/client/for-app.ts": 12,
-  "services/web/src/client/needs-present.ts": 1,
   "services/web/src/client/passkey-ask.ts": 1,
   "services/web/src/client/passkey-errors.ts": 2,
   "services/web/src/client/passkey-origins.ts": 1,

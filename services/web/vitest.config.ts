@@ -12,8 +12,7 @@ export default defineWorkersConfig({
   resolve: glacierCore,
   // As scripts/build.mjs defines it.
   define: { __SHARED_WORKER__: JSON.stringify('/a/shared-worker.0123456789abcdef.js') },
-  // test/config.test.ts reads this Worker's wrangler.toml and the relay's, and
-  // test/needs.test.ts the fixture every client decodes (repo test/fixtures).
+  // test/config.test.ts reads this Worker's wrangler.toml and the relay's.
   server: { fs: { allow: [fileURLToPath(new URL('../..', import.meta.url))] } },
   test: {
     // react-native-web (Needs you, ov-2005) reaches CommonJS (inline-style-prefixer's
@@ -23,7 +22,7 @@ export default defineWorkersConfig({
     // The approval journal's Node script takes a compiled-modules directory
     // as an argument, so vitest running it bare would only fail. It runs
     // through scripts/workflow-test.mjs (npm run test:workflow).
-    exclude: ['test/needs.test.ts', 'test/fleet.test.ts', 'test/scope.test.ts', 'test/web-push-worker.test.ts', 'test/shared-hub.test.ts', '**/node_modules/**', 'test/workflow-session.test.mjs'],
+    exclude: ['test/needs.test.ts', 'test/fleet.test.ts', 'test/web-push-worker.test.ts', 'test/shared-hub.test.ts', '**/node_modules/**', 'test/workflow-session.test.mjs'],
     poolOptions: {
       workers: {
         singleWorker: true,

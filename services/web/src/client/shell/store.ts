@@ -6,7 +6,6 @@
 /// A plain external store, read with `useSyncExternalStore`: every `set` makes
 /// a new immutable snapshot and tells each subscriber once.
 
-import { countLabel } from '../needs'
 import { Notices } from '../notices'
 import type { TerminalShown } from '../glacier/app'
 import type { Refusal } from '../passkey-errors'
@@ -177,7 +176,7 @@ export const INITIAL: ShellState = {
   busy: false,
   page: 'board',
   card: null,
-  nav: { needs: idle(countLabel(0)), board: { label: 'Board', disabled: true }, plan: idle('Plan') },
+  nav: { needs: idle(''), board: { label: 'Board', disabled: true }, plan: idle('Plan') },
   tools: { shortcuts: idle('') },
   startWork: null,
   terminal: null,

@@ -1,9 +1,9 @@
 /// Browser navigation and rendering for the shared Rust work view.
-import { type Space } from './scope'
 import { saidOnce } from './notices'
 import { links, type Places } from './readable-links'
 import { shell, type TerminalShown } from './shell/store'
 
+export interface Space { id: string; name: string; isMain: boolean; label: string }
 interface Choice { id: string; label: string }
 interface Prompt { label: string; prompt: string }
 interface Preset extends Choice { unavailable: boolean; models: Choice[] }

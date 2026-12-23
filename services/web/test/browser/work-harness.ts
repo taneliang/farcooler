@@ -1,6 +1,5 @@
 import init, { glacierTicketWords, terminalInputChange, terminalKeyAction, workFailure, workView, type WebRunner } from 'fc-web'
 import { mountTicketTerminal, type TicketTerminal } from '../../src/client/ticket-terminal'
-import { optionLabel } from '../../src/client/scope'
 import { mountWork } from '../../src/client/work-screen'
 import { harnessShell, runnerNamed } from './harness-shell'
 import { shell as frameStore } from '../../src/client/shell/store'
@@ -166,7 +165,7 @@ const screen = mountWork({
   project: workView,
   select: (view, terminal, opens, replace, historyMode) => {
     const at = new URL(location.href).searchParams.get('terminal')
-    frameStore.set({ spaces: view.workspaces.map(space => ({ id: space.id, label: optionLabel(space, 0) })), space: view.workspace })
+    frameStore.set({ spaces: view.workspaces.map(space => ({ id: space.id, label: space.label })), space: view.workspace })
     if (historyMode && opens && terminal) address(terminal.id, historyMode === 'pushState', view.workspace)
     else if (replace && at === replace) address(null, false)
     else if (historyMode) address(at, historyMode === 'pushState', view.workspace)

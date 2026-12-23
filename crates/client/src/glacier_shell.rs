@@ -545,7 +545,7 @@ fn first_line(text: &str) -> &str {
 
 /// `link` if it is github.com's: https, the bare host and that host whole, with
 /// no space or backslash in it. It is text from a repository, so it is checked
-/// again here: the same rule as the web's `githubLink` (needs.ts).
+/// again here.
 fn github_link(link: &str) -> Option<&str> {
     if link.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') { return None }
     let rest = link.get(..19).filter(|head| head.eq_ignore_ascii_case("https://github.com/"))

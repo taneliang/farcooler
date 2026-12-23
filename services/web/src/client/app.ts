@@ -26,14 +26,11 @@
 import { WorkflowSessionPort } from './workflow-session'
 import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, recoveryView, registrationData, registrationProof, rpId, sessionKeyLine, terminalInputChange, terminalKeyAction, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, ticketHits, ticketWords, webShortcuts, type WebRunner } from 'fc-web'
 
-import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
+import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouBehind, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, keyStore, loadDevice, makePasskey, type Passkey, readFloor, saveDevice, type Signed, verifyWith } from './device'
-import { Fleet } from './fleet'
-import { depsOf } from './runner-deps'
-import { type BoardView, pageTitle } from './needs'
+import { Fleet, type RunnerNote } from './fleet'
 import { PlanList } from './plan-list'
-import { optionLabel, type Space } from './scope'
-import { destination, linkedRunner, mountWork, type WorkView } from './work-screen'
+import { destination, linkedRunner, mountWork, type Space, type WorkView } from './work-screen'
 import { saveSpace, savedSpace } from './space-picker'
 import { ownAddress, placeOn } from './runner-place'
 import { forgetPlace, goneRunner, keepPlaceWith, placeToReopen, restoredPage } from './last-place'
@@ -436,7 +433,7 @@ let navigation: WorkspaceHistory | null = null
 /// runner's `needs_you_changed` (ov-1755).
 const POLL_MS = 5000
 
-/// Every enrolled runner's Needs You on the page, read again every few seconds.
+/// What is wrong with each enrolled runner, as notes on Needs you.
 let fleet: Fleet | null = null
 let boardTimer = 0
 /// The connections made to the runners other than the one in front, which
@@ -450,9 +447,6 @@ let workScreen: ReturnType<typeof mountWork> | null = null
 
 /// The Plan's drag dialog, once it has been opened.
 let planList: PlanList | null = null
-
-/// What an Open on a Needs you item from the old fleet does.
-let openOnPage: ((terminal: string) => void) | null = null
 
 function showTab(tab: Tab): void {
   navigation?.navigate({ space: chosenSpace, page: tab, tab })
@@ -479,21 +473,16 @@ function followFrame(screen: string, ticket: string | null, tab: string | null, 
 /// the board gave (so a pick redraws without waiting for a poll).
 let spaces: Space[] = []
 let chosenSpace: string | null = null
-let frontRunner = ''
 
-/// The sidebar's workspace picker (shell.tsx): each workspace by name, with
-/// how many items wait in it.
-function drawSpaces(waiting: Map<string, number>): void {
-  shell.set({ spaces: spaces.map(space => ({ id: space.id, label: optionLabel(space, waiting.get(space.id) ?? 0) })), space: chosenSpace })
+/// The sidebar's workspace picker (shell.tsx): each workspace by name.
+function drawSpaces(): void {
+  shell.set({ spaces: spaces.map(space => ({ id: space.id, label: space.label })), space: chosenSpace })
 }
 
-/// The fleet's view. Needs you is Glacier's screen now (ov-1755), read from
-/// each runner's events, so nothing here draws the list or counts it (the
-/// frame's sidebar and tab title do). What the fleet still says is what is
-/// wrong with a runner it dials (unreachable, waiting for Connect), as notes
-/// on that screen, and which answers a card offers.
-function drawNeeds(view: BoardView): void {
-  frame.notes((view.runners ?? []).map(note => ({
+/// What is wrong with a runner the page dials (unreachable, waiting for
+/// Connect), as notes on Glacier's Needs you.
+function drawNotes(notes: RunnerNote[]): void {
+  frame.notes(notes.map(note => ({
     runner: note.runner, text: note.text, action: note.retry,
     run: note.retry ? () => retries.get(note.runner)?.() : undefined,
   })))
@@ -502,7 +491,7 @@ function drawNeeds(view: BoardView): void {
 /// Open a ticket that isn't on a board this page shows: one on a runner behind the front one, or with no workspace
 /// here to open it in.
 function openCard(runner: string, task: { id: string; key: string; title: string }): void {
-  if (fleet?.cardsOf(runner)?.deps && navigation) {
+  if (fleet?.opens(runner) && navigation) {
     const { space, tab } = navigation.route
     navigation.navigate({ space, tab, page: 'ticket', ticket: { runner, ...task } }, true)
   }
@@ -519,7 +508,6 @@ function stopNeeds(): void {
   shell.notices.clear('health')
   shell.notices.clear('link')
   planList?.close()
-  openOnPage = null
   clearInterval(boardTimer)
   fleet?.stop()
   fleet = null
@@ -529,7 +517,7 @@ function stopNeeds(): void {
   retries.clear()
   spaces = []
   chosenSpace = null
-  document.title = pageTitle(0)
+  document.title = 'Far Cooler' // platform copy: the tab's own name
   shell.reset()
   installShellHandlers()
 }
@@ -729,7 +717,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       if (view.kind === 'up') {
         mineFleet?.up(target.id)
         void refreshRuntimeHealth()
-      } else if (asks) mineFleet?.unreachable(target.id, needsYouFailure('closed', target.label))
+      } else if (asks) mineFleet?.unreachable(target.id, needsYouBehind(target.label))
     },
     now: () => Date.now(),
     log: logLine,
@@ -833,23 +821,16 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     $('side-unenrolled').hidden = !listed?.length
     drawUnenrolled($('side-unenrolled-list'), listed ?? [], toSetUp, Date.now())
   })
-  frontRunner = target.id
   spaces = initial.workspaces
   const fallbackSpace = initial.workspace ?? linkedSpace
   chosenSpace = fallbackSpace
   const workspaceOwner = [session.device.account, target.id]
   const scope = `fc-workspace:${JSON.stringify(workspaceOwner)}`
-  const mine = new Fleet(
-    drawNeeds,
-    (runner, terminal) => {
-      if (runner === target.id) openOnPage?.(terminal)
-    },
-    (runner, terminal) => runner === target.id && !!screen?.hasTerminal(terminal),
-  )
+  const mine = new Fleet(drawNotes)
   mineFleet = mine
   fleet = mine
   for (const r of session.device.runners ?? []) {
-    if (r.id === target.id) mine.add(r.id, r.label, depsOf(reconnector))
+    if (r.id === target.id) mine.add(r.id, r.label)
     else if (r.why !== '') mine.addUnreachable(r.id, r.label, unreachable(r.why, r.label, r.cause))
     else joinRunner(session, r, mine, !front.cameBack(scope))
   }
@@ -959,7 +940,6 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     const tab = navigation?.route.tab ?? 'board'
     navigation?.navigate({ space, page: 'terminal', tab, terminal: id })
   }
-  openOnPage = id => { if (screen?.hasTerminal(id)) openTerminal(id) }
   shell.handle({
     // One in another workspace (Needs you lists them all) takes the page to that workspace.
     openTerminal: id => openTerminal(id, screen?.hasTerminal(id) ? chosenSpace : shell.read().places[id] ?? chosenSpace),
@@ -1014,7 +994,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
       }
       presentRepository()
       commands.refresh()
-      drawSpaces(new Map())
+      drawSpaces()
     },
   })
   workScreen = screen
@@ -1026,7 +1006,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
   const landing = (workspace: boolean): Route['tab'] => workspacePageAvailable('board', workspace, false) ? 'board' : 'needs'
   const resolve = (route: Route): Route => {
     const workspace = spaces.some(space => space.id === route.space)
-    const ticket = !!(route.ticket && fleet?.cardsOf(route.ticket.runner)?.deps)
+    const ticket = !!(route.ticket && fleet?.opens(route.ticket.runner))
     if (!TABS.includes(route.tab)) route = { ...route, tab: landing(workspace) }
     // A history entry from before the Terminals page went.
     if (!PAGES.includes(route.page)) route = { ...route, page: route.terminal ? 'terminal' : route.tab }
@@ -1070,7 +1050,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     presentRepository()
     if (changedSpace || changedTerminal || changedWorktree) void screen?.show(route.space, route.terminal, route.worktree)
     else commands.refresh()
-    drawSpaces(new Map())
+    drawSpaces()
     if (cameFrom?.page === 'ticket' && route.page !== 'ticket') {
       const task = opener?.task ? `[data-task="${CSS.escape(opener.task)}"]` : null
       const sameCard = task ? [...document.querySelectorAll<HTMLButtonElement>('button')].find(el => el.closest(task) && el.getClientRects().length) : null
@@ -1137,7 +1117,7 @@ function joinRunner(session: Session, target: Granted, into: Fleet, automaticall
     now: () => Date.now(),
     log: logLine,
   })
-  into.add(target.id, target.label, depsOf(rec))
+  into.add(target.id, target.label)
   others.push(rec)
   beside.set(target.id, rec)
   const attempt = async (shared?: RunnerConn) => {

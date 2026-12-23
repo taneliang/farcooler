@@ -4,7 +4,7 @@ view model (ruling R-112, ov-1015). This keeps it there.
 
 The web client owns layout, gestures, platform services, text input and local view state. It does
 not own a string about runner data, a mapping from a wire word to copy, or a second copy of a
-screen's logic. Four rules, each run against the web page's sources (services/web/src/client):
+screen's logic. Three rules, each run against the web page's sources (services/web/src/client):
 
   1. rust-copy    A string the Rust client or the shared usage words produce (three words or
                   more), or any label of two words or more in Rust's per-platform label list
@@ -16,8 +16,6 @@ screen's logic. Four rules, each run against the web page's sources (services/we
                   ov-924 removed those maps for workflow runs.
   3. ratchet      The count of user-facing strings in any web client file, views included, may
                   fall but not rise. A new file starts at zero.
-  4. needs-aggregate  The retired Needs You merge/group reducers cannot return in their old
-                  adapters; their ordering, deduplication and grouping belong in Rust (ov-1337).
 
 Today's violations are recorded in scripts/shared-core-baseline.json, so only new ones fail.
 The baseline may shrink: run `--update-baseline` after removing duplication, and review the
@@ -166,21 +164,6 @@ def rule_wire_word(word_set: set[str], native: dict[str, str]) -> set[str]:
     return out
 
 
-def rule_needs_aggregate(native: dict[str, str]) -> set[str]:
-    """ov-1337: the retired merge/group reducers must stay in Rust.
-
-    Match the bounded presenter functions only: old-runner derivation and
-    native workspace layout/action policy deliberately remain native.
-    """
-    targets = {
-        "services/web/src/client/needs.ts": r"export function groups[\s\S]*?\n}",
-        "services/web/src/client/fleet.ts": r"private publish[\s\S]*?\n  }",
-    }
-    reducer = re.compile(r"\.sorted|\.sort\(|\.distinctBy|\.partition|seenRequests|items\.filter|merged\.filter")
-    return {path for path, pattern in targets.items()
-            if any(reducer.search(m.group()) for m in re.finditer(pattern, native.get(path, "")))}
-
-
 def counts(native: dict[str, str]) -> tuple[dict[str, int], dict[str, int]]:
     """User-facing strings per file, views included, and the `platform copy: <reason>` lines per file."""
     strings, exempt = {}, {}
@@ -235,7 +218,6 @@ def measure(rust: dict[str, str], native: dict[str, str], labels: str = "{}") ->
     return {
         "rust-copy": sorted(rule_rust_copy(lits, native)),
         "wire-word": sorted(rule_wire_word(wset, native)),
-        "needs-aggregate": sorted(rule_needs_aggregate(native)),
         "ratchet": dict(sorted(strings.items())),
         "exempt": dict(sorted(exempt.items())),
     }
@@ -244,7 +226,7 @@ def measure(rust: dict[str, str], native: dict[str, str], labels: str = "{}") ->
 def compare(now: dict, baseline: dict, with_exempt: bool = True) -> list[str]:
     """Each way `now` is worse than the baseline."""
     out = []
-    for rule in ("rust-copy", "wire-word", "needs-aggregate"):
+    for rule in ("rust-copy", "wire-word"):
         for item in sorted(set(now.get(rule, [])) - set(baseline.get(rule, []))):
             out.append(f"{rule}: {item}")
     for path, n in now["ratchet"].items():
@@ -260,7 +242,6 @@ def compare(now: dict, baseline: dict, with_exempt: bool = True) -> list[str]:
 
 
 HELP = {
-    "needs-aggregate": "Needs You merge and grouping belong in crates/client/src/needs_you_view.rs (ov-1337).",
     "rust-copy": "this string is also written in Rust. Show what the shared client sends instead of writing it again.",
     "wire-word": "this switches on a word a Rust `*_word` function returns. Let Rust send the copy or the decision.",
     "ratchet": "feature copy grew in a logic file. Move it into crates/client, or say `platform copy: <reason>` on a line about the platform itself.",
@@ -373,7 +354,7 @@ def self_test() -> int:
     if compare(base_state, base_state):
         print("self-test: the clean tree is not clean against itself")
         failed += 1
-    if base_state["rust-copy"] or base_state["wire-word"] or base_state["needs-aggregate"]:
+    if base_state["rust-copy"] or base_state["wire-word"]:
         print(f"self-test: the clean tree has hits: {base_state}")
         failed += 1
     for name, (path, text) in planted.items():
@@ -408,14 +389,6 @@ def self_test() -> int:
     single = dict(clean); single[web + "one.ts"] = "export const t = 'Approve'\n"
     if any(h.startswith("rust-copy:") for h in compare(m(rust, single), base_state)):
         print("self-test: a one-word label was caught")
-        failed += 1
-    # The retired Needs You reducers are forbidden even though the old files are baselined.
-    needs_path = web + "needs.ts"
-    if rule_needs_aggregate({needs_path: "export function groups(items: Item[]) {\n  return items.sort()\n}"}) != {needs_path}:
-        print("self-test: web Needs You grouping escaped the aggregation guard")
-        failed += 1
-    if rule_needs_aggregate({needs_path: "export function groups(items: Item[]) {\n  return aggregate(items).rows.map(r => r)\n}"}):
-        print("self-test: a Rust Needs You adapter was rejected")
         failed += 1
     # A baseline that records more than the base branch's is refused, an exemption alone is not.
     older = m(rust, clean)

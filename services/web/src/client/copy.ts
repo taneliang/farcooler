@@ -169,12 +169,9 @@ export function joinDetail(from: string): string {
   return `This code says ${from} added this device to their runners. Work there runs on the Claude account signed in on each runner, so its usage and limits are shared. Join only if you were adding this device with them just now.`
 }
 
-/// Why Needs You can't be shown, by the failure word of the read. A runner too
-/// old to send the list is the phones' sentence (AgentKit's olderRunnerNote).
-export function needsYouFailure(word: string, runner: string): string {
-  if (word === 'runner_too_old') return `Update Far Cooler on ${runner} to see decisions and asks here.`
-  if (word === 'closed' || word === 'no_answer') return `${runner} didn’t answer, so this list may be behind. Far Cooler is reconnecting.`
-  return `Far Cooler couldn’t read what needs you on ${runner}. It tries again in a few seconds.`
+/// The runner in front stopped answering, said on Needs you.
+export function needsYouBehind(runner: string): string {
+  return `${runner} didn’t answer, so this list may be behind. Far Cooler is reconnecting.`
 }
 
 /// A runner behind the one in front stopped answering (ov-861). Its
