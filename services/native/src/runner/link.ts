@@ -18,7 +18,7 @@ import type { Write } from '@farcooler/glacier-core/protocol/transport'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkClose', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll', arg?: string): Promise<string>
 }
 
 /// What a dial answers: the session's id in the component, and the runner's workspaces.
@@ -52,12 +52,16 @@ export type Status =
   | { state: 'dialing'; tries: number; why?: string }
   | { state: 'live'; workspaces: Dialed['workspaces'] }
   | { state: 'lost'; why: string; retryMs: number }
+  /// Not tried again until the person asks (`again`).
+  | { state: 'stopped'; why: string }
   | { state: 'closed' }
 
 export interface Connection {
   readonly status: Status
   /// Told each time `status` moves.
   onStatus(listener: () => void): () => void
+  /// Dial now, unless it is dialing or live already.
+  again(): void
   dispose(): void
 }
 
@@ -66,6 +70,10 @@ export interface ConnectionDeps {
   /// The transport's `connect`: the first link, and each that replaces a lost one.
   connect(link: PushLink): void
   after(run: () => void, ms: number): () => void
+  /// Opens a session: `linkDial`, the local bridge's, when not said (remote.ts has the other).
+  dial?(): Promise<Dialed>
+  /// Whether a dial that failed with `why` waits for the person instead of being tried again.
+  stops?(why: string): boolean
   /// What happened to the connection, for the local test setup's log.
   log?(what: string, detail: object): void
 }
@@ -101,10 +109,13 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     set({ state: 'dialing', tries: failures + 1 })
     let dialed: Dialed
     try {
-      dialed = JSON.parse(await deps.core.call('linkDial', '')) as Dialed
+      dialed = await (deps.dial ? deps.dial() : deps.core.call('linkDial', '').then(out => JSON.parse(out) as Dialed))
     } catch (e) {
-      deps.log?.('runner: dial', { ok: false, text: String((e as Error).message ?? e) })
-      return again(String((e as Error).message ?? e))
+      const why = String((e as Error).message ?? e)
+      deps.log?.('runner: dial', { ok: false, text: why })
+      if (over || !deps.stops?.(why)) return again(why)
+      failures = 0
+      return set({ state: 'stopped', why })
     }
     if (over) return void deps.core.call('linkClose', JSON.stringify({ link: dialed.link })).catch(() => {})
     failures = 0
@@ -134,6 +145,11 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
         deps.log?.('runner: lost', { link: gone, event: json })
         again('lost')
       }
+    },
+    again() {
+      if (over || status.state === 'dialing' || status.state === 'live') return
+      cancel?.()
+      void dial()
     },
     dispose() {
       over = true

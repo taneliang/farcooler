@@ -1,0 +1,511 @@
+// A runner somewhere else (ov-2022): the two signers as the hidden page asks
+// for them, the pins and session keys this phone holds, and the dial, over a
+// fake device module (phone.mjs) and a stand-in for the page. Each of
+// ov-2026's conditions C-2 to C-6 has a test here, named by it; C-7's is
+// dom-lock.test.mjs's. The page itself, WebRTC and a real sshd are
+// scripts/remote-walk.mjs.
+
+import assert from 'node:assert/strict'
+import { createPublicKey, randomBytes, verify } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+
+import { checkRecord, pinKey, preparePins, verifyAssertion } from '@farcooler/web-client/pins'
+import { passkeyOrigins } from '@farcooler/web-client/passkey-origins'
+import { userHandle } from '@farcooler/web-client/user-handle'
+
+import { Phone } from '../src/account/phone.ts'
+import { bridgeSigners, isLogin } from '../src/signin/bridge-signers.ts'
+import { makePasskey, passkeyAssert, sessionKey } from '../src/signin/device.ts'
+import { fingerprintOf } from '../src/signin/fingerprint.ts'
+import { installPinCrypto, pinCrypto } from '../src/signin/web-crypto.ts'
+import { fromB64, pointOf, toB64, toB64url } from '../src/signin/webauthn.ts'
+import { remoteRunner, remoteSource } from '../src/runner/remote.ts'
+import { sshLogin } from '../src/test-setup/alone.ts'
+import { CERT, iphone, phone as android } from './phone.mjs'
+
+const RP = 'app.canary.farcooler.com'
+const ACCOUNT = { id: 'u1', email: 'o@example.com' }
+const USER = 'me'
+const HOST_KEY = `SHA256:${'h'.repeat(43)}`
+const random = n => new Uint8Array(randomBytes(n))
+/// proto/android-apps.json with the stand-in phone's certificate listed.
+const LISTED = { hosts: { [RP]: [{ package: 'dev.farcooler.spike', sha256_cert_fingerprints: [CERT] }] } }
+
+const ascii = text => Uint8Array.from(text, c => c.charCodeAt(0))
+const strings = (...parts) => parts.flatMap(p => [p.length >>> 24, (p.length >>> 16) & 255, (p.length >>> 8) & 255, p.length & 255, ...p])
+/// What an SSH client signs to log in with the key of `line`.
+const loginFor = (line, user = USER, session = random(32)) => {
+  const [kind, blob] = line.split(' ')
+  return Uint8Array.from([...strings(session), 50, ...strings(ascii(user), ascii('ssh-connection'), ascii('publickey')), 1, ...strings(ascii(kind), fromB64(blob))])
+}
+
+/// A phone of either kind with a passkey the owner made, and what it was asked.
+async function owned(platform) {
+  const device = platform === 'android' ? android() : iphone()
+  const asked = []
+  const { passkeyGet, signBytes } = device
+  device.passkeyGet = json => { asked.push(['passkey', JSON.parse(json)]); return passkeyGet(json) }
+  device.signBytes = (alias, data) => { asked.push(['session', alias]); return signBytes(alias, data) }
+  const passkey = await makePasskey(device, { rpId: RP, userId: await userHandle(ACCOUNT.id), name: 'owner', challenge: random(32) })
+  /// The statement a browser had this passkey sign for `hostKey`, as the relay keeps it.
+  const vouch = async (hostKey, at, runner = {}) => {
+    const prepared = await preparePins({ account: ACCOUNT.id, passkey, runners: [{ id: 'r1', label: 'studio', user: USER, host_key: hostKey, token: '', why: '', ...runner }], pinnedAt: { [pinKey(runner.id ?? 'r1', hostKey)]: at } }, RP, at)
+    const signed = await passkeyAssert({ ...device, passkeyGet }, RP, passkey.id)(prepared.challenge)
+    return { id: `s${at}`, credential: toB64url(passkey.id), statement: prepared.text, authenticatorData: toB64url(signed.authenticatorData), clientDataJSON: toB64url(signed.clientDataJSON), signature: toB64url(signed.signature) }
+  }
+  return { device, asked, passkey, vouch, origins: platform === 'android' ? passkeyOrigins(RP, LISTED) : undefined }
+}
+
+const PLATFORMS = ['ios', 'android']
+
+// ---- The two signers over the bridge ----------------------------------------
+
+for (const platform of PLATFORMS) {
+  test(`${platform}: C-5, each signer signs an SSH login for its own key and user, once, and nothing else`, async () => {
+    const { device, asked, passkey } = await owned(platform)
+    const key = sessionKey(device, 'fc-a')
+    const signers = bridgeSigners(device)
+    const open = () => signers.open({ rpId: RP, user: USER, passkey: { id: passkey.id, line: passkey.line }, session: { alias: 'fc-a', line: key.line }, ask: true }).id
+    const good = { sessionSign: loginFor(key.line), passkeySign: loginFor(passkey.line) }
+    // As the fixtures' login, which the runner's own Rust reads.
+    const session = random(32)
+    assert.deepEqual(loginFor(passkey.line, USER, session), sshLogin(session, USER, pointOf(passkey.spki), RP))
+
+    const other = sessionKey(device, 'fc-b')
+    for (const [name, data] of Object.entries(good)) {
+      const line = name === 'sessionSign' ? key.line : passkey.line
+      const bad = {
+        'another user': loginFor(line, 'root'),
+        'another key': loginFor(other.line),
+        'the other signer\'s key': loginFor(name === 'sessionSign' ? passkey.line : key.line),
+        'bytes after it': Uint8Array.from([...data, 0]),
+        'cut short': data.slice(0, -1),
+        'a short session id': loginFor(line, USER, random(8)),
+        'a session id that runs past the end': Uint8Array.from([0xff, 0xff, 0xff, 0xff, ...data.slice(4)]),
+        'another message': Uint8Array.from(data, (b, i) => (i === 36 ? 51 : b)),
+        'no signature flag': Uint8Array.from(data, (b, i) => (i === 36 + 1 + 4 + USER.length + 4 + 14 + 4 + 9 ? 0 : b)),
+        'a hash, as a pin statement\'s or a device change\'s': random(32),
+        'nothing': new Uint8Array(),
+      }
+      asked.length = 0
+      for (const [what, bytes] of Object.entries(bad)) assert.deepEqual(await signers[name](open(), toB64(bytes)), { error: 'refused' }, `${name}: ${what}`)
+      for (const data of [null, 7, '!!']) assert.deepEqual(await signers[name](open(), data), { error: 'refused' })
+      assert.deepEqual(await signers[name](999, toB64(data)), { error: 'refused' }, 'no such login')
+      assert.deepEqual(asked, [], 'no key and no sheet was touched for any of them')
+
+      const id = open()
+      const signed = await signers[name](id, toB64(data))
+      assert.equal(signed.error, undefined)
+      if (name === 'sessionSign') {
+        const jwk = createPublicKey({ key: Buffer.from(device.sessionKey('fc-a').publicKey, 'base64'), format: 'der', type: 'spki' })
+        assert.ok(verify('sha256', data, { key: jwk, dsaEncoding: 'ieee-p1363' }, Buffer.from(signed.signature, 'base64')))
+      } else {
+        assert.equal(asked[0][1].userVerification, 'required')
+        const assertion = Object.fromEntries(Object.entries(signed).map(([k, v]) => [k, fromB64(v)]))
+        assert.ok(await verifyAssertion(passkey.spki, RP, data, assertion, platform === 'android' ? passkeyOrigins(RP, LISTED) : undefined))
+      }
+      assert.deepEqual(await signers[name](id, toB64(data)), { error: 'refused' }, 'a login needs one')
+    }
+    // A closed login signs nothing.
+    const held = signers.open({ rpId: RP, user: USER, passkey, ask: true })
+    held.close()
+    assert.deepEqual(await signers.passkeySign(held.id, toB64(good.passkeySign)), { error: 'refused' })
+  })
+}
+
+test('the passkey waits for a press, and its refusals keep their words', async () => {
+  const { device, asked, passkey } = await owned('ios')
+  const signers = bridgeSigners(device)
+  const data = toB64(loginFor(passkey.line))
+  const quiet = signers.open({ rpId: RP, user: USER, passkey, ask: false })
+  assert.deepEqual(await signers.passkeySign(quiet.id, data), { error: 'passkey_needed' })
+  assert.deepEqual(asked, [])
+  device.passkeyGet = async () => { throw new Error('ASAuthorizationError 1001: canceled') }
+  const closed = signers.open({ rpId: RP, user: USER, passkey, ask: true })
+  assert.deepEqual(await signers.passkeySign(closed.id, data), { error: 'declined' })
+  assert.equal(closed.signed.refused, 'declined')
+})
+
+test('a user name past ASCII is compared as UTF-8', () => {
+  const line = `ecdsa-sha2-nistp256 ${toB64(random(20))}`
+  const [kind, blob] = line.split(' ')
+  const user = new TextEncoder().encode('zoë')
+  const data = Uint8Array.from([...strings(random(32)), 50, ...strings(user, ascii('ssh-connection'), ascii('publickey')), 1, ...strings(ascii(kind), fromB64(blob))])
+  assert.ok(isLogin(data, 'zoë', line))
+  assert.ok(!isLogin(data, 'zoe', line))
+})
+
+// ---- The phone, and a stand-in for the page ------------------------------------
+
+/// The app's native half for one runner. `page` plays the hidden component: `login(remote, args)` is its `linkLogin`.
+async function setup({ platform = 'ios', pins, listing = {}, login, takesSessionKeys = true } = {}) {
+  const own = await owned(platform)
+  const store = new Map()
+  const kept = { get: key => store.get(key) || null, set: (key, value) => void store.set(key, value), remove: key => void store.delete(key) }
+  const relayed = []
+  const relayPins = pins ? await pins(own) : [await own.vouch(HOST_KEY, 1000)]
+  const TOKEN = 'the-relay-token'
+  const call = async (route, body) => {
+    relayed.push({ route, body, authorization: TOKEN })
+    if (route === 'web/pins') return { status: 200, body: { pins: relayPins } }
+    if (route === 'directory/me') return { status: 200, body: { teams: [{ id: 't', role: 'admin' }], devices: [{ id: 'd1', state: 'trusted', keyAFingerprint: fingerprintOf(own.passkey.line) }] } }
+    if (route === 'directory/teams/runners') return { status: 200, body: { runners: [{ id: 'dir-1', name: 'studio', access: [{ user: ACCOUNT.id }], ...listing }] } }
+    return { status: 200, body: { route } }
+  }
+  const clock = { now: Date.now() }
+  const newPhone = (account = ACCOUNT) => new Phone({ kept, device: own.device, call, random, now: () => clock.now, rpId: RP, origins: own.origins }, account)
+  const phone = newPhone()
+  await phone.usePasskey()
+  own.asked.length = 0
+
+  /// Every message this side sent the page.
+  const told = []
+  let link = 0
+  const enrolled = []
+  /// The runner's side of a login: which keys its file holds.
+  const admits = { session: null, passkey: true }
+  const signIn = async (remote, args) => {
+    if (args.sessionLine) {
+      // sshd asks for a signature only for a key it has.
+      if (admits.session === args.sessionLine) {
+        const signed = await remote.sessionSign(args.login, toB64(loginFor(args.sessionLine)))
+        told.push(JSON.stringify(signed))
+        if (signed.signature) return
+      }
+    }
+    const signed = await remote.passkeySign(args.login, toB64(loginFor(args.keyA)))
+    told.push(JSON.stringify(signed))
+    if (signed.error) throw new Error(signed.error === 'declined' ? 'passkey_declined' : 'handshake_failed')
+    if (!admits.passkey) throw new Error('key_rejected')
+  }
+  const page = {
+    calls: [],
+    async call(name, arg) {
+      told.push(arg)
+      const args = JSON.parse(arg)
+      page.calls.push([name, args])
+      if (name === 'tunnelOpen') { page.signaled = await deps.remote.relay('rtc/open', JSON.stringify(args) && args); return JSON.stringify({ conn: ++link }) }
+      if (name === 'linkLogin') {
+        await (login ?? signIn)(deps.remote, args, signIn)
+        return JSON.stringify({ link: ++link, workspaces: [{ id: 'w1' }], takesSessionKeys })
+      }
+      if (name === 'linkEnroll') {
+        admits.session = args.line
+        enrolled.push(args)
+        return JSON.stringify({ fingerprint: fingerprintOf(args.line), expiresAt: clock.now + 7 * 86_400_000 })
+      }
+      return 'null'
+    },
+    of: name => page.calls.filter(([call]) => call === name).map(([, args]) => args),
+  }
+  const memory = new Map()
+  const deps = { core: page, phone, device: own.device, call, rpId: RP, label: 'Test phone', memory: { get: k => memory.get(k) ?? null, set: (k, v) => memory.set(k, v), remove: k => memory.delete(k) } }
+  deps.remote = remoteRunner('r1', deps)
+  const settle = () => new Promise(done => setTimeout(done, 5))
+  return { ...own, phone, newPhone, page, deps, remote: deps.remote, relayed, relayPins, told, admits, enrolled, clock, store, settle, TOKEN }
+}
+
+for (const platform of PLATFORMS) {
+  test(`${platform}: one touch gives the pins, one signs in and enrolls the session key, and then none`, async () => {
+    const { remote, page, asked, enrolled, phone, settle, passkey } = await setup({ platform })
+    assert.deepEqual(phone.runners, [{ id: 'r1', label: 'studio', user: USER, host_key: HOST_KEY }])
+    assert.equal(phone.passkey.line.split(' ')[1], passkey.line.split(' ')[1])
+    assert.deepEqual(await remote.dial(true), { link: 2, workspaces: [{ id: 'w1' }] })
+    await settle()
+    assert.deepEqual(asked.map(([kind]) => kind), ['passkey'])
+    assert.equal(enrolled.length, 1)
+    assert.equal(enrolled[0].hostKey, HOST_KEY)
+    assert.equal(phone.session('r1').line, enrolled[0].line)
+    asked.length = 0
+    await remote.dial(false)
+    await remote.dial(false)
+    await settle()
+    assert.deepEqual(asked.map(([kind]) => kind), ['session', 'session'], 'reconnects sign with the session key alone')
+    assert.equal(enrolled.length, 1)
+    assert.deepEqual(page.of('linkLogin').map(l => l.sessionLine !== undefined), [false, true, true])
+  })
+}
+
+test('C-2: every login is handed the pin this phone holds, whatever the directory says, and a runner without one is never dialed', async () => {
+  const { remote, page, relayed, phone, device, deps, store } = await setup({ listing: { host_key: 'SHA256:relays', hostKey: 'SHA256:relays', hostKeys: ['SHA256:relays'] } })
+  await remote.dial(true)
+  await remote.dial(false)
+  assert.deepEqual(page.of('linkLogin').map(l => l.hostKey), [HOST_KEY, HOST_KEY])
+  assert.ok(!store.get('fc.phone').includes('relays'))
+  // One with an empty pin, and one the passkey never vouched for.
+  const held = JSON.parse(store.get('fc.phone'))
+  held.runners.push({ id: 'r2', label: 'bare', user: USER, host_key: '', token: '', why: '' })
+  store.set('fc.phone', JSON.stringify(held))
+  const again = new Phone({ ...phone.deps }, ACCOUNT)
+  relayed.length = 0
+  page.calls.length = 0
+  for (const id of ['r2', 'r3']) await assert.rejects(remoteRunner(id, { ...deps, phone: again }).dial(true), /no_pin/)
+  assert.deepEqual([relayed, page.calls], [[], []], 'nothing was sent anywhere')
+  assert.ok(device)
+})
+
+test('C-2: a pin the passkey didn\'t sign is refused, and an older one can\'t come back', async () => {
+  const forged = async ({ vouch }) => { const s = await vouch(HOST_KEY, 1000); return [{ ...s, statement: s.statement.replace(HOST_KEY, `SHA256:${'x'.repeat(43)}`) }] }
+  await assert.rejects(setup({ pins: forged }), /unverified/)
+  const { vouch, relayPins, phone, newPhone, store, asked } = await setup()
+  const NEW = `SHA256:${'n'.repeat(43)}`
+  relayPins.unshift(await vouch(NEW, 2000), await vouch(HOST_KEY, 1500, { id: 'r2', label: 'build-box' }))
+  await phone.refresh()
+  assert.deepEqual(phone.runners.map(r => [r.id, r.host_key]), [['r1', NEW], ['r2', HOST_KEY]])
+  assert.equal(asked.length, 0, 'read again with no touch')
+  // The relay goes back to the statement from before the key was changed: on this phone, and after signing out and in.
+  relayPins.splice(0, relayPins.length, await vouch(HOST_KEY, 1000))
+  await phone.refresh()
+  assert.equal(phone.runner('r1').host_key, NEW)
+  phone.forget()
+  const after = newPhone()
+  await after.usePasskey()
+  assert.equal(after.runner('r1'), null, 'left out, not trusted')
+  assert.ok(store.get('fc.pin-floor').includes(NEW))
+})
+
+test('another account\'s passkey, no saved statement and an unreachable relay each have their word', async () => {
+  await assert.rejects(setup({ pins: async () => [] }), /not_found/)
+  const { phone } = await setup()
+  const other = new Phone(phone.deps, { id: 'u2', email: '' })
+  await assert.rejects(other.usePasskey(), /other_account|unverified/)
+  const down = new Phone({ ...phone.deps, call: async () => ({ status: 0, body: null }) }, ACCOUNT)
+  await assert.rejects(down.usePasskey(), /unreachable/)
+})
+
+test('C-3: an Android app\'s signature counts only for a certificate in proto/android-apps.json', async () => {
+  const { device, passkey, vouch } = await owned('android')
+  const list = JSON.parse(readFileSync(new URL('../../../proto/android-apps.json', import.meta.url), 'utf8'))
+  assert.deepEqual(passkeyOrigins(RP), passkeyOrigins(RP, list), 'the list read is the repo\'s own')
+  const challenge = random(32)
+  const signed = await passkeyAssert(device, RP, passkey.id)(challenge)
+  const other = CERT.replace(/^../, 'FF')
+  const one = (print, host = RP) => ({ hosts: { [host]: [{ package: 'dev.farcooler.spike', sha256_cert_fingerprints: [print] }] } })
+  const takes = origins => verifyAssertion(passkey.spki, RP, challenge, signed, origins)
+  assert.equal(await takes(passkeyOrigins(RP, LISTED)), true)
+  assert.equal(await takes(undefined), false, 'the shipped list doesn\'t name the test\'s certificate')
+  assert.equal(await takes(passkeyOrigins(RP, one(other))), false, 'another certificate')
+  assert.equal(await takes(passkeyOrigins(RP, one(CERT, 'app.farcooler.com'))), false, 'listed for the other host')
+  for (const bad of [one(CERT.toLowerCase()), one(''), { hosts: { ...LISTED.hosts, other: [{ package: 'x', sha256_cert_fingerprints: [CERT] }] } }]) {
+    assert.deepEqual(passkeyOrigins(RP, bad), [`https://${RP}`], 'a malformed list admits the page alone')
+  }
+  // A pin statement signed in the Android app goes by the same list.
+  const record = await vouch(HOST_KEY, 1)
+  const expect = { account: ACCOUNT.id, credential: toB64url(passkey.id), spki: passkey.spki, rpId: RP }
+  assert.equal(await checkRecord(record, expect), null)
+  assert.ok(await checkRecord(record, { ...expect, origins: passkeyOrigins(RP, LISTED) }))
+  await assert.rejects(new Phone({ kept: { get: () => null, set() {}, remove() {} }, device, call: async () => ({ status: 200, body: { pins: [record] } }), random, now: Date.now, rpId: RP }, ACCOUNT).usePasskey(), /unverified/)
+})
+
+test('C-4: the page signals for the runner being dialed and no more, and is never told the token', async () => {
+  const { remote, page, relayed, told, TOKEN, settle } = await setup()
+  const mine = { runner: 'dir-1', device: 'd1' }
+  assert.equal((await remote.relay('rtc/open', mine)).status, 403, 'before a dial')
+  await remote.dial(true)
+  await settle()
+  assert.equal(page.signaled.status, 200)
+  relayed.length = 0
+  for (const route of ['rtc/open', 'rtc/send', 'rtc/poll']) assert.deepEqual(await remote.relay(route, mine), { status: 200, body: { route } })
+  assert.equal((await remote.relay('rtc/poll', { runner: 'dir-1', session: 's' })).status, 200)
+  assert.equal(relayed.length, 4)
+  const refused = [
+    ['directory/me', mine], ['web/pins', mine], ['web/pins/save', mine], ['auth/refresh', mine], ['auth/logout', mine], ['rtc/runner', mine], ['rtc/open/../../directory/me', mine],
+    ['rtc/open', { ...mine, runner: 'dir-2' }], ['rtc/open', { ...mine, device: 'd2' }], ['rtc/send', { runner: 'dir-1' }], ['rtc/poll', {}], ['rtc/open', null],
+  ]
+  for (const [route, body] of refused) assert.deepEqual(await remote.relay(route, body), { status: 403, body: null }, `${route} ${JSON.stringify(body)}`)
+  assert.equal(relayed.length, 4, 'none of those reached the relay')
+  assert.ok(told.length > 3 && !told.some(text => text?.includes(TOKEN)))
+})
+
+test('C-4: only the native side names the relay\'s tokens; no DOM component\'s source reaches them', () => {
+  const core = readFileSync(new URL('../src/dom/GlacierCore.tsx', import.meta.url), 'utf8')
+  assert.ok(!/account\/|authorization|Bearer|\bfetch\(/.test(core.replace(/^\s*\/\/.*$/gm, '')))
+  const provider = readFileSync(new URL('../src/core/CoreProvider.tsx', import.meta.url), 'utf8')
+  assert.ok(!/account\//.test(provider))
+})
+
+test('C-6: one key per runner; the runner\'s refusal deletes it, and by itself the phone then waits', async () => {
+  const { remote, phone, admits, device, asked, enrolled, settle, relayed } = await setup()
+  await remote.dial(true)
+  await settle()
+  const first = phone.session('r1')
+  assert.notEqual(phone.aliasOf('r1'), phone.aliasOf('r2'))
+  assert.notEqual(phone.aliasOf('r1'), new Phone({ ...phone.deps, kept: { get: () => null, set() {}, remove() {} } }, { id: 'u2', email: '' }).aliasOf('r1'))
+  assert.ok(device.keys.has(first.alias))
+  // Revoked at the runner: sshd passes over the key without asking for its signature.
+  admits.session = null
+  asked.length = 0
+  await assert.rejects(remote.dial(false), /passkey_needed/)
+  assert.deepEqual(asked, [], 'no sheet by itself')
+  assert.equal(phone.session('r1'), null)
+  assert.ok(!device.keys.has(first.alias), 'the key itself is gone')
+  // With no key at all, nothing is even dialed.
+  relayed.length = 0
+  await assert.rejects(remote.dial(false), /passkey_needed/)
+  assert.deepEqual(relayed, [])
+  // One verified touch: the next key takes its place.
+  await remote.dial(true)
+  await settle()
+  assert.deepEqual(asked.map(([kind, o]) => [kind, o.userVerification]), [['passkey', 'required']])
+  assert.equal(enrolled.length, 2)
+  assert.notEqual(phone.session('r1').line, first.line)
+})
+
+test('C-6: an ended key is deleted and costs one touch, and the runner is told which it replaces', async () => {
+  const { remote, phone, clock, device, asked, settle, enrolled } = await setup()
+  await remote.dial(true)
+  await settle()
+  const { alias, fingerprint } = phone.session('r1')
+  clock.now += 8 * 86_400_000
+  asked.length = 0
+  await assert.rejects(remote.dial(false), /passkey_needed/)
+  assert.ok(!device.keys.has(alias))
+  await remote.dial(true)
+  await settle()
+  assert.equal(asked.length, 1)
+  assert.equal(enrolled.length, 2)
+  assert.ok(fingerprint)
+})
+
+test('C-6: signing out deletes every session key, and one being enrolled as it happens', async () => {
+  const { remote, phone, device, store, settle, page, newPhone } = await setup()
+  await remote.dial(true)
+  await settle()
+  assert.equal(device.keys.size, 1)
+  phone.forget()
+  assert.equal(device.keys.size, 0)
+  assert.deepEqual([phone.runners, phone.passkey, phone.session('r1')], [[], null, null])
+  assert.ok(!store.get('fc.phone') && !store.get('fc.sessions') && !store.get('fc.runner'))
+  await assert.rejects(remote.dial(true), /no_pin/)
+  // Again, signing out while the runner is still enrolling.
+  const late = newPhone()
+  await late.usePasskey()
+  let release
+  const { call } = page
+  const deps = { core: { async call(name, arg) { if (name === 'linkEnroll') await new Promise(done => { release = done }); return call(name, arg) } }, phone: late, device, rpId: RP, label: 'x', memory: { get: () => null, set() {}, remove() {} }, call: phone.deps.call }
+  const second = remoteRunner('r1', deps)
+  // The page's half asks whichever is dialing.
+  const pageDeps = remote
+  Object.assign(pageDeps, { relay: second.relay, passkeySign: second.passkeySign, sessionSign: second.sessionSign })
+  await second.dial(true)
+  await settle()
+  assert.equal(device.keys.size, 1)
+  late.forget()
+  release()
+  await settle()
+  assert.equal(device.keys.size, 0)
+  assert.ok(!store.get('fc.sessions'))
+})
+
+test('another account signing in here deletes the last one\'s keys', async () => {
+  const { remote, device, settle, newPhone } = await setup()
+  await remote.dial(true)
+  await settle()
+  assert.equal(device.keys.size, 1)
+  newPhone()
+  assert.equal(device.keys.size, 1, 'the same account keeps them')
+  newPhone({ id: 'u2', email: '' })
+  assert.equal(device.keys.size, 0)
+})
+
+test('a locked phone\'s key is kept and tried again; a key the store lost is not offered', async () => {
+  const { remote, phone, device, settle } = await setup()
+  await remote.dial(true)
+  await settle()
+  const { signBytes, sessionKey: read } = device
+  device.signBytes = () => { throw new Error('locked') }
+  await assert.rejects(remote.dial(false), /key_locked/)
+  device.sessionKey = () => { throw new Error('locked') }
+  await assert.rejects(remote.dial(false), /key_locked/)
+  Object.assign(device, { signBytes, sessionKey: read })
+  assert.ok(phone.session('r1'), 'still this phone\'s')
+  await remote.dial(false)
+  // The app put back from a backup: the notes are here and the key isn't.
+  device.keys.clear()
+  await assert.rejects(remote.dial(false), /passkey_needed/)
+  assert.equal(phone.session('r1'), null)
+})
+
+test('a key whose logins the runner keeps ending is left out, so the passkey gets in', async () => {
+  let ends = false
+  const { remote, page, settle } = await setup({ login: async (remote, args, signIn) => { await signIn(remote, args); if (ends) throw new Error('closed') } })
+  await remote.dial(true)
+  await settle()
+  ends = true
+  for (let i = 0; i < 2; i++) await assert.rejects(remote.dial(false), /closed/)
+  await assert.rejects(remote.dial(false), /passkey_needed/)
+  ends = false
+  await remote.dial(true)
+  assert.equal(page.of('linkLogin').at(-1).sessionLine, undefined)
+})
+
+test('the source stops for the person instead of dialing again, and a press tries once with the passkey', async () => {
+  const { deps, settle, asked, admits, page } = await setup()
+  const due = []
+  const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
+  const after = (run, ms) => { due.push({ run, ms }); return () => {} }
+  const source = remoteSource('r1', false, { ...deps, host, after })
+  deps.remote = host.remote
+  await settle()
+  assert.deepEqual(source.status, { state: 'stopped', why: 'passkey_needed' })
+  assert.equal(due.length, 0)
+  source.again()
+  await settle()
+  assert.equal(source.status.state, 'live')
+  assert.equal(source.address, 'studio')
+  assert.equal(asked.length, 1)
+  // Lost: dialed again by itself, on the session key.
+  const link = page.calls.filter(([name]) => name === 'linkEnroll').at(-1)[1].link
+  for (const hear of host.events) hear(link, '{"kind":"lost"}')
+  assert.equal(source.status.state, 'lost')
+  due.shift().run()
+  await settle()
+  assert.equal(source.status.state, 'live')
+  assert.deepEqual(asked.map(([kind]) => kind), ['passkey', 'session'])
+  admits.session = null
+  source.dispose()
+  assert.equal(host.remote, null)
+})
+
+// ---- The crypto Hermes lacks ----------------------------------------------------
+
+test('the app\'s WebCrypto answers as a real one for what the pin checks ask, and refuses the rest', async () => {
+  const mine = pinCrypto(random)
+  const data = random(100)
+  assert.deepEqual(new Uint8Array(await mine.subtle.digest('SHA-256', data)), new Uint8Array(await crypto.subtle.digest('SHA-256', data)))
+  assert.deepEqual(new Uint8Array(await mine.subtle.digest('SHA-256', data.subarray(3, 9))), new Uint8Array(await crypto.subtle.digest('SHA-256', data.subarray(3, 9))))
+  const alg = { name: 'ECDSA', namedCurve: 'P-256' }
+  const by = { name: 'ECDSA', hash: 'SHA-256' }
+  const pair = await crypto.subtle.generateKey(alg, true, ['sign', 'verify'])
+  const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey))
+  const key = await mine.subtle.importKey('spki', spki, alg, false, ['verify'])
+  // Enough that both halves of the s range come up: a passkey signs with either.
+  for (let i = 0; i < 12; i++) {
+    const signature = new Uint8Array(await crypto.subtle.sign(by, pair.privateKey, data))
+    assert.equal(await mine.subtle.verify(by, key, signature, data), true)
+    assert.equal(await mine.subtle.verify(by, key, signature, data.slice(1)), false)
+    signature[i] ^= 1
+    assert.equal(await mine.subtle.verify(by, key, signature, data), false)
+  }
+  assert.equal(await mine.subtle.verify(by, key, new Uint8Array(64), data), false)
+  const off = spki.slice()
+  off[90] ^= 1
+  await assert.rejects(mine.subtle.importKey('spki', off, alg, false, ['verify']))
+  await assert.rejects(mine.subtle.digest('SHA-1', data))
+  await assert.rejects(mine.subtle.importKey('raw', spki, alg, false, ['verify']))
+  assert.throws(() => pinCrypto(() => new Uint8Array(1)).getRandomValues(new Uint8Array(32)), /randomness/)
+  // Installed only where there is none.
+  const bare = {}
+  installPinCrypto(random, bare)
+  assert.equal(typeof bare.crypto.subtle.verify, 'function')
+  const real = { crypto: { subtle: {} } }
+  installPinCrypto(random, real)
+  assert.deepEqual(real, { crypto: { subtle: {} } })
+})
+
+test('a fingerprint is ssh-keygen\'s', async () => {
+  const { passkey } = await owned('ios')
+  assert.match(fingerprintOf(passkey.line), /^SHA256:[A-Za-z0-9+/]{43}$/)
+  assert.equal(fingerprintOf('nonsense'), '')
+})

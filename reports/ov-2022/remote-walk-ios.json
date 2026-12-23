@@ -1,0 +1,108 @@
+{
+  "platform": "ios",
+  "where": "headless Chrome for the WebView, Node for Hermes, a stand-in phone module, a stub relay, WebRTC, a real sshd and a real workday core",
+  "firstConnectMs": 907,
+  "needs": [
+    "Run the deployment checks?",
+    "Ready for review: Prepare the deployment"
+  ],
+  "tickets": [
+    "Deployment decision",
+    "Prepare the deployment"
+  ],
+  "sessionDays": 7,
+  "reconnectMs": 1237,
+  "touches": 4,
+  "notes": [
+    {
+      "what": "runner: login",
+      "passkey": true,
+      "session": false
+    },
+    {
+      "what": "runner: dial",
+      "ok": true,
+      "link": 1,
+      "workspaces": 1
+    },
+    {
+      "what": "runner: session key",
+      "ok": true,
+      "expiresAt": 1798607215000
+    },
+    {
+      "what": "runner: lost",
+      "link": 1,
+      "event": "{\"kind\":\"lost\"}"
+    },
+    {
+      "what": "runner: login",
+      "passkey": false,
+      "session": true
+    },
+    {
+      "what": "runner: dial",
+      "ok": true,
+      "link": 2,
+      "workspaces": 1
+    },
+    {
+      "what": "runner: lost",
+      "link": 2,
+      "event": "{\"kind\":\"lost\"}"
+    },
+    {
+      "what": "runner: dial",
+      "ok": false,
+      "text": "passkey_needed"
+    },
+    {
+      "what": "runner: login",
+      "passkey": true,
+      "session": false
+    },
+    {
+      "what": "runner: dial",
+      "ok": true,
+      "link": 4,
+      "workspaces": 1
+    },
+    {
+      "what": "runner: session key",
+      "ok": true,
+      "expiresAt": 1798607219000
+    },
+    {
+      "what": "runner: lost",
+      "link": 4,
+      "event": "{\"kind\":\"lost\"}"
+    },
+    {
+      "what": "runner: dial",
+      "ok": false,
+      "text": "passkey_needed"
+    },
+    {
+      "what": "runner: login",
+      "passkey": true,
+      "session": false
+    },
+    {
+      "what": "runner: dial",
+      "ok": true,
+      "link": 5,
+      "workspaces": 1
+    },
+    {
+      "what": "runner: session key",
+      "ok": true,
+      "expiresAt": 1798607220000
+    },
+    {
+      "what": "runner: dial",
+      "ok": false,
+      "text": "host_key_changed"
+    }
+  ],
+  "failures": []
+}

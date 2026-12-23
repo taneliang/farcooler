@@ -1,0 +1,304 @@
+#!/usr/bin/env node
+// The native screens on a runner somewhere else (ov-2022), with no phone: the
+// hidden DOM component's real page (`expo export`'s www.bundle) in headless
+// Chrome, and the app's own native half in Node, as runner-walk.mjs has them.
+// Between them and the runner is what a browser's walk has (services/web
+// test/browser/rtc-stub.mjs, ov-1536): a stub relay that signals as the real
+// one does, a WebRTC data channel, and a real sshd, which alone decides the
+// logins. Behind sshd is the disposable workday core, whose own CLI enrolled
+// the passkey, and which enrolls the session keys itself.
+//
+// The phone's module is the tests' stand-in (test/phone.mjs): an iPhone's by
+// default, or `--platform android`, which needs a wasm and a runner built with
+// its made-up certificate in proto/android-apps.json (reports/ov-2022).
+//
+//   (cd ../web && npm ci)
+//   node --import ./test/ts-resolve.mjs --experimental-transform-types scripts/remote-walk.mjs <export dir> \
+//     --cli farcooler --workday-runner web_workday_runner [--platform ios|android] [--out FILE] [--chrome PATH]
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { dirname, join, resolve } from 'node:path'
+
+import { passkeyOrigins } from '@farcooler/web-client/passkey-origins'
+import { preparePins } from '@farcooler/web-client/pins'
+import { userHandle } from '@farcooler/web-client/user-handle'
+import { startRtc } from '../../web/test/browser/rtc-stub.mjs'
+import { CANARY } from '../src/account/channel.ts'
+import { Phone } from '../src/account/phone.ts'
+import { Relay } from '../src/account/relay.ts'
+import { makeBridge } from '../src/core/bridge.ts'
+import { nativeGlacier } from '../src/glacier.ts'
+import { remoteSource } from '../src/runner/remote.ts'
+import { workspaceOf } from '../src/runner/source.ts'
+import { makePasskey, passkeyAssert } from '../src/signin/device.ts'
+import { toB64url } from '../src/signin/webauthn.ts'
+import { CERT, iphone, phone as android } from '../test/phone.mjs'
+import { corePage } from './walk-page.mjs'
+import { makeScratch, startWorkday } from './workday.mjs'
+
+const flag = (name, fallback) => { const at = process.argv.indexOf(name); return at > 0 ? process.argv[at + 1] : fallback }
+const dir = process.argv[2]
+const cli = flag('--cli') && resolve(flag('--cli'))
+const workdayRunner = flag('--workday-runner') && resolve(flag('--workday-runner'))
+if (!dir || !cli || !workdayRunner) { console.error('usage: remote-walk.mjs <export dir> --cli farcooler --workday-runner BINARY [--platform ios|android] [--out FILE] [--chrome PATH]'); process.exit(2) }
+const platform = flag('--platform', 'ios')
+const out = flag('--out')
+
+const scratch = makeScratch('fc-rm-')
+const stopping = []
+const failures = []
+const check = (what, ok, detail = '') => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? `: ${detail}` : ''}`)
+  if (!ok) failures.push(what)
+}
+const sleep = ms => new Promise(done => setTimeout(done, ms))
+async function until(what, test, ms = 30_000) {
+  const end = Date.now() + ms
+  for (;;) {
+    const got = test()
+    if (got) return got
+    if (Date.now() > end) throw new Error(`${what}: not in ${ms} ms`)
+    await sleep(50)
+  }
+}
+const randomBytes = n => crypto.getRandomValues(new Uint8Array(n))
+const ME = execFileSync('/usr/bin/id', ['-un'], { encoding: 'utf8' }).trim()
+const ACCOUNT = 'acct-test'
+const LABEL = 'studio'
+
+/// A real sshd over the core's own authorized_keys, running the command the runner's fence wrote.
+async function startSshd(core, env) {
+  execFileSync('/usr/bin/ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'host', '-f', join(core, 'host')])
+  const port = await new Promise(done => {
+    const probe = createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => done(port)) })
+  })
+  const pidFile = join(core, 'sshd.pid')
+  writeFileSync(join(core, 'sshd_config'), [
+    `Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${join(core, 'host')}`, `AuthorizedKeysFile ${join(core, '.ssh', 'authorized_keys')}`, `PidFile ${pidFile}`,
+    'StrictModes no', 'UsePAM no', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', `SetEnv HOME=${core} FARCOOLER_HOME=${env.FARCOOLER_HOME}`, 'LogLevel DEBUG1', '',
+  ].join('\n'))
+  const started = spawnSync('/usr/sbin/sshd', ['-f', join(core, 'sshd_config'), '-E', join(core, 'sshd.log')])
+  if (started.status !== 0) throw new Error(`sshd did not start: ${started.stderr}`)
+  const pid = await until('sshd', () => existsSync(pidFile) && Number(readFileSync(pidFile, 'utf8').trim()), 10_000)
+  // By pid: this computer may run other sshds.
+  stopping.push(async () => { process.kill(pid) })
+  return { port, hostKey: execFileSync('/usr/bin/ssh-keygen', ['-lf', join(core, 'host.pub')], { encoding: 'utf8' }).split(' ')[1] }
+}
+
+let cleaned = null
+const cleanUp = () => (cleaned ??= (async () => {
+  for (const stop of stopping.reverse()) await stop().catch(() => {})
+  rmSync(scratch, { recursive: true, force: true })
+})())
+// A crash or a `timeout` leaves no Chrome, sshd or core behind.
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => void cleanUp().then(() => process.exit(1)))
+for (const event of ['uncaughtException', 'unhandledRejection']) process.once(event, e => { console.error(e); void cleanUp().then(() => process.exit(1)) })
+
+const report = { platform, where: 'headless Chrome for the WebView, Node for Hermes, a stand-in phone module, a stub relay, WebRTC, a real sshd and a real workday core' }
+try {
+  // ---- The runner, and what the owner's browser did there before: the passkey's line, and a signed statement of the pin.
+  const { core, env, workspace, farcooler } = await startWorkday({ cli, workdayRunner, scratch, stopping, web: false })
+  const { port, hostKey } = await startSshd(core, env)
+  const keysFile = join(core, '.ssh', 'authorized_keys')
+  const sessionLines = () => readFileSync(keysFile, 'utf8').split('\n').filter(line => line.includes('--session-key'))
+
+  const device = platform === 'android' ? android() : iphone()
+  const origins = platform === 'android' ? passkeyOrigins(CANARY.appHost, { hosts: { [CANARY.appHost]: [{ package: 'dev.farcooler.spike', sha256_cert_fingerprints: [CERT] }] } }) : undefined
+  const touches = []
+  const get = device.passkeyGet
+  device.passkeyGet = json => { touches.push(JSON.parse(json).userVerification); return get(json) }
+  let signs = 0
+  const signBytes = device.signBytes
+  device.signBytes = (alias, data) => { signs++; return signBytes(alias, data) }
+
+  const passkey = await makePasskey(device, { rpId: CANARY.appHost, userId: await userHandle(ACCOUNT), name: 'owner', challenge: randomBytes(32) })
+  const web = await import('../.fc-web/farcooler_web.js')
+  await web.default({ module_or_path: Buffer.from((await import('../.fc-web/bytes.js')).default, 'base64') })
+  const offer = web.makeOffer('Walk browser', ACCOUNT, passkey.line, web.newReplySecret())
+  const enrolled = spawnSync(cli, ['enroll-browser', '--account', ACCOUNT, '--label', LABEL, '--user', ME, '--host-key', readFileSync(join(core, 'host.pub'), 'utf8').trim()], { input: `${offer}\nyes\n`, encoding: 'utf8', env, timeout: 30_000 })
+  if (enrolled.status !== 0) throw new Error(`enroll-browser: ${enrolled.stderr}`)
+  const command = /command="~\/\.local\/bin\/([\w-]+)/.exec(readFileSync(keysFile, 'utf8'))?.[1]
+  mkdirSync(join(core, '.local', 'bin'), { recursive: true })
+  symlinkSync(join(dirname(cli), 'farcoolerd'), join(core, '.local', 'bin', command))
+  const statement = async (host_key, at) => {
+    const id = passkey.id
+    const prepared = await preparePins({ account: ACCOUNT, passkey: { id, spki: passkey.spki }, runners: [{ id: 'r1', label: LABEL, user: ME, host_key, token: '', why: '' }], pinnedAt: { [`r1 ${host_key}`]: at } }, CANARY.appHost, at)
+    const signed = await passkeyAssert({ ...device, passkeyGet: get }, CANARY.appHost, id)(prepared.challenge)
+    return { id: `s${at}`, credential: toB64url(id), statement: prepared.text, authenticatorData: toB64url(signed.authenticatorData), clientDataJSON: toB64url(signed.clientDataJSON), signature: toB64url(signed.signature) }
+  }
+  const pins = [await statement(hostKey, 1000)]
+
+  // ---- The relay: its sign-in and pins here, its signaling and directory rtc-stub.mjs's.
+  const rtc = await startRtc()
+  stopping.push(() => rtc.close())
+  const reach = await rtc.runner(LABEL, port)
+  rtc.trust(passkey.line)
+  const TOKENS = ['access-one-SECRET', 'access-two-SECRET']
+  const REFRESH = ['refresh-one-SECRET', 'refresh-two-SECRET']
+  let good = 0
+  let expireOnce = true
+  const asked = []
+  const answer = (status, body) => ({ status, json: async () => body })
+  const relayFetch = async (url, init) => {
+    const route = url.replace(`${CANARY.relay}/v1/`, '')
+    asked.push(route)
+    const body = init.body ? JSON.parse(init.body) : undefined
+    const session = n => answer(200, { accessToken: TOKENS[n], refreshToken: REFRESH[n], userId: ACCOUNT, email: 'owner@example.com' })
+    if (route === 'auth/token') return body.code === 'the-code' && body.verifier ? session(0) : answer(401, {})
+    if (route === 'auth/refresh') return body.refreshToken === REFRESH[good] ? session(++good) : answer(401, {})
+    if (route === 'auth/logout') return answer(200, { ok: true })
+    if (init.headers.authorization !== `Bearer ${TOKENS[good]}`) return answer(401, {})
+    // The first token ends on the way: the app gets another and goes on.
+    if (route === 'directory/me' && expireOnce) { expireOnce = false; return answer(401, {}) }
+    if (route === 'web/pins') return answer(200, { pins })
+    const response = await rtc.fetch(new Request(`http://relay/api/relay/${route}`, { method: 'POST', body: init.body, headers: { 'content-type': 'application/json' } }), async () => new Response('{}', { status: 404 }))
+    return answer(response.status, await response.json().catch(() => null))
+  }
+
+  // ---- The app's native half.
+  const store = new Map()
+  const kept = { get: key => store.get(key) || null, set: (key, value) => void store.set(key, value), remove: key => void store.delete(key) }
+  let opened = null
+  const relay = new Relay({
+    kept, channel: CANARY, fetch: relayFetch, random: randomBytes,
+    browse: async (url, redirect) => { opened = url; return `${redirect}?code=the-code&state=${new URL(url).searchParams.get('state')}` },
+  })
+  await relay.signIn()
+  check('signed in to the account through the sheet, with PKCE', relay.account?.id === ACCOUNT && new URL(opened).searchParams.get('code_challenge_method') === 'S256')
+  const phone = new Phone({ kept, device, call: relay.call, random: randomBytes, now: () => Date.now(), rpId: CANARY.appHost, origins }, relay.account)
+  await phone.usePasskey()
+  check('one touch of the passkey gave the runner and its pin', touches.length === 1 && phone.runners.length === 1 && phone.runners[0].host_key === hostKey, JSON.stringify(phone.runners))
+
+  const names = ['answer', 'ready', 'failed', 'wireOpen', 'wireSend', 'wireClose', 'event', 'relay', 'passkeySign', 'sessionSign']
+  const view = await corePage(dir, { names, chrome: flag('--chrome', process.env.CHROME ?? 'google-chrome'), scratch, stopping })
+  /// Everything this side ever tells the page.
+  const told = []
+  const bridge = makeBridge((id, call, arg) => {
+    told.push(arg)
+    void view.inject(`window._domRefProxy.ask(${[id, call, arg].map(a => JSON.stringify(a)).join(',')})`)
+  })
+  const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
+  const signaled = new Set()
+  view.on(async (action, args) => {
+    if (action === 'answer') return bridge.answer(args[0])
+    if (action === 'ready') return bridge.ready(args[0])
+    if (action === 'failed') return bridge.fail(args[0])
+    if (action === 'event') { for (const listener of host.events) listener(args[0], args[1]); return }
+    // With no runner in use, refused, as CoreProvider.tsx does.
+    const said = action === 'relay' ? (signaled.add(args[0]), await host.remote?.relay(args[0], JSON.parse(args[1])) ?? { status: 403, body: null })
+      : action === 'passkeySign' ? await host.remote?.passkeySign(args[0], args[1]) ?? { error: 'refused' }
+      : action === 'sessionSign' ? await host.remote?.sessionSign(args[0], args[1]) ?? { error: 'refused' } : null
+    told.push(JSON.stringify(said))
+    return said
+  })
+  await view.send('Page.navigate', { url: view.url })
+  const notes = []
+  const memory = { get: key => store.get(key) ?? null, set: (key, value) => void store.set(key, value), remove: key => void store.delete(key) }
+  const start = ask => remoteSource('r1', ask, {
+    core: bridge, host, phone, device, call: relay.call, rpId: CANARY.appHost, label: 'Walk phone', memory,
+    after: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) },
+    log: (what, detail) => notes.push({ what, ...detail }),
+  })
+  let source = start(true)
+  const glacier = nativeGlacier(source.transport)
+  stopping.push(async () => { source.dispose(); glacier.dispose() })
+  glacier.sync.want({ kind: 'needs' })
+  const state = () => glacier.store.read()
+  const settled = (what, which) => until(what, () => source.status.state === which, 45_000).catch(e => { throw new Error(`${e.message}; ${JSON.stringify({ status: source.status, notes, errors: view.errors })}`) })
+
+  // ---- 1. Connected with one touch; a native screen has the runner's own data.
+  const began = performance.now()
+  await settled('the first connection', 'live')
+  report.firstConnectMs = Math.round(performance.now() - began)
+  check('the app dialed the runner over WebRTC and signed in with the passkey', touches.length === 2, `${report.firstConnectMs} ms, one touch, ${rtc.seen.offers} offer`)
+  check('the person was verified', touches.every(uv => uv === 'required'))
+  const ws = workspaceOf(source.status)
+  check('the runner named its workspace', ws === workspace.id, ws)
+  glacier.sync.want({ kind: 'board', workspace: ws })
+  await until('Needs you live', () => state().topics.needs?.status === 'live')
+  await until('the Board live', () => state().topics[`board:${ws}`]?.status === 'live')
+  report.needs = [...state().server.need.byId.values()].map(need => need.title)
+  report.tickets = [...state().server.ticket.byId.values()].map(ticket => ticket.title)
+  check('native Needs you holds the runner\'s own items', report.needs.length > 0, JSON.stringify(report.needs))
+  check('the native Board holds the runner\'s own tickets', report.tickets.length > 0, `${report.tickets.length} tickets`)
+  const key = JSON.parse(farcooler('--json', 'task', 'create', '--title', 'Reached from the phone?', '--workspace', workspace.id)).key
+  farcooler('task', 'ask', key, '--body', 'Reached from the phone?', '--option', 'Yes', '--option', 'No')
+  check('a question asked at the runner arrives while the screen is open', !!await until('the question', () => [...state().server.need.byId.values()].some(need => need.title.includes('Reached from the phone')), 20_000).catch(() => false))
+
+  // ---- 2. The runner enrolled the session key on that same touch.
+  const session = await until('the session key', () => phone.session('r1'), 15_000).catch(() => null)
+  check('that touch also enrolled the phone\'s session key', !!session && touches.length === 2 && sessionLines().length === 1 && sessionLines()[0].includes(session.line.split(' ')[1]), JSON.stringify(notes.filter(n => n.what === 'runner: session key')))
+  if (session) report.sessionDays = Math.round((session.expiresAt - Date.now()) / 86_400_000 * 10) / 10
+
+  // ---- 3. A dropped connection comes back by itself on that key, with no prompt.
+  const drop = async which => {
+    for (const socket of reach.sockets) socket.destroy()
+    await until('the loss', () => source.status.state !== 'live', 20_000)
+    const from = performance.now()
+    await settled(`after a drop: ${which}`, which)
+    return Math.round(performance.now() - from)
+  }
+  report.reconnectMs = await drop('live')
+  check('a dropped connection came back on the session key, with no prompt', touches.length === 2 && signs >= 1, `${report.reconnectMs} ms`)
+  await until('Needs you live again', () => state().topics.needs?.status === 'live')
+
+  // ---- 4. A revoked key: the phone deletes it and waits; one press and one touch bring it back.
+  writeFileSync(keysFile, readFileSync(keysFile, 'utf8').split('\n').filter(line => !line.includes('--session-key')).join('\n'))
+  await drop('stopped')
+  check('the runner refused the revoked key, and nothing prompted by itself', source.status.why === 'passkey_needed' && touches.length === 2, source.status.why)
+  check('the phone deleted that key', phone.session('r1') === null && !device.forgetSessionKey(phone.aliasOf('r1')))
+  source.again()
+  await settled('the next sign-in', 'live')
+  const next = await until('the next session key', () => phone.session('r1'), 15_000).catch(() => null)
+  check('one press and one touch signed in and enrolled the next key', touches.length === 3 && !!next && next.line !== session?.line)
+
+  // ---- 5. An ended key costs the same.
+  const live = JSON.parse(store.get('fc.sessions'))
+  live.keys.r1.expiresAt = Date.now() - 1
+  store.set('fc.sessions', JSON.stringify(live))
+  await drop('stopped')
+  source.again()
+  await settled('the sign-in after that', 'live')
+  check('an ended key cost one verified touch', touches.length === 4 && touches.every(uv => uv === 'required'))
+  await until('its session key', () => phone.session('r1'), 15_000)
+
+  // ---- 6. Another host key than the one pinned: nothing is signed for it.
+  source.dispose()
+  pins.push(await statement(`SHA256:${'A'.repeat(43)}`, 2000))
+  await phone.refresh()
+  const before = { touches: touches.length, signs }
+  source = start(true)
+  await settled('the refusal', 'stopped')
+  check('a runner without the pinned host key got no signature', source.status.why === 'host_key_changed' && touches.length === before.touches && signs === before.signs, source.status.why)
+
+  // ---- 7. Signed out: nothing is left.
+  source.dispose()
+  const alias = phone.aliasOf('r1')
+  phone.forget()
+  await relay.signOut()
+  check('signing out deleted the key, the pins and the tokens', !device.forgetSessionKey(alias) && !relay.account && !['fc.account', 'fc.phone', 'fc.sessions'].some(name => store.get(name)))
+
+  // ---- And all along.
+  check('the page signaled, and asked for nothing else', [...signaled].every(route => route.startsWith('rtc/')) && signaled.has('rtc/open'), [...signaled].join(', '))
+  check('no token was ever handed to the page', told.length > 20 && !told.some(text => /SECRET/.test(text ?? '')), `${told.length} messages`)
+  check('the ended token was refreshed once', asked.filter(route => route === 'auth/refresh').length === 1)
+  check('no page errors', view.errors.length === 0, view.errors.slice(0, 3).join('; '))
+  report.touches = touches.length
+  report.notes = notes
+  console.log(JSON.stringify(report, null, 2))
+  if (out) writeFileSync(out, JSON.stringify({ ...report, failures }, null, 2) + '\n')
+} catch (e) {
+  failures.push(String(e?.stack ?? e))
+  console.error(e)
+  const log = join(scratch, 'core', 'sshd.log')
+  if (existsSync(log)) console.error(readFileSync(log, 'utf8').split('\n').filter(line => /key|auth|refus|error/i.test(line)).slice(-25).join('\n'))
+} finally {
+  await cleanUp()
+}
+if (failures.length) {
+  console.error(`${failures.length} failed`)
+  process.exit(1)
+}
+console.log('walked')
+process.exit(0)

@@ -32,7 +32,7 @@ export function phone({ cert = CERT, verifies = true, refuse } = {}) {
       const o = JSON.parse(json)
       const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
       const id = b64url(randomBytes(16))
-      passkeys.set(id, { privateKey, rpId: o.rp.id })
+      passkeys.set(id, { privateKey, rpId: o.rp.id, user: o.user.id })
       return JSON.stringify({
         id, rawId: id, type: 'public-key', authenticatorAttachment: 'platform',
         response: { clientDataJSON: clientData('webauthn.create', o.challenge), publicKey: b64url(publicKey.export({ format: 'der', type: 'spki' })), publicKeyAlgorithm: -7, transports: ['internal', 'hybrid'] },
@@ -48,7 +48,7 @@ export function phone({ cert = CERT, verifies = true, refuse } = {}) {
       const auth = Buffer.concat([sha256(Buffer.from(o.rpId)), Buffer.from([flags]), Buffer.alloc(4)])
       const clientDataJSON = clientData('webauthn.get', o.challenge)
       const signature = sign('sha256', Buffer.concat([auth, sha256(Buffer.from(clientDataJSON, 'base64url'))]), passkey.privateKey)
-      return JSON.stringify({ id, rawId: id, type: 'public-key', response: { clientDataJSON, authenticatorData: b64url(auth), signature: b64url(signature), userHandle: b64url('owner') } })
+      return JSON.stringify({ id, rawId: id, type: 'public-key', response: { clientDataJSON, authenticatorData: b64url(auth), signature: b64url(signature), userHandle: passkey.user } })
     },
     sessionKey(alias) {
       if (!keys.has(alias)) keys.set(alias, generateKeyPairSync('ec', { namedCurve: 'P-256' }))

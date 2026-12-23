@@ -13,6 +13,7 @@
 
 import { PushTransport } from '@farcooler/glacier-core/protocol/push'
 import { connectRunner, type LinkCalls, type Status } from './link'
+import type { RemoteHost } from './remote'
 import { localWire, type WireAt, type Wires } from './wire'
 
 /// The runner side of the core's provider (core/CoreProvider.tsx's `RunnerHost`).
@@ -20,15 +21,20 @@ export interface Host {
   at: WireAt | null
   readonly wires: Wires
   readonly events: Set<(link: number, json: string) => void>
+  /// What the page may ask for while it is on a runner somewhere else (remote.ts).
+  remote: RemoteHost | null
 }
 
 export type SourceStatus = Status | { state: 'signing-in' } | { state: 'refused'; why: string }
 
 export interface RunnerSource {
   readonly transport: PushTransport
+  /// The launch address, or a remote runner's name.
   readonly address: string
   readonly status: SourceStatus
   onStatus(listener: () => void): () => void
+  /// Try a connection that waits for the person (`stopped`), now that they asked.
+  again?(): void
   dispose(): void
 }
 

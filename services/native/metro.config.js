@@ -29,7 +29,9 @@ const testBuild = require('./test-build')
 const config = getDefaultConfig(__dirname)
 const core = path.resolve(__dirname, '../glacier-core/src')
 const webClient = path.resolve(__dirname, '../web/src/client')
-config.watchFolders = [...(config.watchFolders ?? []), core, webClient]
+// The Android builds a passkey may sign from, which the web client's pin checks read (ov-2022).
+const proto = path.resolve(__dirname, '../../proto')
+config.watchFolders = [...(config.watchFolders ?? []), core, webClient, proto]
 config.resolver.extraNodeModules = {
   ...(config.resolver.extraNodeModules ?? {}),
   '@farcooler/glacier-core': core,

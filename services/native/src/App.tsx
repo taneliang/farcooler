@@ -15,7 +15,9 @@
 /// Opened as `farcooler-spike://runner?at=<launch address>` (ov-1964), the
 /// native screens read a real runner instead, through `farcooler web` and
 /// Glacier's push transport (runner/), once the owner says so: the link only asks
-/// (ov-2045, runner/choice.ts).
+/// (ov-2045, runner/choice.ts). Signed in to the account (screens/Account.tsx,
+/// ov-2022), they read the runner the owner picked there, over WebRTC
+/// (runner/remote.ts), and the app opens on it again.
 
 import { DefaultTheme, DarkTheme, NavigationContainer, useNavigationContainerRef, type LinkingOptions } from '@react-navigation/native'
 import { useHeaderHeight } from '@react-navigation/elements'
@@ -30,6 +32,9 @@ import { GlacierContext, useSelector } from '@farcooler/glacier-core/select/hook
 import { narrowPage } from '@farcooler/glacier-core/select/layout'
 import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
+import { phoneNow, remoteParts } from './account/native'
+import type { Phone } from './account/phone'
+import { saysWhy } from './account/words'
 import { age } from './age'
 import type { Bridge } from './core/bridge'
 import { CoreProvider, useCore } from './core/CoreProvider'
@@ -37,8 +42,10 @@ import { boardRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { isOrchestrator, linkPaths } from './links'
 import { fixtureRunner, type Projected } from './runner'
-import { cancelled, confirmed, launched, linked, originOf, START } from './runner/choice'
+import { cancelled, confirmed, launched, left, linked, originOf, START } from './runner/choice'
+import { remoteSource } from './runner/remote'
 import { addressOf, runnerSource, workspaceOf, type RunnerSource } from './runner/source'
+import { Account, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
 import { boardKit } from './screens/board-kit'
@@ -64,6 +71,7 @@ type Screens = {
   Core: { run?: string }
   Lock: { run?: string }
   Runner: undefined
+  Account: undefined
 }
 const Stack = createNativeStackNavigator<Screens>()
 
@@ -83,6 +91,7 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
   screens: Loaded['words']['screens']; source: RunnerSource | null
 }): ReactNode {
   const t = useTheme()
+  const status = useStatus(source)
   const link = (to: Exclude<keyof Screens, 'Ticket' | 'Home'>, title: string, about: string) => (
     <Pressable key={to} onPress={() => navigation.navigate(to as never)} accessibilityRole="button"
       style={({ pressed }) => [styles.link, { backgroundColor: pressed ? t.bgSelected : t.bgCard }]}>
@@ -95,25 +104,37 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
       {link('Needs', screens.needs, 'The one screen: React Native here, react-native-web on the web')}
       {link('Board', screens.board, 'The one screen, as Needs you is')}
       {testSetup?.screens.map(s => link(s.name, s.title, s.about))}
-      {link('Runner', 'The runner', source ? originOf(source.address) ?? source.address : 'The stand-in runner (open a launch address to use a real one)')}
+      {link('Account', 'Account', 'Sign in, and your runners')}
+      {link('Runner', source ? originOf(source.address) ?? source.address : 'The runner', saysStatus(status))}
     </ScrollView>
   )
 }
 
-/// How the connection to the runner stands (ov-1964).
+/// How the connection stands, in a line.
+const saysStatus = (status: RunnerSource['status'] | null): string =>
+  !status ? `The native screens read the stand-in runner. Sign in under Account to use yours, or open ${SCHEME}://runner?at=<the address farcooler web printed>.`
+    : status.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(w => w.name ?? w.id).join(', ') || 'none'}.`
+    : status.state === 'stopped' ? saysWhy(status.why)
+    : status.state === 'lost' ? `${saysWhy(status.why)} Trying again in ${Math.round(status.retryMs / 1000)} s.`
+    : status.state === 'refused' ? `Refused: ${status.why}`
+    : status.state === 'dialing' ? 'Connecting…'
+    : status.state === 'closed' ? 'Closed.'
+    : 'Signing in…'
+
+/// How the connection to the runner stands (ov-1964). One that waits for the person has the button that tries it.
 function Runner({ source }: { source: RunnerSource | null }): ReactNode {
   const t = useTheme()
   const status = useStatus(source)
-  const said = !source ? `The native screens read the stand-in runner. Open ${SCHEME}://runner?at=<the address farcooler web printed> to read a real one.`
-    : status?.state === 'live' ? `Connected. Workspaces: ${status.workspaces.map(w => w.name ?? w.id).join(', ') || 'none'}.`
-    : status?.state === 'lost' ? `Lost (${status.why}); trying again in ${Math.round(status.retryMs / 1000)} s.`
-    : status?.state === 'refused' ? `Refused: ${status.why}`
-    : status?.state === 'dialing' ? 'Connecting…'
-    : 'Signing in…'
+  const said = saysStatus(status)
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home}>
       {source && <Text style={{ color: t.textMuted }}>{originOf(source.address) ?? source.address}</Text>}
       <Text style={{ color: t.text, fontSize: 17 }} accessibilityLiveRegion="polite">{said}</Text>
+      {source?.again && status?.state === 'stopped' && (
+        <Pressable testID="runner-again" onPress={source.again} accessibilityRole="button" style={({ pressed }) => [styles.link, { backgroundColor: t.accent, opacity: pressed ? 0.7 : 1 }]}>
+          <Text style={{ color: t.onAccent, fontSize: 17, fontWeight: '600', textAlign: 'center' }}>Connect</Text>
+        </Pressable>
+      )}
     </ScrollView>
   )
 }
@@ -161,7 +182,8 @@ function useRunnerChoice() {
   }, [])
   const connect = useCallback((asked: string) => setChoice(now => confirmed(now, asked)), [])
   const cancel = useCallback(() => setChoice(cancelled), [])
-  return { ...choice, connect, cancel }
+  const leave = useCallback(() => setChoice(left), [])
+  return { ...choice, connect, cancel, leave }
 }
 
 /// The core's first answers, then the app.
@@ -169,7 +191,18 @@ function Starting(): ReactNode {
   const core = useCore()
   const t = useTheme()
   const [loaded, setLoaded] = useState<Loaded | string | null>(null)
-  const { address, asked, connect, cancel } = useRunnerChoice()
+  const { address, asked, connect, cancel, leave } = useRunnerChoice()
+  const phone = usePhone()
+  // The account's runner in use: the one it was last on, until the owner picks another. `picks` counts those, so picking the same one starts it again.
+  const [picked, setPicked] = useState<{ id: string | null; picks: number }>(() => ({ id: phoneNow()?.chosen ?? null, picks: 0 }))
+  const pick = useCallback((id: string) => {
+    phoneNow()?.choose(id)
+    leave()
+    setPicked(now => ({ id, picks: now.picks + 1 }))
+  }, [leave])
+  const drop = useCallback(() => setPicked(now => ({ id: null, picks: now.picks })), [])
+  // The relay ended the sign-in: the runner's keys are still good, but nothing can be dialed.
+  useEffect(() => { if (!phone) drop() }, [phone, drop])
   useEffect(() => {
     const start = performance.now()
     load(core).then(l => {
@@ -185,7 +218,8 @@ function Starting(): ReactNode {
   if (loaded && address !== undefined) {
     return (
       <>
-        <Main key={address ?? ''} loaded={loaded} address={address} />
+        <Main key={address ?? (phone && picked.id ? `${picked.id} ${picked.picks}` : '')} loaded={loaded} address={address}
+          remote={!address && phone && picked.id ? { phone, id: picked.id, ask: picked.picks > 0 } : null} onRunner={pick} onSignOut={drop} />
         {asked !== null && <AskRunner asked={asked} onConnect={() => connect(asked)} onCancel={cancel} />}
       </>
     )
@@ -197,16 +231,20 @@ function Starting(): ReactNode {
   )
 }
 
-function Main({ loaded, address }: { loaded: Loaded; address: string | null }): ReactNode {
+function Main({ loaded, address, remote, onRunner, onSignOut }: {
+  loaded: Loaded; address: string | null; remote: { phone: Phone; id: string; ask: boolean } | null; onRunner: (id: string) => void; onSignOut: () => void
+}): ReactNode {
   const { words, boardWords, projected } = loaded
   const needsWords = words.needs
   const core = useCore()
-  // A real runner when the app was opened with one's address, else the stand-in.
-  const source = useMemo(() => address ? runnerSource(address, {
-    core, host: core.runner, fetch: (url, init) => fetch(url, init),
-    after: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) },
-    log: note ?? undefined,
-  }) : null, [address, core])
+  // A real runner when the app was opened with one's address or the owner picked one, else the stand-in. The key above starts this over for another.
+  const at = remote?.id ?? null
+  const source = useMemo((): RunnerSource | null => {
+    const after = (run: () => void, ms: number) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }
+    const log = note ?? undefined
+    if (address) return runnerSource(address, { core, host: core.runner, fetch: (url, init) => fetch(url, init), after, log })
+    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, log }) : null
+  }, [address, at, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
   // Needs you's ages, looked at again each minute.
@@ -235,7 +273,7 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   // The Board's tab, kept while another screen shows.
   const [boardTab, setBoardTab] = useState<string | null>(null)
   // Kept while the window is wide, so a phone turned and turned back is where it was; going to a page ends it.
-  const [open, setOpen] = useOrchestratorLink(address === null)
+  const [open, setOpen] = useOrchestratorLink(address === null && !remote?.ask)
   const whole = dock === null && open
   const moved = useCallback(() => { setPage(nav.getCurrentRoute()?.name); setOpen(false) }, [nav, setOpen])
   // Android's Back leaves the orchestrator for the page under it.
@@ -265,7 +303,7 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
             { id: 'Needs', label: words.screens.needs }, { id: 'Board', label: words.screens.board }, { id: 'Home', label: words.more },
           ]} />}
           page={
-            <NavigationContainer ref={nav} linking={address ? connected : linking} theme={theme}
+            <NavigationContainer ref={nav} linking={address || remote?.ask ? connected : linking} theme={theme}
               onReady={() => setPage(nav.getCurrentRoute()?.name)} onStateChange={moved}>
               <Stack.Navigator screenOptions={{ headerTitleStyle: styles.title }}
                 screenLayout={({ children }) => <><HeadHeight onHeight={setHeadHeight} />{children}</>}>
@@ -285,6 +323,9 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
                 <Stack.Screen name="Ticket" component={Ticket} options={({ route }) => ({ title: route.params.key })} />
                 <Stack.Screen name="Runner" options={{ title: 'The runner' }}>
                   {() => <Runner source={source} />}
+                </Stack.Screen>
+                <Stack.Screen name="Account" options={{ title: 'Account' }}>
+                  {() => <Account current={at} onRunner={onRunner} onSignOut={onSignOut} />}
                 </Stack.Screen>
                 {testSetup?.screens.map(({ name, title, Screen }) => (
                   <Stack.Screen key={name} name={name} options={{ title }}>

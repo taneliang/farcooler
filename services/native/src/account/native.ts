@@ -1,0 +1,76 @@
+/// The account and this phone, over the platform (ov-2022): the Keychain or
+/// Keystore through expo-secure-store, the system's browser sheet through
+/// expo-web-browser, and randomness from expo-crypto. The rules are relay.ts's
+/// and phone.ts's, which know none of these.
+
+import { getRandomBytes } from 'expo-crypto'
+import * as SecureStore from 'expo-secure-store'
+import * as WebBrowser from 'expo-web-browser'
+import { Platform } from 'react-native'
+
+import { FcDevice } from '../../modules/fc-device'
+import { installPinCrypto } from '../signin/web-crypto'
+import { CANARY } from './channel'
+import { Phone } from './phone'
+import { type Kept, Relay } from './relay'
+
+installPinCrypto(getRandomBytes)
+
+/// Readable only while this phone is unlocked, and in no backup and on no other phone.
+const OPTIONS: SecureStore.SecureStoreOptions = { keychainService: 'fc.account', keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
+
+/// Where the platform has none (the app's tree on react-native-web, scripts/pane-shots.mjs), nothing is ever kept, and the app is signed out.
+const kept: Kept = {
+  get(key) {
+    try {
+      return SecureStore.getItem(key, OPTIONS) || null
+    } catch {
+      return null
+    }
+  },
+  set: (key, value) => SecureStore.setItem(key, value, OPTIONS),
+  // Written over, not deleted: expo-secure-store deletes only later, which could take a value set since.
+  remove: key => SecureStore.setItem(key, '', OPTIONS),
+}
+
+export const relay = new Relay({
+  kept,
+  channel: CANARY,
+  fetch: (url, init) => fetch(url, init),
+  async browse(url, redirect) {
+    const done = await WebBrowser.openAuthSessionAsync(url, redirect)
+    return done.type === 'success' ? done.url : null
+  },
+  random: getRandomBytes,
+})
+
+let phone: Phone | null = null
+/// This phone for the account signed in, or null.
+export function phoneNow(): Phone | null {
+  const { account } = relay
+  if (phone && phone.account !== account) phone = null
+  if (account && !phone) phone = new Phone({ kept, device: FcDevice, call: relay.call, random: getRandomBytes, now: () => Date.now(), rpId: CANARY.appHost }, account)
+  return phone
+}
+
+/// Sign out: every session key and pin list on this phone first, then the account's tokens.
+export async function signOut(): Promise<void> {
+  phoneNow()?.forget()
+  await relay.signOut()
+}
+
+/// What a runner somewhere else is dialed with (runner/remote.ts), beside the bridge.
+export const remoteParts = (of: Phone) => ({
+  phone: of,
+  device: FcDevice,
+  call: relay.call,
+  rpId: CANARY.appHost,
+  label: Platform.OS === 'ios' ? (Platform.isPad ? 'iPad app' : 'iPhone app') : 'Android app',
+  memory: {
+    get: (key: string) => kept.get(name(key)),
+    set: (key: string, value: string) => kept.set(name(key), value),
+    remove: (key: string) => kept.remove(name(key)),
+  },
+})
+/// The key store takes letters, digits and `._-` in a name.
+const name = (key: string): string => key.replace(/[^A-Za-z0-9._-]/g, '_')

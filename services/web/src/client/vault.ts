@@ -285,6 +285,8 @@ export interface RestoreDeps {
   /// PRF, with verification required when `uv`, over a random challenge of
   /// this page's. Throws `declined` or `failed`.
   ask: (ids: Uint8Array[], uv: boolean) => Promise<Asked>
+  /// Where the passkey may sign, when it isn't pins.ts's own list.
+  origins?: string[]
 }
 
 export type Restored =
@@ -364,8 +366,8 @@ export async function restore(deps: RestoreDeps, account: string, handle: Uint8A
   if (!statements.length) return { ok: false, word: failure ?? 'not_found' }
   // The relay names the public key; the touch just made proves which is the
   // passkey's.
-  const spki = await provenKey(statements, credential, rpId, answer.challenge, answer.assertion)
-  const vouched = spki && (await vouchedRunners(statements, { account, credential, spki, rpId, floor }))
+  const spki = await provenKey(statements, credential, rpId, answer.challenge, answer.assertion, deps.origins)
+  const vouched = spki && (await vouchedRunners(statements, { account, credential, spki, rpId, floor, origins: deps.origins }))
   if (!spki || !vouched) return { ok: false, word: failure ?? 'unverified' }
   const device: Device = {
     account,

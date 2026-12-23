@@ -12,14 +12,18 @@
 
 /// The core's functions the native screens call, by their fc-web names, and
 /// the runner connection's (ov-1964, runner/link.ts): `linkDial` opens a
-/// session in the hidden component, the others are its `PushLink`'s calls.
-export const CORE_CALLS = ['glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'linkDial', 'linkRead', 'linkFollow', 'linkOlder', 'linkWrite', 'linkClose'] as const
+/// session in the hidden component, the others are its `PushLink`'s calls. A
+/// runner somewhere else (ov-2022, runner/remote.ts) is dialed in two:
+/// `tunnelOpen` makes the WebRTC connection and `linkLogin` signs in over it.
+/// `linkEnroll` then enrolls the phone's session key.
+export const CORE_CALLS = ['glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'linkDial', 'linkRead', 'linkFollow', 'linkOlder', 'linkWrite', 'linkClose', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll'] as const
 export type CoreCall = (typeof CORE_CALLS)[number]
 
 /// How long a call may go unanswered (ms), where it isn't the default. A dial
-/// waits on sign-in; a follow is held by the runner while nothing changes
+/// waits on sign-in, and a login on the passkey's sheet, which has two minutes
+/// (webauthn.ts); a follow is held by the runner while nothing changes
 /// (glacier-link.ts's FOLLOW_WAIT_MS, 20 s).
-const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000 }
+const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, tunnelOpen: 60_000, linkLogin: 150_000, linkEnroll: 30_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000 }
 
 /// What the hidden component answers: the function's JSON text, or why it
 /// couldn't, and how long the wasm took in the WebView (ms).

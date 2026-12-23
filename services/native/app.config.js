@@ -24,7 +24,8 @@ const app = config => on() ? {
     associatedDomains: ['webcredentials:app.canary.farcooler.com'],
     infoPlist: { ...config.ios.infoPlist, NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: true } },
   },
-  android: { ...config.android, package: PACKAGE },
+  // The account's sign-in comes back to the real app alone.
+  android: { ...config.android, package: PACKAGE, scheme: undefined },
   plugins: config.plugins.map(cleartext),
 } : config
 

@@ -183,14 +183,7 @@ function declined(e: unknown): boolean {
 
 const bytes = (n: number) => crypto.getRandomValues(new Uint8Array(n))
 
-/// The passkey's WebAuthn user handle for `account`: the same bytes every
-/// time, so an authenticator replaces this account's earlier Far Cooler
-/// passkey on this host rather than keeping one per enrollment. A hash, so the
-/// relay's account id isn't handed to the authenticator as it is.
-export async function userHandle(account: string): Promise<Uint8Array> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`farcooler-web passkey ${account}`))
-  return new Uint8Array(digest).slice(0, 32)
-}
+export { userHandle } from './user-handle'
 
 /// Make this browser's passkey, for `rpId` (crates/web's `rpId()`, this
 /// build's app host, never `location`), under `user` (`userHandle`, worked

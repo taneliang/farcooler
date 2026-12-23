@@ -39,6 +39,7 @@
     },
     "android": {
       "package": "dev.farcooler.spike",
+      "scheme": "farcooler-canary",
       "allowBackup": false,
       "permissions": [
         "android.permission.POST_NOTIFICATIONS"

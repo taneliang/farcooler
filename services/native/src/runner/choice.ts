@@ -43,6 +43,11 @@ export function cancelled(choice: Choice): Choice {
   return { ...choice, asked: null }
 }
 
+/// The owner picked one of the account's runners instead (screens/Account.tsx).
+export function left(choice: Choice): Choice {
+  return { ...choice, address: null }
+}
+
 /// What the owner is told a launch address is: its origin, never the token. Null when it isn't a launch address.
 export function originOf(address: string): string | null {
   return launchOf(address)?.origin ?? null

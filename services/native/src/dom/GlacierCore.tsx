@@ -12,7 +12,12 @@
 /// are there), wrapped in the web client's own `runnerLink`
 /// (services/web/src/client/glacier-link.ts) with fc-web's projections. Its
 /// reads, follows, pages and writes are `link*` calls; its events go out
-/// through `event`. The native side's `PushTransport` decides what to read.
+/// through `event`. A runner somewhere else (ov-2022) is dialed by the web
+/// client's own `dial` (tunnel.ts), a WebRTC data channel from this page, and
+/// signed in to by fc-web's `connect`. This page has no network of its own and
+/// no keys: its signaling goes through `relay`, and each signature is asked for
+/// with `passkeySign` or `sessionSign` (runner/remote.ts says what they take).
+/// The native side's `PushTransport` decides what to read.
 ///
 /// The module's bytes come in the bundle (scripts/core-module.mjs), not as a
 /// file beside it: a DOM component's page may be a file:// URL, which fetch
@@ -23,14 +28,17 @@ import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from
 import { useEffect, useRef, type Ref } from 'react'
 
 import init, {
-  boardFailure, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierNeeds,
+  boardFailure, connect, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierNeeds,
   glacierPlan, glacierRows, glacierRowsFollow, glacierWords, workFailure, type WebRunner,
 } from 'fc-web'
 import WASM from 'fc-web-bytes'
 import { runnerLink, type LinkedRunner, type Projections } from '@farcooler/web-client/glacier-link'
 import type { PushLink, Topic, Write } from '@farcooler/web-client/glacier/app'
-import type { RunnerConn } from '@farcooler/web-client/tunnel'
+import type { Signed } from '@farcooler/web-client/device'
+import { unlessLate } from '@farcooler/web-client/passkey-prompt'
+import { dial, type RunnerConn } from '@farcooler/web-client/tunnel'
 import type { Answer, CoreCall, Fault } from '../core/bridge'
+import type { PasskeySignature, Signature } from '../signin/bridge-signers'
 
 const PROJECTIONS: Projections = {
   agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard,
@@ -57,6 +65,11 @@ interface Props {
   wireClose(id: number): Act
   /// An event of session `link`, as `WebRunner.subscribe` says it.
   event(link: number, json: string): Act
+  /// One of tunnel.ts's signaling calls, its body as JSON, and the relay's answer.
+  relay(route: string, body: string): Act<{ status: number; body: any }>
+  /// Login `login`'s signature over `data` (base64), by the passkey or by the phone's session key.
+  passkeySign(login: number, data: string): Act<PasskeySignature>
+  sessionSign(login: number, data: string): Act<Signature>
   dom?: DOMProps
 }
 
@@ -88,6 +101,8 @@ function fromBase64(data: string): Uint8Array {
   return out
 }
 
+const bufferOf = (data: string): ArrayBuffer => fromBase64(data).buffer as ArrayBuffer
+
 function toBase64(bytes: Uint8Array): string {
   let text = ''
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
@@ -97,9 +112,36 @@ function toBase64(bytes: Uint8Array): string {
 /// The sessions this page holds, by the id the native side knows each by.
 function sessions(props: { current: Props }) {
   const wires = new Map<number, Wire>()
-  const links = new Map<number, { runner: WebRunner; link: PushLink }>()
+  interface Held { runner: WebRunner; link: PushLink; conn?: RunnerConn; login?: Signed | null }
+  const links = new Map<number, Held>()
+  /// Connections made, not signed in over yet.
+  const tunnels = new Map<number, RunnerConn>()
   let nextWire = 1
   let nextLink = 1
+  let nextTunnel = 1
+
+  /// A session made by `start`, kept as a link, its loss told once.
+  const hold = async (start: (onLost: (cause: string) => void) => Promise<WebRunner>, more: () => Partial<Held> = () => ({})) => {
+    const id = nextLink++
+    let lost = false
+    const runner = await start(cause => {
+      if (lost) return
+      lost = true
+      void props.current.event(id, JSON.stringify({ kind: 'lost', cause }))
+    })
+    const workspaces = (JSON.parse(await runner.workspaces()) as { id: string; name?: string }[]).map(({ id: ws, name }) => ({ id: ws, name }))
+    const link = runnerLink(runner as unknown as LinkedRunner, PROJECTIONS)
+    // Before anything is read, so no change falls between (push.ts's `connect`).
+    link.subscribe(json => {
+      if (json.includes('"kind":"lost"')) {
+        if (lost) return
+        lost = true
+      }
+      void props.current.event(id, json)
+    })
+    links.set(id, { runner, link, ...more() })
+    return { id, runner, workspaces }
+  }
 
   /// A channel shaped as crates/web takes one (local.ts's `openWire`): loopback, so nothing to move.
   const open = async (): Promise<RunnerConn> => {
@@ -157,25 +199,57 @@ function sessions(props: { current: Props }) {
   const calls: Partial<Record<CoreCall, (arg: string) => Promise<unknown>>> = {
     async linkDial() {
       await load()
-      const id = nextLink++
-      let lost = false
-      const runner = await connectLocal(await open(), open, cause => {
-        if (lost) return
-        lost = true
-        void props.current.event(id, JSON.stringify({ kind: 'lost', cause }))
-      }, undefined)
-      const workspaces = (JSON.parse(await runner.workspaces()) as { id: string; name?: string }[]).map(({ id: ws, name }) => ({ id: ws, name }))
-      const link = runnerLink(runner as unknown as LinkedRunner, PROJECTIONS)
-      // Before anything is read, so no change falls between (push.ts's `connect`).
-      link.subscribe(json => {
-        if (json.includes('"kind":"lost"')) {
-          if (lost) return
-          lost = true
-        }
-        void props.current.event(id, json)
-      })
-      links.set(id, { runner, link })
+      const { id, workspaces } = await hold(async onLost => await connectLocal(await open(), open, onLost, undefined))
       return { link: id, workspaces }
+    },
+    async tunnelOpen(arg) {
+      const { runner, device } = JSON.parse(arg) as { runner: string; device: string }
+      const conn = await dial({
+        call: (route, body) => props.current.relay(route, JSON.stringify(body)),
+        peer: config => new RTCPeerConnection(config),
+      }, { runner, device })
+      const id = nextTunnel++
+      tunnels.set(id, conn)
+      return { conn: id }
+    },
+    async tunnelClose(arg) {
+      const { conn } = JSON.parse(arg) as { conn: number }
+      tunnels.get(conn)?.close()
+      tunnels.delete(conn)
+      return null
+    },
+    async linkLogin(arg) {
+      await load()
+      const { conn: tunnel, login, hostKey, user, keyA, sessionLine } = JSON.parse(arg) as { conn: number; login: number; hostKey: string; user: string; keyA: string; sessionLine?: string }
+      const conn = tunnels.get(tunnel)
+      if (!conn) throw new Error('closed')
+      if (!hostKey) throw new Error('host_key_unknown')
+      let signed: Signed | null = null
+      const passkey = async (challenge: Uint8Array): Promise<Signed> => {
+        const answer = await props.current.passkeySign(login, toBase64(challenge))
+        if ('error' in answer) throw new Error(answer.error)
+        return (signed = { authenticatorData: bufferOf(answer.authenticatorData), clientDataJSON: bufferOf(answer.clientDataJSON), signature: bufferOf(answer.signature) })
+      }
+      const session = async (data: Uint8Array): Promise<ArrayBuffer> => {
+        const answer = await props.current.sessionSign(login, toBase64(data))
+        if ('error' in answer) throw new Error(answer.error)
+        return bufferOf(answer.signature)
+      }
+      const { id, runner, workspaces } = await hold(
+        onLost => unlessLate(passkey, () => conn.connected(), assert => connect(conn, hostKey, user, keyA, assert, onLost, undefined, sessionLine, sessionLine ? session : undefined)),
+        () => ({ conn, login: signed }),
+      )
+      tunnels.delete(tunnel)
+      return { link: id, workspaces, takesSessionKeys: runner.takesSessionKeys }
+    },
+    async linkEnroll(arg) {
+      const { link, line, label, replaces, keyA, hostKey } = JSON.parse(arg) as Record<'line' | 'label' | 'replaces' | 'keyA' | 'hostKey', string> & { link: number }
+      const held = links.get(link)
+      if (!held?.login) throw new Error('closed')
+      // The login's own signature is the only one: the native side's passkey signs nothing but a login.
+      const login = held.login
+      held.login = null
+      return JSON.parse(await held.runner.enrollSessionKey(line, label, replaces, keyA, hostKey, () => Promise.reject(new Error('declined')), login, ''))
     },
     async linkRead(arg) {
       const { link, topic } = JSON.parse(arg) as { link: number; topic: Topic }
@@ -201,6 +275,7 @@ function sessions(props: { current: Props }) {
       if (held) {
         held.link.subscribe(undefined as never)
         try { held.runner.free() } catch { /* already gone */ }
+        held.conn?.close()
       }
       return null
     },

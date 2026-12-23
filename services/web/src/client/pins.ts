@@ -33,6 +33,7 @@
 /// this passkey's browser keep.
 
 import type { Device, Granted, Signed } from './device'
+import { passkeyOrigins } from './passkey-origins'
 import { b64url, fromB64url } from './vault'
 
 export const PIN_VERSION = 'farcooler-pin-v1'
@@ -184,6 +185,8 @@ export interface Expect {
   rpId: string
   /// The newest pins this browser has held: older ones are left out.
   floor?: PinFloor
+  /// Where the passkey may have signed: `passkeyOrigins(rpId)` when not said.
+  origins?: string[]
 }
 
 /// The statement `record` holds, only if the passkey `expect.spki` signed it,
@@ -206,7 +209,7 @@ export async function checkRecord(record: PinRecord, expect: Expect): Promise<Pi
     return null
   }
   const challenge = await sha256(new TextEncoder().encode(record.statement))
-  return (await verifyAssertion(expect.spki, expect.rpId, challenge, signed)) ? statement : null
+  return (await verifyAssertion(expect.spki, expect.rpId, challenge, signed, expect.origins)) ? statement : null
 }
 
 function isStatement(s: PinStatement): boolean {
@@ -228,7 +231,7 @@ function isStatement(s: PinStatement): boolean {
 /// assertion, made over `challenge` (this page's, random) by the passkey that
 /// browser just touched. The relay names the keys; only the passkey's own can
 /// verify a signature over a challenge the relay never saw.
-export async function provenKey(records: PinRecord[], credential: string, rpId: string, challenge: Uint8Array, fresh: Assertion): Promise<Uint8Array | null> {
+export async function provenKey(records: PinRecord[], credential: string, rpId: string, challenge: Uint8Array, fresh: Assertion, origins?: string[]): Promise<Uint8Array | null> {
   const tried = new Set<string>()
   for (const record of records) {
     if (record.credential !== credential) continue
@@ -246,7 +249,7 @@ export async function provenKey(records: PinRecord[], credential: string, rpId: 
     } catch {
       continue
     }
-    if (await verifyAssertion(key, rpId, challenge, fresh)) return key
+    if (await verifyAssertion(key, rpId, challenge, fresh, origins)) return key
   }
   return null
 }
@@ -288,9 +291,10 @@ export interface Assertion {
 }
 
 /// Whether `signed` is the passkey `spki`'s assertion over exactly `challenge`,
-/// for `rpId` with a touch, from `https://` + `rpId` in a top-level page: the
-/// checks crates/web `passkey.rs` makes of a login's, and the signature.
-export async function verifyAssertion(spki: Uint8Array, rpId: string, challenge: Uint8Array, signed: Assertion): Promise<boolean> {
+/// for `rpId` with a touch, in a top-level page of `https://` + `rpId` or an
+/// Android build that host lists (passkey-origins.ts): the checks crates/web
+/// `passkey.rs` makes of a login's, and the signature.
+export async function verifyAssertion(spki: Uint8Array, rpId: string, challenge: Uint8Array, signed: Assertion, origins: string[] = passkeyOrigins(rpId)): Promise<boolean> {
   const auth = signed.authenticatorData
   if (auth.length < 37) return false
   if (!same(auth.subarray(0, 32), await sha256(new TextEncoder().encode(rpId)))) return false
@@ -302,7 +306,7 @@ export async function verifyAssertion(spki: Uint8Array, rpId: string, challenge:
   } catch {
     return false
   }
-  if (client?.type !== 'webauthn.get' || client.challenge !== b64url(challenge) || client.origin !== `https://${rpId}`) return false
+  if (client?.type !== 'webauthn.get' || client.challenge !== b64url(challenge) || typeof client.origin !== 'string' || !origins.includes(client.origin)) return false
   if (client.crossOrigin === true || client.topOrigin !== undefined) return false
   const raw = rawSignature(signed.signature)
   if (!raw) return false

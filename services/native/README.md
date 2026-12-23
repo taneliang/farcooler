@@ -144,6 +144,31 @@ shares public keys and signatures, in the shape of one host in
 nothing there makes `127.0.0.1` the computer's, so the app never asks it. The
 steps to install through TestFlight are in `reports/ov-2053/README.md`.
 
+## A runner somewhere else (ov-2022)
+
+Under **Account** the owner signs in, uses their passkey once, and picks a
+runner. The app dials it over WebRTC through the relay, as a browser does, and
+opens on it again next time.
+
+- **In the hidden page:** the WebRTC connection and fc-web's SSH session
+  (`src/dom/GlacierCore.tsx`: `tunnelOpen`, `linkLogin`, `linkEnroll`). It has no
+  token, key or pin of its own.
+- **On the native side:** the relay sign-in (`src/account/relay.ts`), the pins
+  and session keys (`src/account/phone.ts`), the two signers
+  (`src/signin/bridge-signers.ts`), and the dial (`src/runner/remote.ts`).
+- **Pins** come only from statements the owner's passkey signed in a browser.
+  The checks are the web client's own `pins.ts` and `vault.ts`, run in Hermes over
+  `src/signin/web-crypto.ts`. A runner with no pin is never dialed.
+- **Prompts:** the passkey's sheet shows only after a press. A reconnect uses
+  the session key. If the runner refuses that, the app stops and shows Connect.
+- **Android** signs in only once its release certificate is in
+  `proto/android-apps.json`. A test build has no account sign-in on Android,
+  since the link scheme belongs to the real app.
+
+`npm test` covers the rules. `scripts/remote-walk.mjs` runs the exported page in
+headless Chrome against a stub relay, a real sshd and a real workday core; its
+header has the command. `reports/ov-2022/README.md` has the owner's steps.
+
 ## Over-the-air updates are signed (ov-2007)
 
 The app downloads only updates signed by the owner's key. `app.json` pins

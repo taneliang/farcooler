@@ -71,16 +71,6 @@ class FcDeviceModule : Module() {
       )
     }
 
-    Function("sign") { alias: String, data: String ->
-      val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-      val entry = store.getEntry(alias, null) as KeyStore.PrivateKeyEntry
-      val signature = Signature.getInstance("SHA256withECDSA").apply {
-        initSign(entry.privateKey)
-        update(data.toByteArray(Charsets.UTF_8))
-      }.sign()
-      Base64.encodeToString(signature, Base64.NO_WRAP)
-    }
-
     /// The session key's signature over raw bytes (base64 in, base64 DER
     /// out): what an SSH login asks it to sign (ov-1965).
     Function("signBytes") { alias: String, data: String ->

@@ -31,14 +31,10 @@
 //
 // What this leaves out is Android's own crossing (evaluateJavascript, then
 // onMessage into Hermes) and React Native's WebSocket: only a device has them.
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
-import { extname, join, resolve } from 'node:path'
+import { rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import { makeBridge, summarize } from '../src/core/bridge.ts'
-import { pack } from '../src/dom/lock.ts'
 import { makeWires } from '../src/runner/wire.ts'
 import { runnerSource, workspaceOf } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
@@ -46,7 +42,8 @@ import { answersOf, needLines } from '@farcooler/glacier-core/select/needs'
 import { orchestratorTerminal, threadView } from '@farcooler/glacier-core/select/thread'
 import { NO_DRAFT } from '@farcooler/glacier-core/store/store'
 import { paneSays } from '../src/pane.ts'
-import { makeScratch, startWorkday, stopper } from './workday.mjs'
+import { corePage } from './walk-page.mjs'
+import { makeScratch, startWorkday } from './workday.mjs'
 
 const flag = (name, fallback) => { const at = process.argv.indexOf(name); return at > 0 ? process.argv[at + 1] : fallback }
 const dir = process.argv[2]
@@ -55,13 +52,6 @@ const workdayRunner = flag('--workday-runner') && resolve(flag('--workday-runner
 if (!dir || !cli || !workdayRunner) { console.error('usage: runner-walk.mjs <export dir> --cli farcooler --workday-runner BINARY [--out FILE] [--chrome PATH]'); process.exit(2) }
 const chrome = flag('--chrome', process.env.CHROME ?? 'google-chrome')
 const out = flag('--out')
-
-const www = join(dir, 'www.bundle')
-const page = readdirSync(www).filter(f => f.endsWith('.html')).find(html => {
-  const scripts = [...readFileSync(join(www, html), 'utf8').matchAll(/src="[^"]*?([0-9a-f]{32}\.js)"/g)].map(m => m[1])
-  return scripts.some(js => readFileSync(join(www, js), 'utf8').includes('glacierBoardWords'))
-})
-if (!page) throw new Error(`no DOM page in ${www} loads fc-web`)
 
 const scratch = makeScratch('fc-rw-')
 const stopping = []
@@ -81,72 +71,13 @@ async function until(what, test, ms = 30_000) {
   }
 }
 
-/// The exported page, from localhost, in headless Chrome with a DevTools binding as react-native-webview's bridge.
-async function webview(names) {
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
-  const server = createServer((req, res) => {
-    const path = join(www, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '').replace(/^www\.bundle\//, ''))
-    if (!path.startsWith(www)) return res.writeHead(403).end()
-    let body
-    try { body = readFileSync(path) } catch { return res.writeHead(404).end() }
-    res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' }).end(body)
-  }).listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  stopping.push(async () => server.close())
-  const profile = mkdtempSync(join(scratch, 'chrome-'))
-  const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
-  stopping.push(stopper(browser, 'SIGTERM'))
-  const wsUrl = await new Promise((done, fail) => {
-    let err = ''
-    browser.stderr.on('data', d => { err += d; const m = /DevTools listening on (ws:\S+)/.exec(err); if (m) done(m[1]) })
-    browser.once('exit', code => fail(new Error(`chrome exited ${code}: ${err}`)))
-  })
-  const target = await (await fetch(`http://127.0.0.1:${new URL(wsUrl).port}/json/new?about:blank`, { method: 'PUT' })).json()
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await once(ws, 'open')
-  stopping.push(async () => ws.close())
-  let seq = 0
-  const pending = new Map()
-  const listeners = []
-  ws.addEventListener('message', ({ data }) => {
-    const msg = JSON.parse(data)
-    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id) }
-    else listeners.forEach(l => l(msg))
-  })
-  const send = (method, params = {}) => new Promise(done => { const id = ++seq; pending.set(id, done); ws.send(JSON.stringify({ id, method, params })) })
-  const injected = { EXPO_DOM_HOST_OS: 'android', initialProps: { names, props: { packed: pack({}) } } } // packed, as src/dom/locked-page.tsx sends them
-  await send('Runtime.addBinding', { name: '__native' })
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-    window.ReactNativeWebView = { postMessage: m => window.__native(m), injectedObjectJson: () => ${JSON.stringify(JSON.stringify(injected))} }
-  ` })
-  await send('Runtime.enable')
-  await send('Page.enable')
-  const errors = []
-  listeners.push(msg => {
-    if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text)
-    if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push(msg.params.args.map(a => a.value ?? a.description).join(' '))
-  })
-  /// react-native-webview's injectJavaScript, in order.
-  const inject = source => send('Runtime.evaluate', { expression: source })
-  const result = (uid, actionId, value) => inject(`window.dispatchEvent(new CustomEvent("$$dom_event",${JSON.stringify({ detail: { type: '$$native_action_result', data: { uid, actionId, result: value ?? null } } })}))`)
-  /// Each native action the page calls: `act(name, args)` answers it.
-  const on = act => listeners.push(msg => {
-    if (msg.method !== 'Runtime.bindingCalled') return
-    const message = JSON.parse(msg.params.payload)
-    if (message.type !== '$$native_action') return
-    const { actionId, uid, args } = message.data
-    void Promise.resolve(act(actionId, args)).then(value => result(uid, actionId, value))
-  })
-  return { url: `http://127.0.0.1:${server.address().port}/${page}`, send, inject, on, errors }
-}
-
 const report = { where: 'headless Chrome for the WebView, Node for Hermes, a real workday core behind farcooler web' }
 try {
   // The runner.
   const { workspace, farcooler, address } = await startWorkday({ cli, workdayRunner, scratch, stopping })
 
   // The WebView, and the app's native half.
-  const view = await webview(['answer', 'ready', 'failed', 'wireOpen', 'wireSend', 'wireClose', 'event'])
+  const view = await corePage(dir, { names: ['answer', 'ready', 'failed', 'wireOpen', 'wireSend', 'wireClose', 'event'], chrome, scratch, stopping })
   // Each topic read, by its key, as the transport asks for it.
   const read = []
   const bridge = makeBridge((id, call, arg) => {
@@ -154,7 +85,7 @@ try {
     void view.inject(`window._domRefProxy.ask(${[id, call, arg].map(a => JSON.stringify(a)).join(',')})`)
   })
   const events = []
-  const host = { at: null, events: new Set() }
+  const host = { at: null, remote: null, events: new Set() }
   host.wires = makeWires(() => host.at, (url, protocols, origin) => new WebSocket(url, { protocols, headers: { origin } }),
     (id, data) => void view.inject(`window._domRefProxy.wire(${id},${JSON.stringify(data)})`))
   view.on((action, args) => {
@@ -303,3 +234,5 @@ if (failures.length) {
   process.exit(1)
 }
 console.log('walked')
+// The bridge's timers for calls the closed page never answered would hold Node open.
+process.exit(0)

@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Asked, Device, Granted, Signed } from '../src/client/device'
+import { type AppList, passkeyOrigins } from '../src/client/passkey-origins'
 import { admits, checkRecord, type Expect, PIN_VERSION, type PinRecord, pinKey, preparePins, provenKey, raised, rawSignature, savePins, verifyAssertion, vouchedRunners } from '../src/client/pins'
 import { b64url, deriveKeys, restore, type RestoreDeps, sealCopy, type Vault } from '../src/client/vault'
 
@@ -172,6 +173,30 @@ describe('a pin from the relay that the passkey did not sign', () => {
     ]
     for (const signed of cases) expect(await checkRecord(await recordOf(prepared.text, signed, id), expectFor(passkey))).toBeNull()
     expect(await checkRecord(await recordOf(prepared.text, await passkey.sign(prepared.challenge), id), expectFor(passkey))).not.toBeNull()
+  })
+
+  // ov-2026's C-3: an Android app's client data names its certificate, not the page.
+  it('from an Android app, counts only for a certificate proto/android-apps.json lists for this host', async () => {
+    const print = Array.from({ length: 32 }, (_, i) => (i + 16).toString(16).toUpperCase()).join(':')
+    const hash = b64url(Uint8Array.from({ length: 32 }, (_, i) => i + 16))
+    const app = (over: object = {}) => ({ package: 'com.farcooler.android.canary', sha256_cert_fingerprints: [print], ...over })
+    const passkey = await softPasskey()
+    const challenge = new Uint8Array(32).fill(3)
+    const bytes = async (signed: Promise<Signed>) => {
+      const { authenticatorData, clientDataJSON, signature } = await signed
+      return { authenticatorData: new Uint8Array(authenticatorData), clientDataJSON: new Uint8Array(clientDataJSON), signature: new Uint8Array(signature) }
+    }
+    const signed = await bytes(passkey.sign(challenge, { origin: `android:apk-key-hash:${hash}` }))
+    const takes = (list?: AppList) => verifyAssertion(passkey.spki, RP, challenge, signed, passkeyOrigins(RP, list))
+    expect(await takes({ hosts: { [RP]: [app()] } })).toBe(true)
+    expect(await verifyAssertion(passkey.spki, RP, challenge, signed), 'the list as it ships').toBe(false)
+    expect(await takes({ hosts: { [RP]: [app({ sha256_cert_fingerprints: [print.replace('10', 'FF')] })] } })).toBe(false)
+    expect(await takes({ hosts: { 'app.farcooler.com': [app()] } })).toBe(false)
+    expect(await takes({ hosts: { [RP]: [app({ sha256_cert_fingerprints: [print.toLowerCase()] })] } }), 'malformed').toBe(false)
+    expect(await takes({ hosts: {} })).toBe(false)
+    // The page's own origin counts whatever the list says.
+    const page = await bytes(passkey.sign(challenge))
+    expect(await verifyAssertion(passkey.spki, RP, challenge, page, passkeyOrigins(RP, { hosts: { [RP]: [app()] } }))).toBe(true)
   })
 
   it('is refused when it isn’t a statement at all', async () => {

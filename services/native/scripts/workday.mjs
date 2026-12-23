@@ -53,7 +53,8 @@ function assets(scratch) {
 
 /// Starts the runner and its web bridge in `scratch`, pushing how to stop each
 /// onto `stopping` (run them last first). `farcooler(...)` runs the CLI on it.
-export async function startWorkday({ cli, workdayRunner, scratch, stopping }) {
+/// Without `web` there is no bridge: remote-walk.mjs reaches it over SSH.
+export async function startWorkday({ cli, workdayRunner, scratch, stopping, web = true }) {
   if (!existsSync(join(dirname(cli), 'farcoolerd'))) throw new Error(`no farcoolerd beside ${cli}`)
   const core = join(scratch, 'core')
   const runtime = join(core, 'state')
@@ -69,6 +70,7 @@ export async function startWorkday({ cli, workdayRunner, scratch, stopping }) {
   if (!workspace) throw new Error(`no workspace: ${JSON.stringify(listed).slice(0, 300)}`)
   // The pane's orchestrator: the runner's stub agent, as services/web's idle walk starts it.
   farcooler('workspace', 'start-orchestrator', workspace.id)
+  if (!web) return { workspace, farcooler, core, env }
   const bridge = spawn(cli, ['web', '--no-open', '--assets', assets(scratch)], { env, stdio: ['ignore', 'pipe', 'inherit'] })
   stopping.push(stopper(bridge, 'SIGTERM'))
   return { workspace, farcooler, address: await firstLine(bridge, 'farcooler web') }

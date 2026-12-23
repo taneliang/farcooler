@@ -1,0 +1,76 @@
+/// The account, its passkey and its runners (ov-2022): sign in, one touch of
+/// the passkey for the runners it vouches for, then a runner to connect to.
+/// Signing out deletes this phone's keys.
+
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+
+import { phoneNow, relay, signOut } from '../account/native'
+import type { Phone } from '../account/phone'
+import { saysWhy } from '../account/words'
+import { useTheme } from '../shared/theme'
+
+const none = (): (() => void) => () => {}
+/// This phone, as the account signs in and out.
+export function usePhone(): Phone | null {
+  return useSyncExternalStore(listener => relay.onAccount(listener), phoneNow)
+}
+/// The runners it holds.
+export function useRunners(phone: Phone | null): Phone['runners'] | null {
+  return useSyncExternalStore(phone ? listener => phone.onChange(listener) : none, () => phone?.runners ?? null)
+}
+
+export function Account({ current, onRunner, onSignOut }: { current: string | null; onRunner: (id: string) => void; onSignOut: () => void }): ReactNode {
+  const t = useTheme()
+  const phone = usePhone()
+  const runners = useRunners(phone)
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string | null>(null)
+  // A runner a browser added since, with no touch. The list on show stands if the relay can't say.
+  useEffect(() => { void phone?.refresh().catch(() => {}) }, [phone])
+
+  const run = (work: () => Promise<unknown>) => () => {
+    setBusy(true)
+    setSaid(null)
+    void work().catch(e => setSaid(saysWhy((e as Error).message))).finally(() => setBusy(false))
+  }
+  const button = (id: string, title: string, press: () => void, filled = false) => (
+    <Pressable key={id} testID={id} onPress={press} disabled={busy} accessibilityRole="button" accessibilityState={{ disabled: busy }}
+      style={({ pressed }) => [styles.button, { backgroundColor: filled ? t.accent : t.bgCard, opacity: pressed || busy ? 0.6 : 1 }]}>
+      <Text style={[styles.buttonText, { color: filled ? t.onAccent : t.text }]}>{title}</Text>
+    </Pressable>
+  )
+  return (
+    <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.page} contentInsetAdjustmentBehavior="automatic">
+      {!phone && <>
+        <Text style={[styles.text, { color: t.text }]}>Sign in to connect to your runners.</Text>
+        {button('account-sign-in', 'Sign In', run(() => relay.signIn()), true)}
+      </>}
+      {phone && <>
+        <Text testID="account-email" style={[styles.text, { color: t.textMuted }]}>{`Signed in${phone.account.email ? ` as ${phone.account.email}` : ''}`}</Text>
+        {runners!.map(r => (
+          <Pressable key={r.id} testID={`account-runner-${r.label}`} onPress={() => onRunner(r.id)} disabled={busy} accessibilityRole="button" accessibilityState={{ selected: r.id === current }}
+            style={({ pressed }) => [styles.runner, { backgroundColor: pressed ? t.bgSelected : t.bgCard }]}>
+            <Text style={[styles.name, { color: t.text }]}>{r.label}</Text>
+            <Text style={{ color: t.textMuted }}>{r.id === current ? 'In use' : 'Connect'}</Text>
+          </Pressable>
+        ))}
+        {!runners!.length && <Text style={[styles.text, { color: t.text }]}>Your passkey knows your runners. Use it once and they appear here.</Text>}
+        {button('account-passkey', runners!.length ? 'Find Runners Again' : 'Use Your Passkey', run(() => phone.usePasskey()), !runners!.length)}
+        {button('account-sign-out', 'Sign Out', run(async () => { onSignOut(); await signOut() }))}
+      </>}
+      {said !== null && <Text testID="account-said" style={[styles.text, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
+      <View style={styles.busy}>{busy && <ActivityIndicator />}</View>
+    </ScrollView>
+  )
+}
+
+const styles = StyleSheet.create({
+  page: { padding: 16, gap: 12 },
+  text: { fontSize: 17, lineHeight: 23 },
+  button: { minHeight: 48, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { fontSize: 17, fontWeight: '600' },
+  runner: { borderRadius: 14, padding: 16, gap: 4 },
+  name: { fontSize: 17, fontWeight: '600' },
+  busy: { minHeight: 24 },
+})
