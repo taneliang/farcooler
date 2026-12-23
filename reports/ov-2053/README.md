@@ -24,9 +24,9 @@ what only a phone can show, is said beside it. No iPhone build can sign in until
 |---|---|---|
 | The runner accepts the app's sign-in | `crates/daemon`: `login_proof` and `client.enroll_session` read `ios-signin.json`, with nothing listed | Pass (57 sign-in, step-up and session-key tests) |
 | fc-web takes the app's two signers | `crates/web`, `an_apps_sign_in_reads_as_the_browsers` | Pass (15, with the assertion checks) |
-| The app's own code | `npm test` in `services/native`, and `tsc` | 99 pass, 5 skipped (no `.fc-web` or Java here) |
+| The app's own code | `npm test` in `services/native`, and `tsc` | 110 pass, 5 skipped (no `.fc-web` or Java here) |
 | The association file | `services/web`, `apple-association.test.ts` and the rest of the suite | Pass |
-| The entitlement | `expo prebuild --platform ios`, both builds | Right hosts in each `.entitlements` |
+| The entitlement | `expo prebuild --platform ios`, both builds | Right hosts in each, and the normal one matches what `testflight.mjs` signs with |
 | The Swift compiles | Swift 6.4 on Linux, against stand-ins I wrote for Apple's and Expo's headers | No errors, device and Simulator code |
 
 - **`ios-signin.json` is not from an iPhone.** A fake module made it, answering in the shape iOS is documented to. The
@@ -44,32 +44,36 @@ what only a phone can show, is said beside it. No iPhone build can sign in until
 
 ## The owner's steps
 
-This installs the **test build**. The normal app has nowhere to use a passkey until ov-2022.
+There are two builds. **The app** goes to TestFlight from GitHub, from your phone (ov-2067). It has nowhere to use a
+passkey until ov-2022. **The test build** can try one today, but needs a Mac. I recommend step 1 now, and step 2 only
+if you want to see a passkey work before ov-2022.
 
-### 1. From the phone's browser, now
+### 1. The app, from the phone, now
 
-1. On developer.apple.com, open Account, then Membership details. Note the **Team ID** (10 characters).
-2. Under Certificates, Identifiers & Profiles, open Identifiers and add an **App ID**: explicit,
-   `dev.farcooler.spike.test`. Turn on **Associated Domains** and **Push Notifications**.
-3. On appstoreconnect.apple.com, add a **new app** for iOS with that bundle ID. Any free name and SKU will do.
-4. In that app's TestFlight tab, make an **internal testing** group with only yourself in it.
-5. Send the orchestrator the Team ID. It isn't secret. An agent then sets it as `TEAM` in
-   `services/web/src/apple-association.ts`, adds `dev.farcooler.spike.test` to `apple-apps.json` beside it, under
-   `app.canary.farcooler.com`, and lands both.
-6. Once canary's web is deployed, open `https://app.canary.farcooler.com/.well-known/apple-app-site-association`. It
-   should show `<Team ID>.dev.farcooler.spike.test`. Apple's own copy can take up to 24 hours, so do this before installing.
+1. On developer.apple.com, open Certificates, Identifiers & Profiles, then Identifiers, then `com.farcooler.ios.canary`.
+   Turn on **Associated Domains** and save. The app now asks for it, so **an upload stops until this is on**.
+2. Follow `reports/ov-2067/README.md`: run TestFlight's `check` in GitHub Actions, then `upload`, then install.
+3. Under Account, then Membership details, note the **Team ID** (10 characters) and send it to the orchestrator. It isn't
+   secret. An agent then sets it as `TEAM` in `services/web/src/apple-association.ts`, adds `com.farcooler.ios.canary` to
+   `apple-apps.json` beside it, under `app.canary.farcooler.com`, and lands both. This can wait for ov-2022.
+4. Once canary's web is deployed, run `check` again. Its "Associated domain" row should say the host "names this app".
+   Apple's own copy can take up to 24 hours more.
 
-### 2. On a Mac signed in to your Apple account in Xcode
+### 2. The test build, on a Mac signed in to your Apple account in Xcode (optional)
 
-**This step needs a Mac, so it waits until Jan 6 unless you choose otherwise** (below). The certificate and its key
-are made in that Mac's keychain and stay there. In `services/native`, with your Team ID:
+**This needs a Mac, so it waits until Jan 6.** ov-2067's workflow refuses a test build on purpose, and I left that alone.
+
+First, from a browser: add an App ID, explicit, `dev.farcooler.spike.test`, with **Associated Domains** and **Push
+Notifications** on. In App Store Connect, add a new iOS app with that bundle ID, and in its TestFlight tab an internal
+testing group with only yourself in it. An agent adds `dev.farcooler.spike.test` to `apple-apps.json`, as in step 1.3.
+Wait until `https://app.canary.farcooler.com/.well-known/apple-app-site-association` shows it before you install.
+
+Then on the Mac. The certificate and its key are made in its keychain and stay there. In `services/native`, with your
+Team ID:
 
     export FC_TEST_BUILD=1 TEAM=<Team ID>
     npm ci
     ../../crates/web/test-module.sh /tmp/fcweb && node scripts/core-module.mjs --from /tmp/fcweb
-    # Only if certs/certificate.pem isn't committed yet: a throwaway for this build.
-    npx expo-updates codesigning:generate --key-output-directory /tmp/fc-throwaway \
-      --certificate-output-directory certs --certificate-validity-duration-years 1 --certificate-common-name throwaway
     npx expo prebuild --platform ios --clean
     # Each upload needs a new build number; prebuild writes 1.
     plutil -replace CFBundleVersion -string $(date +%s) ios/FarCoolerTest/Info.plist
@@ -82,9 +86,9 @@ are made in that Mac's keychain and stay there. In `services/native`, with your 
     plutil -insert teamID -string $TEAM /tmp/fc.plist
     xcodebuild -exportArchive -archivePath /tmp/fc.xcarchive -exportOptionsPlist /tmp/fc.plist -allowProvisioningUpdates
 
-Don't commit the throwaway certificate. These commands haven't been run.
+These commands haven't been run.
 
-### 3. On the iPhone
+### 3. The test build, on the iPhone
 
 1. When App Store Connect asks about encryption, answer for standard encryption only. Add the build to your group.
 2. Install **TestFlight** from the App Store, then the app from inside it.
@@ -97,10 +101,10 @@ Don't commit the throwaway certificate. These commands haven't been run.
    passkey is for the same site. Then delete the app, expire the
    build in TestFlight, and have it taken off the list.
 
-### The choice, if you don't want to wait for a Mac
+### Where the signing keys are
 
-A GitHub macOS job could build and upload from here. It needs an App Store Connect API key stored in GitHub, so a
-signing credential would leave your hands. The ticket rules that out, so I built none. I recommend waiting for the Mac.
+This ticket adds no key, secret or signing job. For the app, Apple holds the certificate, and the App Store Connect key
+is the one you put in GitHub's `release` environment (ov-2067). For the test build, everything stays on your Mac.
 
 ## Security
 
@@ -116,8 +120,9 @@ signing credential would leave your hands. The ticket rules that out, so I built
 
 - **The association list is the only gate on iPhone.** Android has a second one: the runner checks the app's
   certificate. An iPhone app looks like the web page to the runner. So the owner's Team
-  ID is fixed in the code, apart from the list. The list takes only `dev.farcooler.` bundle IDs, with no wildcard, and
-  one bad entry serves nothing. **The owner should review any change to either file.**
+  ID is fixed in the code, apart from the list. The list takes only `com.farcooler.` and `dev.farcooler.` bundle IDs, with no
+  wildcard, and one bad entry serves nothing. An entry covers every build under its ID, so `com.farcooler.ios.canary`
+  would also cover the old Swift canary. **The owner should review any change to either file.**
 - **Taking an app off the list is slow.** Apple's copy refreshes within 24 hours, and a phone checks about weekly. To
   stop a passkey at once, remove it on the runner.
 - **`signBytes` still signs any bytes** the app hands it. ov-2026's C-5 covers that in ov-2022.
@@ -125,6 +130,8 @@ signing credential would leave your hands. The ticket rules that out, so I built
   open it.
 
 ### Independent review
+
+It read the change before the rebase onto ov-2067. Since then the list also takes `com.farcooler.` IDs, which it did not see.
 
 An agent that hadn't written the code read the change. It found no Critical or High problem, and no way for anyone to
 gain a signature, key or login while the list is empty. This doesn't replace the ticket's own security gate.

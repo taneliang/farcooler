@@ -11,8 +11,8 @@
 /// owner's own, and another team's app can't be listed at all.
 ///
 /// No `applinks` or `appclips`: the app opens no links of this host, so this
-/// hands it this host's passkeys, and the saved passwords it has none of. With none for this host the file
-/// isn't served, as `assetlinks.json` isn't.
+/// hands it this host's passkeys, and the saved passwords it has none of. With
+/// none for this host the file isn't served, as `assetlinks.json` isn't.
 
 import apps from './apple-apps.json'
 
@@ -20,8 +20,9 @@ import apps from './apple-apps.json'
 /// it, and then no file is served whatever the list says.
 export const TEAM: string | null = null
 
-/// One of our bundle identifiers. No wildcard.
-const APP = /^dev\.farcooler(\.[A-Za-z0-9-]+)+$/
+/// One of our bundle identifiers: the app's is `com.farcooler.ios.canary`
+/// (ov-2067) and its test build's `dev.farcooler.spike.test`. No wildcard.
+const APP = /^(com|dev)\.farcooler(\.[A-Za-z0-9-]+)+$/
 
 /// The file for `host` out of `list`, or null when it names no app. One
 /// malformed entry anywhere serves nothing, as assetlinks.ts.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import native from '../../native/app.json'
 import list from '../src/apple-apps.json'
 import { appleAssociation, TEAM } from '../src/apple-association'
 import { envWith, get, HOST, relay, SESSION } from './helpers'
@@ -9,7 +10,9 @@ import { envWith, get, HOST, relay, SESSION } from './helpers'
 
 const PATH = '/.well-known/apple-app-site-association'
 const MINE = 'ABCDE12345'
-const APP = 'dev.farcooler.spike'
+// The app TestFlight gets (ov-2067), and its test build.
+const APP = native.expo.ios.bundleIdentifier
+const TEST = 'dev.farcooler.spike.test'
 
 describe('apple-app-site-association', () => {
   it('is served as JSON to anyone when it names an app, and is a 404 when it names none', async () => {
@@ -27,6 +30,7 @@ describe('apple-app-site-association', () => {
 
   it("hands a listed app this host's passkeys, under the one team, and no links", () => {
     expect(appleAssociation(HOST, { hosts: { [HOST]: [APP] } }, MINE)).toEqual({ webcredentials: { apps: [`${MINE}.${APP}`] } })
+    expect(appleAssociation(HOST, { hosts: { [HOST]: [APP, TEST] } }, MINE)).toEqual({ webcredentials: { apps: [`${MINE}.${APP}`, `${MINE}.${TEST}`] } })
     // Another host's app is not this host's.
     expect(appleAssociation(HOST, { hosts: { 'app.farcooler.com': [APP] } }, MINE)).toBeNull()
     expect(appleAssociation(HOST, { hosts: { [HOST]: [] } }, MINE)).toBeNull()
@@ -37,7 +41,7 @@ describe('apple-app-site-association', () => {
   })
 
   it("serves nothing when any entry is malformed, another team's or not one of ours", () => {
-    for (const bad of ['', '*', `EVILTEAM12.${APP}`, 'dev.farcooler', 'dev.farcooler.*', 'com.example.app', 'dev.farcoolerx.app', `${APP}\n`]) {
+    for (const bad of ['', '*', `EVILTEAM12.${APP}`, 'dev.farcooler', 'dev.farcooler.*', 'com.example.app', 'dev.farcoolerx.app', 'com.farcooler', 'com.farcooler.*', 'com.farcoolerx.app', 'net.farcooler.app', `${APP}\n`]) {
       expect(appleAssociation(HOST, { hosts: { [HOST]: [APP], 'app.farcooler.com': [bad] } }, MINE), bad).toBeNull()
     }
   })

@@ -102,6 +102,8 @@ steps are in `reports/ov-2067/README.md`.
   updates off, so a new version is a new upload.
 - An entitlement the app gains must be in `testflight.mjs`'s `claims()`. The
   archive job stops when prebuild's list differs.
+- The app claims Associated Domains, for passkeys (below). An upload stops until
+  that capability is on for the bundle ID.
 
 ## Passkeys on an iPhone (ov-2053)
 
@@ -112,7 +114,8 @@ iOS shows the app the passkey sheet only when both of these name each other:
 - That host's `/.well-known/apple-app-site-association` lists the app. The
   list is `services/web/src/apple-apps.json`, and the owner's Apple Team ID is
   `TEAM` in `apple-association.ts`. Both are empty, so no iPhone build signs in
-  yet.
+  yet. The app's entry is `com.farcooler.ios.canary`, and the test build's is
+  `dev.farcooler.spike.test`.
 
 A runner can't tell the app from the host's own page, so that list is the only
 gate. List the test build for canary only while you try it. Taking an app off
@@ -123,8 +126,8 @@ test build at once, delete it from the phone and expire it in TestFlight.
 computer. It makes a passkey and signs a made-up login. "Send the result"
 shares public keys and signatures, in the shape of one host in
 `test/fixtures/ios-signin.json`. On a real iPhone it is the one sign-in check:
-nothing there makes `127.0.0.1` the computer's, so the app never asks it. The steps to install through TestFlight are in
-`reports/ov-2053/README.md`.
+nothing there makes `127.0.0.1` the computer's, so the app never asks it. The
+steps to install through TestFlight are in `reports/ov-2053/README.md`.
 
 ## Over-the-air updates are signed (ov-2007)
 

@@ -34,7 +34,7 @@ const ready = {
   users: [{ attributes: { username: 'private@example.com' } }],
   certificates: [],
   bundleIds: [{ id: 'b', attributes: { identifier: BUNDLE_ID } }],
-  'bundleIds/b/bundleIdCapabilities': [{ attributes: { capabilityType: 'PUSH_NOTIFICATIONS' } }],
+  'bundleIds/b/bundleIdCapabilities': ['PUSH_NOTIFICATIONS', 'ASSOCIATED_DOMAINS'].map(capabilityType => ({ attributes: { capabilityType } })),
   'bundleIds/b/profiles': [],
   builds: ['999', '7000', '7000.2.1', '7000.10.1'].map(version => ({ attributes: { version } })),
   betaGroups: [{ attributes: { name: 'Private group', isInternalGroup: true, hasAccessToAllBuilds: true } }],
@@ -96,7 +96,9 @@ test('each thing an upload needs stops it, and says what to do', async () => {
     [{ bundleIds: [{ id: 'x', attributes: { identifier: `${BUNDLE_ID}.x` } }] }, {}, 'Bundle ID', /not registered/],
     [{ apps: ready.apps.slice(0, 1) }, {}, 'App record', /Only you can make it/],
     [{ users: 403 }, {}, 'The key’s role', /not an Admin key/],
-    [{ 'bundleIds/b/bundleIdCapabilities': [] }, {}, 'Capabilities the app claims', /Push Notifications/],
+    [{ 'bundleIds/b/bundleIdCapabilities': [] }, {}, 'Capabilities the app claims', /Push Notifications, Associated Domains/],
+    // What passkeys on an iPhone need (ov-2053).
+    [{ 'bundleIds/b/bundleIdCapabilities': [{ attributes: { capabilityType: 'PUSH_NOTIFICATIONS' } }] }, {}, 'Capabilities the app claims', /: Associated Domains$/],
   ]
   for (const [answers, more, what, says] of cases) {
     const { rows, at } = await run(answers, more)
@@ -165,7 +167,7 @@ test('the app is signed for the store, as itself, with what it claims, for inter
   assert.equal(signedFaults({ ...good, 'get-task-allow': true }, TEAM).length, 1)
   assert.match(signedFaults({ ...good, 'aps-environment': 'development' }, TEAM).join(), /test servers/)
   assert.equal(signedFaults({ ...good, 'application-identifier': 'OTHER.app' }, TEAM).length, 1)
-  assert.match(signedFaults({ 'application-identifier': good['application-identifier'] }, TEAM).join(), /aps-environment/)
+  assert.match(signedFaults({ 'application-identifier': good['application-identifier'] }, TEAM).join(), /aps-environment.*associated-domains/)
   assert.equal(exportOptions(TEAM).testFlightInternalTestingOnly, true)
 })
 
