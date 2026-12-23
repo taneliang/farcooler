@@ -441,6 +441,27 @@ describe('a login that restores', () => {
     expect(switched.restored[0].runners?.map(r => r.id)).toEqual(['r2'])
   })
 
+  it('lets a login go that came up with nothing signed, and keeps one it signed', async () => {
+    const passkey = await softPasskey()
+    const honest = await vouched(passkey, [STUDIO])
+    const forged = { ...honest, statement: honest.statement.replace(STUDIO.host_key, 'SHA256:attacker') }
+    const runner = () => ({ freed: 0, free() { this.freed++ } })
+    // The relay's own host says "logged in" to the public key, and never asks for the signature.
+    const theirs = runner()
+    const l = login([forged], passkey)
+    await expect(l.signing.over(Promise.resolve(theirs))).rejects.toThrow('unproven')
+    expect([theirs.freed, l.asked, l.signing.done, l.restored]).toEqual([1, [], null, []])
+    // So too when it asked, and the statements didn't check out.
+    const asked = login([forged], passkey)
+    const pushing = runner()
+    await expect(asked.signing.over(asked.signing.assert(data).catch(() => {}).then(() => pushing))).rejects.toThrow('unproven')
+    expect(pushing.freed).toBe(1)
+    const ours = runner()
+    const good = login([honest], passkey)
+    expect(await good.signing.over(good.signing.assert(data).then(() => ours))).toBe(ours)
+    expect(ours.freed).toBe(0)
+  })
+
   it('may be asked again after a refusal, and keeps nothing from it', async () => {
     const passkey = await softPasskey()
     const l = login([await vouched(passkey, [STUDIO])], passkey, { refuse: 1 })

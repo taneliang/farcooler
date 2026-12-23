@@ -704,10 +704,10 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     connect: async (conn, onLost, automatic) => {
       const runner = await (session.local
         ? connectLocal(conn, session.local.open, onLost, writerKey)
-        : session.keys.signIn(session, target, automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected(), restoring), (assert, sessionKey) =>
-          signInOver(conn, session.sharing!.key(target), {
-            assert, sessionKey, onLost, writerKey, automatic,
-          })))
+        : session.keys.signIn(session, target, automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected(), restoring), (assert, sessionKey) => {
+          const signing = signInOver(conn, session.sharing!.key(target), { assert, sessionKey, onLost, writerKey, automatic })
+          return restoring ? restoring.over(signing) : signing
+        }))
       // The frame reads the Agents list and the Needs you count from the
       // runner in front, and from its replacement after a reconnect.
       frame.connect(runner, target.label, target.id)

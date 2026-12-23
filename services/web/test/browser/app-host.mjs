@@ -43,7 +43,7 @@ import { startRtc } from './rtc-stub.mjs'
 import { filledButtons } from './shell-audit.mjs'
 
 const dist = resolve(flag('--dist') ?? 'dist')
-const fakeDaemon = flag('--fake-daemon') && resolve(flag('--fake-daemon'))
+export const fakeDaemon = flag('--fake-daemon') && resolve(flag('--fake-daemon'))
 // Use two actual Rust runner services and tmux, behind the same data channel.
 const workdayRunner = flag('--workday-runner') && resolve(flag('--workday-runner'))
 export const workdayCli = flag('--workday-cli') && resolve(flag('--workday-cli'))
@@ -291,6 +291,13 @@ exec "$WORKDAY_REAL_TMUX" "$@"
     sockets: reach.sockets,
     hostKey,
     log,
+    /// Send each data channel opened from now on to `to`, a loopback port, as
+    /// a relay that signals for another host does. Answers where they went.
+    detour: to => {
+      const was = reach.port
+      reach.port = to
+      return was
+    },
     /// The Key A line the phone's enrollment has the daemon write, in the
     /// fence's shape: restricted, with the daemon as its forced command.
     enroll: keyA => {

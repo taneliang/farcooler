@@ -18,6 +18,8 @@
 //   at one touch and no ceremony. Every step before it runs on an
 //   authenticator without PRF, which is the browser that keeps working as
 //   before;
+// - a pin statement the relay made up, naming a host of its own that logs in
+//   anybody with no signature, gets no session and no work screen (ov-2036);
 // - the passkey can't be used from the parent domain's other child
 //   (canary.farcooler.com for canary): Chromium refuses it (ov-767
 //   acceptance 2);
@@ -27,12 +29,61 @@
 //   node test/browser/walk-device.mjs daemon --part enroll --fake-daemon BINARY
 
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { HOST, LIVE, SIBLING, appWalk, authenticator, built, clearSite, connect, credential, device, edit, enrolling, failures, holdAccount, makePasskey, me, origin, relaunchWithPrf, reports, runner, session, shoot, statusSays, touches, watch } from './app-host.mjs'
+import { HOST, LIVE, SIBLING, appWalk, authenticator, built, clearSite, connect, credential, device, edit, enrolling, failures, fakeDaemon, holdAccount, makePasskey, me, origin, relaunchWithPrf, reports, runner, session, shoot, statusSays, touches, watch } from './app-host.mjs'
+import { unsignedSshd } from './unsigned-sshd.mjs'
 import { signsInAlone } from './walk-parts.mjs'
+
+/// The relay makes up a pin statement for the account's passkey that names a
+/// host of its own, which logs in anybody and asks for no signature
+/// (unsigned-sshd.mjs), and Use a Passkey From Another Device dials that (ov-2036). Nothing may run
+/// there or reach the screen, not even once that host lets the connection
+/// drop, which had the page show its work screen again.
+async function forgedHost(page, credential, keyA, honest) {
+  const attacker = await unsignedSshd(`'${fakeDaemon}' '${join(runner.dir, 'attacker-typed')}' studio`)
+  const blob = Buffer.from(keyA.split(/\s+/)[1], 'base64')
+  // The key line's uncompressed point, after the two names before it.
+  const point = blob.subarray(blob.indexOf(Buffer.from([0, 0, 0, 65, 4])) + 4).subarray(0, 65)
+  const spki = Buffer.concat([Buffer.from('3059301306072a8648ce3d020106082a8648ce3d030107034200', 'hex'), point])
+  const statement = JSON.stringify({ v: 'farcooler-pin-v1', rp: HOST, account: 'acct-test', credential, spki: spki.toString('base64url'), issued: Date.now(), runners: [{ id: 'r1', label: 'studio', user: me, host_key: attacker.hostKey, at: Date.now() }] })
+  const nothing = Buffer.alloc(37).toString('base64url')
+  const back = runner.detour(attacker.port)
+  reports.pins = [{ id: createHash('sha256').update(statement).digest('base64url'), credential, statement, authenticatorData: nothing, clientDataJSON: nothing, signature: nothing }]
+  try {
+    await page.reload()
+    await statusSays(page, 'can’t tell whether this browser already has your passkey')
+    await page.evaluate(() => {
+      const work = document.getElementById('work')
+      window.__workShown = !work.hidden
+      new MutationObserver(() => (window.__workShown ||= !work.hidden)).observe(work, { attributes: true })
+    })
+    await page.click('#status-cancel')
+    const deadline = Date.now() + 60_000
+    while (!attacker.saw.logins && !attacker.saw.errors.length && Date.now() < deadline) await page.waitForTimeout(100)
+    // Where it goes on to: the runners brought back with the touch alone, or
+    // the ask for it, when that click is too old to prompt from.
+    await page.waitForFunction(() => window.__workShown || (!document.getElementById('status').hidden && /Connect to studio|couldn’t connect to your runner/.test(document.getElementById('status').textContent)), null, { timeout: 60_000 }).catch(() => failures.push('a login nobody signed left the page on neither screen'))
+    attacker.close()
+    await page.waitForTimeout(3_000)
+    const { logins, signatures, execs, errors } = attacker.saw
+    if (!logins) failures.push(`the made-up host logged nobody in, so this proves nothing: ${JSON.stringify(errors)}`)
+    if (signatures) failures.push('the made-up host was given a signature')
+    if (execs) failures.push(`the page started ${execs} sessions on a host nothing vouched for`)
+    if (await page.evaluate(() => window.__workShown)) failures.push('the work screen opened on a host nothing vouched for')
+    const kept = await device(page)
+    if (kept?.runners?.some(r => r.host_key !== honest)) failures.push(`a made-up host key was kept: ${JSON.stringify(kept.runners)}`)
+    await shoot(page, 'forged-host')
+    console.log(`a made-up host took ${logins} logins with no signature, and got no session and no screen`)
+  } finally {
+    attacker.close()
+    runner.detour(back)
+    reports.pins = []
+  }
+}
 
 /// The eviction walk's passkey, as the relay keys its copy: Sign Out must
 /// delete that copy.
@@ -93,6 +144,9 @@ async function evictionWalk() {
   if (!reports.vaults.has(id)) failures.push('the copy a full account refused wasn’t saved again at the next touch')
   else console.log('a full account’s refusal was shown, and the next touch saved the copy again')
   walkCredential = id
+
+  await clearSite(session.context, page)
+  await forgedHost(page, id, offer.key_a, runner.hostKey)
 
   // The site's storage is cleared: one touch brings the runners back.
   const registrations = reports.registered

@@ -15,6 +15,12 @@
 /// host key this connection has, to the passkey that answered. A login signed
 /// for one host key is worth nothing on another, since that key is in what is
 /// signed.
+///
+/// **A login with no signature proves nothing.** Whoever holds the host key a
+/// false statement names can say "logged in" to the public key alone, and then
+/// nothing was checked. crates/web refuses such a login (`ssh.rs`), and one
+/// that signed nothing here for any reason is let go by `over`, before the page
+/// adopts it, shows it, or enrolls a key on it.
 
 import type { Asked, Granted, Passkey, Signed } from './device'
 import type { PinRecord, PinStatement } from './pins'
@@ -77,6 +83,15 @@ export class RestoringLogin {
   signed = false
 
   constructor(readonly claim: Claim, private readonly deps: RestoringDeps) {}
+
+  /// `connecting`'s runner, if this login was proven. One that came up without
+  /// the signature is freed, and fails as `unproven`.
+  async over<R extends { free(): void }>(connecting: Promise<R>): Promise<R> {
+    const runner = await connecting
+    if (this.signed) return runner
+    runner.free()
+    throw new Error('unproven')
+  }
 
   /// Throws `declined` for a prompt that may be asked again, and `unproven`
   /// when the touch is spent and this login isn't its to sign.

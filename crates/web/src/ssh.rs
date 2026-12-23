@@ -18,6 +18,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use russh::client::{self, Handle, Handler};
+use russh::keys::agent::AgentIdentity;
 use russh::keys::{HashAlg, PublicKey, PublicKeyOrCertificate};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -63,6 +64,30 @@ impl Handler for Pinned {
     }
 }
 
+/// A signer that remembers whether it was asked. A runner that says "logged
+/// in" to a public key alone has checked nothing, and nothing says it is the
+/// runner this browser enrolled with (ov-2036): sshd never does it, so only
+/// something in a runner's place would.
+struct Asked<'a, G> {
+    signer: &'a mut G,
+    asked: bool,
+}
+
+impl<G> Asked<'_, G> {
+    fn proven(&self) -> Result<(), WebError> {
+        if self.asked { Ok(()) } else { Err(WebError::Handshake("the runner took a login nobody signed".into())) }
+    }
+}
+
+impl<G: russh::Signer<Error = SignError>> russh::Signer for Asked<'_, G> {
+    type Error = SignError;
+
+    fn auth_sign(&mut self, key: &AgentIdentity, hash_alg: Option<HashAlg>, to_sign: Vec<u8>) -> impl Future<Output = Result<Vec<u8>, SignError>> + Send {
+        self.asked = true;
+        self.signer.auth_sign(key, hash_alg, to_sign)
+    }
+}
+
 /// An authenticated SSH connection to one runner.
 pub type Connection = Handle<Pinned>;
 
@@ -80,7 +105,8 @@ pub enum LoggedInWith {
 /// in-process server can verify.
 ///
 /// The pin is checked before authentication is attempted, so a runner that is
-/// not the pinned one never sees a signature from this key.
+/// not the pinned one never sees a signature from this key. A login that comes
+/// back accepted with nothing signed is refused too.
 pub async fn connect<S, G>(
     stream: S,
     pinned_host_key: &str,
@@ -139,15 +165,20 @@ where
         && let Ok(key) = PublicKey::from_openssh(&login.line)
     {
         let mut signer = crate::session_key::SessionSigner(login.signer.as_mut());
+        let mut signer = Asked { signer: &mut signer, asked: false };
         match handle.authenticate_publickey_with(user, key, None, &mut signer).await {
-            Ok(auth) if auth.success() => return Ok((handle, LoggedInWith::SessionKey)),
+            Ok(auth) if auth.success() => {
+                signer.proven()?;
+                return Ok((handle, LoggedInWith::SessionKey));
+            }
             Err(SignError::Send) => return Err(WebError::Closed),
             _ => {}
         }
     }
 
+    let mut signer = Asked { signer, asked: false };
     let auth = handle
-        .authenticate_publickey_with(user, public, None, signer)
+        .authenticate_publickey_with(user, public, None, &mut signer)
         .await
         .map_err(|e| match e {
             SignError::Send => WebError::Closed,
@@ -157,5 +188,6 @@ where
     if !auth.success() {
         return Err(WebError::KeyRejected);
     }
+    signer.proven()?;
     Ok((handle, LoggedInWith::Passkey))
 }
