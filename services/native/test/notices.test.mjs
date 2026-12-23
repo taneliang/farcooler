@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { CANARY } from '../src/account/channel.ts'
+import { Relay } from '../src/account/relay.ts'
 import { PushRegistration } from '../src/notices/register.ts'
 import { goes, handled, needsHeard, needsRead, noticeOf, read, withdraw } from '../src/notices/shown.ts'
 
@@ -115,7 +117,7 @@ function registration(over = {}) {
     async call(route, body) { state.sent.push([route, body]); await state.wait; return { status: state.status, body: null } },
     ...over,
   }
-  return { state, push: new PushRegistration(deps, () => state.holder) }
+  return { state, deps, push: new PushRegistration(deps, () => state.holder) }
 }
 
 test('the relay is told the token, its service and the keys, once until they change', async () => {
@@ -199,4 +201,51 @@ test('signing out gives the token to forget and has Apple drop it, even while th
   await push.tell()
   assert.deepEqual([push.standing, state.sent.length], ['on', 2])
   assert.equal(registration().push.leave(), null)
+})
+
+test('a sign-in that ended with no sign-out here is told of again, for the same account and keys', async () => {
+  // The app's own Relay: signing out everywhere drops the relay's row and ends the session, and nothing calls `leave`.
+  const kept = new Map()
+  let rows = 0
+  let session = 0
+  let live = 0
+  const relay = new Relay({
+    kept: { get: key => kept.get(key) ?? null, set: (key, value) => void kept.set(key, value), remove: key => void kept.delete(key) },
+    channel: CANARY,
+    browse: async (url, redirect) => `${redirect}?code=c&state=${new URL(url).searchParams.get('state')}`,
+    random: n => new Uint8Array(n),
+    async fetch(url, { headers }) {
+      const answer = (status, body = null) => ({ status, json: async () => body })
+      if (url.endsWith('/auth/token')) {
+        live = ++session
+        return answer(200, { accessToken: `a${live}`, refreshToken: `r${live}`, userId: 'u1', email: 'o@example.com' })
+      }
+      if (url.endsWith('/auth/refresh') || headers.authorization !== `Bearer a${live}`) return answer(401)
+      if (url.endsWith('/account/apns/add')) rows = 1
+      return answer(200)
+    },
+  })
+  const everywhere = async () => {
+    rows = live = 0
+    assert.equal((await relay.call('account/runners')).status, 401)
+    assert.equal(relay.account, null)
+  }
+  const { deps } = registration({ call: relay.call })
+  const push = new PushRegistration(deps, () => relay.account && { account: relay.account, noticeKeys: ['SHA256:a'] })
+  await relay.signIn()
+  await push.tell()
+  assert.deepEqual([push.standing, rows], ['on', 1])
+
+  await everywhere()
+  await push.tell()
+  assert.deepEqual([push.standing, rows], ['unknown', 0])
+  await relay.signIn()
+  await push.tell()
+  assert.deepEqual([push.standing, rows], ['on', 1])
+
+  // Ended and signed in again before the next telling, which so never finds nobody signed in.
+  await everywhere()
+  await relay.signIn()
+  await push.tell()
+  assert.deepEqual([push.standing, rows], ['on', 1])
 })

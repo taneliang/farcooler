@@ -37,7 +37,7 @@ export interface PushDeps {
 /// `unavailable`: the relay has no Apple key. `none`: there is nothing to set up here.
 export type Standing = 'unknown' | 'ask' | 'denied' | 'on' | 'unavailable' | 'failed' | 'none'
 
-/// Who is signed in, and what it can open.
+/// Who is signed in, and what it can open. `account` is one object per sign-in (account/relay.ts).
 export interface Holder {
   account: { id: string }
   noticeKeys: string[]
@@ -45,8 +45,11 @@ export interface Holder {
 
 export class PushRegistration {
   standing: Standing = 'unknown'
-  /// What the relay took last.
-  private told: string | null = null
+  /// What the relay took last, and the sign-in it was told under. A sign-in can
+  /// end with no `leave`, as when every session is signed out elsewhere: the relay
+  /// has dropped this phone by then, so the next one tells it again, even for
+  /// the same account and keys.
+  private told: { account: Holder['account']; said: string } | null = null
   private last: string | null = null
   /// Counts sign-outs, so a telling one overtook changes nothing.
   private left = 0
@@ -90,11 +93,11 @@ export class PushRegistration {
     if (!holder || left !== this.left) return 'unknown'
     this.last = token
     const body = { token, environment, keys: holder.noticeKeys.slice(0, 16) }
-    const said = JSON.stringify([holder.account.id, body])
-    if (said === this.told) return 'on'
+    const said = JSON.stringify(body)
+    if (this.told?.account === holder.account && this.told.said === said) return 'on'
     const { status } = await this.deps.call('account/apns/add', body)
     if (status !== 200) return status === 503 ? 'unavailable' : 'failed'
-    if (left === this.left) this.told = said
+    if (left === this.left) this.told = { account: holder.account, said }
     return 'on'
   }
 

@@ -87,6 +87,7 @@ there and not in the app: "Notifications are on" means only that all four are se
 | Tap a finished orchestrator | Opens its pane |
 | Handled anywhere | Goes when the app next reads that runner's list |
 | Sign out | The relay forgets the phone, and the notice keys are deleted |
+| Sign out everywhere | The relay forgets the phone. It is registered again when you next sign in on it |
 
 ## Limits
 
@@ -137,6 +138,11 @@ It raised two smaller points:
   words. Registering the phone now deletes that row.
 - **Not changed: the runner's plain title and subtitle,** described at the top.
 
+The next review found one defect. **Fixed: after "sign out everywhere", signing in
+again on the phone said "Notifications are on" though the relay had forgotten it,**
+so none came until the app was next started afresh. The app now registers again at
+every new sign-in.
+
 ## What only the phone can show
 
 - That the extension compiles in Xcode. CI's Simulator job does this after landing.
@@ -154,7 +160,7 @@ It raised two smaller points:
 | Check | Result |
 |---|---|
 | Relay: types and all tests | 971 passed |
-| Native app: types and all tests | 177 passed, 6 skipped. An earlier run with the real core passed four of those six |
+| Native app: types and all tests | 178 passed, 6 skipped. An earlier run with the real core passed four of those six |
 | `expo prebuild` for iOS, on Linux | The Xcode project has the extension and its Swift. Both entitlement files match what the signing job expects |
 | `expo export` for iOS, then `remote-walk.mjs` and `runner-walk.mjs` on it | Pass. A real runner kept the notice key the stand-in phone made, and signing out deleted it |
 | Workflow lint, and CI's own script checks | Pass |
@@ -165,6 +171,7 @@ runner's Rust sealed, so **the extension's Swift has not been compiled or run ye
 CI's Simulator job does both.
 
 No Rust changed, so its tests weren't run. The fixes for the leftover row, for
-TestFlight builds and for the runner's name were made after the security review,
-and each has its own test. The prebuild and the walks weren't run again after
-the last two.
+TestFlight builds, for the runner's name and for signing out everywhere were made
+after the security review, and each has its own test. The prebuild and the walks
+weren't run again after the last three. The relay's tests weren't run again after
+the last one, which changes only the app.
