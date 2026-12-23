@@ -207,7 +207,7 @@ const GroupHead = memo(function GroupHead(props: { id: string; title: string; co
 
 /// A part of a row that is pressed: a plain <button> on the web, as plain.ts's parts are; in the app a Pressable, whose
 /// name is `label` where its words alone don't say its state, and whose hint is the web's tooltip.
-const press = (style: object[], pressed: object, web: ButtonHTMLAttributes<HTMLButtonElement>, label: string | undefined, onPress: () => void, ...children: ReactNode[]): ReactNode =>
+const press = (style: (object | false)[], pressed: object, web: ButtonHTMLAttributes<HTMLButtonElement>, label: string | undefined, onPress: () => void, ...children: ReactNode[]): ReactNode =>
   WEB ? createElement('button', { type: 'button', ...web, onClick: onPress }, ...children) : (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={web.title} aria-expanded={web['aria-expanded'] as boolean | undefined}
       style={(now: { pressed: boolean }) => [...style, now.pressed && pressed]}>{createElement(Fragment, null, ...children)}</Pressable>
@@ -232,8 +232,8 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
   // The row's own buttons are stops only on the keyboard's row: the list is one stop.
   const stop = active ? 0 : -1
   const tall = { minHeight: rowHeight(narrow, true) }
-  const under = narrow ? s.underNarrow : s.under
-  const line = press([s.line, tall], s.pressed, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
+  const under = steps ? (narrow ? s.gateUnderNarrow : s.gateUnder) : narrow ? s.underNarrow : s.under
+  const line = press([s.line, tall, !!steps && s.gateLine], s.pressed, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
     [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => shared.onToggle(id),
     <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
     (WEB || !narrow) && say(s.id, { className: 'g-key' }, landing.key),
@@ -245,7 +245,7 @@ const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string
   return box([!!steps && s.gate, opened && (steps ? s.gateOpened : s.opened)], {
     className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
   },
-    box(s.top, { className: 'g-landing-top' },
+    box([s.top, !!steps && s.gateTop], { className: 'g-landing-top' },
       line,
       landing.retry && <kit.Button retry label={words.retry} hint={words.retryHint} stop={stop} busy={repairing?.sending} onPress={() => void actions.repair(at, null, words.unconfirmed)} />,
       landing.repairs && <Repairs landing={landing} stop={stop} shared={shared} />),
@@ -345,6 +345,11 @@ const make = (t: Theme) => StyleSheet.create({
   // What is under a row's line starts where its title does.
   under: { paddingLeft: 110, paddingRight: 16 },
   underNarrow: { paddingLeft: 38, paddingRight: 16 },
+  // Only the gate card's fill is inset: what it holds takes the card's 8 px margin back, to stay in the rows' columns.
+  gateTop: { paddingRight: 0 },
+  gateLine: { paddingLeft: 8 },
+  gateUnder: { paddingLeft: 102, paddingRight: 8 },
+  gateUnderNarrow: { paddingLeft: 30, paddingRight: 8 },
   steps: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stepText: { color: t.textFaint, fontSize: 13 },

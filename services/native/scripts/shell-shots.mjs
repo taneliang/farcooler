@@ -99,6 +99,29 @@ const heads = page => page.evaluate(() => {
   return { bottom, level: bottom !== null && end('g-page', 'Needs you') === bottom }
 })
 
+/// Where each landing's glyph, words and menu start, and what is under an opened one's line: the gate card's fill is inset,
+/// and what it holds is in the other rows' columns.
+const columns = async (list, width) => {
+  const { lines, menus, under } = await list.evaluate(node => {
+    const left = n => Math.round(n.getBoundingClientRect().left)
+    const names = [...node.querySelectorAll('[role="button"]')]
+    const starts = names.filter(n => /ov-\d/.test(n.getAttribute('aria-label') ?? ''))
+    const shas = [...node.querySelectorAll('*')].filter(n => !n.children.length && /^[0-9a-f]{7,}$/.test(n.textContent))
+    return {
+      // The glyph, the id where it shows, and the title.
+      lines: starts.map(n => [...n.children].slice(0, 3).map(left)),
+      menus: names.filter(n => n.getAttribute('aria-label') === 'More actions').map(left),
+      under: [...shas.map(left), ...names.filter(n => n.textContent === 'Open changes').map(left)],
+    }
+  })
+  const parts = width >= 1024 ? 3 : 2
+  assert.ok(lines.length > 4 && menus.length === 4, `${lines.length} rows, ${menus.length} menus`)
+  for (const line of lines) assert.deepEqual(line.slice(0, parts), lines[1].slice(0, parts), `the rows' columns: ${JSON.stringify(lines)}`)
+  assert.equal(new Set(menus).size, 1, `the menus' column: ${menus}`)
+  for (const at of under) assert.equal(at, lines[1][parts - 1], `what is under a line starts where its title does: ${under}`)
+  return under.length
+}
+
 /// Landings from its tab, as the size draws it: the words of each kind of landing, none past the page's edge.
 const landings = async (page, width, colorScheme) => {
   await page.getByTestId('nav-Landings').tap()
@@ -116,10 +139,14 @@ const landings = async (page, width, colorScheme) => {
   assert.equal(await failed.getByText('ov-1958', { exact: true }).count(), width >= 1024 ? 1 : 0, 'the id shows where the page is wide enough')
   assert.ok((await failed.boundingBox()).height >= 44)
   assert.equal(await list.evaluate(node => [...node.querySelectorAll('*')].every(n => n.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1)), true, 'a part of a row is cut off')
+  assert.equal(await columns(list, width), 0)
   await page.screenshot({ path: join(out, `native-${width}-landings-${colorScheme}.png`) })
   await failed.tap()
   await list.getByText('rust-tests timed out').waitFor()
   await list.getByText('Open changes').waitFor()
+  await row(/ov-1955/).tap()
+  await list.getByText('Open changes').nth(1).waitFor()
+  assert.equal(await columns(list, width), 4, 'a commit and its button under each of the two')
   await page.screenshot({ path: join(out, `native-${width}-landings-opened-${colorScheme}.png`) })
 }
 
