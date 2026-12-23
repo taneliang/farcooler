@@ -1,7 +1,8 @@
 // A model of the app's orchestrator pane (ov-2060), for FrameTests.swift to read,
 // scroll and turn: the stand-in runner's own thread and questions, wrapped to the
 // pane's width. Row heights and the space round the list are estimates. FC_PANE
-// says what the pane does wrong when it is turned.
+// says what the pane does wrong when it is turned, or left for another tab and
+// come back to, and what is wrong with the 600 rows (ov-2088).
 
 import Foundation
 
@@ -18,6 +19,16 @@ public enum Fault: String {
   case gone
   /// What was typed is lost.
   case untyped
+  /// Another tab and back leaves it at its newest line.
+  case switched
+  /// Another tab and back leaves its box empty.
+  case forgotten
+  /// It stays over another tab's page.
+  case over
+  /// A list makes a row for every ticket.
+  case many
+  /// One ticket's change draws every row.
+  case redraws
 }
 
 @MainActor public final class Pane {
@@ -46,7 +57,26 @@ public enum Fault: String {
     wide = acrossTheFold
   }
 
-  func launch() { typed = ""; offset = 0; turned = false }
+  /// The tab chosen, 0 for the orchestrator's; how often the rows were scrolled, and which list draws them.
+  var tab = 0
+  var swipes = 0
+  var asked = 0
+
+  func launch(_ screen: String) { typed = ""; offset = 0; turned = false; tab = 0; swipes = 0; asked = 0 }
+
+  func choose(_ next: Int) {
+    if tab != 0, next == 0 {
+      if fault == .switched { offset = 0 }
+      if fault == .forgotten { typed = "" }
+    }
+    tab = next
+  }
+
+  /// What the list says of itself: one more change counted each time it is asked.
+  func listSays() -> String {
+    asked += 1
+    return #"{"kit":"list","tickets":600,"mounted":60,"mostMounted":\#(fault == .many ? 600 : 88),"deepest":\#(20 + swipes * 20),"changes":\#(asked),"mostDrawn":\#(fault == .redraws ? 88 : 1),"leastDrawn":1,"firstRowMs":40,"changeMs":2,"longestFrameMs":30}"#
+  }
 
   var screen: CGRect {
     let (short, long): (CGFloat, CGFloat) = switch size {

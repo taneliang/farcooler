@@ -5,11 +5,25 @@
 /// Only a test build (FC_TEST_BUILD=1) gets on.tsx in its place, swapped by
 /// metro.config.js; test/test-build.test.mjs exports both and looks.
 
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
+import type { Theme } from '@react-navigation/native'
 
+import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 import type { nativeGlacier } from '../glacier'
+import type { BoardWords } from '../shared/Board'
 
 type Glacier = ReturnType<typeof nativeGlacier>
+
+/// What the app hands the tab bar check (TabFrame.tsx, ov-2088): its own orchestrator, and the words of the screens beside it.
+export interface TabFrameProps {
+  /// The pane's width beside the tabs, null where it has a tab of its own.
+  dock: number | null
+  pane: ReactNode
+  words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; needs: NeedsWords; pane: string }
+  boardWords: BoardWords
+  workspace: string
+  theme: Theme
+}
 
 export interface TestSetup {
   /// The test build's own link scheme (test-build.js).
@@ -23,8 +37,10 @@ export interface TestSetup {
   /// Logs what a real runner's Needs you, and its orchestrator's thread, hold (watch.ts).
   watchNeeds(glacier: Glacier): () => void
   watchThread(glacier: Glacier, workspace: string): () => void
+  /// The frame with the system's own tab bar, once `<scheme>://tabs` has asked for it.
+  useTabFrame(): ComponentType<TabFrameProps> | null
   /// `<scheme>://<path>?run=1` runs a screen's checks as it opens.
-  screens: { name: 'Device' | 'Core' | 'Lock'; path: string; title: string; about: string; Screen: ComponentType<{ run: boolean }> }[]
+  screens: { name: 'Device' | 'Core' | 'Lock' | 'RowsList' | 'RowsNative'; path: string; title: string; about: string; Screen: ComponentType<{ run: boolean }> }[]
 }
 
 export const testSetup = null as TestSetup | null

@@ -8,6 +8,9 @@ import XCTest
     case "testPictures": try tests.testPictures()
     case "testTurningKeepsThePlace": try tests.testTurningKeepsThePlace()
     case "testTurningKeepsWhatIsTyped": tests.testTurningKeepsWhatIsTyped()
+    case "testTabsKeepThePlace": try tests.testTabsKeepThePlace()
+    case "testTabsKeepWhatIsTyped": tests.testTabsKeepWhatIsTyped()
+    case "testRowsStayFew": try tests.testRowsStayFew()
     default: fatalError("no test \(name)")
     }
     print("Test Case '-[Frame.FrameTests \(name)]' passed")

@@ -51,6 +51,33 @@ test('the builds refuse an SDK that leaves iPhone Duo\'s display unfilled', () =
   for (const sdk of ['26.5', '27.0', '27', '9.3', '']) assert.equal(run(sdk).status, 1, sdk)
 })
 
+test('the native parts: a tab bar and lists that keep to it pass, and ones that don\'t fail (ov-2088)', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler' }, () => {
+  const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-parts-'))
+  try {
+    const script = join(app, 'scripts/ios-shell-shots.sh'), tests = join(scratch, 'tests')
+    writeFileSync(join(scratch, 'said.json'), JSON.stringify(said))
+    const env = { ...process.env, PATH: `${join(app, 'test/frame-check/bin')}:${process.env.PATH}`, FC_SAID: join(scratch, 'said.json') }
+    execFileSync(script, ['build', tests], { env, stdio: ['ignore', 'ignore', 'inherit'] })
+    const all = ['testTabsKeepThePlace', 'testTabsKeepWhatIsTyped', 'testRowsStayFew']
+    for (const [fault, failing, words] of [
+      ['none', [], /rows-native: \{/],
+      ['switched', all.slice(0, 1), /error: XCTUnwrap failed - back from tab 1: the conversation is gone/],
+      ['forgotten', all.slice(1, 2), /error: XCTAssertEqual failed: Optional\(""\) is not Optional\("half a thought"\) - back from tab 2/],
+      ['over', all.slice(0, 2), /tab 1, and the pane is still over it/],
+      ['many', all.slice(2), /600 rows at once, more than 120/],
+      ['redraws', all.slice(2), /one ticket's change drew 1 to 88 rows/],
+    ]) {
+      const { status, stdout, stderr } = spawnSync(script, ['parts', 'phone', tests, join(scratch, fault)], { env: { ...env, FC_PANE: fault }, encoding: 'utf8' })
+      const log = readFileSync(join(scratch, fault, 'parts.log'), 'utf8')
+      assert.equal(status, failing.length ? 1 : 0, `${fault}: ${stdout}${stderr}${log}`)
+      for (const name of all) assert.equal(log.includes(`${name}]' passed`), !failing.includes(name), `${fault}, ${name}: ${log}`)
+      assert.match(log, words, fault)
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
 test('turning the device: a pane that keeps its place passes, and one that doesn\'t fails', { skip: !swiftc && 'FC_SWIFTC names no Swift compiler' }, t => {
   const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-frame-'))
   try {

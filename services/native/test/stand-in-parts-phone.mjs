@@ -1,0 +1,76 @@
+// A stand-in for `adb` and the phone behind it, for parts-walk.test.mjs
+// (ov-2088): a tab bar over a thread of lines, and two lists of 600 rows, which
+// post to the local test setup what the app would. It shows that the walk can
+// tell a part that works from one that doesn't, and nothing about the app.
+//
+//   PHONE_STATE  a file it keeps between calls
+//   PHONE_IS     JSON: `tablet`, and `fault`, one thing wrong:
+//     moved, forgot   another tab and back moves the thread, or empties the box
+//     remade          a turn makes the pane again
+//     over            the pane stays over the Board
+//     stuck           the thread doesn't scroll
+//     many, redraws   Compose's list makes every row, or a change draws them all
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+
+const asked = process.argv.slice(2).join(' ')
+const file = process.env.PHONE_STATE
+const { tablet = false, fault } = JSON.parse(process.env.PHONE_IS)
+const s = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { screen: null, tab: 'Orchestrator', typed: '', focus: false, top: 0, made: 0, turned: false, swipes: 0, changes: 0 }
+const note = (what, detail) => fetch(`http://127.0.0.1:${process.env.LOCAL_PORT}/note`, { method: 'POST', body: JSON.stringify({ what, ...detail }) })
+
+const [w, h] = tablet !== s.turned ? [800, 1280].sort((a, b) => tablet && !s.turned ? a - b : b - a) : s.turned ? [914, 411] : [411, 914]
+const docked = () => tablet || s.turned
+const tabs = () => note('parts: tabs', { selected: s.tab, docked: docked(), made: s.made, room: docked() ? null : { x: 0, y: 0, width: w, height: h - 80 }, home: 'Home', board: 'Board' })
+const rows = async () => {
+  s.changes += 3
+  const native = s.screen === 'rows-native'
+  await note('parts: rows', {
+    kit: native ? 'native' : 'list', tickets: 600, mounted: 60, mostMounted: native && fault === 'many' ? 600 : 90, deepest: 20 + s.swipes * 20, changes: s.changes,
+    mostDrawn: native && fault === 'redraws' ? 90 : 1, leastDrawn: 1, firstRowMs: 40, changeMs: 2, longestFrameMs: 30,
+  })
+}
+const pane = () => docked() ? [w - 340, 0, w, h] : [0, 0, w, h - 80]
+const box = () => { const [a, , c, d] = pane(); return [a + 10, d - 50, c - 60, d - 10] }
+const shown = () => s.screen === 'tabs' && (docked() || s.tab === 'Orchestrator' || fault === 'over')
+const labels = () => s.screen !== 'tabs' ? {} : { ...(docked() ? {} : { Home: [0, h - 30, 80, h - 10] }), Board: [160, h - 30, 240, h - 10] }
+const node = (id, text, [a, b, c, d]) => `<node text="${text}" resource-id="${id}" bounds="[${a},${b}][${c},${d}]" />`
+
+const link = /am start .*:\/\/([\w-]+)\?run=1/.exec(asked)?.[1]
+const tap = /input tap (\d+) (\d+)$/.exec(asked)?.slice(1).map(Number)
+const swipe = /input swipe \d+ (\d+) \d+ (\d+) /.exec(asked)?.slice(1).map(Number)
+const side = /user_rotation (\d)$/.exec(asked)?.[1]
+const hit = ([a, b, c, d]) => tap[0] >= a && tap[0] <= c && tap[1] >= b && tap[1] <= d
+if (link) {
+  Object.assign(s, { screen: link, tab: tablet ? 'Needs' : 'Orchestrator', typed: '', focus: false, top: 0, made: 1, swipes: 0, changes: 0 })
+  await (link === 'tabs' ? tabs() : rows())
+} else if (side !== undefined) {
+  const was = s.turned
+  s.turned = side === '1'
+  if (was !== s.turned && s.screen === 'tabs') {
+    if (fault === 'remade') { s.made++; s.typed = '' }
+    await tabs()
+  }
+} else if (tap) {
+  s.focus = shown() && hit(box())
+  const to = Object.entries(labels()).find(([, at]) => hit(at))?.[0]
+  if (to) {
+    if (to === 'Home' && fault === 'moved') s.top += 7
+    if (to === 'Home' && fault === 'forgot') s.typed = ''
+    s.tab = to === 'Home' ? 'Orchestrator' : to
+    await tabs()
+  }
+} else if (swipe) {
+  if (s.screen === 'tabs' && fault !== 'stuck') s.top += swipe[1] - swipe[0]
+  s.swipes++
+} else if (asked.includes('input text ') && s.focus) s.typed = asked.split('input text ')[1].replaceAll('%s', ' ')
+else if (asked.includes('dumpsys input_method')) console.log('  mInputShown=false')
+else if (asked.includes('dumpsys gfxinfo') && !asked.endsWith('reset')) {
+  await rows()
+  console.log('Total frames rendered: 400\nJanky frames: 8 (2.00%)\n90th percentile: 12ms\n99th percentile: 21ms')
+} else if (asked.includes('wm size')) console.log(`Physical size: ${w}x${h}`)
+else if (asked.includes('cat /sdcard/fc-ui.xml')) {
+  const at = pane()
+  process.stdout.write(`<hierarchy>${shown() ? node('g-pane', '', at) + node('pane-box', s.typed, box()) + [0, 1, 2].map(i => node('', `line &amp; ${i}`, [at[0] + 5, 100 + i * 40 + s.top % 90, at[2] - 5, 130 + i * 40 + s.top % 90])).join('') : ''}${
+    node('', 'Board', [10, 10, 100, 40])}${Object.entries(labels()).map(([text, box]) => node('', text, box)).join('')}</hierarchy>`)
+} else if (asked.includes('screencap')) process.stdout.write('a picture')
+writeFileSync(file, JSON.stringify(s))

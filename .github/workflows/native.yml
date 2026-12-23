@@ -9,11 +9,13 @@
 #   check reaches the local test setup. No signing, no Apple account, no
 #   secrets. Each step's time goes to the job summary and to timing.json, so
 #   the first run after landing measures what an iOS build costs.
+#   Then the native tab bar and the native list (ov-2088, src/test-setup/TabFrame.tsx and Rows.tsx), by a UI test.
 # - ios-frame: only when asked for (shell_shots), the frame's screenshots on four Simulators, iPhone Duo among them, turned both ways (ov-2060).
 # - android: builds the release APK, also as a test build, on a Linux runner with
 #   KVM and walks it on an emulator (ov-2043): the Keystore session key, a passkey through a
 #   test-only provider, a DOM page that tries to get out (ov-2046), and the
-#   orchestrator pane on a real runner at phone and tablet size, upright and landscape. The APK is signed with a key made in
+#   orchestrator pane on a real runner at phone and tablet size, upright and landscape, and the native
+#   parts at both (ov-2088). The APK is signed with a key made in
 #   the job and dropped with it. It waits for fingerprint as well as core, so this workflow
 #   is never wider than two jobs, which is what scripts/ci-macos-capacity.py
 #   leaves beside a landing's CI. It saves no cache of its own, Gradle's or
@@ -117,8 +119,8 @@ jobs:
     env:
       FC_TEST_BUILD: '1'
     # The first run took 28 minutes, 11 of them Xcode and 8 the Simulator's
-    # boot (reports/ov-1972).
-    timeout-minutes: 45
+    # boot (reports/ov-1972). The native parts' UI test (ov-2088) adds its build and three tests.
+    timeout-minutes: 65
     defaults:
       run:
         working-directory: services/native
@@ -163,7 +165,6 @@ jobs:
           path: services/native/.fc-web
       # Before the app, so one that doesn't build fails the run in minutes.
       - name: Build the frame's UI test
-        if: inputs.shell_shots
         run: |
           scripts/ios-shell-shots.sh build "$RUNNER_TEMP/frame-tests" > "$RUNNER_TEMP/frame-tests.log" 2>&1 \
             || { grep -n 'error:' "$RUNNER_TEMP/frame-tests.log" | head -40; tail -40 "$RUNNER_TEMP/frame-tests.log"; exit 1; }
@@ -231,6 +232,12 @@ jobs:
           name: ios-frame
           path: ${{ runner.temp }}/ios-frame.tar.gz
           retention-days: 3
+      # A red one here is the spike's answer, not a landing's: the part takes its fallback (reports/ov-2088).
+      - name: The native tab bar and list
+        timeout-minutes: 20
+        run: |
+          scripts/ios-shell-shots.sh parts "$UDID" "$RUNNER_TEMP/frame-tests" "$RUNNER_TEMP/parts"
+          node scripts/lap.mjs parts
       - name: Timing
         if: always()
         run: |
@@ -250,6 +257,7 @@ jobs:
             ${{ runner.temp }}/xcodebuild.log
             ${{ runner.temp }}/frame-tests.log
             ${{ runner.temp }}/boot.log
+            ${{ runner.temp }}/parts
             ${{ runner.temp }}/app.log
             ${{ runner.temp }}/*.ips
           if-no-files-found: ignore
@@ -417,6 +425,11 @@ jobs:
         run: |
           scripts/android-emulator.sh pane phone "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/pane"
           node scripts/lap.mjs pane-phone
+      - name: Native tab bar and list, phone
+        if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
+        run: |
+          scripts/android-emulator.sh parts phone "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/parts"
+          node scripts/lap.mjs parts-phone
       - name: Passkey through a test provider
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         run: |
@@ -448,6 +461,11 @@ jobs:
         run: |
           scripts/android-emulator.sh pane tablet "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/pane"
           node scripts/lap.mjs pane-tablet
+      - name: Native tab bar and list, tablet
+        if: ${{ !cancelled() && steps.tablet.outcome == 'success' }}
+        run: |
+          scripts/android-emulator.sh parts tablet "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/parts"
+          node scripts/lap.mjs parts-tablet
       - name: Summary
         if: always()
         run: node scripts/android-summary.mjs "$RUNNER_TEMP/walk" >> "$GITHUB_STEP_SUMMARY"

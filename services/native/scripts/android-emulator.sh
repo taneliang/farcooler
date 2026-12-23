@@ -4,6 +4,7 @@
 #
 #   scripts/android-emulator.sh start phone|tablet <out dir>
 #   scripts/android-emulator.sh pane  phone|tablet <release apk> <out dir>
+#   scripts/android-emulator.sh parts phone|tablet <release apk> <out dir>
 #   scripts/android-emulator.sh stop
 #
 # start  makes the AVD, boots it and waits until it is up.
@@ -12,6 +13,7 @@
 # pane   puts the orchestrator pane on a real runner (scripts/workday.mjs, from
 #        $CARGO_TARGET_DIR/debug or $FC_BIN) and shoots it upright and
 #        landscape (scripts/pane-device-shots.sh).
+# parts  checks the native tab bar and the native list (ov-2088, scripts/parts-walk.mjs).
 #
 # The image is AOSP's Android 16, with no Play services: its Credential
 # Manager answers "no provider" until one is turned on, which is what
@@ -150,9 +152,27 @@ pane() {
   return $status
 }
 
+parts() {
+  local form=$1 apk=$2 out=$3 status=0
+  mkdir -p "$out"
+  node "$here/local/server.mjs" --port 8787 > "$out/server-$form.log" 2>&1 &
+  # shellcheck disable=SC2064 # the PID as it is now
+  trap "kill $! 2>/dev/null || true" EXIT
+  for _ in $(seq 60); do curl -sf localhost:8787/log >/dev/null && break; sleep 1; done
+  adb reverse tcp:8787 tcp:8787
+  adb install -r "$apk"
+  adb shell pm clear dev.farcooler.spike.test >/dev/null
+  adb shell pm grant dev.farcooler.spike.test android.permission.POST_NOTIFICATIONS || true
+  node "$here/scripts/parts-walk.mjs" "$out" "$form" || status=$?
+  curl -s localhost:8787/log > "$out/local-log-$form.json" || true
+  [ $status = 0 ] || quick_adb logcat -d -t 2000 > "$out/logcat-$form.txt" || true
+  return $status
+}
+
 case ${1:-} in
   start) start "$2" "$3" ;;
   pane) pane "$2" "$3" "$4" ;;
+  parts) parts "$2" "$3" "$4" ;;
   stop) stop ;;
-  *) echo "usage: $0 start phone|tablet OUT | pane phone|tablet APK OUT | stop" >&2; exit 2 ;;
+  *) echo "usage: $0 start phone|tablet OUT | pane phone|tablet APK OUT | parts phone|tablet APK OUT | stop" >&2; exit 2 ;;
 esac

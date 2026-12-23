@@ -35,6 +35,17 @@ With no Mac, `FC_SWIFTC=swiftc npm test` runs that script and its UI test on
 stand-ins, and shows the turn check failing on a pane that loses its place
 (`test/ios-frame.test.mjs`).
 
+## The native parts (ov-2088)
+
+`reports/ov-2088/README.md` says which parts are the system's on each platform.
+Two of them are tried in a test build, on every Native run:
+
+    farcooler-spike-test://tabs                        the system's tab bar around the orchestrator
+    farcooler-spike-test://rows-list?run=1             600 live tickets in our list
+    farcooler-spike-test://rows-native?run=1           the same in SwiftUI's List or Compose's LazyColumn
+    scripts/android-emulator.sh parts phone APK OUT    the check on an emulator (scripts/parts-walk.mjs)
+    scripts/ios-shell-shots.sh parts UDID TESTS OUT    and on a Simulator, with the app installed
+
 ## The test build (ov-2044)
 
 The device checks, the core's cost screen and the log the walks wait on talk to

@@ -76,8 +76,10 @@ struct Node: XCUIElementSnapshot {
   public enum ElementType { case any, other, scrollView, staticText, textView }
   let id: String
   init(id: String) { self.id = id }
-  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "nav-Needs", "g-pane"].contains(id) }
-  public func tap() {}
+  public func waitForExistence(timeout: TimeInterval) -> Bool { ["pane-box", "nav-Needs", "g-pane", "rows-said"].contains(id) }
+  public var exists: Bool { id != "pane-box" || pane.tab == 0 || pane.fault == .over }
+  public var label: String { pane.listSays() }
+  public func tap() { if let tab = Int(id) { pane.choose(tab) } }
   public func typeText(_ text: String) { pane.typed += text }
   public var value: Any? { id == "pane-box" ? pane.typed : nil }
   public func snapshot() throws -> XCUIElementSnapshot { pane.snapshot() }
@@ -87,19 +89,25 @@ struct Node: XCUIElementSnapshot {
   let id: String
   public func matching(identifier: String) -> XCUIElementQuery { XCUIElementQuery(id: identifier) }
   public var firstMatch: XCUIElement { XCUIElement(id: id) }
+  public var buttons: XCUIElementQuery { self }
+  public func element(boundBy: Int) -> XCUIElement { XCUIElement(id: String(boundBy)) }
 }
 @MainActor public final class XCUIApplication: XCUIElement {
   public init(bundleIdentifier: String) { super.init(id: "") }
   public var launchArguments: [String] = []
-  public func launch() { pane.launch() }
+  public func launch() { pane.launch(launchArguments.last ?? "") }
+  public var keyboards: XCUIElementQuery { XCUIElementQuery(id: "keyboard") }
+  public var tabBars: XCUIElementQuery { XCUIElementQuery(id: "") }
+  public func swipeUp(velocity: XCUIGestureVelocity) { pane.swipes += 1 }
   public var frame: CGRect { pane.screen }
   public func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { XCUICoordinate(at: .zero) }
 }
 
-public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUIGestureVelocity() }
+public struct XCUIGestureVelocity: Sendable { public static let `default` = XCUIGestureVelocity(), fast = XCUIGestureVelocity() }
 @MainActor public final class XCUICoordinate {
   let at: CGPoint
   init(at: CGPoint) { self.at = at }
+  public func tap() {}
   public func withOffset(_ by: CGVector) -> XCUICoordinate { XCUICoordinate(at: CGPoint(x: at.x + by.dx, y: at.y + by.dy)) }
   public func press(forDuration: TimeInterval, thenDragTo to: XCUICoordinate, withVelocity: XCUIGestureVelocity, thenHoldForDuration: TimeInterval) {
     pane.drag(from: at, to: to.at)

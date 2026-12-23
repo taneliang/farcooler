@@ -33,6 +33,10 @@ const lines = ['### Android emulator walk', '',
   `- **Page lock, the installed build's pages**: ${locked('lock-embedded')}`,
   `- **Page lock, an update's pages**: ${locked('lock-updated')}`,
   `- **Orchestrator pane**: ${shots.length ? shots.map(name => `\`${name}\``).join(', ') : 'no shots'}`,
+  ...['phone', 'tablet'].map(form => {
+    const parts = json(join(dir, 'parts', `parts-${form}.json`))
+    return `- **Native parts, ${form}** (ov-2088): ${parts ? parts.failures.length ? `**failed**: ${parts.failures.map(f => f.split('\n')[0]).join('; ')}` : 'ok' : 'not reached'}${Object.entries(parts?.results ?? {}).map(([name, r]) => `; ${name} \`${JSON.stringify(r)}\``).join('')}`
+  }),
   `- ${read(join(dir, 'pane', 'runner.txt'))?.trim() ?? 'The pane\'s runner did not start.'}`,
   '', 'Still a phone\'s to show: Google\'s own passkey, the site\'s real assetlinks.json entry, and a hardware-backed key.', '']
 const timing = process.env.RUNNER_TEMP && json(join(process.env.RUNNER_TEMP, 'timing.json'))

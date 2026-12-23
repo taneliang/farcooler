@@ -39,21 +39,7 @@ final class FrameTests: XCTestCase {
       XCTAssertTrue(atNewest(box, pieces), "turned to \(side.rawValue), not at the newest line: \(box), \(pieces)")
     }
 
-    // Back past the questions, which are all under the conversation: 28 of them, a few to a view.
-    var was = try read()
-    for _ in 0..<60 where was == nil {
-      drag(by: try thread().box.height * 0.6)
-      was = try read()
-    }
-    XCTAssertNotNil(was, "no line of the conversation above the questions")
-    // Then until the top of the view is well inside an answer: at a row's edge, a point's rounding would change the row.
-    func holds(_ at: Reading?) -> Bool { at.map { $0.row % 2 == 1 && (0.2...0.8).contains($0.through) } ?? false }
-    for _ in 0..<40 where !holds(was) {
-      drag(by: 40)
-      was = try read()
-    }
-    let place = try XCTUnwrap(was)
-    XCTAssertTrue(holds(place), "no line to hold: \(place)")
+    let place = try scrollToALine()
 
     for side in [UIDeviceOrientation.landscapeLeft, .portrait, .landscapeRight, .portrait] {
       turn(side)
@@ -77,7 +63,95 @@ final class FrameTests: XCTestCase {
     }
   }
 
+  /// The system's own tab bar around the app's orchestrator (ov-2088, src/test-setup/TabFrame.tsx): another tab and back
+  /// leaves the line being read where it was, and a turn, which moves the bar or docks the pane, near it.
+  func testTabsKeepThePlace() throws {
+    open("tabs")
+    let place = try scrollToALine()
+    for tab in [1, 2] {
+      choose(tab)
+      choose(0)
+      let now = try XCTUnwrap(try read(), "back from tab \(tab): the conversation is gone, was \(place)")
+      print("back from tab \(tab): \(now), was \(place)")
+      XCTAssertEqual(now.row, place.row, "back from tab \(tab): \(now), was \(place)")
+      XCTAssertEqual(now.through, place.through, accuracy: 0.02, "back from tab \(tab)")
+    }
+    for side in [UIDeviceOrientation.landscapeLeft, .portrait] {
+      turn(side)
+      let now = try XCTUnwrap(try read(), "turned to \(side.rawValue): the conversation is gone, was \(place)")
+      XCTAssertEqual(now.row, place.row, "turned to \(side.rawValue): \(now), was \(place)")
+    }
+  }
+
+  /// And what is typed.
+  func testTabsKeepWhatIsTyped() {
+    open("tabs")
+    let box = found("pane-box")
+    box.tap()
+    box.typeText("half a thought")
+    // The keyboard, when there is one on the screen, is over the bar: a tap on the thread's margin puts it away.
+    if app.keyboards.firstMatch.exists, let (list, _) = try? thread() {
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: list.minX + 4, dy: list.midY)).tap()
+      Thread.sleep(forTimeInterval: 1)
+    }
+    choose(2)
+    choose(0)
+    XCTAssertEqual(box.value as? String, "half a thought", "back from tab 2")
+  }
+
+  /// The Board's 600 live rows, by our list and by SwiftUI's (ov-2088, src/test-setup/Rows.tsx): scrolled while tickets
+  /// change, each keeps ov-1754's counts, as scripts/parts-walk.mjs holds Android's to. Times are printed and judge nothing.
+  func testRowsStayFew() throws {
+    for kit in ["list", "native"] {
+      open("rows-\(kit)")
+      let line = found("rows-said")
+      for _ in 0..<15 { app.swipeUp(velocity: .fast) }
+      Thread.sleep(forTimeInterval: 1)
+      let changes = try said(line).changes
+      let end = Date().addingTimeInterval(30)
+      while try said(line).changes < changes + 3, Date() < end { Thread.sleep(forTimeInterval: 0.5) }
+      print("rows-\(kit): \(line.label)")
+      let now = try said(line)
+      XCTAssertEqual(now.tickets, 600, "rows-\(kit)")
+      XCTAssertTrue(now.deepest >= 100, "rows-\(kit) scrolled only to ticket \(now.deepest)")
+      XCTAssertTrue(now.mostMounted <= 120, "rows-\(kit): \(now.mostMounted) rows at once, more than 120")
+      XCTAssertTrue(now.changes >= changes + 3, "rows-\(kit): no change was counted after scrolling")
+      XCTAssertTrue(now.leastDrawn == 1 && now.mostDrawn == 1, "rows-\(kit): one ticket's change drew \(now.leastDrawn) to \(now.mostDrawn) rows")
+    }
+  }
+
   // MARK: -
+
+  /// What a list says of itself, of src/test-setup/rows-board.ts's `Said`.
+  private struct Said: Decodable { let tickets, mostMounted, deepest, changes, mostDrawn, leastDrawn: Int }
+  private func said(_ line: XCUIElement) throws -> Said { try JSONDecoder().decode(Said.self, from: Data(line.label.utf8)) }
+
+  /// A tab of the system's bar, by its place.
+  private func choose(_ tab: Int) {
+    app.tabBars.buttons.element(boundBy: tab).tap()
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertEqual(found("pane-box").exists, tab == 0, "tab \(tab), and the pane is \(tab == 0 ? "not there" : "still over it")")
+  }
+
+  /// Pulls the thread back until a line of the conversation can be held to, and says which.
+  private func scrollToALine() throws -> Reading {
+    // Back past the questions, which are all under the conversation: 28 of them, a few to a view.
+    var was = try read()
+    for _ in 0..<60 where was == nil {
+      drag(by: try thread().box.height * 0.6)
+      was = try read()
+    }
+    XCTAssertNotNil(was, "no line of the conversation above the questions")
+    // Then until the top of the view is well inside an answer: at a row's edge, a point's rounding would change the row.
+    func holds(_ at: Reading?) -> Bool { at.map { $0.row % 2 == 1 && (0.2...0.8).contains($0.through) } ?? false }
+    for _ in 0..<40 where !holds(was) {
+      drag(by: 40)
+      was = try read()
+    }
+    let place = try XCTUnwrap(was)
+    XCTAssertTrue(holds(place), "no line to hold: \(place)")
+    return place
+  }
 
   private func found(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
 
@@ -89,7 +163,7 @@ final class FrameTests: XCTestCase {
     // Launched again when nothing came, as scripts/ios-smoke.sh does.
     for _ in 1...3 {
       app.launch()
-      if found(screen == "orchestrator" ? "pane-box" : "nav-Needs").waitForExistence(timeout: 90) {
+      if found(["orchestrator": "pane-box", "tabs": "pane-box", "rows-list": "rows-said", "rows-native": "rows-said"][screen] ?? "nav-Needs").waitForExistence(timeout: 90) {
         Thread.sleep(forTimeInterval: 2) // the lists draw after the frame
         return
       }

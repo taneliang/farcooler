@@ -9,11 +9,15 @@
 # on: no command or test is known to fold it.
 #
 #   scripts/ios-shell-shots.sh build <tests folder>
+#   scripts/ios-shell-shots.sh parts <simulator udid> <tests folder> <output folder>
 #   scripts/ios-shell-shots.sh shoot <test build's .app> <tests folder> <output folder> [phone|duo|ipad-mini|ipad-13 ...]
 #
 # Needs a Mac with Xcode, and no one at it: the UI test in scripts/ios-frame
 # opens the screens and turns the device. native.yml runs it when asked to
 # (`shell_shots`), each size on a Mac of its own.
+#
+# `parts` runs the native parts' checks (ov-2088) on a Simulator that is up, with
+# the test build installed: native.yml's Simulator job runs it on every build.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 pkg=dev.farcooler.spike.test
@@ -25,8 +29,8 @@ if [ "${1-}" = build ] && [ $# = 2 ]; then
   ls "$2"/Build/Products/*.xctestrun
   exit
 fi
-[ "${1-}" = shoot ] && [ $# -ge 4 ] || { sed -n '/^#   /p' "$0" >&2; exit 64; }
-app=$2 out=$4
+[ "${1-}" = parts ] && [ $# = 4 ] || [ "${1-}" = shoot ] && [ $# -ge 4 ] || { sed -n '/^#   /p' "$0" >&2; exit 64; }
+mode=$1 app=$2 out=$4
 tests=$(ls "$3"/Build/Products/*.xctestrun | head -1)
 shift 4
 [ $# -gt 0 ] || set -- phone duo ipad-mini ipad-13
@@ -58,10 +62,15 @@ run() { # <udid> <log's name> <test>...
   shift 2
   for test in "$@"; do only+=("-only-testing:Frame/FrameTests/$test"); done
   xcodebuild test-without-building -xctestrun "$tests" -destination "id=$udid" "${only[@]}" > "$log" 2>&1 || code=$?
-  grep -E '^shot |^not taken|^turned to |error: |Test Case .*(passed|failed)' "$log" || true
+  grep -E '^shot |^not taken|^turned to |^back from |^rows-|error: |Test Case .*(passed|failed)' "$log" || true
   [ "$code" = 0 ] || tail -30 "$log"
   return "$code"
 }
+
+if [ "$mode" = parts ]; then
+  run "$app" parts testTabsKeepThePlace testTabsKeepWhatIsTyped testRowsStayFew || exit 1
+  exit
+fi
 
 failed=0
 for size in "$@"; do

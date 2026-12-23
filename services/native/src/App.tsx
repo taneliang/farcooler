@@ -85,9 +85,11 @@ type Screens = {
   Ticket: { id: string; tab?: string; agent?: string }
   /// This device's update (screens/Updates.tsx). A test build's has its checks too, and a link that opens it.
   Device: { run?: string }
-  /// A test build's own (test-setup/): a normal build has neither.
+  /// A test build's own (test-setup/): a normal build has none of them.
   Core: { run?: string }
   Lock: { run?: string }
+  RowsList: { run?: string }
+  RowsNative: { run?: string }
   Runner: undefined
   Account: undefined
 }
@@ -294,6 +296,8 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
   // The pane's width each time the window turns, for the local test setup's log (the device walk waits on it).
   useEffect(() => { if (source) note?.('runner: dock', { width, height, pane: dock }) }, [source, width, height, dock])
   const nav = useNavigationContainerRef<Screens>()
+  // A test build's check of the system's own tab bar (ov-2088).
+  const TabFrame = testSetup?.useTabFrame() ?? null
   const [page, setPage] = useState<string | undefined>(undefined)
   // The Board's tab, kept while another screen shows.
   const [boardTab, setBoardTab] = useState<string | null>(null)
@@ -343,6 +347,13 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
     <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={dock !== null && page === 'Ticket' && pagePrimary} onOpenNeeds={onOpenNeeds}
       onOpenTicket={onOpenTicket} onOpenLanding={onOpenLanding} age={age} notTaken={needsWords.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
   )
+  if (TabFrame) {
+    return (
+      <GlacierContext.Provider value={glacier}>
+        <SafeAreaProvider><TabFrame dock={dock} pane={pane} words={words} boardWords={boardWords} workspace={workspace} theme={theme} /></SafeAreaProvider>
+      </GlacierContext.Provider>
+    )
+  }
   return (
     <GlacierContext.Provider value={glacier}>
       {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board' && !whole} pane={dock !== null || open} wanted={wanted} onWanted={found} />}
