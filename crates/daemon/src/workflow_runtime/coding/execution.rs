@@ -169,7 +169,7 @@ impl Exec {
             let Some(pool) = Pool::of(&stored.effect, item).filter(|pool| *pool != Pool::Landing) else { return Ok(None) };
             let named = !line.is_empty()
                 && self.store.workflow_item_task(&state.workspace, &stored.effect.item)?.is_some_and(|task| line.contains(&task));
-            Ok(Some((pool, if named && !item.resumed { SlotClass::BuildLine } else { item.slot_class() })))
+            Ok(Some((pool, state.slot_class(&stored.effect.item, named))))
         }).collect()
     }
 

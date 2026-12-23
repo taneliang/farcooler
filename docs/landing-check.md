@@ -258,7 +258,8 @@ outside its own crates, or breaks a walk it doesn't reach, can pass its landing 
   does not wait for CI, or a hand push. CI's run on main is the proof.
 
 When main is red, the manager marks the fix: `farcooler workflow red-main-fix <workspace>
-<ticket> on` (ov-1567). The marked ticket keeps building while landing checks run. Its landing
+<ticket> on` (ov-1567). The marked ticket takes the next free slot, ahead of all
+other waiting work (ov-2070), and keeps building while landing checks run. Its landing
 group then takes the next turn on the target, ahead of groups that were waiting, across boards
 too. The mark clears when the ticket finishes, is cancelled, or follows another ticket's run.
 `farcooler plan` shows it. A failing test that also fails on the landing base files a `Red main:`

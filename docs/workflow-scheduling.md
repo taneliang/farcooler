@@ -74,11 +74,17 @@ restarting a run. A run already building keeps its slot.
 Slots are given by class first, across all boards, and in board order within a
 class:
 
-1. Cards named by hand with `task line --build`.
-2. Tickets sent back from the landing only to rebase onto a newer base. They
+1. The ticket marked with `workflow red-main-fix`. Nothing else lands until main
+   is green.
+2. Runs a runner update or restart interrupted. They had a slot already.
+3. Cards named by hand with `task line --build`.
+4. Tickets sent back from the landing only to rebase onto a newer base. They
    have passed their gates and are the closest work to landing.
-3. Other tickets sent back or retried.
-4. New work.
+5. Other tickets sent back or retried.
+6. New work.
+
+A marked ticket not yet started also starts before other To Do tickets, and a
+fixed start budget does not hold it. A load limit and its start gap still do.
 
 No running step is stopped to make room. `workflow get` gives each waiting
 step's `order` and `place_reason`, and the plan says the same on the ticket's

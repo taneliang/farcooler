@@ -222,8 +222,11 @@ impl Runtime {
             // A stop and a wait take no place; everything else waits for a free place in its own pool, so a
             // landing group or a provision never waits behind a build (ov-1198).
             let pool = Pool::of(&effect, item);
+            // The red-main fix takes even a place kept for an interrupted step (ov-2070).
+            let marked = state.red_main_fix.as_deref() == Some(effect.item.as_str());
+            let kept_before = if marked { 0 } else { kept.iter().filter(|k| Some(**k) == pool).count() };
             if let Some(pool) = pool
-                && running.iter().filter(|j| j.pool == Some(pool)).count() + kept.iter().filter(|k| **k == pool).count()
+                && running.iter().filter(|j| j.pool == Some(pool)).count() + kept_before
                     >= self.places().cap(pool)
             {
                 let mut placed = Placed::new(workspace, &effect, pool);
@@ -232,10 +235,11 @@ impl Runtime {
                 continue;
             }
             let mut hold = |why: &str| { held.insert((workspace.clone(), effect.item.clone()), (effect.created_ms, why.into())); };
-            // A resumed step held back below keeps its place, so a waiting step cannot take it meanwhile (ov-1955).
-            let resumed = item.resumed && pool.is_some();
+            // A resumed step or the red-main fix held back below keeps its place, so a waiting step cannot take it
+            // meanwhile (ov-1955, ov-2070).
+            let keeps_place = (item.resumed || marked) && pool.is_some();
             if self.restart_pacing.delayed(workspace, &effect) {
-                if resumed { kept.extend(pool); }
+                if keeps_place { kept.extend(pool); }
                 hold(places::PACED_RESTART);
                 if let Some(pool) = pool {
                     let mut placed = Placed::new(workspace, &effect, pool);
@@ -246,7 +250,7 @@ impl Runtime {
             }
             let tree = self.effect_tree(workspace, &effect);
             let Ok(tree) = self.tree_lock(&tree).try_read_owned() else {
-                if resumed { kept.extend(pool); }
+                if keeps_place { kept.extend(pool); }
                 hold(places::TREE_BUSY);
                 continue
             };

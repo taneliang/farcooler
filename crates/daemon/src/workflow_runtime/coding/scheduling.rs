@@ -94,6 +94,9 @@ impl Runtime {
             .flat_map(|s| s.items.values()).filter(|i| active(i)).count();
         let budgets: Vec<_> = configs.values().filter_map(|c| c.definition.start_policy.as_ref()).map(|p| &p.budget).collect();
         let start_gap_ms = budgets.iter().filter_map(|b| b.start_gap_ms()).max();
+        // The boards share one start allowance, so the board with the red-main fix is read first (ov-2070).
+        let mut workspaces: Vec<_> = workspaces.iter().collect();
+        workspaces.sort_by_key(|w| !scan.boards.get(*w).and_then(|b| b.state.as_ref()).is_some_and(|s| s.red_main_fix.is_some()));
         for workspace in workspaces {
             if self.shutdown.as_ref().is_some_and(|s| *s.borrow()) { return Ok(()); }
             if self.service_mode && self.store.workflow_board_deleted(workspace)? { continue; }
@@ -116,7 +119,7 @@ impl Runtime {
                 let mut starts: Vec<_> = keys.iter().filter(|key| startable(key)).cloned().collect();
                 if starts.len() > 1 {
                     let order = self.board_order(state)?;
-                    starts.sort_by_key(|key| order.get(key).copied().unwrap_or(usize::MAX));
+                    starts.sort_by_key(|key| (state.red_main_fix.as_ref() != Some(key), order.get(key).copied().unwrap_or(usize::MAX)));
                     let mut ordered = starts.into_iter();
                     // Keep the existing scan order of auto-queue commands.
                     for key in keys.iter_mut().filter(|key| startable(key)) {
@@ -139,10 +142,12 @@ impl Runtime {
                     if removed_member || !item.definition.is_ticket() || item.follows.is_some() || item.phase != Phase::WaitingApproval
                         || !policy.columns.contains(&item.definition.stages[item.stage].id) { continue; }
                     // Active runs consume budget even while waiting for an execution slot.
-                    // All published machine constraints apply together.
+                    // All published machine constraints apply together. The red-main fix passes only a fixed count of
+                    // runs: waiting for one to finish, it would miss the slots freed meanwhile (ov-2070).
+                    let marked = state.red_main_fix.as_deref() == Some(key.as_str());
                     if start_gap_ms.is_some_and(|gap| scan.last_start_ms.is_some_and(|last|
                         now_ms < last || (now_ms.saturating_sub(last) as u64) < gap))
-                        || !budgets.iter().all(|b| b.permits(busy, load))
+                        || !budgets.iter().all(|b| (marked && matches!(b, Budget::Fixed(_))) || b.permits(busy, load))
                         || file_conflict(&scan.boards, &configs, workspace, &key, policy)
                         || !self.dependencies_ready(workspace, &key, policy, state)? { continue; }
                     let ordinal = state.items.values().filter(|i| !i.definition.is_ticket() && i.group_of.is_none()).count() + state.archive.len();
@@ -573,6 +578,146 @@ mod tests {
         runtime.launch_ready(boards, 104, &mut running, &mut futures, &mut count).await.unwrap();
         let agents: Vec<_> = running.iter().filter(|job| job.pool == Some(Pool::Agent)).map(|job| job.effect.item.clone()).collect();
         assert_eq!(agents, std::slice::from_ref(&rebase.key));
+    }
+
+    /// ov-2070: with the only slot taken, an interrupted run, a rebase and a ticket sent back all wait before
+    /// a build that is then marked as the red-main fix. The mark puts it first, and it gets the next slot.
+    #[tokio::test]
+    async fn ov_2070_the_red_main_fix_takes_the_next_free_slot() {
+        let (_dir, mut runtime) = super::super::coding_verbs_tests::lander("pass").await;
+        runtime.set_effect_cap(2);
+        let (workspace, tasks) = todo_cards(&runtime, &["holder", "interrupted", "rebase", "sent back", "fix"]);
+        let [holder, interrupted, rebase, sent_back, fix] = tasks.as_slice() else { unreachable!() };
+        let definition = super::super::coding_verbs_tests::batched_push(&runtime, "any", 60_000);
+        let boards = std::slice::from_ref(&workspace);
+        let (mut running, mut futures, mut count) = (Vec::new(), Vec::new(), 0);
+        let enqueue = |runtime: &mut Runtime, key: &str| {
+            super::super::concurrency_tests::enqueue_item(runtime, &workspace, key, definition.clone());
+            pass(runtime, &workspace, key);
+        };
+        for task in [holder, interrupted] { enqueue(&mut runtime, &task.key); }
+        runtime.launch_ready(boards, 100, &mut running, &mut futures, &mut count).await.unwrap();
+        assert_eq!(running.len(), 2);
+        runtime.set_effect_cap(1);
+        let at = running.iter().position(|job| job.effect.item == interrupted.key).unwrap();
+        let job = running.remove(at);
+        runtime.activities.lock().unwrap().remove(&(workspace.clone(), job.effect.id.clone()));
+        assert!(runtime.observe(&workspace, &job.effect, Outcome::Interrupted, false, 101).unwrap());
+
+        // Both have passed their build and check, and wait to join.
+        for task in [rebase, sent_back] {
+            enqueue(&mut runtime, &task.key);
+            pass(&runtime, &workspace, &task.key);
+            pass(&runtime, &workspace, &task.key);
+        }
+        for command in [
+            Command::RefreshJoin { item: rebase.key.clone(), previous: "a".repeat(40), base: "b".repeat(40),
+                result: JoinRefresh::Conflict { paths: vec!["shared.txt".into()] } },
+            Command::SendBack { item: sent_back.key.clone(), reason: "Fix the label.".into() },
+        ] {
+            assert!(runtime.internal(&workspace, command, Grant::Controller, 102).unwrap().result.is_ok());
+        }
+        enqueue(&mut runtime, &fix.key);
+
+        let line = |runtime: &Runtime| -> Vec<(String, String)> {
+            let read = runtime.read_get(&workspace).unwrap();
+            read["places"]["waiting"].as_array().unwrap().iter().filter(|row| row["pool"] == "agent")
+                .map(|row| (row["item"].as_str().unwrap().into(), row["order"].as_str().unwrap().into())).collect()
+        };
+        let row = |task: &farcooler_store::models::Task, order: &str| (task.key.clone(), order.to_owned());
+        let mut expected = vec![row(interrupted, "resumed"), row(rebase, "rebase"), row(sent_back, "sent_back"),
+            row(fix, "new")];
+        assert_eq!(line(&runtime), expected);
+        assert!(runtime.internal(&workspace, Command::SetRedMainFix { item: fix.key.clone(), enabled: true },
+            Grant::Controller, 103).unwrap().result.is_ok());
+        expected.pop();
+        expected.insert(0, row(fix, "red_main_fix"));
+        assert_eq!(line(&runtime), expected);
+
+        // The live line and the plan, which has no runner to ask, both say why it goes first.
+        let why = "It goes first: it is marked as the fix for red main";
+        let read = runtime.read_get(&workspace).unwrap();
+        let text = read["state"]["items"][&fix.key]["execution"]["text"].as_str().unwrap();
+        assert!(text.contains("Place in line: 1.") && text.contains(why), "{text}");
+        let mut stored = runtime.state(&workspace).unwrap().unwrap();
+        super::super::project_slot_places(&runtime.store, &mut stored).unwrap();
+        let text = &stored.items[&fix.key].execution.as_ref().unwrap().text;
+        assert!(text.contains(why), "{text}");
+
+        runtime.launch_ready(boards, 104, &mut running, &mut futures, &mut count).await.unwrap();
+        let agents = |running: &[Running]| -> Vec<String> {
+            running.iter().filter(|job| job.pool == Some(Pool::Agent)).map(|job| job.effect.item.clone()).collect()
+        };
+        assert_eq!(agents(&running), std::slice::from_ref(&holder.key), "the mark stops no running ticket");
+        assert!(!*running[0].cancel.borrow());
+        let finished = running.remove(0);
+        runtime.activities.lock().unwrap().remove(&(workspace.clone(), finished.effect.id.clone()));
+        assert!(runtime.observe(&workspace, &finished.effect, Outcome::Passed(Evidence { candidate: "c".repeat(40),
+            manifest: "manifest".into(), receipt: "receipt".into(), policy_pin: finished.effect.policy_pin.clone() }), false, 105).unwrap());
+        // Its worktree is briefly in use: the slot is kept for it, not given to the next in line.
+        let effect = runtime.store.workflow_dispatch_effects(&workspace, &[]).unwrap().into_iter()
+            .find(|stored| stored.active && stored.effect.item == fix.key).unwrap().effect;
+        let busy = runtime.tree_lock(&runtime.effect_tree(&workspace, &effect)).try_write_owned().unwrap();
+        runtime.launch_ready(boards, 106, &mut running, &mut futures, &mut count).await.unwrap();
+        assert!(agents(&running).is_empty(), "{:?}", agents(&running));
+        drop(busy);
+        runtime.launch_ready(boards, 107, &mut running, &mut futures, &mut count).await.unwrap();
+        assert_eq!(agents(&running), std::slice::from_ref(&fix.key));
+    }
+
+    /// ov-2070: an agent's review that waited longer gives the next slot to the red-main fix's build.
+    #[tokio::test]
+    async fn ov_2070_the_red_main_fix_goes_before_a_waiting_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut runtime = Runtime::create(&dir.path().join("runtime")).await.unwrap();
+        runtime.set_effect_cap(1);
+        let mut definition = coding_definition(true);
+        definition.stages.retain(|stage| matches!(stage.kind, StageKind::Build | StageKind::Review(_)));
+        for stage in &mut definition.stages {
+            if matches!(stage.kind, StageKind::Review(_)) { stage.kind = StageKind::Review(Reviewer::Agent); }
+        }
+        let boards = ["w".into()];
+        let (mut running, mut futures, mut count) = (Vec::new(), Vec::new(), 0);
+        super::super::concurrency_tests::enqueue_item(&mut runtime, "w", "a-review", definition.clone());
+        complete(&runtime, "a-review", 10);
+        super::super::concurrency_tests::enqueue_item(&mut runtime, "w", "b-fix", definition);
+        assert!(super::super::coding_verbs_tests::set_red_main_fix(&runtime, "b-fix", true));
+        runtime.launch_ready(&boards, 100, &mut running, &mut futures, &mut count).await.unwrap();
+        assert_eq!(running.iter().map(|job| job.effect.item.as_str()).collect::<Vec<_>>(), ["b-fix"]);
+        let waiting: Vec<_> = runtime.places().waiting.iter().map(|p| (p.item.clone(), p.kind.clone())).collect();
+        assert_eq!(waiting, [("a-review".into(), EffectKind::Execute(StageKind::Review(Reviewer::Agent)))]);
+    }
+
+    /// ov-2070: a red-main fix still in To Do starts before the other tickets, on any board, and does not wait for a
+    /// fixed count of runs. A load limit still holds it.
+    #[tokio::test]
+    async fn ov_2070_the_red_main_fix_starts_first_and_past_a_fixed_budget() {
+        use super::super::coding_verbs_tests::set_red_main_fix;
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = Runtime::create(&dir.path().join("fixed")).await.unwrap();
+        let started = |runtime: &Runtime, workspace: &str| -> Vec<String> {
+            runtime.state(workspace).unwrap().unwrap().items.iter().filter(|(_, item)| active(item)).map(|(key, _)| key.clone()).collect()
+        };
+        publish(&runtime, build_only(Budget::Fixed(1)));
+        track(&runtime, &["a", "b", "c"]);
+        let boards = ["w".into()];
+        runtime.schedule_with_load(&boards, 100, Some(0)).unwrap();
+        assert_eq!(started(&runtime, "w"), ["a"]);
+        assert!(set_red_main_fix(&runtime, "c", true));
+        runtime.schedule_with_load(&boards, 101, Some(0)).unwrap();
+        assert_eq!(started(&runtime, "w"), ["a", "c"], "only the marked ticket passes the full budget");
+
+        let runtime = Runtime::create(&dir.path().join("load")).await.unwrap();
+        let boards: [String; 2] = ["v".into(), "w".into()];
+        for board in &boards {
+            publish_on(&runtime, board, build_only(Budget::Load { below_milli: 1_000, min_start_gap_ms: 60_000 }));
+            runtime.track_tickets(&["a", "b"].map(|key| (board.clone(), key.into(), "todo".into()))).unwrap();
+        }
+        assert!(set_red_main_fix(&runtime, "b", true));
+        runtime.schedule_with_load(&boards, 100, Some(1_000)).unwrap();
+        assert!(started(&runtime, "w").is_empty(), "the load limit protects the machine");
+        runtime.schedule_with_load(&boards, 101, Some(0)).unwrap();
+        assert_eq!((started(&runtime, "v"), started(&runtime, "w")), (vec![], vec!["b".into()]));
     }
 
     /// ov-1955: five builds hold all five slots when a runner update interrupts them. After the update every one
