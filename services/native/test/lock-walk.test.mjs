@@ -54,7 +54,7 @@ async function walk(lets, { update = false } = {}) {
     writeFileSync(join(temp, 'throwaway-update-key/private-key.pem'), generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }))
   }
   const { code, said } = await run('bash', ['-e', '-c', commands], {
-    ...core, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, GITHUB_ENV: join(temp, 'env'), LAST: '0', FC_TEST_BUILD: '1', FC_UPDATE_SIGNING_KEY: '',
+    ...core, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, GITHUB_ENV: join(temp, 'env'), LAST: '0', FC_TEST_BUILD: '1', FC_TEST_UPDATE_KEY: '',
     LOCAL_PORT: String(await freePort()), LOCK_WAIT: '5', UPDATE_SETTLE: '0', PHONE_STATE: join(temp, 'phone.json'), PHONE_LETS: JSON.stringify(lets),
   })
   const summary = (await run(process.execPath, ['scripts/android-summary.mjs', join(temp, 'walk')], { RUNNER_TEMP: temp })).said

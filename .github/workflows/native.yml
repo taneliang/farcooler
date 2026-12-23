@@ -343,7 +343,7 @@ jobs:
         if: ${{ !cancelled() && steps.phone.outcome == 'success' }}
         run: |
           key=$RUNNER_TEMP/throwaway-update-key/private-key.pem
-          if [ -f "$key" ]; then export FC_UPDATE_SIGNING_KEY=$key; fi
+          if [ -f "$key" ]; then export FC_TEST_UPDATE_KEY=$key; fi
           scripts/lock-walk.sh "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/walk/lock"
           node scripts/lap.mjs lock
       - name: Boot the tablet

@@ -9,7 +9,7 @@
 #   2. pass only if every try was refused, none merely slow, no request reached
 #      the computer, and the page came back after the try made while the app
 #      was too busy to refuse it
-#   3. with FC_UPDATE_SIGNING_KEY (the key for the certificate the APK pins),
+#   3. with FC_TEST_UPDATE_KEY (the throwaway key for the certificate the APK pins),
 #      publish the same JavaScript as an update and do it again: the page is
 #      then a file in the app's data folder, where file access has to stay on
 #
@@ -99,10 +99,11 @@ adb shell settings put global hide_error_dialogs 1
 echo "== the installed build's own pages"
 try lock-embedded file:///android_asset/
 
-if [ "${FC_UPDATE_SIGNING_KEY:-}" ]; then
+if [ "${FC_TEST_UPDATE_KEY:-}" ]; then
   echo "== an update's pages"
   (cd "$here" && FC_TEST_BUILD=1 node local/publish.mjs --platform android --message 'the page lock' > "$shots/publish.log")
   update=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8").trim().split("\n").at(-1)).dir' "$shots/publish.log")
+  node "$here/scripts/sign-test-update.mjs" "$update" --key "$FC_TEST_UPDATE_KEY" >> "$shots/publish.log"
   launched=$(count launched)
   assets=$(count asset)
   adb shell am force-stop $pkg
