@@ -19,20 +19,24 @@ after(() => rmSync(scratch, { recursive: true, force: true }))
 
 const exec = (file, args, opts) => new Promise(done => execFile(file, args, { maxBuffer: 1 << 26, ...opts }, (error, stdout, stderr) => done({ code: error ? error.code : 0, said: stdout + stderr })))
 
+// The iPhone's icon is the web client's, beside the app's directory (ov-2067).
+const icon = JSON.parse(readFileSync(join(app, 'app.json'), 'utf8')).expo.ios.icon
+cpSync(resolve(app, icon), resolve(scratch, 'app', icon))
+
 /// `expo prebuild` on a copy of the app, with app.json as `change` leaves it.
-async function prebuild(name, change = () => {}, { flag, platform = 'android' } = {}) {
+async function prebuild(name, change = () => {}, { flag, platform = 'android', certificate = true } = {}) {
   const dir = join(scratch, name)
   mkdirSync(join(dir, 'certs'), { recursive: true })
   for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'test-build.js']) copyFileSync(join(app, file), join(dir, file))
   cpSync(join(app, 'modules'), join(dir, 'modules'), { recursive: true })
   symlinkSync(join(app, 'node_modules'), join(dir, 'node_modules'))
-  writeFileSync(join(dir, 'certs/certificate.pem'), 'not read by prebuild\n')
+  if (certificate) writeFileSync(join(dir, 'certs/certificate.pem'), 'not read by prebuild\n')
   const config = JSON.parse(readFileSync(join(app, 'app.json'), 'utf8'))
   change(config.expo)
   writeFileSync(join(dir, 'app.json'), JSON.stringify(config))
   const { FC_TEST_BUILD: _, ...env } = process.env
   const ran = await exec('npx', ['expo', 'prebuild', '--platform', platform, '--no-install'], { cwd: dir, env: { ...env, CI: '1', ...(flag ? { FC_TEST_BUILD: flag } : {}) } })
-  return { ...ran, manifest: () => readFileSync(join(dir, 'android/app/src/main/AndroidManifest.xml'), 'utf8') }
+  return { ...ran, dir, manifest: () => readFileSync(join(dir, 'android/app/src/main/AndroidManifest.xml'), 'utf8') }
 }
 const properties = expo => expo.plugins.find(p => p[0] === 'expo-build-properties')[1].android
 
@@ -146,4 +150,16 @@ test('an update for the real app is published only for an https address', async 
     assert.equal(code, 2)
     assert.match(said, /--origin https:/)
   }
+})
+
+// What TestFlight gets until the owner commits a certificate (ov-2067).
+test('with no certificate the iPhone app is still fit for release, with updates off', async () => {
+  const { code, said, dir } = await prebuild('ios-uncertified', undefined, { platform: 'ios', certificate: false })
+  assert.equal(code, 0, said)
+  const expo = readFileSync(join(dir, 'ios/FarCooler/Supporting/Expo.plist'), 'utf8')
+  assert.match(expo, /<key>EXUpdatesEnabled<\/key>\s*<false\/>/)
+  assert.match(expo, /<key>EXUpdatesURL<\/key>\s*<string>https:\/\//)
+  const info = readFileSync(join(dir, 'ios/FarCooler/Info.plist'), 'utf8')
+  assert.match(info, /<key>NSAllowsLocalNetworking<\/key>\s*<false\/>/)
+  assert.match(info, /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/)
 })

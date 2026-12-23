@@ -50,7 +50,8 @@ the upload. If the old Swift Far Cooler (Canary) is on the phone, delete it
 first: this replaces it, and its old data is no use to the new app. A build stops
 working after 90 days, so upload again before then.
 
-Expect the spike: it opens on example data. Passkey sign-in on iPhone is ov-2053.
+Expect the spike: it opens on example data, and can't open a `farcooler web`
+address, which is plain HTTP (ov-2049). Passkey sign-in on iPhone is ov-2053.
 
 **Each new version is a new upload.** Until you make the update-signing key
 (ov-2007), a build takes no over-the-air updates at all.
@@ -136,14 +137,16 @@ The landing engine holds that login; agents don't (ov-1943).
 
 ## Checked here
 
-- `npm test` in `services/native`: 54 pass, 4 skipped (three need the core's wasm
+- `npm test` in `services/native`: 97 pass, 5 skipped (four need the core's wasm
   built, one needs Java). The new `testflight.test.mjs` runs the check against a
   stand-in for Apple's API, and the whole signing script against stand-ins for
   Apple's tools: good uploads, eleven refusals that upload nothing, and an
   upload tool that fails four ways, two of them ending with 0, and once says
   neither that it worked nor that it failed.
 - A real `expo prebuild` for iOS: the bundle ID, icon, encryption answer,
-  entitlements, and updates off.
+  entitlements, and updates off. ov-2049's release checks pass on it: no
+  cleartext, and an https update address. `release-profile.test.mjs` repeats
+  this with no certificate committed, as TestFlight will get it.
 - `tsc`, `actionlint`, and the secrets, lock, capacity, concurrency and landing
   policy checks with their self-tests.
 - The API paths, filters and values, against Apple's reference.
