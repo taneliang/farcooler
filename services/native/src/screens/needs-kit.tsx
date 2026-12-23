@@ -1,7 +1,8 @@
 /// Needs you's kit in the app (ov-2005): what Android and iOS draw their own
 /// way for the shared screen (shared/Needs.tsx). The list is a FlatList, which
 /// a touch drives: a tap opens an item, so the list has no keyboard row; the
-/// glyph is a dot, filled while an agent asks; loading is the spinner.
+/// glyph is a dot, filled in its status's colour once an agent asks, is done or
+/// failed; loading is the spinner. The Board's kit draws with both too.
 
 import { useImperativeHandle, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native'
@@ -20,14 +21,13 @@ function List(props: NeedsListProps): ReactNode {
   )
 }
 
-function Glyph({ status }: { status: string }): ReactNode {
+export function Glyph({ status }: { status: string }): ReactNode {
   const t = useTheme()
-  const ask = status === 'ask'
-  const color = ask ? t.warn : t.textFaint
-  return <View style={[styles.glyph, { borderColor: color, backgroundColor: ask ? color : t.bgPanel }]} />
+  const filled = status === 'ask' ? t.warn : status === 'done' ? t.ok : status === 'fail' ? t.danger : null
+  return <View style={[styles.glyph, { borderColor: filled ?? t.textFaint, backgroundColor: filled ?? t.bgPanel }]} />
 }
 
-function Loading({ label }: { label: string }): ReactNode {
+export function Loading({ label }: { label: string }): ReactNode {
   const t = useTheme()
   return <View style={styles.center}><ActivityIndicator /><Text style={{ color: t.textMuted, fontSize: 15 }}>{label}</Text></View>
 }

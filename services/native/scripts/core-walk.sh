@@ -5,8 +5,7 @@
 #   1. install the release APK (built after `npm run core`, so fc-web is in it)
 #   2. launch: the app waits for the hidden core's first answers (`core: start`
 #      in the log: the wasm's load and the first four calls)
-#   3. screenshot Needs you and the Board natively, and Glacier's in DOM
-#      components, all drawn from the core's answers
+#   3. screenshot Needs you and the Board, both drawn from the core's answers
 #   4. measure: farcooler-spike-test://core?run=1 makes each call 50 times
 #      (`core: cost`), then screenshot the figures
 #
@@ -62,9 +61,6 @@ shot android-core-native-needs
 open 'farcooler-spike-test://board'
 sleep 20
 shot android-core-native-board
-open 'farcooler-spike-test://web-board'
-sleep 60
-shot android-core-dom-board
 
 costs=$(count 'core: cost')
 open 'farcooler-spike-test://core?run=1'

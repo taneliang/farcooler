@@ -179,7 +179,7 @@ try {
   })
   const glacier = nativeGlacier(source.transport)
   stopping.push(async () => { source.dispose(); glacier.dispose() })
-  // What the Needs you screen opens: the `needs` topic (useTopic), and NativeBoard's first tab of the runner's workspace.
+  // What the Needs you screen opens: the `needs` topic (useTopic), and the Board's first tab of the runner's workspace.
   glacier.sync.want({ kind: 'needs' })
   const state = () => glacier.store.read()
   const titles = () => [...state().server.need.byId.values()].map(need => need.title)

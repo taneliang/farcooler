@@ -2,9 +2,6 @@
 /// in-memory runner, speaking the push protocol, with what the core made of
 /// the fixture (fixture.ts) on its topics. An answer is taken: the item leaves
 /// the `needs` topic as a delta, as a real runner's `needs_you_changed` would.
-/// Used by the native screens and by each DOM component (a DOM component is
-/// its own JavaScript world: it makes its own copy from the same answers, as a
-/// second browser tab would).
 
 import type { Changes } from '@farcooler/glacier-core/protocol/messages'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'

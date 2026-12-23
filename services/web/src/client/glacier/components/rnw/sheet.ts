@@ -9,7 +9,7 @@
 /// reverts its element resets inside a shared screen (`.g-rn`).
 ///
 /// It must run before react-native-web loads, whose StyleSheet asks for the
-/// sheet as the module loads: screens/needs-kit.tsx imports it first.
+/// sheet as the module loads: each screen's kit (screens/needs-kit.tsx, board-kit.tsx) imports it first.
 
 const ID = 'react-native-stylesheet'
 

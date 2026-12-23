@@ -20,6 +20,7 @@
 ///   names it. Enter opens it. The active row is held by its key
 ///   (`activeKey`) and found again each render, so it stays on the same
 ///   entity when rows are added, dropped or paged in above it.
+/// - `pin` (the Board): the head of the group being read stays at the top.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 
@@ -51,6 +52,11 @@ export interface VirtualListProps {
   /// never scrolls, so it asks here, again each time the rows, the height or
   /// this changes, until the view is full or there is no more.
   nextPage?: string | null
+  /// For a list of `rowHeight` rows: the group the row `top` is in, whose head
+  /// stays at the list's top once it has scrolled, until the next group
+  /// pushes it out. A copy, hidden from a screen reader, which has the head
+  /// in its place in the list.
+  pin?(top: number): { head: ReactNode; from: number; to: number } | null
   /// Rows drawn beyond each edge of the view, in px.
   overscan?: number
   className?: string
@@ -346,8 +352,15 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       props.onEdge(event.key === 'j' || event.key === 'ArrowDown' ? 1 : -1)
       return
     }
-    const top = extent.reveal(next, node.scrollTop, node.clientHeight)
-    if (top !== node.scrollTop) node.scrollTop = top
+    // A row above comes up to the pinned head's foot, not behind it.
+    const under = props.pin && rowHeight ? rowHeight : 0
+    const top = Math.max(0, extent.reveal(next, node.scrollTop + under, node.clientHeight - under) - under)
+    if (top !== node.scrollTop) {
+      node.scrollTop = top
+      // Drawn for where it is now, the pinned head too: the scroll's own event finds nothing left to draw.
+      view.current = { ...view.current, top: node.scrollTop }
+      redraw()
+    }
     stuck.current = anchor === 'bottom' && next === count - 1
     props.onActive(keyOf(next), next)
   }
@@ -374,6 +387,7 @@ export function VirtualList(props: VirtualListProps): ReactNode {
   for (let i = start; i < end; i++) draw(i)
   if (active >= end && active < count) draw(active)
 
+  const pinned = props.pin && count && top > 0 ? props.pin(extent.indexAt(top)) : null
   return (
     <div
       ref={hold}
@@ -387,7 +401,14 @@ export function VirtualList(props: VirtualListProps): ReactNode {
       onScroll={onScroll}
       onKeyDown={onKeyDown}
     >
-      <div className="v-space" style={rowHeight === undefined ? undefined : { height: extent.total }}>{rows}</div>
+      <div className="v-space" style={rowHeight === undefined ? undefined : { height: extent.total }}>
+        {rows}
+        {pinned && (
+          <div className="v-pin" aria-hidden style={{ top: extent.offsetOf(pinned.from), height: extent.offsetOf(pinned.to) - extent.offsetOf(pinned.from) }}>
+            <div style={{ height: rowHeight }}>{pinned.head}</div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

@@ -21,6 +21,9 @@
 .v-list:not(:focus-within) .v-row [data-active]:not([data-active="false"], [data-opened], [aria-current], :hover) { background: none; }
 .v-list:not(:focus-within) .v-row .g-landing-row[data-gate][data-active]:not([data-active="false"], [data-opened], :hover) { background: var(--bg-card); }
 .v-space { position: relative; width: 100%; }
+/* As tall as its group, so the browser keeps the head in it at the top and pushes it out with it. */
+.v-pin { position: absolute; z-index: 1; left: 0; right: 0; pointer-events: none; }
+.v-pin > div { position: sticky; top: 0; }
 .v-row { position: absolute; top: 0; left: 0; right: 0; contain: layout style; }
 
 .g-screen { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-panel); color: var(--text); font: var(--fs-body)/var(--lh-body) var(--font-ui); }
@@ -55,6 +58,8 @@
    they fill, not for the space left under the loading rows (ov-1834). */
 .g-board .g-body > .ui-empty, .g-board .g-body > .ui-skeleton { position: absolute; z-index: 1; top: 0; left: 0; right: 0; margin: var(--sp-2) var(--list-inset); }
 .g-board .v-row { left: var(--list-inset); right: var(--list-inset); }
+.g-board .v-pin { left: var(--list-inset); right: var(--list-inset); }
+.g-board .v-pin > div { background: var(--bg-panel); pointer-events: auto; }
 .g-group { box-sizing: border-box; display: flex; align-items: flex-end; gap: var(--sp-2); height: 100%; padding: 0 var(--sp-4) var(--sp-1); color: var(--text-muted); font-size: var(--fs-sm); font-weight: var(--w-strong); }
 .g-group-count { color: var(--text-faint); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
 .g-ticket { height: 100%; }

@@ -1,13 +1,12 @@
 // Metro for the app (ov-1945, ov-1961). Glacier's model is services/glacier-core,
 // imported as '@farcooler/glacier-core/<layer>/<file>' (tsconfig.json's `paths`
-// says the same to tsc). Needs you is one screen for the app and the web
-// (src/shared, ov-2005), which the web imports as '@farcooler/screens/<file>':
-// the DOM component that draws the web's Board reaches it that way too. Until
-// the Board is native (ov-1945's plan, ticket 10) that DOM component draws the
-// web client's own screen, imported as '@farcooler/web-client/<file>' from
-// services/web/src/client, which stays where it is. Metro watches both, and
-// every package either imports resolves from this app's node_modules, so there
-// is one React.
+// says the same to tsc). Needs you and the Board are one screen each for the
+// app and the web (src/shared, ov-2005, ov-2071), which the web imports as
+// '@farcooler/screens/<file>'. The hidden core reads a runner by the web
+// client's own link, imported as '@farcooler/web-client/<file>' from
+// services/web/src/client, which reaches those screens by that name too. Metro
+// watches both, and every package either imports resolves from this app's
+// node_modules, so there is one React.
 //
 // `fc-web` and `fc-web-bytes` are the core's wasm and its glue for the hidden DOM
 // component (src/dom/GlacierCore.tsx, ov-1963), which scripts/core-module.mjs

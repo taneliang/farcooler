@@ -3,7 +3,7 @@
 # test setup (local/server.mjs) on :8787:
 #
 #   1. install the release APK and let it post notifications
-#   2. screenshot Needs you natively, then Glacier's Needs you and Board in DOM components
+#   2. screenshot Needs you and the Board
 #   3. run the device checks (session key, push, update, passkey) and screenshot
 #      them and the notification shade
 #   4. the over-the-air check: change only src/build-note.ts, publish it, and
@@ -63,9 +63,9 @@ launched=$(count launched)
 open 'farcooler-spike-test://needs'
 sleep 60
 shot android-native-needs
-open 'farcooler-spike-test://web-board'
-sleep 90
-shot android-dom-board
+open 'farcooler-spike-test://board'
+sleep 20
+shot android-native-board
 
 open 'farcooler-spike-test://device?run=1'
 want 'device: passkey' 1 900

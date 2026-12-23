@@ -1,7 +1,6 @@
 /// The app (ov-1945, ov-1963): a native stack over Needs you and the Board,
-/// and, in a test build, the test setup's checks (test-setup/). Needs you is the one
-/// screen the web draws too (shared/Needs.tsx, ov-2005); the Board is in React
-/// Native and as Glacier's own screen in a DOM component.
+/// and, in a test build, the test setup's checks (test-setup/). Both are the
+/// screens the web draws too (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071).
 ///
 /// The orchestrator pane is the main surface (ov-1981, R-159). The frame is the
 /// web's too (shared/Frame.tsx, ov-2025): from 744 px the pane is docked beside
@@ -16,8 +15,7 @@
 /// Opened as `farcooler-spike://runner?at=<launch address>` (ov-1964), the
 /// native screens read a real runner instead, through `farcooler web` and
 /// Glacier's push transport (runner/), once the owner says so: the link only asks
-/// (ov-2045, runner/choice.ts). The DOM screens stay on the fixture:
-/// each is its own JavaScript world, and gets the fixture's answers as props.
+/// (ov-2045, runner/choice.ts).
 
 import { DefaultTheme, DarkTheme, NavigationContainer, useNavigationContainerRef, type LinkingOptions } from '@react-navigation/native'
 import { useHeaderHeight } from '@react-navigation/elements'
@@ -32,11 +30,9 @@ import { GlacierContext, useSelector } from '@farcooler/glacier-core/select/hook
 import { narrowPage } from '@farcooler/glacier-core/select/layout'
 import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
-import type { BoardWords } from '@farcooler/web-client/glacier/screens/Board'
 import { age } from './age'
 import type { Bridge } from './core/bridge'
 import { CoreProvider, useCore } from './core/CoreProvider'
-import { BoardPage } from './dom/pages'
 import { boardRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { isOrchestrator, linkPaths } from './links'
@@ -45,8 +41,9 @@ import { cancelled, confirmed, launched, linked, originOf, START } from './runne
 import { addressOf, runnerSource, workspaceOf, type RunnerSource } from './runner/source'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
-import { NativeBoard } from './screens/NativeBoard'
+import { boardKit } from './screens/board-kit'
 import { needsKit } from './screens/needs-kit'
+import { Board, type BoardWords } from './shared/Board'
 import { Frame, useLayout } from './shared/Frame'
 import { Needs } from './shared/Needs'
 import { useTheme } from './shared/theme'
@@ -61,7 +58,6 @@ type Screens = {
   Home: undefined
   Needs: undefined
   Board: undefined
-  WebBoard: undefined
   Ticket: { key: string }
   /// A test build's own (test-setup/): a normal build has none of them.
   Device: { run?: string }
@@ -97,8 +93,7 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
   return (
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home} contentInsetAdjustmentBehavior="automatic">
       {link('Needs', screens.needs, 'The one screen: React Native here, react-native-web on the web')}
-      {link('Board', screens.board, 'React Native primitives, the first tab')}
-      {link('WebBoard', `${screens.board} (Glacier)`, 'The web screen, unchanged, in a DOM component')}
+      {link('Board', screens.board, 'The one screen, as Needs you is')}
       {testSetup?.screens.map(s => link(s.name, s.title, s.about))}
       {link('Runner', 'The runner', source ? originOf(source.address) ?? source.address : 'The stand-in runner (open a launch address to use a real one)')}
     </ScrollView>
@@ -138,8 +133,6 @@ function Ticket({ route }: NativeStackScreenProps<Screens, 'Ticket'>): ReactNode
 interface Loaded {
   words: { screens: Record<'home' | 'needs' | 'board', string>; more: string; tabBar: string; page: string; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
   boardWords: BoardWords
-  /// The same as JSON text, for the DOM component's props.
-  boardWordsText: string
   projected: Projected
 }
 
@@ -149,7 +142,7 @@ async function load(core: Bridge): Promise<Loaded> {
     core.words(), core.needs(JSON.stringify(needsList(now))), core.board(JSON.stringify(boardRead(now))), core.boardWords(),
   ])
   const parsed = JSON.parse(words) as Loaded['words']
-  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, boardWordsText: boardWords, projected: { needs, board } }
+  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, projected: { needs, board } }
 }
 
 export default function App(): ReactNode {
@@ -205,7 +198,7 @@ function Starting(): ReactNode {
 }
 
 function Main({ loaded, address }: { loaded: Loaded; address: string | null }): ReactNode {
-  const { words, boardWords, boardWordsText, projected } = loaded
+  const { words, boardWords, projected } = loaded
   const needsWords = words.needs
   const core = useCore()
   // A real runner when the app was opened with one's address, else the stand-in.
@@ -239,6 +232,8 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
   useEffect(() => { if (source) note?.('runner: dock', { width: win.width, height: win.height, pane: dock }) }, [source, win.width, win.height, dock])
   const nav = useNavigationContainerRef<Screens>()
   const [page, setPage] = useState<string | undefined>(undefined)
+  // The Board's tab, kept while another screen shows.
+  const [boardTab, setBoardTab] = useState<string | null>(null)
   // Kept while the window is wide, so a phone turned and turned back is where it was; going to a page ends it.
   const [open, setOpen] = useOrchestratorLink(address === null)
   const whole = dock === null && open
@@ -283,12 +278,9 @@ function Main({ loaded, address }: { loaded: Loaded; address: string | null }): 
                     onChanges={need => navigation.navigate('Ticket', { key: need.ticket ?? need.key })} onTerminal={() => {}} />}
                 </Stack.Screen>
                 <Stack.Screen name="Board" options={{ title: words.screens.board }}>
-                  {({ navigation }) => <NativeBoard workspace={workspace} words={boardWords} age={age} onOpen={key => navigation.navigate('Ticket', { key })} />}
-                </Stack.Screen>
-                <Stack.Screen name="WebBoard" options={{ title: `${words.screens.board} (Glacier)` }}>
-                  {({ navigation }) => <BoardPage style={{ flex: 1 }} needs={projected.needs} board={projected.board} words={boardWordsText}
-                    narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')}
-                    onTicket={async key => navigation.navigate('Ticket', { key })} />}
+                  {({ navigation }) => <Board workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age}
+                    tab={boardTab} onTab={setBoardTab} narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')}
+                    onOpen={id => navigation.navigate('Ticket', { key: glacier.store.read().server.ticket.byId.get(id)?.key ?? id })} />}
                 </Stack.Screen>
                 <Stack.Screen name="Ticket" component={Ticket} options={({ route }) => ({ title: route.params.key })} />
                 <Stack.Screen name="Runner" options={{ title: 'The runner' }}>

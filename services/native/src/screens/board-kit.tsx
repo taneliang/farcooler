@@ -1,0 +1,69 @@
+/// The Board's kit in the app (ov-2071): what Android and iOS draw their own
+/// way for the shared screen (shared/Board.tsx). The list is a FlatList with
+/// the group heads sticky; the tabs are a segmented control. A touch drives
+/// it, so the list has no keyboard row.
+
+import { useCallback, useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+
+import type { BoardLine } from '@farcooler/glacier-core/select/board'
+import type { BoardKit, BoardListProps } from '../shared/Board'
+import { useTheme } from '../shared/theme'
+import { Glyph, Loading } from './needs-kit'
+
+function List(props: BoardListProps): ReactNode {
+  const { lines, heads, row, headHeight, onNearEnd, nextPage } = props
+  // Every height is known, so nothing is measured: a jump down a long board draws where it lands.
+  const tops = useMemo(() => {
+    const at = [0]
+    for (const line of lines) at.push(at[at.length - 1] + (line.startsWith('head:') ? headHeight : props.rowHeight))
+    return at
+  }, [lines, headHeight, props.rowHeight])
+  const layout = useCallback((_: unknown, index: number) => ({ index, offset: tops[index], length: (tops[index + 1] ?? tops[index]) - tops[index] }), [tops])
+  const view = useRef({ top: 0, height: 0 })
+  // Within a screen of the last row, or short of filling the view: asked again as each page arrives, since one may add
+  // no row and then the list never scrolls.
+  const look = useCallback((): void => {
+    const { top, height } = view.current
+    if (nextPage && onNearEnd && height && tops[lines.length] <= top + 2 * height) onNearEnd()
+  }, [nextPage, onNearEnd, tops, lines])
+  useEffect(look, [look])
+  const renderItem = useCallback(({ index }: { index: number }) => <View style={{ height: layout(null, index).length }}>{row(index, false)}</View>, [layout, row])
+  return (
+    <FlatList testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={heads as number[]}
+      initialNumToRender={20} windowSize={7} scrollEventThrottle={100} accessibilityLabel={props.label}
+      onLayout={({ nativeEvent }) => { view.current.height = nativeEvent.layout.height; look() }}
+      onScroll={({ nativeEvent }) => { view.current = { top: nativeEvent.contentOffset.y, height: nativeEvent.layoutMeasurement.height }; look() }} />
+  )
+}
+
+function Tabs({ label, items, value, onChange }: ComponentProps<BoardKit['Tabs']>): ReactNode {
+  const t = useTheme()
+  return (
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.tabs, { backgroundColor: t.bgCard }]}>
+      {items.map(item => {
+        const on = item.id === value
+        return (
+          <Pressable key={item.id} testID={`tab-${item.id}`} onPress={() => onChange(item.id)} accessibilityRole="tab" aria-selected={on}
+            hitSlop={{ top: 6, bottom: 6 }} style={({ pressed }) => [styles.tab, (on || pressed) && { backgroundColor: t.bgSelected }]}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.6} style={[styles.tabText, { color: on ? t.text : t.textMuted }]}>{item.label}</Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
+export const boardKit: BoardKit = {
+  List, Tabs, Glyph,
+  // Over the list, as the empty note is.
+  Loading: ({ label }) => <View style={styles.over}><Loading label={label} /></View>,
+}
+
+const styles = StyleSheet.create({
+  list: { flex: 1 },
+  over: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1 },
+  tabs: { flexDirection: 'row', gap: 2, padding: 2, borderRadius: 10 },
+  tab: { flex: 1, minHeight: 36, paddingHorizontal: 8, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  tabText: { fontSize: 14, fontWeight: '500' },
+})

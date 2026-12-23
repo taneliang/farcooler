@@ -9,8 +9,8 @@
 //   takes it away again; a ticket opened beside a docked one leaves it there;
 // - turning the window keeps the conversation: the same list, what is typed,
 //   and the line at the top of the view, docked, full screen and hidden;
-// - the DOM component's Board has a phone's rows where the page is that narrow,
-//   and turning the window keeps its tab and its list.
+// - the Board has a phone's rows where the page is that narrow, and its groups'
+//   heads stick; turning the window keeps its tab and its list.
 //
 //   npx expo export --platform web --output-dir DIR
 //   node scripts/shell-shots.mjs DIR --out SHOTS
@@ -106,6 +106,7 @@ const sizes = async colorScheme => {
         await page.getByTestId('nav-Board').tap()
         await page.waitForTimeout(300)
         assert.deepEqual((await frame(page)).pane, null, 'a page is not left covered')
+        await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
       } else {
         assert.deepEqual([now.page, now.pane], [{ left: side, width: width - side - dock }, { left: width - dock, width: dock }])
         assert.equal(await page.getByTestId('nav-orchestrator').count(), 0)
@@ -183,38 +184,49 @@ const turning = () => test('turning the window keeps the conversation, what is t
   await context.close()
 })
 
-const domBoard = () => test("the DOM component's Board follows the page's width and keeps its tab", async () => {
-  const { context, page, errors } = await open(744, 1133, 'light', 'web-board')
-  await page.locator('.g-board .g-ticket').first().waitFor()
-  const read = () => page.evaluate(() => {
-    const board = document.querySelector('.g-board')
-    const row = board.querySelector('.g-ticket')
-    const id = row.querySelector('.ui-row-id')
-    return {
-      phone: board.hasAttribute('data-phone'), id: !!id && getComputedStyle(id).display !== 'none',
-      row: Math.round((row.closest('[role="option"]') ?? row).getBoundingClientRect().height),
-      tab: board.querySelector('[role="tab"][aria-selected="true"]')?.textContent, same: board === (window.__board ??= board),
-    }
+const board = () => test("the Board follows the page's width, and keeps its tab and its list", async () => {
+  const { context, page, errors } = await open(744, 1133, 'light', 'board')
+  const list = page.getByTestId('board-list')
+  const row = list.getByRole('button').first()
+  await row.waitFor()
+  const read = async () => ({
+    row: (await boxOf(row)).height, id: await list.getByText(/^ov-\d+$/).count() > 0,
+    tab: await page.locator('[role="tab"][aria-selected="true"][data-testid^="tab-"]').textContent(),
+    same: await list.evaluate(node => node === (window.__board ??= node)),
   })
   const first = await read()
-  await page.locator('.g-board [role="tab"][aria-selected="false"]').first().tap()
-  await page.locator('.g-board .g-ticket').first().waitFor()
+  await page.locator('[data-testid^="tab-"][aria-selected="false"]').first().tap()
+  await row.waitFor()
   const { tab } = await read()
   assert.ok(tab && tab !== first.tab, `another tab shows: ${tab}`)
-  const phone = { phone: true, id: false, row: 48, tab, same: true }
-  const tablet = { phone: false, id: true, row: 44, tab, same: true }
+  await list.evaluate(node => { window.__board = node })
+  const phone = { row: 48, id: false, tab, same: true }
+  const tablet = { row: 44, id: true, tab, same: true }
   assert.deepEqual(await read(), phone, '744: beside the orchestrator the page is a phone wide')
   for (const [width, height, want] of [[1133, 744, tablet], [744, 1133, phone], [1024, 1366, tablet], [390, 844, phone]]) {
     await page.setViewportSize({ width, height })
     await page.waitForTimeout(500)
     assert.deepEqual(await read(), want, `${width} x ${height}`)
   }
+  // Gone to another screen and back, the tab is where it was; the first tab's heads stick.
+  await page.getByTestId('nav-Needs').tap()
+  await page.getByTestId('nav-Board').tap()
+  await row.waitFor()
+  assert.equal((await read()).tab, tab)
+  await page.locator('[data-testid^="tab-"]').first().tap()
+  await row.waitFor()
+  await list.evaluate(node => { node.scrollTop = 420 })
+  await page.waitForTimeout(400)
+  // The first four tickets need the person; the rows scrolled to are in progress.
+  const top = await list.evaluate(node => { const r = node.getBoundingClientRect(); return document.elementFromPoint(r.left + 24, r.top + 24).textContent })
+  assert.match(top, /^In progress/, 'the head of the group being read is at the top')
+  await page.screenshot({ path: join(out, 'native-390-board-scrolled-light.png') })
   assert.deepEqual(errors, [])
   await context.close()
 })
 
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), onItsSide(), turning(), domBoard()])
+await Promise.all([sizes('light'), sizes('dark'), onItsSide(), turning(), board()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

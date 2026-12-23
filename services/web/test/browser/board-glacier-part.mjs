@@ -15,6 +15,10 @@
 // - ⌘K finds any ticket of the board, one on a tab never opened too, by its
 //   key (whole or its start) and by words of its title, and opens it
 //   (ov-1897); a keystroke over a board of 6,500 is drawn in about a frame;
+// - the head of the group being read stays at the list's top, and the keyboard's
+//   row is never behind it (ov-2071);
+// - it works at 390, 744, 1024 and 1280 px, light and dark, beside the docked
+//   orchestrator (ov-2071);
 // - a phone draws 48 px rows without the id; no sideways scroll at 1280 or
 //   390, light or dark; no console error or CSP violation.
 //
@@ -227,6 +231,64 @@ await test('the keyboard: J moves through the rows, Enter opens a ticket by the 
   assert.equal(await page.evaluate(() => window.__loads), 1)
 }))
 
+/// The head at the list's top, what it says, and where the keyboard's row is under it.
+const pinned = page => page.evaluate(() => {
+  const list = document.querySelector('.g-board .v-list')
+  const box = node => { const r = node.getBoundingClientRect(); return { top: Math.round(r.top - list.getBoundingClientRect().top), bottom: Math.round(r.bottom - list.getBoundingClientRect().top) } }
+  const pin = list.querySelector('.v-pin .g-group')
+  const active = list.querySelector('.v-space .g-ticket[data-active]')
+  return { said: pin?.innerText.replace(/\s+/g, ' ').trim() ?? null, at: pin && box(pin), hidden: !!pin?.closest('[aria-hidden="true"]'), active: active && box(active), view: list.clientHeight }
+})
+
+await test("the head of the group being read stays at the top, and the keyboard's row is never behind it", () => withPage({ width: 1280, height: 420 }, async page => {
+  assert.equal((await pinned(page)).said, null, 'at the top the head is in its own place')
+  const list = page.locator('.g-board .v-list')
+  const scroll = async top => { await list.evaluate((n, to) => { n.scrollTop = to }, top); await settled(page) }
+  await scroll(60)
+  assert.deepEqual(await pinned(page).then(p => [p.said, p.at, p.hidden]), ['Needs you 3', { top: 0, bottom: 36 }, true])
+  // Four rows a group: the second head comes to the top at 144.
+  // The next head pushes this one out, rather than passing under it.
+  await scroll(130)
+  assert.deepEqual(await pinned(page).then(p => [p.said, p.at]), ['Needs you 3', { top: -22, bottom: 14 }])
+  await scroll(150)
+  assert.equal((await pinned(page)).said, 'In progress 3')
+  assert.equal(await list.evaluate(n => document.elementFromPoint(n.getBoundingClientRect().left + 60, n.getBoundingClientRect().top + 10).closest('.v-pin') !== null), true, 'the rows pass under it')
+  // Up from the last row to the first ticket: each is whole, under the head.
+  await list.focus()
+  await page.keyboard.press('End')
+  for (let i = 0; i < 14; i++) {
+    await page.keyboard.press('k')
+    await settled(page)
+    const { at, active, view } = await pinned(page)
+    if (active) assert.ok(active.top >= (at?.bottom ?? 0) && active.bottom <= view, JSON.stringify({ i, at, active, view }))
+  }
+  await page.keyboard.press('Home')
+  await settled(page)
+  assert.equal((await pinned(page)).said, null)
+}))
+
+for (const colorScheme of ['light', 'dark']) {
+  for (const [width, height, row, dock] of [[390, 844, 48, null], [744, 1133, 48, 340], [1024, 1366, 36, 360], [1280, 800, 36, 456]]) {
+    await test(`${width} px, ${colorScheme}: ${row} px rows with nothing cut off, ${dock ? `beside the orchestrator's ${dock}` : 'the page alone'}`, () => withPage({ width, height, colorScheme }, async page => {
+      const now = await page.evaluate(() => {
+        const box = node => { const r = node?.getBoundingClientRect(); return r?.width ? { left: Math.round(r.left), right: Math.round(r.right), height: Math.round(r.height) } : null }
+        const page = document.querySelector('.g-page')
+        const ticket = document.querySelector('.g-ticket[data-ticket="ov-1747"]')
+        const inside = [...document.querySelectorAll('.g-board [role="tab"], .g-board .ui-row-age, .g-board .ui-status')].every(n => n.getBoundingClientRect().right <= page.getBoundingClientRect().right && n.scrollWidth <= n.clientWidth + 1)
+        return { page: box(page), pane: box(document.querySelector('.g-pane[data-mode="docked"]')), row: box(ticket).height, id: !!box(ticket.querySelector('.ui-row-id')), inside,
+          back: getComputedStyle(document.querySelector('.g-board')).backgroundColor, sideways: document.documentElement.scrollWidth > innerWidth }
+      })
+      assert.equal(now.row, row)
+      assert.equal(now.id, row !== 48, 'a page a phone wide leaves the id out')
+      assert.ok(now.inside, 'a tab, a glyph or an age is cut off')
+      assert.equal(now.sideways, false)
+      assert.equal(now.back, colorScheme === 'dark' ? 'rgb(22, 24, 27)' : 'rgb(255, 255, 255)')
+      if (dock) assert.deepEqual([now.pane.right - now.pane.left, now.pane.left >= now.page.right], [dock, true])
+      else assert.equal(now.pane, null)
+    }))
+  }
+}
+
 const searchFor = async (page, query) => {
   await page.locator('.g-board .v-list').focus()
   await page.keyboard.press('Control+k')
@@ -319,7 +381,7 @@ for (const colorScheme of ['light', 'dark']) {
 if (out) {
   const shots = []
   for (const colorScheme of ['light', 'dark']) {
-    for (const [name, width, height] of [['1280', 1280, 800], ['phone', 390, 844]]) {
+    for (const [name, width, height] of [['1280', 1280, 800], ['1024', 1024, 1366], ['744', 744, 1133], ['phone', 390, 844]]) {
       const { context, page } = await open({ width, height, colorScheme })
       const ours = `${out}/board-${name}-${colorScheme}.png`
       // The drawing shows no focus; the frame puts it on the list at start.
@@ -331,8 +393,12 @@ if (out) {
         await page.waitForSelector('.g-ticket[data-ticket="ov-1700"]')
         await page.screenshot({ path: `${out}/board-1280-done-light.png` })
       }
+      await page.setViewportSize({ width, height: 420 })
+      await page.locator('.g-board .v-list').evaluate(n => { n.scrollTop = 130 })
+      await settled(page)
+      await page.screenshot({ path: `${out}/board-${name}-scrolled-${colorScheme}.png` })
       await context.close()
-      shots.push({ name, colorScheme, ours, width, height })
+      if (name === '1280' || name === 'phone') shots.push({ name, colorScheme, ours, width, height })
     }
   }
   if (existsSync(design)) {

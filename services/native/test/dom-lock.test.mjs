@@ -140,7 +140,7 @@ function openings(files) {
 
 test('every DOM component is drawn through the one wrapper, and none gets the module bridge', () => {
   const { components, found } = openings(Object.fromEntries(sources.map(f => [f, readFileSync(join(app, f), 'utf8')])))
-  assert.deepEqual(components.sort(), ['src/dom/GlacierBoard', 'src/dom/GlacierCore', 'src/test-setup/Framed', 'src/test-setup/HostilePage'])
+  assert.deepEqual(components.sort(), ['src/dom/GlacierCore', 'src/test-setup/Framed', 'src/test-setup/HostilePage'])
   assert.deepEqual(found, [])
 })
 
