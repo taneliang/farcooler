@@ -321,6 +321,8 @@ export function restoreFailure(word: string): string {
   switch (word) {
     case 'declined':
       return 'Far Cooler didn’t get your passkey. Select Use Passkey and follow your browser’s prompt.'
+    case 'not_connected':
+      return 'Far Cooler couldn’t connect to your runner. Select Use Passkey to bring your runners back to this browser anyway.' // platform copy: this browser's own passkey prompt (ov-2036)
     case 'no_prf':
       return 'This browser or passkey can’t unlock saved runners. Select Make a New Passkey, then add this browser again.'
     case 'other_account':

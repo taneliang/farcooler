@@ -201,12 +201,13 @@ async function notePrf(session: Session, answer: Signed): Promise<void> {
 
 /// Bringing the runners back with a passkey the account already has didn't
 /// work: why, and another try. Make a New Passkey is the way to add the
-/// browser afresh instead.
-function restoreScreen(session: Session, migrated: boolean, notice: string): void {
+/// browser afresh instead. `alone` asks with no runner dialed first: inside the
+/// click, which Safari requires, and whether or not the runner answers.
+function restoreScreen(session: Session, migrated: boolean, notice: string, alone = false): void {
   status(
     'Reconnect with your passkey',
     notice,
-    { label: 'Use Passkey', run: () => void signInRestoring(session, migrated) },
+    { label: 'Use Passkey', run: () => void (alone ? restoreWith : signInRestoring)(session, migrated) },
     () => passkeyScreen(session, migrated),
     'Make a New Passkey',
   )
@@ -214,8 +215,10 @@ function restoreScreen(session: Session, migrated: boolean, notice: string): voi
 
 /// Bring the device back with the touch that signs in to its runner, when a
 /// pin statement says which runner to dial (restore-login.ts). With none, or a
-/// runner that can't be reached, the touch brings the device back alone. So it
-/// does at /app, which saves the runners before it opens one (`enter`).
+/// runner that can't be reached, the touch brings the device back alone. The
+/// click may be too old to prompt from by then, so that touch gets a click of
+/// its own: dialing again would only outlast that one too. At /app it is also
+/// alone, since that page saves the runners before it opens one (`enter`).
 async function signInRestoring(session: Session, migrated: boolean): Promise<void> {
   const { device, keyLine } = session
   const claim = session.forApp ? null : claimOf(session.pins, device.account, linkedRunner())
@@ -233,9 +236,10 @@ async function signInRestoring(session: Session, migrated: boolean): Promise<voi
   if (login.done?.ok) return void (session.device.runners?.length ? work(session) : firstScreen(session))
   session.device = device
   session.keyLine = keyLine
-  // The runner was never reached, so nothing was asked yet.
-  if (!login.done && !login.refused) return await restoreWith(session, migrated)
-  restoreScreen(session, migrated, restoreFailure(login.done?.word ?? 'declined'))
+  if (login.done) return restoreScreen(session, migrated, restoreFailure(login.done.word))
+  // Nothing was asked yet, and the dial failed soon enough to ask from this click.
+  if (!login.refused && navigator.userActivation?.isActive) return await restoreWith(session, migrated)
+  restoreScreen(session, migrated, restoreFailure(login.refused ? 'declined' : 'not_connected'), true)
 }
 
 const askToRestore = (session: Session, ids: Uint8Array[], uv: boolean, login?: { challenge: Uint8Array; verify: boolean }) =>
@@ -248,7 +252,7 @@ const restoreFrom = (session: Session, ask: RestoreDeps['ask']) =>
 /// PRF, or from the pins it signed without (vault.ts `restore`).
 async function restoreWith(session: Session, migrated: boolean): Promise<void> {
   const done = await restoreFrom(session, (ids, uv) => askToRestore(session, ids, uv))
-  if (!done.ok) return restoreScreen(session, migrated, restoreFailure(done.word))
+  if (!done.ok) return restoreScreen(session, migrated, restoreFailure(done.word), true)
   await takeRestored(session, done)
   if (session.device.runners?.length) enter(session)
   else void firstScreen(session)

@@ -47,7 +47,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | | | daemon: `runners` | csp-check: every runner, workspaces, the Plan, ticket detail and the PDF decision, whose row reads its wait line (ov-1977). Also the rows that open what they name (ov-1894), and stopped agents and the orchestrator's Restart and Start (ov-1896) |
 | Chat with an agent | `walk-chat.mjs` | page: `pane` | pane-check |
 | | | daemon: `terminals` | csp-check: twelve terminals, echo under load, shortcuts and drafts, images, an agent page's two tabs, the orchestrator pane's draft, reply and files (ov-1895), the low session limit |
-| Enrol and revoke a device | `walk-device.mjs` | dist: `passkey-keep`, `pins` | passkey-keep-check, pins-check |
+| Enrol and revoke a device | `walk-device.mjs` | dist: `passkey-keep`, `pins` | passkey-keep-check, pins-check. Also a synced passkey bringing the runners back while the runner never answers, in a browser that prompts only inside a click (ov-2036) |
 | | | daemon: `enroll` | csp-check: the passkey, enrollment, a teammate’s Join going straight on to connect (ov-2036), reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
 | | | runner: `revoke` | csp-check `--join`, steps 3 to 5. Also session keys (ov-1899): no touch for a reload or a new connection, one for an expired or revoked key. And Add a Device, whose sheet says when the approved browser is in (ov-2037) |
 | Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |

@@ -243,7 +243,8 @@ touch enrolls the next key. After `farcooler join`, the runner has the first key
 already: They Match's touch asked for it (`join-session.ts`, ov-2036), and the page
 waits for `join/state` to say the runner has let it in. A browser that takes its
 runners back with a synced passkey signs in with that same touch
-(`restore-login.ts`). A page with a live key connects without waiting for a
+(`restore-login.ts`). When its runner can't be reached, the next Use Passkey asks
+with no dial first, inside its click, so the runners come back all the same. A page with a live key connects without waiting for a
 click. The rules are the runner's (`crates/daemon/src/enrollment/session_keys.rs`),
 and what the key is worth to an attacker is in
 [the design](../../docs/farcooler-design.md), "A browser's session keys".

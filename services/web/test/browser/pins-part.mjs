@@ -14,6 +14,9 @@
 //
 // - B, with A's sealed copy at the relay that it can't open, gets the runner
 //   and A's pin from the statement with one touch, and makes no passkey;
+// - B again, in a browser that prompts only inside a click (Safari), while the
+//   runner is listed but never answers: Use a Passkey From Another Device dials
+//   it, and Use Passkey then brings the runner back in its own click (ov-2036);
 // - A, with PRF, its site storage cleared and no sealed copy at the relay,
 //   gets them back from the statement too, and the copy is made again;
 // - A, opened at /app from its sealed copy with no statement at the relay,
@@ -65,7 +68,9 @@ const read = path => {
 }
 
 const reports = { csp: [], vaults: new Map(), pins: [] }
-const handle = shellHandler(read, reports, { devices: () => [] })
+/// The account's devices, as `directory/me` lists them.
+let listed = []
+const handle = shellHandler(read, reports, { devices: () => listed })
 
 async function serve(route) {
   const request = route.request()
@@ -202,6 +207,8 @@ try {
   let held = null
   let credential = null
   let enrolled = null
+  /// A's public key, as its offer named it.
+  let keyLine = null
 
   // 1. Profile A: a passkey with PRF, and an enrollment whose codes match.
   const A = await profile({ prf: true })
@@ -214,6 +221,7 @@ try {
     await throughTheDoors(A.page, 60_000)
     await A.page.waitForFunction(() => !document.getElementById('enroll')?.hidden && document.getElementById('offer-fingerprint')?.textContent?.includes('SHA256:'), null, { timeout: 60_000 })
     const offer = JSON.parse((await device(A.page)).offer)
+    keyLine = offer.key_a
     const reply = await ownReply(offer)
     reports.ceremonyReply = reply
     await A.page.waitForSelector('#compare:not([hidden])', { timeout: 60_000 })
@@ -251,6 +259,61 @@ try {
     if (kept.prfUv !== undefined) throw new Error('B used a PRF output it doesn’t have')
     if ((await B.credentials()).length !== 1) throw new Error('B made a passkey of its own')
     await B.context.close()
+  })
+
+  // 2b. The same, where a prompt outside a click is refused and the runner died
+  // with its socket still listed: the relay opens a session nobody answers.
+  await step('B, prompting only inside a click, gets the runner back while that runner never answers', async () => {
+    if (!held) throw new Error('no passkey from A')
+    const B = await profile({ held, prf: false })
+    try {
+      await B.page.addInitScript(() => {
+        window.prompts = { allowed: 0, refused: 0 }
+        const get = navigator.credentials.get.bind(navigator.credentials)
+        navigator.credentials.get = options => {
+          const inside = navigator.userActivation.isActive
+          window.prompts[inside ? 'allowed' : 'refused']++
+          return inside ? get(options) : Promise.reject(new DOMException('Not inside a click.', 'NotAllowedError'))
+        }
+      })
+      if (!keyLine) throw new Error('A’s offer named no key')
+      const keyAFingerprint = `SHA256:${createHash('sha256').update(Buffer.from(keyLine.split(/\s+/)[1], 'base64')).digest('base64').replace(/=+$/, '')}`
+      listed = [{ id: 'b-device', state: 'active', keyA: keyLine, keyAFingerprint }]
+      const json = body => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+      let opens = 0
+      await B.context.route(`${origin}/api/relay/directory/me`, async route => {
+        const response = await handle(new Request(route.request().url(), { method: 'POST' }))
+        await route.fulfill(json({ ...(await response.json()), teams: [{ id: 'team-personal', personal: true, role: 'admin' }] }))
+      })
+      await B.context.route(`${origin}/api/relay/directory/teams/runners`, route => route.fulfill(json({ runners: [{ id: 'studio-row', name: 'studio', access: [{ user: 'acct-test' }] }] })))
+      await B.context.route(`${origin}/api/relay/rtc/*`, async route => {
+        if (route.request().url().endsWith('/open')) opens++
+        const polling = route.request().url().endsWith('/poll')
+        if (polling) await new Promise(r => setTimeout(r, 1_000))
+        await route.fulfill(json(route.request().url().endsWith('/open') ? { session: `s${opens}`, ice_servers: { urls: ['turn:127.0.0.1:9?transport=udp'], username: 'walk', credential: 'walk' } } : polling ? { messages: [], cursor: 0 } : {})).catch(() => {})
+      })
+      const prompts = () => B.page.evaluate(() => window.prompts)
+      await B.page.goto(origin)
+      await statusSays(B.page, 'can’t tell whether this browser already has your passkey')
+      await B.page.click('#status-cancel')
+      await statusSays(B.page, 'couldn’t connect to your runner', 20_000).catch(async () => {
+        throw new Error(`after ${opens} dials the page said “${(await B.page.textContent('#status')).replace(/\s+/g, ' ')}”, prompts ${JSON.stringify(await prompts())}`)
+      })
+      if (!opens) throw new Error('the runner was never dialed, so this proves nothing')
+      const early = await prompts()
+      if (early.allowed || early.refused) throw new Error(`the passkey was asked for with no click: ${JSON.stringify(early)}`)
+      const dialed = opens
+      await B.page.click('#status-action')
+      await until('the runner to be kept', async () => (await device(B.page))?.runners?.length === 1, 5_000)
+      const kept = await device(B.page)
+      if (kept.runners[0].host_key !== HOST_KEY || kept.passkey?.id !== credential) throw new Error(`B kept ${JSON.stringify(kept.runners)}`)
+      const asked = await prompts()
+      if (asked.allowed !== 1 || asked.refused) throw new Error(`the second click asked ${JSON.stringify(asked)}`)
+      console.log(`     dialed ${dialed}, then one prompt inside the second click`)
+    } finally {
+      listed = []
+      await B.context.close()
+    }
   })
 
   // 3. Profile A again, with PRF, after its storage was cleared and with no
