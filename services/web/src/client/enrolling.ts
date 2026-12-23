@@ -11,16 +11,20 @@ import { declineInvitation, type Invitation, myInvitations } from './invitations
 import { drawOldPaired, oldPairedRunners } from './old-paired'
 import { compareWords, JOIN_MISMATCH, joinDetail, joinTitle, MISMATCH, type ReplyFrom, sealedRefusal } from './copy'
 import { type Device, type Granted, saveDevice } from './device'
-import { clearDoor, type Door, isTarget, loadDoor, saveDoor, type Target } from './doors'
+import { anyHeardToday, clearDoor, type Door, isTarget, loadDoor, saveDoor, type Target } from './doors'
+import { approvalSession, askForKey, type Asking, keepKey, letInBy, type Vouch } from './join-session'
 import { pinKey } from './pins'
 import { drawCode } from './qr'
 import { say } from './say'
 import { comparisonButtons, type Opened, waitForReply } from './sealed'
+import type { SessionKeys } from './session-key'
 import type { ShellScreen } from './shell/store'
 
 export interface EnrollingSession {
   device: Device
   keyLine: string
+  keys: SessionKeys
+  signingOut?: boolean
 }
 
 /// What these screens need of the page around them.
@@ -34,24 +38,29 @@ export interface EnrollingPage<S extends EnrollingSession> {
   register: (session: S) => Promise<void>
   work: (session: S) => Promise<void>
   keepCopy: (session: S) => Promise<void>
+  /// The words shown while the page signs in to a runner (app.ts).
+  connecting: (label: string) => void
   /// Prepare the passkey's pin statement for `draft`, the device as it will be
   /// once a reply is kept (pins.ts, ov-1597). The function it answers asks for
   /// the touch at once, so it must be the first thing a click does, and
-  /// resolves once the touch is over; keeping the statement at the relay goes
-  /// on behind it. A refused touch keeps nothing, and the next enrollment's
-  /// statement covers these runners too.
-  vouch: (session: S, draft: Device) => () => Promise<void>
+  /// resolves once the touch is over, with what it signed; keeping the
+  /// statement at the relay goes on behind it. A refused touch keeps nothing,
+  /// and the next enrollment's statement covers these runners too. `asking` is
+  /// a session key to ask for with the same touch (join-session.ts).
+  vouch: (session: S, draft: Device, asking?: Promise<Asking | null>) => () => Promise<Vouch | null>
 }
 
 /// The passkey's pin statement for a reply about to be kept (`vouch`), and the
 /// pin times keeping it sets, the same the statement carries.
 interface Vouched {
   pinnedAt: Record<string, number>
-  sign: () => Promise<void>
+  sign: () => Promise<Vouch | null>
+  /// The session key asked for with it, once made.
+  asking: Promise<Asking | null>
 }
 
 export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage<S>) {
-  const { $, show, status, relayRaw, deviceName, register, work, keepCopy, vouch } = page
+  const { $, show, status, connecting, relayRaw, deviceName, register, work, keepCopy, vouch } = page
 
   /// The timer that retires the code on screen when it expires.
   let retiring = 0
@@ -167,7 +176,11 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     $('old-paired').hidden = !old.length
     drawOldPaired($('old-paired-list'), old, name => uiButton(say({ say: 'open_here' }), 'secondary', () => void letIn(session, { name })))
     drawInvited(session, invited)
-    $<HTMLButtonElement>('runners-add-new').onclick = () => void addNew(session)
+    const add = $<HTMLButtonElement>('runners-add-new')
+    // One filled button: a runner that may answer, or else a new one (ov-2036).
+    if (anyHeardToday(listed ?? [], Date.now())) delete add.dataset.variant
+    else add.dataset.variant = 'primary'
+    add.onclick = () => void addNew(session)
     const back = $<HTMLButtonElement>('runners-back')
     back.hidden = !device.runners?.length
     back.onclick = () => void work(session)
@@ -461,7 +474,7 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     }
     // Made while the code is on screen, so They Match can ask for the touch
     // with nothing awaited first (Safari).
-    const vouched = vouchFor(session, opened.runners)
+    const vouched = vouchFor(session, opened, from)
     const buttons = comparisonButtons(opened, taken => keep(session, taken, from, vouched), next)
     const yes = $<HTMLButtonElement>('compare-yes')
     const no = $<HTMLButtonElement>('compare-no')
@@ -480,9 +493,8 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     }
   }
 
-  /// The runner to connect to next, once, after it let this browser in, and
-  /// whether that same command put it in the account.
-  let justAdded: { id: string; isNew: boolean } | null = null
+  /// The runner to connect to next, once, after it let this browser in.
+  let justAdded: string | null = null
 
   /// Keep what a confirmed reply grants. For a runner that ran the join command,
   /// the match is also the person's approval of it: the relay adds it to the
@@ -491,30 +503,41 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
   ///
   /// The passkey vouches for the runners kept, at the click's own touch: for a
   /// teammate's, at Join instead, since the person may still say no.
-  async function keep(session: S, opened: Opened, from: ReplyFrom = 'device', vouched: Vouched = vouchFor(session, opened.runners)): Promise<void> {
+  ///
+  /// That touch comes before the approval, which carries what it signed: the
+  /// runner enrolls this browser's session key with it (join-session.ts). The
+  /// page then waits for the runner to say it is let in, and connects.
+  async function keep(session: S, opened: Opened, from: ReplyFrom, vouched: Vouched): Promise<void> {
     const signing = opened.granted_by ? null : vouched.sign()
+    let waiting: Waiting | null = null
     // Every reply but a pasted one may be a command's, which has a ticket.
     if (from !== 'cli' && !opened.granted_by && session.device.offer) {
       const ceremony = (JSON.parse(session.device.offer) as { ceremony: string }).ceremony
-      const answer = await relayRaw('join/approve', { ceremony }).catch(() => null)
+      const signed = await signing
+      const asking = signed?.prepared.statement.session ? await vouched.asking : null
+      const answer = await relayRaw('join/approve', { ceremony, ...(signed && asking && { session: approvalSession(asking, signed) }) }).catch(() => null)
       // The runner lets the browser in only once the relay has this approval.
       // A reply from another browser has no ticket to approve: a 404.
       if (answer?.status !== 200 && from === 'runner' && !(copied && answer?.status === 404)) {
         await retire(session)
         return again(session, say({ say: 'not_in_account' }))
       }
+      if (answer?.status === 200) waiting = { ceremony, asking }
     }
     const added = opened.runners.find(r => r.why === '')
-    if (added) {
-      let isNew = from === 'runner' && !chosen && !(session.device.runners ?? []).some(r => r.id === added.id)
-      for (const runner of known) if (isNew && (await isTarget(added, targetOf(runner)))) isNew = false
-      justAdded = { id: added.id, isNew }
-    }
-    await finishTaken(session, { granted_by: opened.granted_by, runners: opened.runners }, signing, vouched)
+    justAdded = added?.id ?? null
+    if (waiting && added) connecting(added.label)
+    await finishTaken(session, { granted_by: opened.granted_by, runners: opened.runners }, signing, vouched, waiting)
+  }
+
+  /// A command that was approved, and the session key asked of it.
+  interface Waiting {
+    ceremony: string
+    asking: Asking | null
   }
 
   /// A sealed reply whose code the person matched spends the offer.
-  async function finishTaken(session: S, taken: { granted_by: string | null; runners: Granted[] }, signing: Promise<void> | null, vouched: Vouched): Promise<void> {
+  async function finishTaken(session: S, taken: { granted_by: string | null; runners: Granted[] }, signing: Promise<Vouch | null> | null, vouched: Vouched, waiting: Waiting | null): Promise<void> {
     const { device } = session
     stopPolling()
     clearTimeout(retiring)
@@ -530,8 +553,12 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
     device.runners = mergeRunners(device.runners ?? [], taken.runners)
     await saveDevice(device)
     await keepCopy(session)
-    // One passkey prompt at a time: Connect asks for the next.
+    // One passkey prompt at a time: signing in may ask for the next.
     await signing
+    if (waiting) {
+      const ends = await letInBy({ call: relayRaw, now: () => Date.now(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) }, waiting.ceremony)
+      if (ends && waiting.asking) await keepKey(session.keys, session, waiting.asking, ends)
+    }
     void work(session)
   }
 
@@ -551,10 +578,18 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
 
   /// What the passkey will be asked to vouch for once `runners` are kept, and
   /// the pin times keeping them sets.
-  function vouchFor(session: S, runners: Granted[]): Vouched {
+  ///
+  /// A runner that ran the command itself (`from`) can enroll this browser's
+  /// session key with that touch (join-session.ts). Nothing else hands it to a
+  /// runner, so after another device's approval signing in asks for its own.
+  function vouchFor(session: S, { runners, granted_by }: Pick<Opened, 'runners' | 'granted_by'>, from: ReplyFrom): Vouched {
     const { device } = session
     const pinnedAt = pinTimes(device, runners, Date.now())
-    return { pinnedAt, sign: vouch(session, { ...device, pinnedAt, runners: mergeRunners(device.runners ?? [], runners) }) }
+    const added = runners.find(r => r.why === '')
+    const asking = from === 'runner' && !granted_by && added && device.offer
+      ? askForKey(session.keys, (JSON.parse(device.offer) as { ceremony: string }).ceremony, added).catch(() => null)
+      : Promise.resolve(null)
+    return { pinnedAt, asking, sign: vouch(session, { ...device, pinnedAt, runners: mergeRunners(device.runners ?? [], runners) }, asking) }
   }
 
   function mergeRunners(known: Granted[], added: Granted[]): Granted[] {
@@ -586,12 +621,15 @@ export function enrollingScreens<S extends EnrollingSession>(page: EnrollingPage
       await signing
       void work(session)
     }
-    $<HTMLButtonElement>('join-no').onclick = () => void firstScreen(session)
+    $<HTMLButtonElement>('join-no').onclick = () => {
+      justAdded = null
+      void firstScreen(session)
+    }
   }
 
-  /// The runner just let into, once: the one to offer to connect to next.
+  /// The runner just let into, once: the one to connect to next.
   /// Asked on the way to work, which leaves the doors and their waits.
-  function takeAdded(): { id: string; isNew: boolean } | null {
+  function takeAdded(): string | null {
     const added = justAdded
     justAdded = null
     quiet()

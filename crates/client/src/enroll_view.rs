@@ -31,8 +31,6 @@ pub enum Say {
     OtherDetail { ran: String, chosen: String, listed: bool },
     GoBackTo { name: String },
     TakeInstead { name: String, listed: bool },
-    AllRunners,
-    LetInDone { runner: String },
     GettingCommand,
     CommandExpired,
     CommandUnavailable,
@@ -49,8 +47,6 @@ pub enum Say {
     /// one made here could take the place of.
     PasskeyHereOrElsewhere { replaces: bool },
     UsePasskeyElsewhere,
-    AddedTitle { runner: String },
-    AddedDetail,
     /// When the directory last heard from a runner; both are in milliseconds.
     LastHeard { at: Option<i64>, now: i64 },
     SetUp,
@@ -175,8 +171,6 @@ pub fn words(say: Say) -> String {
         Say::GoBackTo { name } => format!("Go Back to {name}"),
         Say::TakeInstead { name, listed: false } => format!("Add {name} Instead"),
         Say::TakeInstead { name, listed: true } => format!("Open {name} Instead"),
-        Say::AllRunners => "All Runners".into(),
-        Say::LetInDone { runner } => format!("{runner} opens in this browser now"),
         Say::GettingCommand => "Getting your command…".into(),
         Say::CommandExpired => "That command expired, so here’s a new one. Copy it again.".into(),
         Say::CommandUnavailable => "Far Cooler couldn’t make a command just now. Reload the page to try again.".into(),
@@ -191,8 +185,6 @@ pub fn words(say: Say) -> String {
             format!("{ask}{}", if replaces { cost } else { "" })
         }
         Say::UsePasskeyElsewhere => "Use a Passkey From Another Device".into(),
-        Say::AddedTitle { runner } => format!("{runner} is in your account and opens here"),
-        Say::AddedDetail => "Touch your passkey to open its terminals and workspaces. You won’t need to do the earlier steps again in this browser.".into(),
         Say::LastHeard { at, now } => last_heard(at, now),
         Say::SetUp => "Set Up".into(),
         Say::SetUpRunner { name } => format!("Set Up {name}"),

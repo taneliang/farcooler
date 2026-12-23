@@ -94,13 +94,48 @@ pub(crate) async fn describe(label: &str, user: &str, host_key: &str) -> Result<
 }
 
 /// Write the browser's key on this runner, at Control, over the runner's own
-/// socket. `offer` is one `accept_browser_offer` took.
-pub(crate) async fn add(offer: &Offer) -> Result<(), Box<dyn std::error::Error>> {
+/// socket, and answer the device it is enrolled as. `offer` is one
+/// `accept_browser_offer` took.
+pub(crate) async fn add(offer: &Offer) -> Result<String, Box<dyn std::error::Error>> {
     let mut link = connect_to(None).await?;
-    let result::Value::ClientEnroll(_) = expect_value(link.call(enrollment(offer)?).await?.value)? else {
+    let result::Value::ClientEnroll(done) = expect_value(link.call(enrollment(offer)?).await?.value)? else {
         return Err(crate::daemon_link::UNREADABLE.into());
     };
-    Ok(())
+    // A passkey already here keeps the device it was.
+    Ok(done.client.map(|c| c.client_id).unwrap_or_default())
+}
+
+/// The session key They Match asked for (ov-2036), when the relay passed one
+/// on: the runner checks its passkey's signature and answers when the key
+/// ends, in milliseconds. `None` for no key, whatever the reason: the browser
+/// is in either way, and asks for its passkey as it connects.
+pub(crate) async fn add_session(offer: &Offer, client_id: &str, asked: &serde_json::Value) -> Option<i64> {
+    let vouch = vouched(offer, client_id, asked)?;
+    let mut link = connect_to(None).await.ok()?;
+    let request = with(
+        req("client.enroll_session"),
+        request::Payload::ClientEnrollSession(pb::ClientEnrollSession { vouch: Some(vouch), ..Default::default() }),
+    );
+    match link.call(request).await.ok()?.value {
+        Some(result::Value::ClientEnrollSession(done)) => done.key.map(|key| key.expires_at),
+        _ => None,
+    }
+}
+
+/// What the page sent with its approval, as the runner reads it.
+fn vouched(offer: &Offer, client_id: &str, asked: &serde_json::Value) -> Option<pb::JoinVouch> {
+    use base64ct::{Base64UrlUnpadded, Encoding};
+    let text = |name: &str| asked.get(name).and_then(serde_json::Value::as_str);
+    let bytes = |name: &str| text(name).and_then(|v| Base64UrlUnpadded::decode_vec(v).ok());
+    Some(pb::JoinVouch {
+        client_id: client_id.to_string(),
+        ceremony: offer.ceremony.clone(),
+        request: text("request")?.to_string(),
+        statement: text("statement")?.to_string(),
+        authenticator_data: bytes("authenticatorData")?.into(),
+        client_data_json: bytes("clientDataJSON")?.into(),
+        signature: bytes("signature")?.into(),
+    })
 }
 
 fn enrollment(offer: &Offer) -> Result<pb::Request, Box<dyn std::error::Error>> {

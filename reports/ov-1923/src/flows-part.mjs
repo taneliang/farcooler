@@ -29,6 +29,9 @@
 // With `--only runner` it walks only adding a runner and coming back to it, on phone and laptop, and exits 1 unless
 // each lands on that runner's Board and no screen shows a UUID (ov-2035).
 //
+// With `--only sign-in` it walks only signing in on the laptop and the tablet and adding a runner on the laptop, and
+// exits 1 unless they take 6 taps and 2 passkey prompts, 2 and 1, and 4 and 1 (ov-2036).
+//
 // It writes OUT/<flow>-<device>-<nn>-<step>.png and OUT/flows.json.
 //
 // --only review walks only the devices' sign-in and Review a change (ov-2032's
@@ -67,7 +70,7 @@ if (!shots) throw new Error('--shots OUT is required')
 const only = flag('--only') ?? null
 // `--only runner`: the phone and the laptop, and only adding, switching and reopening a runner (ov-2035).
 const quick = only === 'runner'
-if (only && !['devices', 'orchestrator', 'review', 'runner', 'start'].includes(only)) throw new Error(`--only takes devices, orchestrator, review, runner or start, not ${only}`)
+if (only && !['devices', 'orchestrator', 'review', 'runner', 'sign-in', 'start'].includes(only)) throw new Error(`--only takes devices, orchestrator, review, runner, sign-in or start, not ${only}`)
 // A daemon serves a pane's live output from the farcoolerd beside its own program (`fanout_binary`), and the workday
 // runner's program is in Cargo's examples/. Without one there, a terminal shows its opening picture and no more.
 {
@@ -319,7 +322,12 @@ async function screens(f, { synced = false, byDevice = false, approve, pick = 'n
     if (await page.locator('#runners:not([hidden])').count()) {
       const listed = (await page.locator('#runners').innerText()).replace(/\s+/g, ' ')
       f.note('observe', `the runner list says: “${listed.slice(0, 220)}”`)
-      if (pick === 'new') await tapOn(f, 'tap', 'Add a New Runner', page.locator('#runners-add-new'))
+      if (pick === 'new') {
+        // The stub's one runner was last heard from three days ago, so adding one is the filled button (ov-2036).
+        const filled = await page.locator('#runners [data-variant="primary"]:visible').allInnerTexts()
+        if (filled.join() !== 'Add a New Runner') f.note('dead-end', `the runner list fills ${JSON.stringify(filled)}, not Add a New Runner`)
+        await tapOn(f, 'tap', 'Add a New Runner', page.locator('#runners-add-new'))
+      }
       else {
         const row = page.locator('#runners li').filter({ hasText: pick }).getByRole('button')
         await tapOn(f, 'tap', `“${(await visible(row).innerText().catch(() => '?')).trim()}” for ${pick}`, row)
@@ -487,6 +495,38 @@ async function onTerminal(f) {
   return page.evaluate(() => new URL(history.state.exact).searchParams.get('terminal'))
 }
 
+/// Add build-box from the laptop, at work on studio.
+async function addRunner(laptop) {
+  const f = new Flow('Add a runner', 'laptop', laptop)
+  const foot = laptop.locator('.g-sidebar').getByRole('button', { name: /studio/ })
+  if (await visible(foot).count()) {
+    await tapOn(f, 'tap', 'the runner at the sidebar’s foot', foot)
+    const add = laptop.getByRole('dialog').getByRole('button', { name: /^Add/ })
+    if (await visible(add).count()) await tapOn(f, 'tap', `“${(await visible(add).innerText()).trim()}”`, add)
+    else { f.note('confusion', 'the runner sheet has no Add Runner'); await laptop.keyboard.press('Escape'); await search(f, 'Add a New Runner') }
+  } else await search(f, 'Add a New Runner')
+  await f.wait('the next screen', () => laptop.waitForSelector('#door:not([hidden]), #runner-add:not([hidden]), #runners:not([hidden]), #enroll:not([hidden])', { timeout: 30_000 }))
+  await screens(f, { pick: 'build-box', joinTarget: second, approve: byCli(second) })
+  const side = await laptop.locator('.g-sidebar').innerText().catch(() => '')
+  f.note('observe', `the sidebar's runner now reads ${/build-box/.test(side) ? 'build-box' : 'studio still'}`)
+  await onBoard(f, 'build-box')
+  f.end()
+  return f
+}
+
+/// ov-2036's acceptance: a new browser is let in and connected at one prompt after Register This Browser, one whose
+/// passkey is synced at one in all, and a runner is added in four taps and one prompt.
+function signInTakes(flows) {
+  const most = { 'Sign in and connect on laptop': [6, 2], 'Sign in and connect on tablet': [2, 1], 'Add a runner on laptop': [4, 1] }
+  for (const [name, [taps, prompts]] of Object.entries(most)) {
+    const f = flows.find(f => `${f.name} on ${f.device}` === name)
+    const took = f && [f.count.tap, f.passkeyTouches]
+    console.log(`${name}: ${took?.[0]} taps and ${took?.[1]} passkey prompts; ${taps} and ${prompts} asked for`)
+    if (!took || took[0] !== taps || took[1] !== prompts) wrong.push(`${name} took ${took?.[0]} taps and ${took?.[1]} passkey prompts, not ${taps} and ${prompts}`)
+    for (const n of f?.notes ?? []) if (n.kind === 'dead-end') wrong.push(`${name}: ${n.text}`)
+  }
+}
+
 await appWalk(async stub => {
   relay = stub
   const laptop = session.page
@@ -510,6 +550,15 @@ await appWalk(async stub => {
     f = new Flow('Sign in and connect', 'tablet', tablet)
     await signIn(f, { synced: true, pick: 'studio', joinTarget: runner, approve: byCli(runner) })
     f.end()
+  }
+
+  if (only === 'sign-in') {
+    await startSecond()
+    await addRunner(laptop)
+    signInTakes(flows)
+    if (wrong.length) throw new Error(`${wrong.length} wrong:\n${[...new Set(wrong)].join('\n')}`)
+    console.log('\nsigning in and adding a runner took the taps and passkey prompts ov-2036 asks for')
+    return
   }
 
   // ---------------------------------------------------------------- 2. Add a browser: a phone with no synced passkey, approved from the laptop
@@ -967,20 +1016,7 @@ await appWalk(async stub => {
       await onTerminal(before)
       before.end()
     }
-    const f = new Flow('Add a runner', 'laptop', laptop)
-    const foot = laptop.locator('.g-sidebar').getByRole('button', { name: /studio/ })
-    if (await visible(foot).count()) {
-      await tapOn(f, 'tap', 'the runner at the sidebar’s foot', foot)
-      const add = laptop.getByRole('dialog').getByRole('button', { name: /^Add/ })
-      if (await visible(add).count()) await tapOn(f, 'tap', `“${(await visible(add).innerText()).trim()}”`, add)
-      else { f.note('confusion', 'the runner sheet has no Add Runner'); await laptop.keyboard.press('Escape'); await search(f, 'Add a New Runner') }
-    } else await search(f, 'Add a New Runner')
-    await f.wait('the next screen', () => laptop.waitForSelector('#door:not([hidden]), #runner-add:not([hidden]), #runners:not([hidden]), #enroll:not([hidden])', { timeout: 30_000 }))
-    await screens(f, { pick: 'build-box', joinTarget: second, approve: byCli(second) })
-    const side = await laptop.locator('.g-sidebar').innerText().catch(() => '')
-    f.note('observe', `the sidebar's runner now reads ${/build-box/.test(side) ? 'build-box' : 'studio still'}`)
-    await onBoard(f, 'build-box')
-    f.end()
+    await addRunner(laptop)
 
     // The phone: the runner sheet, from More, and the switch to the new runner.
     const pf = new Flow('Add a runner', 'phone', phone)

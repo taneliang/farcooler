@@ -42,7 +42,7 @@ describe('/api/relay', () => {
   })
 
   it('forwards nothing off the allowlist, however the path is spelled', async () => {
-    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
+    expect([...ROUTES]).toEqual(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'join/state', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
     // The phone apps' session-only routes for the account page's changes
     // (ov-1549) are never forwarded, so a session cookie alone removes nothing.
     for (const path of ['account', 'daemons/revoke', 'devices/revoke', 'account/web', 'account/web/', 'account/web/signout', 'web/vault/', 'web/vault/../me', 'web', 'web/vault/remove', 'directory/teams/members', 'join', 'join/register', 'join/reply', 'directory/teams/audit', 'ceremony/reply/0123456789abcdef0123456789abcdef', 'ceremony', 'directory/devices/revoke', 'directory/devices/certify', 'account/signout-all', 'auth/token', 'rtc/runner', 'rtc/open/', 'rtc', 'directory/me/', 'directory/me/../teams', 'directory//me', '../v1/directory/me']) {
@@ -122,6 +122,13 @@ describe('/api/relay', () => {
         expect((await send('ceremony/reply/post', { ceremony: bad, sealed: 'AAAA' })).status, String(bad)).toBe(400)
       }
       expect(calls.some(c => c.path === '/v1/join/approve')).toBe(false)
+      // An approval also carries what its touch signed (ov-2036), and only an approval does.
+      const session = { request: 'r', statement: 's' }
+      for (const route of ['join/approve', 'join/state', 'join/ticket']) await send(route, { ceremony, session, team: 'theirs' })
+      const sent = (path: string) => calls.filter(c => c.path === path).at(-1)!.body
+      expect(sent('/v1/join/approve')).toEqual({ ceremony, session })
+      expect(sent('/v1/join/state')).toEqual({ ceremony })
+      expect(sent('/v1/join/ticket')).toEqual({ ceremony })
     })
   })
 

@@ -300,15 +300,18 @@ export async function assertWith(passkey: Passkey, rpId: string, challenge: Uint
 /// the passkeys the account has those for, so the browser offers only those; `uv` asks for
 /// verification, for a copy sealed with it. Call it from a click (Safari).
 /// `signature` says a signature is enough, so a refused prompt may be asked
-/// again without PRF. Throws `declined` or `failed`.
-export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean, signature = false): Promise<Asked> {
-  const challenge = bytes(32)
+/// again without PRF. `login` makes it a login's touch too (restore-login.ts):
+/// its data is signed in place of random bytes, and with `verify` the person
+/// is verified where they can be, as for any sign-in (`assertWith`). Throws
+/// `declined` or `failed`.
+export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean, signature = false, login?: { challenge: Uint8Array; verify: boolean }): Promise<Asked> {
+  const challenge = (login?.challenge ?? bytes(32)) as Uint8Array<ArrayBuffer>
   const get = (ask: Ask) => navigator.credentials.get({
     publicKey: {
       challenge,
       rpId,
       allowCredentials: ids.map(id => ({ type: 'public-key' as const, id: id as Uint8Array<ArrayBuffer> })),
-      userVerification: uv ? 'required' : ask.userVerification,
+      userVerification: uv ? 'required' : login?.verify ? 'preferred' : ask.userVerification,
       timeout: 120_000,
       ...(ask.prf && { extensions: prfExtension() }),
     },
@@ -331,8 +334,8 @@ export async function askForCopy(rpId: string, ids: Uint8Array[], uv: boolean, s
   }
 }
 
-/// What `askForCopy` answers: which passkey, and its signature over this
-/// page's random `challenge`, which proves its public key among those the
+/// What `askForCopy` answers: which passkey, and its signature over
+/// `challenge`, this page's random one or a login's, which proves its public key among those the
 /// relay names (pins.ts `provenKey`).
 export interface Asked {
   id: Uint8Array

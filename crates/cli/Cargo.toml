@@ -36,6 +36,8 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Reads the assertion the page sends with its approval (ov-2036). In the lock already.
+base64ct = { version = "1.8", features = ["alloc"] }
 thiserror.workspace = true
 # `plan lane pr-body --apply`: an exclusive, private file for `gh pr edit --body-file`.
 tempfile = "3"

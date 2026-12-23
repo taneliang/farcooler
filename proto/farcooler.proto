@@ -3577,6 +3577,31 @@ message ClientEnrollSession {
   // runner seals what a Web Push is about to it while this session key lives;
   // the browser's half never leaves its IndexedDB. Empty for none.
   string notify_key = 4;
+  // Only from the runner's own socket, for `farcooler join` (ov-2036): the
+  // passkey's touch at They Match, which asked for this key before the browser
+  // had ever connected. The key, label and notice key are then the ones it
+  // signed, and the fields above stay empty.
+  JoinVouch vouch = 5;
+}
+
+// What the touch at They Match signed, as the relay handed it to
+// `farcooler join` (ov-2036). The runner checks it against the passkey on
+// `client_id`'s own line, so nothing here is taken on the relay's word.
+message JoinVouch {
+  // The device the browser was enrolled as.
+  string client_id = 1;
+  // The ceremony of the offer this command was run with.
+  string ceremony = 2;
+  // The request as JSON: `v` ("farcooler-join-session-v1"), `ceremony`,
+  // `host_key` (this runner's, as the browser pinned it), `key`, `label`,
+  // `notify_key`.
+  string request = 3;
+  // The passkey's pin statement (ov-1597), whose `session` is the SHA-256 of
+  // `request`, base64url, and the assertion over its own SHA-256.
+  string statement = 4;
+  bytes authenticator_data = 5;
+  bytes client_data_json = 6;
+  bytes signature = 7;
 }
 
 message ClientEnrollSessionResult {

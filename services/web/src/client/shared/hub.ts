@@ -461,6 +461,9 @@ export class Hub {
       link.tunnel = null
       link.stream.dropped(tunnel.carrier)
     }
+    // One that is still there, and only lost its lock as this site's storage
+    // was cleared, goes on without the worker rather than wait on it.
+    tab.calls.tell('gone')
     tab.calls.close()
   }
 

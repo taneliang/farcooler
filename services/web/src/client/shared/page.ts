@@ -55,6 +55,8 @@ export class SharedTab {
   /// The tunnels this tab carries, by the id the worker knows each by.
   private readonly tunnels = new Map<string, RunnerConn>()
   over = false
+  /// The worker let this tab go, and the page is still here.
+  dropped = false
 
   constructor(private readonly deps: TabDeps) {
     const each = (f: (conn: SharedConn) => void) => ({ link }: { link: string }) => {
@@ -84,6 +86,11 @@ export class SharedTab {
       path: id => this.held(id).path(),
       up: id => this.held(id).connected(),
       trouble: each(conn => conn.lostPath()),
+      // The worker let this tab go: nothing more is coming from it.
+      gone: () => {
+        this.over = this.dropped = true
+        this.calls.close()
+      },
     })
   }
 
@@ -331,7 +338,7 @@ export class Sharing {
     } catch {
       // The worker stopped answering: go on without it.
       conn.close()
-      if (tab.over) throw new Error('closed')
+      if (tab.over && !tab.dropped) throw new Error('closed')
       this.off = true
       return await this.deps.dial(target)
     }

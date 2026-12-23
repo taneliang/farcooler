@@ -134,10 +134,14 @@ function joining(stub) {
       await new Promise(r => setTimeout(r, 4000))
       assert(run.exitCode === null && stub.audit.length === before, `the command waits for the approval: exit ${run.exitCode}, the relay saw ${stub.audit.slice(before)}`)
       assert(lines().length === had, 'the runner wrote no key before They Match')
+      const prompts = touches
       await page.click('#compare-yes')
       const [status] = await exited
       assert(status === 0 && done.test(heard.said), `farcooler join ended ${status}: ${heard.said.replaceAll('\n', ' ').slice(-400)}`)
       assert(stub.audit.slice(before).join() === 'runner.join_approved,runner.registered', `the relay saw ${stub.audit.slice(before)}`)
+      // They Match's touch enrolled this browser's session key too, so the page goes straight in (ov-2036).
+      await opened(page)
+      assert(touches - prompts === 1, `They Match and what followed cost ${touches - prompts} touches, not 1`)
     } finally {
       stop()
     }
@@ -172,9 +176,8 @@ function joining(stub) {
     await a.click('#runners-add-new')
     await a.locator('#door-guard:not([hidden])').filter({ hasText: 'build-box' }).waitFor(wait)
     await addByCommand(a, 'studio', capture && 'first')
-    await a.locator('#status-title, #status').filter({ hasText: 'studio is in your account and opens here' }).first().waitFor(wait)
     assert(lines().length === 1, `the runner has ${lines().length} device lines`)
-    await open(a, 'studio', capture && 'runner-added')
+    await opened(a, capture && 'runner-added')
     assert(await a.evaluate(() => window.__sameDocument === true), 'the runner appeared without a reload')
     assert((await spaceOptions(a)).length, 'the workspaces are in the palette')
     console.log('join: a new browser’s first screen listed the account’s runners, and Add a New Runner added one and its workspaces with no reload')
@@ -186,7 +189,7 @@ function joining(stub) {
 
 /// Join a runner: the first browser adds one, and is told of the one it can't open.
 export async function joinWalk(stub) {
-  const { env, lines, shot, fits, joinAt, commandOn, addByCommand, open, firstRunner } = joining(stub)
+  const { env, lines, opened, shot, fits, joinAt, commandOn, addByCommand, open, firstRunner } = joining(stub)
   const a = await firstRunner(true)
 
   // The account's other runner is listed in the runner's sheet, from the runner at the sidebar's foot (ov-1778),
@@ -261,7 +264,6 @@ export async function joinWalk(stub) {
   await a.locator('#door-guard:not([hidden])').filter({ hasText: 'studio' }).waitFor(wait)
   await shot(a, 'add-new-listed')
   await addByCommand(a, 'studio', null, /studio was already in your account, so nothing was added twice\./)
-  await a.locator('#status').filter({ hasText: 'studio opens in this browser now' }).waitFor(wait)
   assert(stub.runners.filter(r => r.name === 'studio').length === 1, 'studio is listed once')
   await open(a, 'studio')
   console.log('join: Add a New Runner for a listed runner let the browser in and added nothing twice')
@@ -290,7 +292,7 @@ export async function joinWalk(stub) {
   } finally {
     added.stop()
   }
-  await open(a, 'build-box')
+  await opened(a)
   await onBoard('build-box', '')
   await shot(a, 'second-runner-board')
   await a.reload()
@@ -339,10 +341,10 @@ async function keepsKey(page, line) {
   }
 }
 
-/// One touch, then none, until the key ends (ov-1899). `page` just signed in
-/// to studio with its passkey.
+/// One touch, then none, until the key ends (ov-1899). `page` just went in to
+/// studio, on the key They Match enrolled (ov-2036).
 async function sessionWalk(page, { sessionLines, rewrite, opened, open }) {
-  await until(() => sessionLines().length === 1, 'the passkey’s login enrolled no session key')
+  await until(() => sessionLines().length === 1, 'They Match enrolled no session key')
   const [line] = sessionLines()
   await keepsKey(page, line)
   const [, stamp] = /^restrict,expiry-time="(\d{14})Z",command="\S+ --stdio --client \S+ --scope control --session-key \S+" ecdsa-sha2-nistp256 /.exec(line) ?? []

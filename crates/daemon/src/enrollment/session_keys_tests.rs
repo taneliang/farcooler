@@ -39,7 +39,7 @@ fn passkey(n: u8) -> String {
     format!("{name} {} webauthn", blob(&[name.as_bytes(), b"nistp256", &point(n), fence::app_host().as_bytes()]))
 }
 
-fn browser_key(n: u8) -> String {
+pub(crate) fn browser_key(n: u8) -> String {
     format!("ecdsa-sha2-nistp256 {}", blob(&[b"ecdsa-sha2-nistp256", b"nistp256", &point(n)]))
 }
 
@@ -78,7 +78,7 @@ pub(crate) fn a_browser_with_a_notice_key(svc: &crate::service::Service, n: u8) 
     super::super::notice_keys::remember(svc.root_dir(), &svc.store, svc.authorized_keys(), &key, &Base64UrlUnpadded::encode_string(&point(n))).unwrap();
 }
 
-fn session_lines(r: &Runner) -> Vec<Entry> {
+pub(crate) fn session_lines(r: &Runner) -> Vec<Entry> {
     entries(r).into_iter().filter(fence::is_session_key_line).collect()
 }
 
@@ -104,7 +104,7 @@ fn revoke(client_id: &str, fingerprint: &str) -> Request {
 }
 
 /// The passkey each browser here holds: `browser_line`'s number for it.
-fn passkey_of(id: &str) -> crate::step_up::tests::Device {
+pub(crate) fn passkey_of(id: &str) -> crate::step_up::tests::Device {
     use crate::step_up::tests::Device;
     match id {
         WEB => Device::new(WEB, 15),
@@ -490,7 +490,7 @@ async fn a_device_revoked_while_its_key_was_being_enrolled_gets_none() {
     let r = browser().await;
     let session = r.svc.sessions().open(Some(WEB.into()));
     let peer = Peer { client_id: Some(WEB.into()), scope: Scope::Control };
-    let request = ClientEnrollSession { public_key: browser_key(40), label: "Chrome".into(), replaces: String::new(), notify_key: String::new() };
+    let request = ClientEnrollSession { public_key: browser_key(40), label: "Chrome".into(), replaces: String::new(), notify_key: String::new(), vouch: None };
     let (parked, waiting) = std::sync::mpsc::channel::<()>();
     let (go, resume) = std::sync::mpsc::channel::<()>();
     let svc = r.svc.clone();

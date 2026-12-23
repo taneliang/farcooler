@@ -48,7 +48,8 @@ export interface DialerDeps {
 type Directory = (route: string, body: Record<string, unknown>) => Promise<any>
 
 export class RunnerDialer {
-  private device: string | null = null
+  /// The directory's id for the browser key it was asked about.
+  private device: { of: string; id: string } | null = null
   /// By grant: runners whose sshd didn't have the pinned host key.
   private readonly wrong = new Map<string, Set<string>>()
   /// What each connection was dialed as.
@@ -80,14 +81,15 @@ export class RunnerDialer {
 
   /// This browser's directory device, asked once it may signal.
   private async myDevice(directory: Directory, me?: any): Promise<string> {
-    if (this.device) return this.device
+    const of = this.keyLine()
+    if (this.device?.of === of) return this.device.id
     me ??= await directory('directory/me', {})
-    const mine = this.deps.fingerprint(this.keyLine())
+    const mine = this.deps.fingerprint(of)
     // Signing in made it one of the account's devices (ov-1601); the runner
     // decides whether it may connect.
     const usable = (me.devices ?? []).find((d: any) => d.keyAFingerprint === mine && d.state !== 'revoked')
     if (!usable) throw new Error('device_unlisted')
-    return (this.device = usable.id as string)
+    return (this.device = { of, id: usable.id as string }).id
   }
 
   /// The runners worth asking for `grant`.

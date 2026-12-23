@@ -171,7 +171,7 @@ export function localSessionFor(label: string, open: () => Promise<RunnerConn>):
     user: new Uint8Array(),
     dialer,
     // No SSH here, so no key to keep.
-    keys: new SessionKeys({ store: { get: async () => undefined, put: async () => {}, remove: async () => {} }, line: () => '', label: () => '', now: () => Date.now(), log() {}, verify: async () => { throw new Error('declined') } }),
+    keys: new SessionKeys({ store: { get: async () => undefined, put: async () => {}, remove: async () => {} }, line: () => '', fingerprint: () => '', label: () => '', now: () => Date.now(), log() {}, verify: async () => { throw new Error('declined') } }),
     vaults: [],
     pins: [],
     passkeyDevices: 0,

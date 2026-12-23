@@ -14,6 +14,11 @@
 //! is the browser's key written here (ov-1907). So a code that doesn't match,
 //! or a command run on another runner than the one chosen, leaves nothing to
 //! undo.
+//!
+//! The touch at They Match may also ask for the browser's session key
+//! (ov-2036). It comes back with the relay's answer, this runner checks it, and
+//! the relay is told once the browser can sign in, so the page connects then
+//! with no second touch.
 
 use std::io::{BufRead, Write};
 use std::time::Duration;
@@ -107,8 +112,8 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         match register_step(status, &answer) {
             // Approved in the browser: its key is written now, and not before.
             Step::Approved { token, already, name } => {
-                farcooler_daemon::push::Pairing { relay, token }.save_in(&dir)?;
-                crate::browser::add(&offer).await?;
+                farcooler_daemon::push::Pairing { relay: relay.clone(), token }.save_in(&dir)?;
+                let_in(&relay, &claim, &offer, &answer).await?;
                 println!("{}", done_words(&offer.name, name.as_deref().unwrap_or(&label), already));
                 return Ok(());
             }
@@ -116,7 +121,7 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
             // Also only after an approval: the account listing differs, and
             // the browser is let in all the same.
             Step::ListedElsewhere(word) => {
-                crate::browser::add(&offer).await?;
+                let_in(&relay, &claim, &offer, &answer).await?;
                 return listed_elsewhere(&word, &label);
             }
             Step::BadSignature => return Err("The relay didn't accept this runner's signature, so the browser wasn't let in. Check that this computer's clock is right, then copy a new command and run it.".into()),
@@ -127,6 +132,20 @@ pub async fn join(remote: Option<&str>, args: Args) -> Fallible {
         "The browser didn't select They Match, so it wasn't let in and nothing changed here. If its code didn't match {compare}, or it named another computer, don't use this command again. Otherwise copy a new command and run it."
     )
     .into())
+}
+
+/// Write the browser's keys, then tell the relay it can sign in: its own, and
+/// the session key its touch at They Match asked for, if it did. The page
+/// waits for that word before it connects. A relay that doesn't take it costs
+/// the page a moment's wait and nothing here.
+async fn let_in(relay: &str, claim: &str, offer: &ceremony::Offer, answer: &Value) -> Result<(), Box<dyn std::error::Error>> {
+    let device = crate::browser::add(offer).await?;
+    let ends = match answer.get("session") {
+        Some(asked) if asked.is_object() => crate::browser::add_session(offer, &device, asked).await,
+        _ => None,
+    };
+    let _ = join_relay::post(relay, "done", &json!({ "claim": claim, "sessionExpiresAt": ends })).await;
+    Ok(())
 }
 
 /// What one answer to `register` means.

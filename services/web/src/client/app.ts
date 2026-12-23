@@ -24,7 +24,7 @@
 /// 'script'`) refuse an HTML string sink outright.
 
 import { WorkflowSessionPort } from './workflow-session'
-import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, recoveryView, registrationData, registrationProof, rpId, sessionKeyLine, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, ticketHits, ticketWords, webShortcuts, type WebRunner } from 'fc-web'
+import init, { accountChangeData, accountChangeProof, accountView, cliName, connectLocal, fingerprint, newWriterKey, approvalAsking, sealApproval, needsYouView, passkeyKeyLine, recoveryView, registrationData, registrationProof, rpId, sessionKeyLine, workFailure, workView, boardFailure, reviewFailure, reviewApprovalResult, workspacePageAvailable, glacierAgents, glacierNeeds, glacierRows, glacierRowsFollow, glacierWords, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierPlan, glacierPlanWords, glacierAge, glacierTicketWords, ticketHits, ticketWords, webShortcuts, type WebRunner } from 'fc-web'
 
 import { approvalFailure, askedAgain, connectFailure, connectSteps, type Fix, fixLabel, localSignedOut, needsYouFailure, restoreFailure, runnerDeferred, runnerStopped, unreachable } from './copy'
 import { askForCopy, assertWith, canUsePasskeys, userHandle, type Device, forgetDevice, type Granted, keyStore, loadDevice, makePasskey, type Passkey, readFloor, saveDevice, type Signed, verifyWith } from './device'
@@ -53,6 +53,8 @@ import { thisDevice } from './device-name'
 import { connectScreen } from './connect'
 import { loadDoor, openDoor } from './doors'
 import { enrollingScreens } from './enrolling'
+import type { Asking, Vouch } from './join-session'
+import { claimOf, RestoringLogin } from './restore-login'
 import { say } from './say'
 import { AccountSheet, type AccountView } from './account'
 import { DevicesSheet } from './devices'
@@ -85,7 +87,7 @@ import type { Session } from './session'
 import { SessionKeys } from './session-key'
 import { localLabel, localSession, localSessionFor, openWire, type Socket } from './local'
 import { vouch as vouchFor } from './vouch'
-import { b64url, deriveKeys, fromB64url, prfUse, restore, type Vault } from './vault'
+import { b64url, deriveKeys, fromB64url, prfUse, restore, type RestoreDeps, type Restored, type Vault } from './vault'
 
 /// Where focus goes back to when a card closes: the tab's own control, which is
 /// the frame's link to that screen.
@@ -204,25 +206,56 @@ function restoreScreen(session: Session, migrated: boolean, notice: string): voi
   status(
     'Reconnect with your passkey',
     notice,
-    { label: 'Use Passkey', run: () => void restoreWith(session, migrated) },
+    { label: 'Use Passkey', run: () => void signInRestoring(session, migrated) },
     () => passkeyScreen(session, migrated),
     'Make a New Passkey',
   )
 }
 
+/// Bring the device back with the touch that signs in to its runner, when a
+/// pin statement says which runner to dial (restore-login.ts). With none, or a
+/// runner that can't be reached, the touch brings the device back alone. So it
+/// does at /app, which saves the runners before it opens one (`enter`).
+async function signInRestoring(session: Session, migrated: boolean): Promise<void> {
+  const { device, keyLine } = session
+  const claim = session.forApp ? null : claimOf(session.pins, device.account, linkedRunner())
+  if (!claim) return await restoreWith(session, migrated)
+  const login = new RestoringLogin(claim, {
+    ask: (ids, uv, challenge) => askToRestore(session, ids, uv, { challenge, verify: !session.vaults.length }),
+    restore: ask => restoreFrom(session, ask),
+    restored: done => takeRestored(session, done),
+  })
+  // Only for the dial, in this tab: nothing claimed is saved.
+  session.device = { ...device, passkey: claim.passkey, runners: [claim.runner] }
+  session.keyLine = keyLineOf(claim.passkey)
+  await connectTo(session, claim.runner, undefined, false, login)
+  if (login.signed) return
+  if (login.done?.ok) return void (session.device.runners?.length ? work(session) : firstScreen(session))
+  session.device = device
+  session.keyLine = keyLine
+  // The runner was never reached, so nothing was asked yet.
+  if (!login.done && !login.refused) return await restoreWith(session, migrated)
+  restoreScreen(session, migrated, restoreFailure(login.done?.word ?? 'declined'))
+}
+
+const askToRestore = (session: Session, ids: Uint8Array[], uv: boolean, login?: { challenge: Uint8Array; verify: boolean }) =>
+  askForCopy(rpId(), ids, uv, session.vaults.every(v => session.pins.some(p => p.credential === v.credential)), login)
+
+const restoreFrom = (session: Session, ask: RestoreDeps['ask']) =>
+  restore({ ask }, session.device.account, session.user, session.vaults, session.pins, rpId(), readFloor(session.device.account))
+
 /// One touch of the passkey brings the device back: from its sealed copy with
 /// PRF, or from the pins it signed without (vault.ts `restore`).
 async function restoreWith(session: Session, migrated: boolean): Promise<void> {
-  const done = await restore(
-    { ask: (ids, uv) => askForCopy(rpId(), ids, uv, session.vaults.every(v => session.pins.some(p => p.credential === v.credential))) },
-    session.device.account,
-    session.user,
-    session.vaults,
-    session.pins,
-    rpId(),
-    readFloor(session.device.account),
-  )
+  const done = await restoreFrom(session, (ids, uv) => askToRestore(session, ids, uv))
   if (!done.ok) return restoreScreen(session, migrated, restoreFailure(done.word))
+  await takeRestored(session, done)
+  if (session.device.runners?.length) enter(session)
+  else void firstScreen(session)
+}
+
+/// This browser's device is the one `restore` brought back.
+async function takeRestored(session: Session, done: Extract<Restored, { ok: true }>): Promise<void> {
   const { device } = done
   session.device = device
   session.keyLine = keyLineOf(device.passkey as Passkey)
@@ -230,8 +263,6 @@ async function restoreWith(session: Session, migrated: boolean): Promise<void> {
   await saveDevice(device)
   // A copy is made or brought up to date with what the pins gave.
   if (session.vault) void keepCopy(session, true).catch(e => console.error('sealed-copy', e))
-  if (device.runners?.length) enter(session)
-  else void firstScreen(session)
 }
 
 /// On to the runners, saving them for the phone app first when opened at /app (for-app.ts, ov-2022).
@@ -274,7 +305,7 @@ function passkeyScreen(session: Session, migrated: boolean, notice = ''): void {
         ? `${why}Your account already has a Far Cooler passkey. If this browser’s password manager holds it, a new passkey replaces it there, and your other browsers that use it stop connecting to your runners until you add them again.`  // platform copy: this browser's own passkey in its password manager (ov-1596)
         : `${why}Your passkey stays in this device’s password manager or security key, and Far Cooler never sees it. You’ll touch it once each time this browser connects to a runner.`),
     { label: held && !elsewhere ? 'Make New Passkey' : 'Make Passkey', run: () => void makeAndKeep(session, migrated, known) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
-    elsewhere ? () => void restoreWith(session, migrated) : undefined,
+    elsewhere ? () => void signInRestoring(session, migrated) : undefined,
     say({ say: 'use_passkey_elsewhere' }),
   )
 }
@@ -322,7 +353,7 @@ function existsScreen(session: Session, migrated: boolean): void {
   status(
     'This browser already has your passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
     'Your password manager already holds your Far Cooler passkey. Use it here, and your other browsers keep working. A new passkey would replace it, and every browser that uses it would stop connecting to your runners.',  // platform copy: this browser's own passkey in its password manager (ov-1596)
-    { label: 'Use Passkey', run: () => void restoreWith(session, migrated) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
+    { label: 'Use Passkey', run: () => void signInRestoring(session, migrated) },  // platform copy: this browser's own passkey in its password manager (ov-1596)
     () => replaceScreen(session, migrated),
     'Replace Passkey',  // platform copy: this browser's own passkey in its password manager (ov-1596)
   )
@@ -379,14 +410,14 @@ async function register(session: Session): Promise<void> {
 
 // MARK: Enrolling
 
-const { firstScreen, runners, letIn, addNew, listUnenrolled, dropSecret, takeAdded } = enrollingScreens<Session>({ $, show, status, relayRaw, deviceName: thisDevice, register, work, keepCopy, vouch })
+const { firstScreen, runners, letIn, addNew, listUnenrolled, dropSecret, takeAdded } = enrollingScreens<Session>({ $, show, status, relayRaw, deviceName: thisDevice, connecting, register, work, keepCopy, vouch })
 
 // MARK: Vouching for pins
 
 /// The passkey's pin statement for `draft` (vouch.ts), signed in this tab.
-function vouch(session: Session, draft: Device): () => Promise<void> {
+function vouch(session: Session, draft: Device, asking?: Promise<Asking | null>): () => Promise<Vouch | null> {
   const rp = rpId()
-  return vouchFor(session, draft, rp, (passkey, challenge) => signed(session, assertWith(passkey, rp, challenge)), relayRaw)
+  return vouchFor(session, draft, rp, (passkey, challenge, verify) => signed(session, assertWith(passkey, rp, challenge, verify)), relayRaw, asking)
 }
 
 // MARK: Working
@@ -520,7 +551,7 @@ async function work(session: Session, alone = false): Promise<void> {
   if (back && back.href !== links.here().href) moveUrl(history.state, back, false)
   const wanted = linkedRunner()
   const target = added
-    ? granted.find(r => r.id === added.id && r.why === '')
+    ? granted.find(r => r.id === added && r.why === '')
     : wanted ? granted.find(r => r.id === wanted && r.why === '') : granted.find(r => r.why === '')
   if (wanted && !target) {
     status('This runner is unavailable', 'Open this link in a browser paired with the runner.',
@@ -541,7 +572,9 @@ async function work(session: Session, alone = false): Promise<void> {
     return
   }
 
-  const shared = alone || added ? null : await joinShown(session.dialer.join(target), () => connecting(target.label))
+  // Just let in, and They Match said so: straight there (ov-2036).
+  if (added) return await connectTo(session, target)
+  const shared = alone ? null : await joinShown(session.dialer.join(target), () => connecting(target.label))
   if (shared) return await connectTo(session, target, shared)
   // A reopen goes in with no click: the passkey asked for once, and a browser
   // that won't prompt without one takes the one-line failure and the chooser
@@ -549,22 +582,11 @@ async function work(session: Session, alone = false): Promise<void> {
   if (back) return await connectTo(session, target, undefined, true)
 
   // A session key opens it with no prompt, so nothing to click for (ov-1899).
-  if (!added && await session.keys.live(session, target.id)) return void connectTo(session, target)
+  if (await session.keys.live(session, target.id)) return void connectTo(session, target)
 
   // A button first: the passkey prompt this leads to needs a click (Safari).
-  const connectToIt = `Connect to ${target.label}`
-  // Just let in: what that did, with the way on and the way to the others.
-  if (added) {
-    return status(
-      say({ say: added.isNew ? 'added_title' : 'let_in_done', runner: target.label }),
-      say({ say: 'added_detail' }),
-      { label: connectToIt, run: () => void connectTo(session, target) },
-      () => void work(session),
-      say({ say: 'all_runners' }),
-    )
-  }
   status(
-    connectToIt,
+    `Connect to ${target.label}`,
     say({ say: 'touch_to_sign_in' }),
     { label: 'Connect', run: () => void connectTo(session, target) },
     () => void addNew(session),
@@ -587,12 +609,14 @@ const { offerRunners, connectFix, cantConnect, linkNames, nameRunners } = connec
 ///
 /// `alive` says whether the runner still waits. If it doesn't, that click dials
 /// again instead of spending a touch on a login that is gone (ov-1900).
-function signIn(session: Session, label: string, alive: () => boolean): (challenge: Uint8Array, verify?: boolean) => Promise<Signed> {
+function signIn(session: Session, label: string, alive: () => boolean, restoring?: RestoringLogin): (challenge: Uint8Array, verify?: boolean) => Promise<Signed> {
   const passkey = session.device.passkey as Passkey
   const rp = rpId()
+  const ask = (challenge: Uint8Array, verify?: boolean) =>
+    restoring && !restoring.signed ? restoring.assert(challenge) : signed(session, assertWith(passkey, rp, challenge, verify))
   return async (challenge, verify) => {
     try {
-      return await signed(session, assertWith(passkey, rp, challenge, verify))
+      return await ask(challenge, verify)
     } catch (e) {
       if ((e as Error).message !== 'declined') throw e
     }
@@ -615,7 +639,7 @@ function signIn(session: Session, label: string, alive: () => boolean): (challen
         ),
       async () => {
         if (!alive()) throw new Error(LATE)
-        return await signed(session, assertWith(passkey, rp, challenge, verify))
+        return await ask(challenge, verify)
       },
     )
   }
@@ -651,7 +675,9 @@ let link: Reconnector<WebRunner, RunnerConn> | null = null
 /// What the page says about that connection (front-link.ts).
 const front = new FrontLink({ screenUp: () => !!workScreen, showWork: () => show('work'), reconnect: () => void link?.reconnect() })
 
-async function connectTo(session: Session, target: Granted, shared?: RunnerConn, quiet = false): Promise<void> {
+/// `restoring` signs the first login with the touch that brings this browser's
+/// device back; when that can't be, nothing is said here (`signInRestoring`).
+async function connectTo(session: Session, target: Granted, shared?: RunnerConn, quiet = false, restoring?: RestoringLogin): Promise<void> {
   // The page has one link to the runner in front: one still open is let go,
   // and the runner is told it was replaced, not left to find it silent.
   link?.stop('replaced')
@@ -674,7 +700,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     connect: async (conn, onLost, automatic) => {
       const runner = await (session.local
         ? connectLocal(conn, session.local.open, onLost, writerKey)
-        : session.keys.signIn(session, target, automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected()), (assert, sessionKey) =>
+        : session.keys.signIn(session, target, automatic ? quietSignIn(session) : signIn(session, target.label, () => conn.connected(), restoring), (assert, sessionKey) =>
           signInOver(conn, session.sharing!.key(target), {
             assert, sessionKey, onLost, writerKey, automatic,
           })))
@@ -755,6 +781,7 @@ async function connectTo(session: Session, target: Granted, shared?: RunnerConn,
     reconnector.stop()
     shared?.close()
     if (shared) return await work(session, true)
+    if (restoring && !restoring.signed) return leave()
     const word = (e as Error).message
     // A browser that won't prompt for a passkey without a click (Safari) refuses a quiet reopen: that is no failure, so the plain Connect screen asks with a click.
     if (quiet && word === 'passkey_declined') {
@@ -1315,7 +1342,7 @@ async function start(watch: StartWatch): Promise<void> {
     user: await userHandle(account),
     ...makeDialer(account, () => session.keyLine, pageLeaving(), relayRaw),
     keys: new SessionKeys({
-      store: keyStore, line: sessionKeyLine, label: thisDevice, now: () => Date.now(), log: logLine,
+      store: keyStore, line: sessionKeyLine, fingerprint: line => fingerprint(line) ?? '', label: thisDevice, now: () => Date.now(), log: logLine,
       verify: challenge => verifyWith(session.device.passkey as Passkey, rpId(), challenge),
     }),
     vaults: [],

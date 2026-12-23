@@ -95,6 +95,19 @@ function world({ keeps = true, sessions = CHANNELS } = {}) {
   return { net, channels, hub, tab, signIn, assert, dial, dials, tunnels, counts: () => ({ logins, touches }) }
 }
 
+describe('a tab the worker takes for gone', () => {
+  // Clearing this site's storage takes the tab's lock with it (ov-2036).
+  it('hears so at once, and stops waiting on the worker', async () => {
+    const w = world()
+    const t = await w.tab()
+    const waiting = t.offer(await w.dial(TARGET, 'fc-1'), TARGET)
+    t.crash()
+    await expect(waiting).rejects.toThrow('closed')
+    expect([t.over, t.dropped]).toEqual([true, true])
+    expect(await t.join(KEY)).toBeNull()
+  })
+})
+
 describe('one login for every tab', () => {
   it('costs a second tab no dial, no login and no touch', async () => {
     const w = world()

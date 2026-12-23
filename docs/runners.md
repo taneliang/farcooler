@@ -657,7 +657,9 @@ The terminal shows the browser's passkey. Check it matches the browser, type
 `yes`, then check that the code the browser shows matches the one printed here,
 and select They Match. Only then is the browser's key added to the runner, so a
 code that doesn't match, or a command run on another computer than the one you
-chose, adds nothing. A runner new to your account sends the same security
+chose, adds nothing. The passkey prompt at They Match also approves the
+browser's session key (below), so the browser goes on to open the runner without
+asking again. A runner new to your account sends the same security
 notice as `runner connect`. A browser is only ever let
 in by a command run on the runner, never by the relay, so the relay can't let
 anyone into your runners, even if someone gets into your account. A command
@@ -668,8 +670,8 @@ you load from app.farcooler.com is trusted as much as the runner's own login is.
 Whoever can change that page could have it ask your passkey to add a key. Two
 things make that hard and visible: the runner adds a key from a browser only
 after a passkey prompt that verifies you (a fingerprint, face or PIN, not only a
-touch), either signed over exactly that key or the sign-in that key comes with,
-taken once; each new device or session key on a runner
+touch), either signed over exactly that key, as at They Match, or the sign-in
+that key comes with, taken once; each new device or session key on a runner
 is pushed to the phones on the account that paired it. Deploying the page with
 credentials of its own, behind a person's approval, is the third part, and is
 the owner's to set up (`reports/ov-1948/report.md` has the steps).

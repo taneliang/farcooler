@@ -39,7 +39,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | --- | --- | --- | --- |
 | Join a runner | `walk-join.mjs` | page: `connect` | connect-capture |
 | | | daemon: `runner-choice`, `readable-link` | runner-choice-check, readable-link-check |
-| | | runner: `join` | csp-check `--join`, steps 1 and 2. Also a second runner added from a terminal of the first's, and a link to a terminal that is gone, which both land on the Board (ov-2035) |
+| | | runner: `join` | csp-check `--join`, steps 1 and 2. Also a second runner added from a terminal of the first's, and a link to a terminal that is gone, which both land on the Board (ov-2035). They Match goes on to connect with no second prompt (ov-2036) |
 | Start a ticket and land it | `walk-ticket.mjs` | page: `work`, `ticket-key`, `board-glacier`, `ticket-glacier`, `landings`, `plan` | work-check, ticket-check, board-glacier-check; `ticket-glacier` is the ticket's page (ov-1757), in the place of board-check, `landings` is the Landings page (ov-1759), and `plan` is the Plan (ov-1758), in the place of plan-render-check |
 | | | runner: `workday` | csp-check `--workday-runner` |
 | | | runner: `local-core` | local-workday, all but its daemon restart |
@@ -48,7 +48,7 @@ Parts are `services/web/test/browser/<part>-part.mjs`.
 | Chat with an agent | `walk-chat.mjs` | page: `pane` | pane-check |
 | | | daemon: `terminals` | csp-check: twelve terminals, echo under load, shortcuts and drafts, images, an agent page's two tabs, the orchestrator pane's draft, reply and files (ov-1895), the low session limit |
 | Enrol and revoke a device | `walk-device.mjs` | dist: `passkey-keep`, `pins` | passkey-keep-check, pins-check |
-| | | daemon: `enroll` | csp-check: the passkey, enrollment, reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
+| | | daemon: `enroll` | csp-check: the passkey, enrollment, a teammate’s Join going straight on to connect (ov-2036), reconnects, the altered pin, recovery from the sealed copy, the sibling domain, Sign Out |
 | | | runner: `revoke` | csp-check `--join`, steps 3 to 5. Also session keys (ov-1899): no touch for a reload or a new connection, one for an expired or revoked key. And Add a Device, whose sheet says when the approved browser is in (ov-2037) |
 | Sleep and reconnect | `walk-reconnect.mjs` | daemon: `sleep` | sleep-check |
 | | | daemon: `tabs` | New (ov-1898): a reload, a second tab and a closed tab each cost no touch; tabs that lose the connection together sign in once; seven tabs with a terminal, and two on a runner that allows two channels, all work; Sign Out ends it for all. Reopening (ov-1930): a reload and a cold reopen at `/` land on the last runner, page and ticket with no touch, choosing another runner moves where the next reopen lands, and after Sign Out a reopen shows the chooser |

@@ -24,6 +24,10 @@
 //! - **It ends with its passkey.** It shares the device's client id, so
 //!   `client.revoke` takes it in the same write, and a demotion lowers it.
 //!
+//! - **They Match may enroll the first** (ov-2036): `farcooler join` brings
+//!   the passkey's signature from that touch over the runner's own socket, for
+//!   the browser it is letting in (`join_vouch`).
+//!
 //! - **Its notice key goes with it** (ov-1926): `notify_key`, kept by this
 //!   key's fingerprint (`notice_keys`) and sealed to only while this
 //!   line lives.
@@ -135,6 +139,19 @@ async fn enroll_held(
         tracing::warn!(client = %device, "refused: a session key enrolling another");
         return Err(DomainError::Conflict { what: "passkey_needed" });
     }
+    write_key(svc, device.clone(), Some(device), session, request, held).await
+}
+
+/// Write `device`'s session key line, for `caller` (`None` is the runner's own
+/// socket), whose right to ask was settled above.
+pub(super) async fn write_key(
+    svc: &Service,
+    device: String,
+    caller: Option<String>,
+    session: &Arc<Session>,
+    request: &ClientEnrollSession,
+    held: impl FnOnce() + Send + 'static,
+) -> Result<ClientEnrollSessionResult> {
     // On an sshd that can't read the line's expiry the key would never log in.
     if !capability::offered(SESSION_KEYS) {
         return Err(DomainError::InvalidArgument { what: "public_key algorithm" });
@@ -147,7 +164,7 @@ async fn enroll_held(
     if !request.notify_key.is_empty() && super::notice_keys::point_of(&request.notify_key).is_none() {
         return Err(DomainError::InvalidArgument { what: "notify_key" });
     }
-    let authority = Authority::read(&svc.store, Some(&device))?;
+    let authority = Authority::read(&svc.store, caller.as_deref())?;
     let notify_key = request.notify_key.clone();
     let (store, session, request) = (svc.store.clone(), session.clone(), request.clone());
     let path = svc.authorized_keys().to_path_buf();
@@ -160,7 +177,7 @@ async fn enroll_held(
             if session.revoked_since_open() || session.is_closed() {
                 return Err(Refusal(DomainError::AuthRequired));
             }
-            authority.recheck(&store, Some(&device)).map_err(Refusal)?;
+            authority.recheck(&store, caller.as_deref()).map_err(Refusal)?;
             let entries = attributed(entries);
             let Some(passkey) = entries.iter().find(|e| e.client_id == device && fence::passkey_point(e).is_some()) else {
                 tracing::warn!(client = %device, "refused: a session key for a device with no passkey here");

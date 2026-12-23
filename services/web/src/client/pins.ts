@@ -9,7 +9,9 @@
 /// - **At enrollment** the browser that compared codes has its passkey sign a
 ///   statement: `farcooler-pin-v1`, this build's RP ID, the account, the
 ///   passkey's credential id and public key, and each runner it can dial with
-///   its host key. The touch is the click on They Match. The relay keeps the
+///   its host key. The touch is the click on They Match, and after
+///   `farcooler join` it also asks for a session key there (`session`,
+///   join-session.ts, ov-2036). The relay keeps the
 ///   statement and the passkey's assertion over it (services/relay
 ///   `src/web-pins.ts`).
 /// - **On a browser with the same passkey** one touch, over a challenge this
@@ -58,6 +60,9 @@ export interface PinStatement {
   spki: string
   issued: number
   runners: Pin[]
+  /// base64url SHA-256 of the session-key request the same touch signs for
+  /// (join-session.ts), when there is one. Only the runner reads it.
+  session?: string
 }
 
 /// One statement as the relay keeps and lists it: the exact text signed, and
@@ -108,7 +113,8 @@ export const pinKey = (id: string, hostKey: string) => `${id} ${hostKey}`
 /// The statement for every runner `device` can dial, signed with its passkey,
 /// or null when there is nothing to vouch for. Prepared ahead of the click
 /// that signs it, so nothing is awaited between the two (Safari).
-export async function preparePins(device: Device, rpId: string, now: number): Promise<Prepared | null> {
+/// `request` is a session-key request to sign with it (join-session.ts).
+export async function preparePins(device: Device, rpId: string, now: number, request?: string): Promise<Prepared | null> {
   const passkey = device.passkey
   const runners = (device.runners ?? []).filter(r => r.why === '')
   if (!passkey || !runners.length) return null
@@ -120,6 +126,7 @@ export async function preparePins(device: Device, rpId: string, now: number): Pr
     spki: b64url(passkey.spki),
     issued: now,
     runners: runners.map(r => ({ id: r.id, label: r.label, user: r.user, host_key: r.host_key, at: device.pinnedAt?.[pinKey(r.id, r.host_key)] ?? 0 })),
+    ...(request && { session: b64url(await sha256(new TextEncoder().encode(request))) }),
   }
   const text = JSON.stringify(statement)
   return { statement, text, challenge: await sha256(new TextEncoder().encode(text)) }

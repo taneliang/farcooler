@@ -6,6 +6,7 @@
 /// relay gives only a ticket. The runner's sealed answer is opened like any
 /// other reply, and nothing is kept before the person matches its code.
 
+import { anyHeardToday } from './doors'
 import type { Invitation } from './invitations'
 import { say } from './say'
 
@@ -72,8 +73,10 @@ export function uiButton(label: string, variant: 'primary' | 'secondary' | 'ghos
 
 /// Draw the not-yet-set-up list, each runner with its button: Set Up in the
 /// lists beside another screen, Open in This Browser on the runners screen,
-/// where the first is the filled one. Either opens that runner's own screen.
+/// where the first is the filled one if any was heard from today. Either opens
+/// that runner's own screen.
 export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], open: ((runner: Unenrolled) => void) | null, now: number, here = false): void {
+  const lead = here && anyHeardToday(runners, now)
   list.replaceChildren(
     ...runners.map((runner, index) => {
       const item = document.createElement('li')
@@ -91,7 +94,7 @@ export function drawUnenrolled(list: HTMLElement, runners: Unenrolled[], open: (
       }
       if (open) {
         const label = here ? say({ say: 'open_here' }) : say({ say: 'set_up' })
-        const button = uiButton(label, here && index === 0 ? 'primary' : 'secondary', () => open(runner))
+        const button = uiButton(label, lead && index === 0 ? 'primary' : 'secondary', () => open(runner))
         button.setAttribute('aria-label', here ? say({ say: 'open_here_runner', name: runner.name }) : say({ say: 'set_up_runner', name: runner.name }))
         item.append(button)
       }

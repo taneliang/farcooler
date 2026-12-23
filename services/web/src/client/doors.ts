@@ -55,3 +55,11 @@ export async function isTarget(ran: { id: string; label: string }, target: Targe
   if (target.grantKey) return (await grantKeyOf(ran.id)) === target.grantKey
   return ran.label.trim().toLowerCase() === target.name.trim().toLowerCase()
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/// Whether any of `runners` was heard from in the last day. With none, the
+/// account has nothing likely to answer, so adding a runner is the way on
+/// (ov-2036).
+export const anyHeardToday = (runners: { lastSeenAt: number | null }[], now: number) =>
+  runners.some(r => r.lastSeenAt !== null && now - r.lastSeenAt < DAY_MS)

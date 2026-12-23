@@ -32,7 +32,9 @@ import { withHeaders } from './headers'
 ///   the signed-in one, so this page can only answer its own account's
 ///   offers; approving a teammate's isn't offered here (ov-778).
 /// - `join/ticket` and `join/approve` (ov-1490): the ticket in the command Add
-///   Runner shows, and the person's approval of the runner that ran it.
+///   Runner shows, and the person's approval of the runner that ran it, with
+///   what the same touch signed to ask for a session key (ov-2036).
+/// - `join/state` (ov-2036): whether that runner has let this browser in yet.
 /// - `directory/teams/runners` (ov-1490): a team's runners, so the page can
 ///   list the account's runners this browser doesn't open yet. The relay
 ///   checks the caller is in the team.
@@ -92,15 +94,15 @@ import { withHeaders } from './headers'
 ///
 /// With WEB_CLIENT "everyone" a route here is reachable by every signed-in
 /// stranger, so any new route needs its own security review (ov-810).
-export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
+export const ROUTES = new Set(['directory/me', 'directory/devices/challenge', 'directory/devices/register', 'directory/teams/runners', 'ceremony/reply', 'ceremony/reply/post', 'join/ticket', 'join/approve', 'join/state', 'web/vault', 'web/vault/save', 'web/vault/delete', 'web/pins', 'web/pins/save', 'account/web-push/key', 'account/web-push/add', 'account/web-push/remove', 'rtc/open', 'rtc/send', 'rtc/poll', 'account/web/overview', 'account/web/devices/remove', 'account/web/installs/remove', 'account/web/runners/remove', 'account/web/runners/rename', 'account/web/signout-all', 'directory/runners/invitations/mine', 'directory/runners/invitations/list', 'directory/runners/invitations/create', 'directory/runners/invitations/remove', 'connect/look', 'connect/confirm', 'account/notices'])
 
 /// A ceremony id as the relay mints it (`fresh_ceremony_id`): 128 bits as hex.
 const CEREMONY = /^[0-9a-f]{32}$/
 
 const MAX_BODY = 16 * 1024
-/// The routes that take more: a sealed copy, and an offer with its SDP (the
-/// relay's own most is 32 KiB of SDP).
-const LARGE: Record<string, number> = { 'web/vault/save': 32 * 1024, 'web/pins/save': 40 * 1024, 'rtc/send': 34 * 1024 }
+/// The routes that take more: a sealed copy, an offer with its SDP (the
+/// relay's own most is 32 KiB of SDP), and an approval with a pin statement.
+const LARGE: Record<string, number> = { 'join/approve': 40 * 1024, 'web/vault/save': 32 * 1024, 'web/pins/save': 40 * 1024, 'rtc/send': 34 * 1024 }
 
 function json(body: unknown, status: number, cookies: string[] = []): Response {
   return withHeaders(JSON.stringify(body), status, { 'cache-control': 'no-store', 'content-type': 'application/json' }, cookies)
@@ -143,7 +145,7 @@ export async function api(request: Request, url: URL, env: Configured & WebEnv):
       const ceremony = (body as { ceremony?: unknown }).ceremony
       if (typeof ceremony !== 'string' || !CEREMONY.test(ceremony)) return json({ error: 'bad request' }, 400, cookies())
       if (route === 'ceremony/reply') answer = await caller.ceremonyReply(ceremony)
-      else if (kind === 'join') answer = await caller.join(sub as 'ticket' | 'approve', { ceremony })
+      else if (kind === 'join') answer = await caller.join(sub as 'ticket' | 'approve' | 'state', { ceremony, ...(route === 'join/approve' && 'session' in body ? { session: body.session } : {}) })
       else {
         const sealed = (body as { sealed?: unknown }).sealed
         if (typeof sealed !== 'string') return json({ error: 'bad request' }, 400, cookies())

@@ -26,6 +26,7 @@ function setup({ takes = true } = {}) {
   const verified: Uint8Array[] = []
   const verify = async (challenge: Uint8Array) => { verified.push(challenge); return { uv: true } as unknown as Signed }
   const tab = () => new SessionKeys({
+    fingerprint: line => `SHA256:${line}`,
     store, log, label: () => 'Chrome on Mac', now: () => at.now, verify,
     line: point => { const line = `key-${++made}`; points.set(line, point); return line },
   })
@@ -227,6 +228,7 @@ describe('a session key', () => {
   it('is not kept when the person declines to verify, and the login stands', async () => {
     const s = setup()
     const declining = new SessionKeys({
+    fingerprint: line => `SHA256:${line}`,
       store: { get: async () => undefined, put: async () => { throw new Error('kept a key nobody verified') }, remove: async () => {} },
       line: () => 'key-x', label: () => 'Chrome on Mac', now: () => 0, log: s.log,
       verify: async () => { throw new Error('declined') },
@@ -280,6 +282,7 @@ describe('a session key', () => {
   it('costs a touch, not the connection, when this browser can keep nothing', async () => {
     const s = setup()
     const broken = new SessionKeys({
+    fingerprint: line => `SHA256:${line}`,
       store: { get: async () => { throw new Error('blocked') }, put: async () => { throw new Error('blocked') }, remove: async () => {} },
       line: () => 'key-x', label: () => 'Chrome on Mac', now: () => 0, log: s.log, verify: async () => ({}) as Signed,
     })

@@ -169,7 +169,7 @@ export class Caller {
 
   /// `farcooler join`'s two signed-in calls (ov-1490): a ticket for the
   /// command on screen, and the approval of the runner that answered it.
-  async join(route: 'ticket' | 'approve', body: { ceremony: string }): Promise<Answer> {
+  async join(route: 'ticket' | 'approve' | 'state', body: { ceremony: string; session?: unknown }): Promise<Answer> {
     return await this.call(`/v1/join/${route}`, body)
   }
 

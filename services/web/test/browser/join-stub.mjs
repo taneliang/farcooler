@@ -53,16 +53,22 @@ export async function startJoinStub() {
     }
     if (route === 'register') {
       const ticket = claims.get(body.claim)
-      if (!ticket) return answer({ error: 'not found' }, 404)
+      if (!ticket || ticket.registered) return answer({ error: 'not found' }, 404)
       if (!ticket.approved) return answer({ error: 'waiting' }, 409)
       if (!String(body.proof).includes('BEGIN SSH SIGNATURE') || !String(body.runnerKey).startsWith('ssh-ed25519 ')) return answer({ error: 'proof' }, 403)
-      claims.delete(body.claim)
+      ticket.registered = true
       const already = runners.some(r => r.name === body.name)
       if (!already) runners.push({ id: `dir-${body.name}`, name: body.name, lastSeenAt: Date.now(), access: [{ user: 'acct-test' }] })
       audit.push('runner.registered')
       const token = hex()
       paired.set(token, body.name)
-      return answer({ runner: `dir-${body.name}`, team: 'team-personal', token, name: body.name, already })
+      return answer({ runner: `dir-${body.name}`, team: 'team-personal', token, name: body.name, already, ...(ticket.session && { session: ticket.session }) })
+    }
+    if (route === 'done') {
+      const ticket = claims.get(body.claim)
+      if (!ticket?.registered || ticket.letIn) return answer({ error: 'not found' }, 404)
+      ticket.letIn = { sessionExpiresAt: body.sessionExpiresAt ?? null }
+      return answer({ ok: true })
     }
     answer({ error: 'not found' }, 404)
   })
@@ -99,8 +105,14 @@ export async function startJoinStub() {
         const ticket = [...claims.values()].find(t => t.ceremony === body.ceremony)
         if (!ticket) return json({ error: 'not found' }, 404)
         ticket.approved = true
+        ticket.session = body.session ?? null
         audit.push('runner.join_approved')
         return json({ ok: true })
+      }
+      if (route === 'join/state') {
+        const ticket = [...claims.values()].find(t => t.ceremony === body.ceremony && t.approved)
+        if (!ticket) return json({ error: 'not found' }, 404)
+        return json({ state: ticket.letIn ? 'let_in' : ticket.registered ? 'registered' : 'waiting', sessionExpiresAt: ticket.letIn?.sessionExpiresAt ?? null })
       }
       if (route === 'ceremony/reply') {
         const waiting = replies.get(body.ceremony)

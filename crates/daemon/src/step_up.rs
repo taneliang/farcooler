@@ -385,6 +385,19 @@ fn webauthn_checks(step_up: &StepUp, statement: &[u8], app_host: &str, origins: 
     Ok(u32::from_be_bytes([auth[33], auth[34], auth[35], auth[36]]))
 }
 
+/// The passkey `point`'s assertion over `statement` itself, the person
+/// verified, from this build's page: what `farcooler join` brings from They
+/// Match (`enrollment::join_vouch`, ov-2036). What the statement says is the
+/// caller's to check.
+pub(crate) fn verify_passkey_over(point: &[u8], statement: &[u8], signed: &StepUp, app_host: &str, origins: &[String]) -> Result<()> {
+    let key = verifying_key(point).map_err(|_| failed())?;
+    let signature = Signature::from_der(&signed.signature).map_err(|_| failed())?;
+    webauthn_checks(signed, statement, app_host, origins)?;
+    let mut bytes = signed.authenticator_data.to_vec();
+    bytes.extend_from_slice(&Sha256::digest(&signed.client_data_json));
+    key.verify_prehash(&Sha256::digest(&bytes), &signature).map_err(|_| failed())
+}
+
 /// `request` as it is signed: the request with its `request_id` and `step_up`
 /// cleared, serialized.
 pub fn action_bytes(request: &Request) -> Vec<u8> {
@@ -548,7 +561,7 @@ fn admit_passkey_line(svc: &Service, peer: &Peer, session: &Session, req: Reques
 }
 
 /// The passkey on `device`'s own line: the only key a browser signs with.
-fn line_passkey(svc: &Service, device: &str) -> Result<Vec<u8>> {
+pub(crate) fn line_passkey(svc: &Service, device: &str) -> Result<Vec<u8>> {
     let entries = farcooler_fence::read(svc.authorized_keys(), farcooler_fence::AUTHORIZED_KEYS).map_err(|_| DomainError::OperationFailed)?;
     entries
         .iter()

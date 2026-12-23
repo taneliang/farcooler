@@ -29,6 +29,10 @@
 ///   worker (web-push-worker.ts) can open those and nothing else can, and it
 ///   ends with the session key.
 ///
+/// - **`farcooler join` enrolls the first** (ov-2036). They Match's touch signs
+///   the request, so the runner takes the key before this browser's first
+///   login, which then needs no touch either (join-session.ts).
+///
 /// A runner that doesn't offer `session_keys`, or a browser that can't keep
 /// one, costs a touch each time, as before.
 
@@ -86,6 +90,8 @@ export interface Deps {
   store: KeyStore
   /// crates/web `sessionKeyLine`.
   line(point: Uint8Array): string
+  /// crates/web `fingerprint`: a key line's `SHA256:` fingerprint.
+  fingerprint(line: string): string
   /// This browser's name for itself.
   label(): string
   /// The passkey's signature over `challenge`, the person verified: what the
@@ -109,6 +115,14 @@ async function noticeKey(): Promise<{ key: CryptoKey; point: string } | null> {
   } catch {
     return null
   }
+}
+
+/// A key just made here, that no runner has enrolled yet.
+export interface Fresh {
+  line: string
+  key: CryptoKey
+  notify?: CryptoKey
+  notifyPoint?: string
 }
 
 /// After this many connections in a row that its login started and the runner
@@ -179,17 +193,33 @@ export class SessionKeys {
       const kept = await this.kept(holder, id)
       // Another tab of this browser enrolled one meanwhile.
       if (kept && kept.fingerprint !== had?.fingerprint) return
-      const pair = (await crypto.subtle.generateKey(P256, false, ['sign'])) as CryptoKeyPair
-      const line = this.deps.line(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey) as ArrayBuffer))
-      const notice = await noticeKey()
-      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(line, this.deps.label(), kept?.fingerprint ?? '', holder.keyLine, target.host_key, this.deps.verify, login, notice?.point ?? '')) as { fingerprint: string; expiresAt: number }
-      // Signing out deletes this browser's keys; one made meanwhile mustn't stay.
-      if (holder.signingOut) return
-      await this.deps.store.put(id, { account: holder.device.account, passkey: holder.keyLine, line, fingerprint, expiresAt, key: pair.privateKey, ...notice ? { notify: notice.key, notifyPoint: notice.point } : {} })
+      const { key: made, label } = await this.fresh()
+      const { fingerprint, expiresAt } = JSON.parse(await runner.enrollSessionKey(made.line, label, kept?.fingerprint ?? '', holder.keyLine, target.host_key, this.deps.verify, login, made.notifyPoint ?? '')) as { fingerprint: string; expiresAt: number }
+      await this.put(holder, id, made, fingerprint, expiresAt)
     } catch (e) {
       const word = (e as Error).message
       this.deps.log(`session-key-not-enrolled:${word}`)
     }
+  }
+
+  /// A new key, and this browser's name for itself to enroll it by.
+  async fresh(): Promise<{ key: Fresh; label: string }> {
+    const pair = (await crypto.subtle.generateKey(P256, false, ['sign'])) as CryptoKeyPair
+    const line = this.deps.line(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey) as ArrayBuffer))
+    const notice = await noticeKey()
+    return { key: { line, key: pair.privateKey, ...notice ? { notify: notice.key, notifyPoint: notice.point } : {} }, label: this.deps.label() }
+  }
+
+  /// `runner` enrolled `made` as it let this browser in (join-session.ts).
+  async keep(holder: Holder, runner: string, made: Fresh, expiresAt: number): Promise<void> {
+    this.ended.delete(runner)
+    await this.put(holder, runner, made, this.deps.fingerprint(made.line), expiresAt)
+  }
+
+  private async put(holder: Holder, runner: string, made: Fresh, fingerprint: string, expiresAt: number): Promise<void> {
+    // Signing out deletes this browser's keys; one made meanwhile mustn't stay.
+    if (holder.signingOut) return
+    await this.deps.store.put(runner, { account: holder.device.account, passkey: holder.keyLine, fingerprint, expiresAt, ...made })
   }
 
   /// Whether `fingerprint` is the key this browser holds for `runner`.

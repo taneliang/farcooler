@@ -72,6 +72,8 @@ pub(super) fn build(method: &str, args: &serde_json::Value) -> Result<farcooler_
             label: text("label"),
             replaces: text("replaces"),
             notify_key: text("notifyKey"),
+            // `farcooler join`'s, on the runner itself (ov-2036).
+            vouch: None,
         }),
         "member.set_access" => request::Payload::MemberSetAccess(farcooler_protocol::v1::MemberSetAccess {
             handle: need("handle")?,

@@ -1,7 +1,7 @@
 /// `farcooler join` (ov-1490): a runner joins a person's account from its own
 /// terminal, with no app.
 ///
-/// Four routes, all POST:
+/// The routes, all POST:
 ///
 /// - `/v1/join/ticket` (session), `{ceremony}`: the signed-in browser that is
 ///   showing the command asks for a one-use ticket for its offer's ceremony.
@@ -12,7 +12,10 @@
 ///   once. It joins the ceremony's replies as the account's own, since the
 ///   account asked for it, and the browser still opens it with its own key and
 ///   shows a code to compare. Answers `{claim}`.
-/// - `/v1/join/approve` (session), `{ceremony}`: the person matched the codes.
+/// - `/v1/join/approve` (session), `{ceremony, session?}`: the person matched
+///   the codes. `session` is what the same touch signed to ask for the
+///   browser's session key (ov-2036): `{request, statement, authenticatorData,
+///   clientDataJSON, signature}`. It is kept until the runner takes it.
 /// - `/v1/join/register` (claim), `{claim, install, name, runnerKey,
 ///   issuedAt, proof}`: once approved, the runner is added to the account on
 ///   its own signature, exactly as `directory/runners/register` adds one.
@@ -20,7 +23,15 @@
 ///   `name` for a runner that was in the account. A new one sends the
 ///   account `runner connect`'s notice (ov-1907). Before approval, 409 `waiting`;
 ///   for a runner already in another team the person is in, 409 `in_team`
-///   and nothing added (`inTeam`, ov-1588).
+///   and nothing added (`inTeam`, ov-1588). Any answer that spends the claim
+///   carries the approval's `session`, if it had one, for the runner to check.
+/// - `/v1/join/done` (claim), `{claim, sessionExpiresAt}`: the runner has
+///   written the browser's keys, once. The time is its session key's end, or
+///   null when it has none.
+/// - `/v1/join/state` (session), `{ceremony}`: how far the join is, for the page
+///   waiting to connect. Answers `{state, sessionExpiresAt}`, `state` one of
+///   `waiting`, `registered` (the runner took the approval) and `let_in`. The
+///   page trusts it for nothing but when to try.
 ///
 /// **What a ticket is worth.** It grants no access to any runner: the browser's
 /// key travels in the command the person copies, never through here, so this
@@ -35,6 +46,7 @@ import { audit, bodyOf, requireUser } from './directory/common'
 import { register, proveRunner } from './directory/runners'
 import { readLimited } from './heartbeat-body'
 import { json, sha256, type Env } from './index'
+import { AUTH_DATA_MAX, CLIENT_DATA_MAX, SIGNATURE_MAX, STATEMENT_MAX } from './web-pins'
 
 export const JOIN_PREFIX = '/v1/join/'
 
@@ -51,7 +63,13 @@ export const TICKETS_PER_ACCOUNT = 8
 
 const CEREMONY = /^[0-9a-f]{32}$/
 const SECRET = /^[0-9a-f]{64}$/
+/// A session key's request: two short keys, a host key's fingerprint and a name.
+const REQUEST_MAX = 2048
+const BASE64URL = /^[A-Za-z0-9_-]+$/
 const BODY_MAX = 16 * 1024
+/// An approval with a session request: the statement and assertion as
+/// `web-pins.ts` keeps them, twice for JSON's escapes, and a short request.
+const APPROVAL_MAX = 2 * STATEMENT_MAX + 2 * REQUEST_MAX + AUTH_DATA_MAX + CLIENT_DATA_MAX + SIGNATURE_MAX + 512
 
 const hex = () => [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('')
 const hashed = (kind: 'ticket' | 'claim', secret: string) => sha256(`join-${kind}:${secret}`)
@@ -64,6 +82,10 @@ export async function join(request: Request, env: Env, pathname: string, ctx?: E
       return await ticket(request, env)
     case 'approve':
       return await approve(request, env)
+    case 'state':
+      return await state(request, env)
+    case 'done':
+      return await throttled(request, env, done)
     case 'check':
       return await throttled(request, env, check)
     case 'reply':
@@ -151,12 +173,34 @@ async function reply(body: Record<string, unknown>, _request: Request, env: Env)
   return json({ claim })
 }
 
+/// The approval's session request as it is kept, null for none, and undefined
+/// for what can't be one. Only the runner can check what it says.
+function sessionOf(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'object' || Array.isArray(value)) return undefined
+  const { request, statement, authenticatorData, clientDataJSON, signature } = value as Record<string, unknown>
+  const text = (v: unknown, max: number) => typeof v === 'string' && v !== '' && v.length <= max
+  const b64 = (v: unknown, max: number) => text(v, max) && BASE64URL.test(v as string)
+  if (!text(request, REQUEST_MAX) || !text(statement, STATEMENT_MAX)) return undefined
+  if (!b64(authenticatorData, AUTH_DATA_MAX) || !b64(clientDataJSON, CLIENT_DATA_MAX) || !b64(signature, SIGNATURE_MAX)) return undefined
+  return JSON.stringify({ request, statement, authenticatorData, clientDataJSON, signature })
+}
+
 async function approve(request: Request, env: Env): Promise<Response> {
   const account = await requireUser(request, env, env.CEREMONY_REPLY_LIMIT)
   if (account instanceof Response) return account
-  const body = await bodyOf(request)
+  const read = await readLimited(request, APPROVAL_MAX)
+  if (read === null) return json({ error: 'too large' }, 413)
+  let body: Record<string, unknown> | null
+  try {
+    body = JSON.parse(read)
+  } catch {
+    body = null
+  }
   const ceremony = body?.ceremony
   if (typeof ceremony !== 'string' || !CEREMONY.test(ceremony)) return json({ error: 'ceremony' }, 400)
+  const session = sessionOf(body?.session)
+  if (session === undefined) return json({ error: 'session' }, 400)
   const now = Date.now()
   const row = await env.DB.prepare(
     `SELECT ticket_hash, team_id FROM join_tickets
@@ -167,7 +211,7 @@ async function approve(request: Request, env: Env): Promise<Response> {
     .first<{ ticket_hash: string; team_id: string }>()
   if (!row) return gone()
   await env.DB.batch([
-    env.DB.prepare(`UPDATE join_tickets SET approved_at = ?1 WHERE ticket_hash = ?2 AND approved_at IS NULL`).bind(now, row.ticket_hash),
+    env.DB.prepare(`UPDATE join_tickets SET approved_at = ?1, session = ?3 WHERE ticket_hash = ?2 AND approved_at IS NULL`).bind(now, row.ticket_hash, session),
     audit(
       env,
       { team: row.team_id, actor: account, action: 'runner.join_approved', subject: ceremony },
@@ -180,24 +224,68 @@ async function approve(request: Request, env: Env): Promise<Response> {
 async function finish(body: Record<string, unknown>, request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (typeof body.claim !== 'string' || !SECRET.test(body.claim)) return gone()
   const claimHash = await hashed('claim', body.claim)
-  const row = await env.DB.prepare(`SELECT account_id, team_id, approved_at FROM join_tickets WHERE claim_hash = ? AND expires_at > ?`)
+  const row = await env.DB.prepare(
+    `SELECT account_id, team_id, approved_at, session FROM join_tickets WHERE claim_hash = ? AND registered_at IS NULL AND expires_at > ?`,
+  )
     .bind(claimHash, Date.now())
-    .first<{ account_id: string; team_id: string; approved_at: number | null }>()
+    .first<{ account_id: string; team_id: string; approved_at: number | null; session: string | null }>()
   if (!row) return gone()
   if (row.approved_at === null) return json({ error: 'waiting' }, 409)
   const proven = await proveRunner(request, env, 'register', row.account_id, { ...body, team: row.team_id })
   if (proven instanceof Response) return proven
-  // Spent by one DELETE whose change count decides, once the proof is good, so
+  // Spent by one UPDATE whose change count decides, once the proof is good, so
   // a claim adds one runner and a stale proof doesn't use it up.
-  const spent = await env.DB.prepare(`DELETE FROM join_tickets WHERE claim_hash = ? AND approved_at IS NOT NULL`).bind(claimHash).run()
+  const spent = await env.DB.prepare(
+    `UPDATE join_tickets SET registered_at = ?1, session = NULL WHERE claim_hash = ?2 AND approved_at IS NOT NULL AND registered_at IS NULL`,
+  )
+    .bind(Date.now(), claimHash)
+    .run()
   if ((spent.meta?.changes ?? 0) !== 1) return gone()
   const listed = await inTeam(env, proven.account, proven.team, proven.key.fingerprint)
-  if (listed) return listed
+  if (listed) return await withSession(listed, row.session)
   const answer = await register(env, proven)
   if (answer.status === 200 && !((await answer.clone().json()) as { already?: boolean }).already) {
     await tellConnected(env, proven.account, proven.name, placeOf(request), ctx)
   }
-  return answer
+  return await withSession(answer, row.session)
+}
+
+/// `answer` with the approval's session request, which the runner takes now
+/// and this relay has let go of.
+async function withSession(answer: Response, session: string | null): Promise<Response> {
+  if (!session) return answer
+  return json({ ...((await answer.json()) as Record<string, unknown>), session: JSON.parse(session) }, answer.status)
+}
+
+async function done(body: Record<string, unknown>, _request: Request, env: Env): Promise<Response> {
+  const { claim, sessionExpiresAt } = body
+  if (typeof claim !== 'string' || !SECRET.test(claim)) return gone()
+  const ends = typeof sessionExpiresAt === 'number' && Number.isSafeInteger(sessionExpiresAt) && sessionExpiresAt > 0 ? sessionExpiresAt : null
+  const now = Date.now()
+  const told = await env.DB.prepare(
+    `UPDATE join_tickets SET let_in_at = ?1, session_expires_at = ?2
+     WHERE claim_hash = ?3 AND registered_at IS NOT NULL AND let_in_at IS NULL AND expires_at > ?1`,
+  )
+    .bind(now, ends, await hashed('claim', claim))
+    .run()
+  return (told.meta?.changes ?? 0) === 1 ? json({ ok: true }) : gone()
+}
+
+async function state(request: Request, env: Env): Promise<Response> {
+  const account = await requireUser(request, env, env.CEREMONY_REPLY_LIMIT)
+  if (account instanceof Response) return account
+  const body = await bodyOf(request)
+  const ceremony = body?.ceremony
+  if (typeof ceremony !== 'string' || !CEREMONY.test(ceremony)) return json({ error: 'ceremony' }, 400)
+  const row = await env.DB.prepare(
+    `SELECT registered_at, let_in_at, session_expires_at FROM join_tickets
+     WHERE account_id = ? AND ceremony = ? AND approved_at IS NOT NULL AND expires_at > ?
+     ORDER BY approved_at DESC`,
+  )
+    .bind(account, ceremony, Date.now())
+    .first<{ registered_at: number | null; let_in_at: number | null; session_expires_at: number | null }>()
+  if (!row) return gone()
+  return json({ state: row.let_in_at !== null ? 'let_in' : row.registered_at !== null ? 'registered' : 'waiting', sessionExpiresAt: row.session_expires_at })
 }
 
 /// A runner already in another team the person is in, and not theirs: an

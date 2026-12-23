@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import type { Asked, Device, Granted, Signed } from '../src/client/device'
 import { type AppList, passkeyOrigins } from '../src/client/passkey-origins'
 import { admits, checkRecord, type Expect, PIN_VERSION, type PinRecord, pinKey, preparePins, provenKey, raised, rawSignature, savePins, verifyAssertion, vouchedRunners } from '../src/client/pins'
+import { claimOf, RestoringLogin } from '../src/client/restore-login'
 import { b64url, deriveKeys, restore, type RestoreDeps, sealCopy, type Vault } from '../src/client/vault'
 import { sha, type SoftPasskey, softPasskey as softPasskeyFor, utf8 } from './soft-passkey'
 
@@ -379,5 +380,83 @@ describe('a relay that rolls a browser back to an older host key', () => {
     // A browser that has seen nothing newer takes the copy whole.
     const fresh = await restore({ ask: askedOf(passkey, prf) }, ACCOUNT, HANDLE, vaults, pins, RP, {})
     expect(fresh.ok && fresh.device.runners?.map(r => r.host_key)).toEqual([STUDIO.host_key, BUILD.host_key])
+  })
+})
+
+// The touch that brings the runners back also signs in (restore-login.ts,
+// ov-2036): the runner gets the signature only once the statements check out
+// with it.
+describe('a login that restores', () => {
+  const data = crypto.getRandomValues(new Uint8Array(32))
+
+  function login(records: PinRecord[], answers: SoftPasskey, over: { refuse?: number; claimed?: PinRecord[] } = {}) {
+    const restored: Device[] = []
+    let refusals = over.refuse ?? 0
+    const asked: string[] = []
+    const claim = claimOf(over.claimed ?? records, ACCOUNT, null)!
+    const signing = new RestoringLogin(claim, {
+      ask: async (_ids, _uv, challenge) => {
+        asked.push(b64url(challenge))
+        if (refusals-- > 0) throw new Error('declined')
+        return { id: answers.id, userHandle: HANDLE, prf: null, challenge, assertion: bytesOf(await answers.sign(challenge)) }
+      },
+      restore: ask => restore({ ask }, ACCOUNT, HANDLE, [], records, RP),
+      restored: async done => void restored.push(done.device),
+    })
+    return { signing, restored, asked, claim }
+  }
+
+  it('signs the login’s own data once, and brings the device back with it', async () => {
+    const passkey = await softPasskey()
+    const l = login([await vouched(passkey, [STUDIO])], passkey)
+    expect(l.claim.runner).toEqual({ ...STUDIO, token: '' })
+    const signed = await l.signing.assert(data)
+    expect(await verifyAssertion(passkey.spki, RP, data, bytesOf(signed))).toBe(true)
+    expect(l.asked).toEqual([b64url(data)])
+    expect(l.signing.signed).toBe(true)
+    expect(l.restored[0].runners?.map(r => r.host_key)).toEqual([STUDIO.host_key])
+    // The touch is spent.
+    await expect(l.signing.assert(data)).rejects.toThrow('unproven')
+    expect(l.asked).toHaveLength(1)
+  })
+
+  it('never gives the signature to a host the relay swapped in, or to another passkey’s key', async () => {
+    const passkey = await softPasskey()
+    const honest = await vouched(passkey, [STUDIO])
+    const swapped = { ...honest, statement: honest.statement.replace(STUDIO.host_key, 'SHA256:attacker') }
+    // Alone, the forged statement restores nothing.
+    const forged = login([swapped], passkey)
+    expect(forged.claim.runner.host_key).toBe('SHA256:attacker')
+    await expect(forged.signing.assert(data)).rejects.toThrow('unproven')
+    expect(forged.signing.done).toEqual({ ok: false, word: 'unverified' })
+    // Beside an honest one the device comes back, and that host still gets nothing.
+    const beside = login([swapped, honest], passkey, { claimed: [swapped] })
+    await expect(beside.signing.assert(data)).rejects.toThrow('unproven')
+    expect(beside.signing.signed).toBe(false)
+    expect(beside.restored[0].runners?.map(r => r.host_key)).toEqual([STUDIO.host_key])
+    // Another of the account's passkeys answered: its own runners, not this login.
+    const other = await softPasskey(8)
+    const switched = login([honest, await vouched(other, [BUILD])], other, { claimed: [honest] })
+    await expect(switched.signing.assert(data)).rejects.toThrow('unproven')
+    expect(switched.restored[0].runners?.map(r => r.id)).toEqual(['r2'])
+  })
+
+  it('may be asked again after a refusal, and keeps nothing from it', async () => {
+    const passkey = await softPasskey()
+    const l = login([await vouched(passkey, [STUDIO])], passkey, { refuse: 1 })
+    await expect(l.signing.assert(data)).rejects.toThrow('declined')
+    expect([l.signing.refused, l.signing.done, l.restored]).toEqual([true, null, []])
+    await l.signing.assert(data)
+    expect([l.signing.refused, l.signing.signed]).toEqual([false, true])
+  })
+
+  it('dials what the newest statement claims, the runner the address names, and nothing of another account’s', async () => {
+    const passkey = await softPasskey()
+    const records = [await vouched(passkey, [STUDIO], {}, 10), await vouched(passkey, [BUILD, STUDIO], {}, 20)]
+    expect(claimOf(records, ACCOUNT, null)?.runner.id).toBe('r2')
+    expect(claimOf(records, ACCOUNT, 'r1')?.runner.id).toBe('r1')
+    expect(claimOf(records, ACCOUNT, 'elsewhere')).toBeNull()
+    expect(claimOf(records, 'user_ELSE', null)).toBeNull()
+    expect(claimOf([{ ...records[0], statement: 'not json' }], ACCOUNT, null)).toBeNull()
   })
 })

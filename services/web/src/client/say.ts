@@ -4,8 +4,8 @@
 import { enrollWords } from 'fc-web'
 
 type Plain =
-  | 'add_new_runner' | 'add_new_lead' | 'checking_runners' | 'open_here' | 'all_runners' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
-  | 'code_expired' | 'not_in_account' | 'use_passkey_elsewhere' | 'added_detail' | 'set_up' | 'no_runner_to_list' | 'no_camera'
+  | 'add_new_runner' | 'add_new_lead' | 'checking_runners' | 'open_here' | 'getting_command' | 'command_expired' | 'command_unavailable' | 'copy_command' | 'copy_by_hand'
+  | 'code_expired' | 'not_in_account' | 'use_passkey_elsewhere' | 'set_up' | 'no_runner_to_list' | 'no_camera'
   | 'runners_title' | 'not_here_title' | 'connect_to' | 'or_another_runner'
   | 'finding_runner' | 'which_runner' | 'open_runner'
   | 'session_keys_detail' | 'revoke_button'
@@ -15,7 +15,7 @@ type Plain =
 export type Say =
   | { say: Plain }
   | { say: 'own_passkey'; fingerprint: string }
-  | { say: 'added_title' | 'adding' | 'let_in_done'; runner: string }
+  | { say: 'adding'; runner: string }
   | { say: 'open_here_runner' | 'let_in_title' | 'let_in_lead' | 'from_terminal' | 'from_browser' | 'go_back_to' | 'already_title' | 'already_detail' | 'already_hint'; name: string }
   | { say: 'invited_lead'; name: string; by: string | null }
   | { say: 'run_command' | 'waiting_for'; name: string | null }

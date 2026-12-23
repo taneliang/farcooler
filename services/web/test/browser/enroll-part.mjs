@@ -288,17 +288,14 @@ await appWalk(async () => {
   if ((await device(page)).runners) failures.push("a teammate's runners were joined before the person said yes")
   console.log(`a teammate's reply asked first: ${title}`)
   await shoot(page, 'join')
+  // Join goes on to connect with no button between (ov-2036): one touch vouches for the pin, one signs in.
+  const before = touches
   await page.click('#join-yes')
-
-  // Connect is a button, and a terminal opens through sshd at one touch.
-  await statusSays(page, 'Connect to studio')
-  await shoot(page, 'connect')
   // Typed as soon as the terminal has focus, which is BEFORE the runner
   // has accepted the attach on a slow link: the page must hold those
   // keystrokes, not drop them (CI's slower runner caught it dropping them).
-  const before = touches
   await connect(page, false)
-  if (touches - before !== 1) failures.push(`connecting cost ${touches - before} touches, not 1`)
+  if (touches - before !== 2) failures.push(`joining and connecting cost ${touches - before} touches, not 2`)
   const early = !(await page.$(LIVE))
   await page.keyboard.type('echo hi')
   await page.waitForSelector(LIVE, { timeout: 60_000 })

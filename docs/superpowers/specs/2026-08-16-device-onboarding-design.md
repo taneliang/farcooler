@@ -1173,7 +1173,8 @@ does not apply to SSO users, so it is not something to lean on.
   (ov-1899):** after one passkey touch a browser enrolls a key of its own on that
   runner, with the passkey's scope and restrictions and an `expiry-time=` seven
   days out, so it connects again with no touch. It can't renew itself or enroll
-  another. Settings' Devices and Session Keys revokes one, and removing the
+  another. `farcooler join` enrolls the first with the touch at They Match
+  (ov-2036). Settings' Devices and Session Keys revokes one, and removing the
   device removes them all. The passkey's own line still never expires. See
   "A browser's session keys" in [the design](../../farcooler-design.md).
 - **A camera-less ceremony.** Every attempt so far has been broken by review, and

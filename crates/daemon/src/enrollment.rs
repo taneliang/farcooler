@@ -29,6 +29,7 @@ use crate::wire;
 mod added;
 mod grant;
 mod node_keys;
+pub(crate) mod join_vouch;
 pub(crate) mod notice_keys;
 mod rekey;
 pub(crate) mod session_keys;

@@ -286,6 +286,9 @@ against the workday runner, as this walk does, and the walk in `src/flows-part.m
    action when no listed runner has been heard from today.
    *Acceptance:* the laptop's first sign-in is 6 taps and 2 passkey prompts, the tablet's is 2 taps and 1 prompt,
    and adding a runner is 4 taps.
+   *Done in ov-2036:* `src/flows-part.mjs --only sign-in` walks the three and checks the counts: 6 taps and 2 prompts,
+   2 and 1, 4 and 1. A browser approved from another device (F5) loses the screen and its tap, but still has 2 prompts
+   after Register.
 6. **Devices: approving a new browser from one that's in** (F5). Devices gets its own row in Settings and a palette
    command, "Add a device", and the phone's approval screen names where to find it. A browser with no passkey here
    opens on Make a Passkey, with "Use a passkey from another device" as the second choice; a browser can't know

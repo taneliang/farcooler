@@ -283,7 +283,8 @@ export interface Vault {
 export interface RestoreDeps {
   /// One passkey touch: `navigator.credentials.get` naming `ids`, asking for
   /// PRF, with verification required when `uv`, over a random challenge of
-  /// this page's. Throws `declined` or `failed`.
+  /// this page's, or a login's data (restore-login.ts). Throws `declined` or
+  /// `failed`.
   ask: (ids: Uint8Array[], uv: boolean) => Promise<Asked>
   /// Where the passkey may sign, when it isn't pins.ts's own list.
   origins?: string[]

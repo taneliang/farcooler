@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { clearDoor, isTarget, loadDoor, saveDoor } from '../src/client/doors'
+import { anyHeardToday, clearDoor, isTarget, loadDoor, saveDoor } from '../src/client/doors'
 import { grantKeyOf } from '../src/client/runner-dial'
 
 const kept = new Map<string, string>()
@@ -41,5 +41,17 @@ describe('whether the command ran on the runner chosen', () => {
   it('goes by the name only for a runner with no key yet', async () => {
     expect(await isTarget(ran, { name: ' Studio ' })).toBe(true)
     expect(await isTarget(ran, { name: 'carson' })).toBe(false)
+  })
+})
+
+describe('which button the runner list fills (ov-2036)', () => {
+  const now = 100 * 24 * 60 * 60 * 1000
+  const hours = (n: number) => ({ lastSeenAt: now - n * 60 * 60 * 1000 })
+
+  it('is a runner’s while any was heard from in the last day, and Add a New Runner otherwise', () => {
+    expect(anyHeardToday([hours(72), hours(23)], now)).toBe(true)
+    expect(anyHeardToday([hours(24), hours(72)], now)).toBe(false)
+    expect(anyHeardToday([{ lastSeenAt: null }], now)).toBe(false)
+    expect(anyHeardToday([], now)).toBe(false)
   })
 })

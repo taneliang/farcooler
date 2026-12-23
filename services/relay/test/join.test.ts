@@ -256,6 +256,55 @@ describe('farcooler join (ov-1490)', () => {
     expect([taken.status, taken.body.error]).toEqual([409, 'registered'])
   })
 
+  /// ov-2036: the touch at They Match also asks for the browser's session key.
+  const SESSION = { request: '{"v":"farcooler-join-session-v1"}', statement: '{"v":"farcooler-pin-v1"}', authenticatorData: 'AAAA', clientDataJSON: 'BBBB', signature: 'CCCC' }
+  const stateOf = async (user = ALICE) => await call('/v1/join/state', { ceremony: CEREMONY }, user)
+
+  it('hands the approval’s session request to the runner once, and says when the browser is let in', async () => {
+    const t = await ticket()
+    const claim = (await call('/v1/join/reply', { ticket: t.ticket, sealed: fixture.sealed })).body.claim
+    expect((await stateOf()).status).toBe(404)
+    expect((await call('/v1/join/approve', { ceremony: CEREMONY, session: SESSION }, ALICE)).status).toBe(200)
+    expect((await stateOf()).body).toEqual({ state: 'waiting', sessionExpiresAt: null })
+    // Before it registers, a runner has let nobody in.
+    expect((await call('/v1/join/done', { claim, sessionExpiresAt: 5 })).status).toBe(404)
+
+    const box = await makeKey('runner')
+    const added = await call('/v1/join/register', await proof(box, claim, t.team))
+    expect(added.status).toBe(200)
+    expect(added.body.session).toEqual(SESSION)
+    expect((await stateOf()).body).toEqual({ state: 'registered', sessionExpiresAt: null })
+    expect((await env.DB.prepare(`SELECT session FROM join_tickets`).first<{ session: string | null }>())?.session).toBeNull()
+
+    expect((await call('/v1/join/done', { claim: '0'.repeat(64), sessionExpiresAt: 5 })).status).toBe(404)
+    expect((await call('/v1/join/done', { claim, sessionExpiresAt: 1234 })).status).toBe(200)
+    expect((await call('/v1/join/done', { claim, sessionExpiresAt: 9999 })).status).toBe(404)
+    expect((await stateOf()).body).toEqual({ state: 'let_in', sessionExpiresAt: 1234 })
+    // The account's own to read.
+    expect((await stateOf('join-mallory')).status).toBe(404)
+    expect((await call('/v1/join/state', { ceremony: CEREMONY })).status).toBe(401)
+  })
+
+  it('takes an approval with no session request, and a runner that has no key to tell of', async () => {
+    const t = await ticket()
+    const claim = (await call('/v1/join/reply', { ticket: t.ticket, sealed: fixture.sealed })).body.claim
+    expect((await call('/v1/join/approve', { ceremony: CEREMONY }, ALICE)).status).toBe(200)
+    const added = await call('/v1/join/register', await proof(await makeKey('runner'), claim, t.team))
+    expect(added.body.session).toBeUndefined()
+    expect((await call('/v1/join/done', { claim, sessionExpiresAt: null })).status).toBe(200)
+    expect((await stateOf()).body).toEqual({ state: 'let_in', sessionExpiresAt: null })
+  })
+
+  it('refuses what can’t be a session request, and approves nothing with it', async () => {
+    const t = await ticket()
+    await call('/v1/join/reply', { ticket: t.ticket, sealed: fixture.sealed })
+    for (const session of ['x', [], {}, { ...SESSION, signature: 'not base64url!' }, { ...SESSION, request: 'x'.repeat(2049) }, { ...SESSION, statement: undefined }]) {
+      expect((await call('/v1/join/approve', { ceremony: CEREMONY, session }, ALICE)).status).toBe(400)
+    }
+    expect((await call('/v1/join/approve', { ceremony: CEREMONY, session: { ...SESSION, statement: 'x'.repeat(60_000) } }, ALICE)).status).toBe(413)
+    expect((await env.DB.prepare(`SELECT approved_at FROM join_tickets`).first<{ approved_at: number | null }>())?.approved_at).toBeNull()
+  })
+
   it('keeps no ticket or claim in the clear', async () => {
     const t = await ticket()
     const claim = (await call('/v1/join/reply', { ticket: t.ticket, sealed: fixture.sealed })).body.claim

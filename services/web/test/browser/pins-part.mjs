@@ -221,7 +221,8 @@ try {
     if (code !== reply.code) throw new Error(`the codes differ: ${code}, ${reply.code}`)
     if (reports.pins.length) throw new Error('a statement reached the relay before the codes were compared')
     await A.page.click('#compare-yes')
-    await statusSays(A.page, 'Connect to studio')
+    // It goes on to connect at once (ov-2036); no runner answers here.
+    await statusSays(A.page, 'studio')
     await until('the statement to reach the relay', () => reports.pins.length === 1)
     enrolled = await device(A.page)
     credential = enrolled.passkey.id
