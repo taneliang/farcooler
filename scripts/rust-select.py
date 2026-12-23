@@ -97,6 +97,7 @@ READERS = {
     "services/relay/test/fixtures/ceremony-reply.json": "ceremony",
     "services/relay/test/fixtures/device-proof.json": "client",
     "services/relay/test/fixtures/runner-proof.json": "daemon",
+    "services/web/src/client/index.html": "cli",  # join.rs checks its line against the page's warning (ov-2040).
     "services/web/test/fixtures/core-needs.json": "client",  # glacier_shell.rs writes and reads it (ov-1933).
     "test/fixtures/ci/": "daemon",
     "test/fixtures/contracts/notify/": "daemon",
