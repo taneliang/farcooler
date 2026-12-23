@@ -1,7 +1,7 @@
 {
   "platform": "ios",
   "where": "headless Chrome for the WebView, Node for Hermes, a stand-in phone module, a stub relay, WebRTC, a real sshd and a real workday core",
-  "firstConnectMs": 555,
+  "firstConnectMs": 725,
   "needs": [
     "Run the deployment checks?",
     "Ready for review: Prepare the deployment"
@@ -10,8 +10,12 @@
     "Deployment decision",
     "Prepare the deployment"
   ],
+  "drawn": [
+    "Deployment decision",
+    "Prepare the deployment"
+  ],
   "sessionDays": 7,
-  "reconnectMs": 1213,
+  "reconnectMs": 1108,
   "touches": 4,
   "notes": [
     {
@@ -28,7 +32,7 @@
     {
       "what": "runner: session key",
       "ok": true,
-      "expiresAt": 1798612255000
+      "expiresAt": 1798626554000
     },
     {
       "what": "runner: lost",
@@ -70,7 +74,7 @@
     {
       "what": "runner: session key",
       "ok": true,
-      "expiresAt": 1798612258000
+      "expiresAt": 1798626558000
     },
     {
       "what": "runner: lost",
@@ -96,7 +100,7 @@
     {
       "what": "runner: session key",
       "ok": true,
-      "expiresAt": 1798612260000
+      "expiresAt": 1798626559000
     },
     {
       "what": "runner: dial",

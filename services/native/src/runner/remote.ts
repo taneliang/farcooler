@@ -194,6 +194,7 @@ export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host
     transport,
     address: deps.phone.runner(id)?.label ?? id,
     get status(): SourceStatus { return connection.status },
+    get workspace() { return connection.workspace },
     onStatus: listener => connection.onStatus(listener),
     again() {
       asked = true

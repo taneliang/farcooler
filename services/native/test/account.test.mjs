@@ -11,6 +11,7 @@ import { test } from 'node:test'
 import { CANARY } from '../src/account/channel.ts'
 import { Relay } from '../src/account/relay.ts'
 import { saysWhy } from '../src/account/words.ts'
+import { until } from './until.mjs'
 
 const app = new URL('..', import.meta.url)
 const text = path => readFileSync(new URL(path, app), 'utf8')
@@ -129,7 +130,7 @@ test('signing out forgets the tokens first, ends the session, and a refresh unde
   const refresh = server.refresh
   server.good = 'moved'
   const waiting = relay.call('directory/me', {})
-  await new Promise(done => setTimeout(done, 5))
+  await until('the refresh under way', () => asked.some(a => a.url.endsWith('auth/refresh')))
   assert.equal(await relay.signOut(), true)
   assert.deepEqual(asked.at(-1).body, { refreshToken: refresh })
   release()

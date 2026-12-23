@@ -30,10 +30,10 @@ import { Relay } from '../src/account/relay.ts'
 import { makeBridge } from '../src/core/bridge.ts'
 import { nativeGlacier } from '../src/glacier.ts'
 import { remoteSource } from '../src/runner/remote.ts'
-import { workspaceOf } from '../src/runner/source.ts'
 import { makePasskey, passkeyAssert } from '../src/signin/device.ts'
 import { toB64url } from '../src/signin/webauthn.ts'
 import { CERT, iphone, phone as android } from '../test/phone.mjs'
+import { boardDrawer } from './draw-board.mjs'
 import { corePage } from './walk-page.mjs'
 import { makeScratch, startWorkday } from './workday.mjs'
 
@@ -213,7 +213,7 @@ try {
   report.firstConnectMs = Math.round(performance.now() - began)
   check('the app dialed the runner over WebRTC and signed in with the passkey', touches.length === 2, `${report.firstConnectMs} ms, one touch, ${rtc.seen.offers} offer`)
   check('the person was verified', touches.every(uv => uv === 'required'))
-  const ws = workspaceOf(source.status)
+  const ws = source.workspace
   check('the runner named its workspace', ws === workspace.id, ws)
   glacier.sync.want({ kind: 'board', workspace: ws })
   await until('Needs you live', () => state().topics.needs?.status === 'live')
@@ -222,6 +222,13 @@ try {
   report.tickets = [...state().server.ticket.byId.values()].map(ticket => ticket.title)
   check('native Needs you holds the runner\'s own items', report.needs.length > 0, JSON.stringify(report.needs))
   check('the native Board holds the runner\'s own tickets', report.tickets.length > 0, `${report.tickets.length} tickets`)
+  const draw = await boardDrawer(scratch)
+  const boardWords = JSON.parse(await bridge.boardWords())
+  /// The runner's tickets that the Board screen draws, with the workspace App.tsx hands it.
+  const drawn = () => { const text = draw(glacier, { workspace: source.workspace ?? 'none', words: boardWords }).split('\n'); return report.tickets.filter(title => text.includes(title)) }
+  // The screen's first tab, down to the twenty lines a phone draws at once: the rest is under Backlog and Done, or a scroll away.
+  report.drawn = drawn()
+  check('the Board screen draws the runner\'s own tickets', report.drawn.length > 0, JSON.stringify(report.drawn))
   const key = JSON.parse(farcooler('--json', 'task', 'create', '--title', 'Reached from the phone?', '--workspace', workspace.id)).key
   farcooler('task', 'ask', key, '--body', 'Reached from the phone?', '--option', 'Yes', '--option', 'No')
   check('a question asked at the runner arrives while the screen is open', !!await until('the question', () => [...state().server.need.byId.values()].some(need => need.title.includes('Reached from the phone')), 20_000).catch(() => false))
@@ -235,6 +242,7 @@ try {
   const drop = async which => {
     for (const socket of reach.sockets) socket.destroy()
     await until('the loss', () => source.status.state !== 'live', 20_000)
+    if (which === 'live') check('the Board screen keeps the runner\'s tickets while it is lost', source.status.state !== 'live' && drawn().length >= report.drawn.length, `${source.status.state}, ${drawn().length} tickets`)
     const from = performance.now()
     await settled(`after a drop: ${which}`, which)
     return Math.round(performance.now() - from)

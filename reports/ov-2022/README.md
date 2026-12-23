@@ -58,9 +58,9 @@ app's native half in Node. The WebRTC channel, sshd and workday core were real.
 
 | Step | iPhone | Android |
 |---|---|---|
-| Native Needs you and Board show the runner's own items; a new question arrives by itself | Pass | Pass |
-| First connection: one passkey touch, which also enrolls the seven-day key | 0.6 s | 0.5 s |
-| Dropped connection: back on the session key, no prompt | 1.2 s | 1.2 s |
+| Native Needs you and Board show the runner's own items; a new question arrives by itself | Pass | Pass, from before the one Board screen |
+| First connection: one passkey touch, which also enrolls the seven-day key | 0.7 s | 0.5 s |
+| Dropped connection: back on the session key, no prompt | 1.1 s | 1.2 s |
 | Key revoked at the runner: deleted here, no prompt by itself, then one press and one touch | Pass | Pass |
 | Key ended: one verified touch | Pass | Pass |
 | Runner shows another host key: refused, nothing signed | Pass | Pass |
@@ -69,7 +69,7 @@ app's native half in Node. The WebRTC channel, sshd and workday core were real.
 - Times are one run each on one computer, with no network between. They say it works, not how fast it is.
 - The Android run used a page and runner built with the tests' made-up certificate listed, in a throwaway copy. The
   committed list is still empty.
-- The iPhone run was repeated after the fixes below. The Android run is from before them: it needs its own build, and what
+- The iPhone run was repeated after every fix below. The Android run is from before them: it needs its own build, and what
   changed is the same code on both.
 - Raw output: [iPhone](remote-walk-ios.json), [Android](remote-walk-android.json).
 
@@ -83,6 +83,12 @@ app's native half in Node. The WebRTC channel, sshd and workday core were real.
 - **A first connection that failed lost its reason after a second.** The app dialed again with no key, and "no current key"
   replaced "The runner is offline". It now stops on the real reason, with Connect. With a session key it still tries
   again by itself. Test: "a first connection that fails before the passkey is asked", in `remote.test.mjs`.
+- **The branch now has ov-2071's one Board screen.** It shows the remote runner's tickets: the walk draws that screen
+  from the connection and finds them.
+- **The Board went blank each time the connection dropped**, and what you had typed to the orchestrator left the box
+  until it was back. The app fell back to the stand-in's workspace while it wasn't connected. It now keeps the runner's.
+  This was so for a runner on your own network too. The walk checks the Board during a drop.
+- **Tests failed on a busy computer**, because they slept 5 ms and then looked. They now wait for the state itself.
 
 ## ov-2026's conditions
 
@@ -110,13 +116,15 @@ Tests are in `services/native/test/remote.test.mjs` unless another file is named
 
 | What | Result |
 |---|---|
-| `services/native`: `npm test`, `tsc`, theme check | 153 pass, 1 skipped (needs Java) |
-| `services/native`: `expo export` for iOS and `remote-walk.mjs` on it | Pass |
-| The same for Android, and `runner-walk.mjs` | Passed before the review fixes; not run again |
-| `services/web`: `npm test`, both type checks, token lint, production bundle | 844 pass, all clean |
-| `services/web`: `walk-device.mjs dist` in Chrome, `/app` for a full account and with no runner included | Pass |
-| `scripts/lint-gate.sh`, every repository lint | Pass. The shared-core baseline records 14 new exemptions, none for runner data |
-| Rust: the app's sign-in in `crates/web`, and the sign-in, step-up and session-key tests in `crates/daemon` and `crates/protocol` | Passed before the review fixes. The Rust didn't change |
+| `services/native`: `npm test`, `tsc`, theme check | 166 pass, 1 skipped (needs Java) |
+| `remote.test.mjs` and `account.test.mjs`, 20 runs in a row on one core shared with three busy loops | 20 of 20 pass |
+| `services/native`: `expo export` for iOS, and `remote-walk.mjs` and `runner-walk.mjs` on it | Pass |
+| The same for Android | Passed before the review fixes; not run again |
+| `services/web`: Glacier lint, token lint, both type checks | Pass |
+| `services/web`: both vitest runs | 847 pass |
+| `services/web`: `walk-device.mjs dist` in Chrome, `/app` for a full account and with no runner included | Passed before the rebase; not run again |
+| Every repository lint (`scripts/lint-gate.sh`) | Pass |
+| Rust: the app's sign-in in `crates/web`, and the sign-in, step-up and session-key tests in `crates/daemon` and `crates/protocol` | Passed before the review fixes. The Rust here didn't change |
 
 - No Mac, iOS or Android build tools here. The only native source changed is a deletion: Android's unused `sign`, which
   signed any text it was given. `native.yml` compiles both apps after landing.

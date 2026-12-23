@@ -44,7 +44,7 @@ import { isOrchestrator, linkPaths } from './links'
 import { fixtureRunner, type Projected } from './runner'
 import { cancelled, confirmed, launched, left, linked, originOf, START } from './runner/choice'
 import { remoteSource } from './runner/remote'
-import { addressOf, runnerSource, workspaceOf, type RunnerSource } from './runner/source'
+import { addressOf, runnerSource, type RunnerSource } from './runner/source'
 import { Account, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
@@ -249,8 +249,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut }: {
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
   // Needs you's ages, looked at again each minute.
   const clock = useMemo(() => ({ read: () => Date.now(), subscribe: (listener: () => void) => glacier.clock.onMinute(listener) }), [glacier])
-  const status = useStatus(source)
-  const workspace = workspaceOf(status ?? { state: 'closed' }) ?? WORKSPACE
+  const workspace = useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.workspace ?? null) ?? WORKSPACE
   // What a real runner's Needs you and thread hold, for the local test setup's log: only a test build has the code (test-setup/watch.ts).
   useEffect(() => source ? testSetup?.watchNeeds(glacier) : undefined, [glacier, source])
   useEffect(() => source ? testSetup?.watchThread(glacier, workspace) : undefined, [glacier, source, workspace])

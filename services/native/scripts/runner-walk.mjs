@@ -36,7 +36,7 @@ import { resolve } from 'node:path'
 
 import { makeBridge, summarize } from '../src/core/bridge.ts'
 import { makeWires } from '../src/runner/wire.ts'
-import { runnerSource, workspaceOf } from '../src/runner/source.ts'
+import { runnerSource } from '../src/runner/source.ts'
 import { nativeGlacier } from '../src/glacier.ts'
 import { answersOf, needLines } from '@farcooler/glacier-core/select/needs'
 import { orchestratorTerminal, threadView } from '@farcooler/glacier-core/select/thread'
@@ -121,7 +121,7 @@ try {
   if (source.status.state !== 'live') throw new Error(`no session: ${JSON.stringify({ status: source.status, notes, errors: view.errors })}`)
   report.connectMs = Math.round(performance.now() - started)
   report.coreLoadMs = bridge.loadMs
-  const ws = workspaceOf(source.status)
+  const ws = source.workspace
   check('the runner named its workspace', ws === workspace.id, ws)
   glacier.sync.want({ kind: 'board', workspace: ws })
   await until('Needs you live', () => state().topics.needs?.status === 'live')

@@ -58,6 +58,8 @@ export type Status =
 
 export interface Connection {
   readonly status: Status
+  /// The first workspace the runner named, kept while the connection is lost and dialed again; null until it has.
+  readonly workspace: string | null
   /// Told each time `status` moves.
   onStatus(listener: () => void): () => void
   /// Dial now, unless it is dialing or live already.
@@ -92,6 +94,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   }
   let current: (PushLink & { hear(json: string): void }) | null = null
   let currentId = -1
+  let workspace: string | null = null
   let failures = 0
   let cancel: (() => void) | null = null
   let over = false
@@ -120,6 +123,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
     if (over) return void deps.core.call('linkClose', JSON.stringify({ link: dialed.link })).catch(() => {})
     failures = 0
     currentId = dialed.link
+    workspace = dialed.workspaces[0]?.id ?? null
     current = bridgedLink(deps.core, dialed.link)
     deps.log?.('runner: dial', { ok: true, link: dialed.link, workspaces: dialed.workspaces.length })
     deps.connect(current)
@@ -129,6 +133,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   void dial()
   return {
     get status() { return status },
+    get workspace() { return workspace },
     onStatus(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

@@ -9,7 +9,7 @@ import { test } from 'node:test'
 
 import { connectRunner } from '../src/runner/link.ts'
 import { cancelled, confirmed, launched, linked, originOf, START } from '../src/runner/choice.ts'
-import { runnerSource, addressOf, workspaceOf } from '../src/runner/source.ts'
+import { runnerSource, addressOf } from '../src/runner/source.ts'
 import { fromBase64, launchOf, localWire, makeWires, PROTOCOL, toBase64 } from '../src/runner/wire.ts'
 import { nativeGlacier } from '../src/glacier.ts'
 import { needLines } from '@farcooler/glacier-core/select/needs'
@@ -133,7 +133,7 @@ test('the connection dials, connects the transport, and dials again when the run
   assert.equal(connection.status.state, 'dialing')
   await settle()
   assert.equal(connection.status.state, 'live')
-  assert.equal(workspaceOf(connection.status), 'w1')
+  assert.equal(connection.workspace, 'w1')
   assert.equal(links.length, 1)
 
   // The link's calls carry its session.

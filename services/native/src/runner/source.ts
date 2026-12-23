@@ -32,6 +32,8 @@ export interface RunnerSource {
   /// The launch address, or a remote runner's name.
   readonly address: string
   readonly status: SourceStatus
+  /// The workspace on show, as the connection keeps it (link.ts): a runner lost for a moment leaves its Board up.
+  readonly workspace: string | null
   onStatus(listener: () => void): () => void
   /// Try a connection that waits for the person (`stopped`), now that they asked.
   again?(): void
@@ -75,6 +77,7 @@ export function runnerSource(address: string, deps: SourceDeps): RunnerSource {
     transport,
     address,
     get status() { return status },
+    get workspace() { return connection?.workspace ?? null },
     onStatus(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -101,9 +104,4 @@ export function addressOf(url: string | null): string | null {
   } catch {
     return null
   }
-}
-
-/// The first workspace the runner names, once live.
-export function workspaceOf(status: SourceStatus): string | null {
-  return status.state === 'live' ? status.workspaces[0]?.id ?? null : null
 }

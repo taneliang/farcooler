@@ -23,6 +23,7 @@ import { fromB64, pointOf, toB64, toB64url } from '../src/signin/webauthn.ts'
 import { remoteRunner, remoteSource } from '../src/runner/remote.ts'
 import { sshLogin } from '../src/test-setup/alone.ts'
 import { CERT, iphone, phone as android } from './phone.mjs'
+import { until } from './until.mjs'
 
 const RP = 'app.canary.farcooler.com'
 const ACCOUNT = { id: 'u1', email: 'o@example.com' }
@@ -138,6 +139,9 @@ test('a user name past ASCII is compared as UTF-8', () => {
 
 // ---- The phone, and a stand-in for the page ------------------------------------
 
+/// The dial under way has ended, however it did: the source says so before anything else can start one.
+const dialed = source => until('the dial\'s end', () => source.status.state !== 'dialing')
+
 /// The app's native half for one runner. `page` plays the hidden component: `login(remote, args)` is its `linkLogin`.
 async function setup({ platform = 'ios', pins, listing = {}, login, takesSessionKeys = true } = {}) {
   const own = await owned(platform)
@@ -202,25 +206,26 @@ async function setup({ platform = 'ios', pins, listing = {}, login, takesSession
   const memory = new Map()
   const deps = { core: page, phone, device: own.device, call, rpId: RP, label: 'Test phone', memory: { get: k => memory.get(k) ?? null, set: (k, v) => memory.set(k, v), remove: k => memory.delete(k) } }
   deps.remote = remoteRunner('r1', deps)
-  const settle = () => new Promise(done => setTimeout(done, 5))
-  return { ...own, phone, newPhone, page, deps, remote: deps.remote, relayed, relayPins, told, admits, enrolled, clock, store, settle, TOKEN }
+  /// The `n`th session key, enrolled and kept: that goes on after the dial that signed in has answered.
+  const keyKept = n => until(`session key ${n}`, () => enrolled.length === n && phone.session('r1')?.line === enrolled[n - 1].line)
+  return { ...own, phone, newPhone, page, deps, remote: deps.remote, relayed, relayPins, told, admits, enrolled, clock, store, keyKept, TOKEN }
 }
 
 for (const platform of PLATFORMS) {
   test(`${platform}: one touch gives the pins, one signs in and enrolls the session key, and then none`, async () => {
-    const { remote, page, asked, enrolled, phone, settle, passkey } = await setup({ platform })
+    const { remote, page, asked, enrolled, phone, keyKept, passkey } = await setup({ platform })
     assert.deepEqual(phone.runners, [{ id: 'r1', label: 'studio', user: USER, host_key: HOST_KEY }])
     assert.equal(phone.passkey.line.split(' ')[1], passkey.line.split(' ')[1])
     assert.deepEqual(await remote.dial(true), { link: 2, workspaces: [{ id: 'w1' }] })
-    await settle()
+    await keyKept(1)
     assert.deepEqual(asked.map(([kind]) => kind), ['passkey'])
     assert.equal(enrolled.length, 1)
     assert.equal(enrolled[0].hostKey, HOST_KEY)
     assert.equal(phone.session('r1').line, enrolled[0].line)
     asked.length = 0
+    // A dial has asked for its next key by the time it answers, so there is nothing to wait for after these.
     await remote.dial(false)
     await remote.dial(false)
-    await settle()
     assert.deepEqual(asked.map(([kind]) => kind), ['session', 'session'], 'reconnects sign with the session key alone')
     assert.equal(enrolled.length, 1)
     assert.deepEqual(page.of('linkLogin').map(l => l.sessionLine !== undefined), [false, true, true])
@@ -299,11 +304,11 @@ test('C-3: an Android app\'s signature counts only for a certificate in proto/an
 })
 
 test('C-4: the page signals for the runner being dialed and no more, and is never told the token', async () => {
-  const { remote, page, relayed, told, TOKEN, settle } = await setup()
+  const { remote, page, relayed, told, TOKEN, keyKept } = await setup()
   const mine = { runner: 'dir-1', device: 'd1' }
   assert.equal((await remote.relay('rtc/open', mine)).status, 403, 'before a dial')
   await remote.dial(true)
-  await settle()
+  await keyKept(1)
   assert.equal(page.signaled.status, 200)
   relayed.length = 0
   for (const route of ['rtc/open', 'rtc/send', 'rtc/poll']) assert.deepEqual(await remote.relay(route, mine), { status: 200, body: { route } })
@@ -326,9 +331,9 @@ test('C-4: only the native side names the relay\'s tokens; no DOM component\'s s
 })
 
 test('C-6: one key per runner; the runner\'s refusal deletes it, and by itself the phone then waits', async () => {
-  const { remote, phone, admits, device, asked, enrolled, settle, relayed } = await setup()
+  const { remote, phone, admits, device, asked, enrolled, keyKept, relayed } = await setup()
   await remote.dial(true)
-  await settle()
+  await keyKept(1)
   const first = phone.session('r1')
   assert.notEqual(phone.aliasOf('r1'), phone.aliasOf('r2'))
   assert.notEqual(phone.aliasOf('r1'), new Phone({ ...phone.deps, kept: { get: () => null, set() {}, remove() {} } }, { id: 'u2', email: '' }).aliasOf('r1'))
@@ -346,32 +351,37 @@ test('C-6: one key per runner; the runner\'s refusal deletes it, and by itself t
   assert.deepEqual(relayed, [])
   // One verified touch: the next key takes its place.
   await remote.dial(true)
-  await settle()
+  await keyKept(2)
   assert.deepEqual(asked.map(([kind, o]) => [kind, o.userVerification]), [['passkey', 'required']])
   assert.equal(enrolled.length, 2)
   assert.notEqual(phone.session('r1').line, first.line)
 })
 
 test('C-6: an ended key is deleted and costs one touch, and the runner is told which it replaces', async () => {
-  const { remote, phone, clock, device, asked, settle, enrolled } = await setup()
+  const { remote, phone, clock, device, admits, asked, keyKept, enrolled } = await setup()
   await remote.dial(true)
-  await settle()
+  await keyKept(1)
   const { alias, fingerprint } = phone.session('r1')
   clock.now += 8 * 86_400_000
   asked.length = 0
   await assert.rejects(remote.dial(false), /passkey_needed/)
   assert.ok(!device.keys.has(alias))
   await remote.dial(true)
-  await settle()
+  await keyKept(2)
   assert.equal(asked.length, 1)
-  assert.equal(enrolled.length, 2)
-  assert.ok(fingerprint)
+  assert.notEqual(phone.session('r1').fingerprint, fingerprint)
+  // Refused at the runner while the person is there: the passkey signs in at once, and the refused key's place is named.
+  const second = phone.session('r1').fingerprint
+  admits.session = null
+  await remote.dial(true)
+  await keyKept(3)
+  assert.equal(enrolled[2].replaces, second)
 })
 
 test('C-6: signing out deletes every session key, and one being enrolled as it happens', async () => {
-  const { remote, phone, device, store, settle, page, newPhone } = await setup()
+  const { remote, phone, device, store, keyKept, page, newPhone } = await setup()
   await remote.dial(true)
-  await settle()
+  await keyKept(1)
   assert.equal(device.keys.size, 1)
   phone.forget()
   assert.equal(device.keys.size, 0)
@@ -382,26 +392,30 @@ test('C-6: signing out deletes every session key, and one being enrolled as it h
   const late = newPhone()
   await late.usePasskey()
   let release
+  let enrolling
   const { call } = page
-  const deps = { core: { async call(name, arg) { if (name === 'linkEnroll') await new Promise(done => { release = done }); return call(name, arg) } }, phone: late, device, rpId: RP, label: 'x', memory: { get: () => null, set() {}, remove() {} }, call: phone.deps.call }
+  const held = async (name, arg) => { await new Promise(done => { release = done }); return call(name, arg) }
+  const deps = { core: { call: (name, arg) => name === 'linkEnroll' ? (enrolling = held(name, arg)) : call(name, arg) }, phone: late, device, rpId: RP, label: 'x', memory: { get: () => null, set() {}, remove() {} }, call: phone.deps.call }
   const second = remoteRunner('r1', deps)
   // The page's half asks whichever is dialing.
   const pageDeps = remote
   Object.assign(pageDeps, { relay: second.relay, passkeySign: second.passkeySign, sessionSign: second.sessionSign })
   await second.dial(true)
-  await settle()
+  await until('the enrollment', () => release)
   assert.equal(device.keys.size, 1)
   late.forget()
   release()
-  await settle()
+  // The runner's answer, then everything the app does with it, none of which waits for anything.
+  await enrolling
+  await new Promise(done => setImmediate(done))
   assert.equal(device.keys.size, 0)
   assert.ok(!store.get('fc.sessions'))
 })
 
 test('another account signing in here deletes the last one\'s keys', async () => {
-  const { remote, device, settle, newPhone } = await setup()
+  const { remote, device, keyKept, newPhone } = await setup()
   await remote.dial(true)
-  await settle()
+  await keyKept(1)
   assert.equal(device.keys.size, 1)
   newPhone()
   assert.equal(device.keys.size, 1, 'the same account keeps them')
@@ -410,9 +424,9 @@ test('another account signing in here deletes the last one\'s keys', async () =>
 })
 
 test('a locked phone\'s key is kept and tried again; a key the store lost is not offered', async () => {
-  const { remote, phone, device, settle } = await setup()
+  const { remote, phone, device, keyKept } = await setup()
   await remote.dial(true)
-  await settle()
+  await keyKept(1)
   const { signBytes, sessionKey: read } = device
   device.signBytes = () => { throw new Error('locked') }
   await assert.rejects(remote.dial(false), /key_locked/)
@@ -429,9 +443,9 @@ test('a locked phone\'s key is kept and tried again; a key the store lost is not
 
 test('a key whose logins the runner keeps ending is left out, so the passkey gets in', async () => {
   let ends = false
-  const { remote, page, settle } = await setup({ login: async (remote, args, signIn) => { await signIn(remote, args); if (ends) throw new Error('closed') } })
+  const { remote, page, keyKept } = await setup({ login: async (remote, args, signIn) => { await signIn(remote, args); if (ends) throw new Error('closed') } })
   await remote.dial(true)
-  await settle()
+  await keyKept(1)
   ends = true
   for (let i = 0; i < 2; i++) await assert.rejects(remote.dial(false), /closed/)
   await assert.rejects(remote.dial(false), /passkey_needed/)
@@ -441,26 +455,29 @@ test('a key whose logins the runner keeps ending is left out, so the passkey get
 })
 
 test('the source stops for the person instead of dialing again, and a press tries once with the passkey', async () => {
-  const { deps, settle, asked, admits, page } = await setup()
+  const { deps, keyKept, asked, admits, page } = await setup()
   const due = []
   const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
   const after = (run, ms) => { due.push({ run, ms }); return () => {} }
   const source = remoteSource('r1', false, { ...deps, host, after })
   deps.remote = host.remote
-  await settle()
+  await dialed(source)
   assert.deepEqual(source.status, { state: 'stopped', why: 'passkey_needed' })
   assert.equal(due.length, 0)
+  assert.equal(source.workspace, null)
   source.again()
-  await settle()
+  await dialed(source)
   assert.equal(source.status.state, 'live')
   assert.equal(source.address, 'studio')
   assert.equal(asked.length, 1)
+  await keyKept(1)
   // Lost: dialed again by itself, on the session key.
   const link = page.calls.filter(([name]) => name === 'linkEnroll').at(-1)[1].link
   for (const hear of host.events) hear(link, '{"kind":"lost"}')
   assert.equal(source.status.state, 'lost')
+  assert.equal(source.workspace, 'w1', 'the Board and the pane stay on the runner\'s workspace')
   due.shift().run()
-  await settle()
+  await dialed(source)
   assert.equal(source.status.state, 'live')
   assert.deepEqual(asked.map(([kind]) => kind), ['passkey', 'session'])
   admits.session = null
@@ -470,39 +487,39 @@ test('the source stops for the person instead of dialing again, and a press trie
 
 test('a first connection that fails before the passkey is asked keeps its reason on screen, and only a press tries again', async () => {
   for (const why of ['runner_offline', 'no_path', 'no_relay', 'busy', 'no_answer', 'signaling']) {
-    const { deps, settle, asked, page, phone } = await setup()
+    const { deps, keyKept, asked, page, phone } = await setup()
     const due = []
     const host = { at: null, remote: null, wires: { closeAll() {} }, events: new Set() }
     let fails = true
     const core = { call: async (name, arg) => { if (fails && name === 'tunnelOpen') throw new Error(why); return page.call(name, arg) } }
     const source = remoteSource('r1', true, { ...deps, core, host, after: (run, ms) => { due.push({ run, ms }); return () => {} } })
     deps.remote = host.remote
-    await settle()
+    await dialed(source)
     assert.deepEqual(source.status, { state: 'stopped', why })
     // Whatever was left to run by itself, a second later or more: nothing may change the reason or prompt.
     while (due.length) due.shift().run()
-    await settle()
+    await dialed(source)
     assert.deepEqual(source.status, { state: 'stopped', why })
     assert.deepEqual(asked, [])
     source.again()
-    await settle()
+    await dialed(source)
     assert.deepEqual(source.status, { state: 'stopped', why }, 'pressed while it still fails')
     fails = false
     source.again()
-    await settle()
+    await dialed(source)
     assert.equal(source.status.state, 'live')
     assert.deepEqual(asked.map(([kind]) => kind), ['passkey'])
     // With a session key it is dialed again by itself, still saying why, and never prompts.
-    assert.ok(phone.session('r1'))
+    await keyKept(1)
     fails = true
     const link = page.of('linkEnroll').at(-1).link
     for (const hear of host.events) hear(link, '{"kind":"lost"}')
     due.shift().run()
-    await settle()
+    await dialed(source)
     assert.deepEqual([source.status.state, source.status.why, due.length], ['lost', why, 1])
     fails = false
     due.shift().run()
-    await settle()
+    await dialed(source)
     assert.equal(source.status.state, 'live')
     assert.deepEqual(asked.map(([kind]) => kind), ['passkey', 'session'])
     source.dispose()
