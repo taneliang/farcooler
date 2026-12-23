@@ -381,7 +381,7 @@ impl Watcher {
                 .into_iter()
                 .filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer))
                 .collect();
-            if let Some(question) = crate::needs_you::waiting_question(task, &notes) {
+            if let Some(question) = crate::needs_you::waiting_question(task.status_since, &notes) {
                 let asked = question.map(|q| q.body.trim()).filter(|b| !b.is_empty());
                 found.push(Composed {
                     class: Class::Decision,

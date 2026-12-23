@@ -5,9 +5,17 @@ ov-1923's F9: a question answered left the Needs you count, but its ticket staye
 **Why.** An answer is a note on the ticket. Its status stays `needs_decision` until whoever asked moves it. The runner's
 Needs you list knows the question is answered; the Board went by the status alone.
 
-**Now.** The core says where such a ticket is drawn once nothing is asked about it (`Ticket.calm`: In progress), as it
-does for an agent's row (ov-1755). The shared Board screen uses that as soon as Needs you, the list the count is made
-from, no longer has the ticket's question. If the question is asked again, the ticket goes back.
+**Now.** The runner says on each Board row whether a person has answered its question (`TaskSummary.answered`), by the
+rule Needs you goes by. The core then says where that ticket is drawn (`Ticket.calm`: In progress), and the shared Board
+screen draws it there unless Needs you still lists something about it. If the question is asked again, the ticket goes
+back.
+
+**Not listed isn't answered.** A run stopped at a provider's usage limit has no Needs you item of its own: the
+provider's one item speaks for every ticket it stopped. Nobody has answered it, so its ticket stays in Needs you, and
+the group then counts more than the badge does.
+
+A runner older than this says nothing about answers, so its answered tickets stay in Needs you until they move, as
+before.
 
 ## Acceptance, walked
 

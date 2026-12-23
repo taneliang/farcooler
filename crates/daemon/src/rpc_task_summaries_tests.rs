@@ -30,6 +30,7 @@ async fn a_row_is_under_200_bytes_whatever_it_holds() {
         rank: u64::MAX >> 15,
         agent: "claude".into(),
         resource_version: u64::from(u32::MAX),
+        answered: true,
     };
     let list = pb::TaskList { summaries: vec![super::pb_summary(&row)], ..Default::default() };
     assert!(list.encoded_len() < 200, "{}", list.encoded_len());

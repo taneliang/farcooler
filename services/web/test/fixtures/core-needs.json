@@ -1,4 +1,27 @@
 {
+  "answered": {
+    "ticket": {
+      "put": [
+        {
+          "calm": {
+            "detail": "In progress",
+            "glyph": "run",
+            "group": "progress"
+          },
+          "detail": "Needs you",
+          "glyph": "ask",
+          "group": "needs",
+          "id": "wo-1",
+          "key": "wo-1",
+          "rank": 1,
+          "since": 5,
+          "title": "Ticket wo-1",
+          "v": 1683835306,
+          "workspace": "w"
+        }
+      ]
+    }
+  },
   "board": {
     "group": {
       "put": [
@@ -63,11 +86,6 @@
     "ticket": {
       "put": [
         {
-          "calm": {
-            "detail": "In progress",
-            "glyph": "run",
-            "group": "progress"
-          },
           "detail": "Needs you",
           "glyph": "ask",
           "group": "needs",
@@ -76,7 +94,7 @@
           "rank": 1,
           "since": 5,
           "title": "Ticket wo-1",
-          "v": 1683835306,
+          "v": 560159387,
           "workspace": "w"
         },
         {

@@ -24,7 +24,8 @@ use uuid::Uuid;
 use crate::Store;
 use crate::error::map_err;
 use crate::models::{TaskStatus, TerminalRole, get_status, get_uuid, uuid_blob};
-use crate::tasks::{BOARD_ORDER_JOIN, now_millis};
+use crate::tasks::{BOARD_ORDER_JOIN, now_millis, questions_and_answers};
+use crate::wait_line::waiting_question;
 
 /// Added to a card nobody has placed, so it ranks after every placed one, in
 /// filing order.
@@ -46,6 +47,9 @@ pub struct SummaryRow {
     /// Empty when neither.
     pub agent: String,
     pub resource_version: u64,
+    /// In Needs Decision, and a person has answered its latest question
+    /// (`wait_line::waiting_question`): it waits on whoever asked (ov-2039).
+    pub answered: bool,
 }
 
 /// What happened on a board after a revision.
@@ -156,9 +160,14 @@ fn read_rows(conn: &Connection, workspace: Uuid) -> rusqlite::Result<Vec<Summary
             rank,
             agent: agents.get(&id).cloned().unwrap_or_default(),
             resource_version: r.get::<_, i64>(6)? as u64,
+            answered: false,
         })
     })?;
-    rows.collect()
+    let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    for row in rows.iter_mut().filter(|row| row.status == TaskStatus::NeedsDecision) {
+        row.answered = waiting_question(row.status_since, &questions_and_answers(conn, row.id)?).is_none();
+    }
+    Ok(rows)
 }
 
 impl Store {

@@ -30,6 +30,7 @@ use farcooler_agent_core::event::PermissionOption;
 use farcooler_protocol::v1::{self as pb, AgentActivity, NeedsYouKind};
 use farcooler_store::models::{self, NoteKind, TaskStatus};
 use farcooler_store::TaskScope;
+pub(crate) use farcooler_store::wait_line::waiting_question;
 use uuid::Uuid;
 
 use crate::wire::{id_bytes, pane_mode, terminal_role, timestamp};
@@ -464,41 +465,12 @@ fn terminal_signal(t: &models::Terminal, inputs: &Inputs, subject: Subject) -> O
     })
 }
 
-/// An ANSWER written by a person (`user`, or a member, ov-707), not by an
-/// agent or the orchestrator, which the runner records under its own actor
-/// (ov-630).
-fn is_a_persons_answer(note: &models::TaskNote) -> bool {
-    note.kind == NoteKind::Answer && note.actor.is_person()
-}
-
-/// Whether `task`, in Needs Decision, is still waiting on its decision, and
-/// on which question: `Some(Some(q))` for its latest QUESTION, `Some(None)`
-/// for none asked, `None` once answered. `notes` are its QUESTION and ANSWER
-/// notes, oldest first.
-///
-/// Answered: a person's ANSWER (an agent's, ov-630, is not: it answers the
-/// agent, not the person's item) after the latest QUESTION, or, with no
-/// question, one since the task last moved. An answer only appends a note; the task stays
-/// where the orchestrator left it. The task notice composer asks the same
-/// question, so a notice and the Needs You row can't disagree (ov-94).
-pub(crate) fn waiting_question<'a>(
-    task: &models::Task,
-    notes: &'a [models::TaskNote],
-) -> Option<Option<&'a models::TaskNote>> {
-    let asked = notes.iter().rposition(|n| n.kind == NoteKind::Question);
-    let answered = match asked {
-        Some(q) => notes[q + 1..].iter().any(is_a_persons_answer),
-        None => notes.iter().any(|n| is_a_persons_answer(n) && n.at >= task.status_since),
-    };
-    (!answered).then(|| asked.map(|q| &notes[q]))
-}
-
 /// A task's signal from the board, if it has one.
 fn task_signal(task: &models::Task, inputs: &Inputs) -> Option<Signal> {
     match task.status {
         TaskStatus::NeedsDecision => {
             let notes = inputs.notes.get(&task.id).map(Vec::as_slice).unwrap_or_default();
-            let question = waiting_question(task, notes)?;
+            let question = waiting_question(task.status_since, notes)?;
             // The provider's one item speaks for a run at its limit, and so for the engine's own wait line on it.
             let engines = question.is_none_or(|q| q.extra.get("stop").is_some());
             if engines && inputs.at_limit.contains(&task.id) { return None; }

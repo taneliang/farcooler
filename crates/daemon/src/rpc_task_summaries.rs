@@ -35,6 +35,7 @@ fn pb_summary(row: &SummaryRow) -> pb::TaskSummary {
         rank: row.rank,
         agent: row.agent.clone(),
         resource_version: row.resource_version,
+        answered: row.answered,
     }
 }
 

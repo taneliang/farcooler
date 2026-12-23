@@ -57,6 +57,32 @@ pub fn refuse_without(store: &crate::Store, task: uuid::Uuid, to: TaskStatus) ->
     }
 }
 
+/// An ANSWER written by a person (`user`, or a member, ov-707), not by an
+/// agent or the orchestrator, which the runner records under its own actor
+/// (ov-630).
+fn is_a_persons_answer(note: &TaskNote) -> bool {
+    note.kind == NoteKind::Answer && note.actor.is_person()
+}
+
+/// Whether a task in Needs Decision since `status_since` is still waiting on
+/// its decision, and on which question: `Some(Some(q))` for its latest
+/// QUESTION, `Some(None)` for none asked, `None` once answered. `notes` are
+/// its QUESTION and ANSWER notes, oldest first.
+///
+/// Answered: a person's ANSWER (an agent's, ov-630, is not: it answers the
+/// agent, not the person's item) after the latest QUESTION, or, with no
+/// question, one since the task last moved. An answer only appends a note; the task stays
+/// where the orchestrator left it. Needs you, the task notice composer and the
+/// Board's summary all ask this, so they can't disagree (ov-94, ov-2039).
+pub fn waiting_question(status_since: i64, notes: &[TaskNote]) -> Option<Option<&TaskNote>> {
+    let asked = notes.iter().rposition(|n| n.kind == NoteKind::Question);
+    let answered = match asked {
+        Some(q) => notes[q + 1..].iter().any(is_a_persons_answer),
+        None => notes.iter().any(|n| is_a_persons_answer(n) && n.at >= status_since),
+    };
+    (!answered).then(|| asked.map(|q| &notes[q]))
+}
+
 /// The wait line of a run the engine stops for a person, and a key naming that one stop (ov-1977). The
 /// projection puts a run that failed, waits on an approval, is uncertain, or waits on a person's review in
 /// `needs_decision` (`workflow_projection::place`); a card that arrives there says why, from the run itself:

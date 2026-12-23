@@ -36,7 +36,9 @@ function asked(state: State): ReadonlySet<string> | null {
 
 const listed = (state: State): boolean => (state.topics.needs?.status ?? 'opening') !== 'opening'
 
-/// The group a ticket is drawn under: the core's `calm` one once Needs you holds no question of its (ov-2039).
+/// The group a ticket is drawn under: the core's `calm` one, which it has once its question is answered, unless Needs
+/// you still lists something about it. A ticket Needs you only doesn't list stays where it is: a run stopped at a
+/// provider's limit has no item of its own, and nobody has answered it (ov-2039).
 const groupIn = (ticket: Entity<'ticket'>, asks: ReadonlySet<string> | null): string =>
   ticket.calm && asks && !asks.has(ticket.id) ? ticket.calm.group : ticket.group
 

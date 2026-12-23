@@ -148,7 +148,7 @@ describe('an answer', () => {
 
 // What the core says for a runner with a ticket ready for review, a review item and a question from the CLI:
 // glacier_shell.rs writes this file and fails if it drifts, so these read the core's output, not a copy.
-const core = coreOutput as unknown as { board: Changes; needs: Changes }
+const core = coreOutput as unknown as { board: Changes; answered: Changes; needs: Changes }
 
 const items = () => core.needs.need?.put as Entity<'need'>[]
 
@@ -164,17 +164,17 @@ describe('one count (ov-1933)', () => {
 
   it('stays the same once a question is answered, before the runner moves the ticket (ov-2039)', () => {
     const store = storeWith({ ...core.needs, ...core.board })
+    store.topic('needs', { status: 'live', cursor: '1' })
     const lines = boardView('active', 'w')
     const at = () => ({ board: groupCounts(store.read(), 'active', 'w').needs, badge: needCount(store.read()) })
     const row = () => ticketOf('wo-1')(store.read())
-    // Until Needs you has been read, the Board goes by the ticket alone.
-    store.apply({ need: { drop: ['decision:wo-1'] } })
-    expect(at()).toEqual({ board: 2, badge: 1 })
-    store.apply(core.needs)
-    store.topic('needs', { status: 'live', cursor: '1' })
     expect(at()).toEqual({ board: 2, badge: 2 })
     expect(row()?.glyph).toBe('ask')
-    // The same question on a runner behind this one is not this ticket's.
+    // Answered, with something about it still listed (its agent's own prompt): it stays, as the count does.
+    store.apply(core.answered)
+    expect(at()).toEqual({ board: 2, badge: 2 })
+    expect(row()?.glyph).toBe('ask')
+    // The same on a runner behind this one is not this ticket's.
     const other = { ...items().find(n => n.id === 'decision:wo-1')!, id: 'other', runner: 'r2' }
     store.apply({ need: { drop: ['decision:wo-1'], put: [other] } })
     expect(at().board).toBe(1)
@@ -185,9 +185,19 @@ describe('one count (ov-1933)', () => {
     expect(row()).toMatchObject({ glyph: 'run', detail: 'In progress' })
     expect(row(), 'one object, so the row draws once').toBe(row())
     // Asked again: it is back.
-    store.apply(core.needs)
+    store.apply({ ...core.needs, ...core.board })
     expect(at()).toEqual({ board: 2, badge: 2 })
     expect(lines(store.read()).slice(0, 2)).toEqual(['head:needs', 'ticket:wo-1'])
+  })
+
+  it('leaves a run stopped at a provider\'s limit in Needs you, though the provider\'s one item names no ticket (ov-2039)', () => {
+    const store = storeWith({ ...core.needs, ...core.board })
+    store.topic('needs', { status: 'live', cursor: '1' })
+    const { task: _, ...limit } = { ...items().find(n => n.id === 'decision:wo-1')!, id: 'engine-stuck-w-provider-limit:Claude' }
+    store.apply({ need: { drop: ['decision:wo-1'], put: [limit] } })
+    expect(groupCounts(store.read(), 'active', 'w')).toMatchObject({ needs: 2, progress: 1 })
+    expect(ticketOf('wo-1')(store.read())).toMatchObject({ glyph: 'ask', detail: 'Needs you' })
+    expect(boardView('active', 'w')(store.read()).slice(0, 2)).toEqual(['head:needs', 'ticket:wo-1'])
   })
 })
 

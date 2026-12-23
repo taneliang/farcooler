@@ -287,6 +287,16 @@ fn open_tasks_sql() -> String {
 /// The same, for `row_to_task_note`.
 const NOTE_COLUMNS: &str = "id, task_id, kind, actor, at, body, extra, supersedes";
 
+/// A task's QUESTION and ANSWER notes, oldest first: what
+/// `wait_line::waiting_question` reads.
+pub(crate) fn questions_and_answers(conn: &Connection, task: Uuid) -> rusqlite::Result<Vec<TaskNote>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {NOTE_COLUMNS} FROM task_notes WHERE task_id = ?1 AND kind IN (?2, ?3) ORDER BY at, rowid"
+    ))?;
+    let args = params![uuid_blob(task), NoteKind::Question.as_str(), NoteKind::Answer.as_str()];
+    stmt.query_map(args, row_to_task_note)?.collect()
+}
+
 /// The one place `task_notes` is ever written.
 ///
 /// Takes a `&Connection` rather than reaching for the store's own so that

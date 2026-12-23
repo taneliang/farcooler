@@ -44,10 +44,11 @@ pub struct Ticket {
     #[typeshare(typescript(type = "'todo' | 'run' | 'ask' | 'done' | 'fail'"))]
     pub glyph: &'static str,
     pub detail: String,
-    /// Where it is drawn once its question is answered: an answer is a note,
-    /// and the ticket's status waits for whoever asked to move it. Needs you
-    /// drops the item at once, on every device, and the Board shows this from
-    /// then on, so its Needs you group agrees with the count (ov-2039).
+    /// Set once the runner says its question is answered: where it is drawn
+    /// unless Needs you still lists something about it (its agent's prompt).
+    /// An answer is a note, and the ticket's status waits for whoever asked to
+    /// move it. A ticket Needs you merely doesn't list has none: a run stopped
+    /// at a provider's limit is still the person's (ov-2039).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub calm: Option<TicketCalm>,
 }
@@ -170,7 +171,7 @@ fn agent_name(agent: &str) -> Option<&'static str> {
 }
 
 /// One ticket entity from one summary row (`Session::web_board_summary`'s
-/// shape: id, key, title, status, since, rank, agent). It names the
+/// shape: id, key, title, status, since, rank, agent, answered). It names the
 /// `workspace` it was read for, so the Board can leave out another's still
 /// held; that is part of `v`, so a ticket moved between boards draws again.
 pub fn ticket(row: &Value, today: i64, workspace: Option<&str>) -> Option<Value> {
@@ -186,7 +187,7 @@ pub fn ticket(row: &Value, today: i64, workspace: Option<&str>) -> Option<Value>
     };
     let (glyph, detail) = drawn(status);
     // Answered, it is back with whoever asked. A review has no such state: its verdict moves the ticket.
-    let calm = (status == "needs_decision").then(|| {
+    let calm = (status == "needs_decision" && row["answered"] == true).then(|| {
         let (glyph, detail) = drawn("in_progress");
         TicketCalm { group: "progress", glyph, detail }
     });
@@ -297,6 +298,10 @@ mod tests {
     fn a_question_answered_leaves_needs_you_for_in_progress() {
         let mut asked = row("a", "needs_decision", 5);
         asked["agent"] = json!("claude");
+        asked["answered"] = json!(false);
+        // Not answered, whatever Needs you lists: a run at its provider's limit has no item of its own.
+        assert!(ticket(&asked, 0, None).unwrap().get("calm").is_none());
+        asked["answered"] = json!(true);
         let asked = ticket(&asked, 0, None).unwrap();
         assert_eq!((asked["group"].as_str(), asked["detail"].as_str()), (Some("needs"), Some("Needs you · Claude")));
         assert_eq!(asked["calm"], json!({ "group": "progress", "glyph": "run", "detail": "In progress · Claude" }));

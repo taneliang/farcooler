@@ -1031,12 +1031,16 @@ mod tests {
         let row = |id: &str, status: &str| json!({ "id": id, "key": id, "title": format!("Ticket {id}"), "status": status, "since": 5, "rank": 1, "agent": "" });
         let board = crate::glacier_board::tickets(&json!({ "today": 0, "workspace": "w", "summaries": [
             row("wo-1", "needs_decision"), row("wo-4", "in_review"), row("wo-5", "in_progress") ] }));
+        // The same ticket once the runner says its question is answered (ov-2039).
+        let mut answered = row("wo-1", "needs_decision");
+        answered["answered"] = json!(true);
+        let answered = crate::glacier_board::tickets(&json!({ "today": 0, "workspace": "w", "summaries": [answered] }));
         let items = needs(&json!({ "items": [
             { "id": "decision:wo-1", "kind": "decision", "rank": 1, "task": { "id": "wo-1", "key": "wo-1", "title": "Deploy" },
               "question": "Run the deployment checks?\nThey take 4 minutes.", "actions": [{ "id": "yes", "title": "Yes" }] },
             { "id": "review:wo-4", "kind": "review", "rank": 2, "task": { "id": "wo-4", "key": "wo-4", "title": "Ticket wo-4" }, "question": "Ready for review" },
         ] }));
-        let made = serde_json::to_string_pretty(&json!({ "board": board["changes"], "needs": items["changes"] })).unwrap() + "\n";
+        let made = serde_json::to_string_pretty(&json!({ "board": board["changes"], "answered": { "ticket": answered["changes"]["ticket"] }, "needs": items["changes"] })).unwrap() + "\n";
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services/web/test/fixtures/core-needs.json");
         if std::env::var("UPDATE_FIXTURES").is_ok() { std::fs::create_dir_all(path.parent().unwrap()).unwrap(); std::fs::write(&path, &made).unwrap() }
         assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), made, "run with UPDATE_FIXTURES=1 to rewrite {}", path.display());

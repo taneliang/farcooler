@@ -50,7 +50,7 @@ pub fn summary_json(row: &TaskSummary) -> Value {
     json!({
         "id": id_text(&row.id), "key": row.key, "title": row.title,
         "status": crate::tasks_json::status_word(row.status), "since": row.status_since,
-        "rank": row.rank, "agent": row.agent,
+        "rank": row.rank, "agent": row.agent, "answered": row.answered,
     })
 }
 
@@ -119,6 +119,8 @@ impl Session {
             .map(|(place, t)| TaskSummary {
                 id: t.id.clone(), key: t.key.clone(), title: t.title.clone(), status: t.status,
                 status_since: t.status_since, rank: place as u64, agent: String::new(), resource_version: t.resource_version,
+                // A whole card doesn't say, so it stays under Needs you until it moves.
+                answered: false,
             })
             .collect();
         if status.is_some_and(|s| finished(s as i32)) {
@@ -165,10 +167,10 @@ mod tests {
         let id = Uuid::from_u128(7);
         let row = TaskSummary {
             id: bytes::Bytes::copy_from_slice(id.as_bytes()), key: "ov-7".into(), title: "Seven".into(),
-            status: TaskStatus::InReview as i32, status_since: 12, rank: 3, agent: "codex".into(), resource_version: 2,
+            status: TaskStatus::InReview as i32, status_since: 12, rank: 3, agent: "codex".into(), resource_version: 2, answered: false,
         };
         let json = summary_json(&row);
-        assert_eq!(json, json!({ "id": id.to_string(), "key": "ov-7", "title": "Seven", "status": "in_review", "since": 12, "rank": 3, "agent": "codex" }));
+        assert_eq!(json, json!({ "id": id.to_string(), "key": "ov-7", "title": "Seven", "status": "in_review", "since": 12, "rank": 3, "agent": "codex", "answered": false }));
         let ticket = crate::glacier_board::ticket(&json, 0, None).unwrap();
         assert_eq!((ticket["group"].as_str(), ticket["detail"].as_str()), (Some("needs"), Some("Ready for review · Codex")));
     }

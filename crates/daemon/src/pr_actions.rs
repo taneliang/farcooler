@@ -319,7 +319,7 @@ pub(crate) async fn thread_reply(
     let notes: Vec<_> =
         svc.store.notes_for(task.id, None)?.into_iter().filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer)).collect();
     // `Some(None)` is a card waiting on no question; `None` is one already answered.
-    let Some(waiting) = crate::needs_you::waiting_question(&task, &notes) else { return Err(refuse("already_answered")) };
+    let Some(waiting) = crate::needs_you::waiting_question(task.status_since, &notes) else { return Err(refuse("already_answered")) };
     let note = waiting.ok_or(refuse("thread_link"))?;
     let repository = svc.store.get_repository(task.repository_id)?;
     let tree = svc.repository_worktree(&repository);
@@ -359,7 +359,7 @@ pub(crate) async fn thread_reply(
     let notes: Vec<_> =
         svc.store.notes_for(task.id, None)?.into_iter().filter(|n| matches!(n.kind, NoteKind::Question | NoteKind::Answer)).collect();
     let task_now = svc.store.get_task(task.id)?;
-    if crate::needs_you::waiting_question(&task_now, &notes).flatten().map(|n| n.id) != Some(note.id) {
+    if crate::needs_you::waiting_question(task_now.status_since, &notes).flatten().map(|n| n.id) != Some(note.id) {
         return Err(refuse("already_answered"));
     }
     let (svc, watcher, tree, thread_url) = (svc.clone(), watcher.clone(), tree, thread.url.to_string());

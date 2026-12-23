@@ -3939,6 +3939,10 @@ message TaskSummary {
   string agent = 7;
   // `Task.resource_version`.
   uint64 resource_version = 8;
+  // In Needs Decision, and a person has answered its latest question: the
+  // card waits on whoever asked (ov-2039). A runner older than this never says
+  // so, and its answered card reads as one still waiting on a person.
+  bool answered = 9;
 }
 
 // When a ticket was last opened, on the runner's clock (ov-113).

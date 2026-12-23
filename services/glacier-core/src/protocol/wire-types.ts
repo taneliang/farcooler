@@ -557,10 +557,11 @@ export interface Ticket {
 	glyph: 'todo' | 'run' | 'ask' | 'done' | 'fail';
 	detail: string;
 	/**
-	 * Where it is drawn once its question is answered: an answer is a note,
-	 * and the ticket's status waits for whoever asked to move it. Needs you
-	 * drops the item at once, on every device, and the Board shows this from
-	 * then on, so its Needs you group agrees with the count (ov-2039).
+	 * Set once the runner says its question is answered: where it is drawn
+	 * unless Needs you still lists something about it (its agent's prompt).
+	 * An answer is a note, and the ticket's status waits for whoever asked to
+	 * move it. A ticket Needs you merely doesn't list has none: a run stopped
+	 * at a provider's limit is still the person's (ov-2039).
 	 */
 	calm?: TicketCalm;
 }

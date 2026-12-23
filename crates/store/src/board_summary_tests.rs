@@ -47,6 +47,31 @@ fn a_write_that_leaves_every_row_alike_leaves_the_revision() {
 }
 
 #[test]
+fn an_answered_question_moves_the_revision_and_only_a_persons_answer_counts() {
+    use crate::models::NoteKind::{Answer, Question};
+    let (store, _, main) = board();
+    let a = store.create_task(main, "a", Actor::User).unwrap();
+    let says = |kind, actor, body: &str| store.add_note(a.id, kind, actor, body, serde_json::json!({})).unwrap();
+    let answered = || store.board_summary(main).unwrap().1[0].answered;
+    says(Question, Actor::Manager, "Which one?");
+    says(Answer, Actor::User, "The first.");
+    assert!(!answered(), "only a ticket in Needs Decision waits on an answer");
+
+    says(Question, Actor::Manager, "And now?");
+    store.set_task_status(a.id, TaskStatus::NeedsDecision, Actor::Manager).unwrap();
+    says(Answer, Actor::Manager, "An agent's answer is not the person's.");
+    assert!(!answered());
+    let before = store.board_revision(main).unwrap();
+    says(Answer, Actor::User, "The second.");
+    let delta = changed(&store, main, before);
+    assert_eq!((ids(&delta.changed), delta.changed[0].answered), (vec![a.id], true));
+
+    // A run that stops again asks again, a provider's limit included: it is the person's once more.
+    says(Question, Actor::Runner, "The run failed at build.");
+    assert!(!answered());
+}
+
+#[test]
 fn a_reorder_sends_the_cards_whose_place_moved() {
     let (store, _, main) = board();
     let [a, b, c] = ["a", "b", "c"].map(|title| store.create_task(main, title, Actor::User).unwrap());
