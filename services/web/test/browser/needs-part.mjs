@@ -716,6 +716,9 @@ for (const [width, colorScheme, touch = false] of [[744, 'light'], [768, 'light'
 for (const [width, colorScheme, touch = false] of [[390, 'light'], [390, 'dark'], [1024, 'light'], [1024, 'dark'], [1280, 'light'], [1280, 'dark'], [1024, 'light', true]]) {
   await test(`at ${width}, ${colorScheme}${touch ? ', by touch' : ''}, an open one-line title is as tall as a closed row, also with Reply open`, async page => {
     const row = width < 1000 ? 48 : touch ? 44 : 36
+    // Short enough for one line at 390 px in any font (ov-2069).
+    await page.evaluate(id => window.__frame.addNeed(id, 0, { v: 2, key: 'ov-1747', title: 'Run it again?', reply: { task: 't1747' } }), ALL[0])
+    await page.locator('.g-need[data-open] .g-title', { hasText: 'Run it again?' }).waitFor()
     const check = async () => {
       const lines = await page.locator('.g-need[data-open] .g-title').evaluate(n => {
         const text = document.createRange()
