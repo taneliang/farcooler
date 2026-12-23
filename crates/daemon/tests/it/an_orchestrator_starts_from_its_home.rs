@@ -74,9 +74,10 @@ static STAND_IN: LazyLock<PathBuf> = LazyLock::new(|| {
 });
 
 /// `talks/claude`, a copy of perl under claude's name, which is how the daemon
-/// knows the agent in front, and the `stand_in.pl` it runs. Copied by `cp`
-/// and renamed, so no process here ever holds the program open to write
-/// (ETXTBSY) and another test process never runs half of it.
+/// knows the agent in front, and the `stand_in.pl` it runs. Copied by `cp`,
+/// so no process here ever holds the program open to write (ETXTBSY), and
+/// linked in whole, once: replaced, the claude another test process is
+/// running would read as deleted, and as no agent.
 fn a_claude_to_talk_to(dir: &Path) {
     let talks = dir.join("talks");
     std::fs::create_dir_all(&talks).unwrap();
@@ -86,7 +87,10 @@ fn a_claude_to_talk_to(dir: &Path) {
     let copied = std::process::Command::new("cp").arg(perl).arg(&program).status().expect("cp");
     assert!(copied.success(), "{copied}");
     std::fs::write(&script, include_str!("../../src/watch/answer_wake/stand_in.pl")).unwrap();
-    std::fs::rename(&program, talks.join("claude")).unwrap();
+    match std::fs::hard_link(&program, talks.join("claude")) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => panic!("linking the stand-in: {e}"),
+        _ => std::fs::remove_file(&program).unwrap(),
+    }
     std::fs::rename(&script, talks.join("stand_in.pl")).unwrap();
 }
 
@@ -415,6 +419,8 @@ async fn say(client: &mut SocketClient, method: &str, terminal: &bytes::Bytes, t
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tell_reaches_an_orchestrator_just_started_with_a_browser_on_it() {
     use farcooler_protocol::v1::{TerminalWrite, TerminalWriterRequest, terminal_writer_request::Action};
+    // The daemon's own lines, so a message given up says why.
+    let _ = tracing_subscriber::fmt().with_test_writer().with_ansi(false).try_init();
     let h = start().await;
     let running = tokio::spawn(h.watcher.clone().run());
     let mut browser = Client::connect(&h.socket, "test-browser", "0.0.0").await.expect("connect");
