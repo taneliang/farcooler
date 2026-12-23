@@ -219,6 +219,26 @@ async fn ending_with_no_id_on_the_wire_ends_every_open_one() {
 async fn a_card_the_engine_moved_is_told_to_open_boards() {
     let (_dir, svc, watcher, mut events, t) = runner(1).await;
     svc.store.set_task_status(t[0].id, TaskStatus::Done, Actor::Runner).unwrap();
-    watcher.announce_engine_moves(&[farcooler_store::BoardMove { task: t[0].id, from: Some(TaskStatus::InReview), to: TaskStatus::Done }]);
+    watcher.announce_engine_moves(&[farcooler_store::BoardMove { task: t[0].id, from: Some(TaskStatus::InReview), to: TaskStatus::Done, asked: false }]);
     assert_eq!(changed(&mut events), vec![t[0].id], "the board re-reads the one card");
+}
+
+/// ov-2039: a run that goes from one stop for a person to the next moves no card, but it asks again. Open boards
+/// drew the answered card under In progress and Needs you dropped it, so both are told.
+#[tokio::test]
+async fn a_card_the_engine_asks_about_again_is_told_to_open_boards_and_needs_you() {
+    use farcooler_protocol::v1::event::Payload;
+    let (_dir, _svc, watcher, mut events, t) = runner(1).await;
+    let here = TaskStatus::NeedsDecision;
+    watcher.announce_engine_moves(&[farcooler_store::BoardMove { task: t[0].id, from: Some(here), to: here, asked: true }]);
+    let (mut board, mut needs) = (0, 0);
+    while board == 0 || needs == 0 {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv()).await.expect("both are told").unwrap();
+        match event.payload {
+            Some(Payload::TaskChanged(_)) => board += 1,
+            Some(Payload::NeedsYouChanged(_)) => needs += 1,
+            _ => {}
+        }
+    }
+    assert_eq!((board, needs), (1, 1));
 }

@@ -167,7 +167,7 @@ fn done(svc: &Service, workspace: Uuid, title: &str, by: Actor, stage: Option<St
         }
     }
     svc.store.set_task_status(task.id, TaskStatus::Done, by).unwrap();
-    farcooler_store::BoardMove { task: task.id, from: Some(TaskStatus::InReview), to: TaskStatus::Done }
+    farcooler_store::BoardMove { task: task.id, from: Some(TaskStatus::InReview), to: TaskStatus::Done, asked: false }
 }
 
 /// What landed in one window is one wake that names each (ov-1926), and what

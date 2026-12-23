@@ -23,7 +23,7 @@ impl Watcher {
                 if let Some(lane) = task.worktree_id { self.announce_worktree_changed(lane); }
                 let _ = crate::task_starts::announce_dependents(svc, self, &task, Actor::Runner);
             }
-            if before != m.to && (is_an_item(before) || is_an_item(m.to)) { self.announce_needs_you(); }
+            if m.asked || (before != m.to && (is_an_item(before) || is_an_item(m.to))) { self.announce_needs_you(); }
             if before != m.to { self.task_event(&task, TaskEvent::Moved { to: m.to }, Actor::Runner); }
         }
     }

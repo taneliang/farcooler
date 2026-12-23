@@ -10,6 +10,10 @@ rule Needs you goes by. The core then says where that ticket is drawn (`Ticket.c
 screen draws it there unless Needs you still lists something about it. If the question is asked again, the ticket goes
 back.
 
+**A run that stops twice in a row.** An accepted review can lead straight to an approval, and an uncertain step can be
+settled as failed. The ticket's status never changes, so the runner used to tell nobody, and open Boards kept it under In
+progress with a new question waiting. The runner now tells open Boards and Needs you whenever a run asks a new question.
+
 **Not listed isn't answered.** A run stopped at a provider's usage limit has no Needs you item of its own: the
 provider's one item speaks for every ticket it stopped. Nobody has answered it, so its ticket stays in Needs you, and
 the group then counts more than the badge does.

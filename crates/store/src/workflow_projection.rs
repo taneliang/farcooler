@@ -110,10 +110,10 @@ const GUARDS: [&str; 6] = ["engine_task_execution_fence", "engine_task_wait_fenc
 /// column or stage differs is touched, so a command that moves no card writes
 /// nothing.
 ///
-/// Returns the cards it moved, for the announce after the commit.
+/// Returns the cards it moved or asked a new question on, for the announce after the commit.
 /// `by` is who the card history says moved what this moves (ruling R-108); the runner when nobody sent it.
 pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: Option<&Actor>) -> Result<Vec<BoardMove>> {
-    let mut moves = Vec::new();
+    let (mut moves, mut told) = (Vec::new(), Vec::new());
     // Tickets let go this step by a run that ended: landed with it, or handed back at rest. Their lines were the
     // run's, so the projection writes where they end; the run is archived next step, and nothing else would.
     let let_go: std::collections::BTreeSet<&str> = state.items.values().filter(|i| matches!(i.phase, Phase::Done | Phase::Cancelled))
@@ -135,12 +135,15 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
         let landed = if stage == Stage::Landed { lead.unwrap_or(item).landed.clone().or_else(|| item.landed.clone()) } else { None };
         let note = if stage == Stage::Landed { item.landing_ci.as_ref().and_then(|ci| ci.note()) } else { None };
         // A run that stops for a person says why, who decides and between what (ov-1977), before its card arrives.
-        if status == TaskStatus::NeedsDecision && !ticket { ask(tx, &task, lead.unwrap_or(item))?; }
+        // A run that goes from one such stop to the next asks again and moves nothing: still news, because the
+        // answer to the last question took the card off Needs you (ov-2039).
+        let asked = status == TaskStatus::NeedsDecision && !ticket && ask(tx, &task, lead.unwrap_or(item))?;
+        if (differs || asked) && let Ok(id) = uuid::Uuid::from_slice(&task) {
+            told.push(BoardMove { task: id, from: have.as_deref().and_then(TaskStatus::parse), to: status, asked });
+        }
         if differs { moves.push((task, status, stage, have, line, ticket, landed, note)); }
     }
-    if moves.is_empty() { return Ok(Vec::new()); }
-    let moved = moves.iter().filter_map(|(task, to, _, from, _, _, _, _)| Some(BoardMove {
-        task: uuid::Uuid::from_slice(task).ok()?, from: from.as_deref().and_then(TaskStatus::parse), to: *to })).collect();
+    if moves.is_empty() { return Ok(told); }
     let saved: Vec<String> = {
         let mut statement = tx.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name IN (SELECT value FROM json_each(?1)) ORDER BY name")?;
         statement.query_map([serde_json::to_string(&GUARDS)?], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
@@ -149,19 +152,20 @@ pub(crate) fn project(tx: &Transaction<'_>, workspace: &str, state: &State, by: 
     let written = write(tx, moves, by.copied().unwrap_or(Actor::Runner));
     for sql in &saved { tx.execute_batch(sql)?; }
     written?;
-    Ok(moved)
+    Ok(told)
 }
 /// Write the wait line of the stop `item` made, unless the card's latest question is already that stop's.
-fn ask(tx: &Transaction<'_>, task: &[u8], item: &Item) -> Result<()> {
-    let Some((line, stop)) = crate::wait_line::of_run(item) else { return Ok(()) };
+/// Whether it wrote one.
+fn ask(tx: &Transaction<'_>, task: &[u8], item: &Item) -> Result<bool> {
+    let Some((line, stop)) = crate::wait_line::of_run(item) else { return Ok(false) };
     let asked: Option<Option<String>> = tx.query_row("SELECT json_extract(extra,'$.stop') FROM task_notes WHERE task_id=?1 AND kind=?2
         ORDER BY at DESC, rowid DESC LIMIT 1", params![task, NoteKind::Question.as_str()], |r| r.get(0)).optional()?;
-    if asked.flatten().as_deref() == Some(stop.as_str()) { return Ok(()); }
+    if asked.flatten().as_deref() == Some(stop.as_str()) { return Ok(false); }
     let id = uuid::Uuid::from_slice(task).map_err(|e| WorkflowError::Board(e.to_string()))?;
     let extra = serde_json::json!({ "decider": line.decider, "options": line.options, "stop": stop });
     crate::tasks::insert_note(tx, id, NoteKind::Question, Actor::Runner, &line.reason, &extra, None)
         .map_err(|e| WorkflowError::Board(e.to_string()))?;
-    Ok(())
+    Ok(true)
 }
 /// What the daemon registers to hear of engine moves.
 pub type BoardListener = std::sync::Arc<dyn Fn(&[BoardMove]) + Send + Sync>;
@@ -188,9 +192,10 @@ pub(crate) fn start_load_event(tx: &Transaction<'_>, input: &farcooler_workflow:
 }
 /// Called with the workspace after every accepted workflow command (ov-1040).
 pub type CommitListener = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
-/// A card the engine moved: what the board must tell its open clients.
+/// A card the engine moved, or asked a new question on where it was (`asked`): what the board must tell its
+/// open clients.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BoardMove { pub task: uuid::Uuid, pub from: Option<TaskStatus>, pub to: TaskStatus }
+pub struct BoardMove { pub task: uuid::Uuid, pub from: Option<TaskStatus>, pub to: TaskStatus, pub asked: bool }
 /// A card to move: its id, where the run puts it, and what the board has now.
 type Move = (Vec<u8>, TaskStatus, Stage, Option<String>, Option<String>, bool, Option<String>, Option<String>);
 fn write(tx: &Transaction<'_>, moves: Vec<Move>, by: Actor) -> Result<()> {

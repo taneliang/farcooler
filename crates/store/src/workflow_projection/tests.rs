@@ -453,3 +453,58 @@ fn a_run_stopped_for_a_person_says_why_who_decides_and_the_choices() {
     drop(conn);
     assert_eq!(open_line(&b).0, 1, "one stop, one question");
 }
+
+/// A run at one stop, answered, then `next` takes it straight to another: the card never leaves Needs Decision,
+/// so only the new question says it is the person's again, and open boards must hear of it (ov-2039).
+fn told_when_it_stops_again(b: &Board, next: impl FnOnce(&Item) -> (Grant, Command), phase: Phase) {
+    use std::sync::{Arc, Mutex};
+    let state = || b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
+    let answered = || b.store.board_summary(b.ws).unwrap().1.iter().find(|r| r.id == b.task.id).unwrap().answered;
+    assert_eq!(seen(b), ("needs_decision".into(), Some("needs_you".into())));
+    b.store.add_note(b.task.id, crate::models::NoteKind::Answer, Actor::User, "Go on.", serde_json::json!({})).unwrap();
+    assert!(answered());
+    let told: Arc<Mutex<Vec<crate::BoardMove>>> = Default::default();
+    let sink = told.clone();
+    b.store.set_workflow_board_listener(Some(Arc::new(move |m| sink.lock().unwrap().extend_from_slice(m))));
+    let before = state();
+    let (grant, command) = next(&before.items[&b.task.key]);
+    let again = input(b, "stops-again", before.revision, grant, command);
+    b.store.workflow_apply(&again).unwrap().result.unwrap();
+    assert_eq!(state().items[&b.task.key].phase, phase);
+    assert_eq!(seen(b), ("needs_decision".into(), Some("needs_you".into())), "nothing moved");
+    assert!(!answered(), "it asks again");
+    let here = Some(TaskStatus::NeedsDecision);
+    let one = [crate::BoardMove { task: b.task.id, from: here, to: TaskStatus::NeedsDecision, asked: true }];
+    assert_eq!(*told.lock().unwrap(), one);
+    b.store.workflow_apply(&again).unwrap();
+    assert_eq!(*told.lock().unwrap(), one, "a replay asks nothing, so tells nothing");
+}
+
+#[test]
+fn an_uncertain_run_resolved_as_failed_tells_boards_it_asks_again() {
+    let b = board();
+    enqueue(&b, Definition::coding());
+    let state = b.store.workflow_state(&b.ws.to_string()).unwrap().unwrap();
+    let item = &state.items[&b.task.key];
+    let effect = item.pending.clone().unwrap();
+    let claim = b.store.workflow_claim_effect(&state.workspace, &effect, "fixture-runtime", state.revision, state.epoch, 1000, 2000).unwrap().unwrap();
+    assert!(b.store.workflow_admit_effect(&claim, 1001).unwrap());
+    let grant = Grant::Operation { effect: effect.clone(), run: item.run.clone(), fence: item.fence };
+    let c = Command::Observe { item: b.task.key.clone(), effect, run: item.run.clone(), fence: item.fence, outcome: Outcome::Uncertain };
+    b.store.workflow_apply(&input(&b, "lost", state.revision, grant, c)).unwrap().result.unwrap();
+    told_when_it_stops_again(&b, |item| (Grant::Controller, Command::Resolve { item: b.task.key.clone(),
+        effect: item.pending.clone().unwrap(), run: item.run.clone(), fence: item.fence,
+        outcome: Outcome::LaunchRefused("The disk is full.".into()) }), Phase::Failed);
+}
+
+#[test]
+fn an_accepted_review_that_leads_to_an_approval_tells_boards_it_asks_again() {
+    let b = board();
+    let mut definition = Definition::coding();
+    definition.stages[3].kind = StageKind::Review(Reviewer::Person("owner".into()));
+    definition.stages[4].progression = Progression::AwaitApproval { principal: "owner".into() };
+    enqueue(&b, definition);
+    pass(&b, 1); pass(&b, 2); pass(&b, 3); // provision, build, check
+    told_when_it_stops_again(&b, |item| (Grant::Decision { principal: "owner".into() }, Command::Review { item: b.task.key.clone(),
+        run: item.run.clone(), evidence: item.last_evidence.clone().unwrap(), passed: true, reason: None }), Phase::WaitingApproval);
+}
