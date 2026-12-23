@@ -141,9 +141,9 @@ try {
       await page.emulateMedia({ colorScheme: scheme })
       await page.screenshot({ path: join(out, `missing-${scheme}-${width}.png`) })
     }
-    // The way back: the arrow on a phone, the crumb elsewhere.
+    // The way back: the arrow where the page is a phone's width (a phone, or 768 beside the docked pane), the crumb elsewhere.
     const head = page.locator('.g-ticket-head')
-    await (width < 500 ? head.getByRole('button').first() : head.locator('.g-crumb')).click()
+    await (width < 1000 ? head.getByRole('button').first() : head.locator('.g-crumb')).click()
     await page.waitForURL(/view=board/)
   }, { width, query: '?sidebar&terminal=closed-elsewhere' })
 
