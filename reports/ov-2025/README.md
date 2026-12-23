@@ -207,6 +207,22 @@ them went by the window's width (680 px), not the page's.
 |---|---|
 | ![](shots/web-768-changes-light.png) | ![](shots/web-768-changes-dark.png) |
 
+## The ninth round: rebased onto main
+
+Main had retired the old Terminals view (ov-1760), given a terminal its own page
+and locked the app's DOM pages (ov-2046).
+
+- A terminal's page beside the docked orchestrator takes a phone's head from the
+  page's width, as an open ticket's does.
+- The eighth commit also kept a hidden question card from holding the window's
+  one filled button. Main removed the button that gave way to it, so that part
+  and its test are gone. A hidden orchestrator still doesn't take down its
+  notification.
+- In the app's web export, "Board (Glacier)" was blank: the lock packs a DOM
+  component's props for a page inside a web view, and the export has none. The
+  component now gets its props as they are there. On devices the lock is
+  unchanged. `shell-shots.mjs` failed on this before the fix.
+
 ## Choices
 
 - **456 px starts at 1280, not 1376,** so the desktop web client is unchanged
