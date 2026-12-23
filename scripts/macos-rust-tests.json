@@ -47,6 +47,7 @@
       "watch::answer_wake::tests::mid_turn_tests": "Reads a process's environment with ps -E, the fallback only a Mac takes.",
       "watch::answer_wake::check_in": "Reads a process's executable through the fallback only a Mac takes.",
       "yielding::heavy_queue": "The lane-gate ticket's holder lookup: on the Mac a flock ticket is read by its named PID, with no /proc/locks.",
+      "yielding::held_locks": "not(linux) cfg in held_locks.rs: a Mac lists no lock holders, so its look at the package-cache lock is a separate build (ov-2068).",
       "workflow_runtime::coding::review_shell": "macOS cfg in review_shell.rs: the review's shell, its confinement profile and which folders it hides (ov-1947).",
       "workflow_runtime::landing::gate_tests": "macOS cfg tests; the folders a review hides differ on macOS (ov-1947)."
     },
