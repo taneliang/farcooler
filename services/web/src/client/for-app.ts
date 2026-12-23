@@ -73,9 +73,9 @@ export async function forAppScreen(page: ForAppPage, notice = ''): Promise<void>
   page.status('Save your runners for the app', notice || `The app doesn’t have ${names} yet. Select Use Passkey and touch your passkey once.`, { label: 'Use Passkey', run: () => void run() }, page.open, 'Not Now') // platform copy: this browser's own passkey prompt (ov-2022)
 }
 
-const FAILED: Record<Exclude<PinsSaved, 'saved' | 'full'> | 'declined' | 'failed', string> = {
+const FAILED: Record<Exclude<PinsSaved, 'saved' | 'full'> | 'declined' | 'failed', string> = Object.freeze({
   declined: 'Far Cooler didn’t get your passkey. Select Use Passkey and follow your browser’s prompt.', // platform copy: this browser's own passkey prompt (ov-2022)
   failed: 'Your runners weren’t saved for the app. Select Use Passkey to try again.', // platform copy: this browser's own passkey prompt (ov-2022)
   unreachable: 'Far Cooler couldn’t reach its service. Check your connection, then try again.', // platform copy: this browser page's own service (ov-2022)
   refused: 'Far Cooler couldn’t save your runners. Select Use Passkey to try again.', // platform copy: this browser's own passkey prompt (ov-2022)
-}
+})
