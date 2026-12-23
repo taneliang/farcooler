@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { makeBridge, summarize } from '../src/core/bridge.ts'
-import { boardRead, needsList } from '../src/fixture.ts'
+import { boardRead, landingsRead, needsList } from '../src/fixture.ts'
 
 /// A bridge whose component is `answer(id, call, arg)`, on a clock the test moves.
 function fake(answer, options = {}) {
@@ -126,6 +126,22 @@ test('the core makes the fixture\'s Board, grouped and in its words', { skip: !b
   assert.equal(changes.ticket.drop, undefined)
   assert.ok(changes.group.put.some(g => g.id === 'landed'))
   assert.equal(changes.ticket.put.find(t => t.id === 't-1959').detail, 'Needs you · Codex')
+})
+
+test('the core makes the fixture\'s Landings: each one\'s state, reason and tickets', { skip: !built && 'no .fc-web (scripts/core-module.mjs)' }, async () => {
+  const fc = await fcWeb()
+  assert.equal(JSON.parse(fc.glacierLandingsWords()).retry, 'Retry')
+  const { changes } = JSON.parse(fc.glacierLandings(JSON.stringify(landingsRead(new Date(2026, 11, 18, 15).getTime()))))
+  const rows = changes.landingRow.put
+  assert.deepEqual(rows.slice(0, 5).map(r => [r.group, r.glyph, r.note, r.meta, r.rounds]), [
+    ['gate', 'run', undefined, undefined, undefined],
+    ['waiting', 'ask', 'after your review', undefined, '3 review rounds'],
+    ['waiting', 'todo', 'after the landing in the gate', undefined, undefined],
+    ['failed', 'fail', 'rust-tests timed out', undefined, '5 review rounds'],
+    ['day:2026-12-18', 'done', undefined, '3 tickets', undefined],
+  ])
+  assert.deepEqual(rows[0].steps.map(s => [s.title, s.now]), [['Base', false], ['Rebase', false], ['Tests', true], ['Merge', false], ['CI', false]])
+  assert.equal(rows.length, 44)
 })
 
 test('what the wasm takes per call in Node, beside the device\'s figure', { skip: !built && 'no .fc-web (scripts/core-module.mjs)' }, async () => {

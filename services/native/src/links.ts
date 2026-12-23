@@ -5,7 +5,7 @@
 
 export function linkPaths(checks: readonly { name: string; path: string }[]): Record<string, string> {
   return {
-    Home: '', Needs: 'needs', Board: 'board', Runner: 'runner', Account: 'account', Ticket: 'ticket/:id',
+    Home: '', Needs: 'needs', Board: 'board', Landings: 'landings', Runner: 'runner', Account: 'account', Ticket: 'ticket/:id',
     ...Object.fromEntries(checks.map(check => [check.name, check.path])),
   }
 }

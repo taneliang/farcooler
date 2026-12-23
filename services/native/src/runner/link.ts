@@ -12,13 +12,13 @@
 ///
 /// Only type imports: the Node tests load this file as it is.
 
-import type { Changes, Page, Topic } from '@farcooler/glacier-core/protocol/messages'
+import type { Changes, Outcome, Page, Repair, Topic } from '@farcooler/glacier-core/protocol/messages'
 import type { PushLink, TopicRead } from '@farcooler/glacier-core/protocol/push'
 import type { Write } from '@farcooler/glacier-core/protocol/transport'
 
 /// The bridge's calls the link makes.
 export interface LinkCalls {
-  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll', arg?: string): Promise<string>
+  call(call: 'linkDial' | 'linkRead' | 'linkFollow' | 'linkOlder' | 'linkWrite' | 'linkRepairs' | 'linkRepair' | 'linkClose' | 'tunnelOpen' | 'tunnelClose' | 'linkLogin' | 'linkEnroll', arg?: string): Promise<string>
 }
 
 /// What a dial answers: the session's id in the component, and the runner's workspaces.
@@ -44,6 +44,8 @@ export function bridgedLink(core: LinkCalls, link: number): PushLink & { hear(js
       if (action.action === 'say' && action.files?.length) throw new Error('unsupported')
       await ask<null>('linkWrite', { write: action })
     },
+    repairs: (at, failed) => ask<Repair[]>('linkRepairs', { at, failed }),
+    repair: (at, repair, reason) => ask<Outcome>('linkRepair', { at, repair, reason }),
   }
 }
 

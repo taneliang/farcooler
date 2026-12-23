@@ -199,7 +199,7 @@ export function mountGlacierShell(
 }
 
 export { Board, type BoardWords } from './screens/board-kit'
-export { Landings, type LandingsWords } from './screens/Landings'
+export { Landings, type LandingsWords } from './screens/landings-kit'
 export { Plan, type PlanWords } from './screens/Plan'
 export { Needs, type NeedsNote, type NeedsProps } from './screens/needs-kit'
 export { needCount } from '@farcooler/glacier-core/select/agents'

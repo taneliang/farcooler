@@ -3,16 +3,18 @@
 /// the fixture (fixture.ts) on its topics. An answer is taken: the item leaves
 /// the `needs` topic as a delta, as a real runner's `needs_you_changed` would.
 
-import type { Changes } from '@farcooler/glacier-core/protocol/messages'
+import type { Changes, Outcome, Repair } from '@farcooler/glacier-core/protocol/messages'
 import { MemoryRunner } from '@farcooler/glacier-core/protocol/memory'
 import { BUILDER, builderAgent, builderThread, ticketPages } from './fixture-ticket'
-import { ORCHESTRATOR, orchestratorAgent, orchestratorThread, WORKSPACE } from './fixture'
+import { LANDING_REPAIRS, ORCHESTRATOR, orchestratorAgent, orchestratorThread, WORKSPACE } from './fixture'
 
 /// The core's answers for the fixture, as JSON text: `glacierNeeds` of
-/// `needsList` and `glacierBoard` of `boardRead`, each `{changes}`.
+/// `needsList`, `glacierBoard` of `boardRead` and `glacierLandings` of
+/// `landingsRead`, each `{changes}`.
 export interface Projected {
   needs: string
   board: string
+  landings: string
 }
 
 export function fixtureRunner(projected: Projected): MemoryRunner {
@@ -20,6 +22,7 @@ export function fixtureRunner(projected: Projected): MemoryRunner {
   const runner = new MemoryRunner()
   runner.push({ kind: 'needs' }, changes(projected.needs))
   runner.push({ kind: 'board', workspace: WORKSPACE }, changes(projected.board))
+  runner.push({ kind: 'landings', workspace: WORKSPACE }, changes(projected.landings))
   runner.push({ kind: 'agents', workspace: WORKSPACE }, { agent: { put: [orchestratorAgent(), builderAgent()] } } as Changes)
   runner.push({ kind: 'thread', terminal: ORCHESTRATOR }, { row: { put: orchestratorThread() } } as Changes)
   const now = Date.now()
@@ -30,5 +33,9 @@ export function fixtureRunner(projected: Projected): MemoryRunner {
     if (write.action === 'answer') runner.push({ kind: 'needs' }, { need: { drop: [write.need] } })
     return null
   }
-  return runner
+  // A landing's ⋯ menu and Retry, which change nothing here.
+  return Object.assign(runner, {
+    repairs: async (_at: unknown, failed: boolean): Promise<Repair[]> => failed ? LANDING_REPAIRS : [],
+    repair: async (_at: unknown, repair: Repair | null): Promise<Outcome> => ({ ok: true, message: `${repair?.label ?? 'Retry'}: the stand-in runner took it.`, detail: null }),
+  })
 }

@@ -4,12 +4,31 @@
 /// it, so the list has no keyboard row.
 
 import { useCallback, useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react'
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import { FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 
 import type { BoardLine } from '@farcooler/glacier-core/select/board'
 import type { BoardKit, BoardListProps } from '../shared/Board'
 import { useTheme } from '../shared/theme'
 import { Glyph, Loading } from './needs-kit'
+
+/// Asks for the next page within a screen of the last row, or while the rows don't fill the view: asked again as each
+/// page arrives, since one may add no row and then the list never scrolls. `total` is the rows' height, `rows` them.
+export function useNearEnd(total: () => number, rows: unknown, onNearEnd: (() => void) | undefined, nextPage: string | null) {
+  const view = useRef({ top: 0, height: 0 })
+  const look = useCallback((): void => {
+    const { top, height } = view.current
+    if (nextPage && onNearEnd && height && total() <= top + 2 * height) onNearEnd()
+  }, [nextPage, onNearEnd, total])
+  useEffect(look, [look, rows])
+  return {
+    look,
+    onLayout: ({ nativeEvent }: LayoutChangeEvent): void => { view.current.height = nativeEvent.layout.height; look() },
+    onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>): void => {
+      view.current = { top: nativeEvent.contentOffset.y, height: nativeEvent.layoutMeasurement.height }
+      look()
+    },
+  }
+}
 
 function List(props: BoardListProps): ReactNode {
   const { lines, heads, row, headHeight, onNearEnd, nextPage } = props
@@ -20,20 +39,11 @@ function List(props: BoardListProps): ReactNode {
     return at
   }, [lines, headHeight, props.rowHeight])
   const layout = useCallback((_: unknown, index: number) => ({ index, offset: tops[index], length: (tops[index + 1] ?? tops[index]) - tops[index] }), [tops])
-  const view = useRef({ top: 0, height: 0 })
-  // Within a screen of the last row, or short of filling the view: asked again as each page arrives, since one may add
-  // no row and then the list never scrolls.
-  const look = useCallback((): void => {
-    const { top, height } = view.current
-    if (nextPage && onNearEnd && height && tops[lines.length] <= top + 2 * height) onNearEnd()
-  }, [nextPage, onNearEnd, tops, lines])
-  useEffect(look, [look])
+  const near = useNearEnd(useCallback(() => tops[lines.length], [tops, lines]), lines, onNearEnd, nextPage)
   const renderItem = useCallback(({ index }: { index: number }) => <View style={{ height: layout(null, index).length }}>{row(index, false)}</View>, [layout, row])
   return (
     <FlatList testID="board-list" style={styles.list} data={lines as BoardLine[]} keyExtractor={line => line} renderItem={renderItem} getItemLayout={layout} stickyHeaderIndices={heads as number[]}
-      initialNumToRender={20} windowSize={7} scrollEventThrottle={100} accessibilityLabel={props.label}
-      onLayout={({ nativeEvent }) => { view.current.height = nativeEvent.layout.height; look() }}
-      onScroll={({ nativeEvent }) => { view.current = { top: nativeEvent.contentOffset.y, height: nativeEvent.layoutMeasurement.height }; look() }} />
+      initialNumToRender={20} windowSize={7} scrollEventThrottle={100} accessibilityLabel={props.label} onLayout={near.onLayout} onScroll={near.onScroll} />
   )
 }
 

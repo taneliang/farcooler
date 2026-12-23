@@ -1,6 +1,7 @@
-/// The app (ov-1945, ov-1963): a native stack over Needs you and the Board,
-/// and, in a test build, the test setup's checks (test-setup/). Both are the
-/// screens the web draws too (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071).
+/// The app (ov-1945, ov-1963): a native stack over Needs you, the Board and
+/// Landings, and, in a test build, the test setup's checks (test-setup/). All three are
+/// screens the web draws too (shared/Needs.tsx, ov-2005; shared/Board.tsx, ov-2071;
+/// shared/Landings.tsx, ov-2073).
 ///
 /// The orchestrator pane is the main surface (ov-1981, R-159). The frame is the
 /// web's too (shared/Frame.tsx, ov-2025): from 744 px the pane is docked beside
@@ -42,7 +43,7 @@ import { age } from './age'
 import type { Bridge } from './core/bridge'
 import { CoreProvider, useCore } from './core/CoreProvider'
 import type { RuleTable } from './core/terminal-rules'
-import { boardRead, needsList, WORKSPACE } from './fixture'
+import { boardRead, landingsRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { isOrchestrator, linkPaths } from './links'
 import { fixtureRunner, type Projected } from './runner'
@@ -58,11 +59,13 @@ import { Account, Button, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
 import { boardKit } from './screens/board-kit'
+import { landingsKit } from './screens/landings-kit'
 import { needsKit } from './screens/needs-kit'
 import { ThisDevice, UpdateWatch } from './screens/Updates'
 import { TicketScreen } from './screens/TicketScreen'
 import { Board, type BoardWords } from './shared/Board'
 import { Frame, useLayout } from './shared/Frame'
+import { Landings, type LandingsWords } from './shared/Landings'
 import { Needs } from './shared/Needs'
 import { useTheme } from './shared/theme'
 import { NativeOrchestrator } from './screens/NativeOrchestrator'
@@ -76,6 +79,7 @@ type Screens = {
   Home: undefined
   Needs: undefined
   Board: undefined
+  Landings: undefined
   /// The ticket by its id, the tab showing, and the agent it is about, by its terminal.
   Ticket: { id: string; tab?: string; agent?: string }
   /// This device's update (screens/Updates.tsx). A test build's has its checks too, and a link that opens it.
@@ -116,6 +120,7 @@ function Home({ navigation, screens, source }: NativeStackScreenProps<Screens, '
     <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home} contentInsetAdjustmentBehavior="automatic">
       {link('Needs', screens.needs, 'The one screen: React Native here, react-native-web on the web')}
       {link('Board', screens.board, 'The one screen, as Needs you is')}
+      {link('Landings', screens.landings, 'The one screen, as Needs you is')}
       {testSetup ? testSetup.screens.map(s => link(s.name, s.title, s.about)) : link('Device', 'This device', 'Which update is running, and when the app last checked')}
       {link('Account', 'Account', 'Sign in, and your runners')}
       {link('Runner', source ? originOf(source.address) ?? source.address : 'The runner', saysStatus(status, SCHEME))}
@@ -145,10 +150,11 @@ function useStatus(source: RunnerSource | null): RunnerSource['status'] | null {
 const noStatus = (): (() => void) => () => {}
 
 /// What the core said, before anything draws: the frame's words (Needs
-/// you's among them), the Board's, and the stand-in runner's lists as items.
+/// you's among them), the Board's, Landings', and the stand-in runner's lists as items.
 interface Loaded {
-  words: { screens: Record<'home' | 'needs' | 'board', string>; more: string; tabBar: string; page: string; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
+  words: { screens: Record<'home' | 'needs' | 'board' | 'landings', string>; more: string; tabBar: string; page: string; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
   boardWords: BoardWords
+  landingsWords: LandingsWords
   projected: Projected
   ticketWords: TicketWords
   /// The core's decisions for the embedded terminal.
@@ -157,12 +163,12 @@ interface Loaded {
 
 async function load(core: Bridge): Promise<Loaded> {
   const now = Date.now()
-  const [words, needs, board, boardWords, ticketWords, rules] = await Promise.all([
-    core.words(), core.needs(JSON.stringify(needsList(now))), core.board(JSON.stringify(boardRead(now))), core.boardWords(),
-    core.call('glacierTicketWords'), core.call('terminalRules'),
+  const [words, needs, board, landings, boardWords, landingsWords, ticketWords, rules] = await Promise.all([
+    core.words(), core.needs(JSON.stringify(needsList(now))), core.board(JSON.stringify(boardRead(now))), core.landings(JSON.stringify(landingsRead(now))),
+    core.boardWords(), core.landingsWords(), core.call('glacierTicketWords'), core.call('terminalRules'),
   ])
   const parsed = JSON.parse(words) as Loaded['words']
-  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, projected: { needs, board }, ticketWords: JSON.parse(ticketWords) as TicketWords, rules: JSON.parse(rules) as RuleTable }
+  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, landingsWords: JSON.parse(landingsWords) as LandingsWords, projected: { needs, board, landings }, ticketWords: JSON.parse(ticketWords) as TicketWords, rules: JSON.parse(rules) as RuleTable }
 }
 
 export default function App(): ReactNode {
@@ -249,7 +255,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
   loaded: Loaded; address: string | null; remote: { phone: Phone; id: string; ask: boolean } | null; onRunner: (id: string) => void; onSignOut: () => void
   tapped: Goes | null; onArrived: () => void
 }): ReactNode {
-  const { words, boardWords, projected, ticketWords, rules } = loaded
+  const { words, boardWords, landingsWords, projected, ticketWords, rules } = loaded
   const needsWords = words.needs
   const core = useCore()
   // A real runner when the app was opened with one's address or the owner picked one, else the stand-in. The key above starts this over for another.
@@ -302,7 +308,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
   }, [whole, setOpen])
   const go = (id: string): void => {
     setOpen(id === 'orchestrator')
-    if (id !== 'orchestrator' && nav.isReady() && nav.getCurrentRoute()?.name !== id) nav.resetRoot({ index: 0, routes: [{ name: id as 'Needs' | 'Board' | 'Home' }] })
+    if (id !== 'orchestrator' && nav.isReady() && nav.getCurrentRoute()?.name !== id) nav.resetRoot({ index: 0, routes: [{ name: id as 'Needs' | 'Board' | 'Landings' | 'Home' }] })
   }
   // A notification tapped: its screen, and the item on it once the runner's list has it (notices/Watch.tsx).
   const [ready, setReady] = useState(false)
@@ -325,9 +331,16 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
   const onOpenNeeds = useCallback((need: Entity<'need'>) => { if (onTicketPage(need)) return; setOpen(false); if (nav.isReady()) nav.navigate('Needs') }, [nav, setOpen, onTicketPage])
   const onOpenTicket = useCallback((id: string) => { setOpen(false); if (nav.isReady()) nav.navigate('Ticket', { id }) }, [nav, setOpen])
   const { ticketOn, replyTo } = useMemo(() => ticketFinder(glacier), [glacier])
+  // The thread's line for a landing opens it on Landings, as on the web.
+  const onOpenLanding = useCallback((id: string) => {
+    glacier.actions.activate('landings', `landing:${id}`)
+    glacier.actions.open(id, true)
+    setOpen(false)
+    if (nav.isReady()) nav.navigate('Landings')
+  }, [glacier, nav, setOpen])
   const pane = (
     <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={dock !== null && page === 'Ticket' && pagePrimary} onOpenNeeds={onOpenNeeds}
-      onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
+      onOpenTicket={onOpenTicket} onOpenLanding={onOpenLanding} age={age} notTaken={needsWords.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
   )
   return (
     <GlacierContext.Provider value={glacier}>
@@ -336,7 +349,8 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
         <Frame layout={layout} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
           nav={<Nav nav={layout.nav} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={id => { setWanted(null); go(id) }} items={[
             ...(dock === null ? [{ id: 'orchestrator', label: words.screens.home }] : []),
-            { id: 'Needs', label: words.screens.needs }, { id: 'Board', label: words.screens.board }, { id: 'Home', label: words.more },
+            { id: 'Needs', label: words.screens.needs }, { id: 'Board', label: words.screens.board },
+            { id: 'Landings', label: words.screens.landings }, { id: 'Home', label: words.more },
           ]} />}
           page={
             <NavigationContainer ref={nav} linking={address || remote?.ask ? connected : linking} theme={theme}
@@ -363,6 +377,10 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
                     onKey={title => navigation.setOptions({ title })} words={ticketWords} thread={words.thread} rules={rules} runner={pages} runnerName={source ? originOf(source.address) ?? source.address : 'the stand-in runner'}
                     narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} notTaken={needsWords.refused} onAsks={setAsking} onPrimary={setPagePrimary}
                     onReply={need => { replyTo(need.id); navigation.navigate('Needs') }} />}
+                </Stack.Screen>
+                <Stack.Screen name="Landings" options={{ title: words.screens.landings }}>
+                  {({ navigation }) => <Landings workspace={workspace} title={words.screens.landings} words={landingsWords} kit={landingsKit} age={age}
+                    narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} onChanges={commit => navigation.navigate('Ticket', { id: commit.task, tab: 'changes' })} />}
                 </Stack.Screen>
                 <Stack.Screen name="Runner" options={{ title: 'The runner' }}>
                   {() => <Runner source={source} />}

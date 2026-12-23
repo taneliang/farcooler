@@ -1,0 +1,358 @@
+/// Landings (ov-1759; ov-1751 §3, landings.html), the one screen (ov-2073):
+/// the gate and how far it is, what waits, what failed and why, then what
+/// reached main, day by day. React Native primitives, drawn natively on
+/// Android and iOS and through react-native-web on the web.
+///
+/// - The gate's landing is the page's one filled card, with its steps.
+/// - A row opens in place to its commits, each of which leads to its ticket's
+///   changes. Retry is on a failed row; the rare repairs are in a row's ⋯
+///   menu, read from the runner when it opens, and each asks before it acts.
+/// - The topic holds the newest page and hears every change as it happens, and
+///   older days are read as the list nears its end (glacier-landings-link.ts).
+///   Each row selects its own landing, so a change draws that row and no
+///   other.
+/// - The keyboard, on the web: J / K (and the arrows) through every row, Enter
+///   opens and closes it, Tab goes to the active row's own buttons.
+///
+/// What differs by platform is the kit the host hands in (`LandingsKit`), and
+/// the look, as in Board.tsx. A row's own elements are `box`, `words` and
+/// `press`: a screen of them is drawn on every switch, in 16 ms. What a narrow
+/// row leaves out is glacier.css's on the web and `useFits`'s natively, by the
+/// same widths.
+///
+/// Every word is the core's (R-112).
+
+import { createElement, Fragment, memo, useCallback, useMemo, useState, type ButtonHTMLAttributes, type ComponentType, type ReactNode } from 'react'
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+
+import type { Entity, Repair } from '@farcooler/glacier-core/protocol/messages'
+import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
+import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { landingRowOf, landingsView, openedOf, repairingOf, sameLandings, type LandingLine } from '@farcooler/glacier-core/select/landings'
+import { rowHeight } from '@farcooler/glacier-core/select/layout'
+import type { BoardListProps } from './Board'
+import { useLayout } from './Frame'
+import { look } from './look'
+import { box, words as say } from './plain'
+import { useTheme, type Theme } from './theme'
+import { useTouch } from './touch'
+import { WEB } from './web'
+
+/// The page's own words, from the core (`glacierLandingsWords`).
+export interface LandingsWords {
+  label: string
+  loading: string
+  empty: string
+  steps: string
+  retry: string
+  retryHint: string
+  /// The ⋯ button, and what its menu says while it looks, when there is nothing, and when it couldn't.
+  menu: string
+  looking: string
+  nothing: string
+  unread: string
+  openChanges: string
+  /// The way out of a repair's question, and what is said when the runner never answered one.
+  keep: string
+  unconfirmed: string
+}
+
+type Landing = Entity<'landingRow'>
+type Commit = Landing['commits'][number]
+
+/// The Board's list, of rows as tall as what they hold; `rowHeight` is a closed one's.
+export type LandingsListProps = Omit<BoardListProps, 'lines' | 'heads' | 'headHeight'> & { lines: readonly LandingLine[] }
+
+/// A line of a ⋯ menu.
+export type RepairEntry =
+  | { separator: true; id: string }
+  | { separator?: false; id: string; label: string; disabled?: boolean; loading?: boolean; danger?: boolean }
+
+/// What each platform draws its own way. `stop` is 0 on the keyboard's row, whose buttons are the tab stops, else -1.
+export interface LandingsKit {
+  List: ComponentType<LandingsListProps>
+  Glyph: ComponentType<{ status: Landing['glyph']; progress?: number; label?: string; tip?: boolean }>
+  Loading: ComponentType<{ label: string }>
+  /// A row's button: `retry` is the quiet one beside its line.
+  Button: ComponentType<{ label: string; retry?: boolean; hint?: string; busy?: boolean; stop: 0 | -1; onPress(): void }>
+  Menu: ComponentType<{ label: string; stop: 0 | -1; entries: RepairEntry[]; onOpenChange(open: boolean): void; onSelect(id: string): void }>
+  /// A repair's question: the landing's key and title, what the repair does, and the field for its reason where it asks for one.
+  Question: ComponentType<{
+    title: string; landing: Landing; text: string; field: string | null; value: string; onChange(value: string): void
+    keep: string; destructive: boolean; disabled: boolean; onSubmit(): void; onClose(): void
+  }>
+}
+
+export interface LandingsProps {
+  workspace: string
+  /// The screen's name, in the core's words.
+  title: string
+  words: LandingsWords
+  kit: LandingsKit
+  /// Open a landed ticket's changes.
+  onChanges(commit: Commit): void
+  /// The age of a timestamp, as the gate card shows it.
+  age(ms: number): string
+  /// The page is a phone's width: 48 px rows, without the id.
+  narrow?: boolean
+}
+
+/// What a closed row has the room to say.
+interface Fits { rounds: boolean; note: boolean }
+
+/// What every row is given: the same object for as long as the page's props are.
+interface Shared {
+  words: LandingsWords
+  kit: LandingsKit
+  s: Styles
+  narrow: boolean
+  fits: Fits
+  age(ms: number): string
+  onChanges(commit: Commit): void
+  onToggle(id: string): void
+  /// Ask about `repair` before it is sent.
+  onRepair(landing: Landing, repair: Repair): void
+}
+
+export function Landings(props: LandingsProps): ReactNode {
+  const { workspace, words, kit, age, onChanges } = props
+  const { actions, store, sync } = useGlacier()
+  const s = stylesFor(useTheme())
+  const touch = useTouch()
+  const narrow = !!props.narrow
+  const [width, setWidth] = useState(0)
+  const fits = useFits(narrow, width)
+  useTopic({ kind: 'landings', workspace })
+  const topicKey = `landings:${workspace}`
+  const view = useSelector(useMemo(() => landingsView(workspace), [workspace]), sameLandings)
+  const { lines, heads, last } = view
+  const activeKey = useSelector(state => state.ui.active.landings ?? null)
+  const next = useSelector(state => (state.topics[topicKey]?.status === 'live' ? state.topics[topicKey].more : null))
+  const [asked, setAsked] = useState<{ landing: Landing; repair: Repair } | null>(null)
+  const toggle = useCallback((id: string) => {
+    actions.activate('landings', `landing:${id}`)
+    actions.open(id, !openedOf(id)(store.read()))
+  }, [actions, store])
+  const shared = useMemo<Shared>(() => ({
+    words, kit, s, narrow, fits, age, onChanges, onToggle: toggle, onRepair: (landing, repair) => setAsked({ landing, repair }),
+  }), [words, kit, s, narrow, fits, age, onChanges, toggle])
+  const row = useCallback((i: number, active: boolean) => {
+    const line = lines[i]
+    if (!line.startsWith('head:')) return <LandingRow id={idOf(line)} active={active} shared={shared} />
+    const head = heads[idOf(line)]
+    return <GroupHead id={idOf(line)} title={head.title} count={next !== null && idOf(line) === last ? null : head.count} s={s} />
+  }, [lines, heads, last, next, shared, s])
+  const more = useCallback(() => {
+    // A page that fails is asked for again on the next scroll.
+    void sync.older({ kind: 'landings', workspace }).catch(() => {})
+  }, [sync, workspace])
+  return (
+    <View {...look(s.screen, { c: 'g-screen g-landings g-rn', role: 'region', 'aria-labelledby': 'g-landings-title', data: { phone: narrow || undefined } })}
+      onLayout={WEB ? undefined : (event: { nativeEvent: { layout: { width: number } } }) => setWidth(event.nativeEvent.layout.width)}>
+      {WEB && (
+        <View {...look(undefined, { c: 'g-head g-board-head', data: { drag: true } })}>
+          <Text {...look(undefined, { role: 'heading', 'aria-level': 1, nativeID: 'g-landings-title' })}>{props.title}</Text>
+        </View>
+      )}
+      <Body topicKey={topicKey} empty={!lines.length} more={next !== null} words={words} kit={kit} s={s}>
+        <Minutes>
+          <kit.List
+            label={words.label}
+            lines={lines}
+            row={row}
+            rowHeight={rowHeight(narrow, touch)}
+            activeKey={activeKey}
+            onActive={key => actions.activate('landings', key)}
+            onOpen={i => { if (!lines[i].startsWith('head:')) toggle(idOf(lines[i])) }}
+            onNearEnd={more}
+            nextPage={next}
+          />
+        </Minutes>
+      </Body>
+      {asked && <RepairQuestion key={`${asked.landing.id} ${asked.repair.label}`} workspace={workspace} {...asked} words={words} kit={kit} onClose={() => setAsked(null)} />}
+    </View>
+  )
+}
+
+const idOf = (line: LandingLine): string => line.slice(line.indexOf(':') + 1)
+
+/// What a closed row's width has the room for: on the web glacier.css says, by the same widths (ov-1978, ov-2025).
+const ROOM: Fits = { rounds: true, note: true }
+const useWebFits = (_narrow: boolean, _width: number): Fits => ROOM
+const useNativeFits = (narrow: boolean, width: number): Fits => {
+  const beside = useLayout().dock !== null
+  const rounds = !narrow && width >= 720
+  const note = width >= 380 && !(narrow && beside)
+  return useMemo(() => ({ rounds, note }), [rounds, note])
+}
+const useFits = WEB ? useWebFits : useNativeFits
+
+/// The list's box, busy until the topic is live, with the loading rows or the empty note over the list while it has
+/// none. Its own component so that the topic going live doesn't draw the list (as the Board's, ov-1834).
+function Body(props: { topicKey: string; empty: boolean; more: boolean; words: LandingsWords; kit: LandingsKit; s: Styles; children: ReactNode }): ReactNode {
+  const { s, words } = props
+  const live = useSelector(state => state.topics[props.topicKey]?.status === 'live')
+  const note = !props.empty ? null : live && !props.more
+    ? <View {...look(s.center, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{words.empty}</Text></View>
+    : <props.kit.Loading label={words.loading} />
+  return <View {...look(s.body, { c: 'g-body', 'aria-busy': !live })}>{note}{props.children}</View>
+}
+
+const GroupHead = memo(function GroupHead(props: { id: string; title: string; count: number | null; s: Styles }): ReactNode {
+  const { s } = props
+  return box(s.head, { className: 'g-landings-head', 'data-group': props.id, role: 'presentation' },
+    say(s.headText, undefined, props.title),
+    props.count !== null && say(s.headCount, { className: 'g-group-count' }, props.count))
+})
+
+/// A part of a row that is pressed: a plain <button> on the web, as plain.ts's parts are; in the app a Pressable, whose
+/// name is `label` where its words alone don't say its state, and whose hint is the web's tooltip.
+const press = (style: object[], pressed: object, web: ButtonHTMLAttributes<HTMLButtonElement>, label: string | undefined, onPress: () => void, ...children: ReactNode[]): ReactNode =>
+  WEB ? createElement('button', { type: 'button', ...web, onClick: onPress }, ...children) : (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={web.title} aria-expanded={web['aria-expanded'] as boolean | undefined}
+      style={(now: { pressed: boolean }) => [...style, now.pressed && pressed]}>{createElement(Fragment, null, ...children)}</Pressable>
+  )
+
+/// What came of a repair, said aloud as it comes.
+const saying = (style: object, failed: boolean, ...children: ReactNode[]): ReactNode => WEB
+  ? say(undefined, { as: 'p', className: 'g-landing-said', 'data-failed': failed || undefined, role: 'status' }, ...children)
+  : createElement(Text, { style, accessibilityLiveRegion: 'polite' }, ...children)
+
+/// One landing: the gate's card, or a row, opened or not. It renders when its own landing, its opening or its last
+/// repair changes, and at no other time.
+const LandingRow = memo(function LandingRow({ id, active, shared }: { id: string; active: boolean; shared: Shared }): ReactNode {
+  const { words, kit, s, narrow, fits } = shared
+  const landing = useSelector(useMemo(() => landingRowOf(id), [id]))
+  const opened = useSelector(useMemo(() => openedOf(id), [id]))
+  const repairing = useSelector(useMemo(() => repairingOf(id), [id]))
+  const { actions } = useGlacier()
+  if (!landing) return null
+  const { steps, commits, note, title, meta, rounds, time } = landing
+  const at = { workspace: landing.workspace, landing: id }
+  // The row's own buttons are stops only on the keyboard's row: the list is one stop.
+  const stop = active ? 0 : -1
+  const tall = { minHeight: rowHeight(narrow, true) }
+  const under = narrow ? s.underNarrow : s.under
+  const line = press([s.line, tall], s.pressed, { className: 'g-landing-line', tabIndex: -1, 'aria-expanded': opened },
+    [landing.detail, title, meta, rounds, note, time].filter(Boolean).join(', '), () => shared.onToggle(id),
+    <kit.Glyph status={landing.glyph} progress={landing.progress} label={landing.detail} />,
+    (WEB || !narrow) && say(s.id, { className: 'g-key' }, landing.key),
+    say(s.title, { className: 'g-title', title }, title),
+    meta && say(s.meta, { className: 'g-landing-meta' }, meta),
+    rounds && (fits.rounds || (opened && !narrow)) && say(s.meta, { className: 'g-landing-meta g-landing-rounds' }, rounds),
+    note && !steps && !time && !opened && fits.note && say(s.note, { className: 'g-landing-note', title: note }, note),
+    steps ? <Age since={landing.since} age={shared.age} s={s} /> : !!time && say(s.time, { className: 'g-landing-time' }, time))
+  return box([!!steps && s.gate, opened && (steps ? s.gateOpened : s.opened)], {
+    className: 'g-landing-row', 'data-landing': landing.key, 'data-gate': steps ? true : undefined, 'data-opened': opened || undefined, 'data-active': active || undefined,
+  },
+    box(s.top, { className: 'g-landing-top' },
+      line,
+      landing.retry && <kit.Button retry label={words.retry} hint={words.retryHint} stop={stop} busy={repairing?.sending} onPress={() => void actions.repair(at, null, words.unconfirmed)} />,
+      landing.repairs && <Repairs landing={landing} stop={stop} shared={shared} />),
+    steps && box([s.steps, under], { as: 'ol', className: 'g-gate-steps', 'aria-label': words.steps },
+      ...steps.map(step => box(s.step, { as: 'li', 'data-now': step.now || undefined, 'aria-current': step.now ? 'step' : undefined },
+        <kit.Glyph status={step.glyph} progress={step.glyph === 'run' ? 0.5 : undefined} tip={false} />,
+        WEB ? step.title : say([s.stepText, step.now && s.now], undefined, step.title)))),
+    note && (steps || opened) && say([s.said, under], { as: 'p', className: 'g-landing-said' }, note),
+    !!repairing?.said && saying([s.said, under, !repairing.ok && s.failed], !repairing.ok, repairing.said, repairing.detail && say(undefined, undefined, ' ', repairing.detail)),
+    opened && box(under, { className: 'g-commits' },
+      ...commits.map(commit => <CommitLine key={commit.task} commit={commit} several={commits.length > 1} stop={stop} tall={tall} shared={shared} />),
+      commits.length === 1 && box(s.acts, { className: 'g-landing-acts' }, <kit.Button label={words.openChanges} stop={stop} onPress={() => shared.onChanges(commits[0])} />)))
+})
+
+/// One ticket's commit, which opens the ticket's changes; `several` says which ticket it is.
+function CommitLine({ commit, several, stop, tall, shared }: { commit: Commit; several: boolean; stop: 0 | -1; tall: object; shared: Shared }): ReactNode {
+  const { s, narrow, words } = shared
+  return press([s.commit, tall], s.pressed, { className: 'g-commit', tabIndex: stop, title: words.openChanges }, undefined, () => shared.onChanges(commit),
+    say(s.sha, { as: 'code' }, commit.sha),
+    say(s.commitTitle, { className: 'g-commit-title' }, several ? `${commit.key} ${commit.title}` : commit.title),
+    several && commit.rounds && (WEB || !narrow) && say(s.meta, { className: 'g-landing-meta g-landing-rounds' }, commit.rounds))
+}
+
+/// How long the gate has been at its step, on the beat of the `Minutes` around the list.
+function Age(props: { since: number; age(ms: number): string; s: Styles }): ReactNode {
+  return say(props.s.time, { className: 'g-landing-time' }, useAge(props.age, props.since))
+}
+
+/// A row's ⋯ menu. What it offers is asked each time it opens, and dropped as it closes.
+function Repairs({ landing, stop, shared }: { landing: Landing; stop: 0 | -1; shared: Shared }): ReactNode {
+  const { words, kit } = shared
+  const { actions } = useGlacier()
+  const [offers, setOffers] = useState<readonly Repair[] | null | 'looking'>('looking')
+  const entries: RepairEntry[] = offers === 'looking' ? [{ id: 'looking', label: words.looking, loading: true }]
+    : offers === null ? [{ id: 'unread', label: words.unread, disabled: true }]
+      : !offers.length ? [{ id: 'nothing', label: words.nothing, disabled: true }]
+        : offers.flatMap((offer, i): RepairEntry[] => [
+          ...(offer.destructive && i > 0 && !offers[i - 1].destructive ? [{ separator: true as const, id: 'destructive' }] : []),
+          { id: String(i), label: offer.label, danger: offer.destructive },
+        ])
+  return <kit.Menu label={words.menu} stop={stop} entries={entries}
+    onOpenChange={open => {
+      setOffers('looking')
+      if (open) void actions.repairs({ workspace: landing.workspace, landing: landing.id }, landing.glyph === 'fail').then(setOffers)
+    }}
+    onSelect={entry => {
+      const offer = Array.isArray(offers) ? (offers as readonly Repair[])[Number(entry)] : undefined
+      if (offer) shared.onRepair(landing, offer)
+    }}
+  />
+}
+
+/// What a repair does, before it is sent, and the reason it records where it asks for one.
+export function RepairQuestion({ workspace, landing, repair, words, kit, onClose }: {
+  workspace: string; landing: Landing; repair: Repair; words: LandingsWords; kit: LandingsKit; onClose(): void
+}): ReactNode {
+  const { actions } = useGlacier()
+  const [reason, setReason] = useState('')
+  const asks = repair.reasonLabel !== null
+  return (
+    <kit.Question title={repair.label} landing={landing} text={repair.confirm} field={repair.reasonLabel} value={reason} onChange={setReason}
+      keep={words.keep} destructive={repair.destructive} disabled={asks && !reason.trim()} onClose={onClose}
+      onSubmit={() => {
+        // What came of it is said on the landing's row.
+        void actions.repair({ workspace, landing: landing.id }, repair, words.unconfirmed, asks ? reason.trim() : undefined)
+        onClose()
+      }} />
+  )
+}
+
+type Styles = ReturnType<typeof make>
+const cache = new WeakMap<Theme, Styles>()
+const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
+
+const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
+
+/// The native look (the web's is glacier.css), from the same tokens.
+const make = (t: Theme) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: t.bgPanel },
+  body: { flex: 1 },
+  center: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  muted: { color: t.textMuted, fontSize: 15, textAlign: 'center' },
+  head: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 18, paddingBottom: 6 },
+  headText: { color: t.textMuted, fontSize: 13, fontWeight: '600' },
+  headCount: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  opened: { backgroundColor: t.bgCard, paddingBottom: 8 },
+  gate: { backgroundColor: t.bgCard, borderRadius: 14, marginHorizontal: 8, marginVertical: 4, paddingBottom: 12, overflow: 'hidden' },
+  gateOpened: { paddingBottom: 8 },
+  top: { flexDirection: 'row', alignItems: 'center', paddingRight: 8 },
+  line: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 8, paddingVertical: 8 },
+  pressed: { backgroundColor: t.bgSelected },
+  id: { width: 60, color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  title: { flex: 1, color: t.text, fontSize: 16 },
+  meta: { color: t.textFaint, fontSize: 13 },
+  note: { flexShrink: 1, maxWidth: '50%', color: t.textMuted, fontSize: 13 },
+  time: { color: t.textFaint, fontSize: 13, fontVariant: ['tabular-nums'] },
+  // What is under a row's line starts where its title does.
+  under: { paddingLeft: 110, paddingRight: 16 },
+  underNarrow: { paddingLeft: 38, paddingRight: 16 },
+  steps: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4 },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stepText: { color: t.textFaint, fontSize: 13 },
+  now: { color: t.text },
+  said: { color: t.textMuted, fontSize: 14, lineHeight: 20, paddingVertical: 4 },
+  failed: { color: t.dangerText },
+  commit: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  sha: { color: t.textMuted, fontFamily: MONO, fontSize: 13 },
+  commitTitle: { flex: 1, color: t.textMuted, fontSize: 15 },
+  acts: { flexDirection: 'row', gap: 8, paddingTop: 4 },
+})

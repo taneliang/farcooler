@@ -28,12 +28,12 @@ import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from
 import { useEffect, useRef, type Ref } from 'react'
 
 import init, {
-  boardFailure, connect, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierNeeds, glacierPlan, glacierRows,
+  boardFailure, connect, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierLandingsWords, glacierNeeds, glacierPlan, glacierRows,
   glacierRowsFollow, glacierTicketWords, glacierWords, reviewApprovalResult, reviewFailure, terminalInputChange, terminalKeyAction, workFailure, type WebRunner,
 } from 'fc-web'
 import WASM from 'fc-web-bytes'
 import { runnerLink, type LinkedRunner, type Projections } from '@farcooler/web-client/glacier-link'
-import type { PushLink, Topic, Write } from '@farcooler/web-client/glacier/app'
+import type { LandingAt, PushLink, Repair, Topic, Write } from '@farcooler/web-client/glacier/app'
 import type { Signed } from '@farcooler/web-client/device'
 import { unlessLate } from '@farcooler/web-client/passkey-prompt'
 import { dial, type RunnerConn } from '@farcooler/web-client/tunnel'
@@ -261,6 +261,14 @@ function sessions(props: { current: Props }) {
       await linkOf(link).write(write)
       return null
     },
+    async linkRepairs(arg) {
+      const { link, at, failed } = JSON.parse(arg) as { link: number; at: LandingAt; failed: boolean }
+      return await linkOf(link).repairs!(at, failed)
+    },
+    async linkRepair(arg) {
+      const { link, at, repair, reason } = JSON.parse(arg) as { link: number; at: LandingAt; repair: Repair | null; reason?: string }
+      return await linkOf(link).repair!(at, repair, reason)
+    },
     async linkClose(arg) {
       const { link } = JSON.parse(arg) as { link: number }
       const held = links.get(link)
@@ -297,6 +305,8 @@ const PURE: Partial<Record<CoreCall, (arg: string) => string>> = {
   glacierNeeds: arg => glacierNeeds(arg),
   glacierBoard: arg => glacierBoard(arg),
   glacierBoardWords: () => glacierBoardWords(),
+  glacierLandings: arg => glacierLandings(arg),
+  glacierLandingsWords: () => glacierLandingsWords(),
   glacierTicketWords: () => glacierTicketWords(),
   terminalRules: () => JSON.stringify(readRules({ inputChange: terminalInputChange, keyAction: terminalKeyAction }, name => workFailure(name, '', ''))),
 }

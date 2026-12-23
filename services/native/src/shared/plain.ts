@@ -5,6 +5,9 @@
 /// a component and a dozen hooks of its own, and a Board switched back to has
 /// 16 ms for all of them. Everything else is `look`'s (look.ts).
 ///
+/// `as` names another tag for the web, where the element means something
+/// there (a list, a paragraph); natively a paragraph (`p`) is a Text that wraps.
+///
 /// Called, not mounted: an element more, and no component more.
 
 import { createElement, type HTMLAttributes, type ReactElement, type ReactNode } from 'react'
@@ -12,13 +15,13 @@ import { Text, View } from 'react-native'
 
 import { WEB } from './web'
 
-type Web = HTMLAttributes<HTMLElement> & { [data: `data-${string}`]: string | boolean | undefined }
+type Web = HTMLAttributes<HTMLElement> & { as?: 'ol' | 'li' | 'p' | 'code'; [data: `data-${string}`]: string | boolean | undefined }
 
-export const box = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>
-  WEB ? createElement('div', web, ...children) : createElement(View, { style }, ...children)
+export const box = (style: object | undefined, { as, ...web }: Web = {}, ...children: ReactNode[]): ReactElement =>
+  WEB ? createElement(as ?? 'div', web, ...children) : createElement(View, { style }, ...children)
 
-export const words = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>
-  WEB ? createElement('span', web, ...children) : createElement(Text, { style, numberOfLines: 1 }, ...children)
+export const words = (style: object | undefined, { as, ...web }: Web = {}, ...children: ReactNode[]): ReactElement =>
+  WEB ? createElement(as ?? 'span', web, ...children) : createElement(Text, { style, numberOfLines: as === 'p' ? undefined : 1 }, ...children)
 
 /// Words that take the lines they need, where nothing else on the page says them in full.
 export const lines = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>

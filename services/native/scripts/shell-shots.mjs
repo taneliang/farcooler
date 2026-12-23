@@ -19,7 +19,9 @@
 //   its Brief's lines are one size, and a long branch wraps, whole; a Stop the
 //   runner doesn't take says so on the title's edge, in Stop's own words;
 // - the Board has a phone's rows where the page is that narrow, and its groups'
-//   heads stick; turning the window keeps its tab and its list.
+//   heads stick; turning the window keeps its tab and its list;
+// - Landings says each landing's state, reason and tickets, opens a row in
+//   place, asks before a repair, and is where the thread's landing line leads.
 //
 //   npx expo export --platform web --output-dir DIR
 //   node scripts/shell-shots.mjs DIR --out SHOTS [--only REGEX]
@@ -97,6 +99,30 @@ const heads = page => page.evaluate(() => {
   return { bottom, level: bottom !== null && end('g-page', 'Needs you') === bottom }
 })
 
+/// Landings from its tab, as the size draws it: the words of each kind of landing, none past the page's edge.
+const landings = async (page, width, colorScheme) => {
+  await page.getByTestId('nav-Landings').tap()
+  const list = page.getByTestId('landings-list')
+  const row = words => list.getByRole('button', { name: words })
+  await row(/^Failed · ov-1958, Push: one notice per question, 5 review rounds, rust-tests timed out$/).waitFor()
+  await row(/^Waiting for you · ov-1956, Relay regions, 3 review rounds, after your review$/).waitFor()
+  await row(/^Landed · ov-1940, ov-1941, ov-1942, The Keystore, the kept tab and the Plan, 3 tickets/).waitFor()
+  const said = await list.innerText()
+  for (const words of ['Base', 'Rebase', 'Tests', 'Merge', 'CI', '14m', 'Waiting to land', 'Failed', 'Retry']) assert.ok(said.includes(words), `Landings doesn't say ${words}`)
+  const failed = row(/^Failed · ov-1958/)
+  // The row's reason and rounds give way where the web's do: with no room for them, the opened row says them.
+  const roomy = width === 390
+  assert.equal(await failed.getByText('rust-tests timed out').count(), roomy || width >= 1024 ? 1 : 0)
+  assert.equal(await failed.getByText('ov-1958', { exact: true }).count(), width >= 1024 ? 1 : 0, 'the id shows where the page is wide enough')
+  assert.ok((await failed.boundingBox()).height >= 44)
+  assert.equal(await list.evaluate(node => [...node.querySelectorAll('*')].every(n => n.getBoundingClientRect().right <= node.getBoundingClientRect().right + 1)), true, 'a part of a row is cut off')
+  await page.screenshot({ path: join(out, `native-${width}-landings-${colorScheme}.png`) })
+  await failed.tap()
+  await list.getByText('rust-tests timed out').waitFor()
+  await list.getByText('Open changes').waitFor()
+  await page.screenshot({ path: join(out, `native-${width}-landings-opened-${colorScheme}.png`) })
+}
+
 // Width, height, the navigation's width, the docked orchestrator's.
 const SIZES = [[390, 844, 0, null], [744, 1133, 72, 340], [1024, 1366, 72, 360], [1280, 800, 232, 456]]
 const sizes = async colorScheme => {
@@ -121,6 +147,7 @@ const sizes = async colorScheme => {
         await page.waitForTimeout(300)
         assert.deepEqual((await frame(page)).pane, null, 'a page is not left covered')
         await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
+        await landings(page, width, colorScheme)
       } else {
         assert.deepEqual([now.page, now.pane], [{ left: side, width: width - side - dock }, { left: width - dock, width: dock }])
         assert.equal(await page.getByTestId('nav-orchestrator').count(), 0)
@@ -135,6 +162,8 @@ const sizes = async colorScheme => {
         await page.getByText('Native app: the session key in the Keystore').first().tap()
         await page.getByTestId('ticket-tab-activity').waitFor()
         assert.equal((await frame(page)).pane.width, dock, 'the pane stays beside the ticket')
+        await landings(page, width, colorScheme)
+        assert.equal((await frame(page)).pane.width, dock, 'the pane stays beside Landings')
       }
       assert.deepEqual(errors, [])
       await context.close()
@@ -493,8 +522,56 @@ const board = () => test("the Board follows the page's width, and keeps its tab 
   await context.close()
 })
 
+const repairs = () => test('Landings: Retry and a repair say what came of them, and a repair asks first; the thread leads there', async () => {
+  const { context, page, errors } = await open(390, 844, 'light', 'landings')
+  const list = page.getByTestId('landings-list')
+  await list.getByRole('button', { name: 'Retry' }).tap()
+  await list.getByText('Retry: the stand-in runner took it.').waitFor()
+  // The gate's and the two that wait come first.
+  const more = list.getByRole('button', { name: 'More actions' })
+  await more.nth(0).tap()
+  await page.getByText('Nothing to repair').waitFor()
+  await page.mouse.click(5, 5)
+  await page.getByText('Nothing to repair').waitFor({ state: 'detached' })
+  await more.nth(3).tap()
+  await page.getByRole('menuitem', { name: 'Close Landing' }).waitFor()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(out, 'native-390-landings-menu-light.png') })
+  await page.getByRole('menuitem', { name: 'Close Landing' }).tap()
+  const send = page.getByRole('button', { name: 'Close Landing' })
+  await send.waitFor()
+  assert.ok(await send.isDisabled(), 'it needs the reason')
+  await page.getByLabel('Why It Is Over').fill('Landed by hand')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(out, 'native-390-landings-question-light.png') })
+  await send.tap()
+  await list.getByText('Close Landing: the stand-in runner took it.').waitFor()
+  // A landing far down the list, opened, is open and in view when the page is come back to.
+  const row = list.getByRole('button', { name: /^Landed · ov-1915/ })
+  for (let i = 0; i < 40 && !await row.count(); i++) { await list.evaluate(node => { node.scrollTop += 400 }); await page.waitForTimeout(100) }
+  await row.tap()
+  await page.getByTestId('nav-Board').tap()
+  await page.getByTestId('nav-Landings').tap()
+  await row.waitFor()
+  await page.waitForTimeout(400)
+  const at = await row.boundingBox()
+  assert.ok(at.y > 60 && at.y < 700, `ov-1915 is at ${at.y}`)
+  assert.equal(await row.getAttribute('aria-expanded'), 'true')
+  // The thread's line for a landing opens it here. The stand-in's landings are older than its thread, so they are at its top.
+  await page.getByTestId('nav-orchestrator').tap()
+  const line = page.getByRole('button', { name: /^ov-1939 landed on main/ })
+  for (let i = 0; i < 60 && !await line.count(); i++) {
+    await page.evaluate(() => { for (const n of document.querySelectorAll('[data-testid="g-pane"] *')) if (n.scrollHeight > n.clientHeight + 50 && getComputedStyle(n).overflowY !== 'visible') n.scrollTop += 600 })
+    await page.waitForTimeout(100)
+  }
+  await line.tap()
+  await list.getByRole('button', { name: /^Landed · ov-1939/, expanded: true }).waitFor()
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), board(), noAgent(), menus()])
+await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), notStopped('light'), notStopped('dark'), starting('light'), starting('dark'), onItsSide(), turning(), board(), repairs(), noAgent(), menus()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

@@ -12,6 +12,8 @@
 //   screen of rows in the DOM;
 // - a step moving in the gate redraws the card alone, and nothing is read on
 //   a clock;
+// - it works at 390, 744, 1024 and 1280 px, light and dark, beside the docked
+//   orchestrator (ov-2073);
 // - a phone draws 48 px rows without the id; no sideways scroll at 1280 or
 //   390, light or dark; no console error or CSP violation.
 //
@@ -310,6 +312,28 @@ await test('at 1024 with the orchestrator folded the rounds have the room and st
 }))
 
 for (const colorScheme of ['light', 'dark']) {
+  for (const [width, height, tall, dock] of [[390, 844, 48, null], [744, 1133, 48, 340], [1024, 1366, 36, 360], [1280, 800, 36, 456]]) {
+    await test(`${width} px, ${colorScheme}: ${tall} px rows with nothing cut off, ${dock ? `beside the orchestrator's ${dock}` : 'the page alone'}`, () => withPage({ width, height, colorScheme }, async page => {
+      const now = await page.evaluate(() => {
+        const box = node => { const r = node?.getBoundingClientRect(); return r?.width ? { left: Math.round(r.left), right: Math.round(r.right), height: Math.round(r.height) } : null }
+        const page = document.querySelector('.g-page')
+        const landed = document.querySelector('.g-landing-row[data-landing="ov-1748"]')
+        const inside = [...document.querySelectorAll('.g-landings :is(.g-landing-time, .ui-status, .g-landing-retry, .g-landing-menu, .g-gate-steps li)')].every(n => n.getBoundingClientRect().right <= page.getBoundingClientRect().right)
+        return { page: box(page), pane: box(document.querySelector('.g-pane[data-mode="docked"]')), row: box(landed).height, id: !!box(landed.querySelector('.g-key')), inside,
+          back: getComputedStyle(document.querySelector('.g-landings')).backgroundColor, sideways: document.documentElement.scrollWidth > innerWidth }
+      })
+      assert.equal(now.row, tall)
+      assert.equal(now.id, tall !== 48, 'a page a phone wide leaves the id out')
+      assert.ok(now.inside, 'a step, a button, a glyph or a time is cut off')
+      assert.equal(now.sideways, false)
+      assert.equal(now.back, colorScheme === 'dark' ? 'rgb(22, 24, 27)' : 'rgb(255, 255, 255)')
+      if (dock) assert.deepEqual([now.pane.right - now.pane.left, now.pane.left >= now.page.right], [dock, true])
+      else assert.equal(now.pane, null)
+    }))
+  }
+}
+
+for (const colorScheme of ['light', 'dark']) {
   await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   }))
@@ -319,7 +343,7 @@ for (const colorScheme of ['light', 'dark']) {
 if (out) {
   const shots = []
   for (const colorScheme of ['light', 'dark']) {
-    for (const [name, width, height] of [['1280', 1280, 800], ['phone', 390, 844]]) {
+    for (const [name, width, height] of [['1280', 1280, 800], ['beside-1024', 1024, 1366], ['beside-744', 744, 1133], ['phone', 390, 844]]) {
       const { context, page } = await open({ width, height, colorScheme })
       const ours = `${out}/landings-${name}-${colorScheme}.png`
       // As drawn: the landing of three commits is open.
@@ -340,7 +364,7 @@ if (out) {
         await page.screenshot({ path: `${out}/landings-1280-close-light.png` })
       }
       await context.close()
-      shots.push({ name, colorScheme, ours, width, height })
+      if (name === '1280' || name === 'phone') shots.push({ name, colorScheme, ours, width, height })
     }
   }
   if (existsSync(design)) {

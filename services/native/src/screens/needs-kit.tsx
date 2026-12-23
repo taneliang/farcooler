@@ -2,7 +2,8 @@
 /// way for the shared screen (shared/Needs.tsx). The list is a FlatList, which
 /// a touch drives: a tap opens an item, so the list has no keyboard row; the
 /// glyph is a dot, filled in its status's colour once an agent asks, is done or
-/// failed; loading is the spinner. The Board's kit draws with both too.
+/// failed, and filling from its foot where it is given how far it is (Landings);
+/// loading is the spinner. The Board's and Landings' kits draw with both too.
 
 import { useImperativeHandle, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native'
@@ -21,10 +22,15 @@ function List(props: NeedsListProps): ReactNode {
   )
 }
 
-export function Glyph({ status }: { status: string }): ReactNode {
+export function Glyph({ status, progress }: { status: string; progress?: number }): ReactNode {
   const t = useTheme()
   const filled = status === 'ask' ? t.warn : status === 'done' ? t.ok : status === 'fail' ? t.danger : null
-  return <View style={[styles.glyph, { borderColor: filled ?? t.textFaint, backgroundColor: filled ?? t.bgPanel }]} />
+  const far = filled === null && progress !== undefined
+  return (
+    <View style={[styles.glyph, { borderColor: filled ?? (far ? t.textMuted : t.textFaint), backgroundColor: filled ?? t.bgPanel }]}>
+      {far && <View style={{ height: `${Math.round(progress * 100)}%`, backgroundColor: t.textMuted }} />}
+    </View>
+  )
 }
 
 export function Loading({ label }: { label: string }): ReactNode {
@@ -35,6 +41,6 @@ export function Loading({ label }: { label: string }): ReactNode {
 export const needsKit: NeedsKit = { List, Glyph, Loading }
 
 const styles = StyleSheet.create({
-  glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5 },
+  glyph: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, overflow: 'hidden', justifyContent: 'flex-end' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
 })

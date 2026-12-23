@@ -240,6 +240,36 @@ test('the native Needs you reads a real runner\'s list, hears it move, and an an
   assert.equal(host.events.size, 0)
 })
 
+test("Landings' menu, a repair and a Retry go to the runner, and what came of them is on the row", async () => {
+  const at = { workspace: 'w1', landing: 'l1' }
+  const offer = { item: null, kind: null, guard: '', label: 'Close Landing', confirm: 'It is over.', destructive: true, reasonLabel: 'Why It Is Over' }
+  let answer = async () => ({ ok: true, message: 'The landing was closed.', detail: null })
+  const core = fakeCore({
+    linkDial: async () => ({ link: 1, workspaces: [{ id: 'w1' }] }),
+    linkRead: async () => ({ changes: {}, more: null }),
+    linkRepairs: async () => [offer],
+    linkRepair: () => answer(),
+    linkClose: async () => null,
+  })
+  const host = { at: null, events: new Set(), wires: { closeAll() {}, bytes: { in: 0, out: 0 } } }
+  const source = runnerSource(ADDRESS, { core, host, after: timers().after, fetch: async () => ({ status: 200, json: async () => ({ session: 'tok' }) }) })
+  const glacier = nativeGlacier(source.transport)
+  await settle(); await settle()
+  assert.deepEqual(await glacier.actions.repairs(at, true), [offer])
+  assert.equal(await glacier.actions.repair(at, offer, 'Not confirmed.', 'Landed by hand'), true)
+  assert.equal(glacier.store.read().ui.repairs.l1.said, 'The landing was closed.')
+  answer = async () => { throw new Error('closed') }
+  assert.equal(await glacier.actions.repair(at, null, 'Not confirmed.'), false)
+  assert.equal(glacier.store.read().ui.repairs.l1.said, 'Not confirmed.')
+  assert.deepEqual(core.calls.filter(([c]) => c.startsWith('linkRepair')).map(([c, { link, ...sent }]) => [c, link, sent]), [
+    ['linkRepairs', 1, { at, failed: true }],
+    ['linkRepair', 1, { at, repair: offer, reason: 'Landed by hand' }],
+    ['linkRepair', 1, { at, repair: null }],
+  ])
+  source.dispose()
+  glacier.dispose()
+})
+
 test('a refused launch token says so, and dials nothing', async () => {
   const core = fakeCore({})
   const source = runnerSource(ADDRESS, {

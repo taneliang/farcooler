@@ -1,6 +1,6 @@
-/// What the app's stand-in runner says (ov-1945, ov-1963): a `needs_you.list`
-/// and a Board read, in the runner's own shapes. The core (fc-web's
-/// `glacierNeeds` and `glacierBoard`, over the bridge: core/bridge.ts) makes
+/// What the app's stand-in runner says (ov-1945, ov-1963): a `needs_you.list`,
+/// a Board read and a landings read, in the runner's own shapes. The core (fc-web's
+/// `glacierNeeds`, `glacierBoard` and `glacierLandings`, over the bridge: core/bridge.ts) makes
 /// the screens' items from them, as it does for the web client, so nothing
 /// here is a copy of the core's projection or its words.
 ///
@@ -74,6 +74,38 @@ export function boardRead(now: number): { today: number; workspace: string; summ
   })
   return { today, workspace: WORKSPACE, summaries }
 }
+
+/// One landings read (`landing.list`'s entries, each with the day and clock time glacier-landings-link.ts adds): one
+/// in the gate, two that wait, one that failed, and forty on main, the newest with three tickets.
+export function landingsRead(now: number): { workspace: string; today: string; landings: object[] } {
+  const two = (n: number) => String(n).padStart(2, '0')
+  const dayOf = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
+  const commit = (n: number, title: string, review_rounds = 0) => ({ task: `t-${n}`, key: `ov-${n}`, title, sha: (0x1a2b3c4d5e + n * 7919).toString(16), review_rounds })
+  const landing = (n: number, since: number, phase: string, commits: object[], more: object = {}) => {
+    const at = new Date(since)
+    return { id: `l-${n}`, version: 1, state: phase, phase, phase_since: since, state_since: since, day: dayOf(at), clock: `${two(at.getHours())}:${two(at.getMinutes())}`, title: 'Landing', commits, ...more }
+  }
+  const step = (id: string, kind: string, progress: string) => ({ id, kind, progress })
+  return {
+    workspace: WORKSPACE, today: dayOf(new Date(now)),
+    landings: [
+      landing(1955, now - 14 * MINUTE, 'gating_locally', [commit(1955, "Landings: show the gate's repairs")], {
+        steps: [step('base', 'AwaitBase', 'done'), step('fold', 'Fold', 'done'), step('gate', 'Run', 'active'), step('push', 'Push', 'unstarted'), step('ci', 'AwaitCi', 'unstarted')],
+      }),
+      landing(1956, now - 52 * MINUTE, 'ready_to_land', [commit(1956, 'Relay regions', 3)]),
+      landing(1957, now - 30 * MINUTE, 'waiting_for_previous_landing', [commit(1957, 'Search: rank exact keys first')]),
+      landing(1958, now - 80 * MINUTE, 'stalled', [commit(1958, 'Push: one notice per question', 5)], { reason: 'rust-tests timed out' }),
+      ...Array.from({ length: 40 }, (_, i) => landing(1940 - i, now - (i * 3 + 2) * 60 * MINUTE, 'landed',
+        i ? [commit(1940 - i, TITLES[i % TITLES.length], i % 4)] : [commit(1940, TITLES[0], 2), commit(1941, TITLES[1]), commit(1942, TITLES[2])],
+        i ? {} : { summary: 'The Keystore, the kept tab and the Plan' })),
+    ],
+  }
+}
+/// What the failed one's ⋯ menu offers.
+export const LANDING_REPAIRS = [
+  { item: 'a', kind: 'resolve', guard: 'g', label: 'Resolve Step · ov-1958', confirm: 'The step’s result is read again from what it left.', destructive: false, reasonLabel: null },
+  { item: null, kind: null, guard: '', label: 'Close Landing', confirm: 'Closes the failed landing’s record. Its history stays, and its commits and tickets aren’t touched.', destructive: true, reasonLabel: 'Why It Is Over' },
+]
 
 /// The orchestrator's seat and its thread (ov-2025): long enough to scroll, with each kind of line the pane draws
 /// often, so the pane is drawn without a runner.

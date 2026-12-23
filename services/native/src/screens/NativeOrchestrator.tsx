@@ -51,6 +51,7 @@ export interface NativeOrchestratorProps {
   /// The page beside the pane has the window's one primary.
   pagePrimary?: boolean
   onOpenTicket(id: string): void
+  onOpenLanding(id: string): void
   age(ms: number): string
   /// Why an answer wasn't taken, as a sentence.
   notTaken: string
@@ -67,6 +68,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   const { actions, store, sync } = useGlacier()
   // The Agents list says which terminal is the orchestrator; the thread is that terminal's rows.
   useTopic(useMemo(() => ({ kind: 'agents', workspace }) as const, [workspace]))
+  // The thread has a line for each landing, so they are held whichever page shows, as the web's frame holds them.
+  useTopic(useMemo(() => ({ kind: 'landings', workspace }) as const, [workspace]))
   const terminal = useSelector(useCallback(state => orchestratorTerminal(state, workspace), [workspace]))
   const topic = useMemo(() => terminal ? { kind: 'thread', terminal } as const : null, [terminal])
   useTopic(topic)
@@ -115,8 +118,8 @@ export function NativeOrchestrator(props: NativeOrchestratorProps): ReactNode {
   }, [actions, store, list])
   const shared: Shared = useMemo(() => ({
     words, workspace, styles, theme, onToggle, openOnNeeds: props.openOnNeeds, onOpenNeeds: props.onOpenNeeds, openWhere: props.openWhere, pagePrimary: props.pagePrimary,
-    onOpenTicket: props.onOpenTicket, onReply: () => box.current?.focus(), age: props.age, notTaken: () => props.notTaken,
-  }), [words, workspace, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.age, props.notTaken])
+    onOpenTicket: props.onOpenTicket, onOpenLanding: props.onOpenLanding, onReply: () => box.current?.focus(), age: props.age, notTaken: () => props.notTaken,
+  }), [words, workspace, styles, theme, onToggle, props.openOnNeeds, props.onOpenNeeds, props.openWhere, props.pagePrimary, props.onOpenTicket, props.onOpenLanding, props.age, props.notTaken])
   // Newest first, for the inverted list: it stays at the bottom as lines arrive.
   const newestFirst = useMemo(() => [...view.lines].reverse(), [view.lines])
   const kept = useKeptPlace(newestFirst)
@@ -179,6 +182,7 @@ interface Shared extends Asking {
   workspace: string
   onToggle(row: string): void
   onOpenTicket(id: string): void
+  onOpenLanding(id: string): void
 }
 
 const Line = memo(function Line({ line, shared }: { line: string; shared: Shared }): ReactNode {
@@ -262,13 +266,13 @@ function AgentLine({ id, shared }: { id: string; shared: Shared }): ReactNode {
   )
 }
 
-/// A landing or a failed gate, with its counts; it opens the landing's ticket.
+/// A landing or a failed gate, with its counts; it opens the landing on Landings.
 function LandingLine({ id, shared }: { id: string; shared: Shared }): ReactNode {
   const landing = useSelector(useMemo(() => landingOf(id), [id]))
   if (!landing) return null
   const { styles } = shared
   return (
-    <Pressable onPress={() => landing.ticket && shared.onOpenTicket(landing.ticket)} accessibilityRole="button" accessibilityHint={shared.words.openLanding}
+    <Pressable onPress={() => shared.onOpenLanding(landing.id)} accessibilityRole="button" accessibilityHint={shared.words.openLanding}
       style={({ pressed }) => [styles.live, pressed && styles.pressed]}>
       <Glyph glyph={landing.failed ? 'fail' : 'done'} theme={shared.theme} />
       <View style={styles.flex}>
