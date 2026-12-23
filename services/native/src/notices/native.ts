@@ -1,0 +1,119 @@
+/// Notifications over the platform (ov-2075): Apple's token and its service
+/// through expo-notifications and expo-application, the notifications showing,
+/// and the one tapped. The rules are register.ts's and shown.ts's, which know
+/// none of these.
+///
+/// An iPhone's alone: Android's pushes aren't built, and the app's tree on
+/// react-native-web (scripts/pane-shots.mjs) has none.
+
+import * as Application from 'expo-application'
+import * as Notifications from 'expo-notifications'
+import { AppState, Platform } from 'react-native'
+
+import { phoneNow, relay } from '../account/native'
+import { PushRegistration, type Standing } from './register'
+import { goes, noticeOf, needsRead, type Goes, type Notice, type Tray } from './shown'
+
+const HERE = Platform.OS === 'ios'
+
+/// One that comes while the app is open shows too, as a browser's does. Reading what it names takes it down.
+if (HERE) {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  })
+}
+
+export const tray: Tray = {
+  async shown() {
+    if (!HERE) return []
+    return (await Notifications.getPresentedNotificationsAsync()).flatMap(({ request }) => {
+      const notice = noticeOf(request.content.data)
+      return notice ? [{ id: request.identifier, notice }] : []
+    })
+  },
+  dismiss: id => Notifications.dismissNotificationAsync(id),
+}
+/// For runner/remote.ts: each read of Needs you takes down what it shows is handled.
+export const notices = needsRead(tray)
+
+const registration = new PushRegistration({
+  async permission(ask) {
+    const now = await Notifications.getPermissionsAsync()
+    const { granted, status } = !now.granted && now.canAskAgain && ask ? await Notifications.requestPermissionsAsync() : now
+    return granted ? 'granted' : status === 'undetermined' ? 'undetermined' : 'denied'
+  },
+  token: async () => String((await Notifications.getDevicePushTokenAsync()).data),
+  environment: () => Application.getIosPushNotificationServiceEnvironmentAsync(),
+  unregister: () => Notifications.unregisterForNotificationsAsync(),
+  call: relay.call,
+}, phoneNow)
+
+/// How notifications stand on this phone, for the Account screen.
+export const standing = (): Standing => HERE ? registration.standing : 'none'
+export const onStanding = (listener: () => void): (() => void) => registration.onChange(listener)
+/// The person's press: iOS asks them, if it hasn't.
+export const turnOn = (): Promise<void> => registration.tell(true)
+/// Signing out: the token for the relay to forget.
+export const leaveNotices = (): string | null => HERE ? registration.leave() : null
+
+/// Keep the relay told while the app runs. Returns the function that stops it.
+export function keepTold(): () => void {
+  if (!HERE) return () => {}
+  let phone: ReturnType<typeof phoneNow> = null
+  let stopKeys = (): void => {}
+  const tell = (): void => void registration.tell()
+  const follow = (): void => {
+    const now = phoneNow()
+    if (now !== phone) {
+      stopKeys()
+      phone = now
+      stopKeys = now?.onChange(tell) ?? (() => {})
+    }
+    tell()
+  }
+  follow()
+  const stopAccount = relay.onAccount(follow)
+  const front = AppState.addEventListener('change', state => { if (state === 'active') tell() })
+  const token = Notifications.addPushTokenListener(tell)
+  return () => {
+    stopKeys()
+    stopAccount()
+    front.remove()
+    token.remove()
+  }
+}
+
+/// A tap: where it goes, and on which runner (null: the one in use).
+export interface Tap {
+  runner: string | null
+  goes: Goes
+}
+
+/// `heard` gets each notification tapped, the one that opened the app among them, once.
+export function onTap(heard: (tap: Tap) => void): () => void {
+  if (!HERE) return () => {}
+  let last = ''
+  const take = (response: Notifications.NotificationResponse | null): void => {
+    if (response?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return
+    const { request, date } = response.notification
+    // The one that opened the app is both kept and told.
+    const id = `${request.identifier} ${date}`
+    if (id === last) return
+    last = id
+    Notifications.clearLastNotificationResponse()
+    const notice: Notice | null = noticeOf(request.content.data)
+    const thread = (request.content as { threadIdentifier?: string | null }).threadIdentifier ?? null
+    const to = goes(notice, thread)
+    if (to) heard({ runner: notice?.runner ?? null, goes: to })
+  }
+  const sub = Notifications.addNotificationResponseReceivedListener(take)
+  take(Notifications.getLastNotificationResponse())
+  return () => sub.remove()
+}
+
+/// `heard` each time a notification comes while the app is open.
+export function onArrival(heard: () => void): () => void {
+  if (!HERE) return () => {}
+  const sub = Notifications.addNotificationReceivedListener(heard)
+  return () => sub.remove()
+}

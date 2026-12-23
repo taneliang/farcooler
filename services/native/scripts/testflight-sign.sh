@@ -45,6 +45,8 @@ why() {
 plist() { plutil -extract "$2" raw -o - -- "$1"; }
 
 bundle=$(node -p "require('$here/../app.json').expo.ios.bundleIdentifier")
+# Its one extension, which opens the notices a runner sealed (notify-extension.js, ov-2075).
+notify=PlugIns/FarCoolerNotify.appex
 
 # The app, held to what the owner asked for before any key is used.
 check_app() {
@@ -54,7 +56,12 @@ check_app() {
   # A test build's marks (test-build.js, ov-2044).
   if grep -rqaE 'farcooler-spike-test|dev\.farcooler\.spike\.test|fc-test-session' "$app"; then fail "This is a test build. Only the normal build is uploaded"; fi
   [ -s "$app/main.jsbundle" ] || fail "The app has no JavaScript in it"
-  for extra in PlugIns Extensions Watch; do [ ! -e "$app/$extra" ] || fail "The app holds $extra, which this script does not sign"; done
+  for extra in Extensions Watch; do [ ! -e "$app/$extra" ] || fail "The app holds $extra, which this script does not sign"; done
+  [ -d "$app/$notify" ] || fail "The app has no notification extension"
+  [ "$(ls -A "$app/PlugIns")" = "$(basename "$notify")" ] || fail "The app holds another extension, which this script does not sign"
+  [ "$(plist "$app/$notify/Info.plist" CFBundleIdentifier)" = "$bundle.notify" ] || fail "The notification extension is not $bundle.notify"
+  [ "$(plist "$app/$notify/Info.plist" CFBundleVersion)" = "$build" ] || fail "The notification extension is not build $build"
+  for extra in PlugIns Frameworks; do [ ! -e "$app/$notify/$extra" ] || fail "The notification extension holds $extra, which this script does not sign"; done
 }
 
 mkdir "$work/in"
@@ -76,6 +83,8 @@ node "$here/testflight.mjs" entitlements > "$work/app.entitlements"
 if [ -d "$app/Frameworks" ]; then
   find "$app/Frameworks" -mindepth 1 -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} \;
 fi
+node "$here/testflight.mjs" entitlements extension > "$work/notify.entitlements"
+codesign --force --sign - --entitlements "$work/notify.entitlements" "$app/$notify"
 codesign --force --sign - --entitlements "$work/app.entitlements" "$app"
 
 export API_PRIVATE_KEYS_DIR=$work/private_keys
@@ -106,6 +115,8 @@ check_app "${signed[0]}"
 codesign --verify --deep --strict "${signed[0]}"
 codesign -d --entitlements - --xml "${signed[0]}" 2>/dev/null | plutil -convert json -o "$work/signed.json" -- -
 node "$here/testflight.mjs" signed "$work/signed.json"
+codesign -d --entitlements - --xml "${signed[0]}/$notify" 2>/dev/null | plutil -convert json -o "$work/notify.json" -- -
+node "$here/testflight.mjs" signed "$work/notify.json" extension
 
 status=0
 xcrun altool --upload-app -f "$ipa" -t ios --apiKey "$APP_STORE_KEY_ID" --apiIssuer "$APP_STORE_ISSUER_ID" > "$work/upload.log" 2>&1 || status=$?

@@ -30,6 +30,11 @@ interface Native {
   signBytes(alias: string, data: string): string
   /// Deletes the session key; whether there was one.
   forgetSessionKey(alias: string): boolean
+  /// On an iPhone, the keys its notification extension opens notices with
+  /// (ios/NoticeKeys.swift). Android has none yet.
+  makeNoticeKey?(fingerprint: string, runner: string): string
+  forgetNoticeKey?(fingerprint: string): void
+  forgetNoticeKeys?(): void
   /// WebAuthn through the platform (Credential Manager, ASAuthorization): the
   /// request and the response are the WebAuthn JSON forms.
   passkeyCreate(requestJson: string): Promise<string>

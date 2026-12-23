@@ -4,16 +4,20 @@
 
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
 import { certificates, refusals } from '../scripts/release-apk.mjs'
+import { BUNDLE_ID } from '../scripts/testflight.mjs'
 
 const app = resolve(import.meta.dirname, '..')
-const { androidFaults, iosFaults } = createRequire(import.meta.url)('../release-profile.js')
+const require = createRequire(import.meta.url)
+const { androidFaults, iosFaults } = require('../release-profile.js')
+const plist = require('@expo/plist').default
+const xcode = require('xcode')
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-release-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
 
@@ -27,7 +31,7 @@ cpSync(resolve(app, icon), resolve(scratch, 'app', icon))
 async function prebuild(name, change = () => {}, { flag, platform = 'android', certificate = true } = {}) {
   const dir = join(scratch, name)
   mkdirSync(join(dir, 'certs'), { recursive: true })
-  for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'test-build.js']) copyFileSync(join(app, file), join(dir, file))
+  for (const file of ['app.config.js', 'package.json', 'release-profile.js', 'notify-extension.js', 'test-build.js']) copyFileSync(join(app, file), join(dir, file))
   cpSync(join(app, 'modules'), join(dir, 'modules'), { recursive: true })
   symlinkSync(join(app, 'node_modules'), join(dir, 'node_modules'))
   if (certificate) writeFileSync(join(dir, 'certs/certificate.pem'), 'not read by prebuild\n')
@@ -78,6 +82,34 @@ test('iOS is held to the same, and its test build let off', async () => {
   assert.equal(checks.code, 0, checks.said)
   assert.notEqual(cleartext.code, 0)
   assert.match(cleartext.said, /NSAllowsLocalNetworking is on/)
+
+  // The notification extension (ov-2075): a target of its own the app embeds and waits for, claiming one Keychain group.
+  for (const [{ dir }, name, id] of [[normal, 'FarCooler', BUNDLE_ID], [checks, 'FarCoolerTest', 'dev.farcooler.spike.test']]) {
+    const read = file => readFileSync(join(dir, 'ios', file), 'utf8')
+    const entitlements = file => ({ ...plist.parse(read(file)) })
+    const own = `$(AppIdentifierPrefix)${id}`
+    // The app's own group first: what it keeps without naming one stays there.
+    assert.deepEqual(entitlements(`${name}/${name}.entitlements`)['keychain-access-groups'], [own, `${own}.notices`])
+    assert.deepEqual(entitlements('FarCoolerNotify/FarCoolerNotify.entitlements'), { 'keychain-access-groups': [`${own}.notices`] })
+    const info = plist.parse(read('FarCoolerNotify/FarCoolerNotify-Info.plist'))
+    assert.equal(info.NSExtension.NSExtensionPointIdentifier, 'com.apple.usernotifications.service')
+
+    const project = xcode.project(join(dir, 'ios', `${name}.xcodeproj`, 'project.pbxproj')).parseSync()
+    const { objects } = project.hash.project
+    const [key, target] = Object.entries(objects.PBXNativeTarget).find(([, t]) => /FarCoolerNotify/.test(t.name))
+    const app = Object.values(objects.PBXNativeTarget).find(t => t.name === name)
+    assert.equal(target.productType, '"com.apple.product-type.app-extension"')
+    assert.ok(app.dependencies.some(({ value }) => objects.PBXTargetDependency[value].target === key), 'built before the app')
+    const phases = app.buildPhases.map(({ value }) => objects.PBXCopyFilesBuildPhase[value]).filter(Boolean)
+    // 13 is the app's PlugIns folder.
+    assert.ok(phases.some(p => p.dstSubfolderSpec === 13 && p.files.some(f => /FarCoolerNotify\.appex/.test(f.comment))), 'put in the app')
+    const sources = target.buildPhases.map(({ value }) => objects.PBXSourcesBuildPhase[value]).find(Boolean).files.map(({ value }) => objects.PBXFileReference[objects.PBXBuildFile[value].fileRef].path.replaceAll('"', ''))
+    assert.equal(sources.length, 3)
+    for (const source of sources) assert.ok(existsSync(join(dir, 'ios', source)), source)
+    for (const { value } of objects.XCConfigurationList[target.buildConfigurationList].buildConfigurations) {
+      assert.equal(objects.XCBuildConfiguration[value].buildSettings.PRODUCT_BUNDLE_IDENTIFIER, `"${id}.notify"`)
+    }
+  }
 })
 
 test('the project files are read for every way cleartext gets in', () => {

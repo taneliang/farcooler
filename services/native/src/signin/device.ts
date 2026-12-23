@@ -29,6 +29,10 @@ export interface DeviceModule {
   sessionKey(alias: string): { publicKey: string; securityLevel: string; hardware: boolean }
   signBytes(alias: string, data: string): string
   forgetSessionKey(alias: string): boolean
+  /// A key for the notices a runner seals beside the session key `fingerprint`: its public point, base64url. An iPhone's alone.
+  makeNoticeKey?(fingerprint: string, runner: string): string
+  forgetNoticeKey?(fingerprint: string): void
+  forgetNoticeKeys?(): void
   passkeyCreate(requestJson: string): Promise<string>
   passkeyGet(requestJson: string): Promise<string>
 }

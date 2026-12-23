@@ -90,8 +90,18 @@ export function iphone({ refuse } = {}) {
   const inner = phone()
   const passkeys = new Map()
   const clientData = (type, challenge, rpId) => b64url(`{"type":"${type}","challenge":"${challenge}","origin":"https://${rpId}"}`)
+  /// The notice keys (NoticeKeys.swift): each P-256, by the session key's fingerprint.
+  const notices = new Map()
   return {
     ...inner,
+    notices,
+    makeNoticeKey(fingerprint, runner) {
+      const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+      notices.set(fingerprint, { privateKey, runner })
+      return b64url(publicKey.export({ format: 'der', type: 'spki' }).subarray(26))
+    },
+    forgetNoticeKey: fingerprint => void notices.delete(fingerprint),
+    forgetNoticeKeys: () => notices.clear(),
     async passkeyCreate(json) {
       if (refuse) throw new Error(refuse)
       const o = JSON.parse(json)

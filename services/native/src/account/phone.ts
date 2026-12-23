@@ -15,7 +15,8 @@
 ///
 /// **One session key per runner (C-6),** under a name made from the account and
 /// the runner. It is deleted when the runner refuses it, when it ends, and,
-/// every one, on sign-out.
+/// every one, on sign-out. An iPhone's notice key (ov-2075), which opens what
+/// that runner seals for its notifications, is made and deleted with it.
 ///
 /// No React Native imports: the Node tests run this over fakes.
 
@@ -44,6 +45,8 @@ export interface SessionRecord {
   fingerprint: string
   /// Milliseconds since the epoch, by the runner.
   expiresAt: number
+  /// The runner seals notices to it: this phone has a notice key by its fingerprint.
+  notices?: boolean
 }
 
 export interface PhoneDeps {
@@ -84,6 +87,7 @@ export class Phone {
     const all = this.parsed(SESSIONS)
     if (!all?.keys || all.account === this.account.id) return
     for (const record of Object.values(all.keys as Record<string, SessionRecord>)) this.forgetKey(record.alias)
+    this.forgetNoticeKeys()
     this.deps.kept.remove(SESSIONS)
   }
 
@@ -142,6 +146,10 @@ export class Phone {
       account: device.account, passkey: { id: toB64(device.passkey!.id), spki: toB64(device.passkey!.spki) }, runners: device.runners, pinnedAt: device.pinnedAt,
     }))
     this.list()
+    this.changed()
+  }
+
+  private changed(): void {
     for (const listener of [...this.listeners]) listener()
   }
 
@@ -243,13 +251,48 @@ export class Phone {
     if (this.keyless) this.deps.kept.remove(KEYLESS)
     this.ended.delete(runner)
     this.keepRecords({ ...this.records(), [runner]: record })
+    this.changed()
+  }
+
+  /// The session keys whose notices this phone can open, by fingerprint: what the relay is told (notices/register.ts).
+  get noticeKeys(): string[] {
+    return Object.values(this.records()).filter(r => r.notices && r.expiresAt > this.deps.now()).map(r => r.fingerprint).sort()
   }
 
   forgetSession(runner: string): void {
     this.forgetKey(this.aliasOf(runner))
     this.ended.delete(runner)
     const { [runner]: gone, ...rest } = this.records()
-    if (gone) this.keepRecords(rest)
+    if (!gone) return
+    this.forgetNoticeKey(gone.fingerprint)
+    this.keepRecords(rest)
+    this.changed()
+  }
+
+  /// A key for the notices `runner` will seal beside its session key `fingerprint`: the point to enroll,
+  /// or '' where this phone can make none, and its notifications then say only the relay's fixed words.
+  makeNoticeKey(fingerprint: string, runner: string): string {
+    try {
+      return this.deps.device.makeNoticeKey?.(fingerprint, runner) ?? ''
+    } catch {
+      return ''
+    }
+  }
+
+  forgetNoticeKey(fingerprint: string): void {
+    try {
+      this.deps.device.forgetNoticeKey?.(fingerprint)
+    } catch {
+      // No key store at all.
+    }
+  }
+
+  private forgetNoticeKeys(): void {
+    try {
+      this.deps.device.forgetNoticeKeys?.()
+    } catch {
+      // As above.
+    }
   }
 
   private forgetKey(alias: string): void {
@@ -268,9 +311,10 @@ export class Phone {
   /// if the account signs in here again.
   forget(): void {
     for (const id of new Set([...Object.keys(this.records()), ...this.listed.map(r => r.id)])) this.forgetKey(this.aliasOf(id))
+    this.forgetNoticeKeys()
     this.device = null
     this.list()
     for (const key of [PHONE, SESSIONS, CHOSEN, KEYLESS]) this.deps.kept.remove(key)
-    for (const listener of [...this.listeners]) listener()
+    this.changed()
   }
 }

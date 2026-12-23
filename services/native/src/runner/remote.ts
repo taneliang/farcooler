@@ -16,7 +16,11 @@
 ///   connection made again by itself stops there and says so. A phone with no
 ///   secure hardware for a session key keeps none, so every login is that press.
 /// - **The next session key.** A login the passkey signed enrolls one with that
-///   same signature (ov-1968), so the next seven days need no prompt.
+///   same signature (ov-1968), so the next seven days need no prompt. An
+///   iPhone's notice key goes with it (ov-2075): the page is given its public
+///   half, to enroll.
+/// - **Needs you, as it is read,** goes to the notifications still showing
+///   (notices/shown.ts), which come down once what they name is handled.
 ///
 /// No React Native here: the Node tests and scripts/remote-walk.mjs run it.
 
@@ -30,6 +34,7 @@ import { type DeviceModule, sessionKey } from '../signin/device'
 import { type BridgeSigners, bridgeSigners } from '../signin/bridge-signers'
 import { fingerprintOf } from '../signin/fingerprint'
 import { connectRunner, type Dialed, type LinkCalls } from './link'
+import { needsHeard, type NeedsRead } from '../notices/shown'
 import type { Host, RunnerSource, SourceStatus } from './source'
 
 /// What the hidden page may ask of this side while a runner is dialed (core/CoreProvider.tsx hands it these).
@@ -138,18 +143,26 @@ export function remoteRunner(id: string, deps: RemoteDeps): RemoteRunner {
     // A new key each time: the last one's name and place go to this one.
     phone.forgetSession(runner.id)
     const alias = phone.aliasOf(runner.id)
+    let named = ''
+    const undo = (): void => {
+      phone.forgetSession(runner.id)
+      if (named) phone.forgetNoticeKey(named)
+    }
     try {
       const key = sessionKey(deps.device, alias)
+      named = fingerprintOf(key.line)
+      const notifyKey = phone.makeNoticeKey(named, runner.id)
       const { fingerprint, expiresAt } = JSON.parse(await core.call('linkEnroll', JSON.stringify({
-        link, line: key.line, label: deps.label, replaces, keyA: passkey!.line, hostKey: runner.host_key,
+        link, line: key.line, label: deps.label, replaces, keyA: passkey!.line, hostKey: runner.host_key, notifyKey,
       }))) as { fingerprint: string; expiresAt: number }
       // Signed out while the runner enrolled it: the key mustn't stay.
-      if (!phone.passkey) return phone.forgetSession(runner.id)
-      phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt })
+      if (!phone.passkey) return undo()
+      // The runner names what it seals by the fingerprint it answered: another than the key's is one this phone can't look up.
+      phone.keepSession(runner.id, { alias, line: key.line, fingerprint, expiresAt, ...(notifyKey && fingerprint === named ? { notices: true } : {}) })
       deps.log?.('runner: session key', { ok: true, expiresAt })
     } catch (e) {
       keyless(e)
-      phone.forgetSession(runner.id)
+      undo()
       deps.log?.('runner: session key', { ok: false, text: String((e as Error).message ?? e) })
     }
   }
@@ -182,13 +195,13 @@ const STOPS = new Set([
 
 /// Glacier's push link to the account's runner `id`, starting now. `ask`: the
 /// person just chose it, so its first dial may show the passkey's sheet.
-export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void }): RunnerSource & { again(): void } {
+export function remoteSource(id: string, ask: boolean, deps: RemoteDeps & { host: Host; after(run: () => void, ms: number): () => void; notices?: NeedsRead }): RunnerSource & { again(): void } {
   const transport = new PushTransport({ after: deps.after })
   const remote = remoteRunner(id, deps)
   deps.host.remote = remote
   let asked = ask
   const connection = connectRunner({
-    core: deps.core, connect: link => transport.connect(link), after: deps.after, log: deps.log,
+    core: deps.core, connect: link => transport.connect(deps.notices ? needsHeard(link, id, deps.notices) : link), after: deps.after, log: deps.log,
     dial() {
       const may = asked
       asked = false

@@ -1,0 +1,190 @@
+// The iPhone app's notifications (ov-2075): what each one means to the app,
+// when it comes down, where a tap goes, and what the relay is told. iOS and
+// Apple are stand-ins. What the extension writes is notice-swift.test.mjs's.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+import { PushRegistration } from '../src/notices/register.ts'
+import { goes, handled, needsHeard, needsRead, noticeOf, read, withdraw } from '../src/notices/shown.ts'
+
+const item = (id, more = {}) => ({ id, ...more })
+const notice = (kind, items, more = {}) => ({ kind, runner: 'r1', count: items.length, items, ...more })
+const DECISION = item('decision:t1', { ticket: 't1', workspace: 'w1' })
+const ASK = item('blocked:p1', { terminal: 'p1' })
+
+test('only what the extension writes is a notice', () => {
+  const good = notice('needs', [DECISION, ASK])
+  assert.deepEqual(noticeOf(structuredClone(good)), good)
+  // An item with no id names nothing; the rest still do.
+  assert.deepEqual(noticeOf({ ...good, items: [DECISION, { line: 'x' }, null] }).items, [DECISION])
+  for (const bad of [null, undefined, 'needs', {}, { ...good, kind: 'other' }, { ...good, kind: 'toString' }, { ...good, runner: '' }, { ...good, runner: 1 }, { ...good, count: '2' }, { ...good, items: {} }, { ...good, items: [] }, { ...good, items: [{}] }]) {
+    assert.equal(noticeOf(bad), null, JSON.stringify(bad))
+  }
+})
+
+test('what needs you is handled once its runner\'s list holds none of its items', () => {
+  const both = notice('needs', [DECISION, ASK])
+  assert.equal(handled(both, 'r1', new Set([DECISION.id])), false)
+  assert.equal(handled(both, 'r1', new Set(['other'])), true)
+  assert.equal(handled(both, 'r1', new Set()), true)
+  assert.equal(handled(both, 'r2', new Set()), false, 'another runner\'s list says nothing of it')
+  assert.equal(handled(notice('landed', [DECISION]), 'r1', new Set()), false, 'news is on no list')
+})
+
+test('news is read once what it opens is on show', () => {
+  const landed = notice('landed', [item('landed:t1', { ticket: 't1', workspace: 'w1' })])
+  const red = notice('main_red', [item('main_red:abc', { workspace: 'w1' })])
+  const finished = notice('finished', [item('finished:o1', { terminal: 'o1' })])
+  const seen = what => [landed, red, finished, notice('needs', [DECISION]), notice('resumed', [item('x')])].map(n => read(n, what))
+  assert.deepEqual(seen({ runner: 'r1', board: 'w1' }), [true, true, false, false, false])
+  assert.deepEqual(seen({ runner: 'r1', board: 'w2' }), [false, false, false, false, false])
+  assert.deepEqual(seen({ runner: 'r1', terminal: 'o1' }), [false, false, true, false, false])
+  assert.deepEqual(seen({ runner: 'r1', terminal: 'o2' }), [false, false, false, false, false])
+  assert.deepEqual(seen({ runner: 'r2', board: 'w1' }), [false, false, false, false, false])
+})
+
+test('a tap opens the one item it names, the list for several, and what it can for one that wasn\'t opened', () => {
+  assert.deepEqual(goes(notice('needs', [DECISION]), 'needs_you'), { to: 'Needs', need: DECISION.id })
+  assert.deepEqual(goes(notice('needs', [DECISION, ASK]), 'needs_you'), { to: 'Needs', need: null })
+  assert.deepEqual(goes(notice('needs', [DECISION], { count: 9 }), 'needs_you'), { to: 'Needs', need: null })
+  assert.deepEqual(goes(notice('landed', [DECISION]), 'landed'), { to: 'Board' })
+  assert.deepEqual(goes(notice('main_red', [DECISION]), 'main_red'), { to: 'Board' })
+  assert.deepEqual(goes(notice('finished', [ASK]), 'orchestrator_finished'), { to: 'orchestrator' })
+  assert.equal(goes(notice('resumed', [ASK]), 'resumed'), null)
+  assert.deepEqual(goes(null, 'needs_you'), { to: 'Needs', need: null })
+  assert.deepEqual(goes(null, 'orchestrator_finished'), { to: 'orchestrator' })
+  for (const thread of ['runner_connected', 'needs', null]) assert.equal(goes(null, thread), null)
+})
+
+/// A phone's notifications, by id.
+function trayOf(entries) {
+  const up = new Map(Object.entries(entries))
+  return { up, shown: async () => [...up].map(([id, notice]) => ({ id, notice })), dismiss: async id => void up.delete(id) }
+}
+const settled = () => new Promise(done => setImmediate(done))
+
+test('each read of Needs you takes down what it shows is handled, and nothing that came while it was read', async () => {
+  const tray = trayOf({ a: notice('needs', [DECISION]), b: notice('needs', [ASK]), c: notice('needs', [DECISION], { runner: 'r2' }), d: notice('landed', [DECISION]) })
+  let list = [ASK.id]
+  let during = () => {}
+  const reads = []
+  const link = needsHeard({ subscribe: () => 'kept', read: async topic => { reads.push(topic.kind); await settled(); during(); return { changes: topic.kind === 'needs' ? list && { need: { put: list.map(id => ({ id })) } } : {} } } }, 'r1', needsRead(tray))
+  assert.equal(link.subscribe(), 'kept')
+  await link.read({ kind: 'board', workspace: 'w1' })
+  await settled()
+  assert.equal(tray.up.size, 4)
+  // `e` is about an item from after the list was made.
+  during = () => tray.up.set('e', notice('needs', [item('decision:t9')]))
+  await link.read({ kind: 'needs' })
+  await settled()
+  assert.deepEqual([...tray.up.keys()], ['b', 'c', 'd', 'e'])
+  // An empty list is one, and a read with no list isn't.
+  during = () => {}
+  list = null
+  link.read({ kind: 'needs' }).catch(() => {})
+  await settled(); await settled()
+  assert.ok(tray.up.has('b'))
+  list = []
+  await link.read({ kind: 'needs' })
+  await settled()
+  assert.deepEqual([...tray.up.keys()], ['c', 'd'])
+  assert.deepEqual(reads, ['board', 'needs', 'needs', 'needs'])
+})
+
+test('a phone that can\'t list its notifications stops nothing', async () => {
+  const tray = { shown: async () => { throw new Error('no') }, dismiss: async () => {} }
+  assert.equal(await withdraw(tray, () => true), 0)
+  const link = needsHeard({ read: async () => ({ changes: { need: { put: [] } } }) }, 'r1', needsRead(tray))
+  assert.deepEqual(await link.read({ kind: 'needs' }), { changes: { need: { put: [] } } })
+  const lost = needsHeard({ read: async () => { throw new Error('lost') } }, 'r1', needsRead(tray))
+  await assert.rejects(lost.read({ kind: 'needs' }), /lost/)
+})
+
+// ---- What the relay is told ---------------------------------------------------
+
+const TOKEN = 'AB'.repeat(32)
+function registration(over = {}) {
+  const state = { allowed: 'granted', holder: { account: { id: 'u1' }, noticeKeys: ['SHA256:a'] }, status: 200, sent: [], asks: 0, unregistered: 0, environment: 'production' }
+  const deps = {
+    async permission(ask) { if (ask && state.allowed === 'undetermined') { state.asks += 1; state.allowed = state.answer } return state.allowed },
+    token: async () => TOKEN,
+    environment: async () => state.environment,
+    unregister: async () => { state.unregistered += 1 },
+    async call(route, body) { state.sent.push([route, body]); await state.wait; return { status: state.status, body: null } },
+    ...over,
+  }
+  return { state, push: new PushRegistration(deps, () => state.holder) }
+}
+
+test('the relay is told the token, its service and the keys, once until they change', async () => {
+  const { state, push } = registration()
+  await push.tell()
+  assert.equal(push.standing, 'on')
+  assert.deepEqual(state.sent, [['account/apns/add', { token: TOKEN.toLowerCase(), environment: 'production', keys: ['SHA256:a'] }]])
+  await Promise.all([push.tell(), push.tell()])
+  assert.equal(state.sent.length, 1)
+  state.holder.noticeKeys = ['SHA256:b']
+  await push.tell()
+  assert.deepEqual(state.sent[1][1].keys, ['SHA256:b'])
+  // The same phone, another account: the relay moves it.
+  state.holder = { account: { id: 'u2' }, noticeKeys: ['SHA256:b'] }
+  await push.tell()
+  assert.equal(state.sent.length, 3)
+  state.holder.noticeKeys = Array.from({ length: 20 }, (_, i) => `SHA256:${i}`)
+  await push.tell()
+  assert.equal(state.sent[3][1].keys.length, 16, 'as many as the relay takes')
+})
+
+test('iOS asks only on a press, and nothing is sent until the person agrees', async () => {
+  const { state, push } = registration()
+  Object.assign(state, { allowed: 'undetermined', answer: 'denied' })
+  await push.tell()
+  assert.deepEqual([push.standing, state.asks, state.sent.length], ['ask', 0, 0])
+  await push.tell(true)
+  assert.deepEqual([push.standing, state.asks, state.sent.length], ['denied', 1, 0])
+  state.allowed = 'granted'
+  await push.tell()
+  assert.deepEqual([push.standing, state.sent.length], ['on', 1])
+})
+
+test('a relay with no Apple key, one out of reach, a Simulator and nobody signed in each stand as they are', async () => {
+  const { state, push } = registration()
+  state.status = 503
+  await push.tell()
+  assert.equal(push.standing, 'unavailable')
+  state.status = 0
+  await push.tell()
+  assert.equal(push.standing, 'failed')
+  state.status = 200
+  await push.tell()
+  assert.equal(push.standing, 'on', 'tried again, since the relay never took it')
+  assert.equal(state.sent.length, 3)
+  const simulator = registration()
+  simulator.state.environment = null
+  await simulator.push.tell()
+  assert.equal(simulator.push.standing, 'none')
+  const nobody = registration({ permission: async () => { throw new Error('asked') } })
+  nobody.state.holder = null
+  await nobody.push.tell()
+  assert.equal(nobody.push.standing, 'unknown')
+  const broken = registration({ token: async () => { throw new Error('no network') } })
+  await broken.push.tell()
+  assert.equal(broken.push.standing, 'failed')
+})
+
+test('signing out gives the token to forget and has Apple drop it, even while the relay is being told', async () => {
+  const { state, push } = registration()
+  let release
+  state.wait = new Promise(done => { release = done })
+  const telling = push.tell()
+  while (!state.sent.length) await settled()
+  assert.equal(push.leave(), TOKEN.toLowerCase())
+  release()
+  await telling
+  assert.deepEqual([push.standing, state.unregistered], ['unknown', 1])
+  // The same account signing in again is told of again: the relay forgot it.
+  await push.tell()
+  assert.deepEqual([push.standing, state.sent.length], ['on', 2])
+  assert.equal(registration().push.leave(), null)
+})

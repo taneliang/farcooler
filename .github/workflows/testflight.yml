@@ -133,8 +133,14 @@ jobs:
           node scripts/testflight.mjs entitlements | plutil -convert xml1 -o "$RUNNER_TEMP/claims.plist" -- -
           plutil -convert xml1 -o "$RUNNER_TEMP/prebuilt.plist" -- ios/FarCooler/FarCooler.entitlements
           diff "$RUNNER_TEMP/claims.plist" "$RUNNER_TEMP/prebuilt.plist"
+          node scripts/testflight.mjs entitlements extension | plutil -convert xml1 -o "$RUNNER_TEMP/claims.plist" -- -
+          plutil -convert xml1 -o "$RUNNER_TEMP/prebuilt.plist" -- ios/FarCoolerNotify/FarCoolerNotify.entitlements
+          diff "$RUNNER_TEMP/claims.plist" "$RUNNER_TEMP/prebuilt.plist"
           # In ios/, which the fingerprint leaves out, not in app.json, which it reads.
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" -c "Set :CFBundleShortVersionString $VERSION" ios/FarCooler/Info.plist
+          # Apple refuses an extension with another number than its app's.
+          for plist in ios/FarCooler/Info.plist ios/FarCoolerNotify/FarCoolerNotify-Info.plist; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" -c "Set :CFBundleShortVersionString $VERSION" "$plist"
+          done
       - name: Archive, unsigned
         run: |
           xcodebuild -workspace ios/FarCooler.xcworkspace -scheme FarCooler -configuration Release \

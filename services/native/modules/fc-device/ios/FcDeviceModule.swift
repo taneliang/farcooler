@@ -64,6 +64,21 @@ public class FcDeviceModule: Module {
       return had
     }
 
+    /// A key for the notices a runner seals to the session key `fingerprint`
+    /// (NoticeKeys.swift): its public point, base64url as the runner takes it.
+    Function("makeNoticeKey") { (fingerprint: String, runner: String) -> String in
+      do {
+        return try NoticeKeys.make(fingerprint, runner: runner).base64EncodedString()
+          .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+      } catch {
+        throw DeviceException("No notice key: \(error)")
+      }
+    }
+
+    Function("forgetNoticeKey") { (fingerprint: String) in NoticeKeys.forget(fingerprint) }
+    /// Every one: the person signed out.
+    Function("forgetNoticeKeys") { () in NoticeKeys.forgetAll() }
+
     AsyncFunction("passkeyCreate") { (requestJson: String) async throws -> String in
       return try await Passkeys.create(requestJson)
     }

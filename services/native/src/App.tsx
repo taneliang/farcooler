@@ -17,13 +17,14 @@
 /// Glacier's push transport (runner/), once the owner says so: the link only asks
 /// (ov-2045, runner/choice.ts). Signed in to the account (screens/Account.tsx,
 /// ov-2022), they read the runner the owner picked there, over WebRTC
-/// (runner/remote.ts), and the app opens on it again.
+/// (runner/remote.ts), and the app opens on it again. A notification tapped
+/// opens what it names, on its own runner (ov-2075, notices/).
 
 import { DefaultTheme, DarkTheme, NavigationContainer, useNavigationContainerRef, type LinkingOptions } from '@react-navigation/native'
 import { useHeaderHeight } from '@react-navigation/elements'
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -45,6 +46,9 @@ import { fixtureRunner, type Projected } from './runner'
 import { cancelled, confirmed, launched, left, linked, originOf, START } from './runner/choice'
 import { remoteSource } from './runner/remote'
 import { addressOf, runnerSource, type RunnerSource } from './runner/source'
+import { keepTold, notices, onTap } from './notices/native'
+import type { Goes } from './notices/shown'
+import { Watch } from './notices/Watch'
 import { Account, usePhone } from './screens/Account'
 import { AskRunner } from './screens/AskRunner'
 import { AppNav } from './screens/AppNav'
@@ -204,6 +208,20 @@ function Starting(): ReactNode {
     leave()
     setPicked(now => ({ id, picks: now.picks + 1 }))
   }, [leave])
+  // Where the last notification tapped goes, until the app is there.
+  const [tapped, setTapped] = useState<Goes | null>(null)
+  const inUse = useRef<string | null>(null)
+  inUse.current = address ? null : picked.id
+  useEffect(() => keepTold(), [])
+  useEffect(() => onTap(({ runner, goes }) => {
+    if (runner !== null) {
+      // Only a runner this phone holds a pin for: the data came through the relay and Apple.
+      if (!phoneNow()?.runner(runner)) return
+      if (runner !== inUse.current) pick(runner)
+    }
+    setTapped(goes)
+  }), [pick])
+  const arrived = useCallback(() => setTapped(null), [])
   const drop = useCallback(() => setPicked(now => ({ id: null, picks: now.picks })), [])
   // The relay ended the sign-in: the runner's keys are still good, but nothing can be dialed.
   useEffect(() => { if (!phone) drop() }, [phone, drop])
@@ -223,7 +241,8 @@ function Starting(): ReactNode {
     return (
       <>
         <Main key={address ?? (phone && picked.id ? `${picked.id} ${picked.picks}` : '')} loaded={loaded} address={address}
-          remote={!address && phone && picked.id ? { phone, id: picked.id, ask: picked.picks > 0 } : null} onRunner={pick} onSignOut={drop} />
+          remote={!address && phone && picked.id ? { phone, id: picked.id, ask: picked.picks > 0 } : null} onRunner={pick} onSignOut={drop}
+          tapped={tapped} onArrived={arrived} />
         {asked !== null && <AskRunner asked={asked} onConnect={() => connect(asked)} onCancel={cancel} />}
       </>
     )
@@ -235,8 +254,9 @@ function Starting(): ReactNode {
   )
 }
 
-function Main({ loaded, address, remote, onRunner, onSignOut }: {
+function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived }: {
   loaded: Loaded; address: string | null; remote: { phone: Phone; id: string; ask: boolean } | null; onRunner: (id: string) => void; onSignOut: () => void
+  tapped: Goes | null; onArrived: () => void
 }): ReactNode {
   const { words, boardWords, projected } = loaded
   const needsWords = words.needs
@@ -247,7 +267,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut }: {
     const after = (run: () => void, ms: number) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer) }
     const log = note ?? undefined
     if (address) return runnerSource(address, { core, host: core.runner, fetch: (url, init) => fetch(url, init), after, log })
-    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, log }) : null
+    return remote ? remoteSource(remote.id, remote.ask, { ...remoteParts(remote.phone), core, host: core.runner, after, log, notices }) : null
   }, [address, at, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
@@ -289,6 +309,17 @@ function Main({ loaded, address, remote, onRunner, onSignOut }: {
     setOpen(id === 'orchestrator')
     if (id !== 'orchestrator' && nav.isReady() && nav.getCurrentRoute()?.name !== id) nav.resetRoot({ index: 0, routes: [{ name: id as 'Needs' | 'Board' | 'Home' }] })
   }
+  // A notification tapped: its screen, and the item on it once the runner's list has it (notices/Watch.tsx).
+  const [ready, setReady] = useState(false)
+  const [wanted, setWanted] = useState<string | null>(null)
+  const found = useCallback(() => setWanted(null), [])
+  useEffect(() => {
+    if (!tapped || !ready) return
+    onArrived()
+    if (tapped.to === 'Board') setBoardTab(null)
+    setWanted(tapped.to === 'Needs' ? tapped.need : null)
+    go(tapped.to)
+  }, [tapped, ready])
   // A question open on Needs you beside the pane shrinks to its line in the thread, so the window draws it once.
   const openOnNeeds = useCallback(() => dock !== null && page === 'Needs', [dock, page])
   const onOpenNeeds = useCallback(() => { setOpen(false); if (nav.isReady()) nav.navigate('Needs') }, [nav, setOpen])
@@ -299,15 +330,16 @@ function Main({ loaded, address, remote, onRunner, onSignOut }: {
   )
   return (
     <GlacierContext.Provider value={glacier}>
+      {at !== null && <Watch runner={at} workspace={workspace} board={page === 'Board' && !whole} pane={dock !== null || open} wanted={wanted} onWanted={found} />}
       <SafeAreaProvider>
         <Frame layout={layout} mode={dock !== null ? 'docked' : open ? 'takeover' : 'hidden'} words={words}
-          nav={<Nav nav={layout.nav} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={go} items={[
+          nav={<Nav nav={layout.nav} label={words.tabBar} current={whole ? 'orchestrator' : page ?? null} onGo={id => { setWanted(null); go(id) }} items={[
             ...(dock === null ? [{ id: 'orchestrator', label: words.screens.home }] : []),
             { id: 'Needs', label: words.screens.needs }, { id: 'Board', label: words.screens.board }, { id: 'Home', label: words.more },
           ]} />}
           page={
             <NavigationContainer ref={nav} linking={address || remote?.ask ? connected : linking} theme={theme}
-              onReady={() => setPage(nav.getCurrentRoute()?.name)} onStateChange={moved}>
+              onReady={() => { setPage(nav.getCurrentRoute()?.name); setReady(true) }} onStateChange={moved}>
               <Stack.Navigator screenOptions={{ headerTitleStyle: styles.title }}
                 screenLayout={({ children }) => <><HeadHeight onHeight={setHeadHeight} />{children}</>}>
                 <Stack.Screen name="Home" options={{ title: 'Far Cooler' }}>

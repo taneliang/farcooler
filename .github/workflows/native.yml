@@ -178,6 +178,12 @@ jobs:
           tail -40 "$RUNNER_TEMP/xcodebuild.log"
           echo "APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/*.app | head -1)" >> "$GITHUB_ENV"
           node scripts/lap.mjs xcodebuild
+      # The extension that opens a runner's sealed notice (ov-2075): it is in the app, and its Swift opens one.
+      - name: The notification extension
+        run: |
+          test -d "$APP/PlugIns/FarCoolerNotify.appex"
+          node --no-warnings --test test/notice-swift.test.mjs
+          node scripts/lap.mjs notice-extension
       - name: Wait for the Simulator
         run: |
           # Up to 15 minutes past the build; boot.exit is written last.

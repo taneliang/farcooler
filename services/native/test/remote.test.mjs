@@ -403,13 +403,67 @@ test('C-6: signing out deletes every session key, and one being enrolled as it h
   await second.dial(true)
   await until('the enrollment', () => release)
   assert.equal(device.keys.size, 1)
+  assert.equal(device.notices.size, 1)
   late.forget()
   release()
   // The runner's answer, then everything the app does with it, none of which waits for anything.
   await enrolling
   await new Promise(done => setImmediate(done))
-  assert.equal(device.keys.size, 0)
+  assert.deepEqual([device.keys.size, device.notices.size], [0, 0])
   assert.ok(!store.get('fc.sessions'))
+})
+
+test('an iPhone enrolls a notice key beside each session key, and it goes when that key does (ov-2075)', async () => {
+  const { remote, phone, admits, device, keyKept, enrolled, clock, newPhone } = await setup()
+  let changes = 0
+  phone.onChange(() => { changes += 1 })
+  await remote.dial(true)
+  await keyKept(1)
+  const first = phone.session('r1').fingerprint
+  assert.deepEqual(phone.noticeKeys, [first])
+  assert.ok(changes > 0, 'the relay is told of the new key')
+  // The point the runner seals to is this key's, uncompressed, and it is kept under the runner this phone knows.
+  const held = device.notices.get(first)
+  assert.equal(held.runner, 'r1')
+  assert.equal(enrolled[0].notifyKey, createPublicKey(held.privateKey).export({ format: 'der', type: 'spki' }).subarray(26).toString('base64url'))
+  // Refused at the runner: both go, and the next pair takes their place.
+  admits.session = null
+  await remote.dial(true)
+  await keyKept(2)
+  const second = phone.session('r1').fingerprint
+  assert.notEqual(second, first)
+  assert.deepEqual([[...device.notices.keys()], phone.noticeKeys], [[second], [second]])
+  // Ended.
+  clock.now += 8 * 86_400_000
+  assert.deepEqual(phone.noticeKeys, [])
+  assert.equal(phone.session('r1'), null)
+  assert.equal(device.notices.size, 0)
+  // Another account here keeps none of the last one's.
+  await remote.dial(true)
+  await keyKept(3)
+  assert.equal(device.notices.size, 1)
+  newPhone({ id: 'u2', email: '' })
+  assert.equal(device.notices.size, 0)
+})
+
+test('a phone that can make no notice key still signs in, and one the runner didn\'t enroll is deleted', async () => {
+  const none = await setup()
+  none.device.makeNoticeKey = () => { throw new Error('No notice key') }
+  await none.remote.dial(true)
+  await none.keyKept(1)
+  assert.equal(none.enrolled[0].notifyKey, '')
+  assert.deepEqual(none.phone.noticeKeys, [])
+  const refused = await setup()
+  const { call } = refused.page
+  let asked
+  refused.page.call = async (name, arg) => {
+    if (name !== 'linkEnroll') return await call(name, arg)
+    asked = refused.device.notices.size
+    throw new Error('refused')
+  }
+  await refused.remote.dial(true)
+  await until('the refusal', () => asked === 1 && refused.device.notices.size === 0)
+  assert.equal(refused.phone.session('r1'), null)
 })
 
 test('another account signing in here deletes the last one\'s keys', async () => {

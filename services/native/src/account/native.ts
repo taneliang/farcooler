@@ -53,10 +53,11 @@ export function phoneNow(): Phone | null {
   return phone
 }
 
-/// Sign out: every session key and pin list on this phone first, then the account's tokens.
-export async function signOut(): Promise<void> {
+/// Sign out: every key and pin list on this phone first, then the account's tokens and its notifications.
+/// `pushToken` is where Apple reaches this phone (notices/native.ts `leaveNotices`).
+export async function signOut(pushToken: string | null): Promise<void> {
   phoneNow()?.forget()
-  await relay.signOut()
+  await relay.signOut(pushToken)
 }
 
 /// What a runner somewhere else is dialed with (runner/remote.ts), beside the bridge.

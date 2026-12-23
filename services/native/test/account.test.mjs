@@ -139,6 +139,17 @@ test('signing out forgets the tokens first, ends the session, and a refresh unde
   assert.equal(kept.store.get('fc.account'), undefined)
 })
 
+test('signing out hands the relay this phone\'s push token with the session, and only then (ov-2075)', async () => {
+  const { relay, asked, server } = setup({ routes: { 'auth/logout': () => ({ status: 200, body: {} }) } })
+  await relay.signIn()
+  const refreshToken = server.refresh
+  assert.ok(await relay.signOut('ab'.repeat(32)))
+  assert.deepEqual(asked.at(-1).body, { refreshToken, pushToken: 'ab'.repeat(32) })
+  const sent = asked.length
+  await relay.signOut('ab'.repeat(32))
+  assert.equal(asked.length, sent, 'nobody is signed in to say it')
+})
+
 test('each word has a sentence, and an unknown one is said as it is', () => {
   assert.match(saysWhy('passkey_needed'), /passkey/)
   assert.match(saysWhy('no_secure_key'), /no secure hardware.*passkey/)

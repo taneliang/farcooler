@@ -243,13 +243,13 @@ function sessions(props: { current: Props }) {
       return { link: id, workspaces, takesSessionKeys: runner.takesSessionKeys }
     },
     async linkEnroll(arg) {
-      const { link, line, label, replaces, keyA, hostKey } = JSON.parse(arg) as Record<'line' | 'label' | 'replaces' | 'keyA' | 'hostKey', string> & { link: number }
+      const { link, line, label, replaces, keyA, hostKey, notifyKey } = JSON.parse(arg) as Record<'line' | 'label' | 'replaces' | 'keyA' | 'hostKey' | 'notifyKey', string> & { link: number }
       const held = links.get(link)
       if (!held?.login) throw new Error('closed')
       // The login's own signature is the only one: the native side's passkey signs nothing but a login.
       const login = held.login
       held.login = null
-      return JSON.parse(await held.runner.enrollSessionKey(line, label, replaces, keyA, hostKey, () => Promise.reject(new Error('declined')), login, ''))
+      return JSON.parse(await held.runner.enrollSessionKey(line, label, replaces, keyA, hostKey, () => Promise.reject(new Error('declined')), login, notifyKey))
     },
     async linkRead(arg) {
       const { link, topic } = JSON.parse(arg) as { link: number; topic: Topic }

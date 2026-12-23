@@ -1,13 +1,15 @@
 /// The account, its passkey and its runners (ov-2022): sign in, one touch of
 /// the passkey for the runners it vouches for, then a runner to connect to.
-/// Signing out deletes this phone's keys.
+/// Signing out deletes this phone's keys. Notifications are turned on here
+/// (ov-2075): iOS asks once, so it asks on a press.
 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { phoneNow, relay, signOut } from '../account/native'
 import type { Phone } from '../account/phone'
-import { saysWhy } from '../account/words'
+import { saysNotices, saysWhy } from '../account/words'
+import { leaveNotices, onStanding, standing, turnOn } from '../notices/native'
 import { useTheme } from '../shared/theme'
 
 const none = (): (() => void) => () => {}
@@ -24,6 +26,7 @@ export function Account({ current, onRunner, onSignOut }: { current: string | nu
   const t = useTheme()
   const phone = usePhone()
   const runners = useRunners(phone)
+  const notices = useSyncExternalStore(onStanding, standing)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   // A runner a browser added since, with no touch. The list on show stands if the relay can't say.
@@ -57,7 +60,10 @@ export function Account({ current, onRunner, onSignOut }: { current: string | nu
         ))}
         {!runners!.length && <Text style={[styles.text, { color: t.text }]}>Your passkey knows your runners. Use it once and they appear here.</Text>}
         {button('account-passkey', runners!.length ? 'Find Runners Again' : 'Use Your Passkey', run(() => phone.usePasskey()), !runners!.length)}
-        {button('account-sign-out', 'Sign Out', run(async () => { onSignOut(); await signOut() }))}
+        {!!runners!.length && saysNotices(notices) !== null && <Text testID="account-notices" style={[styles.text, { color: t.textMuted }]}>{saysNotices(notices)}</Text>}
+        {!!runners!.length && (notices === 'ask' || notices === 'failed') && button('account-notices-on', notices === 'ask' ? 'Turn On Notifications' : 'Try Again', run(turnOn))}
+        {!!runners!.length && notices === 'denied' && button('account-notices-settings', 'Open Settings', run(() => Linking.openSettings()))}
+        {button('account-sign-out', 'Sign Out', run(async () => { onSignOut(); await signOut(leaveNotices()) }))}
       </>}
       {said !== null && <Text testID="account-said" style={[styles.text, { color: t.dangerText }]} accessibilityLiveRegion="polite">{said}</Text>}
       <View style={styles.busy}>{busy && <ActivityIndicator />}</View>

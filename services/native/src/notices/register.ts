@@ -1,0 +1,102 @@
+/// Telling the relay where Apple reaches this iPhone (ov-2075): the device
+/// token, which of Apple's two services made it, and the fingerprints of the
+/// session keys whose notices this phone can open (account/phone.ts). The relay
+/// (services/relay src/app-push.ts) keeps those and is given no key.
+///
+/// It is told at each launch, when the app comes back to the front, and
+/// whenever the keys change; the same thing is sent once. One telling at a
+/// time, and the last asked for is the one that stands.
+///
+/// No React Native here: the Node tests run this.
+
+import type { Answer } from '../account/relay'
+
+export type Environment = 'development' | 'production'
+
+export interface PushDeps {
+  /// Whether iOS lets the app notify. `ask`: show its prompt, if it hasn't been.
+  permission(ask: boolean): Promise<'granted' | 'denied' | 'undetermined'>
+  token(): Promise<string>
+  /// Null where Apple can't reach the app at all (a Simulator).
+  environment(): Promise<Environment | null>
+  /// Apple drops the token: what is still sent to it reaches nothing.
+  unregister(): Promise<void>
+  call(route: string, body: unknown): Promise<Answer>
+}
+
+/// How notifications stand on this phone. `ask`: iOS hasn't asked the person yet.
+/// `unavailable`: the relay has no Apple key. `none`: there is nothing to set up here.
+export type Standing = 'unknown' | 'ask' | 'denied' | 'on' | 'unavailable' | 'failed' | 'none'
+
+/// Who is signed in, and what it can open.
+export interface Holder {
+  account: { id: string }
+  noticeKeys: string[]
+}
+
+export class PushRegistration {
+  standing: Standing = 'unknown'
+  /// What the relay took last.
+  private told: string | null = null
+  private last: string | null = null
+  /// Counts sign-outs, so a telling one overtook changes nothing.
+  private left = 0
+  private queue: Promise<unknown> = Promise.resolve()
+  private readonly listeners = new Set<() => void>()
+
+  constructor(private readonly deps: PushDeps, private readonly holder: () => Holder | null) {}
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => void this.listeners.delete(listener)
+  }
+
+  private stand(now: Standing): void {
+    if (this.standing === now) return
+    this.standing = now
+    for (const listener of [...this.listeners]) listener()
+  }
+
+  /// Tell the relay how things stand now. `ask` is the person's press.
+  tell(ask = false): Promise<void> {
+    const next = this.queue.then(async () => {
+      const { left } = this
+      const now = await this.telling(ask).catch((): Standing => 'failed')
+      if (left === this.left) this.stand(now)
+    })
+    this.queue = next
+    return next
+  }
+
+  private async telling(ask: boolean): Promise<Standing> {
+    const { left } = this
+    if (!this.holder()) return 'unknown'
+    const environment = await this.deps.environment()
+    if (!environment) return 'none'
+    const allowed = await this.deps.permission(ask)
+    if (allowed !== 'granted') return allowed === 'denied' ? 'denied' : 'ask'
+    const token = (await this.deps.token()).toLowerCase()
+    // As it is once all that has answered: a sign-out in the meantime has the last word.
+    const holder = this.holder()
+    if (!holder || left !== this.left) return 'unknown'
+    this.last = token
+    const body = { token, environment, keys: holder.noticeKeys.slice(0, 16) }
+    const said = JSON.stringify([holder.account.id, body])
+    if (said === this.told) return 'on'
+    const { status } = await this.deps.call('account/apns/add', body)
+    if (status !== 200) return status === 503 ? 'unavailable' : 'failed'
+    if (left === this.left) this.told = said
+    return 'on'
+  }
+
+  /// The person is signing out: this phone's token, for the relay to forget
+  /// with the session, while Apple is told to drop it.
+  leave(): string | null {
+    const { last } = this
+    this.told = this.last = null
+    this.left += 1
+    this.stand('unknown')
+    void this.deps.unregister().catch(() => {})
+    return last
+  }
+}

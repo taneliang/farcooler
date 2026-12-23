@@ -5,9 +5,9 @@
 //   testflight.mjs check               may an upload work? Read-only
 //   testflight.mjs guard BUILD         exit 1 unless BUILD is above every uploaded build
 //   testflight.mjs write-key DIR       the API key as AuthKey_<id>.p8, for Apple's tools
-//   testflight.mjs entitlements        what the app may claim, as a plist
+//   testflight.mjs entitlements [extension]  what the app, or its notification extension, may claim, as a plist
 //   testflight.mjs export-options      ExportOptions.plist
-//   testflight.mjs signed FILE         exit 1 unless the signed app's entitlements (as JSON) are right
+//   testflight.mjs signed FILE [extension]   exit 1 unless the entitlements it is signed with (as JSON) are right
 //
 // Secrets come from the environment, under the names GitHub holds them by. The
 // repository is public and so are its logs: nothing here prints a secret, an
@@ -22,6 +22,10 @@ import { pathToFileURL } from 'node:url'
 
 const app = JSON.parse(readFileSync(resolve(import.meta.dirname, '../app.json'), 'utf8')).expo
 export const BUNDLE_ID = app.ios.bundleIdentifier
+/// The notification extension (ov-2075). notify-extension.js makes the same names, and
+/// testflight.test.mjs holds the two together: this file installs nothing, and that one needs Expo.
+export const EXTENSION_ID = `${BUNDLE_ID}.notify`
+const NOTICES = `${BUNDLE_ID}.notices`
 /// The hosts a passkey is made for (proto/android-apps.json lists the same two).
 const HOSTS = ['app.canary.farcooler.com', 'app.farcooler.com']
 
@@ -156,6 +160,11 @@ export async function check(env, { fetcher = fetch, now = Date.now() } = {}) {
     if (!bundle) return row('Bundle ID', 'stop', `${BUNDLE_ID} is not registered`)
     row('Bundle ID', 'ok', `${BUNDLE_ID} is registered`)
   })
+  // The extension needs no capability, so Apple's tool can register it on the way, with the Admin key.
+  await look('Notification extension', async () => {
+    const there = (await get('bundleIds', { 'filter[identifier]': EXTENSION_ID, limit: 200 })).some(b => b.attributes.identifier === EXTENSION_ID)
+    row('Notification extension', there ? 'ok' : 'info', there ? `${EXTENSION_ID} is registered` : `${EXTENSION_ID} is not registered yet. The upload has Apple register it`)
+  })
   // The sign job refuses an app that lost an entitlement, so a missing one stops the upload.
   if (bundle !== null) await look('Capabilities the app claims', async () => {
     if (!bundle) return row('Capabilities the app claims', 'unknown', 'Not looked at: the bundle ID could not be read')
@@ -219,15 +228,22 @@ export function summary(rows) {
     '| | What | How it stands |', '|---|---|---|', ...rows.map(r => `| ${WORDS[r.state]} | ${r.what} | ${r.says} |`), ''].join('\n')
 }
 
+/// Whose Keychain groups they are: the team's, or Xcode's name for it where no team is known (the archive job).
+const prefix = team => team?.trim() ? `${team.trim()}.` : '$(AppIdentifierPrefix)'
+
 /// The entitlements the app is signed with. The archive is built by a job that
 /// runs other people's code, so the list is made here, from app.json, and that
 /// job checks prebuild wrote the same. Export turns `development` into `production`.
-export function claims() {
+export function claims(team) {
   return {
+    'keychain-access-groups': [prefix(team) + BUNDLE_ID, prefix(team) + NOTICES],
     ...(app.plugins.flat().includes('expo-notifications') ? { 'aps-environment': 'development' } : {}),
     ...(app.ios.associatedDomains?.length ? { 'com.apple.developer.associated-domains': app.ios.associatedDomains } : {}),
   }
 }
+
+/// The notification extension's: the notice keys' Keychain group, and nothing else of the app's.
+export const extensionClaims = team => ({ 'keychain-access-groups': [prefix(team) + NOTICES] })
 
 export function plist(value) {
   const text = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -246,13 +262,27 @@ export const exportOptions = team => ({
 export function signedFaults(signed, team) {
   return [
     signed['get-task-allow'] && 'The app is signed for development',
+    'keychain-access-groups' in signed && !sameGroups(signed, claims(team)) && 'The app is signed for other Keychain groups than it claims',
     'aps-environment' in claims() && 'aps-environment' in signed && signed['aps-environment'] !== 'production' && 'The signed app would get its notifications from Apple’s test servers',
     signed['application-identifier'] !== `${team.trim()}.${BUNDLE_ID}` && 'The app is signed as another app, or for another team',
-    ...Object.keys(claims()).filter(key => !(key in signed)).map(key => `The signed app lost its ${key} entitlement: turn that capability on for the bundle ID`),
+    ...Object.keys(claims(team)).filter(key => !(key in signed)).map(key => `The signed app lost its ${key} entitlement: turn that capability on for the bundle ID`),
   ].filter(Boolean)
 }
 
-async function main([command, argument]) {
+const sameGroups = (signed, claimed) => JSON.stringify(signed['keychain-access-groups']) === JSON.stringify(claimed['keychain-access-groups'])
+
+/// The same for its extension, which may hold nothing it doesn't claim: it is handed every push.
+export function extensionFaults(signed, team) {
+  const own = ['application-identifier', 'com.apple.developer.team-identifier', 'get-task-allow', 'beta-reports-active', 'keychain-access-groups']
+  return [
+    signed['get-task-allow'] && 'The notification extension is signed for development',
+    signed['application-identifier'] !== `${team.trim()}.${EXTENSION_ID}` && 'The notification extension is signed as another app, or for another team',
+    !sameGroups(signed, extensionClaims(team)) && 'The notification extension is signed for other Keychain groups than it claims',
+    ...Object.keys(signed).filter(key => !own.includes(key)).map(key => `The notification extension is signed with ${key.replace(/[^A-Za-z0-9.-]/g, '')}, which it does not claim`),
+  ].filter(Boolean)
+}
+
+async function main([command, argument, which]) {
   const env = process.env
   if (command === 'check') {
     const rows = await check(env)
@@ -269,17 +299,17 @@ async function main([command, argument]) {
     writeFileSync(join(argument, `AuthKey_${id}.p8`), file(env.APP_STORE_KEY_P8), { mode: 0o600 })
     return 0
   }
-  if (command === 'entitlements') { process.stdout.write(plist(claims())); return 0 }
+  if (command === 'entitlements') { process.stdout.write(plist((argument === 'extension' ? extensionClaims : claims)(env.APPLE_TEAM_ID))); return 0 }
   if (command === 'export-options') { process.stdout.write(plist(exportOptions(env.APPLE_TEAM_ID))); return 0 }
   if (command === 'signed') {
     let signed
     // JSON.parse's own message quotes what it read.
-    try { signed = JSON.parse(readFileSync(argument, 'utf8')) } catch { throw new Error('The signed app’s entitlements could not be read') }
-    const faults = signedFaults(signed, env.APPLE_TEAM_ID)
+    try { signed = JSON.parse(readFileSync(argument, 'utf8')) } catch { throw new Error(`The signed ${which === 'extension' ? 'extension' : 'app'}’s entitlements could not be read`) }
+    const faults = (which === 'extension' ? extensionFaults : signedFaults)(signed, env.APPLE_TEAM_ID)
     for (const fault of faults) console.log(`::error::${fault}`)
     return faults.length ? 1 : 0
   }
-  console.error('testflight.mjs check | guard BUILD | write-key DIR | entitlements | export-options | signed FILE')
+  console.error('testflight.mjs check | guard BUILD | write-key DIR | entitlements [extension] | export-options | signed FILE [extension]')
   return 2
 }
 

@@ -1,6 +1,7 @@
 /// What the account and the connection say (ov-2022): one plain sentence for
 /// each word the code under them answers. An unknown word is said as it is.
 
+import type { Standing } from '../notices/register'
 import { CANARY } from './channel'
 
 /// The web page that saves a browser's runners for the app with one touch (services/web src/client/for-app.ts).
@@ -36,3 +37,13 @@ const FAILED: Record<string, string> = {
 }
 
 export const saysWhy = (word: string): string => Object.hasOwn(FAILED, word) ? FAILED[word]! : word
+
+const NOTICES: Partial<Record<Standing, string>> = {
+  ask: 'Get a notification when something needs you.',
+  on: 'Notifications are on.',
+  denied: 'Notifications are off for Far Cooler. Turn them on in Settings.',
+  unavailable: 'Far Cooler’s relay can’t send notifications to the app yet.',
+  failed: 'Notifications couldn’t be set up.',
+}
+/// How notifications stand, or null when there is nothing to say (ov-2075).
+export const saysNotices = (standing: Standing): string | null => NOTICES[standing] ?? null

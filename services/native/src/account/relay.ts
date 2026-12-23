@@ -120,10 +120,11 @@ export class Relay {
 
   /// Forget the account here, and end its session at WorkOS. The phone's own
   /// copy goes first and whatever the relay says. Answers whether the relay heard.
-  async signOut(): Promise<boolean> {
+  /// `pushToken` is where Apple reaches this phone: the relay forgets it with the session.
+  async signOut(pushToken: string | null = null): Promise<boolean> {
     const refresh = this.tokens?.refresh
     this.keep(null)
-    return refresh ? (await this.post('auth/logout', { refreshToken: refresh })).status === 200 : true
+    return refresh ? (await this.post('auth/logout', { refreshToken: refresh, ...(pushToken ? { pushToken } : {}) })).status === 200 : true
   }
 
   /// One of the relay's account routes, as the web client names them: `web/pins`

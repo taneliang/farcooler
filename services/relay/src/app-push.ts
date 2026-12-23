@@ -5,7 +5,7 @@
 ///   and carries what the runner sealed to this phone alone (crates/daemon
 ///   `push::notice_seal`), as it came. The app's notification extension opens
 ///   it on the phone and puts the real words in place of the fixed ones
-///   (services/native notify-extension/). Neither this relay nor Apple holds a
+///   (services/native modules/fc-device/notify/). Neither this relay nor Apple holds a
 ///   key. Nothing a runner says in the clear is ever sent from here: this file
 ///   is given no such words.
 /// - **The ciphertext is in the push,** where a browser's worker comes back for

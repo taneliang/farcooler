@@ -6,11 +6,12 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 
-import { BUNDLE_ID, certificateIn, check, claims, compare, exportOptions, guard, reader, signedFaults, summary, token, verdict } from '../scripts/testflight.mjs'
+import { BUNDLE_ID, certificateIn, check, claims, compare, EXTENSION_ID, extensionClaims, extensionFaults, exportOptions, guard, reader, signedFaults, summary, token, verdict } from '../scripts/testflight.mjs'
 
 const app = resolve(import.meta.dirname, '..')
 const scratch = mkdtempSync(join(process.env.FARCOOLER_SCRATCH ?? tmpdir(), 'fc-testflight-'))
@@ -33,7 +34,7 @@ const ready = {
   apps: [{ id: '1', attributes: { bundleId: `${BUNDLE_ID}.other` } }, { id: '2', attributes: { bundleId: BUNDLE_ID } }],
   users: [{ attributes: { username: 'private@example.com' } }],
   certificates: [],
-  bundleIds: [{ id: 'b', attributes: { identifier: BUNDLE_ID } }],
+  bundleIds: [{ id: 'b', attributes: { identifier: BUNDLE_ID } }, { id: 'n', attributes: { identifier: EXTENSION_ID } }],
   'bundleIds/b/bundleIdCapabilities': ['PUSH_NOTIFICATIONS', 'ASSOCIATED_DOMAINS'].map(capabilityType => ({ attributes: { capabilityType } })),
   'bundleIds/b/profiles': [],
   builds: ['999', '7000', '7000.2.1', '7000.10.1'].map(version => ({ attributes: { version } })),
@@ -162,13 +163,34 @@ test('a build number has to be above every one uploaded', async () => {
 })
 
 test('the app is signed for the store, as itself, with what it claims, for internal testers', () => {
-  const good = { 'application-identifier': `${TEAM}.${BUNDLE_ID}`, 'get-task-allow': false, ...claims(), 'aps-environment': 'production' }
+  const good = { 'application-identifier': `${TEAM}.${BUNDLE_ID}`, 'get-task-allow': false, ...claims(TEAM), 'aps-environment': 'production' }
   assert.deepEqual(signedFaults(good, TEAM), [])
   assert.equal(signedFaults({ ...good, 'get-task-allow': true }, TEAM).length, 1)
   assert.match(signedFaults({ ...good, 'aps-environment': 'development' }, TEAM).join(), /test servers/)
   assert.equal(signedFaults({ ...good, 'application-identifier': 'OTHER.app' }, TEAM).length, 1)
-  assert.match(signedFaults({ 'application-identifier': good['application-identifier'] }, TEAM).join(), /aps-environment.*associated-domains/)
+  assert.match(signedFaults({ 'application-identifier': good['application-identifier'] }, TEAM).join(), /keychain-access-groups.*aps-environment.*associated-domains/)
+  assert.match(signedFaults({ ...good, 'keychain-access-groups': [`${TEAM}.*`] }, TEAM).join(), /other Keychain groups/)
   assert.equal(exportOptions(TEAM).testFlightInternalTestingOnly, true)
+})
+
+test('the notification extension is signed as itself and holds the notices\' Keychain group alone (ov-2075)', async () => {
+  const good = { 'application-identifier': `${TEAM}.${EXTENSION_ID}`, 'com.apple.developer.team-identifier': TEAM, 'get-task-allow': false, 'beta-reports-active': true, ...extensionClaims(TEAM) }
+  assert.deepEqual(extensionFaults(good, TEAM), [])
+  assert.match(extensionFaults({ ...good, 'get-task-allow': true }, TEAM).join(), /for development/)
+  assert.match(extensionFaults({ ...good, 'application-identifier': `${TEAM}.${BUNDLE_ID}` }, TEAM).join(), /as another app/)
+  assert.match(extensionFaults({ ...good, 'keychain-access-groups': claims(TEAM)['keychain-access-groups'] }, TEAM).join(), /other Keychain groups/)
+  assert.match(extensionFaults({ ...good, 'aps-environment': 'production' }, TEAM).join(), /aps-environment, which it does not claim/)
+  // What prebuild writes (notify-extension.js), with the team filled in as Xcode does.
+  const { appGroups, bundleId, extensionEntitlements } = createRequire(import.meta.url)('../notify-extension.js')
+  assert.equal(bundleId(BUNDLE_ID), EXTENSION_ID)
+  for (const [team, prefix] of [[undefined, undefined], [`${TEAM}\n`, `${TEAM}.`]]) {
+    assert.deepEqual(claims(team)['keychain-access-groups'], appGroups(BUNDLE_ID, prefix))
+    assert.deepEqual(extensionClaims(team), extensionEntitlements(BUNDLE_ID, prefix))
+  }
+  // Not registered yet is no fault: the upload has Apple do it.
+  const { at, rows } = await run({ bundleIds: ready.bundleIds.slice(0, 1) })
+  assert.match(at('Notification extension').says, /not registered yet/)
+  assert.equal(verdict(rows), 'ready')
 })
 
 test('a build with no committed certificate takes no updates, and one with it pins it', () => {
@@ -188,8 +210,10 @@ else: json.dump(plistlib.loads(sys.stdin.buffer.read()), open(a[a.index('-o') + 
 a = sys.argv[1:]
 if a[0] == '-d':
     e = plistlib.load(open(os.path.join(a[-1], 'signed'), 'rb'))
-    e['aps-environment'] = 'production'
-    e['application-identifier'] = os.environ['APPLE_TEAM_ID'] + '.' + os.environ['T_SIGNED_AS']
+    inner = a[-1].endswith('.appex')
+    if not inner: e['aps-environment'] = 'production'
+    if inner and os.environ.get('T_INNER'): e[os.environ['T_INNER']] = True
+    e['application-identifier'] = os.environ['APPLE_TEAM_ID'] + '.' + os.environ['T_SIGNED_AS'] + ('.notify' if inner else '')
     sys.stdout.buffer.write(plistlib.dumps(e))
 elif '--entitlements' in a: open(os.path.join(a[-1], 'signed'), 'wb').write(open(a[a.index('--entitlements') + 1], 'rb').read())`,
   xcodebuild: `import glob, os, shutil, sys
@@ -216,14 +240,19 @@ test('the signing script uploads the normal build once, and refuses everything e
   const stub = join(scratch, 'fetch.mjs')
   writeFileSync(stub, `const answers = ${JSON.stringify(ready)}\nglobalThis.fetch = async url => Response.json({ data: answers[new URL(url).pathname.slice(4)] })\n`)
   let n = 0
-  const sign = ({ build = '7001.1.1', asked = build, bundle = BUNDLE_ID, js = 'the app', extra, link, ...more } = {}) => {
+  const info = (bundle, build) => `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${bundle}</string><key>CFBundleVersion</key><string>${build}</string></dict></plist>`
+  const sign = ({ build = '7001.1.1', asked = build, bundle = BUNDLE_ID, js = 'the app', extra, link, notify = `${bundle}.notify`, notifyBuild = build, ...more } = {}) => {
     const temp = join(scratch, `run-${n++}`)
     const at = join(temp, 'FarCooler.xcarchive/Products/Applications/FarCooler.app')
     mkdirSync(join(at, 'Frameworks/React.framework'), { recursive: true })
+    if (notify) {
+      mkdirSync(join(at, 'PlugIns/FarCoolerNotify.appex'), { recursive: true })
+      writeFileSync(join(at, 'PlugIns/FarCoolerNotify.appex/Info.plist'), info(notify, notifyBuild))
+    }
     if (extra) mkdirSync(join(at, extra))
     if (link) symlinkSync(link, join(at, 'Frameworks/Out.framework'))
     writeFileSync(join(at, 'main.jsbundle'), js)
-    writeFileSync(join(at, 'Info.plist'), `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${bundle}</string><key>CFBundleVersion</key><string>${build}</string></dict></plist>`)
+    writeFileSync(join(at, 'Info.plist'), info(bundle, build))
     execFileSync('tar', ['-cf', join(temp, 'archive.tar'), '-C', temp, 'FarCooler.xcarchive'])
     rmSync(join(temp, 'FarCooler.xcarchive'), { recursive: true })
     const calls = join(temp, 'calls')
@@ -248,7 +277,13 @@ test('the signing script uploads the normal build once, and refuses everything e
     [{ bundle: 'dev.farcooler.spike.test' }, /is not com\.farcooler/],
     [{ asked: '7002.1.1' }, /is not build 7002/],
     [{ build: '7000.10.1' }, /is not above/],
-    [{ extra: 'PlugIns' }, /holds PlugIns/],
+    [{ extra: 'Watch' }, /holds Watch/],
+    [{ extra: 'PlugIns/Other.appex' }, /holds another extension/],
+    [{ extra: 'PlugIns/FarCoolerNotify.appex/Frameworks' }, /extension holds Frameworks/],
+    [{ notify: null }, /has no notification extension/],
+    [{ notify: `${BUNDLE_ID}.other` }, /extension is not com\.farcooler/],
+    [{ notifyBuild: '1' }, /extension is not build 7001/],
+    [{ T_INNER: 'aps-environment' }, /extension is signed with aps-environment/],
     [{ link: '../../../../..' }, /links outside/],
     [{ link: '/etc' }, /links outside/],
     [{ T_SIGNED_AS: 'other' }, /signed as another app/],
