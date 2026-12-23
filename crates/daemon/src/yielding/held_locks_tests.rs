@@ -1,5 +1,5 @@
 //! ov-2068, with real processes and real file locks. Linux only: /proc/locks is what tells who holds and who waits.
-use super::*;
+use super::{Path, PathBuf, Yielding, held_locks};
 use super::tests::{admitted, group, latch_free, states, sweep, wait_for, Build};
 use crate::clock::TestClock;
 use std::os::unix::process::CommandExt;
