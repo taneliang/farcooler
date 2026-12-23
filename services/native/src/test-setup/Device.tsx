@@ -21,6 +21,7 @@ import { fromB64, toB64 } from '../signin/webauthn'
 import { useTheme } from '../shared/theme'
 import { alone } from './alone'
 import { COMPUTER, note, post } from './note'
+import { resultOf, shown, type Result } from './result'
 
 /// The checks' own key, never one a runner enrolls (ov-2044).
 const ALIAS = 'fc-test-session'
@@ -33,8 +34,6 @@ const RUN = Platform.OS === 'ios' ? ['sessionKey', 'alone'] : ['sessionKey', 'pu
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
 })
-
-type Result = { ok: boolean; text: string }
 
 export const CHECKS: Record<string, () => Promise<string>> = {
   /// The Keystore key signs a runner's challenge as an SSH login asks it to
@@ -88,13 +87,7 @@ export function Device(props: { run?: boolean }): ReactNode {
   const [results, setResults] = useState<Record<string, Result>>({})
   const runOne = async (name: string): Promise<void> => {
     setResults(r => ({ ...r, [name]: { ok: true, text: '…' } }))
-    let result: Result
-    try {
-      result = { ok: true, text: await CHECKS[name]() }
-    } catch (error) {
-      const { message, cause } = error as Error
-      result = { ok: false, text: `${message ?? error}${cause ? ` (${(cause as Error).message ?? cause})` : ''}` }
-    }
+    const result = await resultOf(CHECKS[name])
     setResults(r => ({ ...r, [name]: result }))
     await note(`device: ${name}`, { platform: Platform.OS, ...result })
   }
@@ -109,7 +102,7 @@ export function Device(props: { run?: boolean }): ReactNode {
       <Pressable onPress={() => void runOne(name)} style={[styles.button, { backgroundColor: t.accent }]} accessibilityRole="button">
         <Text style={{ color: t.onAccent, fontWeight: '600' }}>{label}</Text>
       </Pressable>
-      {results[name] && <Text testID={`result-${name}`} style={{ color: results[name].ok ? t.text : t.dangerText }}>{results[name].text}</Text>}
+      {results[name] && <Text testID={`result-${name}`} style={{ color: results[name].ok ? t.text : t.dangerText }}>{shown(results[name])}</Text>}
     </View>
   )
   return (

@@ -12,7 +12,7 @@ const read = path => existsSync(path) ? readFileSync(path, 'utf8') : null
 const json = path => { try { return JSON.parse(read(path)) } catch { return null } }
 const said = (walk, what) => {
   const entry = json(join(dir, walk, 'local-log.json'))?.filter(e => e.what === what).at(-1)
-  return entry ? `${entry.ok ? 'ok' : 'refused'}: ${entry.text}` : 'not reached'
+  return entry ? `${entry.ok ? 'ok' : 'refused'}: ${entry.text}${entry.detail ? ` (${entry.detail})` : ''}` : 'not reached'
 }
 // lock-walk.sh's own words for one go: how many tries were stopped, and what it held against it, a control that didn't get out included.
 const locked = name => {

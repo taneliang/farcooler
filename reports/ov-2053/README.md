@@ -24,7 +24,7 @@ what only a phone can show, is said beside it. No iPhone build can sign in until
 |---|---|---|
 | The runner accepts the app's sign-in | `crates/daemon`: `login_proof` and `client.enroll_session` read `ios-signin.json`, with nothing listed | Pass (57 sign-in, step-up and session-key tests) |
 | fc-web takes the app's two signers | `crates/web`, `an_apps_sign_in_reads_as_the_browsers` | Pass (15, with the assertion checks) |
-| The app's own code | `npm test` in `services/native`, and `tsc` | 53 pass, 4 skipped (no `.fc-web` here) |
+| The app's own code | `npm test` in `services/native`, and `tsc` | 57 pass, 4 skipped (no `.fc-web` here) |
 | The association file | `services/web`, `apple-association.test.ts` and the rest of the suite | Pass |
 | The entitlement | `expo prebuild --platform ios`, both builds | Right hosts in each `.entitlements` |
 | The Swift compiles | Swift 6.4 on Linux, against stand-ins I wrote for Apple's and Expo's headers | No errors, device and Simulator code |
@@ -36,7 +36,10 @@ what only a phone can show, is said beside it. No iPhone build can sign in until
 - The origin `https://<app host>` comes from
   [Corbado](https://www.corbado.com/blog/webauthn-origin-validation-native-apps) and an iOS log on
   [Apple's forum](https://developer.apple.com/forums/thread/772217). Apple's own docs don't state it.
-- That job now also asks for a passkey in the Simulator. The build is unsigned, so iOS should refuse it. The answer is
+- **Android's walk on an emulator hasn't been run.** A check's result now keeps the bare word (`no_provider`) apart from
+  the platform's reason. A Node test runs the app's result through the code `signin-walk.sh` now decides with
+  (`scripts/signin-verdict.mjs`).
+- The iOS job now also asks for a passkey in the Simulator. The build is unsigned, so iOS should refuse it. The answer is
   logged and doesn't decide the job.
 
 ## The owner's steps
@@ -68,9 +71,11 @@ are made in that Mac's keychain and stay there. In `services/native`, with your 
     npx expo-updates codesigning:generate --key-output-directory /tmp/fc-throwaway \
       --certificate-output-directory certs --certificate-validity-duration-years 1 --certificate-common-name throwaway
     npx expo prebuild --platform ios --clean
+    # Each upload needs a new build number; prebuild writes 1.
+    plutil -replace CFBundleVersion -string $(date +%s) ios/FarCoolerTest/Info.plist
     xcodebuild -workspace ios/FarCoolerTest.xcworkspace -scheme FarCoolerTest -configuration Release \
       -destination 'generic/platform=iOS' -archivePath /tmp/fc.xcarchive -allowProvisioningUpdates \
-      DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=$(date +%s) archive
+      DEVELOPMENT_TEAM=$TEAM CODE_SIGN_STYLE=Automatic archive
     plutil -create xml1 /tmp/fc.plist
     plutil -insert method -string app-store-connect /tmp/fc.plist
     plutil -insert destination -string upload /tmp/fc.plist

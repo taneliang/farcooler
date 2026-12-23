@@ -127,12 +127,5 @@ key=$(said 'device: sessionKey')
 passkey=$(said 'device: passkey')
 echo "session key: $key"
 echo "passkey: $passkey"
-node -e '
-  const [key, passkey, play, origin] = [JSON.parse(process.argv[1]), JSON.parse(process.argv[2]), ["--play", "--provider"].includes(process.argv[3]), process.argv[4]]
-  const fail = why => { console.error(why); process.exit(1) }
-  if (!key.ok || !/^made now .*the runner checked its signature/.test(key.text)) fail("the session key was not made and checked")
-  if (play) {
-    if (!passkey.ok || !passkey.text.includes(origin) || !/2 reconnects/.test(passkey.text)) fail("no passkey sign-in from this build")
-  } else if (passkey.ok || passkey.text !== "no_provider") fail(`expected no_provider without Play services, got ${passkey.text}`)
-  console.log("walked")
-' "$key" "$passkey" "$play" "$(node -e 'import("'"$here"'/local/server.mjs").then(m=>console.log(m.androidOrigin(process.argv[1])))' "$cert")"
+node "$here/scripts/signin-verdict.mjs" "$key" "$passkey" "$play" \
+  "$(node -e 'import("'"$here"'/local/server.mjs").then(m=>console.log(m.androidOrigin(process.argv[1])))' "$cert")"
