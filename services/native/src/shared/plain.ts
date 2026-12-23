@@ -19,3 +19,7 @@ export const box = (style: object | undefined, web?: Web, ...children: ReactNode
 
 export const words = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>
   WEB ? createElement('span', web, ...children) : createElement(Text, { style, numberOfLines: 1 }, ...children)
+
+/// Words that take the lines they need, where nothing else on the page says them in full.
+export const lines = (style: object | undefined, web?: Web, ...children: ReactNode[]): ReactElement =>
+  WEB ? words(style, web, ...children) : createElement(Text, { style }, ...children)

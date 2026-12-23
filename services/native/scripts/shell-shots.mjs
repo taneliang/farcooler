@@ -16,6 +16,7 @@
 //   content starts and ends where the title does, 16 px in; Rename and Close
 //   each show a Cancel and a ✕, which change nothing; with no agent on it, the
 //   agents to pick are in rows of their own over Start agent, which is filled;
+//   its Brief's lines are one size, and a long branch wraps, whole;
 // - the Board has a phone's rows where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list.
 //
@@ -51,9 +52,10 @@ const failures = []
 
 // An emulated scale doesn't reach `devicePixelContentBox`, which xterm sizes its canvas by, so a terminal's text is
 // drawn at twice its size in these pictures. At a real scale of 2 (--force-device-scale-factor) it isn't.
-async function open(width, height, colorScheme = 'light', at = 'needs') {
+async function open(width, height, colorScheme = 'light', at = 'needs', before) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
   const page = await context.newPage()
+  await before?.(page)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${origin}/${at}`)
@@ -222,6 +224,10 @@ const ticketPages = async colorScheme => {
       await ticket.getByText('A link to a tab still wins').waitFor()
       assert.deepEqual(await strip(), tabsAt, 'the tabs hold still as one is picked')
       assert.equal((await boxOf(ticket.getByText('Intent'))).x, edge)
+      // A met criterion and an empty section are quieter, and no smaller.
+      for (const line of ['A reload keeps the tab', 'A link to a tab still wins', 'Nothing.']) {
+        assert.deepEqual(await ticket.getByText(line, { exact: true }).evaluate(n => [getComputedStyle(n).fontSize, getComputedStyle(n).lineHeight]), ['15px', '21px'], line)
+      }
       await whole()
       await shot('brief')
       await tab('activity')
@@ -253,6 +259,31 @@ const ticketPages = async colorScheme => {
       await tab('activity')
       await ticket.getByText('Allow', { exact: true }).tap()
       await page.waitForFunction(() => !document.querySelector('[data-testid="g-page"]').textContent.includes('cargo test'))
+      assert.deepEqual(errors, [])
+      await context.close()
+    })
+  }
+}
+
+/// The state line with a long branch, at each size: all of it is on the page, on as many lines as it takes.
+const longBranch = async colorScheme => {
+  for (const width of [390, 768, 1024, 1280]) {
+    await test(`a long branch, ${width}, ${colorScheme}`, async () => {
+      const name = '-keep-the-tab-a-person-picked-across-a-reload-and-a-link-that-names-another-tab-on-every-screen-we-draw-the-board-on'
+      const { context, page, errors } = await open(width, 844, colorScheme, 'ticket/t-1951', async page => {
+        await page.route(/\.js(\?|$)/, async route => {
+          const response = await route.fetch()
+          await route.fulfill({ response, body: (await response.text()).replaceAll('-keep-tab', name) })
+        })
+      })
+      const branch = page.getByTestId('g-page').getByText(`ov-1951${name}`, { exact: true })
+      await branch.waitFor()
+      const [box, around] = [await boxOf(branch), await boxOf(page.getByTestId('g-page'))]
+      assert.ok(box.x === around.x + 16 && box.x + box.width <= around.x + around.width - 16, `inside the page: ${JSON.stringify({ box, around })}`)
+      const { clipped, lines } = await branch.evaluate(n => ({ clipped: n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight, lines: n.clientHeight / parseFloat(getComputedStyle(n).lineHeight) }))
+      assert.equal(clipped, false)
+      if (width < 1024) assert.ok(lines > 1, `${lines} lines`)
+      await page.screenshot({ path: join(out, `native-${width}-ticket-long-${colorScheme}.png`) })
       assert.deepEqual(errors, [])
       await context.close()
     })
@@ -421,7 +452,7 @@ const board = () => test("the Board follows the page's width, and keeps its tab 
 })
 
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), starting('light'), starting('dark'), onItsSide(), turning(), board(), noAgent(), menus()])
+await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), longBranch('light'), longBranch('dark'), starting('light'), starting('dark'), onItsSide(), turning(), board(), noAgent(), menus()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

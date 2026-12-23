@@ -41,7 +41,7 @@ import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { look } from './look'
-import { box, words as say } from './plain'
+import { box, lines, words as say } from './plain'
 import { useTheme, type Theme } from './theme'
 import { WEB } from './web'
 
@@ -337,9 +337,9 @@ function StateLine({ page, agent, age, kit, s }: { page: Page; agent?: Agent; ag
   return (
     <View {...look(s.meta, { c: 'g-ticket-meta' })}>
       {box(s.state, { className: 'g-ticket-state' },
-        <kit.Glyph key="glyph" status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} label={state} tip={false} />, say(s.stateText, undefined, state))}
-      {agent && say(s.metaText, undefined, agent.harness ?? agent.label)}
-      {page.branch && say(s.metaText, { className: 'g-ticket-branch' }, page.branch)}
+        <kit.Glyph key="glyph" status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} label={state} tip={false} />, lines(s.stateText, undefined, state))}
+      {agent && lines(s.metaText, undefined, agent.harness ?? agent.label)}
+      {page.branch && lines(s.metaText, { className: 'g-ticket-branch' }, page.branch)}
       {page.since && <Since since={page.since} age={age} s={s} />}
     </View>
   )
@@ -359,7 +359,7 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
     </Text>
     : <View key={key} style={s.item} accessible accessibilityLabel={met === undefined ? line : `${line}, ${met ? words.done : words.open}`}>
       <Text style={met ? s.met : s.mark}>{met === undefined ? '•' : met ? '✓' : '○'}</Text>
-      <Text style={[s.text, s.fill, met && s.muted]}>{line}</Text>
+      <Text style={[s.text, s.fill, met && s.quiet]}>{line}</Text>
     </View>
   return (
     <kit.Scroll className="g-brief" label={page.tabs.find(tab => tab.id === 'brief')?.label}>
@@ -367,7 +367,7 @@ function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: T
         <View key={section.id} {...look(s.section, { c: 'g-brief-part' })}>
           <Text {...look(s.sectionHead, { role: 'heading', 'aria-level': 3 })} accessibilityRole={WEB ? undefined : 'header'}>{section.title}</Text>
           {section.lines && (section.lines.length === 1
-            ? <Text {...look(section.quiet ? s.muted : s.text, { role: 'paragraph', data: { quiet: section.quiet || undefined } })} selectable={WEB ? undefined : true}>{section.lines[0]}</Text>
+            ? <Text {...look(section.quiet ? [s.text, s.quiet] : s.text, { role: 'paragraph', data: { quiet: section.quiet || undefined } })} selectable={WEB ? undefined : true}>{section.lines[0]}</Text>
             : <View {...look(s.items, { role: 'list' })}>{section.lines.map((line, i) => item(i, line))}</View>)}
           {section.criteria && <View {...look(s.items, { role: 'list' })}>{section.criteria.map((each, i) => item(i, each.text, each.met))}</View>}
         </View>
@@ -606,14 +606,16 @@ const make = (t: Theme) => StyleSheet.create({
   title: { flex: 1, color: t.text, fontSize: 18, lineHeight: 24, fontWeight: '600', paddingVertical: 10 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, paddingHorizontal: 16 },
   state: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-  stateText: { flexShrink: 1, color: t.text, fontSize: 15, lineHeight: 21 },
+  stateText: { flexShrink: 1, minWidth: 0, color: t.text, fontSize: 15, lineHeight: 21 },
   // As tall as the state beside it, so their words sit level.
-  metaText: { color: t.textMuted, fontSize: 14, lineHeight: 21 },
+  metaText: { flexShrink: 1, minWidth: 0, color: t.textMuted, fontSize: 14, lineHeight: 21 },
   tabs: { paddingHorizontal: 12, paddingVertical: 10 },
   body: { flex: 1, minHeight: 0 },
   fill: { flex: 1, minWidth: 0 },
   empty: { padding: 24, alignItems: 'center' },
   text: { color: t.text, fontSize: 15, lineHeight: 21 },
+  /// Over `text`, for a line said quietly at the size of those beside it.
+  quiet: { color: t.textMuted },
   muted: { color: t.textMuted, fontSize: 14, lineHeight: 20 },
   time: { color: t.textFaint, fontSize: 13, lineHeight: 21, fontVariant: ['tabular-nums'] },
   failed: { color: t.dangerText, fontSize: 14, lineHeight: 20 },
