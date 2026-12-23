@@ -317,3 +317,26 @@ fn a_run_started_over_keeps_its_open_round() {
     restart(&mut run);
     assert_eq!((run.at(), run.item().review_rounds), ("provision", 0));
 }
+
+/// A review stopped at its provider's usage limit (ov-2052) hasn't failed to answer: its round waits, and the findings
+/// already in go back with its own once the limit lifts.
+#[test]
+fn a_usage_limit_in_a_round_keeps_the_findings_until_it_lifts() {
+    let mut run = Run::new(definition());
+    run.build();
+    run.reject(&finding("code"), Some(false));
+    let commit = run.item().candidate.clone();
+    let e = run.evidence();
+    run.answer(Outcome::Labeled("design".into(), e));
+    run.answer(Outcome::UsageLimit { harness: "claude".into(), reason: "usage limit until 1pm (UTC) (Claude)".into(), lifts_ms: Some(2_000) });
+    let stopped = run.item();
+    assert!(stopped.at_limit() && stopped.rejections.len() == 1, "{stopped:?}");
+    assert_eq!((run.at(), stopped.review_rounds, &stopped.candidate), ("design", 0, &commit));
+    run.send(Command::Retry { item: ITEM.into() }, Grant::Controller);
+    assert_eq!((run.at(), &run.item().phase, &run.item().candidate), ("design", &Phase::Running, &commit));
+    let (ran, _) = run.review(&REVIEWS, &["design"]);
+    assert_eq!(ran, ["design", "architecture", "security"]);
+    let brief = run.item().brief.clone().unwrap();
+    assert!(brief.contains(&finding("code")) && brief.contains(&finding("design")), "{brief}");
+    assert_eq!((run.at(), run.item().review_rounds, run.item().rejections.len()), ("build", 1, 0));
+}

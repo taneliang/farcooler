@@ -21,6 +21,8 @@ the ticket goes back once.
 - **A workflow published during the round** no longer loses the findings. The run carries on and goes back once, even if
   a review changed while it was in flight. If the run has to start over, because the step it was at was removed for
   example, its build is told every finding so far and the round counts.
+- **A review stopped at a usage limit** (ov-2052) keeps the round open. It starts again when the limit lifts, on the same
+  commit, with the earlier findings kept.
 - **The card** says who has asked for changes while the others are still to report.
 
 A rejected commit can't get past its reviews. While a finding is kept, the run can only enter another agent review
@@ -85,8 +87,8 @@ The table above is `rounds.py --until 1797992600000`. It can shift slightly late
 ## Tests
 
 - `crates/workflow/tests/review_round.rs`: every set of reviewers rejecting, from none to all four, for four sets of
-  reviews the files call for. Also `--broken true`, the third round, a review with no verdict, retry and send-back
-  during a round, where a round ends, and long findings.
+  reviews the files call for. Also `--broken true`, the third round, a review with no verdict, a usage limit, retry and
+  send-back during a round, where a round ends, and long findings.
 - `arch_security_review_tests.rs`: the real runtime with scripted agents. gate-0 and security reject one commit, all
   four reviews run on it, and the one rebuild is told both findings. Then a broken rebuild goes back at once. Another
   test has gate-0 leave a new file and an edit behind: all four reviews still run, in a private and a named worktree,
@@ -119,3 +121,14 @@ The table above is `rounds.py --until 1797992600000`. It can shift slightly late
   `farcooler-cli`.
 - `farcooler-daemon`'s `workflow_runtime` tests: 813 of 814 passed. The one that failed is
   `a_build_step_runs_nextest_with_its_build_jobs` again. `farcooler-cli`'s tests weren't rerun, as nothing in it changed.
+
+**Rebased on Dec 23** onto 8ffcfcf77, all four crates in full:
+
+- `farcooler-workflow` and `farcooler-store`: all 887 passed. Clippy is clean for the four crates changed.
+- `farcooler-daemon` and `farcooler-cli`: every test passed but three, counting reruns. The three are
+  `a_caller_detached_under_a_claude_neither_removes_nor_assigns`, `outside_the_runner_an_agent_is_still_an_agent` and
+  `a_build_step_runs_nextest_with_its_build_jobs`, listed above as failing on the earlier base too. They weren't run on
+  this base without the change.
+- Six more failed at first and passed when rerun. One had an agent session's git variable set, and one had been started
+  at the lowest priority, which it can't be told apart at. The other four are timing or native-pane tests, run on a busy
+  machine.

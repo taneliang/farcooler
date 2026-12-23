@@ -129,3 +129,26 @@ fn fair_share(sizes: &[usize], mut room: usize) -> usize {
     }
     sizes.last().copied().unwrap_or(0)
 }
+
+/// Count a review's "changes requested" on a ticket's run (ov-1978). The third stops the run at that review, waiting
+/// for a re-scope with its open items on its line, and answers true: sending it back again is the loop this ends.
+/// A review with no build before it can't be re-scoped, so its own route and limit decide (ov-2029).
+pub(super) fn count_review_round(item: &mut Item, id: &str, evidence: Option<&Evidence>) -> bool {
+    if item.group_of.is_some() { return false; }
+    item.review_rounds = item.review_rounds.saturating_add(1);
+    if item.review_rounds < RESCOPE_AFTER_ROUNDS || item.review_build().is_none() { return false; }
+    let cause = rescope_cause(id, RescopeWhy::Rounds(item.review_rounds), &item.open_items());
+    fail(item, &cause, evidence);
+    item.failure = Some(cause);
+    true
+}
+
+/// A gate out of send-backs stops the run for a re-scope too (ov-2029): a retry there gave the gate a fresh allowance,
+/// which is how ov-1760 went round again after its design limit. A ticket in a landing group keeps the plain failure,
+/// and so does a review with no build to be re-scoped to.
+pub(super) fn fail_review_limit(item: &mut Item, id: &str, limit: u8, evidence: Option<&Evidence>) {
+    let cause = if item.group_of.is_none() && item.review_build().is_some() { rescope_cause(id, RescopeWhy::Limit(limit), &item.open_items()) }
+        else { review_limit_cause(limit) };
+    fail(item, &cause, evidence);
+    item.failure = Some(cause);
+}
