@@ -142,12 +142,13 @@ impl Runtime {
                     if removed_member || !item.definition.is_ticket() || item.follows.is_some() || item.phase != Phase::WaitingApproval
                         || !policy.columns.contains(&item.definition.stages[item.stage].id) { continue; }
                     // Active runs consume budget even while waiting for an execution slot.
-                    // All published machine constraints apply together. The red-main fix passes only a fixed count of
-                    // runs: waiting for one to finish, it would miss the slots freed meanwhile (ov-2070).
+                    // All published machine constraints apply together. The red-main fix passes only a full
+                    // count of runs: waiting for one to finish, it would miss the slots freed meanwhile (ov-2070).
+                    // `Fixed(0)` is a pause, not a count, and holds it too.
                     let marked = state.red_main_fix.as_deref() == Some(key.as_str());
                     if start_gap_ms.is_some_and(|gap| scan.last_start_ms.is_some_and(|last|
                         now_ms < last || (now_ms.saturating_sub(last) as u64) < gap))
-                        || !budgets.iter().all(|b| (marked && matches!(b, Budget::Fixed(_))) || b.permits(busy, load))
+                        || !budgets.iter().all(|b| (marked && matches!(b, Budget::Fixed(1..))) || b.permits(busy, load))
                         || file_conflict(&scan.boards, &configs, workspace, &key, policy)
                         || !self.dependencies_ready(workspace, &key, policy, state)? { continue; }
                     let ordinal = state.items.values().filter(|i| !i.definition.is_ticket() && i.group_of.is_none()).count() + state.archive.len();
@@ -718,6 +719,30 @@ mod tests {
         assert!(started(&runtime, "w").is_empty(), "the load limit protects the machine");
         runtime.schedule_with_load(&boards, 101, Some(0)).unwrap();
         assert_eq!((started(&runtime, "v"), started(&runtime, "w")), (vec![], vec!["b".into()]));
+    }
+
+    /// ov-2070: `Fixed(0)` pauses automatic starts on the whole runner, whichever board published it. The red-main
+    /// fix waits for the pause to end, then starts past a full count.
+    #[tokio::test]
+    async fn ov_2070_a_pause_holds_the_red_main_fix() {
+        use super::super::coding_verbs_tests::set_red_main_fix;
+        let dir = tempfile::tempdir().unwrap();
+        for (name, own, other) in [("own", 0, 3), ("other", 3, 0)] {
+            let runtime = Runtime::create(&dir.path().join(name)).await.unwrap();
+            let boards: [String; 2] = ["v".into(), "w".into()];
+            publish_on(&runtime, "v", build_only(Budget::Fixed(other)));
+            publish(&runtime, build_only(Budget::Fixed(own)));
+            track(&runtime, &["a", "b"]);
+            assert!(set_red_main_fix(&runtime, "b", true));
+            let started = || -> Vec<String> {
+                runtime.state("w").unwrap().unwrap().items.iter().filter(|(_, item)| active(item)).map(|(key, _)| key.clone()).collect()
+            };
+            runtime.schedule_with_load(&boards, 100, Some(0)).unwrap();
+            assert!(started().is_empty(), "{name} board's pause: {:?}", started());
+            publish_on(&runtime, if own == 0 { "w" } else { "v" }, build_only(Budget::Fixed(1)));
+            runtime.schedule_with_load(&boards, 100_000, Some(0)).unwrap();
+            assert_eq!(started(), ["b"], "{name} board's pause ended");
+        }
     }
 
     /// ov-1955: five builds hold all five slots when a runner update interrupts them. After the update every one

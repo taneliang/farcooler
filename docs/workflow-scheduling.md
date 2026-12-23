@@ -84,7 +84,8 @@ class:
 6. New work.
 
 A marked ticket not yet started also starts before other To Do tickets, and a
-fixed start budget does not hold it. A load limit and its start gap still do.
+full fixed start budget does not hold it. A pause (`{"Fixed":0}`), a load limit
+and its start gap still do.
 
 No running step is stopped to make room. `workflow get` gives each waiting
 step's `order` and `place_reason`, and the plan says the same on the ticket's
