@@ -59,6 +59,8 @@ export class PaneView {
     this.refit()
   })
   private readonly tickets: TicketCards | null
+  /// Resolves once the timer xterm sets as it opens has run.
+  private readonly opened: Promise<void>
 
   constructor(
     private readonly host: HTMLElement,
@@ -84,6 +86,8 @@ export class PaneView {
     this.term.loadAddon(new CanvasAddon())
     this.term.loadAddon(this.fit)
     this.term.open(host)
+    // Set in the task that set xterm's own timer, so it fires after it however the browser clamps nested timers.
+    this.opened = new Promise(done => window.setTimeout(done))
     if (onSize) this.term.onResize(({ cols, rows }) => onSize(cols, rows))
     this.tickets = tickets ? new TicketCards(host, this.term, tickets) : null
     this.term.onData(text => this.send(this.encoder.encode(text)))
@@ -143,7 +147,7 @@ export class PaneView {
     this.host.remove()
     // xterm measures itself in a timer it sets as it opens and in the frame after a reset, clears neither, and throws in
     // them once it is disposed: a pane closed as soon as it opened (another agent picked) lets both run first.
-    requestAnimationFrame(() => window.setTimeout(() => this.term.dispose(), 0))
+    requestAnimationFrame(() => void this.opened.then(() => this.term.dispose()))
   }
 
   /// Show `terminal` from `runner`, replacing whatever was shown.

@@ -224,9 +224,10 @@ await test('a card goes while the pointer wanders plain text, on a key nobody fi
 
 await test('a terminal closed as soon as it opened throws nothing', async page => {
   await page.evaluate(async () => {
-    for (let i = 0; i < 10; i++) {
+    // At a different point in the frame each time, and from nested timers, whose own timers the browser holds for 4 ms.
+    for (let i = 0; i < 40; i++) {
       window.__ticket.flash()
-      await new Promise(done => setTimeout(done, 30))
+      await new Promise(done => setTimeout(done, 25 + i % 17))
     }
   })
 })
