@@ -201,6 +201,7 @@ describe('the orchestrator from any device', () => {
     const laptop = on(fake.device('laptop'))
     const phone = on(fake.device('phone'))
     laptop.actions.watchWriter('orch')
+    phone.actions.watchWriter('orch')
     await laptop.actions.say('orch', 'one')
     if (taken) await phone.actions.say('orch', 'two')
     await settle()
