@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '../../ui'
-import type { ThreadWords } from '../components/composer/words'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { RowFile } from '@farcooler/glacier-core/protocol/messages'
 import { useGlacier, type Picture as Held } from '@farcooler/glacier-core/select/hooks'
 

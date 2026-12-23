@@ -5,7 +5,7 @@
 import type { WebRunner } from 'fc-web'
 
 import { writerFeed } from './runner-events'
-import { PaneView } from './terminal'
+import { PaneView, type TerminalRules } from './terminal'
 import type { TicketPort } from './ticket-cards'
 import { TerminalWriter } from './terminal-writer'
 import type { WorkError } from './work-screen'
@@ -23,6 +23,7 @@ export interface TicketTerminalDeps {
   /// The runner in front while its connection stands.
   current(): WebRunner | null
   failure(error: Pick<WorkError, 'message' | 'code' | 'what'>): string
+  rules: TerminalRules
   tickets?: TicketPort
   /// Where the screen's scroll is kept between visits.
   store?: { load(): string; save(value: string): void }
@@ -61,7 +62,7 @@ export function mountTicketTerminal(host: HTMLElement, terminal: string, deps: T
   let writable = false
   let stopped = false
   let stopFeed: (() => void) | null = null
-  const pane = new PaneView(inner, (message, code, what) => told.note(deps.failure({ message, code, what })), true, deps.store, deps.tickets, told.size)
+  const pane = new PaneView(inner, deps.rules, (message, code, what) => told.note(deps.failure({ message, code, what })), true, deps.store, deps.tickets, told.size)
   const writer = new TerminalWriter(screen, terminal, input => {
     pane.setInput(input)
     writable = input === 'writable'

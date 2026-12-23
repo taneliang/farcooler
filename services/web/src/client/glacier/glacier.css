@@ -291,9 +291,9 @@ button.g-act:hover .g-act-tool, button.g-act[aria-expanded="true"] .g-act-tool {
 
 .g-brief { box-sizing: border-box; flex: 1; min-height: 0; max-width: 100%; padding: var(--sp-2) var(--page-pad) var(--sp-6); overflow: auto; }
 .g-brief:focus-visible { outline: var(--focus-w) solid var(--focus); outline-offset: calc(-1 * var(--focus-w)); }
-.g-brief > section { max-width: var(--measure); }
+.g-brief-part { max-width: var(--measure); }
 .g-brief h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--w-strong); }
-.g-brief > section:first-child h3 { margin-top: 0; }
+.g-brief-part:first-child h3 { margin-top: 0; }
 .g-brief p, .g-brief ul { margin: 0 0 var(--sp-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .g-brief p[data-quiet] { color: var(--text-muted); }
 .g-brief ul { padding-left: var(--sp-5); white-space: normal; }

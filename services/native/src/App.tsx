@@ -28,22 +28,27 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { needCount } from '@farcooler/glacier-core/select/agents'
 import { GlacierContext, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { narrowPage } from '@farcooler/glacier-core/select/layout'
 import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
-import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
+import type { TicketWords } from '@farcooler/glacier-core/select/ticket'
 import { phoneNow, remoteParts } from './account/native'
 import type { Phone } from './account/phone'
 import { saysStatus } from './account/words'
 import { age } from './age'
 import type { Bridge } from './core/bridge'
 import { CoreProvider, useCore } from './core/CoreProvider'
+import type { RuleTable } from './core/terminal-rules'
 import { boardRead, needsList, WORKSPACE } from './fixture'
 import { nativeGlacier } from './glacier'
 import { isOrchestrator, linkPaths } from './links'
 import { fixtureRunner, type Projected } from './runner'
 import { cancelled, confirmed, launched, left, linked, originOf, START } from './runner/choice'
+import { fixturePages } from './runner/fixture-pages'
+import { bridgedPages } from './runner/pages'
 import { remoteSource } from './runner/remote'
 import { addressOf, runnerSource, type RunnerSource } from './runner/source'
 import { keepTold, notices, onTap } from './notices/native'
@@ -55,6 +60,7 @@ import { AppNav } from './screens/AppNav'
 import { boardKit } from './screens/board-kit'
 import { needsKit } from './screens/needs-kit'
 import { ThisDevice, UpdateWatch } from './screens/Updates'
+import { TicketScreen } from './screens/TicketScreen'
 import { Board, type BoardWords } from './shared/Board'
 import { Frame, useLayout } from './shared/Frame'
 import { Needs } from './shared/Needs'
@@ -70,7 +76,8 @@ type Screens = {
   Home: undefined
   Needs: undefined
   Board: undefined
-  Ticket: { key: string }
+  /// The ticket by its id, the tab showing, and the agent it is about, by its terminal.
+  Ticket: { id: string; tab?: string; agent?: string }
   /// This device's update (screens/Updates.tsx). A test build's has its checks too, and a link that opens it.
   Device: { run?: string }
   /// A test build's own (test-setup/): a normal build has neither.
@@ -137,26 +144,25 @@ function useStatus(source: RunnerSource | null): RunnerSource['status'] | null {
 }
 const noStatus = (): (() => void) => () => {}
 
-function Ticket({ route }: NativeStackScreenProps<Screens, 'Ticket'>): ReactNode {
-  const t = useTheme()
-  return <ScrollView style={{ backgroundColor: t.bgPanel }} contentContainerStyle={styles.home}><Text style={{ color: t.text, fontSize: 17 }}>{route.params.key}: a ticket's page is not in the spike.</Text></ScrollView>
-}
-
 /// What the core said, before anything draws: the frame's words (Needs
 /// you's among them), the Board's, and the stand-in runner's lists as items.
 interface Loaded {
   words: { screens: Record<'home' | 'needs' | 'board', string>; more: string; tabBar: string; page: string; needs: NeedsWords; orchestrator: string; pane: string; thread: ThreadWords }
   boardWords: BoardWords
   projected: Projected
+  ticketWords: TicketWords
+  /// The core's decisions for the embedded terminal.
+  rules: RuleTable
 }
 
 async function load(core: Bridge): Promise<Loaded> {
   const now = Date.now()
-  const [words, needs, board, boardWords] = await Promise.all([
+  const [words, needs, board, boardWords, ticketWords, rules] = await Promise.all([
     core.words(), core.needs(JSON.stringify(needsList(now))), core.board(JSON.stringify(boardRead(now))), core.boardWords(),
+    core.call('glacierTicketWords'), core.call('terminalRules'),
   ])
   const parsed = JSON.parse(words) as Loaded['words']
-  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, projected: { needs, board } }
+  return { words: parsed, boardWords: JSON.parse(boardWords) as BoardWords, projected: { needs, board }, ticketWords: JSON.parse(ticketWords) as TicketWords, rules: JSON.parse(rules) as RuleTable }
 }
 
 export default function App(): ReactNode {
@@ -243,7 +249,7 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
   loaded: Loaded; address: string | null; remote: { phone: Phone; id: string; ask: boolean } | null; onRunner: (id: string) => void; onSignOut: () => void
   tapped: Goes | null; onArrived: () => void
 }): ReactNode {
-  const { words, boardWords, projected } = loaded
+  const { words, boardWords, projected, ticketWords, rules } = loaded
   const needsWords = words.needs
   const core = useCore()
   // A real runner when the app was opened with one's address or the owner picked one, else the stand-in. The key above starts this over for another.
@@ -256,6 +262,10 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
   }, [address, at, core])
   const glacier = useMemo(() => nativeGlacier(source?.transport ?? fixtureRunner(projected)), [source, projected])
   useEffect(() => () => { glacier.dispose(); source?.dispose() }, [glacier, source])
+  // What a ticket's embedded pages ask.
+  const pages = useMemo(() => source ? bridgedPages({
+    call: core.call, events: core.runner.pages, link: () => source.link, onLink: source.onStatus, closed: rules.said.closed!,
+  }) : fixturePages(), [source, core, rules])
   // Needs you's ages, looked at again each minute.
   const clock = useMemo(() => ({ read: () => Date.now(), subscribe: (listener: () => void) => glacier.clock.onMinute(listener) }), [glacier])
   const workspace = useSyncExternalStore(source?.onStatus ?? noStatus, () => source?.workspace ?? null) ?? WORKSPACE
@@ -306,11 +316,17 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
     go(tapped.to)
   }, [tapped, ready])
   // A question open on Needs you beside the pane shrinks to its line in the thread, so the window draws it once.
-  const openOnNeeds = useCallback(() => dock !== null && page === 'Needs', [dock, page])
-  const onOpenNeeds = useCallback(() => { setOpen(false); if (nav.isReady()) nav.navigate('Needs') }, [nav, setOpen])
-  const onOpenTicket = useCallback((key: string) => { setOpen(false); if (nav.isReady()) nav.navigate('Ticket', { key }) }, [nav, setOpen])
+  // On its own ticket's page it does too.
+  const [asking, setAsking] = useState<string | null>(null)
+  const [pagePrimary, setPagePrimary] = useState(false)
+  const onTicketPage = useCallback((need: Entity<'need'>) => dock !== null && page === 'Ticket' && asking !== null && need.task === asking, [dock, page, asking])
+  const openOnNeeds = useCallback((need: Entity<'need'>) => (dock !== null && page === 'Needs') || onTicketPage(need), [dock, page, onTicketPage])
+  const openWhere = useCallback((need: Entity<'need'>) => onTicketPage(need) ? words.thread.openOnTicket : undefined, [onTicketPage, words])
+  const onOpenNeeds = useCallback((need: Entity<'need'>) => { if (onTicketPage(need)) return; setOpen(false); if (nav.isReady()) nav.navigate('Needs') }, [nav, setOpen, onTicketPage])
+  const onOpenTicket = useCallback((id: string) => { setOpen(false); if (nav.isReady()) nav.navigate('Ticket', { id }) }, [nav, setOpen])
+  const { ticketOn, replyTo } = useMemo(() => ticketFinder(glacier), [glacier])
   const pane = (
-    <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} onOpenNeeds={onOpenNeeds}
+    <NativeOrchestrator words={words.thread} workspace={workspace} openOnNeeds={openOnNeeds} openWhere={openWhere} pagePrimary={dock !== null && page === 'Ticket' && pagePrimary} onOpenNeeds={onOpenNeeds}
       onOpenTicket={onOpenTicket} age={age} notTaken={needsWords.refused} local={address && (originOf(address) ?? address)} log={source && note ? note : undefined} />
   )
   return (
@@ -331,16 +347,23 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
                   {props => <Home {...props} screens={words.screens} source={source} />}
                 </Stack.Screen>
                 <Stack.Screen name="Needs" options={{ title: needsWords.title }}>
-                  {({ navigation }) => <Needs words={needsWords} kit={needsKit} clock={clock} canOpen={() => false}
-                    onTicket={need => navigation.navigate('Ticket', { key: need.ticket ?? need.key })}
-                    onChanges={need => navigation.navigate('Ticket', { key: need.ticket ?? need.key })} onTerminal={() => {}} />}
+                  {({ navigation }) => <Needs words={needsWords} kit={needsKit} clock={clock} canOpen={(_need, terminal) => ticketOn(terminal) !== null}
+                    onTicket={need => { if (need.task) navigation.navigate('Ticket', { id: need.task }) }}
+                    onChanges={need => { if (need.task) navigation.navigate('Ticket', { id: need.task, tab: 'changes' }) }}
+                    onTerminal={terminal => { const id = ticketOn(terminal); if (id) navigation.navigate('Ticket', { id, tab: 'terminal', agent: terminal }) }} />}
                 </Stack.Screen>
                 <Stack.Screen name="Board" options={{ title: words.screens.board }}>
                   {({ navigation }) => <Board workspace={workspace} title={words.screens.board} words={boardWords} kit={boardKit} age={age}
                     tab={boardTab} onTab={setBoardTab} narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')}
-                    onOpen={id => navigation.navigate('Ticket', { key: glacier.store.read().server.ticket.byId.get(id)?.key ?? id })} />}
+                    onOpen={id => navigation.navigate('Ticket', { id })} />}
                 </Stack.Screen>
-                <Stack.Screen name="Ticket" component={Ticket} options={({ route }) => ({ title: route.params.key })} />
+                <Stack.Screen name="Ticket" options={{ title: '' }}>
+                  {({ navigation, route: { params } }) => <TicketScreen key={params.id} ticket={params.id} workspace={workspace} tab={params.tab ?? null} agent={params.agent ?? null}
+                    onTab={(tab, agent) => navigation.setParams({ tab: tab ?? undefined, ...(agent === undefined ? {} : { agent }) })}
+                    onKey={title => navigation.setOptions({ title })} words={ticketWords} thread={words.thread} rules={rules} runner={pages}
+                    narrow={narrowPage(layout, dock !== null ? 'docked' : 'takeover')} notTaken={needsWords.refused} onAsks={setAsking} onPrimary={setPagePrimary}
+                    onReply={need => { replyTo(need.id); navigation.navigate('Needs') }} />}
+                </Stack.Screen>
                 <Stack.Screen name="Runner" options={{ title: 'The runner' }}>
                   {() => <Runner source={source} />}
                 </Stack.Screen>
@@ -361,6 +384,17 @@ function Main({ loaded, address, remote, onRunner, onSignOut, tapped, onArrived 
       <StatusBar style="auto" />
     </GlacierContext.Provider>
   )
+}
+
+/// The ticket an agent is on, by its terminal, and a question opened on Needs you with its reply begun.
+function ticketFinder({ store, actions }: ReturnType<typeof nativeGlacier>) {
+  return {
+    ticketOn: (terminal: string): string | null => [...store.read().server.agent.byId.values()].find(agent => agent.terminal === terminal)?.ticket ?? null,
+    replyTo(need: string): void {
+      actions.activate('needs', need)
+      actions.reply(need, store.read().ui.replies[need] ?? '')
+    },
+  }
 }
 
 /// The navigation, with how many things wait on the person beside Needs you, as on the web.

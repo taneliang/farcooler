@@ -21,13 +21,14 @@
 import { useCallback, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 
 import { Button, IconButton } from '../../ui'
-import type { ThreadWords } from '../components/composer/words'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { Refusal } from '@farcooler/glacier-core/store/store'
 import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
 import { seatOf } from '@farcooler/glacier-core/select/agents'
 import { orchestratorTerminal, sameThread, threadView } from '@farcooler/glacier-core/select/thread'
-import { Composer, NotSent, useCompose } from './Composer'
+import { Composer, NotSent } from './Composer'
+import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { Seat } from './Seat'
 import { Thread } from './Thread'
 

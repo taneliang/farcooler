@@ -1,6 +1,6 @@
 // Node's loader for the app's TypeScript outside Metro (ov-1964): glacier-core
 // imports its files without extensions and by the `@farcooler/glacier-core/`
-// name (metro.config.js and tsconfig.json map it), so a specifier Node can't
+// name (metro.config.js and tsconfig.json map it, and the web client's), so a specifier Node can't
 // find as it is is tried as `.ts`. A package glacier-core imports (React, for
 // its hooks) is the app's, as Metro finds it. Used by the tests and scripts/runner-walk.mjs:
 //
@@ -17,11 +17,12 @@ if (!globalThis.__fcResolve) {
 const core = new URL('../../glacier-core/src/', import.meta.url)
 /// The web client's own files the app's native half runs (ov-2022).
 const webClient = new URL('../../web/src/client/', import.meta.url)
+const packages = { '@farcooler/glacier-core/': core, '@farcooler/web-client/': webClient }
 
 export async function resolve(specifier, context, next) {
   let target = specifier
-  if (specifier.startsWith('@farcooler/glacier-core/')) target = new URL(specifier.slice('@farcooler/glacier-core/'.length), core).href
-  else if (specifier.startsWith('@farcooler/web-client/')) target = new URL(specifier.slice('@farcooler/web-client/'.length), webClient).href
+  const ours = Object.keys(packages).find(name => specifier.startsWith(name))
+  if (ours) target = new URL(specifier.slice(ours.length), packages[ours]).href
   else if ((specifier.startsWith('./') || specifier.startsWith('../')) && context.parentURL?.startsWith('file:')) target = new URL(specifier, context.parentURL).href
   // Metro and esbuild take a JSON file as it is; Node wants to be told.
   if (target.endsWith('.json') && target.startsWith('file:') && context.parentURL?.startsWith(webClient.href)) {

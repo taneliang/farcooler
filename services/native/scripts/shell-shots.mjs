@@ -9,6 +9,10 @@
 //   takes it away again; a ticket opened beside a docked one leaves it there;
 // - turning the window keeps the conversation: the same list, what is typed,
 //   and the line at the top of the view, docked, full screen and hidden;
+// - a ticket's page (ov-2072) at each size, light and dark: its Activity and
+//   what the agent asks, its Brief, the message box, its terminal and its
+//   changes with Approve or Request changes, each inside the page and beside
+//   the docked orchestrator, with one filled button in the window;
 // - the Board has a phone's rows where the page is that narrow, and its groups'
 //   heads stick; turning the window keeps its tab and its list.
 //
@@ -41,6 +45,8 @@ const origin = `http://127.0.0.1:${server.address().port}`
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
 const failures = []
 
+// An emulated scale doesn't reach `devicePixelContentBox`, which xterm sizes its canvas by, so a terminal's text is
+// drawn at twice its size in these pictures. At a real scale of 2 (--force-device-scale-factor) it isn't.
 async function open(width, height, colorScheme = 'light', at = 'needs') {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
   const page = await context.newPage()
@@ -119,7 +125,7 @@ const sizes = async colorScheme => {
         await page.waitForTimeout(400)
         await page.screenshot({ path: join(out, `native-${width}-board-${colorScheme}.png`) })
         await page.getByText('Native app: the session key in the Keystore').first().tap()
-        await page.getByText("a ticket's page is not in the spike").waitFor()
+        await page.getByTestId('ticket-tab-activity').waitFor()
         assert.equal((await frame(page)).pane.width, dock, 'the pane stays beside the ticket')
       }
       assert.deepEqual(errors, [])
@@ -127,6 +133,132 @@ const sizes = async colorScheme => {
     })
   }
 }
+
+/// A ticket's four tabs, at each size.
+const ticketPages = async colorScheme => {
+  for (const [width, height, , dock] of SIZES) {
+    await test(`a ticket's page, ${width} x ${height}, ${colorScheme}`, async () => {
+      const { context, page, errors } = await open(width, height, colorScheme, 'ticket/t-1951')
+      const tab = async name => { await page.getByTestId(`ticket-tab-${name}`).tap(); await page.waitForTimeout(400) }
+      const shot = name => page.screenshot({ path: join(out, `native-${width}-ticket-${name}-${colorScheme}.png`) })
+      const ticket = page.getByTestId('g-page')
+      /// Filled buttons in the window, whichever tree drew them.
+      const filled = () => page.evaluate(() => {
+        const accent = document.createElement('i')
+        accent.style.color = 'var(--accent)'
+        document.body.append(accent)
+        const color = getComputedStyle(accent).color
+        accent.remove()
+        return [...document.querySelectorAll('button, [role="button"]')].filter(n => n.getClientRects().length && !n.getAttribute('aria-label') && getComputedStyle(n).backgroundColor === color).map(n => n.textContent)
+      })
+      /// Nothing of the page reaches past it: no sideways scroll, and each element inside the page's box (what a list clips aside).
+      const whole = async () => {
+        const now = await frame(page)
+        assert.equal(now.sideways, false)
+        assert.equal(now.pane?.width ?? null, dock)
+        const past = await page.evaluate(() => {
+          const box = document.querySelector('[data-testid="g-page"]').getBoundingClientRect()
+          return [...document.querySelectorAll('[data-testid="g-page"] *')].filter(n => { const r = n.getBoundingClientRect(); return r.width && r.right > box.right + 1 && !n.closest('.xterm') }).map(n => n.outerHTML.slice(0, 120))
+        })
+        assert.deepEqual(past, [])
+      }
+      await ticket.getByText('Board: keep the tab across a reload').waitFor()
+      await ticket.getByText('Asks to run a command').waitFor()
+      await ticket.getByText('One test fails: a link to a tab loses to the kept one.', { exact: false }).waitFor()
+      await ticket.getByText('✗ 1 failed', { exact: false }).waitFor()
+      for (const name of ['activity', 'terminal', 'brief', 'changes']) {
+        const { width: w, height: h } = await boxOf(page.getByTestId(`ticket-tab-${name}`))
+        assert.ok(w >= 44 && h >= 44, `${name} is ${w} x ${h}`)
+      }
+      await whole()
+      assert.deepEqual(await filled(), ['Allow'], "the ticket's question has the window's one filled button")
+      if (dock !== null) await page.getByTestId('g-pane').getByText('On the ticket').waitFor()
+      await shot('activity')
+      // Older lines are read as it scrolls, and a call opens to what it answered.
+      const call = ticket.getByText('src/client/board/part-23.ts')
+      await call.tap()
+      await ticket.getByText('export const part23 = 23').waitFor()
+      // The message box is at the page's foot and keeps what is typed while another tab shows.
+      const box = page.getByTestId('ticket-box')
+      const at = await boxOf(box)
+      const { y, height: tall } = await boxOf(ticket)
+      assert.ok(at.y + at.height <= y + tall && at.y > y + tall / 2, `the message box: ${JSON.stringify(at)}`)
+      assert.equal(await box.getAttribute('placeholder'), 'Message ov-1951’s agent')
+      await box.fill('Read the address first')
+      await tab('brief')
+      await ticket.getByText('A link to a tab still wins').waitFor()
+      await whole()
+      await shot('brief')
+      await tab('activity')
+      assert.equal(await box.inputValue(), 'Read the address first')
+      await page.getByTestId('ticket-send').tap()
+      await page.waitForFunction(() => document.querySelector('[data-testid="ticket-box"]').value === '')
+      // The terminal is made as its tab opens, takes keys, and is gone as it closes.
+      await tab('terminal')
+      await page.waitForFunction(() => /tmux · ov-1951 · \d+ × \d+/.test(document.querySelector('.g-term-bar')?.textContent))
+      await page.getByText('Typing goes to the agent').waitFor()
+      const screen = await boxOf(page.locator('.g-term-host'))
+      assert.ok(screen.height > 200 && screen.y + screen.height <= y + tall, `the terminal: ${JSON.stringify(screen)}`)
+      await whole()
+      await shot('terminal')
+      await tab('changes')
+      assert.equal(await page.locator('.xterm').count(), 0)
+      await page.getByRole('button', { name: 'Request changes' }).waitFor()
+      await page.waitForFunction(() => document.querySelector('.review-columns'))
+      assert.deepEqual(await filled(), ['Approve'], "the review's Approve has it now")
+      await whole()
+      await shot('changes')
+      await page.getByRole('button', { name: 'Request changes' }).tap()
+      await page.getByRole('textbox', { name: 'What should change' }).fill('Keep the address first')
+      await ticket.getByRole('button', { name: 'Send', exact: true }).tap()
+      await page.getByText('Changes requested.').waitFor()
+      // The answer leaves the page, and the question with it.
+      await tab('activity')
+      await ticket.getByText('Allow', { exact: true }).tap()
+      await page.waitForFunction(() => !document.querySelector('[data-testid="g-page"]').textContent.includes('cargo test'))
+      assert.deepEqual(errors, [])
+      await context.close()
+    })
+  }
+}
+
+const noAgent = () => test('a ticket with no agent takes a note and offers to start one; a link opens a tab', async () => {
+  const { context, page, errors } = await open(390, 844, 'light', 'ticket/t-1949?tab=terminal')
+  await page.getByText('Start agent').waitFor()
+  assert.equal(await page.getByRole('radio', { name: 'Cursor' }).isDisabled(), true)
+  assert.equal(await page.getByRole('radio', { name: 'Claude Code' }).getAttribute('aria-checked'), 'true')
+  // The last choice, the one that ran past the card.
+  const [last, chosen] = await Promise.all(['Cursor', 'Claude Code'].map(name => boxOf(page.getByRole('radio', { name }))))
+  assert.ok(last.x + last.width <= 390 - chosen.x + 1, `the choices stay in their card: ${JSON.stringify(last)}`)
+  await page.screenshot({ path: join(out, 'native-390-ticket-start-light.png') })
+  await page.getByTestId('ticket-tab-activity').tap()
+  assert.equal(await page.getByTestId('ticket-box').getAttribute('placeholder'), 'Add a note to ov-1949')
+  // A question's reply is written on Needs you, in its field.
+  await page.getByTestId('ticket-activity').getByRole('button', { name: /^Reply/ }).first().tap()
+  await page.getByRole('textbox', { name: 'Your reply' }).waitFor()
+  assert.deepEqual(errors, [])
+  await context.close()
+})
+
+const menus = () => test('⋯ opens the files and renames the terminal', async () => {
+  const { context, page, errors } = await open(390, 844, 'light', 'ticket/t-1951')
+  await page.getByTestId('ticket-more').tap()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: join(out, 'native-390-ticket-menu-light.png') })
+  await page.getByRole('menuitem', { name: /Rename/ }).tap()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: join(out, 'native-390-ticket-rename-light.png') })
+  const field = page.getByRole('textbox', { name: 'Name' })
+  assert.equal(await field.inputValue(), 'Claude · Opus')
+  await field.fill('Board builder')
+  await field.press('Enter')
+  await field.waitFor({ state: 'detached' })
+  await page.getByTestId('ticket-more').tap()
+  await page.getByRole('menuitem', { name: /files/ }).tap()
+  await page.getByRole('button', { name: 'README.md' }).waitFor()
+  assert.deepEqual(errors, [])
+  await context.close()
+})
 
 const onItsSide = () => test('a phone on its side has the rail, with the orchestrator in it', async () => {
   const { context, page } = await open(594, 368)
@@ -226,7 +358,7 @@ const board = () => test("the Board follows the page's width, and keeps its tab 
 })
 
 // Side by side: each has its own browser context.
-await Promise.all([sizes('light'), sizes('dark'), onItsSide(), turning(), board()])
+await Promise.all([sizes('light'), sizes('dark'), ticketPages('light'), ticketPages('dark'), onItsSide(), turning(), board(), noAgent(), menus()])
 await browser.close()
 server.close()
 if (failures.length) { console.error(`${failures.length} failed`); process.exit(1) }

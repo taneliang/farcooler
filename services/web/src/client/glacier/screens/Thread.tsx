@@ -12,7 +12,7 @@ import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 
 
 import { Button, Icon, StatusGlyph } from '../../ui'
 import { Viewer } from '../../ui/viewer'
-import type { ThreadWords } from '../components/composer/words'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { VirtualList } from '../components/list/VirtualList'
 import { sameDestination } from '../components/prose/markdown'
 import { Prose } from '../components/prose/Prose'

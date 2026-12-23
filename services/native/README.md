@@ -71,6 +71,12 @@ app's files. `src/dom/lock.ts` holds the rules and says which file applies each.
   `test/dom-lock.test.mjs` fails on a component drawn any other way.
 - **A page has no network.** It gets data from its props and asks the native
   side for the rest through an action. Only WebRTC works from a page.
+- **A ticket's Terminal and Changes** (ov-2072) are the web client's own, in two
+  such pages. `src/runner/pages.ts` says what each may ask of the runner, and
+  only about the terminal or ticket it was opened on. The terminal's page has no
+  wasm: it gets the core's decisions on each key as a table
+  (`src/core/terminal-rules.ts`). A page that goes takes its script with it, so
+  the native side lets go of its terminal for it.
 - **In development** (`expo start`) Metro serves the page over the network, so
   the policy and the network block are off. The navigation lock stays on.
 - **To see it hold on a device:** `FC_TEST_UPDATE_KEY=<throwaway-key.pem>

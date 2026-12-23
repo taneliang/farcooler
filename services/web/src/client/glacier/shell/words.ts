@@ -3,7 +3,7 @@
 /// core; the budget check's fixture and the gallery stand in until
 /// crates/client carries them.
 
-import type { ThreadWords } from '../components/composer/words'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Screen } from '../route/route'
 import type { NeedsWords } from '@farcooler/glacier-core/select/needs'
 

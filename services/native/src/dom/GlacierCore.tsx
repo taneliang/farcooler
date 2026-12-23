@@ -28,8 +28,8 @@ import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from
 import { useEffect, useRef, type Ref } from 'react'
 
 import init, {
-  boardFailure, connect, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierNeeds,
-  glacierPlan, glacierRows, glacierRowsFollow, glacierWords, workFailure, type WebRunner,
+  boardFailure, connect, connectLocal, glacierAgents, glacierBoard, glacierBoardReads, glacierBoardWords, glacierLandings, glacierNeeds, glacierPlan, glacierRows,
+  glacierRowsFollow, glacierTicketWords, glacierWords, reviewApprovalResult, reviewFailure, terminalInputChange, terminalKeyAction, workFailure, type WebRunner,
 } from 'fc-web'
 import WASM from 'fc-web-bytes'
 import { runnerLink, type LinkedRunner, type Projections } from '@farcooler/web-client/glacier-link'
@@ -38,7 +38,11 @@ import type { Signed } from '@farcooler/web-client/device'
 import { unlessLate } from '@farcooler/web-client/passkey-prompt'
 import { dial, type RunnerConn } from '@farcooler/web-client/tunnel'
 import type { Answer, CoreCall, Fault } from '../core/bridge'
+import { readRules } from '../core/terminal-rules'
+import type { Heard, PageCall } from '../runner/pages'
+import { fromBase64, toBase64 } from '../runner/wire'
 import type { PasskeySignature, Signature } from '../signin/bridge-signers'
+import { pageSession, type PageWords } from './page-sessions'
 
 const PROJECTIONS: Projections = {
   agents: glacierAgents, needs: glacierNeeds, rows: glacierRows, rowsFollow: glacierRowsFollow, board: glacierBoard,
@@ -70,6 +74,8 @@ interface Props {
   /// Login `login`'s signature over `data` (base64), by the passkey or by the phone's session key.
   passkeySign(login: number, data: string): Act<PasskeySignature>
   sessionSign(login: number, data: string): Act<Signature>
+  /// What session `link`'s runner tells a ticket's embedded page.
+  page(link: number, heard: Heard): Act
   dom?: DOMProps
 }
 
@@ -94,25 +100,12 @@ interface Wire {
   heardAt: number
 }
 
-function fromBase64(data: string): Uint8Array {
-  const text = atob(data)
-  const out = new Uint8Array(text.length)
-  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i)
-  return out
-}
-
 const bufferOf = (data: string): ArrayBuffer => fromBase64(data).buffer as ArrayBuffer
-
-function toBase64(bytes: Uint8Array): string {
-  let text = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(text)
-}
 
 /// The sessions this page holds, by the id the native side knows each by.
 function sessions(props: { current: Props }) {
   const wires = new Map<number, Wire>()
-  interface Held { runner: WebRunner; link: PushLink; conn?: RunnerConn; login?: Signed | null }
+  interface Held { runner: WebRunner; link: PushLink; pages: ReturnType<typeof pageSession>; conn?: RunnerConn; login?: Signed | null }
   const links = new Map<number, Held>()
   /// Connections made, not signed in over yet.
   const tunnels = new Map<number, RunnerConn>()
@@ -139,7 +132,7 @@ function sessions(props: { current: Props }) {
       }
       void props.current.event(id, json)
     })
-    links.set(id, { runner, link, ...more() })
+    links.set(id, { runner, link, pages: pageSession(runner, heard => void props.current.page(id, heard), PAGE_WORDS, localStorage), ...more() })
     return { id, runner, workspaces }
   }
 
@@ -273,6 +266,7 @@ function sessions(props: { current: Props }) {
       const held = links.get(link)
       links.delete(link)
       if (held) {
+        held.pages.close()
         held.link.subscribe(undefined as never)
         try { held.runner.free() } catch { /* already gone */ }
         held.conn?.close()
@@ -280,7 +274,22 @@ function sessions(props: { current: Props }) {
       return null
     },
   }
-  return { heard, calls }
+  const page = async (call: PageCall, arg: string): Promise<unknown> => {
+    const asked = JSON.parse(arg) as { link: number }
+    const held = links.get(asked.link)
+    return held ? await held.pages.ask(call, asked as never) : { said: workFailure('closed', '', '') }
+  }
+  return { heard, run: (call: CoreCall) => call.startsWith('page') ? (arg: string) => page(call as PageCall, arg) : calls[call] }
+}
+
+const refused = (say: typeof workFailure) => (e: unknown): string => {
+  const { code, what } = faultOf(e) ?? {}
+  return say(why(e), code ?? '', what ?? '')
+}
+const PAGE_WORDS: PageWords = {
+  terminal: e => refused(workFailure)(e),
+  review: e => refused(reviewFailure)(e),
+  approved: raw => reviewApprovalResult(raw),
 }
 
 const PURE: Partial<Record<CoreCall, (arg: string) => string>> = {
@@ -288,6 +297,8 @@ const PURE: Partial<Record<CoreCall, (arg: string) => string>> = {
   glacierNeeds: arg => glacierNeeds(arg),
   glacierBoard: arg => glacierBoard(arg),
   glacierBoardWords: () => glacierBoardWords(),
+  glacierTicketWords: () => glacierTicketWords(),
+  terminalRules: () => JSON.stringify(readRules({ inputChange: terminalInputChange, keyAction: terminalKeyAction }, name => workFailure(name, '', ''))),
 }
 
 const why = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -308,7 +319,7 @@ export default function GlacierCore(props: Props) {
   latest.current = props
   const held = useRef<ReturnType<typeof sessions> | null>(null)
   held.current ??= sessions(latest)
-  const { heard, calls } = held.current
+  const { heard, run: callOf } = held.current
   useDOMImperativeHandle(props.ref as Ref<CoreHandle>, () => ({
     ask(...args: unknown[]) {
       const [id, call, arg] = args as [number, CoreCall, string]
@@ -325,7 +336,7 @@ export default function GlacierCore(props: Props) {
           return
         }
         // A runner's call: most of its time is the runner's, so none of it is counted as the wasm's.
-        const run = calls[call]
+        const run = callOf(call)
         if (!run) return void answer({ id, error: `not a core call: ${call}`, computeMs: 0 })
         try {
           void answer({ id, out: JSON.stringify(await run(arg)), computeMs: 0 })
@@ -338,7 +349,7 @@ export default function GlacierCore(props: Props) {
       const [id, data] = args as [number, string | null]
       heard(id, data)
     },
-  }), [answer, heard, calls])
+  }), [answer, heard, callOf])
   useEffect(() => {
     load().then(ms => { void ready(ms) }, e => { void failed(`the core didn't load: ${String(e)}`) })
   }, [ready, failed])

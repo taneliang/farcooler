@@ -16,11 +16,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { Button, Dialog, EmptyState, Field, IconButton, Menu, Skeleton, Tabs, type MenuEntry } from '../../ui'
-import { type TicketWords } from '../components/ticket-words'
-import type { ThreadWords } from '../components/composer/words'
+import { type TicketWords } from '@farcooler/glacier-core/select/ticket'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
 import { rowsView, sameThread } from '@farcooler/glacier-core/select/thread'
-import { Composer, useCompose } from './Composer'
+import { Composer } from './Composer'
+import { useCompose } from '@farcooler/glacier-core/select/compose'
 import { Thread } from './Thread'
 
 export interface TerminalShown {

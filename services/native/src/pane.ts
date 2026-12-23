@@ -9,7 +9,7 @@
 import type { Draft } from '@farcooler/glacier-core/store/store'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { ThreadView } from '@farcooler/glacier-core/select/thread'
-import type { ThreadWords } from '@farcooler/web-client/glacier/components/composer/words'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 
 /// A place in the thread: a line, and how far through it (0 to 1).
 export interface Place { line: string; through: number }

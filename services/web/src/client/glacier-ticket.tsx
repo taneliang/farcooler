@@ -1,12 +1,14 @@
-/// Glacier's ticket page (ov-1757) in the app: what `glacier/screens/Ticket`
-/// draws, joined to the places only the app can reach. The terminal and the
+/// Glacier's ticket page (ov-1757) in the app: what services/native's
+/// shared/Ticket.tsx draws, joined to the places only the app can reach. The terminal and the
 /// review are mounted by app.ts (`mountTerminal`, `mountChanges`) into hosts
 /// made here when their tab opens, and taken away when it closes.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 
 import { fill, Ticket, type Entity, type Refusal, type ThreadWords, type TicketWords } from './glacier/app'
 import type { ChangesAt, ShellStore } from './shell/store'
+import { TerminalScreen } from './terminal-screen'
+import type { TerminalTold } from './ticket-terminal'
 
 export interface TicketDeps {
   words: TicketWords
@@ -76,30 +78,12 @@ export function TicketPage(props: TicketPageProps): ReactNode {
 export function TerminalHost({ terminal, ticket, words, store, holdPane, remember }: {
   terminal: string; ticket: string; words: TicketWords; store: ShellStore; holdPane(hold: boolean): void; remember?: boolean
 }): ReactNode {
-  const host = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState<{ columns: number; rows: number } | null>(null)
-  const [typing, setTyping] = useState(false)
-  const [note, setNote] = useState('')
   useEffect(() => {
     holdPane(true)
     return () => holdPane(false)
   }, [holdPane])
-  useEffect(() => {
-    if (!host.current) return
-    return store.handlers.mountTerminal(host.current, {
-      terminal, remember, typing: setTyping, note: setNote, size: (columns, rows) => setSize({ columns, rows }),
-    })
-  }, [store, terminal, remember])
-  return (
-    <div className="g-term" data-typing={typing || undefined}>
-      <div className="g-term-bar">
-        <span>{size && fill(words.terminal.bar, { key: ticket, ...size })}</span>
-        {typing && <span>{words.terminal.typing}</span>}
-      </div>
-      {note && <p className="g-term-note" role="status">{note}</p>}
-      <div className="g-term-host" ref={host} />
-    </div>
-  )
+  const mount = useCallback((host: HTMLElement, told: TerminalTold) => store.handlers.mountTerminal(host, { terminal, remember, ...told }), [store, terminal, remember])
+  return <TerminalScreen bar={size => fill(words.terminal.bar, { key: ticket, ...size })} typing={words.terminal.typing} mount={mount} />
 }
 
 function TicketChanges({ store, workspace, ticket, files, links, toTab, onPrimary }: Omit<ChangesAt, 'toTab'> & { store: ShellStore; toTab(tab: string): void }): ReactNode {

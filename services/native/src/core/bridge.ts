@@ -15,15 +15,20 @@
 /// session in the hidden component, the others are its `PushLink`'s calls. A
 /// runner somewhere else (ov-2022, runner/remote.ts) is dialed in two:
 /// `tunnelOpen` makes the WebRTC connection and `linkLogin` signs in over it.
-/// `linkEnroll` then enrolls the phone's session key.
-export const CORE_CALLS = ['glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'linkDial', 'linkRead', 'linkFollow', 'linkOlder', 'linkWrite', 'linkClose', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll'] as const
+/// `linkEnroll` then enrolls the phone's session key. `page*` are what a
+/// ticket's embedded pages ask the runner (ov-2072, runner/pages.ts).
+export const CORE_CALLS = [
+  'glacierWords', 'glacierNeeds', 'glacierBoard', 'glacierBoardWords', 'glacierTicketWords', 'terminalRules',
+  'linkDial', 'linkRead', 'linkFollow', 'linkOlder', 'linkWrite', 'linkClose', 'tunnelOpen', 'tunnelClose', 'linkLogin', 'linkEnroll',
+  'pageTerminals', 'pageAttach', 'pageWrite', 'pageResize', 'pageDetach', 'pageWriter', 'pageLeave', 'pageReview', 'pageApprovals', 'pageApprove',
+] as const
 export type CoreCall = (typeof CORE_CALLS)[number]
 
 /// How long a call may go unanswered (ms), where it isn't the default. A dial
 /// waits on sign-in, and a login on the passkey's sheet, which has two minutes
 /// (webauthn.ts); a follow is held by the runner while nothing changes
 /// (glacier-link.ts's FOLLOW_WAIT_MS, 20 s).
-const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, tunnelOpen: 60_000, linkLogin: 150_000, linkEnroll: 30_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000 }
+const TIMEOUTS: Partial<Record<CoreCall, number>> = { linkDial: 60_000, tunnelOpen: 60_000, linkLogin: 150_000, linkEnroll: 30_000, linkFollow: 45_000, linkRead: 30_000, linkOlder: 30_000, linkWrite: 30_000, pageReview: 60_000, pageApprovals: 30_000, pageApprove: 60_000 }
 
 /// What the hidden component answers: the function's JSON text, or why it
 /// couldn't, and how long the wasm took in the WebView (ms).

@@ -1,0 +1,114 @@
+/// A ticket's page in the app (ov-2072): the shared screen (shared/Ticket.tsx)
+/// under the navigator's header, with its Terminal and Changes drawn by the
+/// web client's own in locked pages (dom/pages.tsx).
+///
+/// The keyboard: the page gives up the height the keyboard covers, by
+/// measuring, so the message box, the terminal and the review's own fields stay
+/// above it. The window may have shrunk for the keyboard already (Android
+/// without edge to edge); then nothing is left to give up.
+
+import { useHeaderHeight } from '@react-navigation/elements'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { KeyboardAvoidingView, StyleSheet } from 'react-native'
+
+import type { Entity } from '@farcooler/glacier-core/protocol/messages'
+import { useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
+import { fill, pageOf, type TicketWords } from '@farcooler/glacier-core/select/ticket'
+import { age } from '../age'
+import type { RuleTable } from '../core/terminal-rules'
+import type { TerminalHandle } from '../dom/GlacierTerminal'
+import { ChangesPage, TerminalPage } from '../dom/pages'
+import { CHANGES_CALLS, pagePort, TERMINAL_CALLS, type PageRunner } from '../runner/pages'
+import { Ticket, type MenuAction } from '../shared/Ticket'
+import { useTheme } from '../shared/theme'
+import { ticketKit } from './ticket-kit'
+
+export interface TicketScreenProps {
+  ticket: string
+  workspace: string
+  tab: string | null
+  agent: string | null
+  /// Show a tab, of `agent`'s when it names one.
+  onTab(tab: string | null, agent?: string): void
+  words: TicketWords
+  thread: ThreadWords
+  rules: RuleTable
+  runner: PageRunner
+  /// The page is a phone's width.
+  narrow: boolean
+  notTaken: string
+  /// The header's title, once the ticket is read.
+  onKey(key: string): void
+  onReply(need: Entity<'need'>): void
+  /// This ticket's questions are on show here, or no longer.
+  onAsks(ticket: string | null): void
+  /// A question or the review's Approve here has the window's one primary, or no longer.
+  onPrimary(held: boolean): void
+}
+
+/// New Terminal opens a worktree and Copy link needs an address and a clipboard: the app has none of them yet.
+const OFFERS: readonly MenuAction[] = ['files']
+
+/// Where each ticket's review was left, for as long as the app runs: a page that closes takes its own storage with it.
+const kept = new Map<string, Record<string, string>>()
+let opened = 0
+
+export function TicketScreen(props: TicketScreenProps): ReactNode {
+  const { ticket, onAsks, words, rules, runner, narrow } = props
+  // The navigator hands in new functions with every draw; what is drawn from them here isn't new.
+  const latest = useRef(props)
+  latest.current = props
+  const onTab = useCallback((tab: string | null, agent?: string) => latest.current.onTab(tab, agent), [])
+  const t = useTheme()
+  const offset = useHeaderHeight()
+  // Its questions are Needs you's, which may not be on the stack, and its agent the pane's list's, which a phone hides.
+  useTopic({ kind: 'needs' })
+  useTopic({ kind: 'agents', workspace: props.workspace })
+  const key = useSelector(useMemo(() => state => pageOf(ticket)(state)?.key, [ticket]))
+  useEffect(() => { if (key) latest.current.onKey(key) }, [key])
+  const asked = useCallback((shown: boolean) => onAsks(shown ? ticket : null), [onAsks, ticket])
+  const primary = useCallback((held: boolean) => latest.current.onPrimary(held), [])
+  // A page taken away with its script can't say it let go.
+  useEffect(() => () => primary(false), [primary])
+  const terminal = useCallback((agent: Entity<'agent'>, page: Entity<'page'>) => (
+    <Terminal key={agent.terminal} terminal={agent.terminal} bar={fill(words.terminal.bar, { key: page.key })} typing={words.terminal.typing} rules={rules} runner={runner} />
+  ), [words, rules, runner])
+  const changes = useCallback((page: Entity<'page'>, files: boolean) => page.workspace && page.review ? (
+    <Changes key={`${page.worktree}:${files}`} workspace={page.workspace} ticket={ticket} files={files} links={page.review} narrow={narrow} closed={rules.said.closed!} runner={runner} onTab={onTab} onPrimary={primary} />
+  ) : null, [ticket, narrow, rules, runner, onTab, primary])
+  return (
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={offset} style={[styles.page, { backgroundColor: t.bgPanel }]}>
+      <Ticket kit={ticketKit} ticket={ticket} tab={props.tab} onTab={onTab} agent={props.agent} onTerminal={agent => onTab('terminal', agent)} words={words} thread={props.thread}
+        age={age} notTaken={() => props.notTaken} notStopped={word => props.thread.refused[word] ?? props.thread.notSent} onReply={props.onReply} onAsks={asked} onPrimary={primary} offers={OFFERS}
+        onMenu={async action => { if (action === 'files') onTab('files'); return true }} terminal={terminal} changes={changes} />
+    </KeyboardAvoidingView>
+  )
+}
+
+const useLink = (runner: PageRunner): number | null => useSyncExternalStore(runner.onLink, () => runner.link)
+
+function Terminal({ terminal, runner, ...props }: { terminal: string; bar: string; typing: string; rules: RuleTable; runner: PageRunner }): ReactNode {
+  const handle = useRef<TerminalHandle>(null)
+  const port = useMemo(() => pagePort(runner, String(++opened), TERMINAL_CALLS, { terminal }), [runner, terminal])
+  useEffect(() => {
+    const deaf = port.listen(heard => handle.current?.heard?.(heard))
+    return () => { deaf(); port.leave() }
+  }, [port])
+  return <TerminalPage ref={handle} {...props} terminal={terminal} link={useLink(runner)} ask={port.ask} style={styles.page} />
+}
+
+function Changes({ runner, onTab, onPrimary, ...props }: {
+  workspace: string; ticket: string; files: boolean; links: NonNullable<Entity<'page'>['review']>; narrow: boolean; closed: string; runner: PageRunner; onTab(tab: string): void; onPrimary(held: boolean): void
+}): ReactNode {
+  const { workspace, ticket } = props
+  const port = useMemo(() => pagePort(runner, String(++opened), CHANGES_CALLS, { workspace, ticket }), [runner, workspace, ticket])
+  const [first] = useState(() => kept.get(ticket) ?? {})
+  const keep = useCallback(async (key: string, value: string) => { kept.set(ticket, { ...kept.get(ticket), [key]: value }) }, [ticket])
+  const toTab = useCallback(async (tab: 'files' | 'changes') => onTab(tab), [onTab])
+  const primary = useCallback(async (held: boolean) => onPrimary(held), [onPrimary])
+  useEffect(() => () => onPrimary(false), [onPrimary])
+  return <ChangesPage {...props} primary={primary} link={useLink(runner)} kept={first} keep={keep} ask={port.ask} toTab={toTab} style={styles.page} />
+}
+
+const styles = StyleSheet.create({ page: { flex: 1 } })

@@ -18,7 +18,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 
 import { Button, EmptyState, Field, Icon, Skeleton, StatusGlyph } from '../../ui'
 import { VirtualList } from '../components/list/VirtualList'
-import { fill } from '../components/ticket-words'
+import { fill } from '@farcooler/glacier-core/select/ticket'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import type { PlanWrite } from '@farcooler/glacier-core/protocol/transport'
 import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'

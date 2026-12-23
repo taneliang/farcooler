@@ -34,6 +34,8 @@ export interface RunnerSource {
   readonly status: SourceStatus
   /// The workspace on show, as the connection keeps it (link.ts): a runner lost for a moment leaves its Board up.
   readonly workspace: string | null
+  /// The session a ticket's embedded pages ask (pages.ts), null while there is none.
+  readonly link: number | null
   onStatus(listener: () => void): () => void
   /// Try a connection that waits for the person (`stopped`), now that they asked.
   again?(): void
@@ -78,6 +80,7 @@ export function runnerSource(address: string, deps: SourceDeps): RunnerSource {
     address,
     get status() { return status },
     get workspace() { return connection?.workspace ?? null },
+    get link() { return connection?.link ?? null },
     onStatus(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

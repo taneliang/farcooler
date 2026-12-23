@@ -34,6 +34,7 @@ A screen never calls the runner. It never reads `Store` except through a selecto
 A screen ported to React Native is one screen for the web, Android and iOS (ov-2005; the owner's "one codebase", Dec 18). It lives in `services/native/src/shared/`, draws with React Native's primitives, and on the web runs through react-native-web. Needs you is the first (`services/native/src/shared/Needs.tsx`) and the Board the second (`Board.tsx`, ov-2071), with the same store, selectors, actions and words as every screen here. What a platform draws its own way it takes as a kit from its host. The web's are `screens/needs-kit.tsx` and `screens/board-kit.tsx`: `VirtualList` (one tab stop, J / K, `listbox`), the status glyph from the sprite, the tabs and the skeleton. The app's are a `FlatList`, a dot, a segmented control and a spinner.
 
 - The web imports it as `@farcooler/screens/<file>`, from the `screens` layer, and from `shell` for the one frame (`Frame.tsx`, ov-2025). `tsconfig.json`'s `paths` (tsc, esbuild), `scripts/glacier-core.mjs` (the build and vitest) and `services/native/metro.config.js` map it. When the web bundles it, its own `react` and `react-native` come from `services/web`'s `node_modules`: the folder's `tsconfig.json` says so to esbuild. The web's type check reads `react-native` as `src/client/react-native.d.ts`; `services/native`'s `npm run typecheck` checks the screen against React Native's own types.
+- A ticket's page is another (ov-2072, `shared/Ticket.tsx`, with `screens/ticket-kit.tsx`). Its Activity is a screenful of rows drawn again on every switch, so their parts are `plain.ts`'s `box` and `words`: plain elements on the web, React Native's in the app.
 - `web.ts` says whether a bundle is the web client. Metro's never is, so it gets `web.app.ts`: the app's own web export (for screenshots) draws natively.
 - On the web each element carries the classes `glacier.css` and `components.css` draw, and its `data-` attributes, so the page looks as the rest of Glacier does. Natively it takes `theme.ts`, written from the same tokens.
 - react-native-web would write its CSS into a `<style>` element, which the page's `style-src` refuses. `components/rnw/sheet.ts` gives it a constructed sheet instead, which the policy doesn't cover, with every rule in a layer under ours. `glacier.css` reverts its element resets (React Native's flex column, the system font in black) inside a shared screen (`.g-rn`).
@@ -105,7 +106,7 @@ The frame renders on the route, the width, the pane's mode and the palette. A li
 
 ## A ticket's page
 
-`screens/Ticket.tsx` (ov-1757) draws one ticket and the agent on it, with every word from the core's `glacier_ticket`. It reads three topics, each only on its own event:
+`services/native/src/shared/Ticket.tsx` (ov-1757, one screen for the web and the app since ov-2072) draws one ticket and the agent on it, with every word from the core's `glacier_ticket`. It reads three topics, each only on its own event:
 
 | Topic | Holds | Read |
 |---|---|---|
@@ -113,10 +114,11 @@ The frame renders on the route, the width, the pane's mode and the palette. A li
 | `thread:<terminal>` | The agent's rows, as the orchestrator's thread has them | Open whatever the tab, so switching tabs reads nothing |
 | `changed:<id>:<worktree>` | How many files it changes | Apart from the page, for git can be slow |
 
-- **Activity** (`screens/Activity.tsx`) is one `VirtualList` of lines, worked out by `select/ticket.ts`: rows and notes in the order they happened, then the open questions. The two histories reach back to different times, so lines older than the nearer one's start are held back until it has been paged past them. History only ever arrives above what is drawn.
+- **Activity** is one virtualized list of lines (`VirtualList`; a `FlatList` in the app), worked out by `select/ticket.ts`: rows and notes in the order they happened, then the open questions. The two histories reach back to different times, so lines older than the nearer one's start are held back until it has been paged past them. History only ever arrives above what is drawn.
 - **Terminal** is made when its tab opens and disposed when it closes. The page asks for the pane's width meanwhile (`holdPane`), so the pane is its rail, and leaving gives it back.
 - **Changes** is today's review, unchanged.
-- This layer never touches xterm or the review: `glacier-ticket.tsx` gives the page hosts to put them in, and `app.ts` mounts them (`mountTerminal`, `mountChanges`).
+- This layer never touches xterm or the review: `glacier-ticket.tsx` gives the page hosts to put them in, and `app.ts` mounts them (`mountTerminal`, `mountChanges`). The app embeds the same two in locked pages (`services/native/src/dom/GlacierTerminal.tsx`, `GlacierChanges.tsx`), which reach the runner only through `services/native/src/runner/pages.ts`. So `terminal.ts` takes the core's decisions on typing from its host, and `review-screen.ts` may be given its storage.
+- The message box, a question's card and a reply's Markdown stay DOM (`Composer.tsx`, `Thread.tsx`), in the page's kit: the orchestrator's pane draws the same ones, until it is ported.
 - A question on the open ticket is answered on its page, so the pane says it in one line.
 
 ## Sync: one subscription layer
@@ -288,7 +290,7 @@ ov-1760 follows this. The lint's baseline (`scripts/glacier-lint-baseline.json`)
 | The orchestrator side pane, `chat*.ts`, `agent-pane.ts`, `panes.ts`, `workspace-panes.ts`, `workspace-layout.ts` | `screens/Orchestrator.tsx` in the pane. Done: all are deleted, with the split and the Chat / Raw switch. `shortcuts.ts` draws the key map. The banners became toasts (`notices.ts`) | ov-1743, ov-1760 |
 | `needs.ts`, `needs-view.ts`, `needs-present.ts`, Needs You's part of `app.ts` (`NEEDS_POLL_MS`, `fleet`, `drawNeeds`) | Needs you. Done: `needs-view.ts`, the Needs You poll, the Plan's Needs You section and the footer count are gone. `fleet` stays for the runners it dials behind the one in front (their notes show on the screen) | ov-1755 (ov-1760) |
 | `ticket-book.ts`, `ticket-cards.ts` (the Board's part) | Board (`services/native/src/shared/Board.tsx`) | ov-1756 |
-| `detail.ts`, `detail-view.ts`, `board-screen.ts` | A ticket's page (`screens/Ticket.tsx`, `screens/Activity.tsx`). Done: the three are deleted | ov-1757 |
+| `detail.ts`, `detail-view.ts`, `board-screen.ts` | A ticket's page (the shared `Ticket.tsx`, ov-2072). Done: the three are deleted | ov-1757 |
 | `work-screen.ts` as the Terminals view | Agents in the sidebar; a ticket's agent is its ticket's Terminal tab, and a shell, the orchestrator and an agent with no ticket have a page of their own (`screens/TerminalPage.tsx`). Done: `work-screen.ts` keeps the reads, Start Work and the lost terminals' sheet, and draws no list | ov-1760 |
 | `plan.ts`, `plan-tab.ts`, `plan-view.ts`, `plan-list.ts`, `plan-column.ts`, `plan-present.ts` | Plan (`screens/Plan.tsx`, `glacier-plan-link.ts`). Done: all but `plan-list.ts` are deleted. It keeps the drag dialog that the Plan's Reorder opens | ov-1758 |
 | The Plan's landing cards, `engine-view.ts`'s landing groups and earlier landings | Landings (`screens/Landings.tsx`). Done: the Plan and the Engine draw no landing. `plan.get`'s view still carries the groups, for the CLI and the other apps | ov-1759 |

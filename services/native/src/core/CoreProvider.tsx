@@ -17,6 +17,7 @@ import { StyleSheet, View } from 'react-native'
 
 import type { CoreHandle } from '../dom/GlacierCore'
 import { CorePage } from '../dom/pages'
+import type { Heard } from '../runner/pages'
 import type { RemoteHost } from '../runner/remote'
 import { makeWires, type Socket, type WireAt, type Wires } from '../runner/wire'
 import { makeBridge, type Answer, type Bridge } from './bridge'
@@ -27,6 +28,8 @@ export interface RunnerHost {
   readonly wires: Wires
   readonly events: Set<(link: number, json: string) => void>
   remote: RemoteHost | null
+  /// What each session tells the embedded pages (runner/pages.ts).
+  readonly pages: Set<(link: number, heard: Heard) => void>
 }
 
 type CoreValue = Bridge & { runner: RunnerHost }
@@ -55,6 +58,7 @@ export function CoreProvider({ children }: { children: ReactNode }): ReactNode {
       at: null,
       remote: null,
       events: new Set(),
+      pages: new Set(),
       wires: makeWires(() => runner.at, socket, (id, data) => handle.current?.wire?.(id, data)),
     }
     return Object.assign(bridge, { runner })
@@ -72,11 +76,14 @@ export function CoreProvider({ children }: { children: ReactNode }): ReactNode {
   const relay = useCallback(async (route: string, body: string) => await value.runner.remote?.relay(route, JSON.parse(body)) ?? { status: 403, body: null }, [value])
   const passkeySign = useCallback(async (login: number, data: string) => await value.runner.remote?.passkeySign(login, data) ?? { error: 'refused' }, [value])
   const sessionSign = useCallback(async (login: number, data: string) => await value.runner.remote?.sessionSign(login, data) ?? { error: 'refused' }, [value])
+  const page = useCallback(async (link: number, heard: Heard) => {
+    for (const listener of [...value.runner.pages]) listener(link, heard)
+  }, [value])
   return (
     <CoreContext.Provider value={value}>
       {children}
       <View style={styles.hidden} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <CorePage ref={handle} answer={answer} ready={ready} failed={failed} wireOpen={wireOpen} wireSend={wireSend} wireClose={wireClose} event={event}
+        <CorePage ref={handle} answer={answer} ready={ready} failed={failed} wireOpen={wireOpen} wireSend={wireSend} wireClose={wireClose} event={event} page={page}
           relay={relay} passkeySign={passkeySign} sessionSign={sessionSign}
           style={styles.page} />
       </View>

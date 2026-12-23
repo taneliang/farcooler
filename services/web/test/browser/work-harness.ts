@@ -1,4 +1,4 @@
-import init, { glacierTicketWords, workFailure, workView, type WebRunner } from 'fc-web'
+import init, { glacierTicketWords, terminalInputChange, terminalKeyAction, workFailure, workView, type WebRunner } from 'fc-web'
 import { mountTicketTerminal, type TicketTerminal } from '../../src/client/ticket-terminal'
 import { optionLabel } from '../../src/client/scope'
 import { mountWork } from '../../src/client/work-screen'
@@ -196,6 +196,7 @@ frameStore.handle({
     const view = mountTicketTerminal(host, at.terminal, {
       current: front,
       failure: ({ message, code }) => workFailure(message, code ?? '', ''),
+      rules: { inputChange: terminalInputChange, keyAction: terminalKeyAction },
       ended: () => screen.streamEnded(at.terminal),
       viewing: reason => queueMicrotask(() => screen.viewing(at.terminal, reason)),
     }, at)

@@ -5,7 +5,7 @@
 /// runner is scripted. The words are the wasm core's. frame-harness.tsx finds
 /// it on `window`, so its other checks load neither this nor the wasm.
 
-import init, { glacierTicketWords } from 'fc-web'
+import init, { glacierTicketWords, terminalInputChange, terminalKeyAction } from 'fc-web'
 import type { ReactNode } from 'react'
 
 import type { MemoryRunner, Route } from '../../src/client/glacier/app'
@@ -155,7 +155,7 @@ ticketStore.handle({
   openWorktree: id => told.asked.push(`worktree ${id}`),
   tool: tool => told.asked.push(`tool ${tool}`),
   mountTerminal(host, at) {
-    const view = mountTicketTerminal(host, at.terminal, { current: () => wasm as never, failure: error => error.message }, at)
+    const view = mountTicketTerminal(host, at.terminal, { current: () => wasm as never, failure: error => error.message, rules: { inputChange: terminalInputChange, keyAction: terminalKeyAction } }, at)
     return () => view.dispose()
   },
   mountChanges(host, at) {

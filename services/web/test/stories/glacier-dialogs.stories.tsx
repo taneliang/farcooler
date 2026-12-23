@@ -1,14 +1,14 @@
-/// Glacier's own dialogs: a terminal's Rename and Close (Ticket.tsx), a landing's repair (Landings.tsx) and the
+/// Glacier's own dialogs: a terminal's Rename and Close (ticket-kit.tsx), a landing's repair (Landings.tsx) and the
 /// keyboard map (Shell.tsx), each with what they call stood in for.
 
 import { useState, type ReactNode } from 'react'
 
 import { GlacierContext, type Glacier } from '@farcooler/glacier-core/select/hooks'
 import { RepairQuestion } from '../../src/client/glacier/screens/Landings'
-import { TerminalDialog } from '../../src/client/glacier/screens/Ticket'
+import { TerminalDialog } from '../../src/client/glacier/screens/ticket-kit'
 import { KeyMap } from '../../src/client/glacier/shell/Shell'
 import type { ShellWords } from '../../src/client/glacier/shell/words'
-import type { TicketWords } from '../../src/client/glacier/components/ticket-words'
+import type { TicketWords } from '@farcooler/glacier-core/select/ticket'
 import type { Entity } from '@farcooler/glacier-core/protocol/messages'
 import { Button, Dialog } from '../../src/client/ui'
 import { landings, LANDINGS_WORDS, REPAIRS } from '../browser/landings-fixture'

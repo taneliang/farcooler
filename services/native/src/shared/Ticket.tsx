@@ -1,0 +1,627 @@
+/// A ticket's page (ov-1757; ov-1751 §3, ticket.html), the one screen
+/// (ov-2072): where you follow one agent. React Native primitives, drawn
+/// natively on Android and iOS and through react-native-web on the web. The
+/// title, the state line, then four tabs: Activity, Terminal, Brief and
+/// Changes. On the web a head is above them (Back to the Board, Stop, ⋯);
+/// natively the navigator's header is, and Stop and ⋯ are beside the title.
+/// Above 1440 px the Brief stands beside the Activity and has no tab.
+///
+/// - The page reads `ticket:<id>` (its record and newest notes) and, while an
+///   agent is on it, that agent's thread. Both stay open whatever the tab, so
+///   switching tabs reads nothing; a change arrives as the runner's event.
+/// - A ticket can have several agents. Everything here (the thread, the
+///   Terminal tab, the composer, Stop, Rename, Close, Restart) is about one:
+///   the one asked for (`agent`), else the newest (`agentOfTicket`).
+/// - With no agent on it, the Terminal tab offers to start one (ov-2033), and
+///   its terminal takes the offer's place there once it runs.
+/// - Terminal and Changes are the caller's to draw (`terminal`, `changes`):
+///   pages of the web's own, which the app embeds. A terminal is made when its
+///   tab opens and gone when it closes, and this screen never touches one.
+/// - The composer messages the agent while one runs, and adds a note when
+///   none does; its placeholder says which. A browser that may only look has
+///   no composer, Stop, Terminal or Changes.
+///
+/// What differs by platform is the kit the host hands in (`TicketKit`), and
+/// the look, as in Needs.tsx. The Activity's rows are plain elements on the
+/// web (plain.ts): a screen of them is drawn on every switch, in 16 ms.
+///
+/// Every word is the core's: the entities' own, and `words`.
+
+import { createElement, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode } from 'react'
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+
+import type { Entity, Press, Topic } from '@farcooler/glacier-core/protocol/messages'
+import { agentOf, agentOfTicket, glyphOf, launchOf } from '@farcooler/glacier-core/select/agents'
+import { rowOf } from '@farcooler/glacier-core/select/board'
+import { Minutes, useAge } from '@farcooler/glacier-core/select/clock'
+import { useCompose, type Compose } from '@farcooler/glacier-core/select/compose'
+import { useGlacier, useSelector, useTopic } from '@farcooler/glacier-core/select/hooks'
+import { BRIEF_BESIDE_MIN } from '@farcooler/glacier-core/select/layout'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
+import { activityView, changedFiles, fill, noteOf, pageOf, sameActivity, type ActivityView, type TicketWords } from '@farcooler/glacier-core/select/ticket'
+import type { Refusal } from '@farcooler/glacier-core/store/store'
+import { look } from './look'
+import { box, words as say } from './plain'
+import { useTheme, type Theme } from './theme'
+import { WEB } from './web'
+
+export const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
+
+type Page = Entity<'page'>
+type Agent = Entity<'agent'>
+type Glyph = Agent['glyph']
+
+/// What a question's card is told by the page around it.
+export interface Asks {
+  /// The pane's words, for its Reply.
+  words?: ThreadWords
+  /// The question is another ticket's, open elsewhere.
+  openOnNeeds(need: Entity<'need'>): boolean
+  /// An answer that sends nothing (the agent's terminal, a review's changes) opens a tab, when the page has it.
+  hasPlace(press: Press): boolean
+  onPlace(press: Press): void
+  onPrimary(held: boolean): void
+  onReply(need: Entity<'need'>): void
+  notTaken(refusal: Refusal): string
+  age(ms: number): string
+}
+
+export interface ActivityListProps {
+  /// The list's accessible name.
+  label: string
+  /// The lines, oldest first: the list starts at the newest and stays there as they arrive.
+  lines: readonly string[]
+  row(index: number, active: boolean): ReactNode
+  /// The keyboard's row, by its line.
+  activeKey: string | null
+  onActive(line: string): void
+  /// Enter on the keyboard's row.
+  onOpen(index: number): void
+  /// The view is near the oldest line: page older ones in.
+  onNearStart(): void
+}
+
+export type MenuEntry =
+  | { separator: true; id: string }
+  | { separator?: false; id: string; label: string; icon: 'workflow' | 'file-text' | 'link' | 'pencil' | 'x'; danger?: boolean }
+
+export interface TicketDialogProps {
+  title: string
+  primary: string
+  busy: boolean
+  disabled: boolean
+  /// One field, or a sentence; `failed` is why the last try didn't do it.
+  field?: { label: string; value: string; onChange(value: string): void }
+  body?: string
+  failed: string | null
+  onClose(): void
+  onSubmit(): void
+}
+
+/// What each platform draws its own way.
+export interface TicketKit {
+  List: ComponentType<ActivityListProps>
+  /// What a row says and the files it draws: a reply is Markdown, anything else as written.
+  Body: ComponentType<{ row: Entity<'row'>; terminal: string | null; words?: ThreadWords; active: boolean }>
+  Question: ComponentType<{ id: string; active: boolean; asks: Asks }>
+  /// The message box and its Send. Its state is glacier-core's (select/compose.ts); the box is the platform's.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  Composer: ComponentType<{ compose: Compose<any>; label: string; sendLabel: string }>
+  Tabs: ComponentType<{ label: string; items: readonly { id: string; label: string; count?: number }[]; value: string; onChange(tab: string): void }>
+  Menu: ComponentType<{ label: string; entries: readonly MenuEntry[]; onSelect(id: string): void }>
+  Dialog: ComponentType<TicketDialogProps>
+  Picker: ComponentType<{ label: string; items: readonly { id: string; label: string; unavailable?: boolean }[]; value: string; disabled: boolean; onChange(id: string): void }>
+  Button: ComponentType<{ label: string; name?: string; tip?: string; ghost?: boolean; retry?: boolean; disabled?: boolean; loading?: boolean; onPress(): void }>
+  Back: ComponentType<{ label: string; onPress(): void }>
+  /// A box that scrolls, with a name.
+  Scroll: ComponentType<{ className: string; label?: string; children: ReactNode }>
+  Glyph: ComponentType<{ status: Glyph; progress?: number; label?: string; tip?: boolean }>
+  Icon: ComponentType<{ of: NonNullable<Entity<'row'>['icon']> | 'message-square' }>
+  Loading: ComponentType<{ label: string }>
+}
+
+export type MenuAction = 'worktree' | 'files' | 'copy'
+
+export interface TicketProps {
+  kit: TicketKit
+  /// The ticket, by id, and the runner it is on when that isn't the one in front.
+  ticket: string
+  runner?: string
+  /// The tab showing, by the core's id; null for Activity. `files` is Changes at its file browser.
+  tab: string | null
+  onTab(tab: string | null): void
+  /// The agent asked for, by its terminal, and a question's Open Terminal: that terminal's tab.
+  agent: string | null
+  onTerminal(terminal: string): void
+  words: TicketWords
+  /// The pane's words, for a question's card.
+  thread?: ThreadWords
+  /// Where the web's crumb goes, and its name.
+  crumb?: { label: string; href?: string; go(): void }
+  /// Back, as a phone's arrow and its name, on the web.
+  back?: { label: string; go(): void }
+  phone?: boolean
+  age(ms: number): string
+  notTaken?(refusal: Refusal): string
+  notStopped?(word: string): string
+  /// A question's Reply: where it is written (Needs you).
+  onReply?(need: Entity<'need'>): void
+  /// A question here starts or stops holding the window's one primary, and the questions start or stop being drawn.
+  onPrimary?(held: boolean): void
+  onAsks?(shown: boolean): void
+  /// The ticket's worktree while the page is open, for a New Terminal opened from it; null for none.
+  onWorktree?(worktree: string | null): void
+  /// What of the ⋯ menu's own actions the host can do: all of them when it doesn't say.
+  offers?: readonly MenuAction[]
+  /// Resolves whether it was done: Copy link says so only then.
+  onMenu(action: MenuAction, page: Page): Promise<boolean>
+  /// The agent's terminal, drawn while its tab is open.
+  terminal(agent: Agent, page: Page): ReactNode
+  /// The review, at the changes or at the files.
+  changes(page: Page, files: boolean): ReactNode
+}
+
+const onResize = (notify: () => void): (() => void) => {
+  window.addEventListener('resize', notify)
+  return () => window.removeEventListener('resize', notify)
+}
+const beside = (): boolean => window.innerWidth >= BRIEF_BESIDE_MIN
+/// No iPad is as wide as the web's Brief needs.
+const useBeside: () => boolean = WEB ? () => useSyncExternalStore(onResize, beside, beside) : () => false
+
+/// An element of one kind on the web, in the browser's own tag, and a Text natively.
+const text = (tag: string, style: object | undefined, web?: Record<string, unknown>, ...children: ReactNode[]): ReactElement =>
+  WEB ? createElement(tag, web, ...children) : createElement(Text, { style, selectable: true }, ...children)
+
+export function Ticket(props: TicketProps): ReactNode {
+  const { ticket, runner = '', words, kit, phone, onTab, agent: chosen } = props
+  const { actions } = useGlacier()
+  const s = stylesFor(useTheme())
+  const topic = useMemo(() => ({ kind: 'ticket', id: ticket, ...(runner ? { runner } : {}) }) as const, [ticket, runner])
+  useTopic(topic)
+  const page = useSelector(useMemo(() => pageOf(ticket), [ticket]))
+  const agentId = useSelector(useMemo(() => agentOfTicket(runner ? null : ticket, chosen), [ticket, runner, chosen]))
+  const agent = useSelector(useMemo(() => agentOf(agentId ?? ''), [agentId]))
+  const terminal = agent?.terminal ?? null
+  useTopic(terminal ? { kind: 'thread', terminal } : null)
+  const review = page?.review
+  const counted = page?.worktree && review?.changes ? { kind: 'changed', ticket, worktree: page.worktree } as const : null
+  useTopic(counted)
+  const files = useSelector(useMemo(() => changedFiles(ticket), [ticket]))
+  const wide = useBeside() && !phone
+
+  // Opened: read on every device, as far as the runner's clock had it.
+  const seen = page?.seen
+  const workspace = page?.workspace
+  useEffect(() => {
+    if (seen && workspace) actions.seen(workspace, ticket, seen)
+  }, [actions, seen, workspace, ticket])
+
+  const { onWorktree } = props
+  const worktree = page?.worktree ?? null
+  useEffect(() => {
+    onWorktree?.(worktree)
+    return () => onWorktree?.(null)
+  }, [onWorktree, worktree])
+
+  const tabs = useMemo(() => (page?.tabs ?? []).filter(tab => !(wide && tab.id === 'brief'))
+    .map(tab => (tab.id === 'changes' && files ? { ...tab, count: files } : tab)), [page?.tabs, wide, files])
+  // A tab this ticket doesn't offer (a link to Changes, to a reader; Brief once it is beside) is the first.
+  const asked = props.tab === 'files' && review?.files ? 'files' : props.tab
+  const lit = asked === 'files' ? 'changes' : asked
+  const tab = asked === 'files' ? 'files' : tabs.find(each => each.id === lit)?.id ?? 'activity'
+
+  const view = useSelector(useMemo(
+    () => activityView(ticket, terminal, { ticket: `ticket:${ticket}${runner ? `@${runner}` : ''}`, thread: terminal && `thread:${terminal}` }, runner),
+    [ticket, terminal, runner]), sameActivity)
+  const running = !!agent && !agent.stopped
+  // Each is about the agent it was asked of, whichever the page shows by then.
+  const [notStopped, setNotStopped] = useState<{ terminal: string; words: string } | null>(null)
+  const stop = async (): Promise<void> => {
+    if (!terminal) return
+    setNotStopped(null)
+    const word = await actions.stop(terminal)
+    const words = word === null ? undefined : props.notStopped?.(word)
+    if (words) setNotStopped({ terminal, words })
+  }
+  const [dialog, setDialog] = useState<{ what: 'rename' | 'close'; agent: Agent } | null>(null)
+  const [copied, setCopied] = useState(0)
+
+  if (page?.missing) {
+    return (
+      <View {...look(s.screen, { c: 'g-screen g-ticket-page g-rn', role: 'region', data: { phone: phone || undefined } })}>
+        {WEB && <Head {...props} title="" />}
+        <View {...look(s.body, { c: 'g-ticket-body' })}><Empty title={page.missing} s={s} /></View>
+      </View>
+    )
+  }
+
+  const entries: MenuEntry[] = []
+  if (page) {
+    const { menu } = words
+    const does = (action: MenuAction): boolean => !props.offers || props.offers.includes(action)
+    if (page.worktree && does('worktree')) entries.push({ id: 'worktree', label: menu.worktree, icon: 'workflow' })
+    if (review?.files && does('files')) entries.push({ id: 'files', label: menu.files, icon: 'file-text' })
+    if (does('copy')) entries.push({ id: 'copy', label: menu.copy, icon: 'link' })
+    if (agent && page.control) {
+      if (entries.length) entries.push({ separator: true, id: 'line' })
+      entries.push({ id: 'rename', label: menu.rename, icon: 'pencil' }, { id: 'close', label: menu.close, icon: 'x', danger: true })
+    }
+  }
+  // The terminal takes the keyboard, so its tab names the agent it opened on: another one starting or stopping can't
+  // put a different terminal under what is being typed.
+  const openTab = (id: string): void => {
+    if (id === 'terminal' && terminal) props.onTerminal(terminal)
+    else onTab(id === 'activity' ? null : id)
+  }
+  const choose = (id: string): void => {
+    if (id === 'rename' || id === 'close') return agent && setDialog({ what: id, agent })
+    if (page) void props.onMenu(id as MenuAction, page).then(done => { if (id === 'copy') setCopied(n => (done ? n + 1 : 0)) })
+  }
+  const controls = <>
+    {copied > 0 && <Text key={copied} {...look(s.muted, { c: 'g-copied', role: 'status' })}>{words.copied}</Text>}
+    {running && view.working && page?.control && <kit.Button ghost tip={words.stopTip} label={words.stop} onPress={() => void stop()} />}
+    {entries.length > 0 && <kit.Menu label={words.more} entries={entries} onSelect={choose} />}
+  </>
+  return (
+    <View {...look(s.screen, { c: 'g-screen g-ticket-page g-rn', role: 'region', 'aria-labelledby': 'g-ticket-key', 'aria-busy': !page || undefined, data: { phone: phone || undefined, tab } })}>
+      {WEB && <Head {...props} title={page?.key ?? ''}>{controls}</Head>}
+      {!page ? <kit.Loading label={words.loading} /> : <>
+        {WEB ? <Text {...look(undefined, { c: 'g-ticket-title', role: 'heading', 'aria-level': 2 })}>{page.title}</Text>
+          : <View style={s.top}><Text style={s.title} accessibilityRole="header">{page.title}</Text>{controls}</View>}
+        <Minutes><StateLine page={page} agent={agent} age={props.age} kit={kit} s={s} /></Minutes>
+        {notStopped && notStopped.terminal === terminal && view.working && <Text {...look(s.failed, { c: 'g-not-sent', role: 'alert' })}>{notStopped.words}</Text>}
+        <View {...look(s.tabs, { c: 'g-ticket-tabs' })}><kit.Tabs label={words.tabs} items={tabs} value={lit === 'changes' ? 'changes' : tab} onChange={openTab} /></View>
+        <View {...look(s.body, { c: 'g-ticket-body', role: 'tabpanel', 'aria-label': tabs.find(each => each.id === lit)?.label ?? tabs[0]?.label })}>
+          {tab === 'activity' && (
+            <View {...look(s.body, { c: 'g-ticket-split', data: { wide: wide || undefined } })}>
+              {wide && <Brief page={page} words={words} kit={kit} s={s} />}
+              <View {...look(s.body, { c: 'g-ticket-activity' })}>
+                <Activity key={terminal ?? ''} ticket={ticket} topic={topic} terminal={terminal} view={view} words={words} thread={props.thread} age={props.age} kit={kit} s={s}
+                  notTaken={props.notTaken} onPrimary={props.onPrimary} onAsks={props.onAsks} onReply={props.onReply} places={page.tabs} onTab={onTab} onTerminal={props.onTerminal} />
+                {agent?.stopped && <Stopped agent={agent} kit={kit} s={s} />}
+                {page.control && <TicketComposer ticket={ticket} runner={runner} page={page} agent={running ? agent : undefined} words={words} kit={kit} s={s} />}
+              </View>
+            </View>
+          )}
+          {tab === 'brief' && <Brief page={page} words={words} kit={kit} s={s} />}
+          {tab === 'terminal' && (running ? props.terminal(agent, page)
+            : agent ? <Stopped agent={agent} kit={kit} s={s} />
+              : page.start ? <StartAgent ticket={ticket} start={page.start} line={words.terminal.none} kit={kit} s={s} /> : <Empty title={words.terminal.none} s={s} />)}
+          {(tab === 'changes' || tab === 'files') && props.changes(page, tab === 'files')}
+        </View>
+        {dialog && <TerminalDialog key={dialog.what} what={dialog.what} agent={dialog.agent} words={words} kit={kit} onClose={() => setDialog(null)} />}
+      </>}
+    </View>
+  )
+}
+
+/// The web's head: on a desktop the Board, then the ticket's key; on a phone
+/// Back and the key, in the top bar's place.
+function Head(props: Pick<TicketProps, 'crumb' | 'back' | 'phone' | 'kit'> & { title: string; children?: ReactNode }): ReactNode {
+  const { crumb, back, phone, kit } = props
+  return (
+    <View {...look(undefined, { c: 'g-head g-ticket-head', data: { drag: true } })}>
+      {phone ? back && <kit.Back label={back.label} onPress={back.go} /> : crumb && <>
+        <Text {...look(undefined, {
+          c: 'g-crumb', href: crumb.href,
+          onClick: (event: MouseEvent) => {
+            if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            crumb.go()
+          },
+        })}>{crumb.label}</Text>
+        {props.title ? <Text {...look(undefined, { c: 'g-crumb-sep', 'aria-hidden': true })}>/</Text> : null}
+      </>}
+      <Text {...look(undefined, { role: 'heading', 'aria-level': 1, nativeID: 'g-ticket-key' })}>{props.title}</Text>
+      <View {...look(undefined, { c: 'g-ticket-actions' })}>{props.children}</View>
+    </View>
+  )
+}
+
+/// What an empty place says.
+function Empty({ title, s }: { title: string; s: Styles }): ReactNode {
+  return <View {...look(s.empty, { c: 'ui-empty' })}><Text {...look(s.muted, { c: 'ui-empty-title', role: 'paragraph' })}>{title}</Text></View>
+}
+
+/// Where the ticket is: the agent's own line while one builds it, else the
+/// board's; which agent; the branch; and since when.
+function StateLine({ page, agent, age, kit, s }: { page: Page; agent?: Agent; age(ms: number): string; kit: TicketKit; s: Styles }): ReactNode {
+  const glyph = useSelector(useMemo(() => glyphOf(agent?.id ?? ''), [agent?.id]))
+  const own = page.live && agent && glyph
+  const state = own ? (glyph === agent.glyph ? agent.doing : agent.calmDoing ?? agent.doing) ?? page.state : page.state
+  return (
+    <View {...look(s.meta, { c: 'g-ticket-meta' })}>
+      {box(s.state, { className: 'g-ticket-state' },
+        <kit.Glyph key="glyph" status={own ? glyph : page.glyph} progress={own ? agent.progress : undefined} label={state} tip={false} />, say(s.stateText, undefined, state))}
+      {agent && say(s.muted, undefined, agent.harness ?? agent.label)}
+      {page.branch && say(s.muted, { className: 'g-ticket-branch' }, page.branch)}
+      {page.since && <Since since={page.since} age={age} s={s} />}
+    </View>
+  )
+}
+
+function Since({ since, age, s }: { since: NonNullable<Page['since']>; age(ms: number): string; s: Styles }): ReactNode {
+  const old = useAge(age, since.at)
+  // The core's word for under a minute has no number in it, and no place in "… ago".
+  return say(s.muted, undefined, /^\d/.test(old) ? fill(since.ago, { age: old }) : since.now)
+}
+
+function Brief({ page, words, kit, s }: { page: Page; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
+  /// A list's line: the web's own bullet, or one drawn here. Whether a criterion is met is said to a screen reader.
+  const item = (key: number, line: string, met?: boolean): ReactNode => WEB
+    ? <Text key={key} {...look(undefined, { role: 'listitem', data: { met: met || undefined } })}>
+      {line}{met !== undefined && say(undefined, { className: 'g-said' }, met ? words.done : words.open)}
+    </Text>
+    : <View key={key} style={s.item} accessible accessibilityLabel={met === undefined ? line : `${line}, ${met ? words.done : words.open}`}>
+      <Text style={met ? s.met : s.mark}>{met === undefined ? '•' : met ? '✓' : '○'}</Text>
+      <Text style={[s.text, s.fill, met && s.muted]}>{line}</Text>
+    </View>
+  return (
+    <kit.Scroll className="g-brief" label={page.tabs.find(tab => tab.id === 'brief')?.label}>
+      {page.brief.map(section => (
+        <View key={section.id} {...look(s.section, { c: 'g-brief-part' })}>
+          <Text {...look(s.sectionHead, { role: 'heading', 'aria-level': 3 })} accessibilityRole={WEB ? undefined : 'header'}>{section.title}</Text>
+          {section.lines && (section.lines.length === 1
+            ? <Text {...look(section.quiet ? s.muted : s.text, { role: 'paragraph', data: { quiet: section.quiet || undefined } })} selectable={WEB ? undefined : true}>{section.lines[0]}</Text>
+            : <View {...look(s.items, { role: 'list' })}>{section.lines.map((line, i) => item(i, line))}</View>)}
+          {section.criteria && <View {...look(s.items, { role: 'list' })}>{section.criteria.map((each, i) => item(i, each.text, each.met))}</View>}
+        </View>
+      ))}
+    </kit.Scroll>
+  )
+}
+
+/// No agent on the ticket: why its terminal isn't here, and Start agent with the one picked (ov-2033). It opens in the
+/// ticket's worktree, or in one the core makes and names for the ticket.
+function StartAgent({ ticket, start, line, kit, s }: { ticket: string; start: NonNullable<Page['start']>; line: string; kit: TicketKit; s: Styles }): ReactNode {
+  const { actions } = useGlacier()
+  const launch = useSelector(useMemo(() => launchOf(ticket), [ticket]))
+  const [picked, pick] = useState<string | null>(null)
+  // With none to pick, the first still names itself: a value no option has draws an empty box.
+  const agent = picked ?? (start.agents.find(each => !each.unavailable) ?? start.agents[0])?.id ?? ''
+  const off = !!start.refused || !!launch?.sending
+  return (
+    <Seat line={line} why={start.refused} failed={launch?.failed} s={s}>
+      <kit.Button label={start.label} disabled={off} loading={launch?.sending} onPress={() => void actions.startAgent(ticket, agent)} />
+      <kit.Picker label={start.agent} items={start.agents} value={agent} disabled={off} onChange={pick} />
+    </Seat>
+  )
+}
+
+/// An agent that stopped: its state, and the one action that brings it back.
+function Stopped({ agent, kit, s }: { agent: Agent; kit: TicketKit; s: Styles }): ReactNode {
+  const { actions } = useGlacier()
+  const launch = useSelector(useMemo(() => launchOf(agent.terminal), [agent.terminal]))
+  const restart = agent.stopped?.restart
+  return (
+    <Seat line={`${agent.label} · ${agent.stopped?.state}`} why={restart?.refused} failed={launch?.failed} s={s}>
+      {restart && <kit.Button label={restart.label} name={restart.name} disabled={!!restart.refused} loading={launch?.sending} onPress={() => void actions.restart(agent.terminal)} />}
+    </Seat>
+  )
+}
+
+function Seat({ line, why, failed, s, children }: { line: string; why?: string; failed?: string | null; s: Styles; children?: ReactNode }): ReactNode {
+  return (
+    <View {...look(s.seat, { c: 'g-seat g-ticket-stopped' })}>
+      <Text {...look(s.text, { role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{line}</Text>
+      {children && <View {...look(s.actions, { c: 'g-seat-actions' })}>{children}</View>}
+      {why && <Text {...look(s.muted, { c: 'g-seat-why', role: 'paragraph' })}>{why}</Text>}
+      {failed && <Text {...look(s.failed, { c: 'g-seat-why', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>{failed}</Text>}
+    </View>
+  )
+}
+
+/// One line: a message to the agent, or a note on the ticket when none runs.
+function TicketComposer(props: { ticket: string; runner: string; page: Page; agent?: Agent; words: TicketWords; kit: TicketKit; s: Styles }): ReactNode {
+  const { ticket, runner, page, agent, words, kit, s } = props
+  const { actions } = useGlacier()
+  const to = agent?.terminal
+  const compose = useCompose<unknown>(`ticket:${ticket}`, useCallback(
+    (text: string, pasted: readonly string[]) => (to ? actions.say(to, text, pasted) : actions.note(ticket, runner, text)),
+    [actions, to, ticket, runner]))
+  return <>
+    <kit.Composer compose={compose} sendLabel={words.send} label={fill(to ? words.message : words.note, { key: page.key })} />
+    {compose.draft.notSent && (
+      <View {...look(s.notSent, { c: 'g-not-sent', role: 'alert' })} accessibilityRole={WEB ? undefined : 'alert'}>
+        <Text {...look([s.failed, s.fill])}>{to ? words.notSent : words.notAdded}</Text>
+        <kit.Button ghost retry label={words.retry} loading={compose.draft.sending} onPress={compose.submit} />
+      </View>
+    )}
+  </>
+}
+
+export function TerminalDialog(props: { what: 'rename' | 'close'; agent: Agent; words: TicketWords; kit: Pick<TicketKit, 'Dialog'>; onClose(): void }): ReactNode {
+  const { what, agent, words, kit, onClose } = props
+  const { actions } = useGlacier()
+  const [name, setName] = useState(agent.label)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const there = useRef(true)
+  useEffect(() => { there.current = true; return () => { there.current = false } }, [])
+  const submit = async (): Promise<void> => {
+    setBusy(true)
+    setFailed(null)
+    const why = await actions.terminal(what === 'rename' ? { action: 'rename', terminal: agent.terminal, name: name.trim() } : { action: 'close', terminal: agent.terminal })
+    if (!there.current) return
+    setBusy(false)
+    if (why === null) onClose()
+    else setFailed(why)
+  }
+  return (
+    <kit.Dialog title={words[what].title} primary={words[what].save} busy={busy} disabled={what === 'rename' && !name.trim()} failed={failed} onClose={onClose} onSubmit={() => void submit()}
+      {...(what === 'rename' ? { field: { label: words.rename.field, value: name, onChange: setName } } : { body: words.close.body })} />
+  )
+}
+
+// ---- The Activity -----------------------------------------------------------
+
+/// Fewer lines than this may not fill a tall window, and a list that doesn't
+/// scroll never asks for more itself.
+const FILL_LINES = 40
+
+const none = (): void => {}
+
+/// What a call answered, when it said anything.
+const answerOf = (row: Entity<'row'>): string | undefined => row.detail?.result?.trim() ? row.detail.result : undefined
+
+/// What happened on a ticket (ov-1757): one virtualized list, anchored at its
+/// newest line and paged back from there. The agent's prose, one line per
+/// tool call, the ticket's notes among them, then each question open on it as
+/// its card, and the faint last line saying what the agent is on now.
+///
+/// A call's line opens to what it answered; a failed one shows it unasked.
+/// Each line selects its own entity, so a row growing redraws that row.
+function Activity(props: Pick<TicketProps, 'thread' | 'age' | 'notTaken' | 'onPrimary' | 'onAsks' | 'onReply' | 'onTab' | 'onTerminal' | 'words' | 'kit'> & {
+  ticket: string
+  topic: Extract<Topic, { kind: 'ticket' }>
+  terminal: string | null
+  view: ActivityView
+  /// The page's tabs: a question's answer that only opens one is drawn when it is there.
+  places: Page['tabs']
+  s: Styles
+}): ReactNode {
+  const { ticket, topic, terminal, view, words, kit, s, onAsks, onTab, onTerminal, places } = props
+  const { actions, store, sync } = useGlacier()
+  const { lines, older } = view
+  const list = `ticket:${ticket}`
+  const activeKey = useSelector(state => state.ui.active[list] ?? null)
+  // Calls opened or closed by hand: the rest show what they answered only when they failed.
+  const [opened, setOpened] = useState<Readonly<Record<string, boolean>>>({})
+  const isOpen = useCallback((row: Entity<'row'>) => !!answerOf(row) && (opened[row.id] ?? row.state === 'fail'), [opened])
+  const toggle = useCallback((id: string) => {
+    const row = rowOf(id)(store.read())
+    if (row && answerOf(row)) setOpened(was => ({ ...was, [id]: !(was[id] ?? row.state === 'fail') }))
+  }, [store])
+  useEffect(() => {
+    onAsks?.(true)
+    return () => onAsks?.(false)
+  }, [onAsks])
+
+  const page = useCallback((): void => {
+    if (!older) return
+    const from: Topic | null = older === 'notes' ? topic : terminal ? { kind: 'thread', terminal } : null
+    // A page that fails is asked for again on the next scroll.
+    if (from) void sync.older(from).catch(none)
+  }, [older, topic, terminal, sync])
+  useEffect(() => { if (lines.length < FILL_LINES) page() }, [lines.length, page])
+
+  const asks: Asks = useMemo(() => ({
+    words: props.thread,
+    // Only this ticket's questions are drawn here, so only they can hold the primary.
+    openOnNeeds: need => need.task !== ticket,
+    onPrimary: props.onPrimary ?? none,
+    onReply: props.onReply ?? none,
+    hasPlace: press => places.some(place => place.id === (press.how === 'changes' ? 'changes' : 'terminal')),
+    onPlace: press => { if (press.how === 'open') onTerminal(press.terminal); else onTab('changes') },
+    notTaken: props.notTaken ?? (() => ''),
+    age: props.age,
+  }), [props.thread, ticket, props.onPrimary, props.onReply, onTab, onTerminal, props.notTaken, props.age, places])
+
+  const row = useCallback((i: number, active: boolean) => {
+    const line = lines[i]
+    if (line.startsWith('note:')) return <Note id={line.slice('note:'.length)} active={active} age={props.age} kit={kit} s={s} />
+    if (line.startsWith('need:')) return <kit.Question id={line.slice('need:'.length)} active={active} asks={asks} />
+    return <Row id={line} active={active} age={props.age} isOpen={isOpen} toggle={toggle} words={words} terminal={terminal} thread={props.thread} kit={kit} s={s} />
+  }, [lines, asks, props.age, isOpen, toggle, words, terminal, props.thread, kit, s])
+  const live = useSelector(state => state.topics[`ticket:${ticket}${topic.runner ? `@${topic.runner}` : ''}`]?.status === 'live')
+
+  return <>
+    <View {...look(s.body, { c: 'g-activity-list' })}>
+      {live && !lines.length && !view.doing && <Empty title={words.empty} s={s} />}
+      <Minutes>
+        <kit.List label={words.activity} lines={lines} row={row} activeKey={activeKey} onActive={line => actions.activate(list, line)} onNearStart={page} onOpen={i => toggle(lines[i])} />
+      </Minutes>
+    </View>
+    {view.doing && <Text {...look(s.doing, { c: 'g-doing g-activity-doing', role: 'status' })} accessibilityLiveRegion={WEB ? undefined : 'polite'}>{view.doing}…</Text>}
+  </>
+}
+
+const Row = memo(function Row(props: {
+  id: string; active: boolean; age(ms: number): string; isOpen(row: Entity<'row'>): boolean; toggle(id: string): void; words: TicketWords
+  terminal: string | null; thread?: ThreadWords; kit: TicketKit; s: Styles
+}): ReactNode {
+  const { active, kit, s } = props
+  const row = useSelector(useMemo(() => rowOf(props.id), [props.id]))
+  if (!row) return null
+  if (row.kind !== 'tool') {
+    const turn = row.kind === 'turn'
+    return box(turn ? s.turnLine : s.said, { className: 'g-act-line', 'data-kind': row.kind, 'data-active': active },
+      box(turn ? s.turn : undefined, { className: 'g-act-words' }, <kit.Body key="body" row={row} terminal={props.terminal} words={props.thread} active={active} />),
+      row.note && say(s.time, { className: 'g-row-note' }, row.note))
+  }
+  const open = props.isOpen(row)
+  const answer = answerOf(row)
+  const parts = [
+    row.state === 'fail' ? <kit.Glyph key="mark" status="fail" /> : <kit.Icon key="mark" of={row.icon ?? 'square-terminal'} />,
+    WEB ? createElement('span', { key: 'tool', className: 'g-act-tool', title: row.text }, row.verb && `${row.verb} `, row.verb ? createElement('code', null, row.text) : row.text)
+      : <Text key="tool" style={s.tool} numberOfLines={open ? undefined : 1}>{row.verb && `${row.verb} `}<Text style={row.verb ? s.code : undefined}>{row.text}</Text></Text>,
+    row.at !== undefined && <Age key="age" at={row.at} age={props.age} s={s} />,
+  ]
+  const line = !answer ? box(s.act, { className: 'g-act' }, ...parts)
+    : WEB ? createElement('button', { type: 'button', className: 'g-act', tabIndex: -1, 'aria-expanded': open, onClick: () => props.toggle(row.id) }, ...parts)
+      : <Pressable onPress={() => props.toggle(row.id)} hitSlop={6} accessibilityRole="button" aria-expanded={open}
+        style={({ pressed }: { pressed: boolean }) => [s.act, pressed && s.pressed]}>{parts}</Pressable>
+  return box(s.line, { className: 'g-act-line', 'data-kind': 'tool', 'data-state': row.state, 'data-active': active },
+    line, open && text('pre', s.output, { className: 'g-act-out', 'aria-label': props.words.output }, answer))
+})
+
+const Note = memo(function Note(props: { id: string; active: boolean; age(ms: number): string; kit: TicketKit; s: Styles }): ReactNode {
+  const { kit, s } = props
+  const note = useSelector(useMemo(() => noteOf(props.id), [props.id]))
+  if (!note) return null
+  return box(s.line, { className: 'g-act-line', 'data-kind': 'note', 'data-quiet': note.quiet || undefined, 'data-active': props.active },
+    box(s.act, { className: 'g-act' },
+      note.quiet ? box(s.noMark) : note.done ? <kit.Glyph key="mark" status="done" /> : <kit.Icon key="mark" of="message-square" />,
+      box(s.fill, { className: 'g-act-note' },
+        text('p', note.quiet ? s.muted : s.text, undefined, note.text),
+        note.by && say(s.time, { className: 'g-act-by' }, note.by)),
+      <Age key="age" at={note.at} age={props.age} s={s} />))
+})
+
+function Age({ at, age, s }: { at: number; age(ms: number): string; s: Styles }): ReactNode {
+  return say(s.time, { className: 'g-time' }, useAge(age, at))
+}
+
+type Styles = ReturnType<typeof make>
+const cache = new WeakMap<Theme, Styles>()
+const stylesFor = (theme: Theme): Styles => cache.get(theme) ?? (cache.set(theme, make(theme)), cache.get(theme)!)
+
+/// The native look (the web's is glacier.css), from the same tokens.
+const make = (t: Theme) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: t.bgPanel },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, paddingLeft: 16, paddingRight: 4, paddingTop: 8 },
+  title: { flex: 1, color: t.text, fontSize: 18, lineHeight: 24, fontWeight: '600', paddingVertical: 10 },
+  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, paddingHorizontal: 16 },
+  state: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  stateText: { flexShrink: 1, color: t.text, fontSize: 15, lineHeight: 21 },
+  tabs: { paddingHorizontal: 12, paddingVertical: 10 },
+  body: { flex: 1, minHeight: 0 },
+  fill: { flex: 1, minWidth: 0 },
+  empty: { padding: 24, alignItems: 'center' },
+  text: { color: t.text, fontSize: 15, lineHeight: 21 },
+  muted: { color: t.textMuted, fontSize: 14, lineHeight: 20 },
+  time: { color: t.textFaint, fontSize: 13, lineHeight: 21, fontVariant: ['tabular-nums'] },
+  failed: { color: t.dangerText, fontSize: 14, lineHeight: 20 },
+  section: { gap: 6, paddingBottom: 18 },
+  sectionHead: { color: t.text, fontSize: 15, fontWeight: '600' },
+  items: { gap: 6 },
+  item: { flexDirection: 'row', gap: 10 },
+  mark: { width: 16, color: t.textFaint, fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  met: { width: 16, color: t.okText, fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  seat: { margin: 12, padding: 14, gap: 8, borderRadius: 12, backgroundColor: t.bgCard },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  notSent: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 6 },
+  doing: { color: t.textFaint, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 },
+  // The words line up with a call's, past its mark.
+  said: { paddingLeft: 44, paddingRight: 16, paddingVertical: 8, gap: 4 },
+  turnLine: { alignItems: 'flex-end', paddingHorizontal: 16, paddingVertical: 8, gap: 2 },
+  turn: { maxWidth: '88%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: t.bgSelected },
+  line: { paddingHorizontal: 16, gap: 4 },
+  act: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 32, paddingVertical: 5, borderRadius: 6 },
+  pressed: { backgroundColor: t.bgSelected },
+  noMark: { width: 16 },
+  tool: { flex: 1, color: t.textMuted, fontSize: 14, lineHeight: 21 },
+  code: { fontFamily: MONO, fontSize: 13, color: t.text },
+  output: { marginLeft: 28, marginBottom: 6, padding: 10, borderRadius: 8, backgroundColor: t.bgCard, color: t.textMuted, fontFamily: MONO, fontSize: 12, lineHeight: 17 },
+})

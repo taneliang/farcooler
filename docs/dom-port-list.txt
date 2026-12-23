@@ -15,7 +15,7 @@
 # (Needs you and the Board are ported; what is left of them under screens/ is each one's web kit). When the plan adds a screen, add it.
 # Republish with reports/ov-2029/add-light-review.py, which pins this list into the workflow's `ui` route.
 
-services/web/src/client/glacier/screens/**        # Plan, Landings, the ticket page, the orchestrator pane (plan 11-14)
+services/web/src/client/glacier/screens/**        # Plan, Landings, the orchestrator pane (plan 11, 12, 14)
 services/web/src/client/glacier/shell/**          # Glacier's frame: sidebar, tab bar, pane, palette (plan 15)
 services/web/src/client/glacier/components/**     # the parts those screens are made of
 services/web/src/client/glacier/route/**          # their routes

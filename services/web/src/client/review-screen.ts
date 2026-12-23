@@ -48,6 +48,8 @@ export interface ReviewOptions {
   approvalResult(raw: string): string
   workflow: WorkflowPort
   storageKey: string
+  /// Where the reading place and the review's marks are kept: this tab's sessionStorage, unless the host has its own.
+  store?: Pick<Storage, 'getItem' | 'setItem'>
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
@@ -64,15 +66,15 @@ function button(label: string, run: () => void, className = 'quiet'): HTMLButton
   return node
 }
 
-function stored(key: string): unknown {
-  try { return JSON.parse(sessionStorage.getItem(key) ?? 'null') } catch { return null }
-}
-
-function keep(key: string, value: unknown): void {
-  try { sessionStorage.setItem(key, JSON.stringify(value)) } catch { /* Private or full storage. */ }
-}
-
 export function mountReview(root: HTMLElement, scroll: HTMLElement, options: ReviewOptions) {
+  // Asked for on each use: a browser may refuse even to name its storage.
+  const store = () => options.store ?? sessionStorage
+  function stored(key: string): unknown {
+    try { return JSON.parse(store().getItem(key) ?? 'null') } catch { return null }
+  }
+  function keep(key: string, value: unknown): void {
+    try { store().setItem(key, JSON.stringify(value)) } catch { /* Private or full storage. */ }
+  }
   let selection: { workspace: string; ticket: string; route: ReviewRoute } | null = null
   let runner: ReviewRunner | null = null
   let generation = 0

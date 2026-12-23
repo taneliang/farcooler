@@ -9,7 +9,7 @@
 import { CanvasAddon } from '@xterm/addon-canvas'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
-import { terminalInputChange, terminalKeyAction, type WebPane, type WebRunner } from 'fc-web'
+import type { WebPane, WebRunner } from 'fc-web'
 import type { WriterInput } from './terminal-writer'
 
 import { Claim, SizeLease } from './lease'
@@ -17,6 +17,13 @@ import { TicketCards, type TicketPort } from './ticket-cards'
 import { paneOutput, Replacement } from './reconnect'
 
 const SCROLLBACK = 5000
+
+/// The core's decisions on what is typed (crates/client terminal_input.rs), by fc-web's own shapes. Handed in: the app's
+/// embedded terminal (services/native, ov-2072) runs in a page without the wasm, and has them as a table.
+export interface TerminalRules {
+  inputChange(previous: WriterInput, next: WriterInput, buffered: boolean): string
+  keyAction(input: WriterInput, attaching: boolean, bufferedBytes: number, keyBytes: number): 'ignore' | 'buffer' | 'still_attaching' | 'write'
+}
 
 export class PaneView {
   private readonly term: Terminal
@@ -55,6 +62,7 @@ export class PaneView {
 
   constructor(
     private readonly host: HTMLElement,
+    private readonly rules: TerminalRules,
     private readonly onProblem: (word: string, code?: string, what?: string) => void,
     private readonly autoFocus = true,
     position?: { load(): string; save(value: string): void },
@@ -103,7 +111,7 @@ export class PaneView {
 
   setInput(input: WriterInput): void {
     const change: { changed: boolean; flush: boolean; discard: boolean; problem: string | null } =
-      JSON.parse(terminalInputChange(this.input, input, this.typedEarlyBytes > 0))
+      JSON.parse(this.rules.inputChange(this.input, input, this.typedEarlyBytes > 0))
     if (!change.changed) return
     this.input = input
     this.term.options.disableStdin = input === 'viewing'
@@ -280,7 +288,7 @@ export class PaneView {
   }
 
   private send(bytes: Uint8Array): void {
-    const action = terminalKeyAction(this.input, this.holding && !this.pane, this.typedEarlyBytes, bytes.length)
+    const action = this.rules.keyAction(this.input, this.holding && !this.pane, this.typedEarlyBytes, bytes.length)
     if (action === 'ignore') return
     if (action === 'still_attaching') return this.onProblem(action)
     if (action === 'buffer') {

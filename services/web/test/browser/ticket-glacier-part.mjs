@@ -512,9 +512,32 @@ await test('a phone: Back and the key in the top bar\'s place, no sideways scrol
   await page.waitForFunction(() => !document.querySelector('.g-ticket-page[data-tab="changes"]'))
 }))
 
-for (const colorScheme of ['light', 'dark']) {
-  await test(`no sideways scroll at 1280, ${colorScheme}`, () => withPage({ width: 1280, colorScheme }, async page => {
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+// ov-2072: the page at the four widths, beside the docked orchestrator from 744 px, in both themes. What it draws stays in
+// its own column on every tab (but for a call's line and the diff, which clip or scroll), and the window has one filled button at most.
+for (const colorScheme of ['light', 'dark']) for (const [width, height] of [[390, 844], [744, 1133], [1024, 1366], [1280, 800]]) {
+  await test(`every tab fits its column at ${width}, ${colorScheme}`, () => withPage({ width, height, colorScheme }, async page => {
+    assert.equal(await page.locator('.g-pane').isVisible(), width >= 744, 'the orchestrator is docked from 744 px')
+    for (const [name, shows] of [['Activity', '.g-activity .g-act-line'], ['Terminal', '.g-term-host .xterm'], ['Brief', '.g-brief h3'], ['Changes', '.review-diff']]) {
+      await tab(page, name).click()
+      await page.locator(shows).first().waitFor()
+      await settled(page)
+      const { sideways, past, filled } = await page.evaluate(() => {
+        const box = document.querySelector('.g-ticket-page').getBoundingClientRect()
+        return {
+          sideways: document.documentElement.scrollWidth > innerWidth,
+          past: [...document.querySelectorAll('.g-ticket-page *')].filter(n => {
+            const r = n.getBoundingClientRect()
+            return r.width && (r.right > box.right + 1 || r.left < box.left - 1) && !n.closest('.xterm, .g-said, .g-act-tool, .review-diff')
+          }).map(n => n.outerHTML.slice(0, 120)),
+          filled: [...document.querySelectorAll('.ui-button[data-variant="primary"]')].filter(n => n.getClientRects().length).map(n => n.textContent),
+        }
+      })
+      assert.deepEqual([sideways, past], [false, []], name)
+      assert.ok(filled.length <= 1, `${name}: ${filled}`)
+      if (name !== 'Activity') continue
+      const [box, column] = await Promise.all(['.g-ticket-composer', '.g-ticket-page'].map(each => page.locator(each).boundingBox()))
+      assert.ok(box.y + box.height <= column.y + column.height, 'the message box is in the page')
+    }
   }))
 }
 

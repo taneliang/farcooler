@@ -60,6 +60,8 @@ export interface Connection {
   readonly status: Status
   /// The first workspace the runner named, kept while the connection is lost and dialed again; null until it has.
   readonly workspace: string | null
+  /// The session in the component, null while there is none.
+  readonly link: number | null
   /// Told each time `status` moves.
   onStatus(listener: () => void): () => void
   /// Dial now, unless it is dialing or live already.
@@ -134,6 +136,7 @@ export function connectRunner(deps: ConnectionDeps): Connection & { hear(link: n
   return {
     get status() { return status },
     get workspace() { return workspace },
+    get link() { return current ? currentId : null },
     onStatus(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

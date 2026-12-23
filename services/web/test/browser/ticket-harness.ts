@@ -2,7 +2,7 @@
 /// and ticket cards, wired as app.ts wires them, over the real wasm core. Only the runner is scripted; `?viewer` is one this browser watches.
 
 import { Terminal } from '@xterm/xterm'
-import init, { ticketHits, ticketWords, webShortcuts } from 'fc-web'
+import init, { terminalInputChange, terminalKeyAction, ticketHits, ticketWords, webShortcuts } from 'fc-web'
 import { TicketBook } from '../../src/client/ticket-book'
 import { Shortcuts } from '../../src/client/shortcuts'
 import { mountTicketTerminal } from '../../src/client/ticket-terminal'
@@ -64,6 +64,7 @@ const book = new TicketBook(() => runner, (held, lines) => ticketHits(held, JSON
 const view = mountTicketTerminal(host, 'build', {
   current: () => runner as any,
   failure: ({ message }) => message,
+  rules: { inputChange: terminalInputChange, keyAction: terminalKeyAction },
   tickets: {
     words: JSON.parse(ticketWords()),
     hits: lines => book.hits(lines),

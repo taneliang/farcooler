@@ -1,57 +1,18 @@
 /// The box a message is written in and its Send: the orchestrator pane's
-/// (ov-1743) and a ticket's one-line one (ov-1757). What is typed is the
-/// store's, under `draftKey`, not the component's, so folding the pane or
-/// leaving the ticket loses none of it, and a refused send keeps it. The
-/// pane's also takes files (ov-1895): given `files`, it draws what waits and
-/// the paperclip.
+/// (ov-1743) and a ticket's one-line one (ov-1757). Its state is
+/// glacier-core's (select/compose.ts). The pane's also takes files (ov-1895):
+/// given `files`, it draws what waits and the paperclip.
 
-import { useMemo, useRef, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useMemo, useRef, type ChangeEvent, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Button, IconButton } from '../../ui'
-import { isPaste, Pasted, type Selection } from '../components/composer/pasted'
-import type { ThreadWords } from '../components/composer/words'
+import type { ThreadWords } from '@farcooler/glacier-core/select/thread'
 import type { Attachment } from '@farcooler/glacier-core/protocol/transport'
-import type { Draft } from '@farcooler/glacier-core/store/store'
-import { useGlacier, useSelector } from '@farcooler/glacier-core/select/hooks'
+import type { Compose } from '@farcooler/glacier-core/select/compose'
+import { useGlacier } from '@farcooler/glacier-core/select/hooks'
+import { isPaste, Pasted, type Selection } from '@farcooler/glacier-core/select/pasted'
 import { draftOf } from '@farcooler/glacier-core/select/thread'
 import { useBlobUrl } from './Files'
-
-export interface Compose {
-  draftKey: string
-  draft: Draft
-  box: RefObject<HTMLTextAreaElement | null>
-  /// Send `text` now, with `files`; `pasted` is what of it was pasted.
-  send(text: string, pasted: readonly string[], files?: readonly Attachment[]): Promise<void>
-  /// Send what the box holds now: the form's Send, and a refused send's Retry.
-  submit(): void
-}
-
-/// The composer's state under `draftKey`. `deliver` sends, and answers null
-/// once the runner took it, else the word it was refused with; it is null
-/// while there is nobody to send to.
-export function useCompose(draftKey: string, deliver: ((text: string, pasted: readonly string[], files: readonly Attachment[]) => Promise<string | null>) | null): Compose {
-  const { actions, store } = useGlacier()
-  const box = useRef<HTMLTextAreaElement>(null)
-  const select = useMemo(() => draftOf(draftKey), [draftKey])
-  const draft = useSelector(select)
-  const held = () => select(store.read())
-  const send = async (text: string, pasted: readonly string[], files: readonly Attachment[] = []): Promise<void> => {
-    if (!deliver || held().sending || (!text.trim() && !files.length)) return
-    actions.draft(draftKey, { sending: true, notSent: false, notAttached: null })
-    // The words go as typed (ov-1739): nothing trimmed or rewrapped, and what was pasted said so.
-    const why = await deliver(text, pasted, files)
-    // The page may have moved on by now: what follows is the store's, not this box's.
-    const { text: now, files: waiting } = held()
-    if (why !== null) return actions.draft(draftKey, { sending: false, notSent: true, why, ...(now ? {} : { text }) })
-    // Words typed and files attached while it was going wait for the next message.
-    actions.draft(draftKey, { sending: false, files: waiting?.filter(file => !files.includes(file)), ...(now === text ? { text: '', pasted: [] } : {}) })
-  }
-  const submit = (): void => {
-    const now = held()
-    void send(now.text, new Pasted(now.text, now.pasted).standing(), now.files)
-  }
-  return { draftKey, draft, box, send, submit }
-}
 
 export function Composer(props: {
   compose: Compose

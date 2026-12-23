@@ -29,6 +29,9 @@
       "@base-ui/react/*": [
         "./node_modules/@base-ui/react/*"
       ],
+      "@xterm/*": [
+        "./node_modules/@xterm/*"
+      ],
       "markdown-it": [
         "./node_modules/@types/markdown-it"
       ]
